@@ -374,10 +374,10 @@ void main() {
             .toList(growable: false);
         DoubleEntryEngine.validateBalancedEntry(postings);
 
-        final srcAcc = controller.state.accounts
-            .firstWhere((a) => a.id == 'acc-cbe-9737');
-        final destAcc = controller.state.accounts
-            .firstWhere((a) => a.id == 'acc-cbe-3509');
+        final srcAcc =
+            controller.state.accounts.firstWhere((a) => a.id == 'acc-cbe-9737');
+        final destAcc =
+            controller.state.accounts.firstWhere((a) => a.id == 'acc-cbe-3509');
         expect(
           DoubleEntryEngine.calculateAccountBalance(
             srcAcc,
@@ -567,10 +567,9 @@ void main() {
         );
         expect(tbBodyDate.draft?.transactionDateIso, '2026-11-18');
         expect(tbBodyDate.draft?.dateSource, SmsDateSource.smsBody);
+        final tbDraft = tbBodyDate.draft!;
         expect(
-          FinanceSmsParsers.resolveDefaultDraftOccurrenceDate(
-            tbBodyDate.draft!,
-          ),
+          FinanceSmsParsers.resolveDefaultDraftOccurrenceDate(tbDraft),
           CalendarDate(year: 2026, month: 11, day: 18),
         );
 

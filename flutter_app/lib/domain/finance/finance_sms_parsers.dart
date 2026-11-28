@@ -1083,29 +1083,27 @@ class FinanceSmsParsers {
       final reportedBalance =
           balanceRaw != null ? parseSmsAmountToCents(balanceRaw) : null;
 
+      final probeDraft = FinanceSmsDraftModel(
+        id: '',
+        provider: SmsProvider.cbe,
+        fingerprint: fingerprint,
+        suggestedType: SmsSuggestedTransactionType.transfer,
+        direction: SmsDirection.outgoing,
+        principalCents: principalCents,
+        serviceFeeCents: serviceFeeCents,
+        vatCents: vatCents,
+        otherChargesCents: otherChargesCents,
+        hasAmountMismatch: hasAmountMismatch,
+        counterpartyName: counterpartyName,
+        counterpartyHint: counterpartyHint,
+        suggestedAccountId: matchedAccountId,
+        receivedAtUtc: nowUtc,
+        confidence: SmsParseConfidence.high,
+        status: SmsDraftStatus.needsReview,
+        rawSmsText: trimmed,
+      );
       final matchedDestinationId = accounts.isNotEmpty
-          ? suggestTransferDestinationAccount(
-              FinanceSmsDraftModel(
-                id: '',
-                provider: SmsProvider.cbe,
-                fingerprint: fingerprint,
-                suggestedType: SmsSuggestedTransactionType.transfer,
-                direction: SmsDirection.outgoing,
-                principalCents: principalCents,
-                serviceFeeCents: serviceFeeCents,
-                vatCents: vatCents,
-                otherChargesCents: otherChargesCents,
-                hasAmountMismatch: hasAmountMismatch,
-                counterpartyName: counterpartyName,
-                counterpartyHint: counterpartyHint,
-                suggestedAccountId: matchedAccountId,
-                receivedAtUtc: nowUtc,
-                confidence: SmsParseConfidence.high,
-                status: SmsDraftStatus.needsReview,
-                rawSmsText: trimmed,
-              ),
-              accounts,
-            )
+          ? suggestTransferDestinationAccount(probeDraft, accounts)
           : null;
 
       final suggestedType = matchedDestinationId != null
@@ -1124,10 +1122,7 @@ class FinanceSmsParsers {
 
       final suggestedCategoryId =
           suggestedType == SmsSuggestedTransactionType.expense
-              ? suggestCategoryForDraft(
-                  SmsSuggestedTransactionType.expense,
-                  categories,
-                )
+              ? suggestCategoryForDraft(suggestedType, categories)
               : null;
 
       return SmsParseOutcome.draft(
@@ -2004,9 +1999,10 @@ class FinanceSmsParsers {
       return (draft: existing, changed: false, unrecoverableReason: null);
     }
 
-    final nextReceivedAtUtc = (existing.isDateEstimated &&
-            upgradeIsDateEstimated == false &&
-            upgradeReceivedAtUtc != null)
+    final shouldUpgradeEstimated = existing.isDateEstimated &&
+        upgradeIsDateEstimated == false &&
+        upgradeReceivedAtUtc != null;
+    final nextReceivedAtUtc = shouldUpgradeEstimated
         ? upgradeReceivedAtUtc.toUtc()
         : existing.receivedAtUtc.toUtc();
     final nextIsReceivedEstimated =
@@ -2047,12 +2043,17 @@ class FinanceSmsParsers {
       categories: categories,
     );
 
-    if (outcome.isIgnoredNonTransactional ||
-        outcome.draft == null ||
-        (existing.status == SmsDraftStatus.needsReview &&
-            (outcome.draft!.status == SmsDraftStatus.unrecognized ||
-                outcome.draft!.isNonLedgerNotice ||
-                outcome.draft!.principalCents <= 0))) {
+    final reparsedDraft = outcome.draft;
+    var cannotReconstruct =
+        outcome.isIgnoredNonTransactional || reparsedDraft == null;
+    if (!cannotReconstruct &&
+        existing.status == SmsDraftStatus.needsReview &&
+        (reparsedDraft.status == SmsDraftStatus.unrecognized ||
+            reparsedDraft.isNonLedgerNotice ||
+            reparsedDraft.principalCents <= 0)) {
+      cannotReconstruct = true;
+    }
+    if (cannotReconstruct) {
       final existingNotes = existing.parseNotes?.trim() ?? '';
       if (existingNotes.contains(_unsafeRepairNote)) {
         return (
@@ -2076,13 +2077,13 @@ class FinanceSmsParsers {
       );
     }
 
-    final reparsed = outcome.draft!;
-    final resolvedRef = (existing.transactionReference != null &&
-            existing.transactionReference!.trim().isNotEmpty)
+    final reparsed = reparsedDraft!;
+    final existingRef = existing.transactionReference?.trim();
+    final resolvedRef = (existingRef != null && existingRef.isNotEmpty)
         ? existing.transactionReference
         : reparsed.transactionReference;
-    final resolvedReceiptUrl = (existing.receiptUrl != null &&
-            existing.receiptUrl!.trim().isNotEmpty)
+    final existingUrl = existing.receiptUrl?.trim();
+    final resolvedReceiptUrl = (existingUrl != null && existingUrl.isNotEmpty)
         ? existing.receiptUrl
         : reparsed.receiptUrl;
     final resolvedIsDateEstimated =
@@ -2097,37 +2098,37 @@ class FinanceSmsParsers {
     }
 
     final hintChanged = existing.accountHint != reparsed.accountHint;
-    final resolvedSuggestedAccountId =
-        (hintChanged || !isAccountValid(existing.suggestedAccountId))
-            ? (reparsed.suggestedAccountId ??
-                (isAccountValid(existing.suggestedAccountId)
-                    ? existing.suggestedAccountId
-                    : null))
-            : existing.suggestedAccountId;
+    final accountStillValid = isAccountValid(existing.suggestedAccountId);
+    final fallbackAccountId =
+        accountStillValid ? existing.suggestedAccountId : null;
+    final resolvedSuggestedAccountId = (hintChanged || !accountStillValid)
+        ? (reparsed.suggestedAccountId ?? fallbackAccountId)
+        : existing.suggestedAccountId;
 
     final isEditedByUser =
         existing.updatedAt.toUtc() != existing.createdAt.toUtc();
     final hasAccountsContext = accounts.isNotEmpty;
-    final resolvedSuggestedType =
-        (existing.suggestedType == SmsSuggestedTransactionType.unknown ||
-                existing.status == SmsDraftStatus.unrecognized ||
-                existing.direction != reparsed.direction ||
-                (hasAccountsContext && !isEditedByUser))
-            ? reparsed.suggestedType
-            : existing.suggestedType;
+    var resolvedSuggestedType = existing.suggestedType;
+    if (existing.suggestedType == SmsSuggestedTransactionType.unknown ||
+        existing.status == SmsDraftStatus.unrecognized ||
+        existing.direction != reparsed.direction ||
+        (hasAccountsContext && !isEditedByUser)) {
+      resolvedSuggestedType = reparsed.suggestedType;
+    }
 
-    bool isCatValid(String? catId) =>
-        catId != null &&
-        catId.isNotEmpty &&
-        (categories.isEmpty ||
-            categories.any((c) => c.id == catId && !c.isArchived));
+    bool isCatValid(String? catId) {
+      if (catId == null || catId.isEmpty) return false;
+      if (categories.isEmpty) return true;
+      return categories.any((c) => c.id == catId && !c.isArchived);
+    }
 
+    final fallbackCategoryId = isCatValid(existing.suggestedCategoryId)
+        ? existing.suggestedCategoryId
+        : reparsed.suggestedCategoryId;
     final resolvedSuggestedCategoryId =
         resolvedSuggestedType == SmsSuggestedTransactionType.transfer
             ? null
-            : (isCatValid(existing.suggestedCategoryId)
-                ? existing.suggestedCategoryId
-                : reparsed.suggestedCategoryId);
+            : fallbackCategoryId;
 
     final changed = existing.provider != reparsed.provider ||
         existing.transactionReference != resolvedRef ||
