@@ -121,6 +121,15 @@ enum SmsParseConfidence {
   }
 }
 
+enum SmsDateSource {
+  smsBody('sms_body'),
+  smsTimestamp('sms_timestamp'),
+  importFallback('import_fallback');
+
+  final String dbValue;
+  const SmsDateSource(this.dbValue);
+}
+
 class FinanceSmsDraftModel {
   final String id;
   final SmsProvider provider;
@@ -143,6 +152,7 @@ class FinanceSmsDraftModel {
   final DateTime? transactionTimestampUtc;
   final String? transactionDateIso;
   final DateTime receivedAtUtc;
+  final bool isDateEstimated;
   final SmsParseConfidence confidence;
   final SmsDraftStatus status;
   final bool isNonLedgerNotice;
@@ -176,6 +186,7 @@ class FinanceSmsDraftModel {
     DateTime? transactionTimestampUtc,
     this.transactionDateIso,
     required DateTime receivedAtUtc,
+    this.isDateEstimated = false,
     required this.confidence,
     required this.status,
     this.isNonLedgerNotice = false,
@@ -193,6 +204,16 @@ class FinanceSmsDraftModel {
 
   int get totalFeesCents => serviceFeeCents + vatCents + otherChargesCents;
 
+  SmsDateSource get dateSource {
+    if (transactionDateIso != null &&
+        CalendarDate.tryParse(transactionDateIso) != null) {
+      return SmsDateSource.smsBody;
+    }
+    return isDateEstimated
+        ? SmsDateSource.importFallback
+        : SmsDateSource.smsTimestamp;
+  }
+
   bool get canApprove =>
       status == SmsDraftStatus.needsReview &&
       !isNonLedgerNotice &&
@@ -200,42 +221,68 @@ class FinanceSmsDraftModel {
       principalCents > 0;
 
   FinanceSmsDraftModel copyWith({
+    SmsProvider? provider,
+    String? transactionReference,
+    String? receiptUrl,
     SmsDraftStatus? status,
     SmsSuggestedTransactionType? suggestedType,
+    SmsDirection? direction,
+    int? principalCents,
+    int? serviceFeeCents,
+    int? vatCents,
+    int? otherChargesCents,
+    int? totalAmountCents,
+    bool? hasAmountMismatch,
+    String? accountHint,
+    String? counterpartyName,
+    String? counterpartyHint,
+    int? reportedBalanceCents,
+    DateTime? transactionTimestampUtc,
+    bool clearTransactionTimestampUtc = false,
+    String? transactionDateIso,
+    bool clearTransactionDateIso = false,
+    bool? isDateEstimated,
+    SmsParseConfidence? confidence,
     String? suggestedAccountId,
     bool clearSuggestedAccountId = false,
     String? suggestedCategoryId,
     bool clearSuggestedCategoryId = false,
     String? approvedEntryId,
     String? parseNotes,
+    bool clearParseNotes = false,
     DateTime? updatedAt,
   }) {
     return FinanceSmsDraftModel(
       id: id,
-      provider: provider,
+      provider: provider ?? this.provider,
       fingerprint: fingerprint,
-      transactionReference: transactionReference,
-      receiptUrl: receiptUrl,
+      transactionReference: transactionReference ?? this.transactionReference,
+      receiptUrl: receiptUrl ?? this.receiptUrl,
       suggestedType: suggestedType ?? this.suggestedType,
-      direction: direction,
-      principalCents: principalCents,
-      serviceFeeCents: serviceFeeCents,
-      vatCents: vatCents,
-      otherChargesCents: otherChargesCents,
-      totalAmountCents: totalAmountCents,
-      hasAmountMismatch: hasAmountMismatch,
+      direction: direction ?? this.direction,
+      principalCents: principalCents ?? this.principalCents,
+      serviceFeeCents: serviceFeeCents ?? this.serviceFeeCents,
+      vatCents: vatCents ?? this.vatCents,
+      otherChargesCents: otherChargesCents ?? this.otherChargesCents,
+      totalAmountCents: totalAmountCents ?? this.totalAmountCents,
+      hasAmountMismatch: hasAmountMismatch ?? this.hasAmountMismatch,
       currencyCode: currencyCode,
-      accountHint: accountHint,
-      counterpartyName: counterpartyName,
-      counterpartyHint: counterpartyHint,
-      reportedBalanceCents: reportedBalanceCents,
-      transactionTimestampUtc: transactionTimestampUtc,
-      transactionDateIso: transactionDateIso,
+      accountHint: accountHint ?? this.accountHint,
+      counterpartyName: counterpartyName ?? this.counterpartyName,
+      counterpartyHint: counterpartyHint ?? this.counterpartyHint,
+      reportedBalanceCents: reportedBalanceCents ?? this.reportedBalanceCents,
+      transactionTimestampUtc: clearTransactionTimestampUtc
+          ? null
+          : (transactionTimestampUtc ?? this.transactionTimestampUtc),
+      transactionDateIso: clearTransactionDateIso
+          ? null
+          : (transactionDateIso ?? this.transactionDateIso),
       receivedAtUtc: receivedAtUtc,
-      confidence: confidence,
+      isDateEstimated: isDateEstimated ?? this.isDateEstimated,
+      confidence: confidence ?? this.confidence,
       status: status ?? this.status,
       isNonLedgerNotice: isNonLedgerNotice,
-      parseNotes: parseNotes ?? this.parseNotes,
+      parseNotes: clearParseNotes ? null : (parseNotes ?? this.parseNotes),
       suggestedAccountId: clearSuggestedAccountId
           ? null
           : (suggestedAccountId ?? this.suggestedAccountId),
