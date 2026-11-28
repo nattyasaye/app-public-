@@ -254,6 +254,115 @@ class FinanceSmsParsers {
     return (dateIso: dateIso, timestampUtc: utc);
   }
 
+  static ({String dateIso, DateTime? timestampUtc})?
+      _buildValidatedAddisDateTime(
+    int year,
+    int month,
+    int day, {
+    int? hour,
+    int? minute,
+    int? second,
+  }) {
+    if (year < 2000 ||
+        year > 2100 ||
+        month < 1 ||
+        month > 12 ||
+        day < 1 ||
+        day > 31) {
+      return null;
+    }
+    final checkDate = DateTime.utc(year, month, day);
+    if (checkDate.year != year ||
+        checkDate.month != month ||
+        checkDate.day != day) {
+      return null;
+    }
+    final dateIso =
+        '${year.toString().padLeft(4, '0')}-${month.toString().padLeft(2, '0')}-${day.toString().padLeft(2, '0')}';
+    if (hour == null || minute == null) {
+      return (dateIso: dateIso, timestampUtc: null);
+    }
+    final sec = second ?? 0;
+    if (hour < 0 ||
+        hour > 23 ||
+        minute < 0 ||
+        minute > 59 ||
+        sec < 0 ||
+        sec > 59) {
+      return null;
+    }
+    final utc = DateTime.utc(year, month, day, hour - 3, minute, sec);
+    return (dateIso: dateIso, timestampUtc: utc);
+  }
+
+  /// Extracts an explicit transaction date/time from an SMS body (CBE, BOA, or
+  /// Telebirr) under Africa/Addis_Ababa (UTC+3), stripping receipt URLs first.
+  static ({String dateIso, DateTime? timestampUtc})?
+      extractExplicitSmsBodyDateTime(String rawSmsText) {
+    final sanitized = rawSmsText.replaceAll(
+      RegExp(r'''https?://[^\s"'<>]+''', caseSensitive: false),
+      ' ',
+    );
+
+    final dmyTime = RegExp(
+      r'\b(\d{2})[/-](\d{2})[/-](\d{4})[T\s]+(\d{2}):(\d{2})(?::(\d{2}))?\b',
+    ).firstMatch(sanitized);
+    if (dmyTime != null) {
+      final parsed = _buildValidatedAddisDateTime(
+        int.parse(dmyTime.group(3)!),
+        int.parse(dmyTime.group(2)!),
+        int.parse(dmyTime.group(1)!),
+        hour: int.parse(dmyTime.group(4)!),
+        minute: int.parse(dmyTime.group(5)!),
+        second: dmyTime.group(6) != null ? int.parse(dmyTime.group(6)!) : 0,
+      );
+      if (parsed != null) return parsed;
+    }
+
+    final ymdTime = RegExp(
+      r'\b(\d{4})[/-](\d{2})[/-](\d{2})[T\s]+(\d{2}):(\d{2})(?::(\d{2}))?\b',
+    ).firstMatch(sanitized);
+    if (ymdTime != null) {
+      final parsed = _buildValidatedAddisDateTime(
+        int.parse(ymdTime.group(1)!),
+        int.parse(ymdTime.group(2)!),
+        int.parse(ymdTime.group(3)!),
+        hour: int.parse(ymdTime.group(4)!),
+        minute: int.parse(ymdTime.group(5)!),
+        second: ymdTime.group(6) != null ? int.parse(ymdTime.group(6)!) : 0,
+      );
+      if (parsed != null) return parsed;
+    }
+
+    final contextDmy = RegExp(
+      r'\b(?:on|date|txn\s*date|transaction\s*date)\s*[:-]?\s*(\d{2})[/-](\d{2})[/-](\d{4})\b',
+      caseSensitive: false,
+    ).firstMatch(sanitized);
+    if (contextDmy != null) {
+      final parsed = _buildValidatedAddisDateTime(
+        int.parse(contextDmy.group(3)!),
+        int.parse(contextDmy.group(2)!),
+        int.parse(contextDmy.group(1)!),
+      );
+      if (parsed != null) return parsed;
+    }
+
+    final contextYmd = RegExp(
+      r'\b(?:on|date|txn\s*date|transaction\s*date)\s*[:-]?\s*(\d{4})[/-](\d{2})[/-](\d{2})\b',
+      caseSensitive: false,
+    ).firstMatch(sanitized);
+    if (contextYmd != null) {
+      final parsed = _buildValidatedAddisDateTime(
+        int.parse(contextYmd.group(1)!),
+        int.parse(contextYmd.group(2)!),
+        int.parse(contextYmd.group(3)!),
+      );
+      if (parsed != null) return parsed;
+    }
+
+    return null;
+  }
+
   /// Offline receipt URL and reference extractor (never performs network calls).
   static ({String? receiptUrl, String? queryRef}) extractReceiptUrlAndRef(
     String rawSmsText,
@@ -545,6 +654,7 @@ class FinanceSmsParsers {
   static SmsParseOutcome parseBoaSms(
     String rawSmsText, {
     required DateTime receivedAtUtc,
+    bool isReceivedAtEstimated = false,
     List<AccountModel> accounts = const [],
     List<TransactionCategoryModel> categories = const [],
   }) {
@@ -560,6 +670,8 @@ class FinanceSmsParsers {
 
     final fingerprint = computeSmsFingerprint(trimmed);
     final receipt = extractReceiptUrlAndRef(trimmed);
+    final explicitDt = extractExplicitSmsBodyDateTime(trimmed);
+    final isDateEstimated = explicitDt == null && isReceivedAtEstimated;
     final nowUtc = receivedAtUtc.toUtc();
     final fallbackAccountId =
         suggestEtbAccountForProvider(SmsProvider.boa, accounts);
@@ -609,7 +721,10 @@ class FinanceSmsParsers {
           accountHint: accountHint,
           counterpartyName: _cleanCounterpartyName(posMatch?.group(3)),
           reportedBalanceCents: reportedBalance,
+          transactionTimestampUtc: explicitDt?.timestampUtc,
+          transactionDateIso: explicitDt?.dateIso,
           receivedAtUtc: nowUtc,
+          isDateEstimated: isDateEstimated,
           confidence: SmsParseConfidence.unrecognized,
           status: SmsDraftStatus.unrecognized,
           isNonLedgerNotice: true,
@@ -664,7 +779,10 @@ class FinanceSmsParsers {
             direction: SmsDirection.outgoing,
             principalCents: 0,
             accountHint: accountHint,
+            transactionTimestampUtc: explicitDt?.timestampUtc,
+            transactionDateIso: explicitDt?.dateIso,
             receivedAtUtc: nowUtc,
+            isDateEstimated: isDateEstimated,
             confidence: SmsParseConfidence.unrecognized,
             status: SmsDraftStatus.unrecognized,
             isNonLedgerNotice: true,
@@ -696,7 +814,10 @@ class FinanceSmsParsers {
           accountHint: accountHint,
           counterpartyName: counterpartyName,
           reportedBalanceCents: reportedBalance,
+          transactionTimestampUtc: explicitDt?.timestampUtc,
+          transactionDateIso: explicitDt?.dateIso,
           receivedAtUtc: nowUtc,
+          isDateEstimated: isDateEstimated,
           confidence: (receipt.queryRef != null || reportedBalance != null)
               ? SmsParseConfidence.high
               : SmsParseConfidence.medium,
@@ -755,7 +876,10 @@ class FinanceSmsParsers {
             direction: SmsDirection.incoming,
             principalCents: 0,
             accountHint: accountHint,
+            transactionTimestampUtc: explicitDt?.timestampUtc,
+            transactionDateIso: explicitDt?.dateIso,
             receivedAtUtc: nowUtc,
+            isDateEstimated: isDateEstimated,
             confidence: SmsParseConfidence.unrecognized,
             status: SmsDraftStatus.unrecognized,
             isNonLedgerNotice: true,
@@ -787,7 +911,10 @@ class FinanceSmsParsers {
           accountHint: accountHint,
           counterpartyName: counterpartyName,
           reportedBalanceCents: reportedBalance,
+          transactionTimestampUtc: explicitDt?.timestampUtc,
+          transactionDateIso: explicitDt?.dateIso,
           receivedAtUtc: nowUtc,
+          isDateEstimated: isDateEstimated,
           confidence: (receipt.queryRef != null || reportedBalance != null)
               ? SmsParseConfidence.high
               : SmsParseConfidence.medium,
@@ -820,7 +947,10 @@ class FinanceSmsParsers {
         suggestedType: SmsSuggestedTransactionType.unknown,
         direction: SmsDirection.uncertain,
         principalCents: 0,
+        transactionTimestampUtc: explicitDt?.timestampUtc,
+        transactionDateIso: explicitDt?.dateIso,
         receivedAtUtc: nowUtc,
+        isDateEstimated: isDateEstimated,
         confidence: SmsParseConfidence.unrecognized,
         status: SmsDraftStatus.unrecognized,
         isNonLedgerNotice: true,
@@ -841,6 +971,7 @@ class FinanceSmsParsers {
   static SmsParseOutcome parseCbeSms(
     String rawSmsText, {
     required DateTime receivedAtUtc,
+    bool isReceivedAtEstimated = false,
     List<AccountModel> accounts = const [],
     List<TransactionCategoryModel> categories = const [],
   }) {
@@ -856,6 +987,8 @@ class FinanceSmsParsers {
 
     final fingerprint = computeSmsFingerprint(trimmed);
     final receipt = extractReceiptUrlAndRef(trimmed);
+    final explicitDt = extractExplicitSmsBodyDateTime(trimmed);
+    final isDateEstimated = explicitDt == null && isReceivedAtEstimated;
     final refTokenMatch = RegExp(
       r'(?:ref(?:erence)?(?:\s*no\.?)?|trx)\s*[:#]?\s*([A-Za-z0-9_-]{6,})',
       caseSensitive: false,
@@ -896,7 +1029,10 @@ class FinanceSmsParsers {
             direction: SmsDirection.outgoing,
             principalCents: 0,
             accountHint: accountHint,
+            transactionTimestampUtc: explicitDt?.timestampUtc,
+            transactionDateIso: explicitDt?.dateIso,
             receivedAtUtc: nowUtc,
+            isDateEstimated: isDateEstimated,
             confidence: SmsParseConfidence.unrecognized,
             status: SmsDraftStatus.unrecognized,
             isNonLedgerNotice: true,
@@ -911,23 +1047,23 @@ class FinanceSmsParsers {
       }
 
       final serviceRaw = RegExp(
-        r'service\s+charge\s+of\s+ETB\s+([0-9,]+(?:\.[0-9]{1,2})?)',
+        r'service\s+charge\s+(?:of|is|:)\s*(?:ETB\s*)?([0-9,]+(?:\.[0-9]{1,2})?)',
         caseSensitive: false,
       ).firstMatch(trimmed)?.group(1);
       final vatRaw = RegExp(
-        r'VAT(?:\s*\(\s*\d+(?:\.\d+)?%\s*\))?\s+of\s+ETB\s+([0-9,]+(?:\.[0-9]{1,2})?)',
+        r'VAT(?:\s*\(\s*\d+(?:\.\d+)?%\s*\))?\s+(?:of|is|:)\s*(?:ETB\s*)?([0-9,]+(?:\.[0-9]{1,2})?)',
         caseSensitive: false,
       ).firstMatch(trimmed)?.group(1);
       final disasterRaw = RegExp(
-        r'Disaster\s+Recovery(?:\s+Fund)?(?:\s*\(\s*\d+(?:\.\d+)?%\s*\))?\s+of\s+ETB\s+([0-9,]+(?:\.[0-9]{1,2})?)',
+        r'Disaster\s+Recovery(?:\s+Fund)?(?:\s*\(\s*\d+(?:\.\d+)?%\s*\))?\s+(?:of|is|:)\s*(?:ETB\s*)?([0-9,]+(?:\.[0-9]{1,2})?)',
         caseSensitive: false,
       ).firstMatch(trimmed)?.group(1);
       final totalRaw = RegExp(
-        r'with\s+total\s+of\s+ETB\s+([0-9,]+(?:\.[0-9]{1,2})?)',
+        r'with\s+total\s+(?:of|is|:)\s*(?:ETB\s*)?([0-9,]+(?:\.[0-9]{1,2})?)',
         caseSensitive: false,
       ).firstMatch(trimmed)?.group(1);
       final balanceRaw = RegExp(
-        r'your\s+current\s+balance\s+is\s+ETB\s+([0-9,]+(?:\.[0-9]{1,2})?)',
+        r'(?:your\s+current\s+balance|available\s+balance)\s*(?:is|:)\s*(?:ETB\s*)?([0-9,]+(?:\.[0-9]{1,2})?)',
         caseSensitive: false,
       ).firstMatch(trimmed)?.group(1);
 
@@ -947,6 +1083,35 @@ class FinanceSmsParsers {
       final reportedBalance =
           balanceRaw != null ? parseSmsAmountToCents(balanceRaw) : null;
 
+      final matchedDestinationId = accounts.isNotEmpty
+          ? suggestTransferDestinationAccount(
+              FinanceSmsDraftModel(
+                id: '',
+                provider: SmsProvider.cbe,
+                fingerprint: fingerprint,
+                suggestedType: SmsSuggestedTransactionType.transfer,
+                direction: SmsDirection.outgoing,
+                principalCents: principalCents,
+                serviceFeeCents: serviceFeeCents,
+                vatCents: vatCents,
+                otherChargesCents: otherChargesCents,
+                hasAmountMismatch: hasAmountMismatch,
+                counterpartyName: counterpartyName,
+                counterpartyHint: counterpartyHint,
+                suggestedAccountId: matchedAccountId,
+                receivedAtUtc: nowUtc,
+                confidence: SmsParseConfidence.high,
+                status: SmsDraftStatus.needsReview,
+                rawSmsText: trimmed,
+              ),
+              accounts,
+            )
+          : null;
+
+      final suggestedType = matchedDestinationId != null
+          ? SmsSuggestedTransactionType.transfer
+          : SmsSuggestedTransactionType.expense;
+
       final notes = <String>[];
       if (hasAmountMismatch) {
         notes.add(
@@ -957,6 +1122,14 @@ class FinanceSmsParsers {
         'Outgoing CBE transfer can be approved as an Expense or an Internal Transfer.',
       );
 
+      final suggestedCategoryId =
+          suggestedType == SmsSuggestedTransactionType.expense
+              ? suggestCategoryForDraft(
+                  SmsSuggestedTransactionType.expense,
+                  categories,
+                )
+              : null;
+
       return SmsParseOutcome.draft(
         FinanceSmsDraftModel(
           id: _buildDeterministicDraftId(SmsProvider.cbe, fingerprint, txRef),
@@ -964,7 +1137,7 @@ class FinanceSmsParsers {
           fingerprint: fingerprint,
           transactionReference: txRef,
           receiptUrl: receipt.receiptUrl,
-          suggestedType: SmsSuggestedTransactionType.expense,
+          suggestedType: suggestedType,
           direction: SmsDirection.outgoing,
           principalCents: principalCents,
           serviceFeeCents: serviceFeeCents,
@@ -976,7 +1149,10 @@ class FinanceSmsParsers {
           counterpartyName: counterpartyName,
           counterpartyHint: counterpartyHint,
           reportedBalanceCents: reportedBalance,
+          transactionTimestampUtc: explicitDt?.timestampUtc,
+          transactionDateIso: explicitDt?.dateIso,
           receivedAtUtc: nowUtc,
+          isDateEstimated: isDateEstimated,
           confidence: hasAmountMismatch
               ? SmsParseConfidence.medium
               : SmsParseConfidence.high,
@@ -984,10 +1160,7 @@ class FinanceSmsParsers {
           isNonLedgerNotice: false,
           parseNotes: notes.join(' '),
           suggestedAccountId: matchedAccountId,
-          suggestedCategoryId: suggestCategoryForDraft(
-            SmsSuggestedTransactionType.expense,
-            categories,
-          ),
+          suggestedCategoryId: suggestedCategoryId,
           rawSmsText: trimmed,
           createdAt: nowUtc,
           updatedAt: nowUtc,
@@ -1015,7 +1188,7 @@ class FinanceSmsParsers {
           ) ??
           fallbackAccountId;
       final balanceRaw = RegExp(
-        r'your\s+current\s+balance\s+is\s+ETB\s+([0-9,]+(?:\.[0-9]{1,2})?)',
+        r'(?:your\s+current\s+balance|available\s+balance)\s*(?:is|:)\s*(?:ETB\s*)?([0-9,]+(?:\.[0-9]{1,2})?)',
         caseSensitive: false,
       ).firstMatch(trimmed)?.group(1);
       final reportedBalance =
@@ -1033,7 +1206,10 @@ class FinanceSmsParsers {
             direction: SmsDirection.incoming,
             principalCents: 0,
             accountHint: accountHint,
+            transactionTimestampUtc: explicitDt?.timestampUtc,
+            transactionDateIso: explicitDt?.dateIso,
             receivedAtUtc: nowUtc,
+            isDateEstimated: isDateEstimated,
             confidence: SmsParseConfidence.unrecognized,
             status: SmsDraftStatus.unrecognized,
             isNonLedgerNotice: true,
@@ -1062,7 +1238,10 @@ class FinanceSmsParsers {
           counterpartyName: counterpartyName,
           counterpartyHint: counterpartyHint,
           reportedBalanceCents: reportedBalance,
+          transactionTimestampUtc: explicitDt?.timestampUtc,
+          transactionDateIso: explicitDt?.dateIso,
           receivedAtUtc: nowUtc,
+          isDateEstimated: isDateEstimated,
           confidence: SmsParseConfidence.high,
           status: SmsDraftStatus.needsReview,
           isNonLedgerNotice: false,
@@ -1116,7 +1295,10 @@ class FinanceSmsParsers {
             direction: SmsDirection.outgoing,
             principalCents: 0,
             accountHint: accountHint,
+            transactionTimestampUtc: explicitDt?.timestampUtc,
+            transactionDateIso: explicitDt?.dateIso,
             receivedAtUtc: nowUtc,
+            isDateEstimated: isDateEstimated,
             confidence: SmsParseConfidence.unrecognized,
             status: SmsDraftStatus.unrecognized,
             isNonLedgerNotice: true,
@@ -1144,7 +1326,10 @@ class FinanceSmsParsers {
           accountHint: accountHint,
           counterpartyName: counterpartyName,
           reportedBalanceCents: reportedBalance,
+          transactionTimestampUtc: explicitDt?.timestampUtc,
+          transactionDateIso: explicitDt?.dateIso,
           receivedAtUtc: nowUtc,
+          isDateEstimated: isDateEstimated,
           confidence: (txRef != null || reportedBalance != null)
               ? SmsParseConfidence.high
               : SmsParseConfidence.medium,
@@ -1201,7 +1386,10 @@ class FinanceSmsParsers {
             direction: SmsDirection.incoming,
             principalCents: 0,
             accountHint: accountHint,
+            transactionTimestampUtc: explicitDt?.timestampUtc,
+            transactionDateIso: explicitDt?.dateIso,
             receivedAtUtc: nowUtc,
+            isDateEstimated: isDateEstimated,
             confidence: SmsParseConfidence.unrecognized,
             status: SmsDraftStatus.unrecognized,
             isNonLedgerNotice: true,
@@ -1229,7 +1417,10 @@ class FinanceSmsParsers {
           accountHint: accountHint,
           counterpartyName: counterpartyName,
           reportedBalanceCents: reportedBalance,
+          transactionTimestampUtc: explicitDt?.timestampUtc,
+          transactionDateIso: explicitDt?.dateIso,
           receivedAtUtc: nowUtc,
+          isDateEstimated: isDateEstimated,
           confidence: (txRef != null || reportedBalance != null)
               ? SmsParseConfidence.high
               : SmsParseConfidence.medium,
@@ -1258,7 +1449,10 @@ class FinanceSmsParsers {
         suggestedType: SmsSuggestedTransactionType.unknown,
         direction: SmsDirection.uncertain,
         principalCents: 0,
+        transactionTimestampUtc: explicitDt?.timestampUtc,
+        transactionDateIso: explicitDt?.dateIso,
         receivedAtUtc: nowUtc,
+        isDateEstimated: isDateEstimated,
         confidence: SmsParseConfidence.unrecognized,
         status: SmsDraftStatus.unrecognized,
         isNonLedgerNotice: true,
@@ -1279,6 +1473,7 @@ class FinanceSmsParsers {
   static SmsParseOutcome parseTelebirrSms(
     String rawSmsText, {
     required DateTime receivedAtUtc,
+    bool isReceivedAtEstimated = false,
     List<AccountModel> accounts = const [],
     List<TransactionCategoryModel> categories = const [],
   }) {
@@ -1316,7 +1511,9 @@ class FinanceSmsParsers {
         outgoingMatch.group(2) ?? outgoingMatch.group(4),
       );
       final counterpartyHint = maskAccountOrPhoneHint(outgoingMatch.group(3));
-      final parsedDt = parseAddisAbabaDateTime(outgoingMatch.group(5)!);
+      final parsedDt = parseAddisAbabaDateTime(outgoingMatch.group(5)!) ??
+          extractExplicitSmsBodyDateTime(trimmed);
+      final isDateEstimated = parsedDt == null && isReceivedAtEstimated;
 
       if (principalCents == null || principalCents <= 0) {
         return SmsParseOutcome.draft(
@@ -1334,7 +1531,10 @@ class FinanceSmsParsers {
             direction: SmsDirection.outgoing,
             principalCents: 0,
             accountHint: 'Telebirr',
+            transactionTimestampUtc: parsedDt?.timestampUtc,
+            transactionDateIso: parsedDt?.dateIso,
             receivedAtUtc: nowUtc,
+            isDateEstimated: isDateEstimated,
             confidence: SmsParseConfidence.unrecognized,
             status: SmsDraftStatus.unrecognized,
             isNonLedgerNotice: true,
@@ -1403,6 +1603,7 @@ class FinanceSmsParsers {
           transactionTimestampUtc: parsedDt?.timestampUtc,
           transactionDateIso: parsedDt?.dateIso,
           receivedAtUtc: nowUtc,
+          isDateEstimated: isDateEstimated,
           confidence: hasAmountMismatch
               ? SmsParseConfidence.medium
               : (txRef != null && parsedDt != null)
@@ -1439,7 +1640,9 @@ class FinanceSmsParsers {
         incomingMatch.group(2) ?? incomingMatch.group(4),
       );
       final counterpartyHint = maskAccountOrPhoneHint(incomingMatch.group(3));
-      final parsedDt = parseAddisAbabaDateTime(incomingMatch.group(5)!);
+      final parsedDt = parseAddisAbabaDateTime(incomingMatch.group(5)!) ??
+          extractExplicitSmsBodyDateTime(trimmed);
+      final isDateEstimated = parsedDt == null && isReceivedAtEstimated;
       final balanceRaw = RegExp(
         r'your\s+current\s+(?:E-Money\s+Account\s+)?balance\s+is\s+ETB\s+([0-9,]+(?:\.[0-9]{1,2})?)',
         caseSensitive: false,
@@ -1463,7 +1666,10 @@ class FinanceSmsParsers {
             direction: SmsDirection.incoming,
             principalCents: 0,
             accountHint: 'Telebirr',
+            transactionTimestampUtc: parsedDt?.timestampUtc,
+            transactionDateIso: parsedDt?.dateIso,
             receivedAtUtc: nowUtc,
+            isDateEstimated: isDateEstimated,
             confidence: SmsParseConfidence.unrecognized,
             status: SmsDraftStatus.unrecognized,
             isNonLedgerNotice: true,
@@ -1499,6 +1705,7 @@ class FinanceSmsParsers {
           transactionTimestampUtc: parsedDt?.timestampUtc,
           transactionDateIso: parsedDt?.dateIso,
           receivedAtUtc: nowUtc,
+          isDateEstimated: isDateEstimated,
           confidence: (txRef != null && parsedDt != null)
               ? SmsParseConfidence.high
               : SmsParseConfidence.medium,
@@ -1517,6 +1724,7 @@ class FinanceSmsParsers {
       );
     }
 
+    final fallbackExplicitDt = extractExplicitSmsBodyDateTime(trimmed);
     return SmsParseOutcome.draft(
       FinanceSmsDraftModel(
         id: _buildDeterministicDraftId(
@@ -1532,7 +1740,11 @@ class FinanceSmsParsers {
         direction: SmsDirection.uncertain,
         principalCents: 0,
         accountHint: 'Telebirr',
+        transactionTimestampUtc: fallbackExplicitDt?.timestampUtc,
+        transactionDateIso: fallbackExplicitDt?.dateIso,
         receivedAtUtc: nowUtc,
+        isDateEstimated:
+            fallbackExplicitDt == null && isReceivedAtEstimated,
         confidence: SmsParseConfidence.unrecognized,
         status: SmsDraftStatus.unrecognized,
         isNonLedgerNotice: true,
@@ -1554,6 +1766,7 @@ class FinanceSmsParsers {
     String rawSmsText, {
     SmsProvider? providerHint,
     DateTime? receivedAtUtc,
+    bool? isReceivedAtEstimated,
     List<AccountModel> accounts = const [],
     List<TransactionCategoryModel> categories = const [],
   }) {
@@ -1562,6 +1775,8 @@ class FinanceSmsParsers {
       return const SmsParseOutcome.ignored(ignoreReason: 'Empty SMS message.');
     }
 
+    final effectiveEstimated =
+        isReceivedAtEstimated ?? (receivedAtUtc == null);
     final effectiveReceivedAt =
         (receivedAtUtc ?? EthiopiaClock.nowUtc()).toUtc();
     final detected = detectSmsProvider(trimmed, providerHint: providerHint);
@@ -1574,6 +1789,7 @@ class FinanceSmsParsers {
       }
       final fingerprint = computeSmsFingerprint(trimmed);
       final receipt = extractReceiptUrlAndRef(trimmed);
+      final explicitDt = extractExplicitSmsBodyDateTime(trimmed);
       return SmsParseOutcome.draft(
         FinanceSmsDraftModel(
           id: _buildDeterministicDraftId(
@@ -1588,7 +1804,10 @@ class FinanceSmsParsers {
           suggestedType: SmsSuggestedTransactionType.unknown,
           direction: SmsDirection.uncertain,
           principalCents: 0,
+          transactionTimestampUtc: explicitDt?.timestampUtc,
+          transactionDateIso: explicitDt?.dateIso,
           receivedAtUtc: effectiveReceivedAt,
+          isDateEstimated: explicitDt == null && effectiveEstimated,
           confidence: SmsParseConfidence.unrecognized,
           status: SmsDraftStatus.unrecognized,
           isNonLedgerNotice: true,
@@ -1607,6 +1826,7 @@ class FinanceSmsParsers {
         return parseBoaSms(
           trimmed,
           receivedAtUtc: effectiveReceivedAt,
+          isReceivedAtEstimated: effectiveEstimated,
           accounts: accounts,
           categories: categories,
         );
@@ -1614,6 +1834,7 @@ class FinanceSmsParsers {
         return parseCbeSms(
           trimmed,
           receivedAtUtc: effectiveReceivedAt,
+          isReceivedAtEstimated: effectiveEstimated,
           accounts: accounts,
           categories: categories,
         );
@@ -1621,6 +1842,7 @@ class FinanceSmsParsers {
         return parseTelebirrSms(
           trimmed,
           receivedAtUtc: effectiveReceivedAt,
+          isReceivedAtEstimated: effectiveEstimated,
           accounts: accounts,
           categories: categories,
         );
@@ -1754,5 +1976,229 @@ class FinanceSmsParsers {
     }
     if (parts.isEmpty) return defaultLabel;
     return '$defaultLabel (${parts.join(', ')})';
+  }
+
+  static const String _unsafeRepairNote =
+      'Automatic repair could not safely reconstruct this draft from stored raw SMS text; please verify amounts, accounts, and date manually before approving.';
+
+  /// Safely and idempotently repairs an existing unapproved SMS draft from its
+  /// stored [rawSmsText].
+  /// - NEVER modifies `approved` or `dismissed` drafts.
+  /// - Preserves `id`, `fingerprint`, `receivedAtUtc`, and `createdAt` (unless
+  ///   upgrading an estimated import fallback timestamp to an authentic SMS
+  ///   timestamp).
+  /// - Leaves unparseable/corrupt pending drafts for manual review with an
+  ///   explanation in `parseNotes`.
+  static ({
+    FinanceSmsDraftModel draft,
+    bool changed,
+    String? unrecoverableReason,
+  }) repairExistingSmsDraft(
+    FinanceSmsDraftModel existing, {
+    List<AccountModel> accounts = const [],
+    List<TransactionCategoryModel> categories = const [],
+    DateTime? nowUtc,
+    DateTime? upgradeReceivedAtUtc,
+    bool? upgradeIsDateEstimated,
+  }) {
+    if (existing.status == SmsDraftStatus.approved ||
+        existing.status == SmsDraftStatus.dismissed) {
+      return (draft: existing, changed: false, unrecoverableReason: null);
+    }
+
+    final nextReceivedAtUtc = (existing.isDateEstimated &&
+            upgradeIsDateEstimated == false &&
+            upgradeReceivedAtUtc != null)
+        ? upgradeReceivedAtUtc.toUtc()
+        : existing.receivedAtUtc.toUtc();
+    final nextIsReceivedEstimated =
+        nextReceivedAtUtc != existing.receivedAtUtc.toUtc()
+            ? false
+            : existing.isDateEstimated;
+
+    final trimmedRaw = existing.rawSmsText.trim();
+    if (trimmedRaw.isEmpty) {
+      final existingNotes = existing.parseNotes?.trim() ?? '';
+      if (existingNotes.contains(_unsafeRepairNote)) {
+        return (
+          draft: existing,
+          changed: false,
+          unrecoverableReason: 'Stored raw SMS text is empty.',
+        );
+      }
+      final nextNotes = existingNotes.isEmpty
+          ? _unsafeRepairNote
+          : '$existingNotes $_unsafeRepairNote';
+      return (
+        draft: existing.copyWith(
+          parseNotes: nextNotes,
+          updatedAt: (nowUtc ?? EthiopiaClock.nowUtc()).toUtc(),
+        ),
+        changed: true,
+        unrecoverableReason: 'Stored raw SMS text is empty.',
+      );
+    }
+
+    final outcome = parseFinancialSmsMessage(
+      trimmedRaw,
+      providerHint:
+          existing.provider != SmsProvider.unknown ? existing.provider : null,
+      receivedAtUtc: nextReceivedAtUtc,
+      isReceivedAtEstimated: nextIsReceivedEstimated,
+      accounts: accounts,
+      categories: categories,
+    );
+
+    if (outcome.isIgnoredNonTransactional ||
+        outcome.draft == null ||
+        (existing.status == SmsDraftStatus.needsReview &&
+            (outcome.draft!.status == SmsDraftStatus.unrecognized ||
+                outcome.draft!.isNonLedgerNotice ||
+                outcome.draft!.principalCents <= 0))) {
+      final existingNotes = existing.parseNotes?.trim() ?? '';
+      if (existingNotes.contains(_unsafeRepairNote)) {
+        return (
+          draft: existing,
+          changed: false,
+          unrecoverableReason:
+              outcome.ignoreReason ?? 'Unparseable stored raw SMS text.',
+        );
+      }
+      final nextNotes = existingNotes.isEmpty
+          ? _unsafeRepairNote
+          : '$existingNotes $_unsafeRepairNote';
+      return (
+        draft: existing.copyWith(
+          parseNotes: nextNotes,
+          updatedAt: (nowUtc ?? EthiopiaClock.nowUtc()).toUtc(),
+        ),
+        changed: true,
+        unrecoverableReason:
+            outcome.ignoreReason ?? 'Unparseable stored raw SMS text.',
+      );
+    }
+
+    final reparsed = outcome.draft!;
+    final resolvedRef = (existing.transactionReference != null &&
+            existing.transactionReference!.trim().isNotEmpty)
+        ? existing.transactionReference
+        : reparsed.transactionReference;
+    final resolvedReceiptUrl = (existing.receiptUrl != null &&
+            existing.receiptUrl!.trim().isNotEmpty)
+        ? existing.receiptUrl
+        : reparsed.receiptUrl;
+    final resolvedIsDateEstimated =
+        reparsed.transactionDateIso == null && nextIsReceivedEstimated;
+
+    bool isAccountValid(String? accId) =>
+        accId != null &&
+        accId.isNotEmpty &&
+        (accounts.isEmpty ||
+            accounts.any(
+              (a) =>
+                  a.id == accId && DoubleEntryEngine.isActiveVerifiedEtbAccount(a),
+            ));
+
+    final hintChanged = existing.accountHint != reparsed.accountHint;
+    final resolvedSuggestedAccountId =
+        (hintChanged || !isAccountValid(existing.suggestedAccountId))
+            ? (reparsed.suggestedAccountId ??
+                (isAccountValid(existing.suggestedAccountId)
+                    ? existing.suggestedAccountId
+                    : null))
+            : existing.suggestedAccountId;
+
+    final isEditedByUser =
+        existing.updatedAt.toUtc() != existing.createdAt.toUtc();
+    final hasAccountsContext = accounts.isNotEmpty;
+    final resolvedSuggestedType =
+        (existing.suggestedType == SmsSuggestedTransactionType.unknown ||
+                existing.status == SmsDraftStatus.unrecognized ||
+                existing.direction != reparsed.direction ||
+                (hasAccountsContext && !isEditedByUser))
+            ? reparsed.suggestedType
+            : existing.suggestedType;
+
+    bool isCatValid(String? catId) =>
+        catId != null &&
+        catId.isNotEmpty &&
+        (categories.isEmpty ||
+            categories.any((c) => c.id == catId && !c.isArchived));
+
+    final resolvedSuggestedCategoryId =
+        resolvedSuggestedType == SmsSuggestedTransactionType.transfer
+            ? null
+            : (isCatValid(existing.suggestedCategoryId)
+                ? existing.suggestedCategoryId
+                : reparsed.suggestedCategoryId);
+
+    final changed = existing.provider != reparsed.provider ||
+        existing.transactionReference != resolvedRef ||
+        existing.receiptUrl != resolvedReceiptUrl ||
+        existing.suggestedType != resolvedSuggestedType ||
+        existing.direction != reparsed.direction ||
+        existing.principalCents != reparsed.principalCents ||
+        existing.serviceFeeCents != reparsed.serviceFeeCents ||
+        existing.vatCents != reparsed.vatCents ||
+        existing.otherChargesCents != reparsed.otherChargesCents ||
+        existing.totalAmountCents != reparsed.totalAmountCents ||
+        existing.hasAmountMismatch != reparsed.hasAmountMismatch ||
+        existing.currencyCode != reparsed.currencyCode ||
+        existing.accountHint != reparsed.accountHint ||
+        existing.counterpartyName != reparsed.counterpartyName ||
+        existing.counterpartyHint != reparsed.counterpartyHint ||
+        existing.reportedBalanceCents != reparsed.reportedBalanceCents ||
+        existing.transactionTimestampUtc?.toUtc() !=
+            reparsed.transactionTimestampUtc?.toUtc() ||
+        existing.transactionDateIso != reparsed.transactionDateIso ||
+        existing.isDateEstimated != resolvedIsDateEstimated ||
+        existing.receivedAtUtc.toUtc() != nextReceivedAtUtc ||
+        existing.confidence != reparsed.confidence ||
+        existing.status != reparsed.status ||
+        existing.isNonLedgerNotice != reparsed.isNonLedgerNotice ||
+        existing.parseNotes != reparsed.parseNotes ||
+        existing.suggestedAccountId != resolvedSuggestedAccountId ||
+        existing.suggestedCategoryId != resolvedSuggestedCategoryId;
+
+    if (!changed) {
+      return (draft: existing, changed: false, unrecoverableReason: null);
+    }
+
+    final repairedDraft = FinanceSmsDraftModel(
+      id: existing.id,
+      provider: reparsed.provider,
+      fingerprint: existing.fingerprint,
+      transactionReference: resolvedRef,
+      receiptUrl: resolvedReceiptUrl,
+      suggestedType: resolvedSuggestedType,
+      direction: reparsed.direction,
+      principalCents: reparsed.principalCents,
+      serviceFeeCents: reparsed.serviceFeeCents,
+      vatCents: reparsed.vatCents,
+      otherChargesCents: reparsed.otherChargesCents,
+      totalAmountCents: reparsed.totalAmountCents,
+      hasAmountMismatch: reparsed.hasAmountMismatch,
+      currencyCode: reparsed.currencyCode,
+      accountHint: reparsed.accountHint,
+      counterpartyName: reparsed.counterpartyName,
+      counterpartyHint: reparsed.counterpartyHint,
+      reportedBalanceCents: reparsed.reportedBalanceCents,
+      transactionTimestampUtc: reparsed.transactionTimestampUtc,
+      transactionDateIso: reparsed.transactionDateIso,
+      receivedAtUtc: nextReceivedAtUtc,
+      isDateEstimated: resolvedIsDateEstimated,
+      confidence: reparsed.confidence,
+      status: reparsed.status,
+      isNonLedgerNotice: reparsed.isNonLedgerNotice,
+      parseNotes: reparsed.parseNotes,
+      suggestedAccountId: resolvedSuggestedAccountId,
+      suggestedCategoryId: resolvedSuggestedCategoryId,
+      approvedEntryId: existing.approvedEntryId,
+      rawSmsText: existing.rawSmsText,
+      createdAt: existing.createdAt,
+      updatedAt: (nowUtc ?? EthiopiaClock.nowUtc()).toUtc(),
+    );
+
+    return (draft: repairedDraft, changed: true, unrecoverableReason: null);
   }
 }

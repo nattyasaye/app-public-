@@ -275,5 +275,316 @@ void main() {
         expect(exportedRaw.contains('Service charge of ETB 0.87'), isFalse);
       },
     );
+
+    test(
+      '3. Exact CBE outgoing SMS example parses 145.00 principal, 0.50/0.08/0.03 fees (0.61 total), 145.61 deduction, balanced transfer ledger, and absent fees default to 0',
+      () async {
+        const cbeExample =
+            'Dear Natnael Asaye Techane You have successfully transferred ETB 145.00 from account 1**9737 to account 1**3509 (Nura Adem Mohammed). Service charge of ETB 0.50 and VAT(15%) of 0.08 and Disaster Recovery(5%) of 0.03 with total of ETB 145.61. Your current balance is ETB 6,611.79.';
+
+        final db = AppDatabase(NativeDatabase.memory());
+        await db.ensureInitialized();
+        final repo = DriftFinanceRepository(db);
+        final controller = FinanceController(repository: repo);
+        await controller.loadAll();
+
+        addTearDown(() async {
+          controller.dispose();
+          await db.close();
+        });
+
+        await controller.completeSetup([
+          AccountModel(
+            id: 'acc-cbe-9737',
+            name: 'CBE Main 9737',
+            type: AccountType.asset,
+            subType: AccountSubType.bank,
+            openingBalanceCents: 675740,
+            openingBalanceDate: '2026-01-01',
+          ),
+          AccountModel(
+            id: 'acc-cbe-3509',
+            name: 'Nura Account 3509',
+            type: AccountType.asset,
+            subType: AccountSubType.bank,
+            openingBalanceCents: 100000,
+            openingBalanceDate: '2026-01-01',
+          ),
+        ]);
+
+        // 2026-11-25 21:30 UTC -> 2026-11-26 00:30 EAT (Addis Ababa)
+        final smsReceivedUtc = DateTime.utc(2026, 11, 25, 21, 30, 0);
+        final batch = await controller.importSmsMessages(
+          rawMessages: const <String>[cbeExample],
+          receivedAtUtc: smsReceivedUtc,
+        );
+        expect(batch, isNotNull);
+        expect(batch!.importedCount, 1);
+
+        final draft = controller.state.smsDrafts.single;
+        expect(draft.provider, SmsProvider.cbe);
+        expect(draft.direction, SmsDirection.outgoing);
+        expect(draft.suggestedType, SmsSuggestedTransactionType.transfer);
+        expect(draft.principalCents, 14500);
+        expect(draft.serviceFeeCents, 50);
+        expect(draft.vatCents, 8);
+        expect(draft.otherChargesCents, 3);
+        expect(draft.totalFeesCents, 61);
+        expect(draft.totalAmountCents, 14561);
+        expect(draft.hasAmountMismatch, isFalse);
+        expect(draft.reportedBalanceCents, 661179);
+        expect(draft.accountHint, '****9737');
+        expect(draft.counterpartyHint, '****3509');
+        expect(draft.counterpartyName, 'Nura Adem Mohammed');
+        expect(draft.suggestedAccountId, 'acc-cbe-9737');
+        expect(draft.dateSource, SmsDateSource.smsTimestamp);
+        expect(
+          FinanceSmsParsers.resolveDefaultDraftOccurrenceDate(draft),
+          CalendarDate(year: 2026, month: 11, day: 26),
+        );
+
+        // Absent fee components default to 0 and are never invented
+        final noVat = FinanceSmsParsers.parseFinancialSmsMessage(
+          'Dear Natnael Asaye Techane You have successfully transferred ETB 145.00 from account 1**9737 to account 1**3509 (Nura Adem Mohammed). Service charge of ETB 0.50 with total of ETB 145.50. Your current balance is ETB 6,611.90.',
+          receivedAtUtc: smsReceivedUtc,
+          accounts: controller.state.accounts,
+        );
+        expect(noVat.draft?.serviceFeeCents, 50);
+        expect(noVat.draft?.vatCents, 0);
+        expect(noVat.draft?.otherChargesCents, 0);
+        expect(noVat.draft?.totalFeesCents, 50);
+
+        // Approve as transfer on draft's resolved SMS timestamp date
+        final entry = await controller.approveSmsDraft(
+          draftId: draft.id,
+          finalType: SmsSuggestedTransactionType.transfer,
+          accountId: 'acc-cbe-9737',
+          destinationAccountId: 'acc-cbe-3509',
+          feeCategoryId: 'cat-fees',
+          occurrenceDate:
+              FinanceSmsParsers.resolveDefaultDraftOccurrenceDate(draft),
+          description: 'CBE transfer to Nura Adem Mohammed',
+        );
+        expect(entry, isNotNull);
+        expect(entry!.occurrenceDate, '2026-11-26');
+
+        final postings = controller.state.postings
+            .where((p) => p.entryId == entry.id)
+            .toList(growable: false);
+        DoubleEntryEngine.validateBalancedEntry(postings);
+
+        final srcAcc = controller.state.accounts
+            .firstWhere((a) => a.id == 'acc-cbe-9737');
+        final destAcc = controller.state.accounts
+            .firstWhere((a) => a.id == 'acc-cbe-3509');
+        expect(
+          DoubleEntryEngine.calculateAccountBalance(srcAcc, controller.state.postings),
+          661179, // 675740 - 14561
+        );
+        expect(
+          DoubleEntryEngine.calculateAccountBalance(destAcc, controller.state.postings),
+          114500, // 100000 + 14500 (NOT 114561)
+        );
+
+        final transferSummary = DoubleEntryEngine.summarizeTransferEntry(
+          entry: entry,
+          postings: postings,
+          accounts: controller.state.accounts,
+        );
+        expect(transferSummary.isTransfer, isTrue);
+        expect(transferSummary.principalCents, 14500);
+        expect(transferSummary.feeCents, 61);
+        expect(transferSummary.totalOutflowCents, 14561);
+        expect(transferSummary.feeNote, contains('Service fee: ETB 0.50'));
+        expect(transferSummary.feeNote, contains('VAT: ETB 0.08'));
+        expect(
+          transferSummary.feeNote,
+          contains('Disaster Recovery / Other: ETB 0.03'),
+        );
+      },
+    );
+
+    test(
+      '4. Existing broken pending drafts auto-repair in place without duplicates, preserving approved/dismissed drafts, corrupt review notes, and explicit Telebirr/BOA dates',
+      () async {
+        const cbeExample =
+            'Dear Natnael Asaye Techane You have successfully transferred ETB 145.00 from account 1**9737 to account 1**3509 (Nura Adem Mohammed). Service charge of ETB 0.50 and VAT(15%) of 0.08 and Disaster Recovery(5%) of 0.03 with total of ETB 145.61. Your current balance is ETB 6,611.79.';
+
+        final db = AppDatabase(NativeDatabase.memory());
+        await db.ensureInitialized();
+        final repo = DriftFinanceRepository(db);
+        final controller = FinanceController(repository: repo);
+        await controller.loadAll();
+
+        addTearDown(() async {
+          controller.dispose();
+          await db.close();
+        });
+
+        await controller.completeSetup([
+          AccountModel(
+            id: 'acc-cbe-9737',
+            name: 'CBE Main 9737',
+            type: AccountType.asset,
+            subType: AccountSubType.bank,
+            openingBalanceCents: 675740,
+            openingBalanceDate: '2026-01-01',
+          ),
+          AccountModel(
+            id: 'acc-cbe-3509',
+            name: 'Nura Account 3509',
+            type: AccountType.asset,
+            subType: AccountSubType.bank,
+            openingBalanceCents: 100000,
+            openingBalanceDate: '2026-01-01',
+          ),
+        ]);
+
+        final seedTs = DateTime.utc(2026, 11, 25, 10, 0, 0);
+        // Insert broken pending draft, approved draft + ledger, dismissed draft, corrupt pending draft directly into Drift
+        await db.into(db.smsDraftsTable).insert(
+              SmsDraftsTableCompanion.insert(
+                id: 'sms-broken-pending',
+                provider: 'cbe',
+                fingerprint: 'fp-broken-pending',
+                suggestedType: const Value('expense'),
+                direction: const Value('outgoing'),
+                principalCents: const Value(14561),
+                serviceFeeCents: const Value(50),
+                vatCents: const Value(0),
+                otherChargesCents: const Value(0),
+                totalAmountCents: const Value(14561),
+                hasAmountMismatch: const Value(true),
+                accountHint: const Value('****9737'),
+                counterpartyHint: const Value('****3509'),
+                counterpartyName: const Value('Nura Adem Mohammed'),
+                receivedAtUtc: seedTs,
+                status: const Value('needs_review'),
+                suggestedAccountId: const Value('acc-cbe-9737'),
+                suggestedCategoryId: const Value('cat-other-exp'),
+                rawSmsText: cbeExample,
+                createdAt: seedTs,
+                updatedAt: seedTs,
+              ),
+            );
+        await db.into(db.smsDraftsTable).insert(
+              SmsDraftsTableCompanion.insert(
+                id: 'sms-already-approved',
+                provider: 'cbe',
+                fingerprint: 'fp-already-approved',
+                suggestedType: const Value('expense'),
+                direction: const Value('outgoing'),
+                principalCents: const Value(14561),
+                serviceFeeCents: const Value(50),
+                vatCents: const Value(0),
+                otherChargesCents: const Value(0),
+                totalAmountCents: const Value(14561),
+                hasAmountMismatch: const Value(true),
+                receivedAtUtc: seedTs,
+                status: const Value('approved'),
+                approvedEntryId: const Value('entry-locked-1'),
+                rawSmsText: cbeExample,
+                createdAt: seedTs,
+                updatedAt: seedTs,
+              ),
+            );
+        await db.into(db.smsDraftsTable).insert(
+              SmsDraftsTableCompanion.insert(
+                id: 'sms-dismissed',
+                provider: 'cbe',
+                fingerprint: 'fp-dismissed',
+                suggestedType: const Value('expense'),
+                direction: const Value('outgoing'),
+                principalCents: const Value(14561),
+                serviceFeeCents: const Value(50),
+                vatCents: const Value(0),
+                otherChargesCents: const Value(0),
+                receivedAtUtc: seedTs,
+                status: const Value('dismissed'),
+                rawSmsText: cbeExample,
+                createdAt: seedTs,
+                updatedAt: seedTs,
+              ),
+            );
+        await db.into(db.smsDraftsTable).insert(
+              SmsDraftsTableCompanion.insert(
+                id: 'sms-corrupt-pending',
+                provider: 'cbe',
+                fingerprint: 'fp-corrupt',
+                suggestedType: const Value('expense'),
+                direction: const Value('outgoing'),
+                principalCents: const Value(5000),
+                receivedAtUtc: seedTs,
+                status: const Value('needs_review'),
+                rawSmsText: 'Corrupted CBE message without amounts',
+                createdAt: seedTs,
+                updatedAt: seedTs,
+              ),
+            );
+
+        // Hydrating loads & auto-repairs pending drafts cleanly
+        await controller.loadAll();
+        final drafts = controller.state.smsDrafts;
+        expect(drafts.length, 4);
+
+        final repaired =
+            drafts.firstWhere((d) => d.id == 'sms-broken-pending');
+        expect(repaired.fingerprint, 'fp-broken-pending');
+        expect(repaired.principalCents, 14500);
+        expect(repaired.serviceFeeCents, 50);
+        expect(repaired.vatCents, 8);
+        expect(repaired.otherChargesCents, 3);
+        expect(repaired.totalAmountCents, 14561);
+        expect(repaired.hasAmountMismatch, isFalse);
+        expect(repaired.suggestedType, SmsSuggestedTransactionType.transfer);
+
+        final approvedUntouched =
+            drafts.firstWhere((d) => d.id == 'sms-already-approved');
+        expect(approvedUntouched.principalCents, 14561);
+        expect(approvedUntouched.vatCents, 0);
+
+        final dismissedUntouched =
+            drafts.firstWhere((d) => d.id == 'sms-dismissed');
+        expect(dismissedUntouched.status, SmsDraftStatus.dismissed);
+        expect(dismissedUntouched.principalCents, 14561);
+
+        final corrupt =
+            drafts.firstWhere((d) => d.id == 'sms-corrupt-pending');
+        expect(corrupt.status, SmsDraftStatus.needsReview);
+        expect(corrupt.principalCents, 5000);
+        expect(corrupt.parseNotes, contains('manual'));
+
+        // Explicit body dates in Telebirr & BOA take precedence over SMS receipt timestamps
+        final laterReceipt = DateTime.utc(2026, 11, 27, 12, 0, 0);
+        final tbBodyDate = FinanceSmsParsers.parseFinancialSmsMessage(
+          'You have paid ETB 500.00 to Ethio Telecom (251911223344) on 18/11/2026 23:45:00. Your transaction number is TB26322DATE1. Service fee is ETB 2.00 and 15% VAT on service fee is ETB 0.30 with total paid is ETB 502.30. Your current E-Money Account balance is ETB 4,497.70.',
+          receivedAtUtc: laterReceipt,
+        );
+        expect(tbBodyDate.draft?.transactionDateIso, '2026-11-18');
+        expect(tbBodyDate.draft?.dateSource, SmsDateSource.smsBody);
+        expect(
+          FinanceSmsParsers.resolveDefaultDraftOccurrenceDate(
+            tbBodyDate.draft!,
+          ),
+          CalendarDate(year: 2026, month: 11, day: 18),
+        );
+
+        final boaBodyDate = FinanceSmsParsers.parseFinancialSmsMessage(
+          'Your account 1****4321 was debited with ETB 350.00 for Coffee Shop on 19/11/2026 at 14:20:00. Available Balance: ETB 4,650.00. https://cs.bankofabyssinia.com/slip/?trx=FT26323BOA1',
+          receivedAtUtc: laterReceipt,
+        );
+        expect(boaBodyDate.draft?.transactionDateIso, '2026-11-19');
+        expect(boaBodyDate.draft?.dateSource, SmsDateSource.smsBody);
+
+        // Import without receivedAtUtc flags estimated import fallback clearly
+        final estBatch = await controller.importSmsMessages(
+          rawMessages: const <String>[
+            'You have received ETB 200.00 from account 1**1111 (Test) to your account 1**9737. Your current balance is ETB 6,811.79.',
+          ],
+        );
+        expect(estBatch?.importedDrafts.single.dateSource,
+            SmsDateSource.importFallback);
+      },
+    );
   });
 }

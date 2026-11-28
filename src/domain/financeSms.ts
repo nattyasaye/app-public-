@@ -28,6 +28,7 @@ export type SmsDirection = 'incoming' | 'outgoing' | 'uncertain';
 export type SmsSuggestedTransactionType = 'expense' | 'income' | 'transfer' | 'unknown';
 export type SmsDraftStatus = 'needs_review' | 'approved' | 'dismissed' | 'unrecognized';
 export type SmsParseConfidence = 'high' | 'medium' | 'low' | 'unrecognized';
+export type SmsDateSource = 'sms_body' | 'sms_timestamp' | 'import_fallback';
 
 export interface FinanceSmsDraft {
   id: string;
@@ -50,6 +51,7 @@ export interface FinanceSmsDraft {
   reportedBalanceCents?: number;
   transactionTimestampIso?: string;
   transactionDateIso?: string;
+  isDateEstimated?: boolean;
   receivedAtUtc: string;
   confidence: SmsParseConfidence;
   status: SmsDraftStatus;
@@ -303,6 +305,112 @@ export function parseAddisAbabaDateTime(
   };
 }
 
+function buildValidatedAddisDateTime(
+  year: number,
+  month: number,
+  day: number,
+  hour?: number,
+  minute?: number,
+  second?: number
+): { dateIso: string; timestampUtcIso?: string } | null {
+  if (year < 2000 || year > 2100 || month < 1 || month > 12 || day < 1 || day > 31) {
+    return null;
+  }
+  const checkUtc = new Date(Date.UTC(year, month - 1, day, 0, 0, 0));
+  if (
+    checkUtc.getUTCFullYear() !== year ||
+    checkUtc.getUTCMonth() !== month - 1 ||
+    checkUtc.getUTCDate() !== day
+  ) {
+    return null;
+  }
+  const dateIso = `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+  if (hour === undefined || minute === undefined) {
+    return { dateIso };
+  }
+  const sec = second ?? 0;
+  if (hour < 0 || hour > 23 || minute < 0 || minute > 59 || sec < 0 || sec > 59) {
+    return null;
+  }
+  const utcMs = Date.UTC(year, month - 1, day, hour - 3, minute, sec);
+  return {
+    dateIso,
+    timestampUtcIso: new Date(utcMs).toISOString(),
+  };
+}
+
+/**
+ * Extracts an explicit transaction date/time from an SMS body (CBE, BOA, or Telebirr)
+ * in Africa/Addis_Ababa (UTC+3), stripping receipt URLs first so URL ports/params
+ * cannot match accidentally.
+ */
+export function extractExplicitSmsBodyDateTime(
+  rawSmsText: string
+): { dateIso: string; timestampUtcIso?: string } | null {
+  const sanitized = rawSmsText.replace(/https?:\/\/[^\s"'<>]+/gi, ' ');
+
+  // 1. DD/MM/YYYY HH:MM(:SS)? or DD-MM-YYYY HH:MM(:SS)?
+  const dmyTime = /\b(\d{2})[\/-](\d{2})[\/-](\d{4})[T\s]+(\d{2}):(\d{2})(?::(\d{2}))?\b/.exec(
+    sanitized
+  );
+  if (dmyTime) {
+    const parsed = buildValidatedAddisDateTime(
+      Number.parseInt(dmyTime[3], 10),
+      Number.parseInt(dmyTime[2], 10),
+      Number.parseInt(dmyTime[1], 10),
+      Number.parseInt(dmyTime[4], 10),
+      Number.parseInt(dmyTime[5], 10),
+      dmyTime[6] ? Number.parseInt(dmyTime[6], 10) : 0
+    );
+    if (parsed) return parsed;
+  }
+
+  // 2. YYYY-MM-DD HH:MM(:SS)? or YYYY/MM/DD HH:MM(:SS)?
+  const ymdTime = /\b(\d{4})[\/-](\d{2})[\/-](\d{2})[T\s]+(\d{2}):(\d{2})(?::(\d{2}))?\b/.exec(
+    sanitized
+  );
+  if (ymdTime) {
+    const parsed = buildValidatedAddisDateTime(
+      Number.parseInt(ymdTime[1], 10),
+      Number.parseInt(ymdTime[2], 10),
+      Number.parseInt(ymdTime[3], 10),
+      Number.parseInt(ymdTime[4], 10),
+      Number.parseInt(ymdTime[5], 10),
+      ymdTime[6] ? Number.parseInt(ymdTime[6], 10) : 0
+    );
+    if (parsed) return parsed;
+  }
+
+  // 3. Explicit date-only phrasing: "on 22/11/2026", "Date: 2026-11-22", "on 2026-11-22"
+  const contextDmy =
+    /\b(?:on|date|txn\s*date|transaction\s*date)\s*[:\-]?\s*(\d{2})[\/-](\d{2})[\/-](\d{4})\b/i.exec(
+      sanitized
+    );
+  if (contextDmy) {
+    const parsed = buildValidatedAddisDateTime(
+      Number.parseInt(contextDmy[3], 10),
+      Number.parseInt(contextDmy[2], 10),
+      Number.parseInt(contextDmy[1], 10)
+    );
+    if (parsed) return parsed;
+  }
+
+  const contextYmd =
+    /\b(?:on|date|txn\s*date|transaction\s*date)\s*[:\-]?\s*(\d{4})[\/-](\d{2})[\/-](\d{2})\b/i.exec(
+      sanitized
+    );
+  if (contextYmd) {
+    const parsed = buildValidatedAddisDateTime(
+      Number.parseInt(contextYmd[1], 10),
+      Number.parseInt(contextYmd[2], 10),
+      Number.parseInt(contextYmd[3], 10)
+    );
+    if (parsed) return parsed;
+  }
+
+  return null;
+}
+
 /**
  * Extracts receipt URL and query/path transaction reference offline via string parsing only.
  * Never performs any network request.
@@ -542,6 +650,7 @@ export function parseBoaSms(
   rawSmsText: string,
   options: {
     receivedAtUtc: string;
+    isReceivedAtEstimated?: boolean;
     accounts?: Account[];
     categories?: TransactionCategory[];
   }
@@ -554,6 +663,8 @@ export function parseBoaSms(
 
   const fingerprint = computeSmsFingerprint(trimmed);
   const { receiptUrl, queryRef } = extractReceiptUrlAndRef(trimmed);
+  const explicitDt = extractExplicitSmsBodyDateTime(trimmed);
+  const isDateEstimated = !explicitDt && Boolean(options.isReceivedAtEstimated);
   const nowIso = options.receivedAtUtc;
   const fallbackAccountId = options.accounts
     ? suggestEtbAccountForProvider('boa', options.accounts)
@@ -599,6 +710,11 @@ export function parseBoaSms(
         ...(accountHint ? { accountHint } : {}),
         ...(merchant ? { counterpartyName: merchant } : {}),
         ...(reportedBalanceCents !== undefined ? { reportedBalanceCents } : {}),
+        ...(explicitDt?.timestampUtcIso
+          ? { transactionTimestampIso: explicitDt.timestampUtcIso }
+          : {}),
+        ...(explicitDt?.dateIso ? { transactionDateIso: explicitDt.dateIso } : {}),
+        ...(isDateEstimated ? { isDateEstimated: true } : {}),
         receivedAtUtc: nowIso,
         confidence: 'unrecognized',
         status: 'unrecognized',
@@ -651,6 +767,11 @@ export function parseBoaSms(
           hasAmountMismatch: false,
           currencyCode: 'ETB',
           ...(accountHint ? { accountHint } : {}),
+          ...(explicitDt?.timestampUtcIso
+            ? { transactionTimestampIso: explicitDt.timestampUtcIso }
+            : {}),
+          ...(explicitDt?.dateIso ? { transactionDateIso: explicitDt.dateIso } : {}),
+          ...(isDateEstimated ? { isDateEstimated: true } : {}),
           receivedAtUtc: nowIso,
           confidence: 'unrecognized',
           status: 'unrecognized',
@@ -688,6 +809,11 @@ export function parseBoaSms(
         ...(accountHint ? { accountHint } : {}),
         ...(counterpartyName ? { counterpartyName } : {}),
         ...(reportedBalanceCents !== undefined ? { reportedBalanceCents } : {}),
+        ...(explicitDt?.timestampUtcIso
+          ? { transactionTimestampIso: explicitDt.timestampUtcIso }
+          : {}),
+        ...(explicitDt?.dateIso ? { transactionDateIso: explicitDt.dateIso } : {}),
+        ...(isDateEstimated ? { isDateEstimated: true } : {}),
         receivedAtUtc: nowIso,
         confidence: queryRef || reportedBalanceCents !== undefined ? 'high' : 'medium',
         status: 'needs_review',
@@ -739,6 +865,11 @@ export function parseBoaSms(
           hasAmountMismatch: false,
           currencyCode: 'ETB',
           ...(accountHint ? { accountHint } : {}),
+          ...(explicitDt?.timestampUtcIso
+            ? { transactionTimestampIso: explicitDt.timestampUtcIso }
+            : {}),
+          ...(explicitDt?.dateIso ? { transactionDateIso: explicitDt.dateIso } : {}),
+          ...(isDateEstimated ? { isDateEstimated: true } : {}),
           receivedAtUtc: nowIso,
           confidence: 'unrecognized',
           status: 'unrecognized',
@@ -776,6 +907,11 @@ export function parseBoaSms(
         ...(accountHint ? { accountHint } : {}),
         ...(counterpartyName ? { counterpartyName } : {}),
         ...(reportedBalanceCents !== undefined ? { reportedBalanceCents } : {}),
+        ...(explicitDt?.timestampUtcIso
+          ? { transactionTimestampIso: explicitDt.timestampUtcIso }
+          : {}),
+        ...(explicitDt?.dateIso ? { transactionDateIso: explicitDt.dateIso } : {}),
+        ...(isDateEstimated ? { isDateEstimated: true } : {}),
         receivedAtUtc: nowIso,
         confidence: queryRef || reportedBalanceCents !== undefined ? 'high' : 'medium',
         status: 'needs_review',
@@ -826,6 +962,7 @@ export function parseCbeSms(
   rawSmsText: string,
   options: {
     receivedAtUtc: string;
+    isReceivedAtEstimated?: boolean;
     accounts?: Account[];
     categories?: TransactionCategory[];
   }
@@ -838,6 +975,8 @@ export function parseCbeSms(
 
   const fingerprint = computeSmsFingerprint(trimmed);
   const { receiptUrl, queryRef } = extractReceiptUrlAndRef(trimmed);
+  const explicitDt = extractExplicitSmsBodyDateTime(trimmed);
+  const isDateEstimated = !explicitDt && Boolean(options.isReceivedAtEstimated);
   const refTokenMatch = /(?:ref(?:erence)?(?:\s*no\.?)?|trx)\s*[:#]?\s*([A-Za-z0-9_-]{6,})/i.exec(
     trimmed
   );
@@ -861,20 +1000,24 @@ export function parseCbeSms(
     const counterpartyHint = maskAccountOrPhoneHint(outgoingMatch[3]);
     const counterpartyName = cleanCounterpartyName(outgoingMatch[4]);
 
-    const serviceChargeMatch = /service\s+charge\s+of\s+ETB\s+([0-9,]+(?:\.[0-9]{1,2})?)/i.exec(
-      trimmed
-    );
-    const vatMatch = /VAT(?:\s*\(\s*\d+(?:\.\d+)?%\s*\))?\s+of\s+ETB\s+([0-9,]+(?:\.[0-9]{1,2})?)/i.exec(
-      trimmed
-    );
-    const disasterMatch =
-      /Disaster\s+Recovery(?:\s+Fund)?(?:\s*\(\s*\d+(?:\.\d+)?%\s*\))?\s+of\s+ETB\s+([0-9,]+(?:\.[0-9]{1,2})?)/i.exec(
+    const serviceChargeMatch =
+      /service\s+charge\s+(?:of|is|:)\s*(?:ETB\s*)?([0-9,]+(?:\.[0-9]{1,2})?)/i.exec(
         trimmed
       );
-    const totalMatch = /with\s+total\s+of\s+ETB\s+([0-9,]+(?:\.[0-9]{1,2})?)/i.exec(trimmed);
-    const balanceMatch = /your\s+current\s+balance\s+is\s+ETB\s+([0-9,]+(?:\.[0-9]{1,2})?)/i.exec(
-      trimmed
-    );
+    const vatMatch =
+      /VAT(?:\s*\(\s*\d+(?:\.\d+)?%\s*\))?\s+(?:of|is|:)\s*(?:ETB\s*)?([0-9,]+(?:\.[0-9]{1,2})?)/i.exec(
+        trimmed
+      );
+    const disasterMatch =
+      /Disaster\s+Recovery(?:\s+Fund)?(?:\s*\(\s*\d+(?:\.\d+)?%\s*\))?\s+(?:of|is|:)\s*(?:ETB\s*)?([0-9,]+(?:\.[0-9]{1,2})?)/i.exec(
+        trimmed
+      );
+    const totalMatch =
+      /with\s+total\s+(?:of|is|:)\s*(?:ETB\s*)?([0-9,]+(?:\.[0-9]{1,2})?)/i.exec(trimmed);
+    const balanceMatch =
+      /(?:your\s+current\s+balance|available\s+balance)\s*(?:is|:)\s*(?:ETB\s*)?([0-9,]+(?:\.[0-9]{1,2})?)/i.exec(
+        trimmed
+      );
 
     if (!principalCents || principalCents <= 0) {
       return {
@@ -895,6 +1038,11 @@ export function parseCbeSms(
           hasAmountMismatch: false,
           currencyCode: 'ETB',
           ...(accountHint ? { accountHint } : {}),
+          ...(explicitDt?.timestampUtcIso
+            ? { transactionTimestampIso: explicitDt.timestampUtcIso }
+            : {}),
+          ...(explicitDt?.dateIso ? { transactionDateIso: explicitDt.dateIso } : {}),
+          ...(isDateEstimated ? { isDateEstimated: true } : {}),
           receivedAtUtc: nowIso,
           confidence: 'unrecognized',
           status: 'unrecognized',
@@ -925,6 +1073,39 @@ export function parseCbeSms(
       ? (parseSmsAmountToCents(balanceMatch[1]) ?? undefined)
       : undefined;
 
+    const matchedDestinationId = options.accounts
+      ? suggestTransferDestinationAccount(
+          {
+            id: '',
+            provider: 'cbe',
+            fingerprint,
+            suggestedType: 'transfer',
+            direction: 'outgoing',
+            principalCents,
+            serviceFeeCents,
+            vatCents,
+            otherChargesCents,
+            hasAmountMismatch,
+            currencyCode: 'ETB',
+            counterpartyName,
+            counterpartyHint,
+            suggestedAccountId: matchedAccountId,
+            receivedAtUtc: nowIso,
+            confidence: 'high',
+            status: 'needs_review',
+            isNonLedgerNotice: false,
+            rawSmsText: trimmed,
+            createdAt: nowIso,
+            updatedAt: nowIso,
+          },
+          options.accounts
+        )
+      : undefined;
+
+    const suggestedType: SmsSuggestedTransactionType = matchedDestinationId
+      ? 'transfer'
+      : 'expense';
+
     const notes: string[] = [];
     if (hasAmountMismatch) {
       notes.push(
@@ -933,9 +1114,12 @@ export function parseCbeSms(
     }
     notes.push('Outgoing CBE transfer can be approved as an Expense or an Internal Transfer.');
 
-    const suggestedCategoryId = options.categories
-      ? suggestCategoryForDraft('expense', options.categories)
-      : 'cat-other-exp';
+    const suggestedCategoryId =
+      suggestedType === 'expense'
+        ? options.categories
+          ? suggestCategoryForDraft('expense', options.categories)
+          : 'cat-other-exp'
+        : undefined;
 
     return {
       kind: 'draft',
@@ -946,7 +1130,7 @@ export function parseCbeSms(
         fingerprint,
         ...(transactionReference ? { transactionReference } : {}),
         ...(receiptUrl ? { receiptUrl } : {}),
-        suggestedType: 'expense',
+        suggestedType,
         direction: 'outgoing',
         principalCents,
         serviceFeeCents,
@@ -959,6 +1143,11 @@ export function parseCbeSms(
         ...(counterpartyName ? { counterpartyName } : {}),
         ...(counterpartyHint ? { counterpartyHint } : {}),
         ...(reportedBalanceCents !== undefined ? { reportedBalanceCents } : {}),
+        ...(explicitDt?.timestampUtcIso
+          ? { transactionTimestampIso: explicitDt.timestampUtcIso }
+          : {}),
+        ...(explicitDt?.dateIso ? { transactionDateIso: explicitDt.dateIso } : {}),
+        ...(isDateEstimated ? { isDateEstimated: true } : {}),
         receivedAtUtc: nowIso,
         confidence: hasAmountMismatch ? 'medium' : 'high',
         status: 'needs_review',
@@ -986,9 +1175,10 @@ export function parseCbeSms(
     const matchedAccountId = options.accounts
       ? suggestEtbAccountForProvider('cbe', options.accounts, accountHint)
       : fallbackAccountId;
-    const balanceMatch = /your\s+current\s+balance\s+is\s+ETB\s+([0-9,]+(?:\.[0-9]{1,2})?)/i.exec(
-      trimmed
-    );
+    const balanceMatch =
+      /(?:your\s+current\s+balance|available\s+balance)\s*(?:is|:)\s*(?:ETB\s*)?([0-9,]+(?:\.[0-9]{1,2})?)/i.exec(
+        trimmed
+      );
     const reportedBalanceCents = balanceMatch?.[1]
       ? (parseSmsAmountToCents(balanceMatch[1]) ?? undefined)
       : undefined;
@@ -1012,6 +1202,11 @@ export function parseCbeSms(
           hasAmountMismatch: false,
           currencyCode: 'ETB',
           ...(accountHint ? { accountHint } : {}),
+          ...(explicitDt?.timestampUtcIso
+            ? { transactionTimestampIso: explicitDt.timestampUtcIso }
+            : {}),
+          ...(explicitDt?.dateIso ? { transactionDateIso: explicitDt.dateIso } : {}),
+          ...(isDateEstimated ? { isDateEstimated: true } : {}),
           receivedAtUtc: nowIso,
           confidence: 'unrecognized',
           status: 'unrecognized',
@@ -1050,8 +1245,211 @@ export function parseCbeSms(
         ...(counterpartyName ? { counterpartyName } : {}),
         ...(counterpartyHint ? { counterpartyHint } : {}),
         ...(reportedBalanceCents !== undefined ? { reportedBalanceCents } : {}),
+        ...(explicitDt?.timestampUtcIso
+          ? { transactionTimestampIso: explicitDt.timestampUtcIso }
+          : {}),
+        ...(explicitDt?.dateIso ? { transactionDateIso: explicitDt.dateIso } : {}),
+        ...(isDateEstimated ? { isDateEstimated: true } : {}),
         receivedAtUtc: nowIso,
         confidence: 'high',
+        status: 'needs_review',
+        isNonLedgerNotice: false,
+        ...(matchedAccountId ? { suggestedAccountId: matchedAccountId } : {}),
+        ...(suggestedCategoryId ? { suggestedCategoryId } : {}),
+        rawSmsText: trimmed,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      },
+    };
+  }
+
+  // 2c. CBE Account Debit alert ("Your account ... was/has been debited with ETB ...")
+  const debitAccountMatch =
+    /your\s+account\s+([0-9*xX]+)\s+(?:was|has\s+been)\s+debited\s+with\s+ETB\s+([0-9,]+(?:\.[0-9]{1,2})?)(?:\s+(?:for|to|at|by)\s+([^.\n]+?))?(?=\.(?:\s|$)|,\s|https?:|$)/is.exec(
+      trimmed
+    );
+  if (debitAccountMatch) {
+    const accountHint = maskAccountOrPhoneHint(debitAccountMatch[1]);
+    const matchedAccountId = options.accounts
+      ? suggestEtbAccountForProvider('cbe', options.accounts, accountHint)
+      : fallbackAccountId;
+    const principalCents = parseSmsAmountToCents(debitAccountMatch[2]);
+    const counterpartyName = cleanCounterpartyName(debitAccountMatch[3]);
+    const balanceMatch =
+      /(?:(?:your\s+)?current\s+balance|available\s+balance)(?:\s+is|:)\s*ETB\s+([0-9,]+(?:\.[0-9]{1,2})?)/i.exec(
+        trimmed
+      );
+    const reportedBalanceCents = balanceMatch?.[1]
+      ? (parseSmsAmountToCents(balanceMatch[1]) ?? undefined)
+      : undefined;
+
+    if (!principalCents || principalCents <= 0) {
+      return {
+        kind: 'draft',
+        provider: 'cbe',
+        draft: {
+          id: buildDeterministicDraftId('cbe', fingerprint, transactionReference),
+          provider: 'cbe',
+          fingerprint,
+          ...(transactionReference ? { transactionReference } : {}),
+          ...(receiptUrl ? { receiptUrl } : {}),
+          suggestedType: 'unknown',
+          direction: 'outgoing',
+          principalCents: 0,
+          serviceFeeCents: 0,
+          vatCents: 0,
+          otherChargesCents: 0,
+          hasAmountMismatch: false,
+          currencyCode: 'ETB',
+          ...(accountHint ? { accountHint } : {}),
+          ...(explicitDt?.timestampUtcIso
+            ? { transactionTimestampIso: explicitDt.timestampUtcIso }
+            : {}),
+          ...(explicitDt?.dateIso ? { transactionDateIso: explicitDt.dateIso } : {}),
+          ...(isDateEstimated ? { isDateEstimated: true } : {}),
+          receivedAtUtc: nowIso,
+          confidence: 'unrecognized',
+          status: 'unrecognized',
+          isNonLedgerNotice: true,
+          parseNotes: 'CBE debit message could not parse a positive ETB amount.',
+          rawSmsText: trimmed,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        },
+      };
+    }
+
+    const suggestedCategoryId = options.categories
+      ? suggestCategoryForDraft('expense', options.categories)
+      : 'cat-other-exp';
+
+    return {
+      kind: 'draft',
+      provider: 'cbe',
+      draft: {
+        id: buildDeterministicDraftId('cbe', fingerprint, transactionReference),
+        provider: 'cbe',
+        fingerprint,
+        ...(transactionReference ? { transactionReference } : {}),
+        ...(receiptUrl ? { receiptUrl } : {}),
+        suggestedType: 'expense',
+        direction: 'outgoing',
+        principalCents,
+        serviceFeeCents: 0,
+        vatCents: 0,
+        otherChargesCents: 0,
+        totalAmountCents: principalCents,
+        hasAmountMismatch: false,
+        currencyCode: 'ETB',
+        ...(accountHint ? { accountHint } : {}),
+        ...(counterpartyName ? { counterpartyName } : {}),
+        ...(reportedBalanceCents !== undefined ? { reportedBalanceCents } : {}),
+        ...(explicitDt?.timestampUtcIso
+          ? { transactionTimestampIso: explicitDt.timestampUtcIso }
+          : {}),
+        ...(explicitDt?.dateIso ? { transactionDateIso: explicitDt.dateIso } : {}),
+        ...(isDateEstimated ? { isDateEstimated: true } : {}),
+        receivedAtUtc: nowIso,
+        confidence: transactionReference || reportedBalanceCents !== undefined ? 'high' : 'medium',
+        status: 'needs_review',
+        isNonLedgerNotice: false,
+        ...(matchedAccountId ? { suggestedAccountId: matchedAccountId } : {}),
+        ...(suggestedCategoryId ? { suggestedCategoryId } : {}),
+        rawSmsText: trimmed,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      },
+    };
+  }
+
+  // 2d. CBE Account Credit alert ("Your account ... was/has been credited with ETB ...")
+  const creditAccountMatch =
+    /your\s+account\s+([0-9*xX]+)\s+(?:was|has\s+been)\s+credited\s+with\s+ETB\s+([0-9,]+(?:\.[0-9]{1,2})?)(?:\s+(?:by|from)\s+([^.\n]+?))?(?=\.(?:\s|$)|,\s|https?:|$)/is.exec(
+      trimmed
+    );
+  if (creditAccountMatch) {
+    const accountHint = maskAccountOrPhoneHint(creditAccountMatch[1]);
+    const matchedAccountId = options.accounts
+      ? suggestEtbAccountForProvider('cbe', options.accounts, accountHint)
+      : fallbackAccountId;
+    const principalCents = parseSmsAmountToCents(creditAccountMatch[2]);
+    const counterpartyName = cleanCounterpartyName(creditAccountMatch[3]);
+    const balanceMatch =
+      /(?:(?:your\s+)?current\s+balance|available\s+balance)(?:\s+is|:)\s*ETB\s+([0-9,]+(?:\.[0-9]{1,2})?)/i.exec(
+        trimmed
+      );
+    const reportedBalanceCents = balanceMatch?.[1]
+      ? (parseSmsAmountToCents(balanceMatch[1]) ?? undefined)
+      : undefined;
+
+    if (!principalCents || principalCents <= 0) {
+      return {
+        kind: 'draft',
+        provider: 'cbe',
+        draft: {
+          id: buildDeterministicDraftId('cbe', fingerprint, transactionReference),
+          provider: 'cbe',
+          fingerprint,
+          ...(transactionReference ? { transactionReference } : {}),
+          ...(receiptUrl ? { receiptUrl } : {}),
+          suggestedType: 'unknown',
+          direction: 'incoming',
+          principalCents: 0,
+          serviceFeeCents: 0,
+          vatCents: 0,
+          otherChargesCents: 0,
+          hasAmountMismatch: false,
+          currencyCode: 'ETB',
+          ...(accountHint ? { accountHint } : {}),
+          ...(explicitDt?.timestampUtcIso
+            ? { transactionTimestampIso: explicitDt.timestampUtcIso }
+            : {}),
+          ...(explicitDt?.dateIso ? { transactionDateIso: explicitDt.dateIso } : {}),
+          ...(isDateEstimated ? { isDateEstimated: true } : {}),
+          receivedAtUtc: nowIso,
+          confidence: 'unrecognized',
+          status: 'unrecognized',
+          isNonLedgerNotice: true,
+          parseNotes: 'CBE credit message could not parse a positive ETB amount.',
+          rawSmsText: trimmed,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        },
+      };
+    }
+
+    const suggestedCategoryId = options.categories
+      ? suggestCategoryForDraft('income', options.categories)
+      : 'cat-other-inc';
+
+    return {
+      kind: 'draft',
+      provider: 'cbe',
+      draft: {
+        id: buildDeterministicDraftId('cbe', fingerprint, transactionReference),
+        provider: 'cbe',
+        fingerprint,
+        ...(transactionReference ? { transactionReference } : {}),
+        ...(receiptUrl ? { receiptUrl } : {}),
+        suggestedType: 'income',
+        direction: 'incoming',
+        principalCents,
+        serviceFeeCents: 0,
+        vatCents: 0,
+        otherChargesCents: 0,
+        totalAmountCents: principalCents,
+        hasAmountMismatch: false,
+        currencyCode: 'ETB',
+        ...(accountHint ? { accountHint } : {}),
+        ...(counterpartyName ? { counterpartyName } : {}),
+        ...(reportedBalanceCents !== undefined ? { reportedBalanceCents } : {}),
+        ...(explicitDt?.timestampUtcIso
+          ? { transactionTimestampIso: explicitDt.timestampUtcIso }
+          : {}),
+        ...(explicitDt?.dateIso ? { transactionDateIso: explicitDt.dateIso } : {}),
+        ...(isDateEstimated ? { isDateEstimated: true } : {}),
+        receivedAtUtc: nowIso,
+        confidence: transactionReference || reportedBalanceCents !== undefined ? 'high' : 'medium',
         status: 'needs_review',
         isNonLedgerNotice: false,
         ...(matchedAccountId ? { suggestedAccountId: matchedAccountId } : {}),
@@ -1100,6 +1498,7 @@ export function parseTelebirrSms(
   rawSmsText: string,
   options: {
     receivedAtUtc: string;
+    isReceivedAtEstimated?: boolean;
     accounts?: Account[];
     categories?: TransactionCategory[];
   }
@@ -1128,7 +1527,9 @@ export function parseTelebirrSms(
     const principalCents = parseSmsAmountToCents(outgoingMatch[1]);
     const counterpartyName = cleanCounterpartyName(outgoingMatch[2] ?? outgoingMatch[4]);
     const counterpartyHint = maskAccountOrPhoneHint(outgoingMatch[3]);
-    const parsedDt = parseAddisAbabaDateTime(outgoingMatch[5]);
+    const parsedDt =
+      parseAddisAbabaDateTime(outgoingMatch[5]) ?? extractExplicitSmsBodyDateTime(trimmed);
+    const isDateEstimated = !parsedDt && Boolean(options.isReceivedAtEstimated);
 
     const serviceFeeMatch =
       /(?:the\s+)?service\s+fee\s+(?:is|of)\s+ETB\s+([0-9,]+(?:\.[0-9]{1,2})?)/i.exec(trimmed);
@@ -1164,6 +1565,11 @@ export function parseTelebirrSms(
           hasAmountMismatch: false,
           currencyCode: 'ETB',
           accountHint: 'Telebirr',
+          ...(parsedDt?.timestampUtcIso
+            ? { transactionTimestampIso: parsedDt.timestampUtcIso }
+            : {}),
+          ...(parsedDt?.dateIso ? { transactionDateIso: parsedDt.dateIso } : {}),
+          ...(isDateEstimated ? { isDateEstimated: true } : {}),
           receivedAtUtc: nowIso,
           confidence: 'unrecognized',
           status: 'unrecognized',
@@ -1217,8 +1623,11 @@ export function parseTelebirrSms(
         ...(counterpartyName ? { counterpartyName } : {}),
         ...(counterpartyHint ? { counterpartyHint } : {}),
         ...(reportedBalanceCents !== undefined ? { reportedBalanceCents } : {}),
-        ...(parsedDt ? { transactionTimestampIso: parsedDt.timestampUtcIso } : {}),
-        ...(parsedDt ? { transactionDateIso: parsedDt.dateIso } : {}),
+        ...(parsedDt?.timestampUtcIso
+          ? { transactionTimestampIso: parsedDt.timestampUtcIso }
+          : {}),
+        ...(parsedDt?.dateIso ? { transactionDateIso: parsedDt.dateIso } : {}),
+        ...(isDateEstimated ? { isDateEstimated: true } : {}),
         receivedAtUtc: nowIso,
         confidence: hasAmountMismatch
           ? 'medium'
@@ -1250,7 +1659,9 @@ export function parseTelebirrSms(
     const principalCents = parseSmsAmountToCents(incomingMatch[1]);
     const counterpartyName = cleanCounterpartyName(incomingMatch[2] ?? incomingMatch[4]);
     const counterpartyHint = maskAccountOrPhoneHint(incomingMatch[3]);
-    const parsedDt = parseAddisAbabaDateTime(incomingMatch[5]);
+    const parsedDt =
+      parseAddisAbabaDateTime(incomingMatch[5]) ?? extractExplicitSmsBodyDateTime(trimmed);
+    const isDateEstimated = !parsedDt && Boolean(options.isReceivedAtEstimated);
     const balanceMatch =
       /your\s+current\s+(?:E-Money\s+Account\s+)?balance\s+is\s+ETB\s+([0-9,]+(?:\.[0-9]{1,2})?)/i.exec(
         trimmed
@@ -1278,6 +1689,11 @@ export function parseTelebirrSms(
           hasAmountMismatch: false,
           currencyCode: 'ETB',
           accountHint: 'Telebirr',
+          ...(parsedDt?.timestampUtcIso
+            ? { transactionTimestampIso: parsedDt.timestampUtcIso }
+            : {}),
+          ...(parsedDt?.dateIso ? { transactionDateIso: parsedDt.dateIso } : {}),
+          ...(isDateEstimated ? { isDateEstimated: true } : {}),
           receivedAtUtc: nowIso,
           confidence: 'unrecognized',
           status: 'unrecognized',
@@ -1316,8 +1732,11 @@ export function parseTelebirrSms(
         ...(counterpartyName ? { counterpartyName } : {}),
         ...(counterpartyHint ? { counterpartyHint } : {}),
         ...(reportedBalanceCents !== undefined ? { reportedBalanceCents } : {}),
-        ...(parsedDt ? { transactionTimestampIso: parsedDt.timestampUtcIso } : {}),
-        ...(parsedDt ? { transactionDateIso: parsedDt.dateIso } : {}),
+        ...(parsedDt?.timestampUtcIso
+          ? { transactionTimestampIso: parsedDt.timestampUtcIso }
+          : {}),
+        ...(parsedDt?.dateIso ? { transactionDateIso: parsedDt.dateIso } : {}),
+        ...(isDateEstimated ? { isDateEstimated: true } : {}),
         receivedAtUtc: nowIso,
         confidence: transactionReference && parsedDt ? 'high' : 'medium',
         status: 'needs_review',
@@ -1370,6 +1789,7 @@ export function parseFinancialSmsMessage(
   options: {
     providerHint?: SmsProvider;
     receivedAtUtc: string;
+    isReceivedAtEstimated?: boolean;
     accounts?: Account[];
     categories?: TransactionCategory[];
   }
@@ -1386,6 +1806,8 @@ export function parseFinancialSmsMessage(
   if (!detected) {
     const fingerprint = computeSmsFingerprint(trimmed);
     const { receiptUrl, queryRef } = extractReceiptUrlAndRef(trimmed);
+    const explicitDt = extractExplicitSmsBodyDateTime(trimmed);
+    const isDateEstimated = !explicitDt && Boolean(options.isReceivedAtEstimated);
     // Still check generic security/PIN/OTP/promo noise
     if (hasNonTransactionalNoiseMarker(trimmed)) {
       return {
@@ -1409,6 +1831,11 @@ export function parseFinancialSmsMessage(
         otherChargesCents: 0,
         hasAmountMismatch: false,
         currencyCode: 'ETB',
+        ...(explicitDt?.timestampUtcIso
+          ? { transactionTimestampIso: explicitDt.timestampUtcIso }
+          : {}),
+        ...(explicitDt?.dateIso ? { transactionDateIso: explicitDt.dateIso } : {}),
+        ...(isDateEstimated ? { isDateEstimated: true } : {}),
         receivedAtUtc: options.receivedAtUtc,
         confidence: 'unrecognized',
         status: 'unrecognized',
@@ -1564,6 +1991,13 @@ export function buildDefaultDraftDescription(draft: FinanceSmsDraft): string {
 
 export const SMS_FEE_DEFAULT_CATEGORY_ID = 'cat-fees';
 
+export function resolveDraftDateSource(draft: FinanceSmsDraft): SmsDateSource {
+  const explicit = draft.transactionDateIso ? CalendarDate.tryParse(draft.transactionDateIso) : null;
+  if (explicit) return 'sms_body';
+  if (draft.isDateEstimated === true) return 'import_fallback';
+  return 'sms_timestamp';
+}
+
 export function resolveDefaultDraftOccurrenceDate(draft: FinanceSmsDraft): string {
   const explicit = draft.transactionDateIso ? CalendarDate.tryParse(draft.transactionDateIso) : null;
   if (explicit) return explicit.toIsoString();
@@ -1578,6 +2012,224 @@ export function resolveDefaultDraftOccurrenceDate(draft: FinanceSmsDraft): strin
     if (parsed) return parsed.toIsoString();
   }
   return CalendarDate.today().toIsoString();
+}
+
+const UNSAFE_REPAIR_NOTE =
+  'Automatic repair could not safely reconstruct this draft from stored raw SMS text; please verify amounts, accounts, and date manually before approving.';
+
+/**
+ * Safely and idempotently repairs an existing unapproved SMS draft from its stored `rawSmsText`.
+ * - NEVER modifies `approved` drafts or ledger postings.
+ * - NEVER alters `dismissed` drafts.
+ * - Preserves `id`, `fingerprint`, `transactionReference`, `receivedAtUtc`, and `createdAt`.
+ * - Leaves unparseable/corrupt pending drafts for manual review with an explanation in `parseNotes`.
+ */
+export function repairExistingSmsDraft(
+  existing: FinanceSmsDraft,
+  options?: {
+    accounts?: Account[];
+    categories?: TransactionCategory[];
+    nowIso?: string;
+    upgradeReceivedAtUtc?: string;
+    upgradeIsDateEstimated?: boolean;
+  }
+): { draft: FinanceSmsDraft; changed: boolean; unrecoverableReason?: string } {
+  if (existing.status === 'approved' || existing.status === 'dismissed') {
+    return { draft: existing, changed: false };
+  }
+
+  const nextReceivedAtUtc =
+    existing.isDateEstimated === true &&
+    options?.upgradeIsDateEstimated === false &&
+    options.upgradeReceivedAtUtc
+      ? options.upgradeReceivedAtUtc
+      : existing.receivedAtUtc;
+  const nextIsReceivedEstimated =
+    nextReceivedAtUtc !== existing.receivedAtUtc
+      ? false
+      : existing.isDateEstimated === true;
+
+  const trimmedRaw = existing.rawSmsText.trim();
+  if (!trimmedRaw) {
+    const existingNotes = existing.parseNotes?.trim() || '';
+    if (existingNotes.includes(UNSAFE_REPAIR_NOTE)) {
+      return {
+        draft: existing,
+        changed: false,
+        unrecoverableReason: 'Stored raw SMS text is empty.',
+      };
+    }
+    const nextNotes = existingNotes ? `${existingNotes} ${UNSAFE_REPAIR_NOTE}` : UNSAFE_REPAIR_NOTE;
+    const nowIso = options?.nowIso ?? EthiopiaClock.nowUtc().toISOString();
+    return {
+      draft: {
+        ...existing,
+        parseNotes: nextNotes,
+        updatedAt: nowIso,
+      },
+      changed: true,
+      unrecoverableReason: 'Stored raw SMS text is empty.',
+    };
+  }
+
+  const outcome = parseFinancialSmsMessage(trimmedRaw, {
+    providerHint: existing.provider !== 'unknown' ? existing.provider : undefined,
+    receivedAtUtc: nextReceivedAtUtc,
+    isReceivedAtEstimated: nextIsReceivedEstimated,
+    accounts: options?.accounts,
+    categories: options?.categories,
+  });
+
+  if (
+    outcome.kind !== 'draft' ||
+    !outcome.draft ||
+    (existing.status === 'needs_review' &&
+      (outcome.draft.status === 'unrecognized' ||
+        outcome.draft.isNonLedgerNotice ||
+        outcome.draft.principalCents <= 0))
+  ) {
+    // Cannot safely reconstruct pending draft: leave amounts/status for manual review and explain why.
+    const existingNotes = existing.parseNotes?.trim() || '';
+    if (existingNotes.includes(UNSAFE_REPAIR_NOTE)) {
+      return {
+        draft: existing,
+        changed: false,
+        unrecoverableReason: outcome.reason || 'Unparseable stored raw SMS text.',
+      };
+    }
+    const nextNotes = existingNotes ? `${existingNotes} ${UNSAFE_REPAIR_NOTE}` : UNSAFE_REPAIR_NOTE;
+    const nowIso = options?.nowIso ?? EthiopiaClock.nowUtc().toISOString();
+    return {
+      draft: {
+        ...existing,
+        parseNotes: nextNotes,
+        updatedAt: nowIso,
+      },
+      changed: true,
+      unrecoverableReason: outcome.reason || 'Unparseable stored raw SMS text.',
+    };
+  }
+
+  const reparsed = outcome.draft;
+  const resolvedRef = existing.transactionReference?.trim() || reparsed.transactionReference;
+  const resolvedReceiptUrl = existing.receiptUrl?.trim() || reparsed.receiptUrl;
+  const resolvedIsDateEstimated = !reparsed.transactionDateIso && nextIsReceivedEstimated;
+
+  // Preserve explicit user review choices when still valid, while correcting stale/unknown/changed-hint fields
+  const accounts = options?.accounts;
+  const categories = options?.categories;
+  const isAccountValid = (accId?: string) =>
+    Boolean(
+      accId &&
+        (!accounts ||
+          accounts.length === 0 ||
+          accounts.some((a) => a.id === accId && isActiveVerifiedEtbAccount(a)))
+    );
+
+  const hintChanged = existing.accountHint !== reparsed.accountHint;
+  const resolvedSuggestedAccountId =
+    hintChanged || !isAccountValid(existing.suggestedAccountId)
+      ? (reparsed.suggestedAccountId ??
+        (isAccountValid(existing.suggestedAccountId) ? existing.suggestedAccountId : undefined))
+      : existing.suggestedAccountId;
+
+  const isEditedByUser = existing.updatedAt !== existing.createdAt;
+  const hasAccountsContext = Boolean(accounts && accounts.length > 0);
+  const resolvedSuggestedType: SmsSuggestedTransactionType =
+    existing.suggestedType === 'unknown' ||
+    existing.status === 'unrecognized' ||
+    existing.direction !== reparsed.direction ||
+    (hasAccountsContext && !isEditedByUser)
+      ? reparsed.suggestedType
+      : existing.suggestedType;
+
+  const isCatValid = (catId?: string) =>
+    Boolean(
+      catId &&
+        (!categories ||
+          categories.length === 0 ||
+          categories.some((c) => c.id === catId && !c.isArchived))
+    );
+  const resolvedSuggestedCategoryId =
+    resolvedSuggestedType === 'transfer'
+      ? undefined
+      : isCatValid(existing.suggestedCategoryId)
+        ? existing.suggestedCategoryId
+        : reparsed.suggestedCategoryId;
+
+  const nextDraftBase: FinanceSmsDraft = {
+    ...existing,
+    provider: reparsed.provider,
+    transactionReference: resolvedRef,
+    receiptUrl: resolvedReceiptUrl,
+    suggestedType: resolvedSuggestedType,
+    direction: reparsed.direction,
+    principalCents: reparsed.principalCents,
+    serviceFeeCents: reparsed.serviceFeeCents,
+    vatCents: reparsed.vatCents,
+    otherChargesCents: reparsed.otherChargesCents,
+    totalAmountCents: reparsed.totalAmountCents,
+    hasAmountMismatch: reparsed.hasAmountMismatch,
+    currencyCode: reparsed.currencyCode,
+    accountHint: reparsed.accountHint,
+    counterpartyName: reparsed.counterpartyName,
+    counterpartyHint: reparsed.counterpartyHint,
+    reportedBalanceCents: reparsed.reportedBalanceCents,
+    transactionTimestampIso: reparsed.transactionTimestampIso,
+    transactionDateIso: reparsed.transactionDateIso,
+    ...(resolvedIsDateEstimated ? { isDateEstimated: true } : { isDateEstimated: undefined }),
+    receivedAtUtc: nextReceivedAtUtc,
+    confidence: reparsed.confidence,
+    status: reparsed.status,
+    isNonLedgerNotice: reparsed.isNonLedgerNotice,
+    parseNotes: reparsed.parseNotes,
+    suggestedAccountId: resolvedSuggestedAccountId,
+    suggestedCategoryId: resolvedSuggestedCategoryId,
+  };
+  if (nextDraftBase.isDateEstimated === undefined) {
+    delete nextDraftBase.isDateEstimated;
+  }
+
+  const changed =
+    existing.provider !== nextDraftBase.provider ||
+    (existing.transactionReference ?? undefined) !== (nextDraftBase.transactionReference ?? undefined) ||
+    (existing.receiptUrl ?? undefined) !== (nextDraftBase.receiptUrl ?? undefined) ||
+    existing.suggestedType !== nextDraftBase.suggestedType ||
+    existing.direction !== nextDraftBase.direction ||
+    existing.principalCents !== nextDraftBase.principalCents ||
+    existing.serviceFeeCents !== nextDraftBase.serviceFeeCents ||
+    existing.vatCents !== nextDraftBase.vatCents ||
+    existing.otherChargesCents !== nextDraftBase.otherChargesCents ||
+    (existing.totalAmountCents ?? undefined) !== (nextDraftBase.totalAmountCents ?? undefined) ||
+    existing.hasAmountMismatch !== nextDraftBase.hasAmountMismatch ||
+    existing.currencyCode !== nextDraftBase.currencyCode ||
+    (existing.accountHint ?? undefined) !== (nextDraftBase.accountHint ?? undefined) ||
+    (existing.counterpartyName ?? undefined) !== (nextDraftBase.counterpartyName ?? undefined) ||
+    (existing.counterpartyHint ?? undefined) !== (nextDraftBase.counterpartyHint ?? undefined) ||
+    (existing.reportedBalanceCents ?? undefined) !== (nextDraftBase.reportedBalanceCents ?? undefined) ||
+    (existing.transactionTimestampIso ?? undefined) !==
+      (nextDraftBase.transactionTimestampIso ?? undefined) ||
+    (existing.transactionDateIso ?? undefined) !== (nextDraftBase.transactionDateIso ?? undefined) ||
+    Boolean(existing.isDateEstimated) !== Boolean(nextDraftBase.isDateEstimated) ||
+    existing.receivedAtUtc !== nextDraftBase.receivedAtUtc ||
+    existing.confidence !== nextDraftBase.confidence ||
+    existing.status !== nextDraftBase.status ||
+    existing.isNonLedgerNotice !== nextDraftBase.isNonLedgerNotice ||
+    (existing.parseNotes ?? undefined) !== (nextDraftBase.parseNotes ?? undefined) ||
+    (existing.suggestedAccountId ?? undefined) !== (nextDraftBase.suggestedAccountId ?? undefined) ||
+    (existing.suggestedCategoryId ?? undefined) !== (nextDraftBase.suggestedCategoryId ?? undefined);
+
+  if (!changed) {
+    return { draft: existing, changed: false };
+  }
+
+  return {
+    draft: {
+      ...nextDraftBase,
+      updatedAt: options?.nowIso ?? EthiopiaClock.nowUtc().toISOString(),
+    },
+    changed: true,
+  };
 }
 
 export interface SmsDraftApprovalInput {

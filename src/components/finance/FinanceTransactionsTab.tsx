@@ -31,6 +31,7 @@ import {
   SharedCommitmentSettlement,
   SimpleTransaction,
   summarizeDirectExpense,
+  summarizeTransferEntry,
   TransactionCategory,
 } from '../../domain/financeV7Engine';
 import {
@@ -286,14 +287,15 @@ export function FinanceTransactionsTab({
       postings: list,
       accountById,
     });
-    const destTransferPosting =
-      entry.entryType === 'transfer'
-        ? list.find((p) => p.direction === 'debit' && !accountById.get(p.accountId)?.isSystem)
-        : undefined;
+    const transferSummary = summarizeTransferEntry({
+      entry,
+      postings: list,
+      accountById,
+    });
     const maxAmount = expenseSummary.isDirectExpense
       ? expenseSummary.totalOutflowCents
-      : destTransferPosting
-      ? destTransferPosting.amountCents
+      : transferSummary.isTransfer
+      ? transferSummary.principalCents
       : list.reduce((m, p) => Math.max(m, p.amountCents), 0);
     const hasExpenseDebit = list.some(
       (p) =>
@@ -378,14 +380,27 @@ export function FinanceTransactionsTab({
             .join(' / ')
         : `${centsToInputText(maxAmount)} (${classification!.touchedCurrencies.join('/')})`
       : formatCurrencyCents(maxAmount, effectiveCurrency);
-    const feeCents = expenseSummary.isDirectExpense ? expenseSummary.feeCents : 0;
+    const feeCents = expenseSummary.isDirectExpense
+      ? expenseSummary.feeCents
+      : transferSummary.isTransfer
+      ? transferSummary.feeCents
+      : 0;
     const principalCents = expenseSummary.isDirectExpense
       ? expenseSummary.principalCents
+      : transferSummary.isTransfer
+      ? transferSummary.principalCents
+      : maxAmount;
+    const totalOutflowCents = transferSummary.isTransfer
+      ? transferSummary.totalOutflowCents
       : maxAmount;
     const formattedFee =
       feeCents > 0 && !isMixed ? formatCurrencyCents(feeCents, effectiveCurrency) : undefined;
     const formattedPrincipal =
       feeCents > 0 && !isMixed ? formatCurrencyCents(principalCents, effectiveCurrency) : undefined;
+    const formattedTotalOutflow =
+      transferSummary.isTransfer && feeCents > 0 && !isMixed
+        ? formatCurrencyCents(totalOutflowCents, effectiveCurrency)
+        : undefined;
     return {
       amountCents: maxAmount,
       principalCents,
@@ -393,7 +408,9 @@ export function FinanceTransactionsTab({
       formattedAmount,
       formattedFee,
       formattedPrincipal,
+      formattedTotalOutflow,
       expenseSummary,
+      transferSummary,
       transferEndpoints,
       isMixed,
       isRefund,
@@ -753,7 +770,9 @@ export function FinanceTransactionsTab({
                       <>
                         <span aria-hidden="true">·</span>
                         <span>
-                          Includes {info.formattedFee} fee (Principal {info.formattedPrincipal})
+                          {info.transferSummary.isTransfer && info.formattedTotalOutflow
+                            ? `Source debited ${info.formattedTotalOutflow} · Includes ${info.formattedFee} fee${info.transferSummary.feeNote ? ` · ${info.transferSummary.feeNote}` : ''}`
+                            : `Includes ${info.formattedFee} fee (Principal ${info.formattedPrincipal})`}
                         </span>
                       </>
                     )}
@@ -969,6 +988,11 @@ export function FinanceTransactionsTab({
                             ? ` · ${resolveCategoryDisplayName(categories, p.categoryId)}`
                             : ''}
                         </div>
+                        {p.note && p.note.trim().length > 0 && (
+                          <div className="text-[11px] text-[var(--dw-text-secondary)] mt-0.5 break-words">
+                            {p.note}
+                          </div>
+                        )}
                       </div>
                       <span className="font-mono tabular-nums font-semibold text-[var(--dw-text-primary)]">
                         {formatCurrencyCents(p.amountCents, postingCur)}
@@ -1007,9 +1031,15 @@ export function FinanceTransactionsTab({
             })()}
 
             {(() => {
+              const inspectPostings = postingsByEntry.get(inspectEntry.id) || [];
               const inspectExpenseSummary = summarizeDirectExpense({
                 entry: inspectEntry,
-                postings: postingsByEntry.get(inspectEntry.id) || [],
+                postings: inspectPostings,
+                accountById,
+              });
+              const inspectTransferSummary = summarizeTransferEntry({
+                entry: inspectEntry,
+                postings: inspectPostings,
                 accountById,
               });
               const refundSum = getExpenseRefundSummaryV7({
@@ -1026,6 +1056,13 @@ export function FinanceTransactionsTab({
                     <DaywellStatusBanner
                       tone="info"
                       message={`Principal ${formatCurrencyCents(inspectExpenseSummary.principalCents, 'ETB')} + Fee ${formatCurrencyCents(inspectExpenseSummary.feeCents, 'ETB')} = Total deduction ${formatCurrencyCents(inspectExpenseSummary.totalOutflowCents, 'ETB')}.`}
+                    />
+                  )}
+                  {inspectTransferSummary.isTransfer && inspectTransferSummary.feeCents > 0 && (
+                    <DaywellStatusBanner
+                      tone="info"
+                      title="Transfer Fee Breakdown"
+                      message={`Destination credited ${formatCurrencyCents(inspectTransferSummary.principalCents, 'ETB')} + Fees ${formatCurrencyCents(inspectTransferSummary.feeCents, 'ETB')} = Source debited ${formatCurrencyCents(inspectTransferSummary.totalOutflowCents, 'ETB')}.${inspectTransferSummary.feeNote ? ` ${inspectTransferSummary.feeNote}.` : ''}`}
                     />
                   )}
                   {refundSum.eligible && refundSum.refundedCents > 0 && (

@@ -1926,6 +1926,17 @@ export interface DirectExpenseSummary {
   paidAccountId?: string;
 }
 
+export interface TransferEntrySummary {
+  isTransfer: boolean;
+  principalCents: number;
+  feeCents: number;
+  totalOutflowCents: number;
+  sourceAccountId?: string;
+  destinationAccountId?: string;
+  feeCategoryId?: string;
+  feeNote?: string;
+}
+
 export function isExpenseFeePosting(posting: Pick<Posting, 'id'>): boolean {
   return posting.id.endsWith('-post-dr-fee') || posting.id.endsWith('-dr-fee');
 }
@@ -2127,6 +2138,65 @@ export function summarizeDirectExpense(params: {
     primaryCategoryId: principalDebits.find((p) => p.categoryId)?.categoryId,
     feeCategoryId: feeDebits.find((p) => p.categoryId)?.categoryId,
     paidAccountId: paidCreditPosting.accountId,
+  };
+}
+
+/**
+ * Summarizes a transfer entry into destination-credited principal, optional transfer fees,
+ * itemized fee breakdown note, and total source-account deduction.
+ */
+export function summarizeTransferEntry(params: {
+  entry: JournalEntry;
+  postings: Posting[];
+  accountById: Map<string, Account>;
+}): TransferEntrySummary {
+  const { entry, postings, accountById } = params;
+  if (entry.entryType !== 'transfer') {
+    return {
+      isTransfer: false,
+      principalCents: 0,
+      feeCents: 0,
+      totalOutflowCents: 0,
+    };
+  }
+
+  const isSystemAccountId = (accId: string) =>
+    SYSTEM_CONTROL_ACCOUNT_ID_SET.has(accId) || Boolean(accountById.get(accId)?.isSystem);
+  const isExpenseAcc = (accId: string) =>
+    accId === SYSTEM_CONTROL_ACCOUNT_IDS.expense ||
+    accountById.get(accId)?.type === 'expense';
+
+  const destDebits = postings.filter(
+    (p) => p.direction === 'debit' && !isSystemAccountId(p.accountId)
+  );
+  const sourceCredits = postings.filter(
+    (p) => p.direction === 'credit' && !isSystemAccountId(p.accountId)
+  );
+  const feeDebits = postings.filter(
+    (p) => p.direction === 'debit' && isExpenseAcc(p.accountId) && isExpenseFeePosting(p)
+  );
+
+  const feeCents = feeDebits.reduce((sum, p) => sum + p.amountCents, 0);
+  const destSum = destDebits.reduce((sum, p) => sum + p.amountCents, 0);
+  const sourceSum = sourceCredits.reduce((sum, p) => sum + p.amountCents, 0);
+  const principalCents =
+    destSum > 0 ? destSum : Math.max(0, sourceSum - feeCents);
+  const totalOutflowCents =
+    sourceSum > 0 ? sourceSum : principalCents + feeCents;
+
+  const feeNotes = feeDebits
+    .map((p) => p.note?.trim())
+    .filter((n): n is string => Boolean(n));
+
+  return {
+    isTransfer: true,
+    principalCents,
+    feeCents,
+    totalOutflowCents,
+    sourceAccountId: sourceCredits.length === 1 ? sourceCredits[0].accountId : undefined,
+    destinationAccountId: destDebits.length === 1 ? destDebits[0].accountId : undefined,
+    feeCategoryId: feeDebits.find((p) => p.categoryId)?.categoryId,
+    feeNote: feeNotes.length > 0 ? feeNotes.join(' · ') : undefined,
   };
 }
 

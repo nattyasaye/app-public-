@@ -88,8 +88,10 @@ import {
   SettlementAllocation,
   SimpleTransaction,
   summarizeDirectExpense,
+  summarizeTransferEntry,
   TransactionCategory,
   TransferDisplayEndpoints,
+  TransferEntrySummary,
   validateBalancedEntry,
 } from './doubleEntryFinance';
 
@@ -3706,6 +3708,7 @@ export {
   resolveCommitmentCurrencyStatus,
   resolveTransferDisplayEndpoints,
   summarizeDirectExpense,
+  summarizeTransferEntry,
 };
 export type {
   Account,
@@ -3726,6 +3729,7 @@ export type {
   SimpleTransaction,
   TransactionCategory,
   TransferDisplayEndpoints,
+  TransferEntrySummary,
   SharedBudget,
   SharedCategory,
   SharedCommitment,

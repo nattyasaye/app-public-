@@ -399,6 +399,28 @@ class DirectExpenseSummary {
   });
 }
 
+class TransferEntrySummary {
+  final bool isTransfer;
+  final int principalCents;
+  final int feeCents;
+  final int totalOutflowCents;
+  final String? sourceAccountId;
+  final String? destinationAccountId;
+  final String? feeCategoryId;
+  final String? feeNote;
+
+  const TransferEntrySummary({
+    required this.isTransfer,
+    required this.principalCents,
+    required this.feeCents,
+    required this.totalOutflowCents,
+    this.sourceAccountId,
+    this.destinationAccountId,
+    this.feeCategoryId,
+    this.feeNote,
+  });
+}
+
 class AccountModel {
   final String id;
   final String name;
@@ -4117,6 +4139,90 @@ class DoubleEntryEngine {
       primaryCategoryId: primaryCategoryId,
       feeCategoryId: feeCategoryId,
       paidAccountId: paidCreditPosting.accountId,
+    );
+  }
+
+  /// Summarizes a transfer entry into destination-credited principal, optional
+  /// transfer fees, itemized fee note, and total source-account deduction.
+  static TransferEntrySummary summarizeTransferEntry({
+    required JournalEntryModel entry,
+    required List<PostingModel> postings,
+    required Iterable<AccountModel> accounts,
+  }) {
+    if (entry.entryType != EntryType.transfer) {
+      return const TransferEntrySummary(
+        isTransfer: false,
+        principalCents: 0,
+        feeCents: 0,
+        totalOutflowCents: 0,
+      );
+    }
+
+    final accountById = {for (final a in accounts) a.id: a};
+    bool isSystemAccountId(String id) =>
+        SystemControlAccounts.isSystemControlId(id) ||
+        (accountById[id]?.isSystem ?? false);
+    bool isExpenseAcc(String id) =>
+        id == SystemControlAccounts.expense ||
+        accountById[id]?.type == AccountType.expense;
+
+    final destDebits = postings
+        .where(
+          (p) =>
+              p.direction == PostingDirection.debit &&
+              !isSystemAccountId(p.accountId),
+        )
+        .toList(growable: false);
+    final sourceCredits = postings
+        .where(
+          (p) =>
+              p.direction == PostingDirection.credit &&
+              !isSystemAccountId(p.accountId),
+        )
+        .toList(growable: false);
+    final feeDebits = postings
+        .where(
+          (p) =>
+              p.direction == PostingDirection.debit &&
+              isExpenseAcc(p.accountId) &&
+              isExpenseFeePosting(p),
+        )
+        .toList(growable: false);
+
+    final feeCents = feeDebits.fold<int>(0, (sum, p) => sum + p.amountCents);
+    final destSum = destDebits.fold<int>(0, (sum, p) => sum + p.amountCents);
+    final sourceSum =
+        sourceCredits.fold<int>(0, (sum, p) => sum + p.amountCents);
+    final principalCents = destSum > 0
+        ? destSum
+        : (sourceSum > feeCents ? sourceSum - feeCents : 0);
+    final totalOutflowCents =
+        sourceSum > 0 ? sourceSum : principalCents + feeCents;
+
+    String? feeCategoryId;
+    for (final p in feeDebits) {
+      if (p.categoryId != null && p.categoryId!.trim().isNotEmpty) {
+        feeCategoryId = p.categoryId;
+        break;
+      }
+    }
+    final feeNotes = feeDebits
+        .map((p) => p.note?.trim())
+        .whereType<String>()
+        .where((n) => n.isNotEmpty)
+        .toList(growable: false);
+
+    return TransferEntrySummary(
+      isTransfer: true,
+      principalCents: principalCents,
+      feeCents: feeCents,
+      totalOutflowCents: totalOutflowCents,
+      sourceAccountId:
+          sourceCredits.length == 1 ? sourceCredits.first.accountId : null,
+      destinationAccountId:
+          destDebits.length == 1 ? destDebits.first.accountId : null,
+      feeCategoryId: feeCategoryId,
+      feeNote: feeNotes.isNotEmpty ? feeNotes.join(' · ') : null,
     );
   }
 

@@ -396,6 +396,7 @@ class FinanceSmsInboxScanner {
       trimmedBody,
       providerHint: identification.provider,
       receivedAtUtc: message.receivedAtUtc,
+      isReceivedAtEstimated: false,
       accounts: accounts,
       categories: categories,
     );

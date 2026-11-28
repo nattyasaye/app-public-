@@ -26,6 +26,7 @@ import {
   FinanceSmsDraft,
   findDuplicateSmsDraft,
   parseFinancialSmsMessage,
+  repairExistingSmsDraft,
   SmsDraftApprovalBuildResult,
   SmsDraftStatus,
   SmsImportBatchSummary,
@@ -342,7 +343,7 @@ export class FinanceSmsService {
     };
   }
 
-  public static loadDrafts(storage?: SmsDraftStorageLike): FinanceSmsDraft[] {
+  private static readRawDrafts(storage?: SmsDraftStorageLike): FinanceSmsDraft[] {
     const store = resolveStorage(storage);
     if (!store) return [];
     this.recoverPendingApproval(store);
@@ -360,6 +361,80 @@ export class FinanceSmsService {
     } catch {
       return [];
     }
+  }
+
+  /**
+   * Reprocesses existing pending (`needs_review` / `unrecognized`) drafts in place from stored `rawSmsText`.
+   * Preserves draft identity, dedup fields, user-set valid selections, `dismissed` drafts, and `approved` drafts/ledger.
+   */
+  public static repairPendingDrafts(options?: {
+    accounts?: Account[];
+    categories?: TransactionCategory[];
+    nowIso?: string;
+    storage?: SmsDraftStorageLike;
+  }): { drafts: FinanceSmsDraft[]; repairedCount: number } {
+    const existing = this.readRawDrafts(options?.storage);
+    if (existing.length === 0) {
+      return { drafts: [], repairedCount: 0 };
+    }
+    let repairedCount = 0;
+    const next = existing.map((draft) => {
+      if (draft.status !== 'needs_review' && draft.status !== 'unrecognized') {
+        return draft;
+      }
+      const res = repairExistingSmsDraft(draft, {
+        accounts: options?.accounts,
+        categories: options?.categories,
+        nowIso: options?.nowIso,
+      });
+      if (res.changed) {
+        repairedCount += 1;
+      }
+      return res.draft;
+    });
+
+    if (repairedCount === 0) {
+      return { drafts: existing, repairedCount: 0 };
+    }
+    const saved = this.saveDrafts(next, options?.storage);
+    return { drafts: saved, repairedCount };
+  }
+
+  public static loadDrafts(
+    storageOrOptions?:
+      | SmsDraftStorageLike
+      | {
+          storage?: SmsDraftStorageLike;
+          accounts?: Account[];
+          categories?: TransactionCategory[];
+          skipRepair?: boolean;
+        }
+  ): FinanceSmsDraft[] {
+    const isStorageLike =
+      storageOrOptions &&
+      typeof (storageOrOptions as SmsDraftStorageLike).getItem === 'function';
+    const storage = isStorageLike
+      ? (storageOrOptions as SmsDraftStorageLike)
+      : (storageOrOptions as { storage?: SmsDraftStorageLike } | undefined)?.storage;
+    const options = isStorageLike
+      ? undefined
+      : (storageOrOptions as
+          | {
+              storage?: SmsDraftStorageLike;
+              accounts?: Account[];
+              categories?: TransactionCategory[];
+              skipRepair?: boolean;
+            }
+          | undefined);
+
+    if (options?.skipRepair) {
+      return this.readRawDrafts(storage);
+    }
+    return this.repairPendingDrafts({
+      storage,
+      accounts: options?.accounts,
+      categories: options?.categories,
+    }).drafts;
   }
 
   public static saveDrafts(
@@ -386,8 +461,13 @@ export class FinanceSmsService {
     categories: TransactionCategory[];
     storage?: SmsDraftStorageLike;
   }): { drafts: FinanceSmsDraft[]; summary: SmsImportBatchSummary } {
-    const existing = this.loadDrafts(params.storage);
+    const existing = this.loadDrafts({
+      storage: params.storage,
+      accounts: params.accounts,
+      categories: params.categories,
+    });
     const known = [...existing];
+    const isEstimatedTimestamp = params.receivedAtUtc === undefined;
     const effectiveReceivedAt =
       params.receivedAtUtc ?? EthiopiaClock.nowUtc().toISOString();
 
@@ -406,6 +486,7 @@ export class FinanceSmsService {
       const outcome = parseFinancialSmsMessage(rawMsg, {
         providerHint: params.providerHint,
         receivedAtUtc: effectiveReceivedAt,
+        isReceivedAtEstimated: isEstimatedTimestamp,
         accounts: params.accounts,
         categories: params.categories,
       });
@@ -419,6 +500,24 @@ export class FinanceSmsService {
       const candidate = outcome.draft;
       const dup = findDuplicateSmsDraft(candidate, known);
       if (dup.isDuplicate) {
+        if (
+          dup.existingDraft &&
+          (dup.existingDraft.status === 'needs_review' ||
+            dup.existingDraft.status === 'unrecognized')
+        ) {
+          const repaired = repairExistingSmsDraft(dup.existingDraft, {
+            accounts: params.accounts,
+            categories: params.categories,
+            upgradeReceivedAtUtc: isEstimatedTimestamp ? undefined : effectiveReceivedAt,
+            upgradeIsDateEstimated: isEstimatedTimestamp,
+          });
+          if (repaired.changed) {
+            const idx = known.findIndex((d) => d.id === dup.existingDraft!.id);
+            if (idx !== -1) {
+              known[idx] = repaired.draft;
+            }
+          }
+        }
         duplicateCount += 1;
         duplicateMatches.push({
           reference: candidate.transactionReference ?? dup.existingDraft?.transactionReference,
@@ -461,7 +560,7 @@ export class FinanceSmsService {
     parseNotes?: string;
     storage?: SmsDraftStorageLike;
   }): { drafts: FinanceSmsDraft[]; updatedDraft: FinanceSmsDraft } {
-    const existing = this.loadDrafts(params.storage);
+    const existing = this.loadDrafts({ storage: params.storage, skipRepair: true });
     const idx = existing.findIndex((d) => d.id === params.draftId);
     if (idx === -1) {
       throw new DoubleEntryValidationError(`SMS draft "${params.draftId}" not found.`);
@@ -498,7 +597,7 @@ export class FinanceSmsService {
     draftId: string;
     storage?: SmsDraftStorageLike;
   }): { drafts: FinanceSmsDraft[]; updatedDraft: FinanceSmsDraft } {
-    const existing = this.loadDrafts(params.storage);
+    const existing = this.loadDrafts({ storage: params.storage, skipRepair: true });
     const idx = existing.findIndex((d) => d.id === params.draftId);
     if (idx === -1) {
       throw new DoubleEntryValidationError(`SMS draft "${params.draftId}" not found.`);
@@ -535,7 +634,7 @@ export class FinanceSmsService {
     entryId?: string;
     storage?: SmsDraftStorageLike;
   }): { drafts: FinanceSmsDraft[]; result: SmsDraftApprovalBuildResult } {
-    const existing = this.loadDrafts(params.storage);
+    const existing = this.loadDrafts({ storage: params.storage, skipRepair: true });
     const idx = existing.findIndex((d) => d.id === params.draftId);
     if (idx === -1) {
       throw new DoubleEntryValidationError(`SMS draft "${params.draftId}" not found.`);
@@ -630,7 +729,7 @@ export class FinanceSmsService {
           )
         : params.simpleTransactions;
 
-    const existing = this.loadDrafts(params.storage);
+    const existing = this.loadDrafts({ storage: params.storage, skipRepair: true });
     const idx = existing.findIndex((d) => d.id === params.draftId);
     if (idx === -1) {
       throw new DoubleEntryValidationError(`SMS draft "${params.draftId}" not found.`);

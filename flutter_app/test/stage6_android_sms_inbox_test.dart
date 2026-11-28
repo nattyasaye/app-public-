@@ -1622,5 +1622,98 @@ void main() {
         expect(controller.state.smsDrafts.length, 4);
       },
     );
+
+    test(
+      '11. Repeated Android inbox scans repair pending CBE drafts without duplication, upgrade estimated dates to SMS timestamp, and keep device_sms_estimated_date_draft_ids_json excluded from backups',
+      () async {
+        const cbeExample =
+            'Dear Natnael Asaye Techane You have successfully transferred ETB 145.00 from account 1**9737 to account 1**3509 (Nura Adem Mohammed). Service charge of ETB 0.50 and VAT(15%) of 0.08 and Disaster Recovery(5%) of 0.03 with total of ETB 145.61. Your current balance is ETB 6,611.79.';
+
+        final db = AppDatabase(NativeDatabase.memory());
+        await db.ensureInitialized();
+        final repo = DriftFinanceRepository(db);
+        final smsReceivedUtc = DateTime.utc(2026, 11, 24, 21, 30, 0);
+        final nowUtc = DateTime.utc(2026, 11, 28, 12, 0, 0);
+
+        final fakeService = _FakeSmsInboxService(
+          status: DeviceSmsPermissionStatus.granted,
+          receiveStatus: DeviceSmsPermissionStatus.granted,
+          inboxMessages: <RawDeviceSmsMessage>[
+            RawDeviceSmsMessage(
+              deviceMessageId: 'cbe-repeat-1',
+              senderAddress: 'CBE',
+              body: cbeExample,
+              receivedAtUtc: smsReceivedUtc,
+            ),
+          ],
+        );
+
+        final controller = FinanceController(
+          repository: repo,
+          smsInboxService: fakeService,
+          nowUtcProvider: () => nowUtc,
+        );
+        addTearDown(() async {
+          controller.dispose();
+          await db.close();
+        });
+
+        await controller.completeSetup([
+          AccountModel(
+            id: 'acc-cbe-9737',
+            name: 'CBE Main 9737',
+            type: AccountType.asset,
+            subType: AccountSubType.bank,
+            openingBalanceCents: 675740,
+            openingBalanceDate: '2026-01-01',
+          ),
+          AccountModel(
+            id: 'acc-cbe-3509',
+            name: 'Nura Account 3509',
+            type: AccountType.asset,
+            subType: AccountSubType.bank,
+            openingBalanceCents: 100000,
+            openingBalanceDate: '2026-01-01',
+          ),
+        ]);
+
+        // Simulate an earlier fallback import without SMS timestamp (estimated date)
+        await controller.importSmsMessages(rawMessages: const <String>[cbeExample]);
+        final beforeScan = controller.state.smsDrafts.single;
+        expect(beforeScan.isDateEstimated, isTrue);
+        expect(beforeScan.dateSource, SmsDateSource.importFallback);
+
+        // Android inbox scan finds the same SMS with its authentic Android timestamp
+        final scan1 = await controller.scanSmsInboxNow();
+        expect(scan1.executed, isTrue);
+        expect(scan1.duplicateCount, 1);
+        expect(controller.state.smsDrafts.length, 1);
+
+        final upgraded = controller.state.smsDrafts.single;
+        expect(upgraded.id, beforeScan.id);
+        expect(upgraded.isDateEstimated, isFalse);
+        expect(upgraded.dateSource, SmsDateSource.smsTimestamp);
+        expect(upgraded.receivedAtUtc, smsReceivedUtc);
+        expect(upgraded.principalCents, 14500);
+        expect(upgraded.vatCents, 8);
+        expect(upgraded.otherChargesCents, 3);
+
+        // Repeat scan again -> still 1 draft, nothing undone
+        final scan2 = await controller.scanSmsInboxNow();
+        expect(scan2.executed, isTrue);
+        expect(controller.state.smsDrafts.length, 1);
+        expect(controller.state.smsDrafts.single.principalCents, 14500);
+
+        // Backup & finance-only export must exclude local estimated-date IDs and raw SMS text
+        final fullSnapshot =
+            await DatabasePersistenceCoordinator(db).exportSnapshot();
+        final fullJson = jsonEncode(fullSnapshot);
+        final financeJson = await controller.exportFinanceOnlyJson();
+        expect(fullJson, isNot(contains('device_sms_estimated_date_draft_ids')));
+        expect(financeJson, isNot(contains('device_sms_estimated_date_draft_ids')));
+        expect(fullJson, isNot(contains('Nura Adem Mohammed')));
+        expect(financeJson, isNot(contains('Nura Adem Mohammed')));
+      },
+    );
   });
 }

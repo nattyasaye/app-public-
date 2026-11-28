@@ -4709,16 +4709,80 @@ class DriftFinanceRepository implements IFinanceRepository {
   Future<List<FinanceSmsDraftModel>> getSmsDrafts({
     SmsDraftStatus? status,
   }) async {
-    final query = _db.select(_db.smsDraftsTable)
-      ..orderBy([
-        (tbl) => OrderingTerm.desc(tbl.receivedAtUtc),
-        (tbl) => OrderingTerm.desc(tbl.createdAt),
-      ]);
-    if (status != null) {
-      query.where((tbl) => tbl.status.equals(status.dbValue));
-    }
-    final rows = await query.get();
-    return rows.map(_mapSmsDraftRow).toList(growable: false);
+    return _db.transaction(() async {
+      final estimatedIds = await _readEstimatedDateDraftIds();
+      final allRows = await (_db.select(_db.smsDraftsTable)
+            ..orderBy([
+              (tbl) => OrderingTerm.desc(tbl.receivedAtUtc),
+              (tbl) => OrderingTerm.desc(tbl.createdAt),
+            ]))
+          .get();
+
+      final hasPending = allRows.any(
+        (r) =>
+            r.status == SmsDraftStatus.needsReview.dbValue ||
+            r.status == SmsDraftStatus.unrecognized.dbValue,
+      );
+
+      final List<AccountModel> accounts = hasPending
+          ? await getAccounts(includeArchived: true, includeSystem: true)
+          : const <AccountModel>[];
+      final List<TransactionCategoryModel> categories = hasPending
+          ? await getCategories(includeArchived: true)
+          : const <TransactionCategoryModel>[];
+
+      var estimatedChanged = false;
+      final repairedDrafts = <FinanceSmsDraftModel>[];
+      final nowUtc = EthiopiaClock.nowUtc();
+
+      for (final row in allRows) {
+        final mapped = _mapSmsDraftRow(
+          row,
+          isDateEstimated: estimatedIds.contains(row.id),
+        );
+        if (mapped.status == SmsDraftStatus.needsReview ||
+            mapped.status == SmsDraftStatus.unrecognized) {
+          final repaired = FinanceSmsParsers.repairExistingSmsDraft(
+            mapped,
+            accounts: accounts,
+            categories: categories,
+            nowUtc: nowUtc,
+          );
+          if (repaired.changed) {
+            await _writeRepairedSmsDraftRowInTx(repaired.draft);
+            if (repaired.draft.isDateEstimated) {
+              if (estimatedIds.add(repaired.draft.id)) {
+                estimatedChanged = true;
+              }
+            } else {
+              if (estimatedIds.remove(repaired.draft.id)) {
+                estimatedChanged = true;
+              }
+            }
+          }
+          repairedDrafts.add(repaired.draft);
+        } else {
+          repairedDrafts.add(mapped);
+        }
+      }
+
+      if (estimatedChanged) {
+        await _writeEstimatedDateDraftIds(estimatedIds, now: nowUtc);
+      }
+
+      final filtered = status == null
+          ? repairedDrafts
+          : repairedDrafts
+              .where((d) => d.status == status)
+              .toList(growable: false);
+      final sorted = List<FinanceSmsDraftModel>.from(filtered)
+        ..sort((a, b) {
+          final recCmp = b.receivedAtUtc.compareTo(a.receivedAtUtc);
+          if (recCmp != 0) return recCmp;
+          return b.createdAt.compareTo(a.createdAt);
+        });
+      return List<FinanceSmsDraftModel>.unmodifiable(sorted);
+    });
   }
 
   @override
@@ -4727,14 +4791,24 @@ class DriftFinanceRepository implements IFinanceRepository {
     SmsProvider? providerHint,
     DateTime? receivedAtUtc,
   }) async {
+    final isEstimatedTimestamp = receivedAtUtc == null;
     final effectiveReceivedAt =
         (receivedAtUtc ?? EthiopiaClock.nowUtc()).toUtc();
     return _db.transaction(() async {
       final accounts =
           await getAccounts(includeArchived: true, includeSystem: true);
       final categories = await getCategories(includeArchived: true);
+      final estimatedIds = await _readEstimatedDateDraftIds();
+      var estimatedChanged = false;
       final existingRows = await _db.select(_db.smsDraftsTable).get();
-      final knownDrafts = existingRows.map(_mapSmsDraftRow).toList();
+      final knownDrafts = existingRows
+          .map(
+            (r) => _mapSmsDraftRow(
+              r,
+              isDateEstimated: estimatedIds.contains(r.id),
+            ),
+          )
+          .toList();
 
       var importedCount = 0;
       var unrecognizedCount = 0;
@@ -4748,6 +4822,7 @@ class DriftFinanceRepository implements IFinanceRepository {
           rawMsg,
           providerHint: providerHint,
           receivedAtUtc: effectiveReceivedAt,
+          isReceivedAtEstimated: isEstimatedTimestamp,
           accounts: accounts,
           categories: categories,
         );
@@ -4764,6 +4839,36 @@ class DriftFinanceRepository implements IFinanceRepository {
         final dup =
             FinanceSmsParsers.findDuplicateDraft(candidate, knownDrafts);
         if (dup.isDuplicate) {
+          if (dup.existingDraft != null &&
+              (dup.existingDraft!.status == SmsDraftStatus.needsReview ||
+                  dup.existingDraft!.status == SmsDraftStatus.unrecognized)) {
+            final repaired = FinanceSmsParsers.repairExistingSmsDraft(
+              dup.existingDraft!,
+              accounts: accounts,
+              categories: categories,
+              nowUtc: effectiveReceivedAt,
+              upgradeReceivedAtUtc:
+                  isEstimatedTimestamp ? null : effectiveReceivedAt,
+              upgradeIsDateEstimated: isEstimatedTimestamp,
+            );
+            if (repaired.changed) {
+              await _writeRepairedSmsDraftRowInTx(repaired.draft);
+              final idx =
+                  knownDrafts.indexWhere((d) => d.id == dup.existingDraft!.id);
+              if (idx != -1) {
+                knownDrafts[idx] = repaired.draft;
+              }
+              if (repaired.draft.isDateEstimated) {
+                if (estimatedIds.add(repaired.draft.id)) {
+                  estimatedChanged = true;
+                }
+              } else {
+                if (estimatedIds.remove(repaired.draft.id)) {
+                  estimatedChanged = true;
+                }
+              }
+            }
+          }
           duplicateCount++;
           continue;
         }
@@ -4804,6 +4909,9 @@ class DriftFinanceRepository implements IFinanceRepository {
                 updatedAt: candidate.updatedAt,
               ),
             );
+        if (candidate.isDateEstimated && estimatedIds.add(candidate.id)) {
+          estimatedChanged = true;
+        }
         knownDrafts.add(candidate);
         importedDrafts.add(candidate);
         if (candidate.status == SmsDraftStatus.unrecognized) {
@@ -4811,6 +4919,13 @@ class DriftFinanceRepository implements IFinanceRepository {
         } else {
           importedCount++;
         }
+      }
+
+      if (estimatedChanged) {
+        await _writeEstimatedDateDraftIds(
+          estimatedIds,
+          now: effectiveReceivedAt,
+        );
       }
 
       return SmsImportBatchResult(
@@ -4871,10 +4986,14 @@ class DriftFinanceRepository implements IFinanceRepository {
         ),
       );
 
+      final estimatedIds = await _readEstimatedDateDraftIds();
       final updated = await (_db.select(_db.smsDraftsTable)
             ..where((tbl) => tbl.id.equals(draftId)))
           .getSingle();
-      return _mapSmsDraftRow(updated);
+      return _mapSmsDraftRow(
+        updated,
+        isDateEstimated: estimatedIds.contains(updated.id),
+      );
     });
   }
 
@@ -4903,10 +5022,14 @@ class DriftFinanceRepository implements IFinanceRepository {
         ),
       );
 
+      final estimatedIds = await _readEstimatedDateDraftIds();
       final updated = await (_db.select(_db.smsDraftsTable)
             ..where((tbl) => tbl.id.equals(draftId)))
           .getSingle();
-      return _mapSmsDraftRow(updated);
+      return _mapSmsDraftRow(
+        updated,
+        isDateEstimated: estimatedIds.contains(updated.id),
+      );
     });
   }
 
@@ -4932,7 +5055,11 @@ class DriftFinanceRepository implements IFinanceRepository {
       if (existingRow == null) {
         throw DoubleEntryValidationError('SMS draft "$draftId" not found.');
       }
-      final draft = _mapSmsDraftRow(existingRow);
+      final estimatedIds = await _readEstimatedDateDraftIds();
+      final draft = _mapSmsDraftRow(
+        existingRow,
+        isDateEstimated: estimatedIds.contains(existingRow.id),
+      );
 
       final validationError = FinanceSmsParsers.validateDraftApproval(
         draft: draft,
@@ -5146,12 +5273,22 @@ class DriftFinanceRepository implements IFinanceRepository {
         ),
       );
 
+      if (estimatedIds.remove(draftId)) {
+        await _writeEstimatedDateDraftIds(estimatedIds, now: nowUtc);
+      }
+
       await _syncVaultGoalsInTx();
 
       final updatedRow = await (_db.select(_db.smsDraftsTable)
             ..where((tbl) => tbl.id.equals(draftId)))
           .getSingle();
-      return (draft: _mapSmsDraftRow(updatedRow), entry: entry);
+      return (
+        draft: _mapSmsDraftRow(
+          updatedRow,
+          isDateEstimated: estimatedIds.contains(updatedRow.id),
+        ),
+        entry: entry,
+      );
     });
   }
 
@@ -5170,6 +5307,8 @@ class DriftFinanceRepository implements IFinanceRepository {
       'device_sms_daily_scan_enabled';
   static const String deviceSmsSenderAliasesKey =
       'device_sms_sender_aliases_json';
+  static const String deviceSmsEstimatedDateIdsKey =
+      'device_sms_estimated_date_draft_ids_json';
 
   Future<String?> _readDeviceSmsSetting(String key) async {
     final row = await (_db.select(_db.appSettings)
@@ -5190,6 +5329,73 @@ class DriftFinanceRepository implements IFinanceRepository {
             updatedAt: (now ?? EthiopiaClock.nowUtc()).toUtc(),
           ),
         );
+  }
+
+  Future<Set<String>> _readEstimatedDateDraftIds() async {
+    final raw = await _readDeviceSmsSetting(deviceSmsEstimatedDateIdsKey);
+    if (raw == null || raw.trim().isEmpty) return <String>{};
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is List) {
+        return decoded
+            .whereType<String>()
+            .map((e) => e.trim())
+            .where((e) => e.isNotEmpty)
+            .toSet();
+      }
+    } catch (_) {
+      // Ignore malformed local metadata
+    }
+    return <String>{};
+  }
+
+  Future<void> _writeEstimatedDateDraftIds(
+    Set<String> ids, {
+    DateTime? now,
+  }) async {
+    final sorted = ids.toList()..sort();
+    await _writeDeviceSmsSetting(
+      deviceSmsEstimatedDateIdsKey,
+      jsonEncode(sorted),
+      now: now,
+    );
+  }
+
+  Future<void> _writeRepairedSmsDraftRowInTx(
+    FinanceSmsDraftModel draft,
+  ) async {
+    await (_db.update(_db.smsDraftsTable)
+          ..where((tbl) => tbl.id.equals(draft.id)))
+        .write(
+      SmsDraftsTableCompanion(
+        provider: Value(draft.provider.dbValue),
+        transactionReference: Value(draft.transactionReference),
+        receiptUrl: Value(draft.receiptUrl),
+        suggestedType: Value(draft.suggestedType.dbValue),
+        direction: Value(draft.direction.dbValue),
+        principalCents: Value(draft.principalCents),
+        serviceFeeCents: Value(draft.serviceFeeCents),
+        vatCents: Value(draft.vatCents),
+        otherChargesCents: Value(draft.otherChargesCents),
+        totalAmountCents: Value(draft.totalAmountCents),
+        hasAmountMismatch: Value(draft.hasAmountMismatch),
+        currencyCode: Value(draft.currencyCode),
+        accountHint: Value(draft.accountHint),
+        counterpartyName: Value(draft.counterpartyName),
+        counterpartyHint: Value(draft.counterpartyHint),
+        reportedBalanceCents: Value(draft.reportedBalanceCents),
+        transactionTimestampUtc: Value(draft.transactionTimestampUtc),
+        transactionDateIso: Value(draft.transactionDateIso),
+        receivedAtUtc: Value(draft.receivedAtUtc),
+        confidence: Value(draft.confidence.dbValue),
+        status: Value(draft.status.dbValue),
+        isNonLedgerNotice: Value(draft.isNonLedgerNotice),
+        parseNotes: Value(draft.parseNotes),
+        suggestedAccountId: Value(draft.suggestedAccountId),
+        suggestedCategoryId: Value(draft.suggestedCategoryId),
+        updatedAt: Value(draft.updatedAt),
+      ),
+    );
   }
 
   @override
@@ -5269,8 +5475,16 @@ class DriftFinanceRepository implements IFinanceRepository {
     final accounts =
         await getAccounts(includeArchived: true, includeSystem: true);
     final categories = await getCategories(includeArchived: true);
+    final knownEstimatedIds = await _readEstimatedDateDraftIds();
     final existingRows = await _db.select(_db.smsDraftsTable).get();
-    final knownDrafts = existingRows.map(_mapSmsDraftRow).toList();
+    final knownDrafts = existingRows
+        .map(
+          (r) => _mapSmsDraftRow(
+            r,
+            isDateEstimated: knownEstimatedIds.contains(r.id),
+          ),
+        )
+        .toList();
 
     var lastCommittedCheckpoint =
         initialCheckpoint.lastProcessedReceivedAtUtc?.toUtc();
@@ -5305,6 +5519,33 @@ class DriftFinanceRepository implements IFinanceRepository {
           final dup =
               FinanceSmsParsers.findDuplicateDraft(candidate, knownDrafts);
           if (dup.isDuplicate) {
+            if (dup.existingDraft != null &&
+                (dup.existingDraft!.status == SmsDraftStatus.needsReview ||
+                    dup.existingDraft!.status == SmsDraftStatus.unrecognized)) {
+              final repaired = FinanceSmsParsers.repairExistingSmsDraft(
+                dup.existingDraft!,
+                accounts: accounts,
+                categories: categories,
+                nowUtc: effectiveCompletedAt,
+                upgradeReceivedAtUtc: msg.receivedAtUtc.toUtc(),
+                upgradeIsDateEstimated: false,
+              );
+              if (repaired.changed) {
+                await _writeRepairedSmsDraftRowInTx(repaired.draft);
+                final idx = knownDrafts
+                    .indexWhere((d) => d.id == dup.existingDraft!.id);
+                if (idx != -1) {
+                  knownDrafts[idx] = repaired.draft;
+                }
+                if (repaired.draft.isDateEstimated == false &&
+                    knownEstimatedIds.remove(repaired.draft.id)) {
+                  await _writeEstimatedDateDraftIds(
+                    knownEstimatedIds,
+                    now: effectiveCompletedAt,
+                  );
+                }
+              }
+            }
             duplicateCount++;
           } else {
             await _db.into(_db.smsDraftsTable).insert(
@@ -5568,7 +5809,10 @@ class DriftFinanceRepository implements IFinanceRepository {
     );
   }
 
-  FinanceSmsDraftModel _mapSmsDraftRow(SmsDraftsTableData row) {
+  FinanceSmsDraftModel _mapSmsDraftRow(
+    SmsDraftsTableData row, {
+    bool isDateEstimated = false,
+  }) {
     return FinanceSmsDraftModel(
       id: row.id,
       provider: SmsProvider.fromDbValue(row.provider),
@@ -5591,6 +5835,7 @@ class DriftFinanceRepository implements IFinanceRepository {
       transactionTimestampUtc: row.transactionTimestampUtc,
       transactionDateIso: row.transactionDateIso,
       receivedAtUtc: row.receivedAtUtc,
+      isDateEstimated: isDateEstimated,
       confidence: SmsParseConfidence.fromDbValue(row.confidence),
       status: SmsDraftStatus.fromDbValue(row.status),
       isNonLedgerNotice: row.isNonLedgerNotice,

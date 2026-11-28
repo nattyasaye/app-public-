@@ -14,6 +14,7 @@ import {
   buildDefaultDraftDescription,
   FinanceSmsDraft,
   resolveDefaultDraftOccurrenceDate,
+  resolveDraftDateSource,
   SMS_FEE_DEFAULT_CATEGORY_ID,
   SMS_PROVIDER_LABELS,
   SmsDraftStatus,
@@ -37,6 +38,7 @@ import {
 type DraftFilterTab = SmsDraftStatus | 'all';
 
 interface DraftEditState {
+  sourceUpdatedAt: string;
   finalType: 'expense' | 'income' | 'transfer' | '';
   accountId: string;
   destinationAccountId: string;
@@ -205,6 +207,7 @@ export function FinanceSmsDraftsModal({
           (finalType === 'income' ? 'cat-other-inc' : 'cat-other-exp');
 
     return {
+      sourceUpdatedAt: draft.updatedAt,
       finalType,
       accountId: validSuggestedAcc,
       destinationAccountId: suggestedDest,
@@ -217,7 +220,11 @@ export function FinanceSmsDraftsModal({
   };
 
   const getDraftEdit = (draft: FinanceSmsDraft): DraftEditState => {
-    return editMap[draft.id] ?? buildInitialEditState(draft);
+    const cached = editMap[draft.id];
+    if (cached && cached.sourceUpdatedAt === draft.updatedAt) {
+      return cached;
+    }
+    return buildInitialEditState(draft);
   };
 
   const updateDraftEdit = (
@@ -225,8 +232,18 @@ export function FinanceSmsDraftsModal({
     updater: (prev: DraftEditState) => DraftEditState
   ) => {
     setEditMap((prev) => {
-      const current = prev[draft.id] ?? buildInitialEditState(draft);
-      return { ...prev, [draft.id]: updater(current) };
+      const existing = prev[draft.id];
+      const current =
+        existing && existing.sourceUpdatedAt === draft.updatedAt
+          ? existing
+          : buildInitialEditState(draft);
+      return {
+        ...prev,
+        [draft.id]: {
+          ...updater(current),
+          sourceUpdatedAt: draft.updatedAt,
+        },
+      };
     });
   };
 
@@ -438,6 +455,8 @@ export function FinanceSmsDraftsModal({
                 const statusMeta = statusBadgeMeta(draft.status);
                 const dirMeta = directionBadgeMeta(draft);
                 const feesCents = totalDraftFeesCents(draft);
+                const dateSource = resolveDraftDateSource(draft);
+                const resolvedDateIso = resolveDefaultDraftOccurrenceDate(draft);
                 const isRawExpanded = Boolean(expandedRawIds[draft.id]);
                 const edit = getDraftEdit(draft);
                 const accountPool =
@@ -472,9 +491,22 @@ export function FinanceSmsDraftsModal({
                           />
                         )}
                       </div>
-                      <span className="text-[11px] text-[var(--dw-text-muted)] tabular-nums">
-                        {draft.transactionDateIso || resolveDefaultDraftOccurrenceDate(draft)}
-                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-[11px] text-[var(--dw-text-muted)] tabular-nums">
+                          {resolvedDateIso}
+                        </span>
+                        <DaywellStatusBadge
+                          label={
+                            dateSource === 'sms_body'
+                              ? 'SMS Date'
+                              : dateSource === 'import_fallback'
+                                ? 'Estimated Date'
+                                : 'SMS Timestamp'
+                          }
+                          tone={dateSource === 'import_fallback' ? 'warning' : 'neutral'}
+                          showIcon={false}
+                        />
+                      </div>
                     </div>
 
                     {/* Amount breakdown */}
@@ -863,6 +895,13 @@ export function FinanceSmsDraftsModal({
                             </div>
                           )}
                         </div>
+
+                        {edit.finalType === 'transfer' && feesCents > 0 && (
+                          <DaywellStatusBanner
+                            tone="info"
+                            message={`Transfer accounting: Destination receives ${formatCurrencyCents(draft.principalCents, draft.currencyCode)}, Transfer fees ${formatCurrencyCents(feesCents, draft.currencyCode)}, Source debited ${formatCurrencyCents(draft.principalCents + feesCents, draft.currencyCode)}.`}
+                          />
+                        )}
 
                         {edit.finalType !== 'transfer' && (
                           <div className="text-xs">

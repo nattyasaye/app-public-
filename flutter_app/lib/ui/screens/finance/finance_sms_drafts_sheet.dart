@@ -24,6 +24,7 @@ enum _SmsDraftFilter {
 }
 
 class _DraftEditState {
+  DateTime sourceUpdatedAt;
   SmsSuggestedTransactionType? finalType;
   String? accountId;
   String? destinationAccountId;
@@ -34,6 +35,7 @@ class _DraftEditState {
   String payee;
 
   _DraftEditState({
+    required this.sourceUpdatedAt,
     required this.finalType,
     required this.accountId,
     required this.destinationAccountId,
@@ -122,7 +124,10 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
     required List<TransactionCategoryModel> categories,
   }) {
     final existing = _editMap[draft.id];
-    if (existing != null) return existing;
+    final sourceUpdatedAt = draft.updatedAt.toUtc();
+    if (existing != null && existing.sourceUpdatedAt == sourceUpdatedAt) {
+      return existing;
+    }
 
     final SmsSuggestedTransactionType? finalType =
         (draft.suggestedType == SmsSuggestedTransactionType.expense ||
@@ -159,6 +164,7 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
             : (catType == 'income' ? 'cat-other-inc' : 'cat-other-exp'));
 
     final state = _DraftEditState(
+      sourceUpdatedAt: sourceUpdatedAt,
       finalType: finalType,
       accountId: suggestedAcc,
       destinationAccountId: destSuggestion,
@@ -557,6 +563,9 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
       categories,
       preserveCategoryId: edit.feeCategoryId,
     );
+    final resolvedOccurrence =
+        FinanceSmsParsers.resolveDefaultDraftOccurrenceDate(draft);
+    final dateSource = draft.dateSource;
     final draftError = _draftErrors[draft.id];
 
     return DaywellCard(
@@ -580,6 +589,17 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
               DaywellStatusBadge(
                 label: _statusLabel(draft.status),
                 tone: _statusTone(draft.status),
+              ),
+              DaywellStatusBadge(
+                label: switch (dateSource) {
+                  SmsDateSource.smsBody => 'SMS Date',
+                  SmsDateSource.smsTimestamp => 'SMS Timestamp',
+                  SmsDateSource.importFallback => 'Estimated Date',
+                },
+                tone: dateSource == SmsDateSource.importFallback
+                    ? DaywellStatusTone.warning
+                    : DaywellStatusTone.info,
+                showIcon: false,
               ),
             ],
           ),
@@ -626,6 +646,64 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                       ),
                     ],
                   ),
+                  if (draft.serviceFeeCents > 0) ...[
+                    const SizedBox(height: SharedDesignTokens.spacingXs),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          '  · Service charge',
+                          style: textTheme.labelSmall
+                              ?.copyWith(color: semantic.textMuted),
+                        ),
+                        Text(
+                          FinanceUiFormatters.formatEtbCents(
+                            draft.serviceFeeCents,
+                          ),
+                          style: textTheme.labelSmall
+                              ?.copyWith(color: semantic.textMuted),
+                        ),
+                      ],
+                    ),
+                  ],
+                  if (draft.vatCents > 0) ...[
+                    const SizedBox(height: SharedDesignTokens.spacingXs),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          '  · VAT (15%)',
+                          style: textTheme.labelSmall
+                              ?.copyWith(color: semantic.textMuted),
+                        ),
+                        Text(
+                          FinanceUiFormatters.formatEtbCents(draft.vatCents),
+                          style: textTheme.labelSmall
+                              ?.copyWith(color: semantic.textMuted),
+                        ),
+                      ],
+                    ),
+                  ],
+                  if (draft.otherChargesCents > 0) ...[
+                    const SizedBox(height: SharedDesignTokens.spacingXs),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          '  · Disaster Recovery / Other',
+                          style: textTheme.labelSmall
+                              ?.copyWith(color: semantic.textMuted),
+                        ),
+                        Text(
+                          FinanceUiFormatters.formatEtbCents(
+                            draft.otherChargesCents,
+                          ),
+                          style: textTheme.labelSmall
+                              ?.copyWith(color: semantic.textMuted),
+                        ),
+                      ],
+                    ),
+                  ],
                 ],
                 if (draft.totalAmountCents != null) ...[
                   const SizedBox(height: SharedDesignTokens.spacingXs),
@@ -701,6 +779,20 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                     ?.copyWith(color: semantic.textSecondary),
               ),
           ],
+          const SizedBox(height: SharedDesignTokens.spacingXs),
+          Text(
+            'Transaction date: ${SharedDateFormatter.formatDual(resolvedOccurrence, useAmharic: false)}'
+            ' (${switch (dateSource) {
+              SmsDateSource.smsBody => 'from SMS body',
+              SmsDateSource.smsTimestamp => 'from SMS timestamp',
+              SmsDateSource.importFallback => 'estimated from import time',
+            }})',
+            style: textTheme.bodySmall?.copyWith(
+              color: dateSource == SmsDateSource.importFallback
+                  ? semantic.warning
+                  : semantic.textSecondary,
+            ),
+          ),
           if (draft.hasAmountMismatch) ...[
             const SizedBox(height: SharedDesignTokens.spacingSm),
             DaywellStatusBanner(
@@ -866,6 +958,15 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                     setState(() => edit.destinationAccountId = val),
               ),
               const SizedBox(height: SharedDesignTokens.spacingSm),
+              if (feesCents > 0) ...[
+                DaywellStatusBanner(
+                  tone: DaywellStatusTone.info,
+                  title: 'Transfer Accounting Breakdown',
+                  message:
+                      'Destination receives ${FinanceUiFormatters.formatEtbCents(draft.principalCents)} · Transfer fees ${FinanceUiFormatters.formatEtbCents(feesCents)} · Source debited ${FinanceUiFormatters.formatEtbCents(draft.principalCents + feesCents)}.',
+                ),
+                const SizedBox(height: SharedDesignTokens.spacingSm),
+              ],
             ] else ...[
               DaywellDropdownField<String>(
                 label: 'Category',
@@ -892,6 +993,9 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
               const SizedBox(height: SharedDesignTokens.spacingSm),
             ],
             DaywellTextField(
+              key: ValueKey(
+                '${draft.id}-${draft.updatedAt.toUtc().millisecondsSinceEpoch}-desc',
+              ),
               initialValue: edit.description,
               label: 'Description',
               onChanged: (val) => edit.description = val,
@@ -899,6 +1003,9 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
             if (edit.finalType != SmsSuggestedTransactionType.transfer) ...[
               const SizedBox(height: SharedDesignTokens.spacingSm),
               DaywellTextField(
+                key: ValueKey(
+                  '${draft.id}-${draft.updatedAt.toUtc().millisecondsSinceEpoch}-payee',
+                ),
                 initialValue: edit.payee,
                 label: 'Payee / Counterparty (optional)',
                 onChanged: (val) => edit.payee = val,

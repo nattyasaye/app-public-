@@ -641,6 +641,11 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
       postings: postings,
       accounts: accountById.values,
     );
+    final transferSummary = DoubleEntryEngine.summarizeTransferEntry(
+      entry: entry,
+      postings: postings,
+      accounts: accountById.values,
+    );
     final transferEndpoints = entry.entryType == EntryType.transfer
         ? DoubleEntryEngine.resolveTransferDisplayEndpoints(
             postings: postings,
@@ -711,7 +716,9 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
     final signPrefix = isIncome ? '+' : (isExpense ? '-' : '');
     final displayAmountCents = expenseSummary.isDirectExpense
         ? expenseSummary.totalOutflowCents
-        : totalDebit;
+        : transferSummary.isTransfer
+            ? transferSummary.principalCents
+            : totalDebit;
     final displayCurrency = classification.nativeCurrencyCode ??
         (classification.touchedCurrencies.length == 1 &&
                 classification.touchedCurrencies.first != 'UNVERIFIED'
@@ -750,6 +757,21 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
     final formattedExpensePrincipal = showExpenseFeeDetail
         ? FinanceUiFormatters.formatCurrencyCents(
             expenseSummary.principalCents,
+            currencyCode: displayCurrency,
+          )
+        : null;
+    final showTransferFeeDetail = transferSummary.isTransfer &&
+        transferSummary.feeCents > 0 &&
+        !isMixedMultiCurrency;
+    final formattedTransferFee = showTransferFeeDetail
+        ? FinanceUiFormatters.formatCurrencyCents(
+            transferSummary.feeCents,
+            currencyCode: displayCurrency,
+          )
+        : null;
+    final formattedTransferOutflow = showTransferFeeDetail
+        ? FinanceUiFormatters.formatCurrencyCents(
+            transferSummary.totalOutflowCents,
             currencyCode: displayCurrency,
           )
         : null;
@@ -814,6 +836,17 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
                         ),
                       ),
                     ],
+                    if (formattedTransferFee != null &&
+                        formattedTransferOutflow != null) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        'Source debited $formattedTransferOutflow · Includes $formattedTransferFee fee'
+                        '${transferSummary.feeNote != null ? ' · ${transferSummary.feeNote}' : ''}',
+                        style: textTheme.labelSmall?.copyWith(
+                          color: semantic.textMuted,
+                        ),
+                      ),
+                    ],
                     if (!entry.isVoided &&
                         classification.needsCurrencyReview &&
                         classification.reason != null) ...[
@@ -842,6 +875,13 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
                   if (formattedExpenseFee != null)
                     Text(
                       'Includes $formattedExpenseFee fee',
+                      style: textTheme.labelSmall?.copyWith(
+                        color: semantic.textMuted,
+                      ),
+                    )
+                  else if (formattedTransferFee != null)
+                    Text(
+                      'Includes $formattedTransferFee fee',
                       style: textTheme.labelSmall?.copyWith(
                         color: semantic.textMuted,
                       ),
@@ -1046,23 +1086,48 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
                       postings: postings,
                       accounts: accountById.values,
                     );
-                    if (!auditExpenseSummary.isDirectExpense ||
-                        auditExpenseSummary.feeCents <= 0) {
-                      return const SizedBox.shrink();
+                    if (auditExpenseSummary.isDirectExpense &&
+                        auditExpenseSummary.feeCents > 0) {
+                      return Padding(
+                        padding: const EdgeInsets.only(
+                          top: SharedDesignTokens.spacingSm,
+                        ),
+                        child: DaywellStatusBanner(
+                          title: 'Expense Fee Breakdown',
+                          message:
+                              'Principal ${FinanceUiFormatters.formatEtbCents(auditExpenseSummary.principalCents)} + '
+                              'Fee ${FinanceUiFormatters.formatEtbCents(auditExpenseSummary.feeCents)} = '
+                              'Total deduction ${FinanceUiFormatters.formatEtbCents(auditExpenseSummary.totalOutflowCents)}.',
+                          tone: DaywellStatusTone.info,
+                        ),
+                      );
                     }
-                    return Padding(
-                      padding: const EdgeInsets.only(
-                        top: SharedDesignTokens.spacingSm,
-                      ),
-                      child: DaywellStatusBanner(
-                        title: 'Expense Fee Breakdown',
-                        message:
-                            'Principal ${FinanceUiFormatters.formatEtbCents(auditExpenseSummary.principalCents)} + '
-                            'Fee ${FinanceUiFormatters.formatEtbCents(auditExpenseSummary.feeCents)} = '
-                            'Total deduction ${FinanceUiFormatters.formatEtbCents(auditExpenseSummary.totalOutflowCents)}.',
-                        tone: DaywellStatusTone.info,
-                      ),
+                    final auditTransferSummary =
+                        DoubleEntryEngine.summarizeTransferEntry(
+                      entry: entry,
+                      postings: postings,
+                      accounts: accountById.values,
                     );
+                    if (auditTransferSummary.isTransfer &&
+                        auditTransferSummary.feeCents > 0) {
+                      final noteSuffix = auditTransferSummary.feeNote != null
+                          ? ' (${auditTransferSummary.feeNote})'
+                          : '';
+                      return Padding(
+                        padding: const EdgeInsets.only(
+                          top: SharedDesignTokens.spacingSm,
+                        ),
+                        child: DaywellStatusBanner(
+                          title: 'Transfer Fee Breakdown',
+                          message:
+                              'Destination credited ${FinanceUiFormatters.formatEtbCents(auditTransferSummary.principalCents)} · '
+                              'Transfer fees ${FinanceUiFormatters.formatEtbCents(auditTransferSummary.feeCents)}$noteSuffix · '
+                              'Source debited ${FinanceUiFormatters.formatEtbCents(auditTransferSummary.totalOutflowCents)}.',
+                          tone: DaywellStatusTone.info,
+                        ),
+                      );
+                    }
+                    return const SizedBox.shrink();
                   },
                 ),
                 const SizedBox(height: SharedDesignTokens.spacingMd),
@@ -1125,6 +1190,14 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
                                       ),
                                       style: textTheme.bodySmall?.copyWith(
                                         color: semantic.textSecondary,
+                                      ),
+                                    ),
+                                  if (p.note != null &&
+                                      p.note!.trim().isNotEmpty)
+                                    Text(
+                                      p.note!.trim(),
+                                      style: textTheme.bodySmall?.copyWith(
+                                        color: semantic.textMuted,
                                       ),
                                     ),
                                 ],

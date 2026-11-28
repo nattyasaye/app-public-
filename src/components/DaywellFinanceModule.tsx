@@ -238,9 +238,17 @@ export function DaywellFinanceModule({
 
   // Local-only Stage 5 SMS Drafts (excluded from canonical backups & ledger until approved)
   const [smsDrafts, setSmsDrafts] = useState<FinanceSmsDraft[]>(() =>
-    FinanceSmsService.loadDrafts()
+    FinanceSmsService.loadDrafts({ accounts, categories })
   );
   const [smsDraftsOpen, setSmsDraftsOpen] = useState(false);
+
+  useEffect(() => {
+    if (!smsDraftsOpen) return;
+    const repaired = FinanceSmsService.repairPendingDrafts({ accounts, categories });
+    if (repaired.repairedCount > 0) {
+      setSmsDrafts(repaired.drafts);
+    }
+  }, [smsDraftsOpen, accounts, categories]);
 
   // UI Overlays: Composer, Confirm Modal, Status Toast
   const [composerOpen, setComposerOpen] = useState(false);
