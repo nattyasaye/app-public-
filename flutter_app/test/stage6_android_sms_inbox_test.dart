@@ -1678,7 +1678,9 @@ void main() {
         ]);
 
         // Simulate an earlier fallback import without SMS timestamp (estimated date)
-        await controller.importSmsMessages(rawMessages: const <String>[cbeExample]);
+        await controller.importSmsMessages(
+          rawMessages: const <String>[cbeExample],
+        );
         final beforeScan = controller.state.smsDrafts.single;
         expect(beforeScan.isDateEstimated, isTrue);
         expect(beforeScan.dateSource, SmsDateSource.importFallback);
@@ -1709,8 +1711,14 @@ void main() {
             await DatabasePersistenceCoordinator(db).exportSnapshot();
         final fullJson = jsonEncode(fullSnapshot);
         final financeJson = await controller.exportFinanceOnlyJson();
-        expect(fullJson, isNot(contains('device_sms_estimated_date_draft_ids')));
-        expect(financeJson, isNot(contains('device_sms_estimated_date_draft_ids')));
+        expect(
+          fullJson,
+          isNot(contains('device_sms_estimated_date_draft_ids')),
+        );
+        expect(
+          financeJson,
+          isNot(contains('device_sms_estimated_date_draft_ids')),
+        );
         expect(fullJson, isNot(contains('Nura Adem Mohammed')));
         expect(financeJson, isNot(contains('Nura Adem Mohammed')));
       },

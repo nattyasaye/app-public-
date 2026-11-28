@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:personal_management_app/application/finance/finance_controller.dart';
@@ -378,11 +379,17 @@ void main() {
         final destAcc = controller.state.accounts
             .firstWhere((a) => a.id == 'acc-cbe-3509');
         expect(
-          DoubleEntryEngine.calculateAccountBalance(srcAcc, controller.state.postings),
+          DoubleEntryEngine.calculateAccountBalance(
+            srcAcc,
+            controller.state.postings,
+          ),
           661179, // 675740 - 14561
         );
         expect(
-          DoubleEntryEngine.calculateAccountBalance(destAcc, controller.state.postings),
+          DoubleEntryEngine.calculateAccountBalance(
+            destAcc,
+            controller.state.postings,
+          ),
           114500, // 100000 + 14500 (NOT 114561)
         );
 
@@ -527,8 +534,7 @@ void main() {
         final drafts = controller.state.smsDrafts;
         expect(drafts.length, 4);
 
-        final repaired =
-            drafts.firstWhere((d) => d.id == 'sms-broken-pending');
+        final repaired = drafts.firstWhere((d) => d.id == 'sms-broken-pending');
         expect(repaired.fingerprint, 'fp-broken-pending');
         expect(repaired.principalCents, 14500);
         expect(repaired.serviceFeeCents, 50);
@@ -548,8 +554,7 @@ void main() {
         expect(dismissedUntouched.status, SmsDraftStatus.dismissed);
         expect(dismissedUntouched.principalCents, 14561);
 
-        final corrupt =
-            drafts.firstWhere((d) => d.id == 'sms-corrupt-pending');
+        final corrupt = drafts.firstWhere((d) => d.id == 'sms-corrupt-pending');
         expect(corrupt.status, SmsDraftStatus.needsReview);
         expect(corrupt.principalCents, 5000);
         expect(corrupt.parseNotes, contains('manual'));
@@ -582,8 +587,10 @@ void main() {
             'You have received ETB 200.00 from account 1**1111 (Test) to your account 1**9737. Your current balance is ETB 6,811.79.',
           ],
         );
-        expect(estBatch?.importedDrafts.single.dateSource,
-            SmsDateSource.importFallback);
+        expect(
+          estBatch?.importedDrafts.single.dateSource,
+          SmsDateSource.importFallback,
+        );
       },
     );
   });

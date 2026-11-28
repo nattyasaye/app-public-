@@ -1743,8 +1743,7 @@ class FinanceSmsParsers {
         transactionTimestampUtc: fallbackExplicitDt?.timestampUtc,
         transactionDateIso: fallbackExplicitDt?.dateIso,
         receivedAtUtc: nowUtc,
-        isDateEstimated:
-            fallbackExplicitDt == null && isReceivedAtEstimated,
+        isDateEstimated: fallbackExplicitDt == null && isReceivedAtEstimated,
         confidence: SmsParseConfidence.unrecognized,
         status: SmsDraftStatus.unrecognized,
         isNonLedgerNotice: true,
@@ -1775,8 +1774,7 @@ class FinanceSmsParsers {
       return const SmsParseOutcome.ignored(ignoreReason: 'Empty SMS message.');
     }
 
-    final effectiveEstimated =
-        isReceivedAtEstimated ?? (receivedAtUtc == null);
+    final effectiveEstimated = isReceivedAtEstimated ?? (receivedAtUtc == null);
     final effectiveReceivedAt =
         (receivedAtUtc ?? EthiopiaClock.nowUtc()).toUtc();
     final detected = detectSmsProvider(trimmed, providerHint: providerHint);
@@ -2090,14 +2088,13 @@ class FinanceSmsParsers {
     final resolvedIsDateEstimated =
         reparsed.transactionDateIso == null && nextIsReceivedEstimated;
 
-    bool isAccountValid(String? accId) =>
-        accId != null &&
-        accId.isNotEmpty &&
-        (accounts.isEmpty ||
-            accounts.any(
-              (a) =>
-                  a.id == accId && DoubleEntryEngine.isActiveVerifiedEtbAccount(a),
-            ));
+    bool isAccountValid(String? accId) {
+      if (accId == null || accId.isEmpty) return false;
+      if (accounts.isEmpty) return true;
+      return accounts.any(
+        (a) => a.id == accId && DoubleEntryEngine.isActiveVerifiedEtbAccount(a),
+      );
+    }
 
     final hintChanged = existing.accountHint != reparsed.accountHint;
     final resolvedSuggestedAccountId =
