@@ -380,15 +380,15 @@ void main() {
             controller.state.accounts.firstWhere((a) => a.id == 'acc-cbe-3509');
         expect(
           DoubleEntryEngine.calculateAccountBalance(
-            srcAcc,
-            controller.state.postings,
+            account: srcAcc,
+            postings: controller.state.postings,
           ),
           661179, // 675740 - 14561
         );
         expect(
           DoubleEntryEngine.calculateAccountBalance(
-            destAcc,
-            controller.state.postings,
+            account: destAcc,
+            postings: controller.state.postings,
           ),
           114500, // 100000 + 14500 (NOT 114561)
         );
