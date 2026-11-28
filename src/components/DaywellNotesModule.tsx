@@ -112,6 +112,7 @@ import {
   undoCalendarEventNoteLink,
   unlinkNoteFromCalendarEvent,
 } from '../domain/calendarNotes';
+import { calendarService } from '../services/calendarService';
 import { notesService } from '../services/notesService';
 import {
   exportNoteAsMarkdown,
@@ -327,18 +328,7 @@ export function DaywellNotesModule({
 
   const [internalCalendarEvents, setInternalCalendarEvents] = useState<
     CalendarEventNoteTarget[]
-  >(() => {
-    try {
-      const saved = localStorage.getItem('daywell_calendar_events');
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed)) return parsed;
-      }
-    } catch {
-      // ignore
-    }
-    return [];
-  });
+  >(() => calendarService.loadEvents());
 
   useEffect(() => {
     if (
@@ -348,17 +338,7 @@ export function DaywellNotesModule({
       return;
     }
     const handleCalendarSync = () => {
-      try {
-        const saved = localStorage.getItem('daywell_calendar_events');
-        if (saved) {
-          const parsed = JSON.parse(saved);
-          if (Array.isArray(parsed)) {
-            setInternalCalendarEvents(parsed);
-          }
-        }
-      } catch {
-        // ignore
-      }
+      setInternalCalendarEvents(calendarService.loadEvents());
     };
     window.addEventListener(SharedStateBridge.SYNC_EVENT_NAME, handleCalendarSync);
     return () =>

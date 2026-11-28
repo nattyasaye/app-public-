@@ -136,6 +136,7 @@ import {
   DailyRhythmDayRecord,
 } from '../domain/dailyRhythm';
 import { buildDailyRhythmTaskReviewSnapshot } from '../domain/dailyRhythmWorkflows';
+import { calendarService } from '../services/calendarService';
 import { dailyPlanningService } from '../services/dailyPlanningService';
 import { dailyRhythmService } from '../services/dailyRhythmService';
 import { dailyRhythmWorkflowService } from '../services/dailyRhythmWorkflowService';
@@ -340,21 +341,7 @@ export function DaywellTasksModule({
   );
   const [internalCalendarEvents, setInternalCalendarEvents] = useState<
     CalendarEventNoteTarget[]
-  >(() => {
-    try {
-      const saved =
-        typeof localStorage !== 'undefined'
-          ? localStorage.getItem('daywell_calendar_events')
-          : null;
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed)) return parsed;
-      }
-    } catch {
-      // ignore
-    }
-    return [];
-  });
+  >(() => calendarService.loadEvents());
   const [internalInboxItems, setInternalInboxItems] = useState<SharedInboxItem[]>(() =>
     inboxService.loadInboxItems()
   );
@@ -380,17 +367,7 @@ export function DaywellTasksModule({
         setInternalNotes(notesService.loadNotes());
       }
       if (controlledCalendarEvents === undefined) {
-        try {
-          const saved = localStorage.getItem('daywell_calendar_events');
-          if (saved) {
-            const parsed = JSON.parse(saved);
-            if (Array.isArray(parsed)) {
-              setInternalCalendarEvents(parsed);
-            }
-          }
-        } catch {
-          // ignore
-        }
+        setInternalCalendarEvents(calendarService.loadEvents());
       }
       if (controlledInboxItems === undefined) {
         setInternalInboxItems(inboxService.loadInboxItems());

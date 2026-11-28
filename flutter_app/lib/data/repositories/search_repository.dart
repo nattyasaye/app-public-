@@ -252,7 +252,9 @@ class DriftSearchRepository implements ISearchRepository {
               (tbl) =>
                   tbl.title.lower().like('%$cleanQuery%') |
                   (tbl.notes.isNotNull() &
-                      tbl.notes.lower().like('%$cleanQuery%')),
+                      tbl.notes.lower().like('%$cleanQuery%')) |
+                  (tbl.location.isNotNull() &
+                      tbl.location.lower().like('%$cleanQuery%')),
             ))
           .get();
       for (final evt in eventMatches) {

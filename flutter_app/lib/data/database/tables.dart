@@ -214,6 +214,8 @@ class CalendarEvents extends Table {
   TextColumn get colorHex => text().withDefault(const Constant('#1B4D3E'))();
   BoolColumn get hasReminder => boolean().withDefault(const Constant(false))();
   TextColumn get notes => text().nullable()();
+  TextColumn get location => text().nullable()(); // Schema v14
+  TextColumn get recurrence => text().nullable()(); // Schema v14
   DateTimeColumn get createdAt => dateTime()();
   DateTimeColumn get updatedAt => dateTime()();
 

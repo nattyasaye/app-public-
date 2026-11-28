@@ -84,6 +84,7 @@ import { FirstTimeSetupWizard, UserProfile } from './components/FirstTimeSetupWi
 import { UnsavedChangesDialog } from './components/UnsavedChangesDialog';
 import { FinanceSmsService } from './services/financeSmsService';
 import { SharedStateBridge } from './services/sharedStateBridge';
+import { calendarService } from './services/calendarService';
 import { dailyPlanningService } from './services/dailyPlanningService';
 import { dailyRhythmService } from './services/dailyRhythmService';
 import { dailyRhythmWorkflowService } from './services/dailyRhythmWorkflowService';
@@ -339,18 +340,9 @@ export default function App() {
     notesService.loadNotes()
   );
 
-  const [calendarEvents, setCalendarEvents] = useState<CalendarEvent[]>(() => {
-    try {
-      const saved = localStorage.getItem('daywell_calendar_events');
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed)) return parsed;
-      }
-    } catch {
-      // ignore
-    }
-    return [];
-  });
+  const [calendarEvents, setCalendarEvents] = useState<CalendarEvent[]>(() =>
+    calendarService.loadEvents()
+  );
 
   const [dailyRhythmDays, setDailyRhythmDays] = useState<DailyRhythmDayRecord[]>(
     () => dailyRhythmService.loadDays()
@@ -492,17 +484,7 @@ export default function App() {
         setDailyRhythmDays(dailyRhythmService.loadDays());
       }
       if (!isDailyPlanningOnly && !isInboxOnly && !isNotesOnly && !isDailyRhythmOnly) {
-        try {
-          const savedEvents = localStorage.getItem('daywell_calendar_events');
-          if (savedEvents) {
-            const parsed = JSON.parse(savedEvents);
-            if (Array.isArray(parsed)) {
-              setCalendarEvents(parsed);
-            }
-          }
-        } catch {
-          // ignore
-        }
+        setCalendarEvents(calendarService.loadEvents());
       }
       setActiveTaskReminderCount(
         taskRemindersService.loadTaskReminders().filter((r) => r.isActive).length
@@ -997,25 +979,18 @@ export default function App() {
 
     if (quickCaptureType === 'reminder') {
       try {
-        const savedEvents = localStorage.getItem('daywell_calendar_events');
-        const eventsList = savedEvents ? JSON.parse(savedEvents) : [];
-        const newEvent: CalendarEvent = {
-          id: `evt-${Date.now()}`,
-          title: text,
-          date: CalendarDate.today().toIsoString(),
-          isAllDay: true,
-          category: 'personal',
-          colorHex: SHARED_DESIGN_TOKENS.colors.semantic.info,
-          hasReminder: true,
-        };
-        const nextEvents = [newEvent, ...eventsList];
-        localStorage.setItem('daywell_calendar_events', JSON.stringify(nextEvents));
-        setCalendarEvents(nextEvents);
-        window.dispatchEvent(
-          new CustomEvent(SharedStateBridge.SYNC_EVENT_NAME, {
-            detail: { calendarEvents: nextEvents, source: 'quick_capture' },
-          })
+        calendarService.createEvent(
+          {
+            title: text,
+            date: CalendarDate.today().toIsoString(),
+            isAllDay: true,
+            category: 'personal',
+            colorHex: SHARED_DESIGN_TOKENS.colors.semantic.info,
+            hasReminder: true,
+          },
+          { source: 'quick_capture' }
         );
+        setCalendarEvents(calendarService.loadEvents());
       } catch (err) {
         console.error(err);
       }

@@ -51,7 +51,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase([QueryExecutor? e]) : super(e ?? _openConnection());
 
   @override
-  int get schemaVersion => 13;
+  int get schemaVersion => 14;
 
   @override
   MigrationStrategy get migration {
@@ -652,6 +652,29 @@ class AppDatabase extends _$AppDatabase {
           if (fkViolations.isNotEmpty) {
             throw LedgerMigrationException(
               'Schema v13 upgrade aborted due to foreign key violations '
+              '(${fkViolations.length} row(s)).',
+            );
+          }
+        }
+        if (from < 14) {
+          // Schema v13 -> v14: Non-destructive CalendarEvents location and
+          // recurrence alignment columns
+          await _addColumnIfMissing(
+            table: 'calendar_events',
+            column: 'location',
+            addFn: () => m.addColumn(calendarEvents, calendarEvents.location),
+          );
+          await _addColumnIfMissing(
+            table: 'calendar_events',
+            column: 'recurrence',
+            addFn: () => m.addColumn(calendarEvents, calendarEvents.recurrence),
+          );
+
+          final fkViolations =
+              await customSelect('PRAGMA foreign_key_check').get();
+          if (fkViolations.isNotEmpty) {
+            throw LedgerMigrationException(
+              'Schema v14 upgrade aborted due to foreign key violations '
               '(${fkViolations.length} row(s)).',
             );
           }

@@ -1,4 +1,5 @@
 import '../../core/date/shared_date.dart';
+import '../../core/shared_foundation_core.dart';
 
 /// Pure domain model for a Daywell Calendar event.
 ///
@@ -7,6 +8,14 @@ import '../../core/date/shared_date.dart';
 /// - Validated [dateIso] and optional [endDateIso] backed by [CalendarDate]
 ///   and [DateRange].
 class CalendarEventEntity {
+  static const Set<String> allowedRecurrences = {
+    'none',
+    'daily',
+    'weekly',
+    'monthly',
+    'yearly',
+  };
+
   final String id;
   final String title;
   final String dateIso; // Canonical YYYY-MM-DD
@@ -14,10 +23,12 @@ class CalendarEventEntity {
   final String? startTime; // HH:mm
   final String? endTime; // HH:mm
   final bool isAllDay;
-  final String category; // 'work', 'personal', 'health', 'finance', 'holiday'
+  final String category; // 'work', 'personal', 'health', 'finance', 'holiday', 'family'
   final String colorHex;
   final bool hasReminder;
   final String? notes;
+  final String? location;
+  final String? recurrence; // 'none', 'daily', 'weekly', 'monthly', 'yearly'
   final DateTime createdAt;
   final DateTime updatedAt;
 
@@ -29,16 +40,21 @@ class CalendarEventEntity {
     String? startTime,
     String? endTime,
     this.isAllDay = false,
-    this.category = 'personal',
+    this.category = SharedCalendarContracts.defaultCategory,
     this.colorHex = '#1B4D3E',
     this.hasReminder = false,
-    this.notes,
+    String? notes,
+    String? location,
+    String? recurrence,
     DateTime? createdAt,
     DateTime? updatedAt,
   })  : dateIso = CalendarDate.parse(dateIso).toIsoString(),
         endDateIso = _validateEndDateIso(dateIso, endDateIso),
         startTime = _validateOptionalTime(startTime),
         endTime = _validateOptionalTime(endTime),
+        notes = _normalizeOptionalNotes(notes),
+        location = _normalizeOptionalLocation(location),
+        recurrence = _validateOptionalRecurrence(recurrence),
         createdAt = (createdAt ?? EthiopiaClock.nowUtc()).toUtc(),
         updatedAt = (updatedAt ?? EthiopiaClock.nowUtc()).toUtc() {
     if (!isAllDay &&
@@ -74,6 +90,29 @@ class CalendarEventEntity {
     return DayTimeOfDay.parse(raw).toIsoString();
   }
 
+  static String? _normalizeOptionalNotes(String? raw) {
+    if (raw == null) return null;
+    final trimmed = raw.trim();
+    return trimmed.isEmpty ? null : trimmed;
+  }
+
+  static String? _normalizeOptionalLocation(String? raw) {
+    if (raw == null) return null;
+    final trimmed = raw.trim();
+    return trimmed.isEmpty ? null : trimmed;
+  }
+
+  static String? _validateOptionalRecurrence(String? raw) {
+    if (raw == null || raw.trim().isEmpty) return null;
+    final normalized = raw.trim().toLowerCase();
+    if (!allowedRecurrences.contains(normalized)) {
+      throw ArgumentError(
+        'CalendarEventEntity recurrence "$raw" is not one of ${allowedRecurrences.join(', ')}.',
+      );
+    }
+    return normalized;
+  }
+
   CalendarDate get startDate => CalendarDate.parse(dateIso);
 
   CalendarDate? get endDate =>
@@ -102,6 +141,11 @@ class CalendarEventEntity {
     String? colorHex,
     bool? hasReminder,
     String? notes,
+    bool clearNotes = false,
+    String? location,
+    bool clearLocation = false,
+    String? recurrence,
+    bool clearRecurrence = false,
     DateTime? updatedAt,
   }) {
     return CalendarEventEntity(
@@ -115,7 +159,9 @@ class CalendarEventEntity {
       category: category ?? this.category,
       colorHex: colorHex ?? this.colorHex,
       hasReminder: hasReminder ?? this.hasReminder,
-      notes: notes ?? this.notes,
+      notes: clearNotes ? null : (notes ?? this.notes),
+      location: clearLocation ? null : (location ?? this.location),
+      recurrence: clearRecurrence ? null : (recurrence ?? this.recurrence),
       createdAt: createdAt,
       updatedAt: updatedAt ?? EthiopiaClock.nowUtc(),
     );
@@ -125,7 +171,9 @@ class CalendarEventEntity {
         'id': id,
         'title': title,
         'dateIso': dateIso,
+        'date': dateIso,
         'endDateIso': endDateIso,
+        'endDate': endDateIso,
         'startTime': startTime,
         'endTime': endTime,
         'isAllDay': isAllDay,
@@ -133,6 +181,8 @@ class CalendarEventEntity {
         'colorHex': colorHex,
         'hasReminder': hasReminder,
         'notes': notes,
+        'location': location,
+        'recurrence': recurrence,
         'createdAt': EthiopiaClock.toUtcIsoString(createdAt),
         'updatedAt': EthiopiaClock.toUtcIsoString(updatedAt),
       };
@@ -144,6 +194,8 @@ class CalendarEventEntity {
     final parsedEndIso = rawEnd != null && rawEnd.isNotEmpty
         ? SharedDateFormatter.parseFlexibleToCalendarDate(rawEnd).toIsoString()
         : null;
+    final rawNotes = _normalizeOptionalNotes(json['notes'] as String?) ??
+        _normalizeOptionalNotes(json['description'] as String?);
 
     return CalendarEventEntity(
       id: (json['id'] as String?) ?? '',
@@ -153,10 +205,13 @@ class CalendarEventEntity {
       startTime: json['startTime'] as String?,
       endTime: json['endTime'] as String?,
       isAllDay: (json['isAllDay'] as bool?) ?? false,
-      category: (json['category'] as String?) ?? 'personal',
+      category: (json['category'] as String?) ??
+          SharedCalendarContracts.defaultCategory,
       colorHex: (json['colorHex'] as String?) ?? '#1B4D3E',
       hasReminder: (json['hasReminder'] as bool?) ?? false,
-      notes: json['notes'] as String?,
+      notes: rawNotes,
+      location: json['location'] as String?,
+      recurrence: json['recurrence'] as String?,
       createdAt:
           EthiopiaClock.tryParseInstantUtc(json['createdAt']?.toString()),
       updatedAt:

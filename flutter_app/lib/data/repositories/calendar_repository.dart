@@ -28,6 +28,8 @@ class DriftCalendarRepository implements ICalendarRepository {
       colorHex: r.colorHex,
       hasReminder: r.hasReminder,
       notes: r.notes,
+      location: r.location,
+      recurrence: r.recurrence,
       createdAt: r.createdAt,
       updatedAt: r.updatedAt,
     );
@@ -80,6 +82,8 @@ class DriftCalendarRepository implements ICalendarRepository {
             colorHex: Value(event.colorHex),
             hasReminder: Value(event.hasReminder),
             notes: Value(event.notes?.trim()),
+            location: Value(event.location?.trim()),
+            recurrence: Value(event.recurrence),
             createdAt: event.createdAt,
             updatedAt: now,
           ),
@@ -108,6 +112,8 @@ class DriftCalendarRepository implements ICalendarRepository {
         colorHex: Value(event.colorHex),
         hasReminder: Value(event.hasReminder),
         notes: Value(event.notes?.trim()),
+        location: Value(event.location?.trim()),
+        recurrence: Value(event.recurrence),
         updatedAt: Value(now),
       ),
     );

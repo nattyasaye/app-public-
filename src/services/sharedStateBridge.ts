@@ -15,6 +15,8 @@ import {
   CANONICAL_DAILY_RHYTHM_FINANCE_CLOSE_STATUSES,
   SharedNote,
   SharedCalendarEvent,
+  SharedCalendarRecurrence,
+  CANONICAL_CALENDAR_RECURRENCES,
   SharedProject,
   SharedProjectBlockType,
   SharedProjectRecordType,
@@ -71,6 +73,13 @@ import { EthiopiaClock, LocalDateTime, SharedDateFormatter } from '../domain/dat
 import { BackupFailureKind, BackupValidationError } from '../domain/backupTypes';
 import { normalizeDailyRhythmTimeline } from '../domain/dailyRhythm';
 import { normalizeNoteLinkPair } from '../domain/noteHelpers';
+import {
+  DAYWELL_CALENDAR_DEFAULT_CATEGORY,
+  dedupeCalendarEventsById,
+  MAX_CALENDAR_EVENT_LOCATION_LENGTH,
+  normalizeCalendarEventRecord,
+  normalizeOptionalCalendarNotes,
+} from '../domain/calendarContracts';
 import { interpretSnapshotVersions } from '../domain/snapshotVersionPolicy';
 import { FinanceSmsService } from './financeSmsService';
 
@@ -90,12 +99,7 @@ export interface SharedBridgeNote extends SharedNote {
   linkedId?: string;
 }
 
-export interface SharedBridgeCalendarEvent extends SharedCalendarEvent {
-  description?: string;
-  location?: string;
-  recurrence?: 'none' | 'daily' | 'weekly' | 'monthly' | 'yearly';
-  linkedTaskId?: string;
-}
+export type SharedBridgeCalendarEvent = SharedCalendarEvent;
 
 export interface SharedDatabaseStateV7 extends SharedDatabaseState {
   financeSchemaVersion?: number;
@@ -898,70 +902,11 @@ export class SharedStateBridge {
   }
 
   private static normalizeCalendarEvents(raw: unknown[]): SharedBridgeCalendarEvent[] {
-    const mapped: SharedBridgeCalendarEvent[] = [];
-    for (const entry of raw) {
-      if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
-      const e = entry as Record<string, any>;
-      const id = typeof e.id === 'string' ? e.id.trim() : '';
-      if (!id) continue;
-      const dateRaw =
-        typeof e.date === 'string' && e.date.trim()
-          ? e.date.trim()
-          : typeof e.dateIso === 'string' && e.dateIso.trim()
-            ? e.dateIso.trim()
-            : '';
-      if (!dateRaw) continue;
-      const endDateRaw =
-        typeof e.endDate === 'string' && e.endDate.trim()
-          ? e.endDate.trim()
-          : typeof e.endDateIso === 'string' && e.endDateIso.trim()
-            ? e.endDateIso.trim()
-            : undefined;
-      const createdAt =
-        typeof e.createdAt === 'string' && e.createdAt.trim()
-          ? e.createdAt.trim()
-          : EthiopiaClock.nowUtc().toISOString();
-      const updatedAt =
-        typeof e.updatedAt === 'string' && e.updatedAt.trim()
-          ? e.updatedAt.trim()
-          : createdAt;
-      mapped.push({
-        id,
-        title: typeof e.title === 'string' ? e.title.trim() : String(e.title ?? ''),
-        date: dateRaw,
-        ...(endDateRaw !== undefined ? { endDate: endDateRaw } : {}),
-        ...(typeof e.startTime === 'string' && e.startTime.trim()
-          ? { startTime: e.startTime.trim() }
-          : {}),
-        ...(typeof e.endTime === 'string' && e.endTime.trim()
-          ? { endTime: e.endTime.trim() }
-          : {}),
-        isAllDay: Boolean(e.isAllDay),
-        category:
-          typeof e.category === 'string' && e.category.trim()
-            ? e.category.trim()
-            : 'personal',
-        colorHex:
-          typeof e.colorHex === 'string' && e.colorHex.trim()
-            ? e.colorHex.trim()
-            : '#1B4D3E',
-        hasReminder: Boolean(e.hasReminder),
-        ...(typeof e.notes === 'string' ? { notes: e.notes } : {}),
-        ...(typeof e.description === 'string' ? { description: e.description } : {}),
-        ...(typeof e.location === 'string' && e.location.trim()
-          ? { location: e.location.trim() }
-          : {}),
-        ...(typeof e.recurrence === 'string' && e.recurrence.trim()
-          ? { recurrence: e.recurrence.trim() as SharedBridgeCalendarEvent['recurrence'] }
-          : {}),
-        ...(typeof e.linkedTaskId === 'string' && e.linkedTaskId.trim()
-          ? { linkedTaskId: e.linkedTaskId.trim() }
-          : {}),
-        createdAt,
-        updatedAt,
-      });
-    }
-    return this.dedupeById(mapped);
+    const nowIso = EthiopiaClock.nowUtc().toISOString();
+    const mapped = raw
+      .map((entry) => normalizeCalendarEventRecord(entry, nowIso))
+      .filter((entry): entry is SharedBridgeCalendarEvent => entry !== null);
+    return dedupeCalendarEventsById(mapped);
   }
 
   private static dedupeById<T extends { id?: unknown }>(items: T[]): T[] {
@@ -2266,8 +2211,8 @@ export class SharedStateBridge {
   public static readonly LEGACY_OMITTED_SNAPSHOT_FORMAT_VERSION = 1;
   public static readonly MIN_SUPPORTED_SNAPSHOT_FORMAT_VERSION = 1;
   public static readonly MAX_SUPPORTED_SNAPSHOT_FORMAT_VERSION = 2;
-  public static readonly SUPPORTED_DATABASE_SCHEMA_VERSION = 13;
-  public static readonly MAX_SUPPORTED_DATABASE_SCHEMA_VERSION = 13;
+  public static readonly SUPPORTED_DATABASE_SCHEMA_VERSION = 14;
+  public static readonly MAX_SUPPORTED_DATABASE_SCHEMA_VERSION = 14;
   public static readonly MIN_SUPPORTED_CANONICAL_SCHEMA_VERSION = 4;
   public static readonly MAX_SUPPORTED_CANONICAL_SCHEMA_VERSION = 9;
   public static readonly SUPPORTED_FINANCE_SCHEMA_VERSION = 7;
@@ -3731,19 +3676,28 @@ export class SharedStateBridge {
         const startTime = this.optionalString(e, 'startTime', ctx, { allowEmpty: true });
         const endTime = this.optionalString(e, 'endTime', ctx, { allowEmpty: true });
         const isAllDay = this.optionalBool(e, 'isAllDay', ctx) ?? false;
-        const category = this.optionalString(e, 'category', ctx) ?? 'personal';
+        const category =
+          this.optionalString(e, 'category', ctx) ??
+          DAYWELL_CALENDAR_DEFAULT_CATEGORY;
         const colorHex = this.optionalString(e, 'colorHex', ctx) ?? '#1B4D3E';
         const hasReminder = this.optionalBool(e, 'hasReminder', ctx) ?? false;
-        const notes = this.optionalString(e, 'notes', ctx, { allowEmpty: true });
-        const description = this.optionalString(e, 'description', ctx, { allowEmpty: true });
+        const rawNotes = this.optionalString(e, 'notes', ctx, { allowEmpty: true });
+        const rawDescription = this.optionalString(e, 'description', ctx, { allowEmpty: true });
+        const notes = normalizeOptionalCalendarNotes(rawNotes, rawDescription);
         const location = this.optionalString(e, 'location', ctx);
+        if (location !== undefined && location.length > MAX_CALENDAR_EVENT_LOCATION_LENGTH) {
+          throw new BackupValidationError(
+            'invalid_payload',
+            `Invalid field "${ctx}.location": exceeds maximum length of ${MAX_CALENDAR_EVENT_LOCATION_LENGTH} characters.`
+          );
+        }
         const recurrence = this.optionalEnum(
           e,
           'recurrence',
-          new Set(['none', 'daily', 'weekly', 'monthly', 'yearly'] as const),
+          new Set<SharedCalendarRecurrence>(CANONICAL_CALENDAR_RECURRENCES),
           ctx
         );
-        const linkedTaskId = this.optionalString(e, 'linkedTaskId', ctx);
+        // Deprecated `linkedTaskId` on legacy exports is intentionally ignored cleanly.
         const createdAt =
           normalizeOptionalInstant(e.createdAt, `${ctx}.createdAt`) ?? nowIso;
         const updatedAt =
@@ -3761,10 +3715,8 @@ export class SharedStateBridge {
           colorHex,
           hasReminder,
           ...(notes !== undefined ? { notes } : {}),
-          ...(description !== undefined ? { description } : {}),
           ...(location !== undefined ? { location } : {}),
           ...(recurrence !== undefined ? { recurrence } : {}),
-          ...(linkedTaskId !== undefined ? { linkedTaskId } : {}),
           createdAt,
           updatedAt,
         };

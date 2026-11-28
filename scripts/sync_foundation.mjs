@@ -1213,6 +1213,14 @@ const DEFAULT_FLUTTER_NOTE_CATEGORIES = [
   'learning',
 ];
 
+const DEFAULT_CANONICAL_CALENDAR_RECURRENCES = [
+  'none',
+  'daily',
+  'weekly',
+  'monthly',
+  'yearly',
+];
+
 export function buildTypeScriptFoundation({ tokens, rules, seedDb, contracts = null }) {
   const entryTypeEnum =
     contracts?.entities?.JournalEntry?.fields?.entryType?.enum ?? DEFAULT_CANONICAL_ENTRY_TYPES;
@@ -1243,6 +1251,11 @@ export function buildTypeScriptFoundation({ tokens, rules, seedDb, contracts = n
     contracts?.entities?.Note?.fields?.linkedModule?.enum ??
     rules?.notes?.linkedModules ??
     DEFAULT_CANONICAL_NOTE_LINKED_MODULES;
+  const calendarDefaultCategory =
+    contracts?.entities?.CalendarEvent?.fields?.category?.default ?? 'personal';
+  const calendarRecurrenceEnum =
+    contracts?.entities?.CalendarEvent?.fields?.recurrence?.enum ??
+    DEFAULT_CANONICAL_CALENDAR_RECURRENCES;
   const plannedV10TaskFields = Object.entries(contracts?.entities?.Task?.fields ?? {})
     .filter(([, def]) => def?.plannedDatabaseSchemaVersion === 10)
     .map(([fieldName]) => fieldName);
@@ -1405,6 +1418,10 @@ export interface SharedNote {
   updatedAt: string;
 }
 
+export const CANONICAL_CALENDAR_DEFAULT_CATEGORY = ${JSON.stringify(calendarDefaultCategory)} as const;
+export const CANONICAL_CALENDAR_RECURRENCES = ${JSON.stringify(calendarRecurrenceEnum)} as const;
+export type SharedCalendarRecurrence = (typeof CANONICAL_CALENDAR_RECURRENCES)[number];
+
 export interface SharedCalendarEvent {
   id: string;
   title: string;
@@ -1417,6 +1434,8 @@ export interface SharedCalendarEvent {
   colorHex: string;
   hasReminder: boolean;
   notes?: string;
+  location?: string;
+  recurrence?: SharedCalendarRecurrence;
   createdAt: string;
   updatedAt: string;
 }
@@ -2041,6 +2060,11 @@ export function buildDartFoundationCore({ seedDb, rules, contracts = null }) {
   const noteDefaultCategories =
     rules?.notes?.flutterDefaultCategories ?? DEFAULT_FLUTTER_NOTE_CATEGORIES;
   const noteRules = rules?.notes?.rules ?? {};
+  const calendarDefaultCategory =
+    contracts?.entities?.CalendarEvent?.fields?.category?.default ?? 'personal';
+  const calendarRecurrenceEnum =
+    contracts?.entities?.CalendarEvent?.fields?.recurrence?.enum ??
+    DEFAULT_CANONICAL_CALENDAR_RECURRENCES;
   const subtaskCanonicalFields =
     rules?.tasks?.subtaskCanonicalFields ?? ['id', 'title', 'done'];
   const dailyPlanningUniqueKey =
@@ -2383,6 +2407,12 @@ ${formatDartConst('String', 'legacyCreatedAtAlias', `'${escapeDartString(rules?.
   static const bool preserveTimestampsAsUtcIso8601 = ${
     noteRules.preserveTimestampsAsUtcIso8601 !== false
   };
+}
+
+class SharedCalendarContracts {
+${renderDartEnumList('canonicalRecurrences', calendarRecurrenceEnum)}
+
+${formatDartConst('String', 'defaultCategory', `'${escapeDartString(calendarDefaultCategory)}'`)}
 }
 
 class KnownSeedIds {

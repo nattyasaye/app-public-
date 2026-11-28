@@ -456,6 +456,18 @@ class SharedNoteContracts {
   static const bool preserveTimestampsAsUtcIso8601 = true;
 }
 
+class SharedCalendarContracts {
+  static const List<String> canonicalRecurrences = [
+    'none',
+    'daily',
+    'weekly',
+    'monthly',
+    'yearly',
+  ];
+
+  static const String defaultCategory = 'personal';
+}
+
 class KnownSeedIds {
   static const Set<String> accounts = {
     'acc-cbe',

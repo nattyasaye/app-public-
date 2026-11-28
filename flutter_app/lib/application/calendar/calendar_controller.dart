@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 import '../../core/date/shared_date.dart';
+import '../../core/shared_foundation_core.dart';
 import '../../domain/calendar/calendar_contracts.dart';
 import '../../domain/calendar/calendar_models.dart';
 import 'calendar_state.dart';
@@ -63,10 +64,12 @@ class CalendarController extends ChangeNotifier {
     String? startTime,
     String? endTime,
     bool isAllDay = false,
-    String category = 'personal',
+    String category = SharedCalendarContracts.defaultCategory,
     String colorHex = '#1B4D3E',
     bool hasReminder = false,
     String? notes,
+    String? location,
+    String? recurrence,
   }) async {
     final now = EthiopiaClock.nowUtc();
     try {
@@ -82,6 +85,8 @@ class CalendarController extends ChangeNotifier {
         colorHex: colorHex,
         hasReminder: hasReminder,
         notes: notes?.trim(),
+        location: location?.trim(),
+        recurrence: recurrence,
         createdAt: now,
         updatedAt: now,
       );

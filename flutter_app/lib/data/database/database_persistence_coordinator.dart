@@ -6,6 +6,7 @@ import '../../core/date/shared_date.dart';
 import '../../core/interfaces/platform_service_interfaces.dart';
 import '../../core/shared_foundation_core.dart';
 import '../../core/snapshot_version_policy.dart';
+import '../../domain/calendar/calendar_models.dart';
 import '../../domain/daily_rhythm/daily_rhythm_models.dart';
 import '../../domain/finance/double_entry_engine.dart';
 import '../../domain/projects/project_models.dart';
@@ -536,6 +537,8 @@ class DatabasePersistenceCoordinator {
                 'colorHex': e.colorHex,
                 'hasReminder': e.hasReminder,
                 'notes': e.notes,
+                'location': e.location,
+                'recurrence': e.recurrence,
                 'createdAt': EthiopiaClock.toUtcIsoString(e.createdAt),
                 'updatedAt': EthiopiaClock.toUtcIsoString(e.updatedAt),
               })
@@ -809,7 +812,7 @@ class DatabasePersistenceCoordinator {
   static const int legacyOmittedSnapshotFormatVersion = 1;
   static const int minSupportedSnapshotFormatVersion = 1;
   static const int maxSupportedSnapshotFormatVersion = 2;
-  static const int maxSupportedDatabaseSchemaVersion = 13;
+  static const int maxSupportedDatabaseSchemaVersion = 14;
   static const int minSupportedCanonicalSnapshotVersion = 4;
   static const int maxSupportedCanonicalSnapshotVersion = 9;
   static const int legacyOmittedSnapshotVersion = 5;
@@ -2326,12 +2329,41 @@ class DatabasePersistenceCoordinator {
       final startTime = _optString(e, 'startTime', ctx, allowEmpty: true);
       final endTime = _optString(e, 'endTime', ctx, allowEmpty: true);
       final isAllDay = _optBool(e, 'isAllDay', ctx) ?? false;
-      final category =
-          _optString(e, 'category', ctx, allowEmpty: false) ?? 'personal';
+      final category = _optString(e, 'category', ctx, allowEmpty: false) ??
+          SharedCalendarContracts.defaultCategory;
       final colorHex =
           _optString(e, 'colorHex', ctx, allowEmpty: false) ?? '#1B4D3E';
       final hasReminder = _optBool(e, 'hasReminder', ctx) ?? false;
-      final notes = _optString(e, 'notes', ctx, allowEmpty: true);
+      final rawNotes = _optString(e, 'notes', ctx, allowEmpty: true);
+      final rawDescription = _optString(e, 'description', ctx, allowEmpty: true);
+      final notes = (rawNotes != null && rawNotes.trim().isNotEmpty)
+          ? rawNotes.trim()
+          : (rawDescription != null && rawDescription.trim().isNotEmpty
+              ? rawDescription.trim()
+              : null);
+      final location = _optString(e, 'location', ctx, allowEmpty: false);
+      if (location != null && location.length > 500) {
+        throw BackupValidationException(
+          BackupFailureKind.invalidPayload,
+          'Invalid field "$ctx.location": exceeds maximum length of 500 characters.',
+        );
+      }
+      final rawRecurrence = _optString(e, 'recurrence', ctx, allowEmpty: false);
+      final recurrence = rawRecurrence != null
+          ? (() {
+              final normalized = rawRecurrence.toLowerCase();
+              if (!CalendarEventEntity.allowedRecurrences.contains(normalized)) {
+                throw BackupValidationException(
+                  BackupFailureKind.invalidPayload,
+                  'Invalid field "$ctx.recurrence": "$rawRecurrence" is not one of '
+                  '${CalendarEventEntity.allowedRecurrences.join(', ')}.',
+                );
+              }
+              return normalized;
+            })()
+          : null;
+      // Deprecated `linkedTaskId` on legacy Web exports is intentionally ignored
+      // without failing validation; tasks project onto Calendar independently.
       final createdAt = _optInstantUtc(e, 'createdAt', ctx) ?? now;
       final updatedAt = _optInstantUtc(e, 'updatedAt', ctx) ?? createdAt;
 
@@ -2348,6 +2380,8 @@ class DatabasePersistenceCoordinator {
           colorHex: Value(colorHex),
           hasReminder: Value(hasReminder),
           notes: Value(notes),
+          location: Value(location),
+          recurrence: Value(recurrence),
           createdAt: createdAt,
           updatedAt: updatedAt,
         ),

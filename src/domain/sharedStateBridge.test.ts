@@ -1295,7 +1295,7 @@ describe('Governance Stage 3.4.5: SharedStateBridge Compatibility & Round-Trip F
             notes: 'Bring Q4 timeline',
             description: 'Milestone review',
             location: 'Bole Atlas',
-            recurrence: 'none',
+            recurrence: 'weekly',
             linkedTaskId: 'task-10',
             createdAt: '2026-11-12T08:00:00.000Z',
             updatedAt: '2026-11-15T08:00:00.000Z',
@@ -1353,7 +1353,11 @@ describe('Governance Stage 3.4.5: SharedStateBridge Compatibility & Round-Trip F
       assert.strictEqual(exported1.milestones[0].projectId, 'proj-10');
       assert.strictEqual(exported1.tasks[0].milestoneId, 'ms-10');
       assert.strictEqual(exported1.notes[0].linkedModule, 'tasks');
-      assert.strictEqual(exported1.calendarEvents[0].linkedTaskId, 'task-10');
+      assert.strictEqual(exported1.calendarEvents[0].notes, 'Bring Q4 timeline');
+      assert.strictEqual(Object.prototype.hasOwnProperty.call(exported1.calendarEvents[0], 'description'), false);
+      assert.strictEqual(exported1.calendarEvents[0].location, 'Bole Atlas');
+      assert.strictEqual(exported1.calendarEvents[0].recurrence, 'weekly');
+      assert.strictEqual(Object.prototype.hasOwnProperty.call(exported1.calendarEvents[0], 'linkedTaskId'), false);
       assert.strictEqual(exported1.reminders[0].channelId, 'tasks-high');
       assert.deepStrictEqual(
         exported1.appSettings.map((s: any) => s.key),

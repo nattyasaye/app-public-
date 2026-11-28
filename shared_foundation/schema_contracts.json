@@ -1,7 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "version": "2.0.0",
-  "schemaVersion": 13,
+  "schemaVersion": 14,
   "timeConvention": {
     "id": "Africa/Addis_Ababa",
     "fixedUtcOffsetMinutes": 180,
@@ -142,6 +142,24 @@
       }
     },
     "CalendarEvent": {
+      "fieldMappings": {
+        "notes": {
+          "canonicalField": "notes",
+          "legacyAliases": ["description"],
+          "notes": "Canonical field is 'notes'; legacy Web snapshots and localStorage records storing 'description' are coalesced into 'notes' on read/import."
+        },
+        "date": {
+          "canonicalFields": ["date", "endDate"],
+          "runtimeAliases": ["dateIso", "endDateIso"],
+          "notes": "Canonical JSON exchange fields are 'date' and 'endDate'; Flutter runtime/SQLite uses 'dateIso' and 'endDateIso'. Import boundaries accept both."
+        },
+        "deprecated": {
+          "linkedTaskId": {
+            "status": "deprecated_removed",
+            "notes": "Removed from canonical CalendarEvent contract; older exports containing linkedTaskId are ignored on import and tasks project onto Calendar via Task dueDate/scheduledDate/recurrenceConfig."
+          }
+        }
+      },
       "fields": {
         "id": { "type": "string", "required": true },
         "title": { "type": "string", "required": true },
@@ -150,10 +168,18 @@
         "startTime": { "type": "string", "required": false },
         "endTime": { "type": "string", "required": false },
         "isAllDay": { "type": "boolean", "default": false },
-        "category": { "type": "string", "default": "general" },
+        "category": { "type": "string", "default": "personal" },
         "colorHex": { "type": "string", "default": "#1B4D3E" },
         "hasReminder": { "type": "boolean", "default": false },
         "notes": { "type": "string", "required": false },
+        "location": { "type": "string", "required": false, "plannedDatabaseSchemaVersion": 14 },
+        "recurrence": {
+          "type": "string",
+          "enum": ["none", "daily", "weekly", "monthly", "yearly"],
+          "default": "none",
+          "required": false,
+          "plannedDatabaseSchemaVersion": 14
+        },
         "createdAt": { "type": "string", "format": "date-time", "required": true },
         "updatedAt": { "type": "string", "format": "date-time", "required": true }
       }

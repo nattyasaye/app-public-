@@ -53,6 +53,11 @@ import {
   unlinkNoteFromCalendarEvent,
   unlinkNotesForDeletedCalendarEvent,
 } from '../domain/calendarNotes';
+import {
+  SharedCalendarEvent,
+  SharedCalendarRecurrence,
+} from '../domain/calendarContracts';
+import { calendarService } from '../services/calendarService';
 import { notesService } from '../services/notesService';
 import { SharedStateBridge } from '../services/sharedStateBridge';
 import {
@@ -64,22 +69,7 @@ import {
   DaywellStatusBadge,
 } from './ui';
 
-export interface CalendarEvent {
-  id: string;
-  title: string;
-  description?: string;
-  date: string; // YYYY-MM-DD
-  endDate?: string; // YYYY-MM-DD
-  startTime?: string; // HH:MM
-  endTime?: string; // HH:MM
-  isAllDay: boolean;
-  category: 'work' | 'personal' | 'finance' | 'health' | 'family';
-  colorHex: string;
-  location?: string;
-  recurrence?: 'none' | 'daily' | 'weekly' | 'monthly' | 'yearly';
-  hasReminder: boolean;
-  linkedTaskId?: string;
-}
+export type CalendarEvent = SharedCalendarEvent;
 
 export interface CalendarTaskRef {
   id: string;
@@ -116,7 +106,7 @@ interface DaywellCalendarModuleProps {
   onRequestQuickCapture?: () => void;
 }
 
-const CATEGORY_COLORS: Record<CalendarEvent['category'], { label: string; badgeClass: string }> = {
+const CATEGORY_COLORS: Record<string, { label: string; badgeClass: string }> = {
   work: {
     label: 'Work',
     badgeClass: 'bg-[var(--dw-primary-container)] text-[var(--dw-on-primary-container)] border-[var(--dw-primary)]/20',
@@ -138,6 +128,20 @@ const CATEGORY_COLORS: Record<CalendarEvent['category'], { label: string; badgeC
     badgeClass: 'bg-[var(--dw-transfer-container)] text-[var(--dw-on-transfer-container)] border-[var(--dw-transfer)]/25',
   },
 };
+
+function getCategoryBadgeStyle(category: string): { label: string; badgeClass: string } {
+  const normalized = category.trim().toLowerCase();
+  if (CATEGORY_COLORS[normalized]) {
+    return CATEGORY_COLORS[normalized];
+  }
+  const label = normalized
+    ? normalized.charAt(0).toUpperCase() + normalized.slice(1)
+    : 'Personal';
+  return {
+    label,
+    badgeClass: CATEGORY_COLORS.personal.badgeClass,
+  };
+}
 
 function getRhythmCellIndicator(
   inspection: DailyRhythmCalendarDayInspection,
@@ -253,18 +257,9 @@ export function DaywellCalendarModule({
     }
   };
 
-  const [events, setEvents] = useState<CalendarEvent[]>(() => {
-    try {
-      const saved = localStorage.getItem('daywell_calendar_events');
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-      }
-    } catch {
-      // ignore
-    }
-    return [];
-  });
+  const [events, setEvents] = useState<CalendarEvent[]>(() =>
+    calendarService.loadEvents()
+  );
   const eventsRef = useRef<CalendarEvent[]>(events);
   eventsRef.current = events;
   const tasksRef = useRef(tasks);
@@ -280,17 +275,7 @@ export function DaywellCalendarModule({
           ? (event.detail as Record<string, unknown>)
           : null;
       if (detail?.source === 'calendar_module') return;
-      try {
-        const saved = localStorage.getItem('daywell_calendar_events');
-        if (saved) {
-          const parsed = JSON.parse(saved);
-          if (Array.isArray(parsed)) {
-            setEvents(parsed);
-          }
-        }
-      } catch {
-        // ignore
-      }
+      setEvents(calendarService.loadEvents());
     };
     window.addEventListener(SharedStateBridge.SYNC_EVENT_NAME, handleCalendarSync);
     return () =>
@@ -301,29 +286,12 @@ export function DaywellCalendarModule({
   }, []);
 
   const commitEvents = (nextEvents: CalendarEvent[]) => {
-    setEvents(nextEvents);
-    try {
-      localStorage.setItem('daywell_calendar_events', JSON.stringify(nextEvents));
-    } catch (e) {
-      console.error(e);
-    }
-    onEventsChange?.(nextEvents);
-    if (typeof window !== 'undefined') {
-      window.dispatchEvent(
-        new CustomEvent(SharedStateBridge.SYNC_EVENT_NAME, {
-          detail: { calendarEvents: nextEvents, source: 'calendar_module' },
-        })
-      );
-    }
+    const persisted = calendarService.saveEvents(nextEvents, {
+      source: 'calendar_module',
+    });
+    setEvents(persisted);
+    onEventsChange?.(persisted);
   };
-
-  useEffect(() => {
-    try {
-      localStorage.setItem('daywell_calendar_events', JSON.stringify(events));
-    } catch (e) {
-      console.error(e);
-    }
-  }, [events]);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
@@ -331,15 +299,15 @@ export function DaywellCalendarModule({
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingEventId, setEditingEventId] = useState<string | null>(null);
   const [formTitle, setFormTitle] = useState('');
-  const [formDescription, setFormDescription] = useState('');
+  const [formNotes, setFormNotes] = useState('');
   const [formDate, setFormDate] = useState(selectedDateStr);
   const [formEndDate, setFormEndDate] = useState('');
   const [formStartTime, setFormStartTime] = useState('10:00');
   const [formEndTime, setFormEndTime] = useState('11:00');
   const [formIsAllDay, setFormIsAllDay] = useState(false);
-  const [formCategory, setFormCategory] = useState<CalendarEvent['category']>('personal');
+  const [formCategory, setFormCategory] = useState<string>('personal');
   const [formLocation, setFormLocation] = useState('');
-  const [formRecurrence, setFormRecurrence] = useState<CalendarEvent['recurrence']>('none');
+  const [formRecurrence, setFormRecurrence] = useState<SharedCalendarRecurrence>('none');
   const [formHasReminder, setFormHasReminder] = useState(true);
 
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
@@ -465,7 +433,8 @@ export function DaywellCalendarModule({
       dayEvents = dayEvents.filter(
         (e) =>
           e.title.toLowerCase().includes(q) ||
-          (e.description && e.description.toLowerCase().includes(q))
+          (e.notes && e.notes.toLowerCase().includes(q)) ||
+          (e.location && e.location.toLowerCase().includes(q))
       );
       dayTasks = dayTasks.filter(
         (t) =>
@@ -498,7 +467,8 @@ export function DaywellCalendarModule({
       filteredEvents = filteredEvents.filter(
         (e) =>
           e.title.toLowerCase().includes(q) ||
-          (e.description && e.description.toLowerCase().includes(q))
+          (e.notes && e.notes.toLowerCase().includes(q)) ||
+          (e.location && e.location.toLowerCase().includes(q))
       );
     }
     if (categoryFilter !== 'all') {
@@ -554,7 +524,7 @@ export function DaywellCalendarModule({
 
   const getCurrentEventValues = () => ({
     title: formTitle,
-    description: formDescription,
+    notes: formNotes,
     date: formDate,
     endDate: formEndDate,
     startTime: formStartTime,
@@ -578,7 +548,7 @@ export function DaywellCalendarModule({
   const handleOpenCreate = () => {
     setEditingEventId(null);
     setFormTitle('');
-    setFormDescription('');
+    setFormNotes('');
     setFormDate(selectedDateStr);
     setFormEndDate('');
     setFormStartTime('10:00');
@@ -593,7 +563,7 @@ export function DaywellCalendarModule({
 
     setInitialEventValues({
       title: '',
-      description: '',
+      notes: '',
       date: selectedDateStr,
       endDate: '',
       startTime: '10:00',
@@ -614,7 +584,7 @@ export function DaywellCalendarModule({
   const handleOpenEdit = (event: CalendarEvent) => {
     setEditingEventId(event.id);
     setFormTitle(event.title);
-    setFormDescription(event.description || '');
+    setFormNotes(event.notes || '');
     setFormDate(event.date);
     setFormEndDate(event.endDate || '');
     setFormStartTime(event.startTime || '10:00');
@@ -629,7 +599,7 @@ export function DaywellCalendarModule({
 
     setInitialEventValues({
       title: event.title,
-      description: event.description || '',
+      notes: event.notes || '',
       date: event.date,
       endDate: event.endDate || '',
       startTime: event.startTime || '10:00',
@@ -675,56 +645,67 @@ export function DaywellCalendarModule({
     const previousEvents = [...events];
 
     if (editingEventId) {
-      const updated = events.map((ev) =>
-        ev.id === editingEventId
-          ? {
-              ...ev,
-              title: formTitle.trim(),
-              description: formDescription.trim() || undefined,
-              date: formDate,
-              endDate: normalizedEndDate,
-              startTime: formIsAllDay ? undefined : formStartTime,
-              endTime: formIsAllDay ? undefined : formEndTime,
-              isAllDay: formIsAllDay,
-              category: formCategory,
-              location: formLocation.trim() || undefined,
-              recurrence: formRecurrence,
-              hasReminder: formHasReminder,
-            }
-          : ev
+      const existing = events.find((ev) => ev.id === editingEventId);
+      const updated = calendarService.updateEvent(
+        {
+          id: editingEventId,
+          title: formTitle.trim(),
+          notes: formNotes.trim() || undefined,
+          date: formDate,
+          endDate: normalizedEndDate,
+          startTime: formIsAllDay ? undefined : formStartTime,
+          endTime: formIsAllDay ? undefined : formEndTime,
+          isAllDay: formIsAllDay,
+          category: formCategory,
+          colorHex:
+            existing?.colorHex ?? SHARED_DESIGN_TOKENS.colors.primary.emerald,
+          location: formLocation.trim() || undefined,
+          recurrence: formRecurrence,
+          hasReminder: formHasReminder,
+          createdAt: existing?.createdAt,
+        },
+        { source: 'calendar_module' }
       );
-      commitEvents(updated);
+      const nextEvents = calendarService.loadEvents();
+      setEvents(nextEvents);
+      onEventsChange?.(nextEvents);
       setIsSubmitting(false);
       setIsModalOpen(false);
       setFormErrors({});
-      triggerUndo('Event updated', () => commitEvents(previousEvents));
+      if (updated) {
+        triggerUndo('Event updated', () => commitEvents(previousEvents));
+      }
     } else {
-      const newEvent: CalendarEvent = {
-        id: `evt-${Date.now()}`,
-        title: formTitle.trim(),
-        description: formDescription.trim() || undefined,
-        date: formDate,
-        endDate: normalizedEndDate,
-        startTime: formIsAllDay ? undefined : formStartTime,
-        endTime: formIsAllDay ? undefined : formEndTime,
-        isAllDay: formIsAllDay,
-        category: formCategory,
-        colorHex:
-          formCategory === 'work'
-            ? SHARED_DESIGN_TOKENS.colors.primary.emerald
-            : formCategory === 'finance'
-            ? SHARED_DESIGN_TOKENS.colors.semantic.warning
-            : SHARED_DESIGN_TOKENS.colors.semantic.info,
-        location: formLocation.trim() || undefined,
-        recurrence: formRecurrence,
-        hasReminder: formHasReminder,
-      };
-      commitEvents([newEvent, ...events]);
+      const created = calendarService.createEvent(
+        {
+          title: formTitle.trim(),
+          notes: formNotes.trim() || undefined,
+          date: formDate,
+          endDate: normalizedEndDate,
+          startTime: formIsAllDay ? undefined : formStartTime,
+          endTime: formIsAllDay ? undefined : formEndTime,
+          isAllDay: formIsAllDay,
+          category: formCategory,
+          colorHex:
+            formCategory === 'work'
+              ? SHARED_DESIGN_TOKENS.colors.primary.emerald
+              : formCategory === 'finance'
+              ? SHARED_DESIGN_TOKENS.colors.semantic.warning
+              : SHARED_DESIGN_TOKENS.colors.semantic.info,
+          location: formLocation.trim() || undefined,
+          recurrence: formRecurrence,
+          hasReminder: formHasReminder,
+        },
+        { source: 'calendar_module' }
+      );
+      const nextEvents = calendarService.loadEvents();
+      setEvents(nextEvents);
+      onEventsChange?.(nextEvents);
       setSelectedDateStr(formDate);
       setIsSubmitting(false);
       setIsModalOpen(false);
       setFormErrors({});
-      triggerUndo(`Added "${newEvent.title}"`, () => commitEvents(previousEvents));
+      triggerUndo(`Added "${created.title}"`, () => commitEvents(previousEvents));
     }
   };
 
@@ -736,7 +717,11 @@ export function DaywellCalendarModule({
     if (unlinkRes.unlinkedCount > 0) {
       applyNotesUpdate(unlinkRes.notes);
     }
-    commitEvents(events.filter((e) => e.id !== id));
+    const remaining = calendarService.deleteEvent(id, {
+      source: 'calendar_module',
+    });
+    setEvents(remaining);
+    onEventsChange?.(remaining);
     if (highlightedEventId === id) {
       setHighlightedEventId(null);
     }
@@ -1038,7 +1023,7 @@ export function DaywellCalendarModule({
           ) : (
             <div className="space-y-2">
               {selectedDayItems.events.map((ev) => {
-                const color = CATEGORY_COLORS[ev.category];
+                const color = getCategoryBadgeStyle(ev.category);
                 const linkedNotesCount = countNotesLinkedToCalendarEvent(
                   effectiveNotes,
                   ev.id
@@ -1067,9 +1052,9 @@ export function DaywellCalendarModule({
                             {color.label}
                           </span>
                         </div>
-                        {ev.description && (
+                        {ev.notes && (
                           <p className="text-[11px] text-[var(--dw-text-secondary)] leading-snug">
-                            {ev.description}
+                            {ev.notes}
                           </p>
                         )}
                         <div className="flex items-center flex-wrap gap-3 text-[10px] text-[var(--dw-text-muted)] pt-0.5">
@@ -1258,7 +1243,7 @@ export function DaywellCalendarModule({
               {agendaTimeline.map((entry) => {
                 if (entry.kind === 'event') {
                   const ev = entry.event;
-                  const color = CATEGORY_COLORS[ev.category];
+                  const color = getCategoryBadgeStyle(ev.category);
                   const parsedEvDate =
                     CalendarDate.tryParse(ev.date) ?? selectedCalendarDate;
                   const linkedNotesCount = countNotesLinkedToCalendarEvent(
@@ -1445,13 +1430,13 @@ export function DaywellCalendarModule({
 
               <div>
                 <label className="block dw-type-caption uppercase tracking-wider text-[var(--dw-text-muted)] mb-1">
-                  Description / Agenda (Optional)
+                  Notes / Agenda (Optional)
                 </label>
                 <textarea
                   rows={2}
                   placeholder="Notes, link, or meeting details..."
-                  value={formDescription}
-                  onChange={(e) => setFormDescription(e.target.value)}
+                  value={formNotes}
+                  onChange={(e) => setFormNotes(e.target.value)}
                   className="w-full px-3.5 py-2 bg-[var(--dw-surface-subtle)] rounded-[var(--dw-radius-md)] border border-[var(--dw-border)] text-xs text-[var(--dw-text-primary)] outline-none focus:border-[var(--dw-primary)]"
                 />
               </div>
@@ -1508,7 +1493,7 @@ export function DaywellCalendarModule({
                 </label>
                 <select
                   value={formCategory}
-                  onChange={(e) => setFormCategory(e.target.value as CalendarEvent['category'])}
+                  onChange={(e) => setFormCategory(e.target.value)}
                   className="w-full min-h-[40px] px-3 py-2 bg-[var(--dw-surface-subtle)] rounded-[var(--dw-radius-md)] border border-[var(--dw-border)] text-xs text-[var(--dw-text-primary)] outline-none focus:border-[var(--dw-primary)]"
                 >
                   <option value="personal">Personal</option>
@@ -1516,6 +1501,11 @@ export function DaywellCalendarModule({
                   <option value="finance">Finance</option>
                   <option value="health">Health</option>
                   <option value="family">Family</option>
+                  {!CATEGORY_COLORS[formCategory.trim().toLowerCase()] && (
+                    <option value={formCategory}>
+                      {getCategoryBadgeStyle(formCategory).label}
+                    </option>
+                  )}
                 </select>
               </div>
 
@@ -1604,7 +1594,7 @@ export function DaywellCalendarModule({
                   </label>
                   <select
                     value={formRecurrence}
-                    onChange={(e) => setFormRecurrence(e.target.value as CalendarEvent['recurrence'])}
+                    onChange={(e) => setFormRecurrence(e.target.value as SharedCalendarRecurrence)}
                     className="w-full min-h-[40px] px-3 py-2 bg-[var(--dw-surface-subtle)] rounded-[var(--dw-radius-md)] border border-[var(--dw-border)] text-xs text-[var(--dw-text-primary)] outline-none"
                   >
                     <option value="none">Does not repeat</option>

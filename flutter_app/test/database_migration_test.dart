@@ -40,16 +40,16 @@ void main() {
     });
 
     test(
-      '1. Fresh installation creates all 27 v13 tables, indices, '
+      '1. Fresh installation creates all 27 v14 tables, indices, '
       'FK enforcement, system control accounts, and 11 starter categories',
       () async {
-        final dbFile = File(p.join(tempDir.path, 'fresh_v12.sqlite'));
+        final dbFile = File(p.join(tempDir.path, 'fresh_v14.sqlite'));
         final db = AppDatabase(NativeDatabase(dbFile));
 
         await db.ensureInitialized();
 
         final versionRows = await db.customSelect('PRAGMA user_version').get();
-        expect(versionRows.single.read<int>('user_version'), 13);
+        expect(versionRows.single.read<int>('user_version'), 14);
 
         final dailyRhythmCols = await db
             .customSelect("PRAGMA table_info('daily_rhythm_days')")
@@ -258,7 +258,10 @@ void main() {
             await db.customSelect("PRAGMA table_info('calendar_events')").get();
         final calColNames =
             calCols.map((row) => row.read<String>('name')).toSet();
-        expect(calColNames, contains('end_date_iso'));
+        expect(
+          calColNames,
+          containsAll(<String>['end_date_iso', 'location', 'recurrence']),
+        );
 
         await db.close();
       },
@@ -572,7 +575,7 @@ void main() {
         // 1. Upgraded schema version & FK integrity
         final versionRows =
             await migratedDb.customSelect('PRAGMA user_version').get();
-        expect(versionRows.single.read<int>('user_version'), 13);
+        expect(versionRows.single.read<int>('user_version'), 14);
 
         final fkCheckRows =
             await migratedDb.customSelect('PRAGMA foreign_key_check').get();
@@ -711,7 +714,7 @@ void main() {
 
         final reopenedVersion =
             await reopenedDb.customSelect('PRAGMA user_version').get();
-        expect(reopenedVersion.single.read<int>('user_version'), 13);
+        expect(reopenedVersion.single.read<int>('user_version'), 14);
 
         final reopenedEvents =
             await DriftCalendarRepository(reopenedDb).getEvents();
@@ -1032,7 +1035,7 @@ void main() {
 
         final versionRows =
             await migratedDb.customSelect('PRAGMA user_version').get();
-        expect(versionRows.single.read<int>('user_version'), 13);
+        expect(versionRows.single.read<int>('user_version'), 14);
 
         final fkCheck =
             await migratedDb.customSelect('PRAGMA foreign_key_check').get();
@@ -1347,7 +1350,7 @@ void main() {
 
         final versionRows =
             await reopened.customSelect('PRAGMA user_version').get();
-        expect(versionRows.single.read<int>('user_version'), 13);
+        expect(versionRows.single.read<int>('user_version'), 14);
 
         final fkRows = await reopened.customSelect('PRAGMA foreign_keys').get();
         expect(fkRows.single.read<int>('foreign_keys'), 1);
@@ -1391,19 +1394,19 @@ void main() {
     );
 
     test(
-      '2. Simulated v12 -> v13 upgrade preserves v12 data, applies defaults, '
+      '2. Simulated v14 -> v15 upgrade preserves v14 data, applies defaults, '
       'enforces FKs, and reopens idempotently',
       () async {
-        final dbFile = File(p.join(tempDir.path, 'forward_v14.sqlite'));
+        final dbFile = File(p.join(tempDir.path, 'forward_v15.sqlite'));
         await _seedRealisticV12Database(dbFile);
 
-        final upgradedDb = _TestForwardV14Database(NativeDatabase(dbFile));
+        final upgradedDb = _TestForwardV15Database(NativeDatabase(dbFile));
         await upgradedDb.ensureInitialized();
 
-        expect(upgradedDb.v14UpgradeCalls, 1);
+        expect(upgradedDb.v15UpgradeCalls, 1);
         final versionRows =
             await upgradedDb.customSelect('PRAGMA user_version').get();
-        expect(versionRows.single.read<int>('user_version'), 14);
+        expect(versionRows.single.read<int>('user_version'), 15);
 
         final fkEnabledRows =
             await upgradedDb.customSelect('PRAGMA foreign_keys').get();
@@ -1484,26 +1487,26 @@ void main() {
 
         await upgradedDb.close();
 
-        // Reopen existing v14 database: onUpgrade must NOT re-run
-        final reopenedV14 = _TestForwardV14Database(NativeDatabase(dbFile));
-        await reopenedV14.ensureInitialized();
-        expect(reopenedV14.v14UpgradeCalls, 0);
+        // Reopen existing v15 database: onUpgrade must NOT re-run
+        final reopenedV15 = _TestForwardV15Database(NativeDatabase(dbFile));
+        await reopenedV15.ensureInitialized();
+        expect(reopenedV15.v15UpgradeCalls, 0);
         final reopenedVersion =
-            await reopenedV14.customSelect('PRAGMA user_version').get();
-        expect(reopenedVersion.single.read<int>('user_version'), 14);
-        expect((await DriftTasksRepository(reopenedV14).getTasks()).length, 1);
-        expect((await DriftNotesRepository(reopenedV14).getNotes()).length, 1);
-        final reopenedChecklists = await reopenedV14
+            await reopenedV15.customSelect('PRAGMA user_version').get();
+        expect(reopenedVersion.single.read<int>('user_version'), 15);
+        expect((await DriftTasksRepository(reopenedV15).getTasks()).length, 1);
+        expect((await DriftNotesRepository(reopenedV15).getNotes()).length, 1);
+        final reopenedChecklists = await reopenedV15
             .customSelect('SELECT id FROM task_checklists_v12')
             .get();
         expect(reopenedChecklists.length, 1);
-        await reopenedV14.close();
+        await reopenedV15.close();
       },
     );
 
     test(
       '3. Deliberate mid-migration failure (DDL + DML throw and FK check '
-      'failure) rolls back atomically leaving v12 schema and data intact',
+      'failure) rolls back atomically leaving v14 schema and data intact',
       () async {
         for (final mode in <({String name, bool failMid, bool failFk})>[
           (name: 'mid_upgrade_throw', failMid: true, failFk: false),
@@ -1512,10 +1515,10 @@ void main() {
           final dbFile = File(p.join(tempDir.path, '${mode.name}.sqlite'));
           await _seedRealisticV12Database(dbFile);
 
-          final failingUpgrade = _TestForwardV14Database(
+          final failingUpgrade = _TestForwardV15Database(
             NativeDatabase(dbFile),
-            failMidV14Migration: mode.failMid,
-            failForeignKeyCheckInV14: mode.failFk,
+            failMidV15Migration: mode.failMid,
+            failForeignKeyCheckInV15: mode.failFk,
           );
 
           await expectLater(
@@ -1528,13 +1531,13 @@ void main() {
           try {
             expect(
               rawDb.select('PRAGMA user_version;').single['user_version'],
-              13,
+              14,
             );
-            final v13Table = rawDb.select(
+            final v15Table = rawDb.select(
               "SELECT name FROM sqlite_master "
               "WHERE type='table' AND name='task_checklists_v12';",
             );
-            expect(v13Table, isEmpty);
+            expect(v15Table, isEmpty);
 
             final noteCols = rawDb
                 .select("PRAGMA table_info('notes');")
@@ -1577,8 +1580,8 @@ void main() {
     );
 
     test(
-      '4. Production v12 AppDatabase and AppStateManager fail closed when '
-      'opening a v13 database without modifying user data or user_version',
+      '4. Production v14 AppDatabase and AppStateManager fail closed when '
+      'opening a v15 database without modifying user data or user_version',
       () async {
         final docsDir = Directory(p.join(tempDir.path, 'docs'))..createSync();
         final supportDir = Directory(p.join(tempDir.path, 'support'))
@@ -1586,23 +1589,23 @@ void main() {
         final dbFile = File(p.join(docsDir.path, 'personal_management.sqlite'));
 
         await _seedRealisticV12Database(dbFile);
-        final v14Prep = _TestForwardV14Database(NativeDatabase(dbFile));
-        await v14Prep.ensureInitialized();
-        await v14Prep.close();
+        final v15Prep = _TestForwardV15Database(NativeDatabase(dbFile));
+        await v15Prep.ensureInitialized();
+        await v15Prep.close();
 
-        final v14BytesBeforeOpen = dbFile.readAsBytesSync();
+        final v15BytesBeforeOpen = dbFile.readAsBytesSync();
 
         final prodDb = AppDatabase(NativeDatabase(dbFile));
         await expectLater(
           prodDb.ensureInitialized(),
           throwsA(
             isA<UnsupportedDatabaseVersionException>()
-                .having((e) => e.fromVersion, 'fromVersion', 14)
-                .having((e) => e.toVersion, 'toVersion', 13),
+                .having((e) => e.fromVersion, 'fromVersion', 15)
+                .having((e) => e.toVersion, 'toVersion', 14),
           ),
         );
         await prodDb.close();
-        expect(dbFile.readAsBytesSync(), equals(v14BytesBeforeOpen));
+        expect(dbFile.readAsBytesSync(), equals(v15BytesBeforeOpen));
 
         final exporter = RawDatabaseRecoveryExporter(
           documentsDirProvider: () async => docsDir,
@@ -1654,13 +1657,13 @@ void main() {
         await manager.disposeAsync();
 
         expect(dbFile.existsSync(), isTrue);
-        expect(dbFile.readAsBytesSync(), equals(v14BytesBeforeOpen));
+        expect(dbFile.readAsBytesSync(), equals(v15BytesBeforeOpen));
 
         final rawCheck = sqlite3.open(dbFile.path);
         try {
           expect(
             rawCheck.select('PRAGMA user_version;').single['user_version'],
-            14,
+            15,
           );
           expect(
             rawCheck.select('SELECT id FROM task_checklists_v12;').length,
@@ -1700,7 +1703,7 @@ void main() {
 
         final versionRows =
             await migratedDb.customSelect('PRAGMA user_version').get();
-        expect(versionRows.single.read<int>('user_version'), 13);
+        expect(versionRows.single.read<int>('user_version'), 14);
         expect(
           (await migratedDb.customSelect('PRAGMA foreign_keys').get())
               .single
@@ -1747,7 +1750,7 @@ void main() {
           (await reopened.customSelect('PRAGMA user_version').get())
               .single
               .read<int>('user_version'),
-          13,
+          14,
         );
         expect(
           await reopened.customSelect('PRAGMA foreign_key_check').get(),
@@ -1794,7 +1797,7 @@ void main() {
             await DatabasePersistenceCoordinator(reopened).exportSnapshot();
         expect(exported['schemaVersion'], 5);
         expect(exported['snapshotFormatVersion'], 2);
-        expect(exported['databaseSchemaVersion'], 13);
+        expect(exported['databaseSchemaVersion'], 14);
         final exportedRems = (exported['reminders'] as List).cast<Map>();
         expect(exportedRems.single['title'], 'Water Plants');
         expect(exportedRems.single['channelId'], 'daily_habits');
@@ -1827,7 +1830,7 @@ void main() {
           (await migratedFromV6.customSelect('PRAGMA user_version').get())
               .single
               .read<int>('user_version'),
-          13,
+          14,
         );
         expect(
           await migratedFromV6.customSelect('PRAGMA foreign_key_check').get(),
@@ -1849,7 +1852,7 @@ void main() {
           (await migratedFromV4.customSelect('PRAGMA user_version').get())
               .single
               .read<int>('user_version'),
-          13,
+          14,
         );
         expect(
           await migratedFromV4.customSelect('PRAGMA foreign_key_check').get(),
@@ -1934,7 +1937,7 @@ void main() {
 
         final versionRows =
             await migratedDb.customSelect('PRAGMA user_version').get();
-        expect(versionRows.single.read<int>('user_version'), 13);
+        expect(versionRows.single.read<int>('user_version'), 14);
         expect(
           await migratedDb.customSelect('PRAGMA foreign_key_check').get(),
           isEmpty,
@@ -1981,7 +1984,7 @@ void main() {
           (await reopened.customSelect('PRAGMA user_version').get())
               .single
               .read<int>('user_version'),
-          13,
+          14,
         );
         expect(
           await reopened.customSelect('PRAGMA foreign_key_check').get(),
@@ -2035,7 +2038,7 @@ void main() {
           (await prodDb.customSelect('PRAGMA user_version').get())
               .single
               .read<int>('user_version'),
-          13,
+          14,
         );
         await prodDb.close();
       },
@@ -2136,7 +2139,7 @@ void main() {
             await DatabasePersistenceCoordinator(sourceDb).exportSnapshot();
         expect(exported['schemaVersion'], 5);
         expect(exported['snapshotFormatVersion'], 2);
-        expect(exported['databaseSchemaVersion'], 13);
+        expect(exported['databaseSchemaVersion'], 14);
         expect(
           (exported['projectTrackingBlocks'] as List).length,
           1,
@@ -2252,7 +2255,7 @@ void main() {
           (await migratedDb.customSelect('PRAGMA user_version').get())
               .single
               .read<int>('user_version'),
-          13,
+          14,
         );
         expect(
           (await migratedDb.customSelect('PRAGMA foreign_keys').get())
@@ -2306,7 +2309,7 @@ void main() {
           (await reopened.customSelect('PRAGMA user_version').get())
               .single
               .read<int>('user_version'),
-          13,
+          14,
         );
         expect(
           await DriftProjectsRepository(reopened).getProjectById('proj-v1'),
@@ -2339,7 +2342,7 @@ void main() {
           (await migratedDb.customSelect('PRAGMA user_version').get())
               .single
               .read<int>('user_version'),
-          13,
+          14,
         );
         expect(
           await migratedDb.customSelect('PRAGMA foreign_key_check').get(),
@@ -2384,7 +2387,7 @@ void main() {
           (await reopened.customSelect('PRAGMA user_version').get())
               .single
               .read<int>('user_version'),
-          13,
+          14,
         );
         expect(
           await DriftProjectsRepository(reopened).getProjectById('proj-v2'),
@@ -2413,7 +2416,7 @@ void main() {
           (await migratedDb.customSelect('PRAGMA user_version').get())
               .single
               .read<int>('user_version'),
-          13,
+          14,
         );
         expect(
           await migratedDb.customSelect('PRAGMA foreign_key_check').get(),
@@ -2455,7 +2458,7 @@ void main() {
           (await reopened.customSelect('PRAGMA user_version').get())
               .single
               .read<int>('user_version'),
-          13,
+          14,
         );
         expect(
           await DriftProjectsRepository(reopened).getProjectById('proj-v5'),
@@ -2485,7 +2488,7 @@ void main() {
           (await migratedDb.customSelect('PRAGMA user_version').get())
               .single
               .read<int>('user_version'),
-          13,
+          14,
         );
         expect(
           await migratedDb.customSelect('PRAGMA foreign_key_check').get(),
@@ -2536,7 +2539,7 @@ void main() {
           (await reopened.customSelect('PRAGMA user_version').get())
               .single
               .read<int>('user_version'),
-          13,
+          14,
         );
         expect(
           await reopened.customSelect('PRAGMA foreign_key_check').get(),
@@ -2633,7 +2636,7 @@ void main() {
           (await recoveredDb.customSelect('PRAGMA user_version').get())
               .single
               .read<int>('user_version'),
-          13,
+          14,
         );
         expect(
           await recoveredDb.customSelect('PRAGMA foreign_key_check').get(),
@@ -2674,7 +2677,7 @@ void main() {
 
         final versionRows =
             await migratedDb.customSelect('PRAGMA user_version').get();
-        expect(versionRows.single.read<int>('user_version'), 13);
+        expect(versionRows.single.read<int>('user_version'), 14);
         expect(
           (await migratedDb.customSelect('PRAGMA foreign_keys').get())
               .single
@@ -2789,7 +2792,7 @@ void main() {
           (await reopened.customSelect('PRAGMA user_version').get())
               .single
               .read<int>('user_version'),
-          13,
+          14,
         );
         expect(
           await reopened.customSelect('PRAGMA foreign_key_check').get(),
@@ -2857,7 +2860,7 @@ void main() {
           (await prodDb.customSelect('PRAGMA user_version').get())
               .single
               .read<int>('user_version'),
-          13,
+          14,
         );
         expect((await DriftTasksRepository(prodDb).getTasks()).length, 1);
         await prodDb.close();
@@ -2892,7 +2895,7 @@ void main() {
           (await migratedDb.customSelect('PRAGMA user_version').get())
               .single
               .read<int>('user_version'),
-          13,
+          14,
         );
         expect(
           await migratedDb.customSelect('PRAGMA foreign_key_check').get(),
@@ -2946,7 +2949,7 @@ void main() {
           (await reopened.customSelect('PRAGMA user_version').get())
               .single
               .read<int>('user_version'),
-          13,
+          14,
         );
         final reopenedLinked =
             await DriftNotesRepository(reopened).getNotesByLink(
@@ -2986,7 +2989,7 @@ void main() {
           (await migratedDb.customSelect('PRAGMA user_version').get())
               .single
               .read<int>('user_version'),
-          13,
+          14,
         );
         expect(
           await migratedDb.customSelect('PRAGMA foreign_key_check').get(),
@@ -3053,7 +3056,7 @@ void main() {
           (await reopened.customSelect('PRAGMA user_version').get())
               .single
               .read<int>('user_version'),
-          13,
+          14,
         );
         final persisted =
             await DriftDailyRhythmRepository(reopened).getByDate('2026-11-22');
@@ -3066,6 +3069,84 @@ void main() {
           persisted.financeCloseStatus,
           DailyRhythmFinanceCloseStatuses.closedNoTransactions,
         );
+        await reopened.close();
+      },
+    );
+  });
+
+  group('Calendar Stage 2A Schema v13 -> v14 Real Migration & Event Alignment',
+      () {
+    late Directory tempDir;
+
+    setUp(() {
+      tempDir = Directory.systemTemp.createTempSync('daywell_cal_stage2a_v14_');
+    });
+
+    tearDown(() {
+      if (tempDir.existsSync()) {
+        tempDir.deleteSync(recursive: true);
+      }
+    });
+
+    test(
+      '1. Real v13 database upgrades additively to v14 adding nullable location & recurrence on calendar_events while preserving existing events and FKs',
+      () async {
+        final dbFile = File(p.join(tempDir.path, 'real_v13_to_v14.sqlite'));
+        _seedRawV13Database(dbFile);
+
+        final migratedDb = AppDatabase(NativeDatabase(dbFile));
+        await migratedDb.ensureInitialized();
+
+        expect(
+          (await migratedDb.customSelect('PRAGMA user_version').get())
+              .single
+              .read<int>('user_version'),
+          14,
+        );
+        expect(
+          await migratedDb.customSelect('PRAGMA foreign_key_check').get(),
+          isEmpty,
+        );
+
+        final calCols = (await migratedDb
+                .customSelect("PRAGMA table_info('calendar_events')")
+                .get())
+            .map((r) => r.read<String>('name'))
+            .toSet();
+        expect(calCols, containsAll(<String>['location', 'recurrence']));
+
+        final repo = DriftCalendarRepository(migratedDb);
+        final existing = await repo.getEventById('evt-v13-1');
+        expect(existing, isNotNull);
+        expect(existing!.title, 'Existing v13 Event');
+        expect(existing.notes, 'Preserved notes');
+        expect(existing.location, isNull);
+        expect(existing.recurrence, isNull);
+
+        await repo.createEvent(
+          CalendarEventEntity(
+            id: 'evt-v14-new',
+            title: 'Weekly Team Sync',
+            dateIso: '2026-12-01',
+            notes: 'Bring notes',
+            location: 'Bole Medhanialem',
+            recurrence: 'weekly',
+          ),
+        );
+        await migratedDb.close();
+
+        final reopened = AppDatabase(NativeDatabase(dbFile));
+        await reopened.ensureInitialized();
+        expect(
+          (await reopened.customSelect('PRAGMA user_version').get())
+              .single
+              .read<int>('user_version'),
+          14,
+        );
+        final reopenedNew =
+            await DriftCalendarRepository(reopened).getEventById('evt-v14-new');
+        expect(reopenedNew?.location, 'Bole Medhanialem');
+        expect(reopenedNew?.recurrence, 'weekly');
         await reopened.close();
       },
     );
@@ -4457,19 +4538,73 @@ void _seedRawV11Database(File dbFile) {
   }
 }
 
-class _TestForwardV14Database extends AppDatabase {
-  final bool failMidV14Migration;
-  final bool failForeignKeyCheckInV14;
-  int v14UpgradeCalls = 0;
+void _seedRawV13Database(File dbFile) {
+  final rawDb = sqlite3.open(dbFile.path);
+  const ts = 1794304800; // 2026-11-10T10:00:00Z
+  try {
+    rawDb.execute('''
+      PRAGMA foreign_keys = ON;
+      CREATE TABLE inbox_items (id TEXT NOT NULL PRIMARY KEY, raw_text TEXT NOT NULL, category TEXT NOT NULL DEFAULT 'general', is_processed INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL);
+      CREATE TABLE goals (id TEXT NOT NULL PRIMARY KEY, title TEXT NOT NULL, description TEXT, target_date TEXT, status TEXT NOT NULL DEFAULT 'active', created_at INTEGER NOT NULL);
+      CREATE TABLE projects (id TEXT NOT NULL PRIMARY KEY, goal_id TEXT REFERENCES goals (id) ON DELETE SET NULL, title TEXT NOT NULL, description TEXT, status TEXT NOT NULL DEFAULT 'active', target_date TEXT, is_archived INTEGER NOT NULL DEFAULT 0, start_date TEXT, custom_fields_json TEXT NOT NULL DEFAULT '{}', created_at INTEGER NOT NULL, updated_at INTEGER);
+      CREATE TABLE milestones (id TEXT NOT NULL PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects (id) ON DELETE CASCADE, title TEXT NOT NULL, due_date TEXT, is_completed INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL);
+      CREATE TABLE tasks (id TEXT NOT NULL PRIMARY KEY, title TEXT NOT NULL, description TEXT, status TEXT NOT NULL DEFAULT 'inbox', priority TEXT NOT NULL DEFAULT 'medium', completed_at INTEGER, due_date TEXT, scheduled_date TEXT, scheduled_time TEXT, estimated_duration_minutes INTEGER, project_id TEXT REFERENCES projects (id) ON DELETE SET NULL, milestone_id TEXT REFERENCES milestones (id) ON DELETE SET NULL, subtasks_json TEXT NOT NULL DEFAULT '[]', labels_json TEXT NOT NULL DEFAULT '[]', is_pinned INTEGER NOT NULL DEFAULT 0, is_my_day INTEGER NOT NULL DEFAULT 0, my_day_date TEXT, recurrence_rule TEXT, recurrence_config_json TEXT, is_archived INTEGER NOT NULL DEFAULT 0, sort_order INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+      CREATE TABLE daily_planning_entries (id TEXT NOT NULL PRIMARY KEY, plan_date TEXT NOT NULL, task_id TEXT NOT NULL REFERENCES tasks (id) ON DELETE CASCADE, action TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER, UNIQUE(task_id, plan_date));
+      CREATE TABLE daily_rhythm_days (date_iso TEXT NOT NULL PRIMARY KEY, bible_study_done INTEGER NOT NULL DEFAULT 0, bible_study_completed_at TEXT, prayer_done INTEGER NOT NULL DEFAULT 0, prayer_completed_at TEXT, task_review_confirmed INTEGER NOT NULL DEFAULT 0, task_reviewed_at TEXT, task_review_evidence_json TEXT, finance_close_status TEXT NOT NULL DEFAULT 'pending', finance_closed_at TEXT, updated_at TEXT NOT NULL);
+      CREATE TABLE notes (id TEXT NOT NULL PRIMARY KEY, title TEXT NOT NULL, content TEXT NOT NULL, category TEXT NOT NULL DEFAULT 'general', project_id TEXT REFERENCES projects (id) ON DELETE SET NULL, goal_id TEXT REFERENCES goals (id) ON DELETE SET NULL, linked_module TEXT, linked_id TEXT, tags_json TEXT NOT NULL DEFAULT '[]', is_pinned INTEGER NOT NULL DEFAULT 0, is_favorite INTEGER NOT NULL DEFAULT 0, is_archived INTEGER NOT NULL DEFAULT 0, is_trashed INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+      CREATE TABLE calendar_events (id TEXT NOT NULL PRIMARY KEY, title TEXT NOT NULL, date_iso TEXT NOT NULL, end_date_iso TEXT, start_time TEXT, end_time TEXT, is_all_day INTEGER NOT NULL DEFAULT 0, category TEXT NOT NULL DEFAULT 'personal', color_hex TEXT NOT NULL DEFAULT '#1B4D3E', has_reminder INTEGER NOT NULL DEFAULT 0, notes TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+      CREATE TABLE project_tracking_blocks (id TEXT NOT NULL PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects (id) ON DELETE CASCADE, block_type TEXT NOT NULL, title TEXT NOT NULL, sort_order INTEGER NOT NULL DEFAULT 0, unit_label TEXT, target_value REAL, daily_target_value REAL, config_json TEXT NOT NULL DEFAULT '{}', is_archived INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+      CREATE TABLE project_tracking_records (id TEXT NOT NULL PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects (id) ON DELETE CASCADE, block_id TEXT NOT NULL REFERENCES project_tracking_blocks (id) ON DELETE CASCADE, parent_record_id TEXT REFERENCES project_tracking_records (id) ON DELETE RESTRICT, record_type TEXT NOT NULL, title TEXT, sort_order INTEGER NOT NULL DEFAULT 0, target_value REAL, delta_value REAL, duration_minutes INTEGER, is_completed INTEGER NOT NULL DEFAULT 0, completed_at INTEGER, recorded_date TEXT, scheduled_date TEXT, linked_task_id TEXT REFERENCES tasks (id) ON DELETE SET NULL, metadata_json TEXT NOT NULL DEFAULT '{}', created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+      CREATE TABLE financial_categories (id TEXT NOT NULL PRIMARY KEY, name TEXT NOT NULL, type TEXT NOT NULL, parent_id TEXT REFERENCES financial_categories (id) ON DELETE RESTRICT, sort_order INTEGER NOT NULL DEFAULT 0, color_hex TEXT NOT NULL DEFAULT '#4CAF50', is_default INTEGER NOT NULL DEFAULT 0, is_archived INTEGER NOT NULL DEFAULT 0);
+      CREATE TABLE accounts_table (id TEXT NOT NULL PRIMARY KEY, name TEXT NOT NULL, type TEXT NOT NULL, sub_type TEXT NOT NULL DEFAULT 'cash', is_system INTEGER NOT NULL DEFAULT 0, currency_code TEXT NOT NULL DEFAULT 'ETB', opening_balance_cents INTEGER NOT NULL DEFAULT 0, opening_balance_date TEXT, is_archived INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL);
+      CREATE TABLE parties_table (id TEXT NOT NULL PRIMARY KEY, name TEXT NOT NULL, phone TEXT, notes TEXT, is_archived INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL);
+      CREATE TABLE journal_entries_table (id TEXT NOT NULL PRIMARY KEY, entry_type TEXT NOT NULL, description TEXT NOT NULL, occurrence_date TEXT NOT NULL, is_voided INTEGER NOT NULL DEFAULT 0, void_reason TEXT, legacy_source_tx_id TEXT, corrected_from_entry_id TEXT REFERENCES journal_entries_table (id) ON DELETE RESTRICT, created_at INTEGER NOT NULL);
+      CREATE TABLE postings_table (id TEXT NOT NULL PRIMARY KEY, entry_id TEXT NOT NULL REFERENCES journal_entries_table (id) ON DELETE RESTRICT, account_id TEXT NOT NULL REFERENCES accounts_table (id) ON DELETE RESTRICT, amount_cents INTEGER NOT NULL, direction TEXT NOT NULL, account_movement_date TEXT NOT NULL, category_id TEXT REFERENCES financial_categories (id) ON DELETE RESTRICT, note TEXT);
+      CREATE TABLE debts_table (id TEXT NOT NULL PRIMARY KEY, origin_entry_id TEXT NOT NULL REFERENCES journal_entries_table (id) ON DELETE RESTRICT, party_id TEXT NOT NULL REFERENCES parties_table (id) ON DELETE RESTRICT, debt_type TEXT NOT NULL, principal_cents INTEGER NOT NULL, outstanding_cents INTEGER NOT NULL, due_date TEXT, status TEXT NOT NULL DEFAULT 'active', write_off_entry_id TEXT REFERENCES journal_entries_table (id) ON DELETE RESTRICT, created_at INTEGER NOT NULL);
+      CREATE TABLE settlement_allocations_table (id TEXT NOT NULL PRIMARY KEY, settlement_entry_id TEXT NOT NULL REFERENCES journal_entries_table (id) ON DELETE RESTRICT, debt_id TEXT NOT NULL REFERENCES debts_table (id) ON DELETE RESTRICT, allocated_cents INTEGER NOT NULL, settlement_date TEXT NOT NULL);
+      CREATE TABLE budgets_table (id TEXT NOT NULL PRIMARY KEY, category_id TEXT NOT NULL REFERENCES financial_categories (id) ON DELETE RESTRICT, month_iso TEXT NOT NULL, limit_cents INTEGER NOT NULL, rollover_enabled INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+      CREATE TABLE recurring_rules_table (id TEXT NOT NULL PRIMARY KEY, title TEXT NOT NULL, rule_type TEXT NOT NULL, amount_cents INTEGER NOT NULL, frequency TEXT NOT NULL, interval INTEGER NOT NULL DEFAULT 1, start_date TEXT NOT NULL, next_occurrence_date TEXT NOT NULL, end_date TEXT, account_id TEXT REFERENCES accounts_table (id) ON DELETE RESTRICT, destination_account_id TEXT REFERENCES accounts_table (id) ON DELETE RESTRICT, category_id TEXT REFERENCES financial_categories (id) ON DELETE RESTRICT, linked_debt_id TEXT REFERENCES debts_table (id) ON DELETE RESTRICT, is_active INTEGER NOT NULL DEFAULT 1, auto_post INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL);
+      CREATE TABLE financial_transactions (id TEXT NOT NULL PRIMARY KEY, category_id TEXT NOT NULL REFERENCES financial_categories (id) ON DELETE RESTRICT, amount_cents INTEGER NOT NULL, type TEXT NOT NULL, transaction_date TEXT NOT NULL, note TEXT, payee TEXT, account_id TEXT, destination_account_id TEXT, is_superseded INTEGER NOT NULL DEFAULT 0, corrected_from_id TEXT, correction_reason TEXT, created_at INTEGER NOT NULL);
+      CREATE TABLE financial_commitments (id TEXT NOT NULL PRIMARY KEY, title TEXT NOT NULL, amount_cents INTEGER NOT NULL, due_date TEXT NOT NULL, is_paid INTEGER NOT NULL DEFAULT 0, direction TEXT NOT NULL DEFAULT 'outflow', legacy_paid_unverified INTEGER NOT NULL DEFAULT 0, recurring_rule TEXT, linked_account_id TEXT REFERENCES accounts_table (id) ON DELETE RESTRICT, category_id TEXT REFERENCES financial_categories (id) ON DELETE RESTRICT, linked_debt_id TEXT REFERENCES debts_table (id) ON DELETE RESTRICT, settlement_entry_id TEXT REFERENCES journal_entries_table (id) ON DELETE RESTRICT, recurring_rule_id TEXT REFERENCES recurring_rules_table (id) ON DELETE RESTRICT, created_at INTEGER NOT NULL);
+      CREATE TABLE commitment_settlements_table (id TEXT NOT NULL PRIMARY KEY, commitment_id TEXT NOT NULL REFERENCES financial_commitments (id) ON DELETE RESTRICT, entry_id TEXT NOT NULL REFERENCES journal_entries_table (id) ON DELETE RESTRICT, amount_cents INTEGER NOT NULL, settled_date TEXT NOT NULL, created_at INTEGER NOT NULL);
+      CREATE TABLE savings_goals (id TEXT NOT NULL PRIMARY KEY, title TEXT NOT NULL, target_cents INTEGER NOT NULL, current_allocated_cents INTEGER NOT NULL DEFAULT 0, target_date TEXT, linked_account_id TEXT REFERENCES accounts_table (id) ON DELETE RESTRICT, status TEXT NOT NULL DEFAULT 'active', created_at INTEGER NOT NULL);
+      CREATE TABLE reminders (id TEXT NOT NULL PRIMARY KEY, target_id TEXT NOT NULL, target_type TEXT NOT NULL, title TEXT, channel_id TEXT, trigger_time_utc INTEGER NOT NULL, is_active INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL);
+      CREATE TABLE app_settings (key TEXT NOT NULL PRIMARY KEY, value TEXT NOT NULL, updated_at INTEGER NOT NULL);
+      CREATE TABLE sms_drafts_table (id TEXT NOT NULL PRIMARY KEY, dedupe_key TEXT NOT NULL, raw_sms_hash TEXT NOT NULL, source_sender TEXT, raw_sms_preview TEXT, detected_bank TEXT NOT NULL, candidate_type TEXT NOT NULL, amount_cents INTEGER NOT NULL, currency_code TEXT NOT NULL DEFAULT 'ETB', transaction_date TEXT NOT NULL, account_reference TEXT, suggested_account_id TEXT, counterparty_name TEXT, reference_number TEXT, status TEXT NOT NULL DEFAULT 'pending', confidence REAL NOT NULL DEFAULT 0.0, journal_entry_id TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
 
-  _TestForwardV14Database(
+      INSERT INTO calendar_events (id, title, date_iso, end_date_iso, start_time, end_time, is_all_day, category, color_hex, has_reminder, notes, created_at, updated_at)
+      VALUES ('evt-v13-1', 'Existing v13 Event', '2026-11-25', '2026-11-26', '09:00', '10:00', 0, 'work', '#1B4D3E', 1, 'Preserved notes', $ts, $ts);
+      INSERT INTO financial_categories (id, name, type) VALUES ('cat-other-exp', 'Other Expense', 'expense');
+      INSERT INTO accounts_table (id, name, type, sub_type, is_system, opening_balance_cents, opening_balance_date, created_at)
+      VALUES ('acc-sys-equity', 'Opening Equity', 'equity', 'opening_equity', 1, 0, NULL, $ts),
+             ('acc-sys-income', 'Income Equity', 'equity', 'nominal_income', 1, 0, NULL, $ts),
+             ('acc-sys-expense', 'Expense Equity', 'equity', 'nominal_expense', 1, 0, NULL, $ts),
+             ('acc-sys-receivable', 'Receivable Control', 'asset', 'receivable', 1, 0, NULL, $ts),
+             ('acc-sys-payable', 'Payable Control', 'liability', 'payable', 1, 0, NULL, $ts),
+             ('acc-sys-legacy-offset', 'Legacy Offset', 'equity', 'legacy_clearing', 1, 0, NULL, $ts);
+      INSERT INTO app_settings (key, value, updated_at)
+      VALUES ('initial_seed_completed', 'true', $ts),
+             ('v6_ledger_migrated', 'true', $ts);
+      PRAGMA user_version = 13;
+    ''');
+  } finally {
+    rawDb.dispose();
+  }
+}
+
+class _TestForwardV15Database extends AppDatabase {
+  final bool failMidV15Migration;
+  final bool failForeignKeyCheckInV15;
+  int v15UpgradeCalls = 0;
+
+  _TestForwardV15Database(
     super.e, {
-    this.failMidV14Migration = false,
-    this.failForeignKeyCheckInV14 = false,
+    this.failMidV15Migration = false,
+    this.failForeignKeyCheckInV15 = false,
   });
 
   @override
-  int get schemaVersion => 14;
+  int get schemaVersion => 15;
 
   @override
   MigrationStrategy get migration {
@@ -4484,11 +4619,11 @@ class _TestForwardV14Database extends AppDatabase {
           );
         }
         await transaction(() async {
-          if (from < 13) {
-            await baseStrategy.onUpgrade(m, from, 13);
-          }
           if (from < 14) {
-            v14UpgradeCalls += 1;
+            await baseStrategy.onUpgrade(m, from, 14);
+          }
+          if (from < 15) {
+            v15UpgradeCalls += 1;
             await customStatement(
               "ALTER TABLE notes ADD COLUMN review_status TEXT NOT NULL "
               "DEFAULT 'active';",
@@ -4509,17 +4644,17 @@ class _TestForwardV14Database extends AppDatabase {
               'ON task_checklists_v12(task_id);',
             );
 
-            if (failMidV14Migration) {
+            if (failMidV15Migration) {
               await customStatement(
                 "UPDATE notes SET category = 'mutated_mid_upgrade' "
                 "WHERE id = 'note-v7-1';",
               );
               throw StateError(
-                'Simulated v13->v14 failure after partial DDL and DML',
+                'Simulated v14->v15 failure after partial DDL and DML',
               );
             }
 
-            if (failForeignKeyCheckInV14) {
+            if (failForeignKeyCheckInV15) {
               await customStatement(
                 'INSERT INTO task_checklists_v12 (id, task_id, label, is_done) '
                 "VALUES ('chk-orphan', 'missing-task-id', 'Orphan item', 0);",
@@ -4536,7 +4671,7 @@ class _TestForwardV14Database extends AppDatabase {
                 await customSelect('PRAGMA foreign_key_check').get();
             if (fkViolations.isNotEmpty) {
               throw StateError(
-                'Schema v13->v14 migration aborted due to foreign key integrity '
+                'Schema v14->v15 migration aborted due to foreign key integrity '
                 'violations (${fkViolations.length} row(s)).',
               );
             }

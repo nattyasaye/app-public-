@@ -171,6 +171,8 @@ test('5. Calendar Module: Event Scheduling, Category Theming, and Task Integrati
     category: 'finance',
     colorHex: '#D97706',
     hasReminder: true,
+    createdAt: '2026-11-01T00:00:00Z',
+    updatedAt: '2026-11-01T00:00:00Z',
   };
 
   const tasksForCalendar: CalendarTaskRef[] = [

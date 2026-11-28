@@ -666,6 +666,10 @@ export interface SharedNote {
   updatedAt: string;
 }
 
+export const CANONICAL_CALENDAR_DEFAULT_CATEGORY = "personal" as const;
+export const CANONICAL_CALENDAR_RECURRENCES = ["none","daily","weekly","monthly","yearly"] as const;
+export type SharedCalendarRecurrence = (typeof CANONICAL_CALENDAR_RECURRENCES)[number];
+
 export interface SharedCalendarEvent {
   id: string;
   title: string;
@@ -678,6 +682,8 @@ export interface SharedCalendarEvent {
   colorHex: string;
   hasReminder: boolean;
   notes?: string;
+  location?: string;
+  recurrence?: SharedCalendarRecurrence;
   createdAt: string;
   updatedAt: string;
 }
