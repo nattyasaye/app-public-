@@ -3490,13 +3490,14 @@ class _CalendarViewState extends State<CalendarView> {
                           continuesFromBeforeWindow: false,
                           occ: occ,
                         ),
-                    ]..sort((a, b) {
-                        final dc = a.sortDate.compareTo(b.sortDate);
-                        if (dc != 0) return dc;
-                        final kc = a.kindOrder.compareTo(b.kindOrder);
-                        if (kc != 0) return kc;
-                        return a.sortTime.compareTo(b.sortTime);
-                      });
+                    ];
+                    combined.sort((a, b) {
+                      final dc = a.sortDate.compareTo(b.sortDate);
+                      if (dc != 0) return dc;
+                      final kc = a.kindOrder.compareTo(b.kindOrder);
+                      if (kc != 0) return kc;
+                      return a.sortTime.compareTo(b.sortTime);
+                    });
 
                     return Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,

@@ -12,6 +12,17 @@ import 'package:timezone/timezone.dart' as tz;
 
 import 'support/sqlite_test_helper.dart';
 
+typedef _RecordedZonedScheduleCall = ({
+  int id,
+  String title,
+  String body,
+  tz.TZDateTime scheduledDate,
+  NotificationDetails notificationDetails,
+  AndroidScheduleMode androidScheduleMode,
+  UILocalNotificationDateInterpretation uiLocalNotificationDateInterpretation,
+  String? payload,
+});
+
 class _FakeCalendarNotificationService implements ICalendarNotificationService {
   int initializeCalls = 0;
   int permissionRequests = 0;
@@ -462,18 +473,7 @@ void main() {
       () async {
         final fakeNowUtc = DateTime.utc(2026, 11, 28, 7, 0); // 10:00 EAT
         final ops = <String>[];
-        final List<
-            ({
-              int id,
-              String title,
-              String body,
-              tz.TZDateTime scheduledDate,
-              NotificationDetails notificationDetails,
-              AndroidScheduleMode androidScheduleMode,
-              UILocalNotificationDateInterpretation
-                  uiLocalNotificationDateInterpretation,
-              String? payload,
-            })> zonedCalls = [];
+        final List<_RecordedZonedScheduleCall> zonedCalls = [];
         final cancelledIntIds = <int>[];
         var pendingList = <PendingNotificationRequest>[
           const PendingNotificationRequest(
