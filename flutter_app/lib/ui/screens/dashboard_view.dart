@@ -2444,7 +2444,8 @@ class DashboardCalendarSection extends StatelessWidget {
                         final timeLabel = event.isAllDay
                             ? 'All day'
                             : (parsedTime?.toDisplay12Hour() ?? 'Scheduled');
-                        final multiDay = CalendarViewHelpers.describeMultiDayEvent(
+                        final multiDay =
+                            CalendarViewHelpers.describeMultiDayEvent(
                           event,
                           targetDate: today,
                         );
@@ -2493,7 +2494,8 @@ class DashboardCalendarSection extends StatelessWidget {
                                       ),
                                       if (event.hasReminder) ...[
                                         const SizedBox(
-                                            width: SharedDesignTokens.spacingXs),
+                                          width: SharedDesignTokens.spacingXs,
+                                        ),
                                         Icon(
                                           Icons.notifications_active_outlined,
                                           size: DaywellIconSize.xs,

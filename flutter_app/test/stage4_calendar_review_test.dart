@@ -310,7 +310,9 @@ void main() {
                   .firstWhere((e) => e.id == eventId)
                   .title ==
                   'Client Review Updated',
-          reason: 'Expected Save in unsaved dialog to persist event edits and open note',
+          reason:
+              'Expected Save in unsaved dialog to persist event edits and '
+              'open note',
         );
       },
     );
@@ -417,4 +419,3 @@ void main() {
     );
   });
 }
-

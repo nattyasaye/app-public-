@@ -22,7 +22,8 @@ class CalendarController extends ChangeNotifier {
       <String, CalendarReminderScheduleSignature>{};
 
   static const String _permissionDeniedNotice =
-      'Notifications are off on this device. Your reminder preference is saved — tap Allow to receive alerts.';
+      'Notifications are off on this device. Your reminder preference is '
+      'saved — tap Allow to receive alerts.';
 
   CalendarController({
     required ICalendarRepository repository,
@@ -225,8 +226,9 @@ class CalendarController extends ChangeNotifier {
       }
     }
     try {
-      final loaded =
-          _state.events.isNotEmpty ? _state.events : await _repository.getEvents();
+      final loaded = _state.events.isNotEmpty
+          ? _state.events
+          : await _repository.getEvents();
       await _reconcileReminders(
         loaded,
         nowUtc: nowUtc,

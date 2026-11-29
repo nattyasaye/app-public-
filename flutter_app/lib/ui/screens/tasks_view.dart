@@ -1769,7 +1769,9 @@ class _TasksViewState extends State<TasksView>
                                 widget.onOpenCalendarDate!(task.scheduledDate!);
                               },
                               child: Padding(
-                                padding: const EdgeInsets.symmetric(vertical: 2),
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 2,
+                                ),
                                 child: Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
@@ -1815,7 +1817,9 @@ class _TasksViewState extends State<TasksView>
                                 widget.onOpenCalendarDate!(task.dueDate!);
                               },
                               child: Padding(
-                                padding: const EdgeInsets.symmetric(vertical: 2),
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 2,
+                                ),
                                 child: Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [

@@ -985,7 +985,10 @@ class _CalendarViewState extends State<CalendarView> {
                             : isAllDay
                                 ? 'Notifies at 9:00 AM EAT on the start date'
                                 : 'Notifies at $startTime EAT${endDate != null && endDate != eventDate ? ' on the start date' : ''}',
-                        style: Theme.of(modalContext).textTheme.bodySmall?.copyWith(
+                        style: Theme.of(modalContext)
+                            .textTheme
+                            .bodySmall
+                            ?.copyWith(
                               color: semantic.textSecondary,
                             ),
                       ),
@@ -1369,8 +1372,9 @@ class _CalendarViewState extends State<CalendarView> {
                                     icon: Icons.open_in_new,
                                     iconSize: DaywellIconSize.sm,
                                     tooltip: 'Open ${note.displayTitle}',
-                                    onPressed: () =>
-                                        unawaited(handleOpenLinkedNote(note.id)),
+                                    onPressed: () => unawaited(
+                                      handleOpenLinkedNote(note.id),
+                                    ),
                                   ),
                                 DaywellIconButton(
                                   icon: Icons.link_off_outlined,
@@ -1601,7 +1605,8 @@ class _CalendarViewState extends State<CalendarView> {
                               ),
                             ],
                           ),
-                        if (ev.location != null && ev.location!.trim().isNotEmpty)
+                        if (ev.location != null &&
+                            ev.location!.trim().isNotEmpty)
                           Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
@@ -1906,7 +1911,9 @@ class _CalendarViewState extends State<CalendarView> {
       children: [
         if (split.allDayEvents.isNotEmpty) ...[
           Padding(
-            padding: const EdgeInsets.only(bottom: SharedDesignTokens.spacingXs),
+            padding: const EdgeInsets.only(
+              bottom: SharedDesignTokens.spacingXs,
+            ),
             child: Text(
               'ALL-DAY & MULTI-DAY',
               style: DaywellTypography.caption(color: semantic.textMuted)
@@ -2096,6 +2103,10 @@ class _CalendarViewState extends State<CalendarView> {
                                       timelineSummary: rhythmSummary,
                                     )
                                   : null;
+                              final showDayRhythm = dayRhythm != null &&
+                                  DailyRhythmCalendarCellMarker.shouldDisplay(
+                                    dayRhythm,
+                                  );
 
                               return Container(
                                 margin: EdgeInsets.only(
@@ -2153,13 +2164,9 @@ class _CalendarViewState extends State<CalendarView> {
                                                     fontWeight: FontWeight.w700,
                                                   ),
                                                 ),
-                                                if (dayRhythm != null &&
-                                                    DailyRhythmCalendarCellMarker
-                                                        .shouldDisplay(
-                                                      dayRhythm,
-                                                    ))
+                                                if (showDayRhythm)
                                                   DailyRhythmCalendarCellMarker(
-                                                    inspection: dayRhythm,
+                                                    inspection: dayRhythm!,
                                                     isSelected: false,
                                                   ),
                                               ],
@@ -2314,7 +2321,9 @@ class _CalendarViewState extends State<CalendarView> {
                               onTap: () => widget.calendarController
                                   .setSelectedCalendarDate(day),
                               child: Container(
-                                constraints: const BoxConstraints(minHeight: 62),
+                                constraints: const BoxConstraints(
+                                  minHeight: 62,
+                                ),
                                 padding: const EdgeInsets.symmetric(
                                   vertical: 4,
                                   horizontal: 2,
@@ -2383,7 +2392,8 @@ class _CalendarViewState extends State<CalendarView> {
           const SizedBox(height: SharedDesignTokens.spacingCompact),
         ],
         DaywellSectionHeader(
-          title: 'Selected Day · ${SharedDateFormatter.formatDual(selectedDate)}',
+          title:
+              'Selected Day · ${SharedDateFormatter.formatDual(selectedDate)}',
           actionLabel: 'Add Event',
           onActionPressed: () =>
               unawaited(_showEventFormModal(initialDate: selectedDate)),
@@ -2429,11 +2439,15 @@ class _CalendarViewState extends State<CalendarView> {
                   : '${eth.englishMonthName.substring(0, 3)} ${eth.day}';
 
               return Padding(
-                padding: const EdgeInsets.only(bottom: SharedDesignTokens.spacingSm),
+                padding: const EdgeInsets.only(
+                  bottom: SharedDesignTokens.spacingSm,
+                ),
                 child: DaywellCard(
                   color: isSelected ? semantic.surfaceSubtle : semantic.card,
                   borderColor: isSelected ? colorScheme.primary : null,
-                  padding: const EdgeInsets.all(SharedDesignTokens.spacingCompact),
+                  padding: const EdgeInsets.all(
+                    SharedDesignTokens.spacingCompact,
+                  ),
                   onTap: () =>
                       widget.calendarController.setSelectedCalendarDate(day),
                   child: Column(
@@ -3076,7 +3090,9 @@ class _CalendarViewState extends State<CalendarView> {
                             ),
                           ),
                           child: Text(
-                            'Pagume ${monthGrid.year} E.C. · 13th month (${monthGrid.daysInMonth} days${monthGrid.isLeapYear ? ', Ethiopian leap year' : ''})',
+                            'Pagume ${monthGrid.year} E.C. · 13th month '
+                            '(${monthGrid.daysInMonth} days'
+                            '${monthGrid.isLeapYear ? ', Ethiopian leap year' : ''})',
                             textAlign: TextAlign.center,
                             style: textTheme.labelSmall?.copyWith(
                               color: colorScheme.onPrimaryContainer,
@@ -3286,8 +3302,7 @@ class _CalendarViewState extends State<CalendarView> {
                               size: DaywellIconSize.sm,
                               color: colorScheme.primary,
                             ),
-                            const SizedBox(
-                                width: SharedDesignTokens.spacingSm),
+                            const SizedBox(width: SharedDesignTokens.spacingSm),
                             Expanded(
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,

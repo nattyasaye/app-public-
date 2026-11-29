@@ -169,7 +169,8 @@ CalendarEventEntity _makeEvent({
 void main() {
   configureSqliteForHostTests();
 
-  group('Stage 3A — Calendar Event Reminders (Flutter Domain & Controller)', () {
+  group('Stage 3A — Calendar Event Reminders (Flutter Domain & Controller)',
+      () {
     test(
       '1. CalendarReminderEngine resolves Ethiopia UTC+3 times, 9:00 AM EAT all-day default, single multi-day trigger, and skips past triggers',
       () {
@@ -394,8 +395,10 @@ void main() {
         );
         expect(savedWhileDenied, isNotNull);
         expect(savedWhileDenied!.hasReminder, isTrue);
-        expect(controller.state.notificationPermissionStatus,
-            CalendarNotificationPermissionStatus.denied);
+        expect(
+          controller.state.notificationPermissionStatus,
+          CalendarNotificationPermissionStatus.denied,
+        );
         expect(controller.state.reminderNoticeMessage, isNotNull);
         expect(notif.calendarScheduledCalls, isEmpty);
         expect(controller.scheduledReminderCount, 0);
@@ -680,9 +683,12 @@ void main() {
         });
 
         await controller.loadAll();
-        expect(notif.staleCleanupCalls, [
-          {'evt-kept'},
-        ]);
+        expect(
+          notif.staleCleanupCalls,
+          [
+            {'evt-kept'},
+          ],
+        );
         expect(notif.calendarScheduledCalls.length, 1);
 
         // Reloading unchanged events in-session neither cleans OS orphans nor re-schedules

@@ -107,7 +107,8 @@ class CalendarEventEntity {
     final normalized = raw.trim().toLowerCase();
     if (!allowedRecurrences.contains(normalized)) {
       throw ArgumentError(
-        'CalendarEventEntity recurrence "$raw" is not one of ${allowedRecurrences.join(', ')}.',
+        'CalendarEventEntity recurrence "$raw" is not one of '
+        '${allowedRecurrences.join(', ')}.',
       );
     }
     return normalized;

@@ -285,7 +285,8 @@ void main() {
         });
 
         final repo = DriftCalendarRepository(db);
-        expect((await repo.getEventById('evt-omitted-cat'))?.category, 'personal');
+        final omitted = await repo.getEventById('evt-omitted-cat');
+        expect(omitted?.category, 'personal');
         expect(
           (await repo.getEventById('evt-existing-general'))?.category,
           'general',

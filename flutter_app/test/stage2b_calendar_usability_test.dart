@@ -166,8 +166,10 @@ void main() {
         final options = CalendarViewHelpers.buildCategoryFilterOptions(
           [pastEvent, spanningEvent, farEvent],
         );
-        expect(options.any((o) => o.key == 'general' && o.label == 'General'),
-            isTrue);
+        expect(
+          options.any((o) => o.key == 'general' && o.label == 'General'),
+          isTrue,
+        );
         expect(
           CalendarViewHelpers.filterEventsForMonthCell(
             [spanningEvent],
@@ -234,7 +236,10 @@ void main() {
         expect(find.text('Edit Event'), findsOneWidget);
         expect(find.text('General'), findsWidgets);
 
-        final notesField = find.widgetWithText(TextFormField, 'Initial prep notes');
+        final notesField = find.widgetWithText(
+          TextFormField,
+          'Initial prep notes',
+        );
         expect(notesField, findsOneWidget);
         await tester.enterText(notesField, '');
         await tester.pumpAndSettle();

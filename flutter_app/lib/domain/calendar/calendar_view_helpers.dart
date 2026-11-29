@@ -200,10 +200,11 @@ class CalendarViewHelpers {
     final isMultiDay = event.isMultiDay;
     final dateSpanLabel = formatShortDateSpan(start, end);
 
+    final endTimePart = event.endTime != null ? ' – ${event.endTime}' : '';
     final baseTimeLabel = event.isAllDay
         ? 'All Day'
         : (event.startTime != null && event.startTime!.isNotEmpty)
-            ? '${event.startTime}${event.endTime != null ? ' – ${event.endTime}' : ''}'
+            ? '${event.startTime}$endTimePart'
             : 'All Day';
 
     if (!isMultiDay) {
@@ -242,8 +243,9 @@ class CalendarViewHelpers {
     } else if (dayIndex == null) {
       contextTimeLabel = baseTimeLabel;
     } else if (position == MultiDayEventPosition.start) {
-      contextTimeLabel =
-          event.startTime != null ? 'Starts ${event.startTime}' : 'Starts today';
+      contextTimeLabel = event.startTime != null
+          ? 'Starts ${event.startTime}'
+          : 'Starts today';
     } else if (position == MultiDayEventPosition.middle) {
       contextTimeLabel = 'Continues all day';
     } else {

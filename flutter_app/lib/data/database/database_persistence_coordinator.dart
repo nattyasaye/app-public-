@@ -2335,7 +2335,12 @@ class DatabasePersistenceCoordinator {
           _optString(e, 'colorHex', ctx, allowEmpty: false) ?? '#1B4D3E';
       final hasReminder = _optBool(e, 'hasReminder', ctx) ?? false;
       final rawNotes = _optString(e, 'notes', ctx, allowEmpty: true);
-      final rawDescription = _optString(e, 'description', ctx, allowEmpty: true);
+      final rawDescription = _optString(
+        e,
+        'description',
+        ctx,
+        allowEmpty: true,
+      );
       final notes = (rawNotes != null && rawNotes.trim().isNotEmpty)
           ? rawNotes.trim()
           : (rawDescription != null && rawDescription.trim().isNotEmpty
@@ -2352,11 +2357,12 @@ class DatabasePersistenceCoordinator {
       final recurrence = rawRecurrence != null
           ? (() {
               final normalized = rawRecurrence.toLowerCase();
-              if (!CalendarEventEntity.allowedRecurrences.contains(normalized)) {
+              final allowed = CalendarEventEntity.allowedRecurrences;
+              if (!allowed.contains(normalized)) {
                 throw BackupValidationException(
                   BackupFailureKind.invalidPayload,
-                  'Invalid field "$ctx.recurrence": "$rawRecurrence" is not one of '
-                  '${CalendarEventEntity.allowedRecurrences.join(', ')}.',
+                  'Invalid field "$ctx.recurrence": "$rawRecurrence" is not '
+                  'one of ${allowed.join(', ')}.',
                 );
               }
               return normalized;

@@ -109,13 +109,17 @@ class CalendarReminderEngine {
     if (!event.isMultiDay) {
       return SharedDateFormatter.formatDual(start, useAmharic: false);
     }
+    final sMonth = start.gregorianShortMonthName;
+    final eMonth = end.gregorianShortMonthName;
+    final spanDays = event.spanInDays;
     if (start.year == end.year && start.month == end.month) {
-      return '${start.gregorianShortMonthName} ${start.day} – ${end.day} (${event.spanInDays} days)';
+      return '$sMonth ${start.day} – ${end.day} ($spanDays days)';
     }
     if (start.year == end.year) {
-      return '${start.gregorianShortMonthName} ${start.day} – ${end.gregorianShortMonthName} ${end.day} (${event.spanInDays} days)';
+      return '$sMonth ${start.day} – $eMonth ${end.day} ($spanDays days)';
     }
-    return '${start.gregorianShortMonthName} ${start.day}, ${start.year} – ${end.gregorianShortMonthName} ${end.day}, ${end.year} (${event.spanInDays} days)';
+    return '$sMonth ${start.day}, ${start.year} – '
+        '$eMonth ${end.day}, ${end.year} ($spanDays days)';
   }
 
   /// Resolves the UTC trigger instant for [event] under `Africa/Addis_Ababa`
@@ -164,10 +168,9 @@ class CalendarReminderEngine {
         : '${parsedTime.toDisplay12Hour()} EAT';
     final dateLabel = formatNotificationDateSpan(event);
     final locationText = event.location?.trim();
-    final locationPart =
-        (locationText != null && locationText.isNotEmpty)
-            ? ' · $locationText'
-            : '';
+    final locationPart = (locationText != null && locationText.isNotEmpty)
+        ? ' · $locationText'
+        : '';
 
     return CalendarEventReminderSpec(
       eventId: event.id,
