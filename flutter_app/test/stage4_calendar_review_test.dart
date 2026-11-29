@@ -302,17 +302,18 @@ void main() {
 
         expect(find.byType(DaywellUnsavedChangesDialog), findsOneWidget);
         await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+        const expectedReason =
+            'Expected Save in unsaved dialog to persist event edits and '
+            'open note';
         await pumpUntil(
           tester,
-          () =>
-              openedNoteId != null &&
-              harness.calendarCtrl.state.events
-                  .firstWhere((e) => e.id == eventId)
-                  .title ==
-                  'Client Review Updated',
-          reason:
-              'Expected Save in unsaved dialog to persist event edits and '
-              'open note',
+          () {
+            final events = harness.calendarCtrl.state.events;
+            final updated = events.firstWhere((e) => e.id == eventId);
+            if (openedNoteId == null) return false;
+            return updated.title == 'Client Review Updated';
+          },
+          reason: expectedReason,
         );
       },
     );

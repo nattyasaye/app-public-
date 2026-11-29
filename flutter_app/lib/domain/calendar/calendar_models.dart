@@ -23,7 +23,8 @@ class CalendarEventEntity {
   final String? startTime; // HH:mm
   final String? endTime; // HH:mm
   final bool isAllDay;
-  final String category; // 'work', 'personal', 'health', 'finance', 'holiday', 'family'
+  // Supported: 'work', 'personal', 'health', 'finance', 'holiday', 'family'.
+  final String category;
   final String colorHex;
   final bool hasReminder;
   final String? notes;
@@ -106,9 +107,9 @@ class CalendarEventEntity {
     if (raw == null || raw.trim().isEmpty) return null;
     final normalized = raw.trim().toLowerCase();
     if (!allowedRecurrences.contains(normalized)) {
+      final allowedList = allowedRecurrences.join(', ');
       throw ArgumentError(
-        'CalendarEventEntity recurrence "$raw" is not one of '
-        '${allowedRecurrences.join(', ')}.',
+        'CalendarEventEntity recurrence "$raw" is not one of $allowedList.',
       );
     }
     return normalized;
@@ -192,24 +193,26 @@ class CalendarEventEntity {
 
   factory CalendarEventEntity.fromJson(Map<String, dynamic> json) {
     final rawDate = (json['dateIso'] ?? json['date'])?.toString() ?? '';
-    final parsedDate = SharedDateFormatter.parseFlexibleToCalendarDate(rawDate);
+    final date = SharedDateFormatter.parseFlexibleToCalendarDate(rawDate);
     final rawEnd = (json['endDateIso'] ?? json['endDate'])?.toString().trim();
-    final parsedEndIso = rawEnd != null && rawEnd.isNotEmpty
-        ? SharedDateFormatter.parseFlexibleToCalendarDate(rawEnd).toIsoString()
+    final parsedEndDate = rawEnd != null && rawEnd.isNotEmpty
+        ? SharedDateFormatter.parseFlexibleToCalendarDate(rawEnd)
         : null;
-    final rawNotes = _normalizeOptionalNotes(json['notes'] as String?) ??
-        _normalizeOptionalNotes(json['description'] as String?);
+    final parsedEndIso = parsedEndDate?.toIsoString();
+    final notesValue = _normalizeOptionalNotes(json['notes'] as String?);
+    final descValue = _normalizeOptionalNotes(json['description'] as String?);
+    final rawNotes = notesValue ?? descValue;
+    final rawCategory = json['category'] as String?;
 
     return CalendarEventEntity(
       id: (json['id'] as String?) ?? '',
       title: (json['title'] as String?) ?? '',
-      dateIso: parsedDate.toIsoString(),
+      dateIso: date.toIsoString(),
       endDateIso: parsedEndIso,
       startTime: json['startTime'] as String?,
       endTime: json['endTime'] as String?,
       isAllDay: (json['isAllDay'] as bool?) ?? false,
-      category: (json['category'] as String?) ??
-          SharedCalendarContracts.defaultCategory,
+      category: rawCategory ?? SharedCalendarContracts.defaultCategory,
       colorHex: (json['colorHex'] as String?) ?? '#1B4D3E',
       hasReminder: (json['hasReminder'] as bool?) ?? false,
       notes: rawNotes,

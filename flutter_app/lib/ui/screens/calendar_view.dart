@@ -381,9 +381,9 @@ class _CalendarViewState extends State<CalendarView> {
                       ),
                       itemBuilder: (_, idx) {
                         final opt = options[idx];
+                        final sameYear = pickerYear == currentYear;
                         final isSelectedOption =
-                            pickerYear == currentYear &&
-                            opt.month == currentMonth;
+                            sameYear && opt.month == currentMonth;
                         return InkWell(
                           borderRadius: BorderRadius.circular(
                             SharedDesignTokens.radiusSm,
@@ -2283,8 +2283,7 @@ class _CalendarViewState extends State<CalendarView> {
                             day,
                             categoryFilter: effectiveCategoryFilter,
                           );
-                          final dayTasks =
-                              TaskCalendarEngine.occurrencesOnDate(
+                          final dayTasks = TaskCalendarEngine.occurrencesOnDate(
                             weekOccurrences,
                             day,
                           );
@@ -2848,10 +2847,12 @@ class _CalendarViewState extends State<CalendarView> {
           if (query.isNotEmpty) {
             dayTasks = dayTasks
                 .where(
-                  (t) =>
-                      t.task.title.toLowerCase().contains(query) ||
-                      (t.recurrenceSummary?.toLowerCase().contains(query) ??
-                          false),
+                  (t) {
+                    final title = t.task.title.toLowerCase();
+                    final rec = t.recurrenceSummary?.toLowerCase();
+                    final inRec = rec != null && rec.contains(query);
+                    return title.contains(query) || inRec;
+                  },
                 )
                 .toList(growable: false);
           }
@@ -3074,31 +3075,37 @@ class _CalendarViewState extends State<CalendarView> {
                     children: [
                       if (primarySystem == CalendarSystem.ethiopian &&
                           monthGrid.month == 13) ...[
-                        Container(
-                          width: double.infinity,
-                          margin: const EdgeInsets.only(
-                            bottom: SharedDesignTokens.spacingSm,
-                          ),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: SharedDesignTokens.spacingSm,
-                            vertical: SharedDesignTokens.spacingXs,
-                          ),
-                          decoration: BoxDecoration(
-                            color: colorScheme.primaryContainer,
-                            borderRadius: BorderRadius.circular(
-                              SharedDesignTokens.radiusSm,
-                            ),
-                          ),
-                          child: Text(
-                            'Pagume ${monthGrid.year} E.C. · 13th month '
-                            '(${monthGrid.daysInMonth} days'
-                            '${monthGrid.isLeapYear ? ', Ethiopian leap year' : ''})',
-                            textAlign: TextAlign.center,
-                            style: textTheme.labelSmall?.copyWith(
-                              color: colorScheme.onPrimaryContainer,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
+                        Builder(
+                          builder: (_) {
+                            final leapNote = monthGrid.isLeapYear
+                                ? ', Ethiopian leap year'
+                                : '';
+                            return Container(
+                              width: double.infinity,
+                              margin: const EdgeInsets.only(
+                                bottom: SharedDesignTokens.spacingSm,
+                              ),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: SharedDesignTokens.spacingSm,
+                                vertical: SharedDesignTokens.spacingXs,
+                              ),
+                              decoration: BoxDecoration(
+                                color: colorScheme.primaryContainer,
+                                borderRadius: BorderRadius.circular(
+                                  SharedDesignTokens.radiusSm,
+                                ),
+                              ),
+                              child: Text(
+                                'Pagume ${monthGrid.year} E.C. · 13th month '
+                                '(${monthGrid.daysInMonth} days$leapNote)',
+                                textAlign: TextAlign.center,
+                                style: textTheme.labelSmall?.copyWith(
+                                  color: colorScheme.onPrimaryContainer,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            );
+                          },
                         ),
                       ],
                       Row(
@@ -3143,8 +3150,7 @@ class _CalendarViewState extends State<CalendarView> {
                                               .filterEventsForMonthCell(
                                         calendarState.events,
                                         cellDate,
-                                        categoryFilter:
-                                            effectiveCategoryFilter,
+                                        categoryFilter: effectiveCategoryFilter,
                                       );
                                       final cellTasks =
                                           TaskCalendarEngine.occurrencesOnDate(
@@ -3187,9 +3193,12 @@ class _CalendarViewState extends State<CalendarView> {
                                           borderRadius: BorderRadius.circular(
                                             SharedDesignTokens.radiusSm,
                                           ),
-                                          onTap: () => widget.calendarController
-                                              .setSelectedCalendarDate(
-                                                  cellDate),
+                                          onTap: () {
+                                            widget.calendarController
+                                                .setSelectedCalendarDate(
+                                              cellDate,
+                                            );
+                                          },
                                           child: Container(
                                             constraints: const BoxConstraints(
                                                 minHeight: 48),
@@ -3442,12 +3451,12 @@ class _CalendarViewState extends State<CalendarView> {
                     if (query.isNotEmpty) {
                       agendaTasks = agendaTasks
                           .where(
-                            (t) =>
-                                t.task.title.toLowerCase().contains(query) ||
-                                (t.recurrenceSummary
-                                        ?.toLowerCase()
-                                        .contains(query) ??
-                                    false),
+                            (t) {
+                              final title = t.task.title.toLowerCase();
+                              final rec = t.recurrenceSummary?.toLowerCase();
+                              final inRec = rec != null && rec.contains(query);
+                              return title.contains(query) || inRec;
+                            },
                           )
                           .toList();
                     }
@@ -3604,19 +3613,24 @@ class _CalendarViewState extends State<CalendarView> {
                         const SizedBox(
                             height: SharedDesignTokens.spacingCompact),
                         if (combined.isEmpty)
-                          DaywellContentState(
-                            status: DaywellContentStatus.empty,
-                            emptyIcon: Icons.calendar_month_outlined,
-                            emptyMessage:
-                                'No events or scheduled tasks in this 30-day window',
-                            emptySubtitle: (agendaEventResult.earlierCount >
-                                        0 ||
-                                    agendaEventResult.laterCount > 0)
-                                ? 'Use the earlier/later window controls above to view other dates, or add a new event.'
-                                : 'Add an event or schedule tasks to populate your 30-day agenda.',
-                            emptyActionLabel: 'Add Event',
-                            onEmptyAction: () =>
-                                unawaited(_showEventFormModal()),
+                          Builder(
+                            builder: (_) {
+                              final hasOutsideWindow =
+                                  agendaEventResult.earlierCount > 0 ||
+                                      agendaEventResult.laterCount > 0;
+                              return DaywellContentState(
+                                status: DaywellContentStatus.empty,
+                                emptyIcon: Icons.calendar_month_outlined,
+                                emptyMessage:
+                                    'No events or scheduled tasks in this 30-day window',
+                                emptySubtitle: hasOutsideWindow
+                                    ? 'Use the earlier/later window controls above to view other dates, or add a new event.'
+                                    : 'Add an event or schedule tasks to populate your 30-day agenda.',
+                                emptyActionLabel: 'Add Event',
+                                onEmptyAction: () =>
+                                    unawaited(_showEventFormModal()),
+                              );
+                            },
                           )
                         else
                           for (final item in combined)

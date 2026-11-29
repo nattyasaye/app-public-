@@ -343,20 +343,18 @@ void main() {
 
         // Toggling hasReminder off cancels pending notification
         notif.callLog.clear();
-        await controller.updateEvent(
-          controller.state.events
-              .firstWhere((e) => e.id == meeting.id)
-              .copyWith(hasReminder: false),
+        final meetingOff = controller.state.events.firstWhere(
+          (e) => e.id == meeting.id,
         );
+        await controller.updateEvent(meetingOff.copyWith(hasReminder: false));
         expect(notif.callLog, ['cancel:$expectedKey']);
         expect(controller.scheduledReminderCount, 0);
 
         // Re-enable and then delete event -> cancels pending notification
-        await controller.updateEvent(
-          controller.state.events
-              .firstWhere((e) => e.id == meeting.id)
-              .copyWith(hasReminder: true),
+        final meetingOn = controller.state.events.firstWhere(
+          (e) => e.id == meeting.id,
         );
+        await controller.updateEvent(meetingOn.copyWith(hasReminder: true));
         expect(controller.scheduledReminderCount, 1);
 
         notif.callLog.clear();
@@ -464,7 +462,7 @@ void main() {
       () async {
         final fakeNowUtc = DateTime.utc(2026, 11, 28, 7, 0); // 10:00 EAT
         final ops = <String>[];
-        final zonedCalls = <
+        final List<
             ({
               int id,
               String title,
@@ -475,7 +473,7 @@ void main() {
               UILocalNotificationDateInterpretation
                   uiLocalNotificationDateInterpretation,
               String? payload,
-            })>[];
+            })> zonedCalls = [];
         final cancelledIntIds = <int>[];
         var pendingList = <PendingNotificationRequest>[
           const PendingNotificationRequest(
@@ -492,32 +490,34 @@ void main() {
           ),
         ];
 
+        Future<void> fakeZonedSchedule({
+          required int id,
+          required String title,
+          required String body,
+          required tz.TZDateTime scheduledDate,
+          required NotificationDetails notificationDetails,
+          required AndroidScheduleMode androidScheduleMode,
+          required UILocalNotificationDateInterpretation
+              uiLocalNotificationDateInterpretation,
+          String? payload,
+        }) async {
+          ops.add('zonedSchedule:$id');
+          zonedCalls.add((
+            id: id,
+            title: title,
+            body: body,
+            scheduledDate: scheduledDate,
+            notificationDetails: notificationDetails,
+            androidScheduleMode: androidScheduleMode,
+            uiLocalNotificationDateInterpretation:
+                uiLocalNotificationDateInterpretation,
+            payload: payload,
+          ));
+        }
+
         final service = LocalNotificationService(
           nowUtcProvider: () => fakeNowUtc,
-          zonedScheduleOverride: ({
-            required int id,
-            required String title,
-            required String body,
-            required tz.TZDateTime scheduledDate,
-            required NotificationDetails notificationDetails,
-            required AndroidScheduleMode androidScheduleMode,
-            required UILocalNotificationDateInterpretation
-                uiLocalNotificationDateInterpretation,
-            String? payload,
-          }) async {
-            ops.add('zonedSchedule:$id');
-            zonedCalls.add((
-              id: id,
-              title: title,
-              body: body,
-              scheduledDate: scheduledDate,
-              notificationDetails: notificationDetails,
-              androidScheduleMode: androidScheduleMode,
-              uiLocalNotificationDateInterpretation:
-                  uiLocalNotificationDateInterpretation,
-              payload: payload,
-            ));
-          },
+          zonedScheduleOverride: fakeZonedSchedule,
           cancelOverride: (int id) async {
             ops.add('cancel:$id');
             cancelledIntIds.add(id);
@@ -527,16 +527,18 @@ void main() {
         addTearDown(service.dispose);
 
         // Timed event: 2026-11-29 14:30 EAT (11:30 UTC)
-        final timedSpec = CalendarReminderEngine.buildScheduleSpec(
-          _makeEvent(
-            id: 'evt-timed',
-            title: 'Doctor',
-            dateIso: '2026-11-29',
-            startTime: '14:30',
-            endTime: '15:30',
-          ),
+        final timedEvent = _makeEvent(
+          id: 'evt-timed',
+          title: 'Doctor',
+          dateIso: '2026-11-29',
+          startTime: '14:30',
+          endTime: '15:30',
+        );
+        final rawTimedSpec = CalendarReminderEngine.buildScheduleSpec(
+          timedEvent,
           nowUtc: fakeNowUtc,
-        )!;
+        );
+        final timedSpec = rawTimedSpec!;
         await service.scheduleCalendarEventReminder(
           id: timedSpec.notificationKey,
           title: timedSpec.title,
@@ -577,16 +579,18 @@ void main() {
         expect(timedCall.payload, 'calendar:evt-timed');
 
         // All-day event defaults to 9:00 AM Africa/Addis_Ababa
-        final allDaySpec = CalendarReminderEngine.buildScheduleSpec(
-          _makeEvent(
-            id: 'evt-allday',
-            title: 'Conference',
-            dateIso: '2026-12-01',
-            endDateIso: '2026-12-03',
-            isAllDay: true,
-          ),
+        final allDayEvent = _makeEvent(
+          id: 'evt-allday',
+          title: 'Conference',
+          dateIso: '2026-12-01',
+          endDateIso: '2026-12-03',
+          isAllDay: true,
+        );
+        final rawAllDaySpec = CalendarReminderEngine.buildScheduleSpec(
+          allDayEvent,
           nowUtc: fakeNowUtc,
-        )!;
+        );
+        final allDaySpec = rawAllDaySpec!;
         await service.scheduleCalendarEventReminder(
           id: allDaySpec.notificationKey,
           title: allDaySpec.title,
@@ -683,12 +687,7 @@ void main() {
         });
 
         await controller.loadAll();
-        expect(
-          notif.staleCleanupCalls,
-          [
-            {'evt-kept'},
-          ],
-        );
+        expect(notif.staleCleanupCalls, [{'evt-kept'}]);
         expect(notif.calendarScheduledCalls.length, 1);
 
         // Reloading unchanged events in-session neither cleans OS orphans nor re-schedules
