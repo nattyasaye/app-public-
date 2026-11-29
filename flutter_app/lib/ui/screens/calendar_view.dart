@@ -241,6 +241,12 @@ class _CalendarViewState extends State<CalendarView> {
     widget.calendarController.setSelectedCalendarDate(next);
   }
 
+  void _stepDay(int deltaDays) {
+    final current = widget.calendarController.state.selectedCalendarDate;
+    final next = current.addDays(deltaDays);
+    widget.calendarController.setSelectedCalendarDate(next);
+  }
+
   void _jumpToToday() {
     final today = CalendarDate.today();
     final system = widget.calendarController.state.primaryCalendarSystem;
@@ -1606,10 +1612,14 @@ class _CalendarViewState extends State<CalendarView> {
                               ),
                               const SizedBox(
                                   width: SharedDesignTokens.spacingXs),
-                              Text(
-                                ev.location!.trim(),
-                                style: textTheme.labelSmall?.copyWith(
-                                  color: semantic.textMuted,
+                              Flexible(
+                                child: Text(
+                                  ev.location!.trim(),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: textTheme.labelSmall?.copyWith(
+                                    color: semantic.textMuted,
+                                  ),
                                 ),
                               ),
                             ],
@@ -3250,6 +3260,85 @@ class _CalendarViewState extends State<CalendarView> {
                   selectedRhythmInspection: selectedRhythmInspection,
                 ),
               ] else if (_viewMode == 'month' || _viewMode == 'day') ...[
+                if (_viewMode == 'day') ...[
+                  Builder(
+                    builder: (BuildContext context) {
+                      final eth = selectedDate.toEthiopian();
+                      final isDayToday = selectedDate == today;
+                      final primaryDateLabel =
+                          primarySystem == CalendarSystem.ethiopian
+                              ? '${selectedDate.englishWeekdayName}, ${eth.englishMonthName} ${eth.day}, ${eth.year} E.C.'
+                              : '${selectedDate.englishWeekdayName}, ${selectedDate.gregorianShortMonthName} ${selectedDate.day}, ${selectedDate.year}';
+                      final secondaryDateLabel =
+                          primarySystem == CalendarSystem.ethiopian
+                              ? '${selectedDate.gregorianShortMonthName} ${selectedDate.day}, ${selectedDate.year}'
+                              : '${eth.englishMonthName} ${eth.day}, ${eth.year} E.C.';
+                      return DaywellCard(
+                        color: semantic.surfaceSubtle,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: SharedDesignTokens.spacingCompact,
+                          vertical: SharedDesignTokens.spacingSm,
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.today_outlined,
+                              size: DaywellIconSize.sm,
+                              color: colorScheme.primary,
+                            ),
+                            const SizedBox(
+                                width: SharedDesignTokens.spacingSm),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Wrap(
+                                    spacing: SharedDesignTokens.spacingXs,
+                                    runSpacing: SharedDesignTokens.spacingXs,
+                                    crossAxisAlignment:
+                                        WrapCrossAlignment.center,
+                                    children: [
+                                      Text(
+                                        primaryDateLabel,
+                                        style: textTheme.titleSmall?.copyWith(
+                                          color: semantic.textPrimary,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                      if (isDayToday)
+                                        const DaywellStatusBadge(
+                                          label: 'Today',
+                                          tone: DaywellStatusTone.info,
+                                          showIcon: false,
+                                        ),
+                                    ],
+                                  ),
+                                  Text(
+                                    secondaryDateLabel,
+                                    style: textTheme.labelSmall?.copyWith(
+                                      color: semantic.textMuted,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            DaywellIconButton(
+                              icon: Icons.chevron_left,
+                              tooltip: 'Previous Day',
+                              onPressed: () => _stepDay(-1),
+                            ),
+                            DaywellIconButton(
+                              icon: Icons.chevron_right,
+                              tooltip: 'Next Day',
+                              onPressed: () => _stepDay(1),
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+                  const SizedBox(height: SharedDesignTokens.spacingCompact),
+                ],
                 if (rhythmState?.isLoading == true &&
                     selectedRhythmInspection == null) ...[
                   const DaywellCard(

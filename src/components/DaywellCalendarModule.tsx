@@ -462,6 +462,12 @@ export function DaywellCalendarModule({
     setCurrentDate(normalizeMonthAnchor(next, primarySystem));
   };
 
+  const stepDay = (deltaDays: number) => {
+    const next = selectedCalendarDate.addDays(deltaDays);
+    setSelectedDateStr(next.toIsoString());
+    setCurrentDate(normalizeMonthAnchor(next, primarySystem));
+  };
+
   const jumpToToday = () => {
     const today = CalendarDate.today();
     setCurrentDate(normalizeMonthAnchor(today, primarySystem));
@@ -1032,6 +1038,126 @@ export function DaywellCalendarModule({
           icon={<Trash2 className="w-3.5 h-3.5" />}
         />
       </DaywellCard>
+    );
+  };
+
+  const renderSelectedDayTaskCard = (
+    occ: TaskCalendarOccurrence<CalendarTaskRef>
+  ) => {
+    const badgeLabel =
+      occ.kind === 'due_and_scheduled'
+        ? 'Scheduled & Due'
+        : occ.kind === 'scheduled'
+        ? 'Scheduled Task'
+        : occ.kind === 'recurring_preview'
+        ? 'Upcoming Recurrence'
+        : 'Task Deadline';
+    const badgeTone =
+      occ.kind === 'scheduled'
+        ? 'transfer'
+        : occ.kind === 'due'
+        ? 'warning'
+        : occ.kind === 'recurring_preview'
+        ? 'neutral'
+        : 'info';
+
+    return (
+      <div
+        key={occ.id}
+        onClick={() => {
+          if (onNavigateToTask) {
+            onNavigateToTask(occ.sourceTaskId);
+          } else if (!occ.isProjectedOccurrence && onToggleTask) {
+            onToggleTask(occ.sourceTaskId);
+          }
+        }}
+        className={`p-2.5 rounded-[var(--dw-radius-lg)] flex items-center justify-between gap-3 cursor-pointer transition-all border ${
+          occ.isProjectedOccurrence
+            ? 'bg-[var(--dw-surface-subtle)] border-dashed border-[var(--dw-border)] hover:border-[var(--dw-primary)]/40'
+            : 'bg-[var(--dw-info-container)] border-[var(--dw-info)]/25 hover:border-[var(--dw-primary)]/45'
+        }`}
+      >
+        <div className="flex items-start gap-2.5 min-w-0 flex-1">
+          {occ.isProjectedOccurrence ? (
+            <span
+              aria-label={`Projected recurring occurrence for ${occ.task.title}`}
+              className="mt-0.5 text-[var(--dw-transfer)] shrink-0"
+            >
+              <Repeat className="w-4 h-4" />
+            </span>
+          ) : (
+            <button
+              type="button"
+              aria-label={
+                occ.completed
+                  ? `Reopen ${occ.task.title}`
+                  : `Complete ${occ.task.title}`
+              }
+              onClick={(e) => {
+                e.stopPropagation();
+                onToggleTask && onToggleTask(occ.sourceTaskId);
+              }}
+              className="mt-0.5 text-[var(--dw-info)] cursor-pointer shrink-0"
+            >
+              {occ.completed ? (
+                <CheckCircle2 className="w-4 h-4" />
+              ) : (
+                <Circle className="w-4 h-4" />
+              )}
+            </button>
+          )}
+          <div className="min-w-0 space-y-0.5">
+            <span
+              className={`text-xs font-semibold block truncate ${
+                occ.completed
+                  ? 'line-through text-[var(--dw-text-disabled)]'
+                  : occ.isProjectedOccurrence
+                  ? 'text-[var(--dw-text-primary)]'
+                  : 'text-[var(--dw-on-info-container)]'
+              }`}
+            >
+              {occ.task.title}
+            </span>
+            <div className="flex items-center flex-wrap gap-2 text-[10px] text-[var(--dw-text-secondary)]">
+              {occ.scheduledTime && (
+                <span className="inline-flex items-center gap-1 font-semibold">
+                  <Clock className="w-2.5 h-2.5" />
+                  {occ.scheduledTime}
+                  {occ.estimatedDurationMinutes
+                    ? ` · ${occ.estimatedDurationMinutes}m`
+                    : ''}
+                </span>
+              )}
+              {occ.companionDueDate && (
+                <span>Due {occ.companionDueDate}</span>
+              )}
+              {occ.companionScheduledDate && (
+                <span>Scheduled {occ.companionScheduledDate}</span>
+              )}
+              {occ.task.projectName && (
+                <span className="text-[var(--dw-text-muted)]">
+                  {occ.task.projectName}
+                </span>
+              )}
+              {occ.recurrenceSummary && (
+                <span className="inline-flex items-center gap-1">
+                  <Repeat className="w-2.5 h-2.5 text-[var(--dw-info)]" />
+                  {occ.recurrenceSummary}
+                  {occ.isProjectedOccurrence &&
+                  occ.isCompletionBasedRecurrence
+                    ? ' (est.)'
+                    : ''}
+                </span>
+              )}
+            </div>
+          </div>
+        </div>
+        <DaywellStatusBadge
+          tone={badgeTone}
+          showIcon={false}
+          label={badgeLabel}
+        />
+      </div>
     );
   };
 
@@ -1812,43 +1938,7 @@ export function DaywellCalendarModule({
                   <div className="dw-type-caption uppercase tracking-wider text-[var(--dw-text-muted)] font-bold">
                     TASKS ({selectedDayItems.tasks.length})
                   </div>
-                  {selectedDayItems.tasks.map((occ) => (
-                    <DaywellCard
-                      key={occ.id}
-                      radius="lg"
-                      padding="sm"
-                      onClick={() => {
-                        if (onNavigateToTask) {
-                          onNavigateToTask(occ.sourceTaskId);
-                        } else if (!occ.isProjectedOccurrence && onToggleTask) {
-                          onToggleTask(occ.sourceTaskId);
-                        }
-                      }}
-                      className="flex items-center justify-between gap-3 !bg-[var(--dw-info-container)]/50"
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        {occ.completed ? (
-                          <CheckCircle2 className="w-4 h-4 text-[var(--dw-info)] shrink-0" />
-                        ) : (
-                          <Circle className="w-4 h-4 text-[var(--dw-info)] shrink-0" />
-                        )}
-                        <span
-                          className={`text-xs font-semibold truncate ${
-                            occ.completed
-                              ? 'line-through text-[var(--dw-text-disabled)]'
-                              : 'text-[var(--dw-text-primary)]'
-                          }`}
-                        >
-                          {occ.task.title}
-                        </span>
-                      </div>
-                      {occ.scheduledTime && (
-                        <span className="text-[10px] text-[var(--dw-text-muted)] shrink-0">
-                          {occ.scheduledTime}
-                        </span>
-                      )}
-                    </DaywellCard>
-                  ))}
+                  {selectedDayItems.tasks.map(renderSelectedDayTaskCard)}
                 </div>
               )}
             </div>
@@ -2018,6 +2108,63 @@ export function DaywellCalendarModule({
       {/* DAY VIEW & SELECTED AGENDA DETAILS */}
       {(viewMode === 'month' || viewMode === 'day') && (
         <div className="space-y-3 pt-1">
+          {viewMode === 'day' && (() => {
+            const eth = selectedCalendarDate.toEthiopian();
+            const dayIsToday = isToday(selectedDateStr);
+            const primaryDayTitle =
+              primarySystem === 'ethiopian'
+                ? `${selectedCalendarDate.englishWeekdayName}, ${eth.englishMonthName} ${eth.day}, ${eth.year} E.C.`
+                : `${selectedCalendarDate.englishWeekdayName}, ${selectedCalendarDate.gregorianShortMonthName} ${selectedCalendarDate.day}, ${selectedCalendarDate.year}`;
+            const secondaryDaySubtitle =
+              primarySystem === 'ethiopian'
+                ? `${selectedCalendarDate.gregorianShortMonthName} ${selectedCalendarDate.day}, ${selectedCalendarDate.year}`
+                : `${eth.englishMonthName} ${eth.day}, ${eth.year} E.C.`;
+            return (
+              <DaywellCard
+                radius="lg"
+                padding="sm"
+                className="!bg-[var(--dw-surface-subtle)] flex items-center justify-between gap-2"
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <CalendarIcon className="w-4 h-4 text-[var(--dw-primary)] shrink-0" />
+                  <div className="min-w-0">
+                    <div className="flex items-center flex-wrap gap-1.5">
+                      <span className="text-xs font-bold text-[var(--dw-text-primary)] truncate">
+                        {primaryDayTitle}
+                      </span>
+                      {dayIsToday && (
+                        <DaywellStatusBadge
+                          tone="info"
+                          showIcon={false}
+                          label="Today"
+                        />
+                      )}
+                    </div>
+                    <div className="text-[10px] text-[var(--dw-text-muted)] truncate">
+                      {secondaryDaySubtitle}
+                    </div>
+                  </div>
+                </div>
+                <div className="flex items-center gap-1 shrink-0">
+                  <DaywellIconButton
+                    label="Previous Day"
+                    size="compact"
+                    tone="muted"
+                    onClick={() => stepDay(-1)}
+                    icon={<ChevronLeft className="w-4 h-4" />}
+                  />
+                  <DaywellIconButton
+                    label="Next Day"
+                    size="compact"
+                    tone="muted"
+                    onClick={() => stepDay(1)}
+                    icon={<ChevronRight className="w-4 h-4" />}
+                  />
+                </div>
+              </DaywellCard>
+            );
+          })()}
+
           <DailyRhythmCalendarDetailCard inspection={selectedDailyRhythm} />
 
           <div className="flex items-center justify-between gap-2">
@@ -2044,123 +2191,7 @@ export function DaywellCalendarModule({
                 renderEventCard(ev, selectedCalendarDate)
               )}
 
-              {selectedDayItems.tasks.map((occ) => {
-                const badgeLabel =
-                  occ.kind === 'due_and_scheduled'
-                    ? 'Scheduled & Due'
-                    : occ.kind === 'scheduled'
-                    ? 'Scheduled Task'
-                    : occ.kind === 'recurring_preview'
-                    ? 'Upcoming Recurrence'
-                    : 'Task Deadline';
-                const badgeTone =
-                  occ.kind === 'scheduled'
-                    ? 'transfer'
-                    : occ.kind === 'due'
-                    ? 'warning'
-                    : occ.kind === 'recurring_preview'
-                    ? 'neutral'
-                    : 'info';
-
-                return (
-                  <div
-                    key={occ.id}
-                    onClick={() => {
-                      if (onNavigateToTask) {
-                        onNavigateToTask(occ.sourceTaskId);
-                      } else if (!occ.isProjectedOccurrence && onToggleTask) {
-                        onToggleTask(occ.sourceTaskId);
-                      }
-                    }}
-                    className={`p-2.5 rounded-[var(--dw-radius-lg)] flex items-center justify-between gap-3 cursor-pointer transition-all border ${
-                      occ.isProjectedOccurrence
-                        ? 'bg-[var(--dw-surface-subtle)] border-dashed border-[var(--dw-border)] hover:border-[var(--dw-primary)]/40'
-                        : 'bg-[var(--dw-info-container)] border-[var(--dw-info)]/25 hover:border-[var(--dw-primary)]/45'
-                    }`}
-                  >
-                    <div className="flex items-start gap-2.5 min-w-0 flex-1">
-                      {occ.isProjectedOccurrence ? (
-                        <span
-                          aria-label={`Projected recurring occurrence for ${occ.task.title}`}
-                          className="mt-0.5 text-[var(--dw-transfer)] shrink-0"
-                        >
-                          <Repeat className="w-4 h-4" />
-                        </span>
-                      ) : (
-                        <button
-                          type="button"
-                          aria-label={
-                            occ.completed
-                              ? `Reopen ${occ.task.title}`
-                              : `Complete ${occ.task.title}`
-                          }
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onToggleTask && onToggleTask(occ.sourceTaskId);
-                          }}
-                          className="mt-0.5 text-[var(--dw-info)] cursor-pointer shrink-0"
-                        >
-                          {occ.completed ? (
-                            <CheckCircle2 className="w-4 h-4" />
-                          ) : (
-                            <Circle className="w-4 h-4" />
-                          )}
-                        </button>
-                      )}
-                      <div className="min-w-0 space-y-0.5">
-                        <span
-                          className={`text-xs font-semibold block truncate ${
-                            occ.completed
-                              ? 'line-through text-[var(--dw-text-disabled)]'
-                              : occ.isProjectedOccurrence
-                              ? 'text-[var(--dw-text-primary)]'
-                              : 'text-[var(--dw-on-info-container)]'
-                          }`}
-                        >
-                          {occ.task.title}
-                        </span>
-                        <div className="flex items-center flex-wrap gap-2 text-[10px] text-[var(--dw-text-secondary)]">
-                          {occ.scheduledTime && (
-                            <span className="inline-flex items-center gap-1 font-semibold">
-                              <Clock className="w-2.5 h-2.5" />
-                              {occ.scheduledTime}
-                              {occ.estimatedDurationMinutes
-                                ? ` · ${occ.estimatedDurationMinutes}m`
-                                : ''}
-                            </span>
-                          )}
-                          {occ.companionDueDate && (
-                            <span>Due {occ.companionDueDate}</span>
-                          )}
-                          {occ.companionScheduledDate && (
-                            <span>Scheduled {occ.companionScheduledDate}</span>
-                          )}
-                          {occ.task.projectName && (
-                            <span className="text-[var(--dw-text-muted)]">
-                              {occ.task.projectName}
-                            </span>
-                          )}
-                          {occ.recurrenceSummary && (
-                            <span className="inline-flex items-center gap-1">
-                              <Repeat className="w-2.5 h-2.5 text-[var(--dw-info)]" />
-                              {occ.recurrenceSummary}
-                              {occ.isProjectedOccurrence &&
-                              occ.isCompletionBasedRecurrence
-                                ? ' (est.)'
-                                : ''}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                    <DaywellStatusBadge
-                      tone={badgeTone}
-                      showIcon={false}
-                      label={badgeLabel}
-                    />
-                  </div>
-                );
-              })}
+              {selectedDayItems.tasks.map(renderSelectedDayTaskCard)}
             </div>
           )}
         </div>
@@ -2502,7 +2533,7 @@ export function DaywellCalendarModule({
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <div>
                   <label className="block dw-type-caption uppercase tracking-wider text-[var(--dw-text-secondary)] mb-1">
                     Start Date <span className="text-[var(--dw-error)]">*</span>
@@ -2663,7 +2694,7 @@ export function DaywellCalendarModule({
                 />
               </label>
 
-              <div className="grid grid-cols-2 gap-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <div>
                   <label className="block dw-type-caption uppercase text-[var(--dw-text-muted)] mb-1">
                     Location / Link (Optional)

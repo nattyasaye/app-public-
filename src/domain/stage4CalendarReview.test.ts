@@ -10,7 +10,7 @@ import {
 } from './calendarViewHelpers';
 import { SharedCalendarEvent } from './calendarContracts';
 import { projectTasksForDateRange } from './taskCalendar';
-import { DaywellTask } from './models';
+import { DaywellTaskRecord as DaywellTask } from './taskOperations';
 
 function readRepoFile(relativePath: string): string {
   return fs.readFileSync(path.resolve(process.cwd(), relativePath), 'utf8');
@@ -150,11 +150,19 @@ describe('Calendar Stage 4 — Final Integration & Practical Usability Review', 
       {
         id: 't-stored',
         title: 'Weekly Team Sync',
-        status: 'pending',
+        status: 'not_started',
+        completed: false,
+        hasReminder: false,
+        subtasks: [],
         priority: 'medium',
         scheduledDate: '2026-11-30',
+        isRecurring: true,
         recurrenceRule: 'weekly',
-        recurrenceInterval: 1,
+        recurrenceConfig: {
+          frequency: 'weekly',
+          interval: 1,
+          repeatFrom: 'due_date',
+        },
         createdAt: '2026-11-01T00:00:00.000Z',
         updatedAt: '2026-11-01T00:00:00.000Z',
       },
@@ -167,6 +175,116 @@ describe('Calendar Stage 4 — Final Integration & Practical Usability Review', 
     assert.strictEqual(occurrences.length, 2);
     assert.strictEqual(occurrences[0].isProjectedOccurrence, false);
     assert.strictEqual(occurrences[1].isProjectedOccurrence, true);
-    assert.strictEqual(occurrences[1].occurrenceDateIso, '2026-12-07');
+    assert.strictEqual(occurrences[1].occurrenceDate, '2026-12-07');
+  });
+
+  it('5. Steps Day view cleanly across Ethiopian Pagume (5d & 6d) and Gregorian month boundaries', () => {
+    const ymd = (d: CalendarDate) => {
+      const e = d.toEthiopian();
+      return { year: e.year, month: e.month, day: e.day };
+    };
+
+    // 2018 E.C. is non-leap (Pagume 1..5): Pagume 5 -> Meskerem 1, 2019 E.C.
+    const pagume5NonLeap = CalendarDate.fromEthiopian(2018, 13, 5);
+    const nextDayNonLeap = pagume5NonLeap.addDays(1);
+    assert.deepStrictEqual(ymd(nextDayNonLeap), {
+      year: 2019,
+      month: 1,
+      day: 1,
+    });
+    assert.deepStrictEqual(ymd(nextDayNonLeap.addDays(-1)), {
+      year: 2018,
+      month: 13,
+      day: 5,
+    });
+
+    // 2019 E.C. is Ethiopian leap year (2019 % 4 == 3, Pagume 1..6): Pagume 5 -> Pagume 6 -> Meskerem 1, 2020 E.C.
+    const pagume5Leap = CalendarDate.fromEthiopian(2019, 13, 5);
+    const pagume6Leap = pagume5Leap.addDays(1);
+    assert.deepStrictEqual(ymd(pagume6Leap), {
+      year: 2019,
+      month: 13,
+      day: 6,
+    });
+    assert.deepStrictEqual(ymd(pagume6Leap.addDays(1)), {
+      year: 2020,
+      month: 1,
+      day: 1,
+    });
+
+    // Gregorian month/year boundary preserves anchor normalization
+    const dec31 = new CalendarDate(2026, 12, 31);
+    const jan1 = dec31.addDays(1);
+    assert.strictEqual(jan1.toIsoString(), '2027-01-01');
+    const gregAnchor = normalizeMonthAnchor(jan1, 'gregorian');
+    assert.strictEqual(gregAnchor.year, 2027);
+    assert.strictEqual(gregAnchor.month, 1);
+  });
+
+  it('6. Enforces Web Stage 4 Day navigation, shared Week/Day task cards, and responsive modal grids', () => {
+    const webCalendar = readRepoFile('src/components/DaywellCalendarModule.tsx');
+
+    // Day view exposes stepDay controls matching Previous Day / Next Day
+    assert.match(webCalendar, /const stepDay = \(deltaDays: number\) =>/);
+    assert.match(webCalendar, /label="Previous Day"[\s\S]*?onClick=\{\(\) => stepDay\(-1\)\}/);
+    assert.match(webCalendar, /label="Next Day"[\s\S]*?onClick=\{\(\) => stepDay\(1\)\}/);
+
+    // Week Selected Day and Month/Day Selected Day share renderSelectedDayTaskCard
+    const sharedTaskRenderers = webCalendar.match(/selectedDayItems\.tasks\.map\(renderSelectedDayTaskCard\)/g);
+    assert.ok(
+      sharedTaskRenderers && sharedTaskRenderers.length === 2,
+      'Expected Week and Month/Day Selected Day sections to share renderSelectedDayTaskCard'
+    );
+
+    // Narrow mobile viewports stack date and location/repeat inputs cleanly
+    const responsiveGrids = webCalendar.match(/grid grid-cols-1 sm:grid-cols-2 gap-2\.5/g);
+    assert.ok(
+      responsiveGrids && responsiveGrids.length >= 2,
+      'Expected responsive grid-cols-1 sm:grid-cols-2 on modal Start/End Date and Location/Repeat rows'
+    );
+
+    // Token discipline: still zero hardcoded hex colors
+    assert.strictEqual(webCalendar.match(/#[0-9a-fA-F]{3,8}\b/g), null);
+  });
+
+  it('7. Enforces Flutter Stage 4 Day header, location overflow protection, Dashboard nav, and backup reminder sweep', () => {
+    const flutterCalendar = readRepoFile(
+      'flutter_app/lib/ui/screens/calendar_view.dart'
+    );
+    const flutterDashboard = readRepoFile(
+      'flutter_app/lib/ui/screens/dashboard_view.dart'
+    );
+    const flutterAppState = readRepoFile('flutter_app/lib/ui/app_state.dart');
+
+    // Day view header exposes _stepDay controls
+    assert.match(flutterCalendar, /void _stepDay\(int deltaDays\)/);
+    assert.match(flutterCalendar, /tooltip:\s*'Previous Day'[\s\S]*?onPressed:\s*\(\)\s*=>\s*_stepDay\(-1\)/);
+    assert.match(flutterCalendar, /tooltip:\s*'Next Day'[\s\S]*?onPressed:\s*\(\)\s*=>\s*_stepDay\(1\)/);
+
+    // _buildEventCard protects long single-token locations with Flexible + TextOverflow.ellipsis
+    assert.match(
+      flutterCalendar,
+      /Flexible\(\s*child:\s*Text\(\s*ev\.location!\.trim\(\),\s*maxLines:\s*1,\s*overflow:\s*TextOverflow\.ellipsis/
+    );
+
+    // Dashboard Daily Rhythm -> Calendar uses openDateFromNavigation
+    assert.match(
+      flutterDashboard,
+      /onOpenCalendarHistory:\s*\(\)\s*\{[\s\S]*?openDateFromNavigation\(CalendarDate\.today\(\)\)/
+    );
+
+    // AppStateManager import, purge, and encrypted restore all clear tracked reminders first
+    const clearTrackedCalls = flutterAppState.match(
+      /calendarController\.reconcileReminders\(clearTrackedFirst:\s*true\)/g
+    );
+    assert.ok(
+      clearTrackedCalls && clearTrackedCalls.length >= 4,
+      'Expected clearTrackedFirst: true across startup recovery, snapshot import, seed purge, and encrypted restore'
+    );
+
+    // Token discipline in Flutter calendar UI
+    assert.strictEqual(flutterCalendar.match(/\bColor\(0x[0-9a-fA-F]+\)/g), null);
+    assert.strictEqual(flutterCalendar.match(/\bColors\.[a-zA-Z0-9_]+/g), null);
   });
 });
+

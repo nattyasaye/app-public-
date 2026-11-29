@@ -215,7 +215,7 @@ class _DashboardViewState extends State<DashboardView> {
                   onOpenFinanceReview: () => _openFinanceTab(1),
                   onOpenCalendarHistory: () {
                     widget.state.calendarController
-                        .setSelectedCalendarDate(CalendarDate.today());
+                        .openDateFromNavigation(CalendarDate.today());
                     _goToTab(DaywellTabId.calendar);
                   },
                 ),

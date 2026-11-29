@@ -1682,7 +1682,7 @@ class AppStateManager extends ChangeNotifier {
         _scheduledCommitmentReminders.clear();
         await syncFinanceDueReminders();
         await tasksController.syncTaskReminders();
-        await calendarController.reconcileReminders();
+        await calendarController.reconcileReminders(clearTrackedFirst: true);
       } catch (_) {}
       final ok = BackupRestoreResult.success(
         'Successfully loaded canonical snapshot state!',
@@ -1716,7 +1716,7 @@ class AppStateManager extends ChangeNotifier {
     await _rehydrateAllControllers();
     try {
       await tasksController.syncTaskReminders();
-      await calendarController.reconcileReminders();
+      await calendarController.reconcileReminders(clearTrackedFirst: true);
     } catch (_) {}
     notifyListeners();
     return purged;
@@ -1794,7 +1794,7 @@ class AppStateManager extends ChangeNotifier {
         _scheduledCommitmentReminders.clear();
         await syncFinanceDueReminders();
         await tasksController.syncTaskReminders();
-        await calendarController.reconcileReminders();
+        await calendarController.reconcileReminders(clearTrackedFirst: true);
       } catch (_) {}
       notifyListeners();
       return ok;

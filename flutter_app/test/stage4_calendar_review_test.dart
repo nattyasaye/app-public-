@@ -314,5 +314,107 @@ void main() {
         );
       },
     );
+
+    testWidgets(
+      '4. Day view Previous/Next Day buttons step selectedCalendarDate and reveal neighboring days events',
+      (WidgetTester tester) async {
+        final today = CalendarDate.today();
+        final tomorrow = today.addDays(1);
+        final yesterday = today.addDays(-1);
+
+        final harness = await createHarness(
+          tester,
+          surfaceSize: const Size(412, 915),
+          seed: (calCtrl, _, __) async {
+            await calCtrl.createEvent(
+              title: 'Yesterday Followup',
+              dateIso: yesterday.toIsoString(),
+              startTime: '08:30',
+              endTime: '09:30',
+            );
+            await calCtrl.createEvent(
+              title: 'Today Focus',
+              dateIso: today.toIsoString(),
+              startTime: '10:00',
+              endTime: '11:00',
+            );
+            await calCtrl.createEvent(
+              title: 'Tomorrow Briefing',
+              dateIso: tomorrow.toIsoString(),
+              startTime: '15:00',
+              endTime: '16:00',
+            );
+            calCtrl.setSelectedCalendarDate(today);
+          },
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: DaywellTheme.light,
+            home: CalendarView(
+              calendarController: harness.calendarCtrl,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('Day'));
+        await tester.pumpAndSettle();
+        expect(find.text('Today Focus'), findsOneWidget);
+
+        await tester.tap(find.byTooltip('Next Day'));
+        await tester.pumpAndSettle();
+        expect(harness.calendarCtrl.state.selectedCalendarDate, tomorrow);
+        expect(find.text('Tomorrow Briefing'), findsOneWidget);
+
+        await tester.tap(find.byTooltip('Previous Day'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byTooltip('Previous Day'));
+        await tester.pumpAndSettle();
+        expect(harness.calendarCtrl.state.selectedCalendarDate, yesterday);
+        expect(find.text('Yesterday Followup'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      '5. Narrow Android width renders long unbroken location text cleanly without layout overflow',
+      (WidgetTester tester) async {
+        final today = CalendarDate.today();
+        const longUrl =
+            'https://meet.example.org/daywell-review/long-session-link-with-no-spaces-whatsoever-1234567890';
+
+        final harness = await createHarness(
+          tester,
+          surfaceSize: const Size(360, 780),
+          seed: (calCtrl, _, __) async {
+            await calCtrl.createEvent(
+              title: 'Narrow Phone Layout Check',
+              dateIso: today.toIsoString(),
+              startTime: '13:00',
+              endTime: '14:00',
+              hasReminder: true,
+              location: longUrl,
+              recurrence: 'weekly',
+            );
+            calCtrl.setSelectedCalendarDate(today);
+          },
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: DaywellTheme.light,
+            home: CalendarView(
+              calendarController: harness.calendarCtrl,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(tester.takeException(), isNull);
+        expect(find.text('Narrow Phone Layout Check'), findsOneWidget);
+        expect(find.text(longUrl), findsOneWidget);
+      },
+    );
   });
 }
+
