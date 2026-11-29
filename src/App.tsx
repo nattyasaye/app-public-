@@ -79,6 +79,7 @@ import { DaywellFinanceModule } from './components/DaywellFinanceModule';
 import { DaywellCalendarModule, CalendarEvent } from './components/DaywellCalendarModule';
 import { DaywellTasksModule, DaywellTask, DEFAULT_SAMPLE_TASKS } from './components/DaywellTasksModule';
 import { DaywellNotesModule, DaywellNote } from './components/DaywellNotesModule';
+import { DashboardCalendarSection } from './components/calendar/DashboardCalendarSection';
 import { DashboardRecentNotesSection } from './components/notes/DashboardRecentNotesSection';
 import { FirstTimeSetupWizard, UserProfile } from './components/FirstTimeSetupWizard';
 import { UnsavedChangesDialog } from './components/UnsavedChangesDialog';
@@ -387,6 +388,7 @@ export default function App() {
       setInboxItems(inboxService.loadInboxItems());
       setDailyPlanningEntries(dailyPlanningService.loadDailyPlanningEntries());
       setNotes(notesService.loadNotes());
+      setCalendarEvents(calendarService.loadEvents());
     } catch (e) {
       console.warn('Seed purge error:', e);
     }
@@ -1799,6 +1801,26 @@ export default function App() {
                         )}
                       </div>
 
+                      {/* Shared Today's Schedule Calendar Section (Live Store) */}
+                      <DashboardCalendarSection
+                        events={calendarEvents}
+                        onOpenCalendar={() => {
+                          setRequestedCalendarFocus({
+                            dateStr: CalendarDate.today().toIsoString(),
+                            nonce: Date.now(),
+                          });
+                          navigateTo('calendar');
+                        }}
+                        onOpenEvent={(ev) => {
+                          setRequestedCalendarFocus({
+                            dateStr: CalendarDate.today().toIsoString(),
+                            eventId: ev.id,
+                            nonce: Date.now(),
+                          });
+                          navigateTo('calendar');
+                        }}
+                      />
+
                       {/* Shared Recent Notes Section (Live Store) */}
                       <DashboardRecentNotesSection
                         notes={notes}
@@ -2057,6 +2079,7 @@ export default function App() {
                   requestedFocusDate={requestedCalendarFocus}
                   dailyRhythmDays={dailyRhythmDays}
                   onRequestQuickCapture={() => setIsQuickCaptureOpen(true)}
+                  layoutMode={viewMode === 'desktop' ? 'auto' : 'compact'}
                 />
               </div>
 
@@ -3223,6 +3246,12 @@ export default function App() {
                       </span>
                     </div>
                     <div className="flex items-center justify-between gap-2">
+                      <span className="text-[var(--dw-text-muted)]">Saved calendar reminders</span>
+                      <span className="font-bold text-[var(--dw-text-primary)]">
+                        {calendarEvents.filter((e) => e.hasReminder).length}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
                       <span className="text-[var(--dw-text-muted)]">Scheduled in-tab timers</span>
                       <span className="font-bold text-[var(--dw-text-primary)]">
                         {taskRemindersService.getActiveScheduledTimerCount()}
@@ -3262,7 +3291,7 @@ export default function App() {
                     {notificationSupportStatus.capabilityNote}
                   </p>
                   <p className="text-[11px] text-[var(--dw-text-muted)] leading-relaxed">
-                    Daywell task reminders reuse the shared reminder store across Tasks, Projects, Finance commitments, and Android.
+                    Daywell task reminders reuse the shared reminder store across Tasks, Projects, Finance commitments, and Android. Calendar event reminder toggles are saved cleanly here and delivered locally on Android.
                   </p>
 
                   <div className="flex flex-wrap items-center justify-end gap-2 pt-1">

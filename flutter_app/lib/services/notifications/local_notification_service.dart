@@ -1,8 +1,23 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:timezone/data/latest.dart' as tz_data;
+import 'package:timezone/timezone.dart' as tz;
 import '../../core/date/shared_date.dart';
 import '../../core/interfaces/platform_service_interfaces.dart';
+
+/// Test-friendly signature matching [FlutterLocalNotificationsPlugin.zonedSchedule].
+typedef ZonedScheduleCallback = Future<void> Function({
+  required int id,
+  required String title,
+  required String body,
+  required tz.TZDateTime scheduledDate,
+  required NotificationDetails notificationDetails,
+  required AndroidScheduleMode androidScheduleMode,
+  required UILocalNotificationDateInterpretation
+      uiLocalNotificationDateInterpretation,
+  String? payload,
+});
 
 /// Offline-first implementation of [INotificationService] for local reminders.
 ///
@@ -10,17 +25,56 @@ import '../../core/interfaces/platform_service_interfaces.dart';
 /// - 100% offline operation: no cloud push servers or internet dependency
 /// - Android 13+ (API 33) notification permission handling
 /// - Deterministic notification IDs across app restarts
-/// - In-session timed delivery via `flutter_local_notifications` and native
-///   channels for Tasks, Commitments, and Custom Reminders
-class LocalNotificationService implements INotificationService {
-  final FlutterLocalNotificationsPlugin _notificationsPlugin =
-      FlutterLocalNotificationsPlugin();
+/// - Persistent OS-scheduled Calendar notifications via `zonedSchedule` in
+///   `Africa/Addis_Ababa` (`AndroidScheduleMode.inexactAllowWhileIdle`),
+///   surviving app exit, Android process termination, and device reboot
+/// - Preserved in-session timed delivery via `scheduleReminder` for Tasks
+class LocalNotificationService implements ICalendarNotificationService {
+  final FlutterLocalNotificationsPlugin _notificationsPlugin;
+  final DateTime Function() _nowUtcProvider;
+  final ZonedScheduleCallback? _zonedScheduleOverride;
+  final Future<void> Function(int id)? _cancelOverride;
+  final Future<List<PendingNotificationRequest>> Function()?
+      _pendingRequestsOverride;
   final Map<String, Timer> _scheduledTimers = <String, Timer>{};
   bool _isInitialized = false;
+  static bool _timeZonesInitialized = false;
 
+  LocalNotificationService({
+    FlutterLocalNotificationsPlugin? notificationsPlugin,
+    DateTime Function()? nowUtcProvider,
+    @visibleForTesting ZonedScheduleCallback? zonedScheduleOverride,
+    @visibleForTesting Future<void> Function(int id)? cancelOverride,
+    @visibleForTesting
+    Future<List<PendingNotificationRequest>> Function()?
+        pendingRequestsOverride,
+  })  : _notificationsPlugin =
+            notificationsPlugin ?? FlutterLocalNotificationsPlugin(),
+        _nowUtcProvider = nowUtcProvider ?? EthiopiaClock.nowUtc,
+        _zonedScheduleOverride = zonedScheduleOverride,
+        _cancelOverride = cancelOverride,
+        _pendingRequestsOverride = pendingRequestsOverride;
+
+  static const String addisAbabaTimeZoneId = 'Africa/Addis_Ababa';
   static const String taskChannelId = 'task_reminders_channel';
+  static const String calendarChannelId = 'calendar_reminders_channel';
+  static const String calendarChannelName = 'Calendar Event Reminders';
+  static const String calendarChannelDescription =
+      'Local offline alerts for scheduled calendar events and appointments';
   static const String commitmentChannelId = 'commitment_reminders_channel';
   static const String customChannelId = 'custom_reminders_channel';
+
+  /// Idempotently initializes the IANA timezone database and configures
+  /// `Africa/Addis_Ababa` as the local zone for persistent Calendar schedules.
+  static tz.Location ensureAddisAbabaTimeZoneInitialized() {
+    if (!_timeZonesInitialized) {
+      tz_data.initializeTimeZones();
+      _timeZonesInitialized = true;
+    }
+    final location = tz.getLocation(addisAbabaTimeZoneId);
+    tz.setLocalLocation(location);
+    return location;
+  }
 
   /// Safe positive 32-bit FNV-1a integer ID deterministic across Dart VM runs.
   static int deterministicNotificationId(String id) {
@@ -60,6 +114,7 @@ class LocalNotificationService implements INotificationService {
       },
     );
 
+    ensureAddisAbabaTimeZoneInitialized();
     await _createNotificationChannels();
     _isInitialized = true;
   }
@@ -76,6 +131,16 @@ class LocalNotificationService implements INotificationService {
           'Task Reminders',
           description:
               'Local offline alerts for scheduled tasks and upcoming deadlines',
+          importance: Importance.high,
+          playSound: true,
+        ),
+      );
+
+      await androidPlugin.createNotificationChannel(
+        const AndroidNotificationChannel(
+          calendarChannelId,
+          calendarChannelName,
+          description: calendarChannelDescription,
           importance: Importance.high,
           playSound: true,
         ),
@@ -130,15 +195,17 @@ class LocalNotificationService implements INotificationService {
     return true;
   }
 
-  Future<void> _showTaskNotification({
+  Future<void> _showNotification({
     required int notificationId,
     required String title,
     required String body,
+    String channelId = taskChannelId,
+    String channelName = 'Task Reminders',
     String? payload,
   }) async {
-    const androidDetails = AndroidNotificationDetails(
-      taskChannelId,
-      'Task Reminders',
+    final androidDetails = AndroidNotificationDetails(
+      channelId,
+      channelName,
       importance: Importance.high,
       priority: Priority.high,
       icon: '@mipmap/ic_launcher',
@@ -146,7 +213,7 @@ class LocalNotificationService implements INotificationService {
 
     const iosDetails = DarwinNotificationDetails();
 
-    const details = NotificationDetails(
+    final details = NotificationDetails(
       android: androidDetails,
       iOS: iosDetails,
     );
@@ -166,16 +233,20 @@ class LocalNotificationService implements INotificationService {
     required String title,
     required String body,
     required DateTime targetUtc,
+    String channelId = taskChannelId,
+    String channelName = 'Task Reminders',
     String? payload,
   }) {
     final remaining = targetUtc.difference(EthiopiaClock.nowUtc());
     if (remaining <= Duration.zero) {
       _scheduledTimers.remove(id);
       unawaited(
-        _showTaskNotification(
+        _showNotification(
           notificationId: notificationId,
           title: title,
           body: body,
+          channelId: channelId,
+          channelName: channelName,
           payload: payload,
         ),
       );
@@ -194,14 +265,18 @@ class LocalNotificationService implements INotificationService {
           title: title,
           body: body,
           targetUtc: targetUtc,
+          channelId: channelId,
+          channelName: channelName,
           payload: payload,
         );
       } else {
         unawaited(
-          _showTaskNotification(
+          _showNotification(
             notificationId: notificationId,
             title: title,
             body: body,
+            channelId: channelId,
+            channelName: channelName,
             payload: payload,
           ),
         );
@@ -223,10 +298,12 @@ class LocalNotificationService implements INotificationService {
     final delay = targetUtc.difference(EthiopiaClock.nowUtc());
 
     if (delay <= Duration.zero) {
-      await _showTaskNotification(
+      await _showNotification(
         notificationId: notificationId,
         title: title,
         body: body,
+        channelId: taskChannelId,
+        channelName: 'Task Reminders',
         payload: payload,
       );
       return;
@@ -238,8 +315,99 @@ class LocalNotificationService implements INotificationService {
       title: title,
       body: body,
       targetUtc: targetUtc,
+      channelId: taskChannelId,
+      channelName: 'Task Reminders',
       payload: payload,
     );
+  }
+
+  Future<void> _cancelByIntId(int notificationId) async {
+    if (_cancelOverride != null) {
+      await _cancelOverride!(notificationId);
+      return;
+    }
+    await _notificationsPlugin.cancel(notificationId);
+  }
+
+  @override
+  Future<void> scheduleCalendarEventReminder({
+    required String id,
+    required String title,
+    required String body,
+    required DateTime scheduledDateUtc,
+    String? payload,
+  }) async {
+    _scheduledTimers.remove(id)?.cancel();
+    final notificationId = deterministicNotificationId(id);
+    final targetUtc = scheduledDateUtc.toUtc();
+    final nowUtc = _nowUtcProvider().toUtc();
+    if (!targetUtc.isAfter(nowUtc)) {
+      // Never emit an immediate unexpected notification for a past event trigger.
+      await _cancelByIntId(notificationId);
+      return;
+    }
+
+    final location = ensureAddisAbabaTimeZoneInitialized();
+    final scheduledTz = tz.TZDateTime.from(targetUtc, location);
+
+    const androidDetails = AndroidNotificationDetails(
+      calendarChannelId,
+      calendarChannelName,
+      channelDescription: calendarChannelDescription,
+      importance: Importance.high,
+      priority: Priority.high,
+      icon: '@mipmap/ic_launcher',
+    );
+    const iosDetails = DarwinNotificationDetails();
+    const details = NotificationDetails(
+      android: androidDetails,
+      iOS: iosDetails,
+    );
+
+    // Ensure any previous OS-scheduled notification for this event ID is cancelled before replacing.
+    await _cancelByIntId(notificationId);
+
+    if (_zonedScheduleOverride != null) {
+      await _zonedScheduleOverride!(
+        id: notificationId,
+        title: title,
+        body: body,
+        scheduledDate: scheduledTz,
+        notificationDetails: details,
+        androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+        uiLocalNotificationDateInterpretation:
+            UILocalNotificationDateInterpretation.absoluteTime,
+        payload: payload,
+      );
+      return;
+    }
+
+    await _notificationsPlugin.zonedSchedule(
+      notificationId,
+      title,
+      body,
+      scheduledTz,
+      details,
+      androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+      uiLocalNotificationDateInterpretation:
+          UILocalNotificationDateInterpretation.absoluteTime,
+      payload: payload,
+    );
+  }
+
+  @override
+  Future<void> cancelStaleCalendarReminders(Set<String> activeEventIds) async {
+    final pending = _pendingRequestsOverride != null
+        ? await _pendingRequestsOverride!()
+        : await _notificationsPlugin.pendingNotificationRequests();
+    for (final request in pending) {
+      final payload = request.payload;
+      if (payload == null || !payload.startsWith('calendar:')) continue;
+      final eventId = payload.substring('calendar:'.length);
+      if (!activeEventIds.contains(eventId)) {
+        await _cancelByIntId(request.id);
+      }
+    }
   }
 
   Future<void> scheduleFinanceDueReminder({
@@ -273,7 +441,7 @@ class LocalNotificationService implements INotificationService {
   @override
   Future<void> cancelReminder(String id) async {
     _scheduledTimers.remove(id)?.cancel();
-    await _notificationsPlugin.cancel(deterministicNotificationId(id));
+    await _cancelByIntId(deterministicNotificationId(id));
   }
 
   @override

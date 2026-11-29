@@ -18,6 +18,21 @@ abstract class INotificationService {
   Future<void> cancelAllReminders();
 }
 
+/// Optional extension implemented by services supporting a dedicated
+/// persistent Calendar notification channel with past-trigger suppression and
+/// stale OS alarm cleanup.
+abstract class ICalendarNotificationService implements INotificationService {
+  Future<void> scheduleCalendarEventReminder({
+    required String id,
+    required String title,
+    required String body,
+    required DateTime scheduledDateUtc,
+    String? payload,
+  });
+
+  Future<void> cancelStaleCalendarReminders(Set<String> activeEventIds);
+}
+
 /// Abstract contract for secure credential and key storage.
 ///
 /// Android: Hardware-backed Android Keystore

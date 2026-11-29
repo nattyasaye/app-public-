@@ -1,21 +1,31 @@
 import '../../core/date/shared_date.dart';
 import '../../domain/calendar/calendar_models.dart';
+import '../../domain/calendar/calendar_reminder_engine.dart';
 
 /// Immutable state container for the Daywell Calendar module.
 class CalendarModuleState {
   final List<CalendarEventEntity> events;
   final CalendarDate selectedCalendarDate;
-  final String viewMode; // 'month', 'week', 'day'
+  final CalendarSystem primaryCalendarSystem;
+  final String viewMode; // 'month', 'week', 'day', 'agenda'
+  final int externalFocusNonce;
   final bool isLoading;
   final String? errorMessage;
+  final CalendarNotificationPermissionStatus notificationPermissionStatus;
+  final String? reminderNoticeMessage;
 
   CalendarModuleState({
     this.events = const [],
     CalendarDate? selectedCalendarDate,
     DateTime? selectedDate,
+    this.primaryCalendarSystem = CalendarSystem.gregorian,
     this.viewMode = 'month',
+    this.externalFocusNonce = 0,
     this.isLoading = false,
     this.errorMessage,
+    this.notificationPermissionStatus =
+        CalendarNotificationPermissionStatus.unknown,
+    this.reminderNoticeMessage,
   }) : selectedCalendarDate = selectedCalendarDate ??
             (selectedDate != null
                 ? (selectedDate.isUtc
@@ -30,10 +40,15 @@ class CalendarModuleState {
     List<CalendarEventEntity>? events,
     CalendarDate? selectedCalendarDate,
     DateTime? selectedDate,
+    CalendarSystem? primaryCalendarSystem,
     String? viewMode,
+    int? externalFocusNonce,
     bool? isLoading,
     String? errorMessage,
     bool clearError = false,
+    CalendarNotificationPermissionStatus? notificationPermissionStatus,
+    String? reminderNoticeMessage,
+    bool clearReminderNotice = false,
   }) {
     final resolvedDate = selectedCalendarDate ??
         (selectedDate != null
@@ -44,9 +59,17 @@ class CalendarModuleState {
     return CalendarModuleState(
       events: events ?? this.events,
       selectedCalendarDate: resolvedDate,
+      primaryCalendarSystem:
+          primaryCalendarSystem ?? this.primaryCalendarSystem,
       viewMode: viewMode ?? this.viewMode,
+      externalFocusNonce: externalFocusNonce ?? this.externalFocusNonce,
       isLoading: isLoading ?? this.isLoading,
       errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
+      notificationPermissionStatus:
+          notificationPermissionStatus ?? this.notificationPermissionStatus,
+      reminderNoticeMessage: clearReminderNotice
+          ? null
+          : (reminderNoticeMessage ?? this.reminderNoticeMessage),
     );
   }
 

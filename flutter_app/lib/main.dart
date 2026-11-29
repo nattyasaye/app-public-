@@ -491,7 +491,7 @@ class _MainDaywellScreenState extends State<MainDaywellScreen>
           requestedSubTab: _requestedTasksSubTab,
           shellController: _shellController,
           onOpenCalendarDate: (CalendarDate date) {
-            _state.calendarController.setSelectedCalendarDate(date);
+            _state.calendarController.openDateFromNavigation(date);
             _shellController.selectTab(DaywellTabId.calendar);
           },
           onOpenNote: (String noteId) {
@@ -542,7 +542,7 @@ class _MainDaywellScreenState extends State<MainDaywellScreen>
             _shellController.selectTab(DaywellTabId.tasks);
           },
           onOpenCalendarEvent: (CalendarEventEntity event) {
-            _state.calendarController.setSelectedCalendarDate(event.startDate);
+            _state.calendarController.openDateFromNavigation(event.startDate);
             _shellController.selectTab(DaywellTabId.calendar);
           },
         );

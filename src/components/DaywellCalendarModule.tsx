@@ -3,6 +3,7 @@ import {
   Calendar as CalendarIcon,
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
   Plus,
   Clock,
   MapPin,
@@ -17,12 +18,38 @@ import {
   Loader2,
   AlertTriangle,
   NotebookPen,
+  Bell,
 } from 'lucide-react';
 import {
   CalendarDate,
-  DateRange,
+  CalendarSystem,
   SharedDateFormatter,
 } from '../domain/date';
+import {
+  AGENDA_HORIZON_DAYS,
+  buildAgendaWindowRange,
+  buildCalendarCategoryFilterOptions,
+  buildCalendarMonthGrid,
+  buildMonthPickerOptions,
+  buildWeekDates,
+  describeMultiDayEvent,
+  filterCalendarEventsForAgenda,
+  filterCalendarEventsForMonthCell,
+  formatCalendarCategoryLabel,
+  formatCalendarTime12Hour,
+  formatMonthHeaderPrimary,
+  formatMonthHeaderSecondaryBadge,
+  formatShortDateSpan,
+  formatShortDateSpanForSystem,
+  getMonthCoordinatesForSystem,
+  groupEventsForDaySplit,
+  normalizeCalendarCategoryKey,
+  normalizeMonthAnchor,
+  resolveDateForMonthJump,
+  STANDARD_CALENDAR_CATEGORIES,
+  stepMonthAnchor,
+  stepWeekDate,
+} from '../domain/calendarViewHelpers';
 import {
   SHARED_DESIGN_TOKENS,
   SharedTaskRecurrenceConfig,
@@ -104,6 +131,7 @@ interface DaywellCalendarModuleProps {
   requestedFocusDate?: { dateStr: string; eventId?: string; nonce: number } | null;
   dailyRhythmDays?: DailyRhythmDayRecord[];
   onRequestQuickCapture?: () => void;
+  layoutMode?: 'auto' | 'compact';
 }
 
 const CATEGORY_COLORS: Record<string, { label: string; badgeClass: string }> = {
@@ -130,15 +158,12 @@ const CATEGORY_COLORS: Record<string, { label: string; badgeClass: string }> = {
 };
 
 function getCategoryBadgeStyle(category: string): { label: string; badgeClass: string } {
-  const normalized = category.trim().toLowerCase();
+  const normalized = normalizeCalendarCategoryKey(category);
   if (CATEGORY_COLORS[normalized]) {
     return CATEGORY_COLORS[normalized];
   }
-  const label = normalized
-    ? normalized.charAt(0).toUpperCase() + normalized.slice(1)
-    : 'Personal';
   return {
-    label,
+    label: formatCalendarCategoryLabel(category),
     badgeClass: CATEGORY_COLORS.personal.badgeClass,
   };
 }
@@ -207,21 +232,78 @@ export function DaywellCalendarModule({
   onEventsChange,
   requestedFocusDate,
   dailyRhythmDays = [],
+  layoutMode = 'auto',
 }: DaywellCalendarModuleProps) {
+  const moduleContainerRef = useRef<HTMLDivElement | null>(null);
+  const [containerWidth, setContainerWidth] = useState<number>(() =>
+    typeof window !== 'undefined' ? window.innerWidth : 0
+  );
+
+  useEffect(() => {
+    if (layoutMode === 'compact') {
+      return;
+    }
+    const element = moduleContainerRef.current;
+    const measure = () => {
+      if (!element) {
+        if (typeof window !== 'undefined') {
+          setContainerWidth(window.innerWidth);
+        }
+        return;
+      }
+      const nextWidth = Math.round(
+        element.getBoundingClientRect().width || element.clientWidth || 0
+      );
+      if (nextWidth > 0) {
+        setContainerWidth((prev) => (prev === nextWidth ? prev : nextWidth));
+      }
+    };
+
+    measure();
+
+    let resizeObserver: ResizeObserver | null = null;
+    if (element && typeof ResizeObserver !== 'undefined') {
+      resizeObserver = new ResizeObserver(() => measure());
+      resizeObserver.observe(element);
+    }
+
+    if (typeof window !== 'undefined') {
+      window.addEventListener('resize', measure);
+    }
+
+    return () => {
+      resizeObserver?.disconnect();
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('resize', measure);
+      }
+    };
+  }, [layoutMode]);
+
+  const isWideWeekLayout =
+    layoutMode !== 'compact' &&
+    containerWidth >= SHARED_DESIGN_TOKENS.breakpoints.expanded;
+
   const [viewMode, setViewMode] = useState<'month' | 'week' | 'day' | 'agenda'>('month');
-  const [currentDate, setCurrentDate] = useState<CalendarDate>(() => CalendarDate.today());
+  const [primarySystem, setPrimarySystem] = useState<CalendarSystem>('gregorian');
+  const [currentDate, setCurrentDate] = useState<CalendarDate>(() =>
+    normalizeMonthAnchor(CalendarDate.today(), 'gregorian')
+  );
   const [selectedDateStr, setSelectedDateStr] = useState<string>(() => CalendarDate.today().toIsoString());
   const [highlightedEventId, setHighlightedEventId] = useState<string | null>(null);
+  const [isJumpPickerOpen, setIsJumpPickerOpen] = useState(false);
+  const [jumpYear, setJumpYear] = useState<number>(() =>
+    getMonthCoordinatesForSystem(CalendarDate.today(), 'gregorian').year
+  );
 
   useEffect(() => {
     if (!requestedFocusDate?.dateStr) return;
     const parsed = CalendarDate.tryParse(requestedFocusDate.dateStr);
     if (!parsed) return;
-    setCurrentDate(parsed);
+    setCurrentDate(normalizeMonthAnchor(parsed, primarySystem));
     setSelectedDateStr(parsed.toIsoString());
     setHighlightedEventId(requestedFocusDate.eventId ?? null);
     setViewMode((prev) => (prev === 'agenda' ? 'month' : prev));
-  }, [requestedFocusDate?.nonce, requestedFocusDate?.dateStr, requestedFocusDate?.eventId]);
+  }, [requestedFocusDate?.nonce, requestedFocusDate?.dateStr, requestedFocusDate?.eventId, primarySystem]);
 
   const [internalNotes, setInternalNotes] = useState<DaywellNote[]>(() =>
     notesService.loadNotes()
@@ -295,6 +377,22 @@ export function DaywellCalendarModule({
 
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
+  const [agendaAnchorDate, setAgendaAnchorDate] = useState<CalendarDate>(() =>
+    CalendarDate.today()
+  );
+
+  const categoryFilterOptions = useMemo(
+    () => buildCalendarCategoryFilterOptions(events),
+    [events]
+  );
+
+  const effectiveCategoryFilter = useMemo(() => {
+    if (categoryFilter === 'all') return 'all';
+    const normalized = normalizeCalendarCategoryKey(categoryFilter);
+    return categoryFilterOptions.some((opt) => opt.key === normalized)
+      ? normalized
+      : 'all';
+  }, [categoryFilter, categoryFilterOptions]);
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingEventId, setEditingEventId] = useState<string | null>(null);
@@ -325,7 +423,6 @@ export function DaywellCalendarModule({
     }, 5000);
   };
 
-  const currentEthiopian = useMemo(() => currentDate.toEthiopian(), [currentDate]);
   const selectedCalendarDate = useMemo(
     () => CalendarDate.tryParse(selectedDateStr) ?? CalendarDate.today(),
     [selectedDateStr]
@@ -344,62 +441,91 @@ export function DaywellCalendarModule({
     [selectedCalendarDate, dailyRhythmSummary]
   );
 
+  const handleChangePrimarySystem = (nextSystem: CalendarSystem) => {
+    if (nextSystem === primarySystem) return;
+    setPrimarySystem(nextSystem);
+    setCurrentDate(normalizeMonthAnchor(selectedCalendarDate, nextSystem));
+    setJumpYear(getMonthCoordinatesForSystem(selectedCalendarDate, nextSystem).year);
+    setIsJumpPickerOpen(false);
+  };
+
   const navigateMonth = (direction: number) => {
-    setCurrentDate((prev) =>
-      direction < 0 ? prev.previousGregorianMonth() : prev.nextGregorianMonth()
-    );
+    setCurrentDate((prev) => stepMonthAnchor(prev, primarySystem, direction));
+  };
+
+  const stepWeek = (deltaWeeks: number) => {
+    const next = stepWeekDate(selectedCalendarDate, deltaWeeks);
+    setSelectedDateStr(next.toIsoString());
+    setCurrentDate(normalizeMonthAnchor(next, primarySystem));
   };
 
   const jumpToToday = () => {
     const today = CalendarDate.today();
-    setCurrentDate(today);
+    setCurrentDate(normalizeMonthAnchor(today, primarySystem));
     setSelectedDateStr(today.toIsoString());
+    setAgendaAnchorDate(today);
+    setIsJumpPickerOpen(false);
   };
 
-  const eventOccursOnDate = (ev: CalendarEvent, day: CalendarDate): boolean => {
-    const start = CalendarDate.tryParse(ev.date);
-    if (!start) return ev.date === day.toIsoString();
-    const end = ev.endDate ? CalendarDate.tryParse(ev.endDate) : null;
-    if (end && !end.isBefore(start)) {
-      return new DateRange(start, end).contains(day);
-    }
-    return start.isSameDay(day);
+  const openJumpPicker = () => {
+    const coords = getMonthCoordinatesForSystem(currentDate, primarySystem);
+    setJumpYear(coords.year);
+    setIsJumpPickerOpen((prev) => !prev);
   };
 
-  const monthGridDates = useMemo(() => {
-    const startOfMonth = currentDate.startOfGregorianMonth;
-    const startDayOfWeek = startOfMonth.weekday - 1;
+  const handleSelectJumpMonth = (targetMonth: number) => {
+    const resolved = resolveDateForMonthJump({
+      currentSelectedDate: selectedCalendarDate,
+      system: primarySystem,
+      targetYear: jumpYear,
+      targetMonth,
+    });
+    setSelectedDateStr(resolved.toIsoString());
+    setCurrentDate(normalizeMonthAnchor(resolved, primarySystem));
+    setIsJumpPickerOpen(false);
+  };
 
-    const gridDates: Array<{ date: CalendarDate; isCurrentMonth: boolean }> = [];
+  const monthGrid = useMemo(
+    () => buildCalendarMonthGrid(currentDate, primarySystem),
+    [currentDate, primarySystem]
+  );
 
-    for (let i = startDayOfWeek; i > 0; i--) {
-      gridDates.push({ date: startOfMonth.subtractDays(i), isCurrentMonth: false });
-    }
-    for (const day of currentDate.gregorianMonthDays()) {
-      gridDates.push({ date: day, isCurrentMonth: true });
-    }
-    const endOfMonth = currentDate.endOfGregorianMonth;
-    const trailing = (7 - (gridDates.length % 7)) % 7;
-    for (let i = 1; i <= trailing; i++) {
-      gridDates.push({ date: endOfMonth.addDays(i), isCurrentMonth: false });
-    }
-    return gridDates;
-  }, [currentDate]);
+  const monthPickerOptions = useMemo(
+    () => buildMonthPickerOptions(primarySystem, jumpYear),
+    [primarySystem, jumpYear]
+  );
+
+  const weekDates = useMemo(
+    () => buildWeekDates(selectedCalendarDate),
+    [selectedCalendarDate]
+  );
 
   const monthTaskOccurrences = useMemo(() => {
-    if (monthGridDates.length === 0) return [];
-    const first = monthGridDates[0].date;
-    const last = monthGridDates[monthGridDates.length - 1].date;
+    if (monthGrid.cells.length === 0) return [];
+    const first = monthGrid.cells[0].date;
+    const last = monthGrid.cells[monthGrid.cells.length - 1].date;
     const minDate = selectedCalendarDate.isBefore(first) ? selectedCalendarDate : first;
     const maxDate = selectedCalendarDate.isAfter(last) ? selectedCalendarDate : last;
     return projectTasksForDateRange(tasks, minDate.toIsoString(), maxDate.toIsoString());
-  }, [tasks, monthGridDates, selectedCalendarDate]);
+  }, [tasks, monthGrid, selectedCalendarDate]);
+
+  const weekTaskOccurrences = useMemo(() => {
+    if (weekDates.length === 0) return [];
+    return projectTasksForDateRange(
+      tasks,
+      weekDates[0].toIsoString(),
+      weekDates[weekDates.length - 1].toIsoString()
+    );
+  }, [tasks, weekDates]);
 
   const monthDays = useMemo(() => {
-    return monthGridDates.map(({ date, isCurrentMonth }) => {
-      const dateStr = date.toIsoString();
-      const eth = date.toEthiopian();
-      const dayEvents = events.filter((e) => eventOccursOnDate(e, date));
+    return monthGrid.cells.map((cell) => {
+      const dateStr = cell.date.toIsoString();
+      const indicators = filterCalendarEventsForMonthCell(
+        events,
+        cell.date,
+        effectiveCategoryFilter
+      );
       const dayTasks = monthTaskOccurrences.filter((t) => t.occurrenceDate === dateStr);
       const hasStoredTasks = dayTasks.some((t) => !t.isProjectedOccurrence);
       const hasProjectedTasks = dayTasks.some((t) => t.isProjectedOccurrence);
@@ -409,33 +535,42 @@ export function DaywellCalendarModule({
       });
       return {
         dateStr,
-        dayNumber: date.day,
-        isCurrentMonth,
-        ethiopian: eth,
-        hasEvents: dayEvents.length > 0,
+        systemDay: cell.systemDay,
+        secondaryLabel:
+          cell.secondaryDay === 1
+            ? `${cell.secondaryShortMonth} ${cell.secondaryDay}`
+            : `${cell.secondaryDay}`,
+        isCurrentMonth: cell.isCurrentMonth,
+        ethiopian: cell.ethiopian,
+        hasEvents: indicators.hasEvents,
+        hasSingleDayEvents: indicators.hasSingleDayEvents,
+        hasMultiDayEvents: indicators.hasMultiDayEvents,
+        multiDayContinuesFromPrev: indicators.multiDayContinuesFromPrev,
+        multiDayContinuesToNext: indicators.multiDayContinuesToNext,
         hasTasks: dayTasks.length > 0,
         hasStoredTasks,
         hasProjectedTasks,
-        eventCount: dayEvents.length + dayTasks.length,
+        eventCount: indicators.events.length + dayTasks.length,
         rhythm,
       };
     });
-  }, [monthGridDates, events, monthTaskOccurrences, dailyRhythmSummary]);
+  }, [monthGrid, events, effectiveCategoryFilter, monthTaskOccurrences, dailyRhythmSummary]);
 
   const selectedDayItems = useMemo(() => {
-    let dayEvents = events.filter((e) => eventOccursOnDate(e, selectedCalendarDate));
-    let dayTasks = monthTaskOccurrences.filter(
+    const split = groupEventsForDaySplit(
+      events,
+      selectedCalendarDate,
+      effectiveCategoryFilter,
+      searchQuery
+    );
+    const dayEvents = [...split.allDayEvents, ...split.timedEvents];
+    const occSource = viewMode === 'week' ? weekTaskOccurrences : monthTaskOccurrences;
+    let dayTasks = occSource.filter(
       (t) => t.occurrenceDate === selectedDateStr
     );
 
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase();
-      dayEvents = dayEvents.filter(
-        (e) =>
-          e.title.toLowerCase().includes(q) ||
-          (e.notes && e.notes.toLowerCase().includes(q)) ||
-          (e.location && e.location.toLowerCase().includes(q))
-      );
       dayTasks = dayTasks.filter(
         (t) =>
           t.task.title.toLowerCase().includes(q) ||
@@ -444,45 +579,41 @@ export function DaywellCalendarModule({
       );
     }
 
-    if (categoryFilter !== 'all') {
-      dayEvents = dayEvents.filter((e) => e.category === categoryFilter);
-    }
+    return {
+      events: dayEvents,
+      allDayEvents: split.allDayEvents,
+      timedEvents: split.timedEvents,
+      tasks: dayTasks,
+    };
+  }, [
+    events,
+    viewMode,
+    weekTaskOccurrences,
+    monthTaskOccurrences,
+    selectedCalendarDate,
+    selectedDateStr,
+    searchQuery,
+    effectiveCategoryFilter,
+  ]);
 
-    dayEvents.sort((a, b) => {
-      if (a.isAllDay && !b.isAllDay) return -1;
-      if (!a.isAllDay && b.isAllDay) return 1;
-      return (a.startTime || '00:00').localeCompare(b.startTime || '00:00');
-    });
-
-    return { events: dayEvents, tasks: dayTasks };
-  }, [events, monthTaskOccurrences, selectedCalendarDate, selectedDateStr, searchQuery, categoryFilter]);
+  const agendaRange = useMemo(
+    () => buildAgendaWindowRange(agendaAnchorDate, AGENDA_HORIZON_DAYS),
+    [agendaAnchorDate]
+  );
 
   const agendaTimeline = useMemo(() => {
-    const today = CalendarDate.today();
-    const horizonEnd = today.addDays(30);
     const q = searchQuery.trim().toLowerCase();
-
-    let filteredEvents = [...events];
-    if (q) {
-      filteredEvents = filteredEvents.filter(
-        (e) =>
-          e.title.toLowerCase().includes(q) ||
-          (e.notes && e.notes.toLowerCase().includes(q)) ||
-          (e.location && e.location.toLowerCase().includes(q))
-      );
-    }
-    if (categoryFilter !== 'all') {
-      filteredEvents = filteredEvents.filter((e) => e.category === categoryFilter);
-    }
-    filteredEvents.sort(
-      (a, b) =>
-        a.date.localeCompare(b.date) || (a.startTime || '').localeCompare(b.startTime || '')
-    );
+    const eventResult = filterCalendarEventsForAgenda({
+      events,
+      range: agendaRange,
+      categoryFilter: effectiveCategoryFilter,
+      searchQuery,
+    });
 
     let agendaTasks = projectTasksForDateRange(
       tasks,
-      today.toIsoString(),
-      horizonEnd.toIsoString()
+      agendaRange.start.toIsoString(),
+      agendaRange.end.toIsoString()
     );
     if (q) {
       agendaTasks = agendaTasks.filter(
@@ -494,15 +625,27 @@ export function DaywellCalendarModule({
     }
 
     type AgendaEntry =
-      | { kind: 'event'; sortDate: string; sortTime: string; event: CalendarEvent }
-      | { kind: 'task'; sortDate: string; sortTime: string; occurrence: TaskCalendarOccurrence<CalendarTaskRef> };
+      | {
+          kind: 'event';
+          sortDate: string;
+          sortTime: string;
+          event: CalendarEvent;
+          continuesFromBeforeWindow: boolean;
+        }
+      | {
+          kind: 'task';
+          sortDate: string;
+          sortTime: string;
+          occurrence: TaskCalendarOccurrence<CalendarTaskRef>;
+        };
 
     const combined: AgendaEntry[] = [
-      ...filteredEvents.map((ev) => ({
+      ...eventResult.inRange.map((entry) => ({
         kind: 'event' as const,
-        sortDate: ev.date,
-        sortTime: ev.isAllDay ? '00:00' : ev.startTime || '00:00',
-        event: ev,
+        sortDate: entry.effectiveSortDate,
+        sortTime: entry.event.isAllDay ? '00:00' : entry.event.startTime || '00:00',
+        event: entry.event,
+        continuesFromBeforeWindow: entry.continuesFromBeforeWindow,
       })),
       ...agendaTasks.map((occ) => ({
         kind: 'task' as const,
@@ -519,8 +662,14 @@ export function DaywellCalendarModule({
       return a.sortTime.localeCompare(b.sortTime);
     });
 
-    return combined;
-  }, [events, tasks, searchQuery, categoryFilter]);
+    return {
+      entries: combined,
+      earlierCount: eventResult.earlierCount,
+      laterCount: eventResult.laterCount,
+      latestEarlierDate: eventResult.latestEarlierDate,
+      earliestLaterDate: eventResult.earliestLaterDate,
+    };
+  }, [events, tasks, agendaRange, searchQuery, effectiveCategoryFilter]);
 
   const getCurrentEventValues = () => ({
     title: formTitle,
@@ -545,11 +694,15 @@ export function DaywellCalendarModule({
     }
   };
 
-  const handleOpenCreate = () => {
+  const handleOpenCreate = (dateOverride?: string) => {
+    const targetDateStr =
+      typeof dateOverride === 'string' && dateOverride.trim()
+        ? dateOverride
+        : selectedDateStr;
     setEditingEventId(null);
     setFormTitle('');
     setFormNotes('');
-    setFormDate(selectedDateStr);
+    setFormDate(targetDateStr);
     setFormEndDate('');
     setFormStartTime('10:00');
     setFormEndTime('11:00');
@@ -564,7 +717,7 @@ export function DaywellCalendarModule({
     setInitialEventValues({
       title: '',
       notes: '',
-      date: selectedDateStr,
+      date: targetDateStr,
       endDate: '',
       startTime: '10:00',
       endTime: '11:00',
@@ -753,8 +906,114 @@ export function DaywellCalendarModule({
   const isToday = (dateStr: string) => dateStr === todayIsoStr;
   const isSelected = (dateStr: string) => dateStr === selectedDateStr;
 
+  const secondarySystem: CalendarSystem =
+    primarySystem === 'gregorian' ? 'ethiopian' : 'gregorian';
+
+  const renderEventCard = (ev: CalendarEvent, forDate: CalendarDate) => {
+    const color = getCategoryBadgeStyle(ev.category);
+    const multiDay = describeMultiDayEvent(ev, forDate);
+    const linkedNotesCount = countNotesLinkedToCalendarEvent(
+      effectiveNotes,
+      ev.id
+    );
+    const isHighlighted = highlightedEventId === ev.id;
+    return (
+      <DaywellCard
+        key={ev.id}
+        radius="lg"
+        padding="sm"
+        onClick={() => handleOpenEdit(ev)}
+        className={`hover:border-[var(--dw-primary)]/40 flex items-start justify-between gap-3 group ${
+          multiDay.isMultiDay
+            ? 'border-l-4 border-l-[var(--dw-primary)]'
+            : ''
+        } ${
+          isHighlighted
+            ? 'border-[var(--dw-primary)] ring-2 ring-[var(--dw-primary)]/20'
+            : ''
+        }`}
+      >
+        <div className="flex items-start gap-3">
+          <div className="w-2.5 h-2.5 rounded-full mt-1.5 shrink-0" style={{ backgroundColor: ev.colorHex }} />
+          <div className="space-y-1">
+            <div className="flex items-center flex-wrap gap-2">
+              <h4 className="text-xs font-bold text-[var(--dw-text-primary)] group-hover:text-[var(--dw-primary)] transition-colors">
+                {ev.title}
+              </h4>
+              <span className={`text-[10px] font-bold px-2 py-0.5 rounded-[var(--dw-radius-sm)] border ${color.badgeClass}`}>
+                {color.label}
+              </span>
+              {multiDay.isMultiDay && (
+                <DaywellStatusBadge
+                  tone="info"
+                  showIcon={false}
+                  label={
+                    multiDay.dayProgressLabel ??
+                    `${multiDay.spanDays}-day span`
+                  }
+                />
+              )}
+            </div>
+            {ev.notes && (
+              <p className="text-[11px] text-[var(--dw-text-secondary)] leading-snug">
+                {ev.notes}
+              </p>
+            )}
+            <div className="flex items-center flex-wrap gap-3 text-[10px] text-[var(--dw-text-muted)] pt-0.5">
+              <span className="flex items-center gap-1 font-semibold text-[var(--dw-text-secondary)]">
+                <Clock className="w-3 h-3 text-[var(--dw-text-muted)]" />
+                {multiDay.contextTimeLabel}
+              </span>
+              {multiDay.isMultiDay && (
+                <span className="flex items-center gap-1 font-medium text-[var(--dw-primary)]">
+                  <CalendarDays className="w-3 h-3" />
+                  {multiDay.dateSpanLabel}
+                </span>
+              )}
+              {ev.location && (
+                <span className="flex items-center gap-1">
+                  <MapPin className="w-3 h-3" />
+                  {ev.location}
+                </span>
+              )}
+              {ev.recurrence && ev.recurrence !== 'none' && (
+                <span className="flex items-center gap-1 text-[var(--dw-success)]">
+                  <Repeat className="w-3 h-3" />
+                  {ev.recurrence}
+                </span>
+              )}
+              {ev.hasReminder && (
+                <span className="inline-flex items-center gap-1 font-medium text-[var(--dw-primary)]">
+                  <Bell className="w-3 h-3" />
+                  Reminder
+                </span>
+              )}
+              {linkedNotesCount > 0 && (
+                <span className="inline-flex items-center gap-1 font-medium text-[var(--dw-primary)]">
+                  <NotebookPen className="w-3 h-3" />
+                  {linkedNotesCount}{' '}
+                  {linkedNotesCount === 1 ? 'note' : 'notes'}
+                </span>
+              )}
+            </div>
+          </div>
+        </div>
+        <DaywellIconButton
+          label={`Delete ${ev.title}`}
+          size="compact"
+          tone="danger"
+          onClick={(e) => {
+            e.stopPropagation();
+            handleDeleteEvent(ev.id);
+          }}
+          icon={<Trash2 className="w-3.5 h-3.5" />}
+        />
+      </DaywellCard>
+    );
+  };
+
   return (
-    <div className="space-y-4">
+    <div ref={moduleContainerRef} className="space-y-4">
       {/* Undo Toast */}
       {undoToast && (
         <div
@@ -776,24 +1035,40 @@ export function DaywellCalendarModule({
         </div>
       )}
 
-      {/* Header & View Switcher */}
-      <div className="flex items-start justify-between pt-1">
-        <div>
+      {/* Header & Primary Calendar System Switcher */}
+      <div className="flex items-start justify-between gap-2 pt-1">
+        <div className="min-w-0">
           <div className="dw-type-caption uppercase tracking-wider text-[var(--dw-text-muted)] flex items-center gap-1.5">
             <Sun className="w-3 h-3 text-[var(--dw-warning)]" />
             <span>Dual Ethiopian-Gregorian Calendar</span>
           </div>
-          <h1 className="dw-type-display text-[var(--dw-text-primary)] flex items-center flex-wrap gap-2">
-            <span>{currentDate.gregorianFullMonthName} {currentDate.year}</span>
+          <div className="flex items-center flex-wrap gap-2 mt-0.5">
+            <button
+              type="button"
+              onClick={openJumpPicker}
+              aria-expanded={isJumpPickerOpen}
+              aria-label="Jump to month and year"
+              className="dw-type-display text-[var(--dw-text-primary)] inline-flex items-center gap-1 rounded-[var(--dw-radius-md)] hover:text-[var(--dw-primary)] transition-colors cursor-pointer text-left"
+            >
+              <span>{formatMonthHeaderPrimary(monthGrid)}</span>
+              <ChevronDown className={`w-5 h-5 text-[var(--dw-primary)] transition-transform ${isJumpPickerOpen ? 'rotate-180' : ''}`} />
+            </button>
             <DaywellStatusBadge
               tone="info"
               showIcon={false}
-              label={`${currentEthiopian.amharicMonthName} ${currentEthiopian.year} ዓ.ም`}
+              label={formatMonthHeaderSecondaryBadge(monthGrid)}
               className="!bg-[var(--dw-primary-container)] !text-[var(--dw-on-primary-container)] !border-[var(--dw-primary)]/20"
             />
-          </h1>
+            {primarySystem === 'ethiopian' && (
+              <DaywellStatusBadge
+                tone="success"
+                showIcon={false}
+                label={`${monthGrid.amharicMonthName} ${monthGrid.year} ዓ.ም`}
+              />
+            )}
+          </div>
         </div>
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1.5 shrink-0">
           <DaywellButton
             label="Today"
             variant="tonal"
@@ -803,54 +1078,197 @@ export function DaywellCalendarModule({
           <DaywellIconButton
             label="Create Event"
             tone="primary"
-            onClick={handleOpenCreate}
+            onClick={() => handleOpenCreate()}
             icon={<Plus className="w-5 h-5 stroke-[2.5]" />}
             className="bg-[var(--dw-primary)] text-[var(--dw-on-primary)] hover:opacity-90"
           />
         </div>
       </div>
 
-      {/* Dual Banner Info Pill */}
+      {/* Dual Banner Info Pill & Primary Calendar Switcher */}
       <DaywellCard
         radius="lg"
         padding="sm"
-        className="!bg-[var(--dw-primary-container-subtle)] !border-[var(--dw-primary)]/25 flex items-center justify-between"
+        className="!bg-[var(--dw-primary-container-subtle)] !border-[var(--dw-primary)]/25 space-y-2"
       >
-        <div className="flex items-center gap-2 min-w-0">
-          <CalendarIcon className="w-4 h-4 text-[var(--dw-primary)] shrink-0" />
-          <div className="text-xs truncate">
-            <span className="font-bold text-[var(--dw-text-primary)]">Selected: </span>
-            <span className="text-[var(--dw-primary)] font-semibold">
-              {SharedDateFormatter.formatDual(selectedCalendarDate)}
-            </span>
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <CalendarIcon className="w-4 h-4 text-[var(--dw-primary)] shrink-0" />
+            <div className="text-xs truncate">
+              <span className="font-bold text-[var(--dw-text-primary)]">Selected: </span>
+              <span className="text-[var(--dw-primary)] font-semibold">
+                {SharedDateFormatter.formatDual(selectedCalendarDate)}
+              </span>
+            </div>
+          </div>
+          <div className="flex items-center gap-1 shrink-0">
+            <DaywellIconButton
+              label="Previous Month"
+              size="compact"
+              tone="muted"
+              onClick={() => navigateMonth(-1)}
+              icon={<ChevronLeft className="w-4 h-4" />}
+            />
+            <DaywellIconButton
+              label="Next Month"
+              size="compact"
+              tone="muted"
+              onClick={() => navigateMonth(1)}
+              icon={<ChevronRight className="w-4 h-4" />}
+            />
           </div>
         </div>
-        <div className="flex items-center gap-1 shrink-0">
-          <DaywellIconButton
-            label="Previous Month"
+
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-[var(--dw-primary)]/15">
+          <div
+            role="group"
+            aria-label="Primary calendar system"
+            className="inline-flex items-center gap-1 bg-[var(--dw-card)] p-0.5 rounded-[var(--dw-radius-md)] border border-[var(--dw-border)]"
+          >
+            {(['gregorian', 'ethiopian'] as const).map((sys) => (
+              <button
+                key={sys}
+                type="button"
+                aria-pressed={primarySystem === sys}
+                onClick={() => handleChangePrimarySystem(sys)}
+                className={`min-h-[30px] px-2.5 py-1 text-[11px] font-bold rounded-[var(--dw-radius-sm)] transition-colors cursor-pointer ${
+                  primarySystem === sys
+                    ? 'bg-[var(--dw-primary)] text-[var(--dw-on-primary)]'
+                    : 'text-[var(--dw-text-secondary)] hover:text-[var(--dw-text-primary)]'
+                }`}
+              >
+                {sys === 'gregorian' ? 'Gregorian' : 'Ethiopian'}
+              </button>
+            ))}
+          </div>
+
+          <DaywellButton
+            label="Month & Year Jump"
+            variant="text"
             size="compact"
-            tone="muted"
-            onClick={() => navigateMonth(-1)}
-            icon={<ChevronLeft className="w-4 h-4" />}
-          />
-          <DaywellIconButton
-            label="Next Month"
-            size="compact"
-            tone="muted"
-            onClick={() => navigateMonth(1)}
-            icon={<ChevronRight className="w-4 h-4" />}
+            onClick={openJumpPicker}
           />
         </div>
       </DaywellCard>
 
+      {/* MONTH & YEAR JUMP PICKER */}
+      {isJumpPickerOpen && (
+        <DaywellCard
+          radius="xl"
+          padding="md"
+          className="space-y-3 border-[var(--dw-primary)]/35 bg-[var(--dw-elevated)] shadow-md"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h2 className="dw-type-title text-[var(--dw-text-primary)]">
+                {primarySystem === 'ethiopian'
+                  ? 'Ethiopian Month & Year'
+                  : 'Gregorian Month & Year'}
+              </h2>
+              <p className="text-[11px] text-[var(--dw-text-muted)]">
+                Jump directly to any year or month without leaving your view.
+              </p>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <DaywellButton
+                label="Today"
+                variant="tonal"
+                size="compact"
+                onClick={jumpToToday}
+              />
+              <DaywellIconButton
+                label="Close month jump"
+                size="compact"
+                tone="muted"
+                onClick={() => setIsJumpPickerOpen(false)}
+                icon={<X className="w-4 h-4" />}
+              />
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between px-2 py-1.5 rounded-[var(--dw-radius-md)] bg-[var(--dw-surface-subtle)] border border-[var(--dw-border)]">
+            <DaywellIconButton
+              label="Previous Year"
+              size="compact"
+              tone="muted"
+              onClick={() => setJumpYear((y) => y - 1)}
+              icon={<ChevronLeft className="w-4 h-4" />}
+            />
+            <div className="text-center">
+              <div className="text-sm font-bold text-[var(--dw-text-primary)]">
+                {primarySystem === 'ethiopian' ? `${jumpYear} E.C.` : jumpYear}
+              </div>
+              {primarySystem === 'ethiopian' && (
+                <div className="text-[10px] text-[var(--dw-text-muted)]">
+                  {CalendarDate.isLeapYearFor('ethiopian', jumpYear)
+                    ? 'Leap year (Pagume 6d)'
+                    : 'Ordinary year (Pagume 5d)'}
+                </div>
+              )}
+            </div>
+            <DaywellIconButton
+              label="Next Year"
+              size="compact"
+              tone="muted"
+              onClick={() => setJumpYear((y) => y + 1)}
+              icon={<ChevronRight className="w-4 h-4" />}
+            />
+          </div>
+
+          <div className="grid grid-cols-3 sm:grid-cols-4 gap-1.5">
+            {monthPickerOptions.map((opt) => {
+              const isCurrentDisplayed =
+                jumpYear === monthGrid.year && opt.month === monthGrid.month;
+              return (
+                <button
+                  key={opt.month}
+                  type="button"
+                  onClick={() => handleSelectJumpMonth(opt.month)}
+                  className={`min-h-[44px] px-2 py-1.5 rounded-[var(--dw-radius-sm)] border text-center flex flex-col items-center justify-center transition-colors cursor-pointer ${
+                    isCurrentDisplayed
+                      ? 'bg-[var(--dw-primary)] text-[var(--dw-on-primary)] border-[var(--dw-primary)]'
+                      : opt.isPagume
+                      ? 'bg-[var(--dw-primary-container)] text-[var(--dw-on-primary-container)] border-[var(--dw-primary)]/30 hover:opacity-90'
+                      : 'bg-[var(--dw-surface-subtle)] text-[var(--dw-text-primary)] border-[var(--dw-border)] hover:border-[var(--dw-primary)]/40'
+                  }`}
+                >
+                  <span className="text-xs font-bold leading-tight truncate max-w-full">
+                    {opt.name}
+                  </span>
+                  {opt.isPagume ? (
+                    <span
+                      className={`text-[10px] font-semibold ${
+                        isCurrentDisplayed ? 'opacity-90' : 'text-[var(--dw-primary)]'
+                      }`}
+                    >
+                      13th · {opt.daysInMonth}d
+                    </span>
+                  ) : (
+                    opt.amharicName && (
+                      <span
+                        className={`text-[10px] truncate max-w-full ${
+                          isCurrentDisplayed ? 'opacity-90' : 'text-[var(--dw-text-muted)]'
+                        }`}
+                      >
+                        {opt.amharicName}
+                      </span>
+                    )
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </DaywellCard>
+      )}
+
       {/* View Switcher & Filter */}
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div
           className="flex items-center gap-1 bg-[var(--dw-surface-subtle)] p-1 rounded-[var(--dw-radius-lg)] border border-[var(--dw-border)]"
           role="tablist"
           aria-label="Calendar view mode"
         >
-          {(['month', 'day', 'agenda'] as const).map((mode) => (
+          {(['month', 'week', 'day', 'agenda'] as const).map((mode) => (
             <button
               key={mode}
               type="button"
@@ -870,22 +1288,29 @@ export function DaywellCalendarModule({
 
         <select
           aria-label="Filter calendar by category"
-          value={categoryFilter}
+          value={effectiveCategoryFilter}
           onChange={(e) => setCategoryFilter(e.target.value)}
           className="min-h-[38px] text-xs bg-[var(--dw-card)] border border-[var(--dw-border)] rounded-[var(--dw-radius-md)] px-2.5 py-1.5 text-[var(--dw-text-secondary)] outline-none focus:border-[var(--dw-primary)]"
         >
           <option value="all">All Categories</option>
-          <option value="work">Work</option>
-          <option value="personal">Personal</option>
-          <option value="finance">Finance</option>
-          <option value="health">Health</option>
-          <option value="family">Family</option>
+          {categoryFilterOptions.map((opt) => (
+            <option key={opt.key} value={opt.key}>
+              {opt.label}
+            </option>
+          ))}
         </select>
       </div>
 
       {/* MONTH VIEW */}
       {viewMode === 'month' && (
         <DaywellCard radius="xl" padding="sm" className="space-y-2">
+          {primarySystem === 'ethiopian' && monthGrid.month === 13 && (
+            <div className="px-3 py-1.5 rounded-[var(--dw-radius-md)] bg-[var(--dw-primary-container)] text-[var(--dw-on-primary-container)] text-xs font-bold text-center">
+              Pagume {monthGrid.year} E.C. · 13th month ({monthGrid.daysInMonth} days
+              {monthGrid.isLeapYear ? ', Ethiopian leap year' : ''})
+            </div>
+          )}
+
           <div className="grid grid-cols-7 text-center dw-type-caption uppercase tracking-wider text-[var(--dw-text-muted)] pb-1.5 border-b border-[var(--dw-divider)]">
             <span>Mon</span>
             <span>Tue</span>
@@ -909,9 +1334,9 @@ export function DaywellCalendarModule({
                 <button
                   key={d.dateStr}
                   type="button"
-                  aria-label={`${d.dateStr}, Daily Rhythm: ${d.rhythm.statusLabel}`}
+                  aria-label={`${d.dateStr} (${d.ethiopian.toEnglishString(false)}), Daily Rhythm: ${d.rhythm.statusLabel}`}
                   onClick={() => setSelectedDateStr(d.dateStr)}
-                  className={`min-h-[54px] p-1 rounded-[var(--dw-radius-md)] flex flex-col items-center justify-between transition-all relative cursor-pointer ${
+                  className={`min-h-[56px] p-1 rounded-[var(--dw-radius-md)] flex flex-col items-center justify-between transition-all relative cursor-pointer ${
                     currentSelected
                       ? 'bg-[var(--dw-primary)] text-[var(--dw-on-primary)] shadow-sm ring-2 ring-[var(--dw-primary)]/30'
                       : todayCell
@@ -923,7 +1348,7 @@ export function DaywellCalendarModule({
                 >
                   <div className="w-full flex items-center justify-between px-0.5">
                     <span className="text-xs font-bold leading-none">
-                      {d.dayNumber}
+                      {d.systemDay}
                     </span>
                     {rhythmMarker && (
                       <span
@@ -936,35 +1361,47 @@ export function DaywellCalendarModule({
                   </div>
 
                   <span
-                    className={`text-[9px] font-medium leading-none ${
+                    className={`text-[9px] font-medium leading-none truncate max-w-full ${
                       currentSelected ? 'opacity-90' : 'text-[var(--dw-text-muted)]'
                     }`}
                   >
-                    {d.ethiopian.day}
+                    {d.secondaryLabel}
                   </span>
 
-                  <div className="flex items-center gap-0.5 mt-0.5">
-                    {d.hasEvents && (
+                  <div className="w-full flex flex-col items-center gap-0.5 mt-0.5">
+                    {d.hasMultiDayEvents && (
                       <span
-                        className={`w-1.5 h-1.5 rounded-full ${
+                        aria-label="Multi-day event span"
+                        className={`w-full h-1 ${
                           currentSelected ? 'bg-[var(--dw-warning)]' : 'bg-[var(--dw-primary)]'
+                        } ${d.multiDayContinuesFromPrev ? '' : 'rounded-l-full'} ${
+                          d.multiDayContinuesToNext ? '' : 'rounded-r-full'
                         }`}
                       />
                     )}
-                    {d.hasStoredTasks && (
-                      <span
-                        className={`w-1.5 h-1.5 rounded-full ${
-                          currentSelected ? 'bg-current' : 'bg-[var(--dw-info)]'
-                        }`}
-                      />
-                    )}
-                    {!d.hasStoredTasks && d.hasProjectedTasks && (
-                      <span
-                        className={`w-1.5 h-1.5 rounded-full opacity-75 ${
-                          currentSelected ? 'bg-current' : 'bg-[var(--dw-transfer)]'
-                        }`}
-                      />
-                    )}
+                    <div className="flex items-center gap-0.5">
+                      {d.hasSingleDayEvents && (
+                        <span
+                          className={`w-1.5 h-1.5 rounded-full ${
+                            currentSelected ? 'bg-[var(--dw-warning)]' : 'bg-[var(--dw-primary)]'
+                          }`}
+                        />
+                      )}
+                      {d.hasStoredTasks && (
+                        <span
+                          className={`w-1.5 h-1.5 rounded-full ${
+                            currentSelected ? 'bg-current' : 'bg-[var(--dw-info)]'
+                          }`}
+                        />
+                      )}
+                      {!d.hasStoredTasks && d.hasProjectedTasks && (
+                        <span
+                          className={`w-1.5 h-1.5 rounded-full opacity-75 ${
+                            currentSelected ? 'bg-current' : 'bg-[var(--dw-transfer)]'
+                          }`}
+                        />
+                      )}
+                    </div>
                   </div>
                 </button>
               );
@@ -997,6 +1434,539 @@ export function DaywellCalendarModule({
         </DaywellCard>
       )}
 
+      {/* WEEK VIEW */}
+      {viewMode === 'week' && (
+        <div className="space-y-3">
+          <DaywellCard
+            radius="lg"
+            padding="sm"
+            className="!bg-[var(--dw-surface-subtle)] flex items-center justify-between gap-2"
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <CalendarDays className="w-4 h-4 text-[var(--dw-primary)] shrink-0" />
+              <div className="min-w-0">
+                <div className="text-xs font-bold text-[var(--dw-text-primary)] truncate">
+                  Week of{' '}
+                  {formatShortDateSpanForSystem(
+                    weekDates[0],
+                    weekDates[6],
+                    primarySystem
+                  )}
+                </div>
+                <div className="text-[10px] text-[var(--dw-text-muted)] truncate">
+                  {formatShortDateSpanForSystem(
+                    weekDates[0],
+                    weekDates[6],
+                    secondarySystem
+                  )}
+                </div>
+              </div>
+            </div>
+            <div className="flex items-center gap-1 shrink-0">
+              <DaywellIconButton
+                label="Previous Week"
+                size="compact"
+                tone="muted"
+                onClick={() => stepWeek(-1)}
+                icon={<ChevronLeft className="w-4 h-4" />}
+              />
+              <DaywellIconButton
+                label="Next Week"
+                size="compact"
+                tone="muted"
+                onClick={() => stepWeek(1)}
+                icon={<ChevronRight className="w-4 h-4" />}
+              />
+            </div>
+          </DaywellCard>
+
+          {isWideWeekLayout ? (
+            <DaywellCard radius="xl" padding="sm">
+              <div className="grid grid-cols-7 gap-1.5">
+                {weekDates.map((day) => {
+                  const dateStr = day.toIsoString();
+                  const selectedCell = isSelected(dateStr);
+                  const todayCell = isToday(dateStr);
+                  const eth = day.toEthiopian();
+                  const primaryDay =
+                    primarySystem === 'ethiopian' ? eth.day : day.day;
+                  const secondaryCue =
+                    primarySystem === 'ethiopian'
+                      ? `${day.gregorianShortMonthName} ${day.day}`
+                      : `${eth.englishMonthName.slice(0, 3)} ${eth.day}`;
+                  const split = groupEventsForDaySplit(
+                    events,
+                    day,
+                    effectiveCategoryFilter,
+                    searchQuery
+                  );
+                  const dayTasks = weekTaskOccurrences.filter(
+                    (t) => t.occurrenceDate === dateStr
+                  );
+                  const rhythm = describeDailyRhythmCalendarDay({
+                    dateIso: dateStr,
+                    timelineSummary: dailyRhythmSummary,
+                  });
+                  const rhythmMarker = getRhythmCellIndicator(rhythm, false);
+
+                  return (
+                    <div
+                      key={dateStr}
+                      className={`min-h-[170px] p-1.5 rounded-[var(--dw-radius-md)] border flex flex-col justify-between gap-1.5 ${
+                        selectedCell
+                          ? 'bg-[var(--dw-primary-container-subtle)] border-[var(--dw-primary)]'
+                          : todayCell
+                          ? 'bg-[var(--dw-surface-subtle)] border-[var(--dw-primary)]/40'
+                          : 'bg-[var(--dw-card)] border-[var(--dw-border)]'
+                      }`}
+                    >
+                      <div className="space-y-1">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedDateStr(dateStr)}
+                          className="w-full text-center pb-1 border-b border-[var(--dw-divider)] cursor-pointer hover:opacity-85"
+                        >
+                          <div className="flex items-center justify-between px-0.5">
+                            <span
+                              className={`text-[10px] font-bold uppercase ${
+                                selectedCell
+                                  ? 'text-[var(--dw-primary)]'
+                                  : 'text-[var(--dw-text-muted)]'
+                              }`}
+                            >
+                              {day.shortEnglishWeekdayName}
+                            </span>
+                            {rhythmMarker && (
+                              <span
+                                title={`Daily Rhythm: ${rhythmMarker.label}`}
+                                className={`text-[9px] font-extrabold ${rhythmMarker.className}`}
+                              >
+                                {rhythmMarker.glyph}
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-sm font-extrabold text-[var(--dw-text-primary)] leading-tight">
+                            {primaryDay}
+                          </div>
+                          <div className="text-[10px] text-[var(--dw-text-muted)] truncate">
+                            {secondaryCue}
+                          </div>
+                        </button>
+
+                        <div className="space-y-1">
+                          {split.allDayEvents.map((ev) => {
+                            const multiDay = describeMultiDayEvent(ev, day);
+                            return (
+                              <button
+                                key={ev.id}
+                                type="button"
+                                onClick={() => handleOpenEdit(ev)}
+                                className="w-full text-left px-1.5 py-1 rounded-[var(--dw-radius-sm)] bg-[var(--dw-primary-container)] text-[var(--dw-on-primary-container)] border-l-2 border-l-[var(--dw-primary)] cursor-pointer hover:opacity-90"
+                              >
+                                <div className="flex items-center justify-between gap-1">
+                                  <span className="text-[10px] font-bold truncate">
+                                    {ev.title}
+                                  </span>
+                                  {ev.hasReminder && (
+                                    <Bell className="w-2.5 h-2.5 text-[var(--dw-primary)] shrink-0" />
+                                  )}
+                                </div>
+                                <div className="text-[9px] opacity-80 truncate">
+                                  {multiDay.isMultiDay
+                                    ? multiDay.dayProgressLabel ?? multiDay.contextTimeLabel
+                                    : 'All Day'}
+                                </div>
+                              </button>
+                            );
+                          })}
+                          {split.timedEvents.map((ev) => (
+                            <button
+                              key={ev.id}
+                              type="button"
+                              onClick={() => handleOpenEdit(ev)}
+                              className="w-full text-left px-1.5 py-1 rounded-[var(--dw-radius-sm)] bg-[var(--dw-surface-subtle)] text-[var(--dw-text-primary)] border-l-2 border-l-[var(--dw-info)] cursor-pointer hover:border-[var(--dw-primary)]"
+                            >
+                              <div className="flex items-center justify-between gap-1">
+                                <span className="text-[10px] font-bold truncate">
+                                  {ev.title}
+                                </span>
+                                {ev.hasReminder && (
+                                  <Bell className="w-2.5 h-2.5 text-[var(--dw-primary)] shrink-0" />
+                                )}
+                              </div>
+                              <div className="text-[9px] text-[var(--dw-text-muted)] truncate">
+                                {ev.startTime ?? 'Timed'}
+                              </div>
+                            </button>
+                          ))}
+                          {dayTasks.map((occ) => (
+                            <button
+                              key={occ.id}
+                              type="button"
+                              onClick={() => {
+                                if (onNavigateToTask) {
+                                  onNavigateToTask(occ.sourceTaskId);
+                                } else if (!occ.isProjectedOccurrence && onToggleTask) {
+                                  onToggleTask(occ.sourceTaskId);
+                                }
+                              }}
+                              className={`w-full text-left px-1.5 py-0.5 rounded-[var(--dw-radius-sm)] text-[10px] truncate cursor-pointer ${
+                                occ.isProjectedOccurrence
+                                  ? 'bg-[var(--dw-surface-subtle)] text-[var(--dw-text-secondary)]'
+                                  : 'bg-[var(--dw-info-container)] text-[var(--dw-on-info-container)]'
+                              } ${occ.completed ? 'line-through opacity-60' : ''}`}
+                            >
+                              {occ.task.title}
+                            </button>
+                          ))}
+                          {split.allDayEvents.length === 0 &&
+                            split.timedEvents.length === 0 &&
+                            dayTasks.length === 0 && (
+                              <div className="text-[10px] text-[var(--dw-text-disabled)] text-center py-2">
+                                Free
+                              </div>
+                            )}
+                        </div>
+                      </div>
+
+                      <div className="flex justify-center pt-1">
+                        <DaywellIconButton
+                          label={`Add event on ${dateStr}`}
+                          size="compact"
+                          tone="muted"
+                          onClick={() => handleOpenCreate(dateStr)}
+                          icon={<Plus className="w-3.5 h-3.5" />}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </DaywellCard>
+          ) : (
+            <DaywellCard radius="xl" padding="sm">
+              <div className="grid grid-cols-7 gap-1">
+                {weekDates.map((day) => {
+                  const dateStr = day.toIsoString();
+                  const selectedCell = isSelected(dateStr);
+                  const todayCell = isToday(dateStr);
+                  const eth = day.toEthiopian();
+                  const primaryDay =
+                    primarySystem === 'ethiopian' ? eth.day : day.day;
+                  const secondaryDay =
+                    primarySystem === 'ethiopian' ? day.day : eth.day;
+                  const indicators = filterCalendarEventsForMonthCell(
+                    events,
+                    day,
+                    effectiveCategoryFilter
+                  );
+                  const dayTasks = weekTaskOccurrences.filter(
+                    (t) => t.occurrenceDate === dateStr
+                  );
+                  const hasStoredTasks = dayTasks.some((t) => !t.isProjectedOccurrence);
+                  const hasProjectedTasks = dayTasks.some((t) => t.isProjectedOccurrence);
+                  const rhythm = describeDailyRhythmCalendarDay({
+                    dateIso: dateStr,
+                    timelineSummary: dailyRhythmSummary,
+                  });
+                  const rhythmMarker = getRhythmCellIndicator(rhythm, selectedCell);
+
+                  return (
+                    <button
+                      key={dateStr}
+                      type="button"
+                      aria-label={`${day.englishWeekdayName} ${dateStr}`}
+                      onClick={() => setSelectedDateStr(dateStr)}
+                      className={`min-h-[60px] p-1 rounded-[var(--dw-radius-md)] flex flex-col items-center justify-between cursor-pointer transition-colors ${
+                        selectedCell
+                          ? 'bg-[var(--dw-primary)] text-[var(--dw-on-primary)]'
+                          : todayCell
+                          ? 'bg-[var(--dw-primary-container)] text-[var(--dw-on-primary-container)]'
+                          : 'hover:bg-[var(--dw-surface-subtle)] text-[var(--dw-text-primary)]'
+                      }`}
+                    >
+                      <span
+                        className={`text-[9px] font-bold uppercase ${
+                          selectedCell ? 'opacity-90' : 'text-[var(--dw-text-muted)]'
+                        }`}
+                      >
+                        {day.shortEnglishWeekdayName}
+                      </span>
+                      <span className="text-xs font-extrabold leading-none">
+                        {primaryDay}
+                      </span>
+                      <span
+                        className={`text-[9px] leading-none ${
+                          selectedCell ? 'opacity-85' : 'text-[var(--dw-text-muted)]'
+                        }`}
+                      >
+                        {secondaryDay}
+                      </span>
+                      <div className="flex items-center gap-0.5 h-2">
+                        {rhythmMarker && (
+                          <span className={`text-[8px] font-extrabold leading-none ${rhythmMarker.className}`}>
+                            {rhythmMarker.glyph}
+                          </span>
+                        )}
+                        {indicators.hasEvents && (
+                          <span
+                            className={`w-1.5 h-1.5 rounded-full ${
+                              selectedCell ? 'bg-[var(--dw-warning)]' : 'bg-[var(--dw-primary)]'
+                            }`}
+                          />
+                        )}
+                        {hasStoredTasks && (
+                          <span
+                            className={`w-1.5 h-1.5 rounded-full ${
+                              selectedCell ? 'bg-current' : 'bg-[var(--dw-info)]'
+                            }`}
+                          />
+                        )}
+                        {!hasStoredTasks && hasProjectedTasks && (
+                          <span
+                            className={`w-1.5 h-1.5 rounded-full opacity-75 ${
+                              selectedCell ? 'bg-current' : 'bg-[var(--dw-transfer)]'
+                            }`}
+                          />
+                        )}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </DaywellCard>
+          )}
+
+          <DailyRhythmCalendarDetailCard inspection={selectedDailyRhythm} />
+
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="dw-type-label text-[var(--dw-text-primary)] uppercase tracking-wider flex items-center gap-1.5">
+              <CalendarDays className="w-3.5 h-3.5 text-[var(--dw-primary)]" />
+              <span>Selected Day · {SharedDateFormatter.formatDual(selectedCalendarDate)}</span>
+            </h3>
+            <DaywellButton
+              label="Add Event"
+              variant="text"
+              size="compact"
+              onClick={() => handleOpenCreate(selectedDateStr)}
+            />
+          </div>
+
+          {selectedDayItems.allDayEvents.length === 0 &&
+          selectedDayItems.timedEvents.length === 0 &&
+          selectedDayItems.tasks.length === 0 ? (
+            <DaywellEmptyState
+              icon={<CalendarIcon className="w-8 h-8" />}
+              message="No events or tasks scheduled"
+              subtitle="Add a meeting, reminder, or commitment for this day."
+              actionLabel="Add Event"
+              onActionPressed={() => handleOpenCreate(selectedDateStr)}
+            />
+          ) : (
+            <div className="space-y-2.5">
+              {selectedDayItems.allDayEvents.length > 0 && (
+                <div className="space-y-1.5">
+                  <div className="dw-type-caption uppercase tracking-wider text-[var(--dw-text-muted)] font-bold">
+                    ALL-DAY & MULTI-DAY
+                  </div>
+                  {selectedDayItems.allDayEvents.map((ev) =>
+                    renderEventCard(ev, selectedCalendarDate)
+                  )}
+                </div>
+              )}
+              {selectedDayItems.timedEvents.length > 0 && (
+                <div className="space-y-1.5">
+                  <div className="dw-type-caption uppercase tracking-wider text-[var(--dw-text-muted)] font-bold">
+                    TIMED SCHEDULE
+                  </div>
+                  {selectedDayItems.timedEvents.map((ev) =>
+                    renderEventCard(ev, selectedCalendarDate)
+                  )}
+                </div>
+              )}
+              {selectedDayItems.tasks.length > 0 && (
+                <div className="space-y-1.5">
+                  <div className="dw-type-caption uppercase tracking-wider text-[var(--dw-text-muted)] font-bold">
+                    TASKS ({selectedDayItems.tasks.length})
+                  </div>
+                  {selectedDayItems.tasks.map((occ) => (
+                    <DaywellCard
+                      key={occ.id}
+                      radius="lg"
+                      padding="sm"
+                      onClick={() => {
+                        if (onNavigateToTask) {
+                          onNavigateToTask(occ.sourceTaskId);
+                        } else if (!occ.isProjectedOccurrence && onToggleTask) {
+                          onToggleTask(occ.sourceTaskId);
+                        }
+                      }}
+                      className="flex items-center justify-between gap-3 !bg-[var(--dw-info-container)]/50"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        {occ.completed ? (
+                          <CheckCircle2 className="w-4 h-4 text-[var(--dw-info)] shrink-0" />
+                        ) : (
+                          <Circle className="w-4 h-4 text-[var(--dw-info)] shrink-0" />
+                        )}
+                        <span
+                          className={`text-xs font-semibold truncate ${
+                            occ.completed
+                              ? 'line-through text-[var(--dw-text-disabled)]'
+                              : 'text-[var(--dw-text-primary)]'
+                          }`}
+                        >
+                          {occ.task.title}
+                        </span>
+                      </div>
+                      {occ.scheduledTime && (
+                        <span className="text-[10px] text-[var(--dw-text-muted)] shrink-0">
+                          {occ.scheduledTime}
+                        </span>
+                      )}
+                    </DaywellCard>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {!isWideWeekLayout && (
+            <div className="space-y-2 pt-1">
+              <div className="dw-type-caption uppercase tracking-wider text-[var(--dw-text-muted)] font-bold">
+                THIS WEEK (MON–SUN)
+              </div>
+              {weekDates.map((day) => {
+                const dateStr = day.toIsoString();
+                const eth = day.toEthiopian();
+                const selectedRow = isSelected(dateStr);
+                const todayRow = isToday(dateStr);
+                const split = groupEventsForDaySplit(
+                  events,
+                  day,
+                  effectiveCategoryFilter,
+                  searchQuery
+                );
+                const dayTasks = weekTaskOccurrences.filter(
+                  (t) => t.occurrenceDate === dateStr
+                );
+                const primaryHeading =
+                  primarySystem === 'ethiopian'
+                    ? `${day.shortEnglishWeekdayName}, ${eth.englishMonthName} ${eth.day}`
+                    : `${day.shortEnglishWeekdayName}, ${day.gregorianShortMonthName} ${day.day}`;
+                const secondaryHeading =
+                  primarySystem === 'ethiopian'
+                    ? `${day.gregorianShortMonthName} ${day.day}`
+                    : `${eth.englishMonthName.slice(0, 3)} ${eth.day}`;
+
+                return (
+                  <DaywellCard
+                    key={dateStr}
+                    radius="lg"
+                    padding="sm"
+                    onClick={() => setSelectedDateStr(dateStr)}
+                    className={`space-y-1.5 ${
+                      selectedRow
+                        ? 'border-[var(--dw-primary)] bg-[var(--dw-surface-subtle)]'
+                        : ''
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center flex-wrap gap-1.5 min-w-0">
+                        <span
+                          className={`text-xs font-bold ${
+                            selectedRow
+                              ? 'text-[var(--dw-primary)]'
+                              : 'text-[var(--dw-text-primary)]'
+                          }`}
+                        >
+                          {primaryHeading}
+                        </span>
+                        <span className="text-[11px] text-[var(--dw-text-muted)]">
+                          {secondaryHeading}
+                        </span>
+                        {todayRow && (
+                          <DaywellStatusBadge
+                            tone="info"
+                            showIcon={false}
+                            label="Today"
+                          />
+                        )}
+                      </div>
+                      <DaywellIconButton
+                        label={`Add event on ${dateStr}`}
+                        size="compact"
+                        tone="muted"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleOpenCreate(dateStr);
+                        }}
+                        icon={<Plus className="w-3.5 h-3.5" />}
+                      />
+                    </div>
+                    {split.allDayEvents.length === 0 &&
+                    split.timedEvents.length === 0 &&
+                    dayTasks.length === 0 ? (
+                      <div className="text-[11px] text-[var(--dw-text-muted)]">
+                        No events or tasks
+                      </div>
+                    ) : (
+                      <div className="space-y-1">
+                        {[...split.allDayEvents, ...split.timedEvents].map((ev) => {
+                          const multiDay = describeMultiDayEvent(ev, day);
+                          return (
+                            <button
+                              key={ev.id}
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleOpenEdit(ev);
+                              }}
+                              className="w-full flex items-center justify-between gap-2 text-left py-0.5 text-xs hover:text-[var(--dw-primary)] cursor-pointer"
+                            >
+                              <div className="flex items-center gap-2 min-w-0">
+                                <span
+                                  className="w-2 h-2 rounded-full shrink-0"
+                                  style={{ backgroundColor: ev.colorHex }}
+                                />
+                                <span className="text-[10px] font-semibold text-[var(--dw-text-muted)] shrink-0">
+                                  {multiDay.contextTimeLabel}
+                                </span>
+                                <span className="font-semibold text-[var(--dw-text-primary)] truncate">
+                                  {ev.title}
+                                </span>
+                              </div>
+                              {ev.hasReminder && (
+                                <Bell className="w-3 h-3 text-[var(--dw-primary)] shrink-0" />
+                              )}
+                            </button>
+                          );
+                        })}
+                        {dayTasks.map((occ) => (
+                          <div
+                            key={occ.id}
+                            className="flex items-center gap-2 text-[11px] text-[var(--dw-text-secondary)] py-0.5"
+                          >
+                            <Circle className="w-3 h-3 text-[var(--dw-info)] shrink-0" />
+                            <span
+                              className={`truncate ${
+                                occ.completed ? 'line-through text-[var(--dw-text-disabled)]' : ''
+                              }`}
+                            >
+                              {occ.task.title}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </DaywellCard>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* DAY VIEW & SELECTED AGENDA DETAILS */}
       {(viewMode === 'month' || viewMode === 'day') && (
         <div className="space-y-3 pt-1">
@@ -1018,85 +1988,13 @@ export function DaywellCalendarModule({
               message="No events or tasks scheduled"
               subtitle="Enjoy your free time, or add a meeting, reminder, or personal commitment."
               actionLabel="Add Event"
-              onActionPressed={handleOpenCreate}
+              onActionPressed={() => handleOpenCreate()}
             />
           ) : (
             <div className="space-y-2">
-              {selectedDayItems.events.map((ev) => {
-                const color = getCategoryBadgeStyle(ev.category);
-                const linkedNotesCount = countNotesLinkedToCalendarEvent(
-                  effectiveNotes,
-                  ev.id
-                );
-                const isHighlighted = highlightedEventId === ev.id;
-                return (
-                  <DaywellCard
-                    key={ev.id}
-                    radius="lg"
-                    padding="sm"
-                    onClick={() => handleOpenEdit(ev)}
-                    className={`hover:border-[var(--dw-primary)]/40 flex items-start justify-between gap-3 group ${
-                      isHighlighted
-                        ? 'border-[var(--dw-primary)] ring-2 ring-[var(--dw-primary)]/20'
-                        : ''
-                    }`}
-                  >
-                    <div className="flex items-start gap-3">
-                      <div className="w-2.5 h-2.5 rounded-full mt-1.5 shrink-0" style={{ backgroundColor: ev.colorHex }} />
-                      <div className="space-y-1">
-                        <div className="flex items-center flex-wrap gap-2">
-                          <h4 className="text-xs font-bold text-[var(--dw-text-primary)] group-hover:text-[var(--dw-primary)] transition-colors">
-                            {ev.title}
-                          </h4>
-                          <span className={`text-[10px] font-bold px-2 py-0.5 rounded-[var(--dw-radius-sm)] border ${color.badgeClass}`}>
-                            {color.label}
-                          </span>
-                        </div>
-                        {ev.notes && (
-                          <p className="text-[11px] text-[var(--dw-text-secondary)] leading-snug">
-                            {ev.notes}
-                          </p>
-                        )}
-                        <div className="flex items-center flex-wrap gap-3 text-[10px] text-[var(--dw-text-muted)] pt-0.5">
-                          <span className="flex items-center gap-1 font-semibold text-[var(--dw-text-secondary)]">
-                            <Clock className="w-3 h-3 text-[var(--dw-text-muted)]" />
-                            {ev.isAllDay ? 'All Day' : `${ev.startTime} – ${ev.endTime || ''}`}
-                          </span>
-                          {ev.location && (
-                            <span className="flex items-center gap-1">
-                              <MapPin className="w-3 h-3" />
-                              {ev.location}
-                            </span>
-                          )}
-                          {ev.recurrence && ev.recurrence !== 'none' && (
-                            <span className="flex items-center gap-1 text-[var(--dw-success)]">
-                              <Repeat className="w-3 h-3" />
-                              {ev.recurrence}
-                            </span>
-                          )}
-                          {linkedNotesCount > 0 && (
-                            <span className="inline-flex items-center gap-1 font-medium text-[var(--dw-primary)]">
-                              <NotebookPen className="w-3 h-3" />
-                              {linkedNotesCount}{' '}
-                              {linkedNotesCount === 1 ? 'note' : 'notes'}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                    <DaywellIconButton
-                      label={`Delete ${ev.title}`}
-                      size="compact"
-                      tone="danger"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleDeleteEvent(ev.id);
-                      }}
-                      icon={<Trash2 className="w-3.5 h-3.5" />}
-                    />
-                  </DaywellCard>
-                );
-              })}
+              {selectedDayItems.events.map((ev) =>
+                renderEventCard(ev, selectedCalendarDate)
+              )}
 
               {selectedDayItems.tasks.map((occ) => {
                 const badgeLabel =
@@ -1226,24 +2124,107 @@ export function DaywellCalendarModule({
           <DaywellSearchField
             value={searchQuery}
             onChange={setSearchQuery}
-            placeholder="Search upcoming events & tasks..."
-            ariaLabel="Search upcoming events and tasks"
+            placeholder="Search events & tasks in window..."
+            ariaLabel="Search events and tasks in agenda window"
           />
 
-          {agendaTimeline.length === 0 ? (
+          <DaywellCard
+            radius="lg"
+            padding="sm"
+            className="!bg-[var(--dw-surface-subtle)] flex flex-wrap items-center justify-between gap-2"
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <CalendarDays className="w-3.5 h-3.5 text-[var(--dw-primary)] shrink-0" />
+              <div className="text-xs min-w-0">
+                <span className="font-bold text-[var(--dw-text-primary)]">
+                  {formatShortDateSpan(agendaRange.start, agendaRange.end)}
+                </span>
+                <span className="text-[var(--dw-text-muted)] ml-1.5">
+                  ({AGENDA_HORIZON_DAYS}-day window)
+                </span>
+              </div>
+            </div>
+            <div className="flex items-center flex-wrap gap-1">
+              {agendaTimeline.earlierCount > 0 && agendaTimeline.latestEarlierDate && (
+                <DaywellButton
+                  label={`${agendaTimeline.earlierCount} earlier`}
+                  variant="text"
+                  size="compact"
+                  onClick={() =>
+                    setAgendaAnchorDate(agendaTimeline.latestEarlierDate!)
+                  }
+                />
+              )}
+              {agendaTimeline.laterCount > 0 && agendaTimeline.earliestLaterDate && (
+                <DaywellButton
+                  label={`${agendaTimeline.laterCount} later`}
+                  variant="text"
+                  size="compact"
+                  onClick={() =>
+                    setAgendaAnchorDate(agendaTimeline.earliestLaterDate!)
+                  }
+                />
+              )}
+              {!agendaRange.contains(selectedCalendarDate) && (
+                <DaywellButton
+                  label="From Selected"
+                  variant="tonal"
+                  size="compact"
+                  onClick={() => setAgendaAnchorDate(selectedCalendarDate)}
+                />
+              )}
+              {!agendaAnchorDate.isSameDay(CalendarDate.today()) && (
+                <DaywellButton
+                  label="Today"
+                  variant="tonal"
+                  size="compact"
+                  onClick={() => setAgendaAnchorDate(CalendarDate.today())}
+                />
+              )}
+              <DaywellIconButton
+                label="Previous 30 days"
+                size="compact"
+                tone="muted"
+                onClick={() =>
+                  setAgendaAnchorDate((prev) =>
+                    prev.subtractDays(AGENDA_HORIZON_DAYS)
+                  )
+                }
+                icon={<ChevronLeft className="w-4 h-4" />}
+              />
+              <DaywellIconButton
+                label="Next 30 days"
+                size="compact"
+                tone="muted"
+                onClick={() =>
+                  setAgendaAnchorDate((prev) =>
+                    prev.addDays(AGENDA_HORIZON_DAYS)
+                  )
+                }
+                icon={<ChevronRight className="w-4 h-4" />}
+              />
+            </div>
+          </DaywellCard>
+
+          {agendaTimeline.entries.length === 0 ? (
             <DaywellEmptyState
               icon={<CalendarIcon className="w-8 h-8" />}
-              message="No upcoming events or scheduled tasks"
-              subtitle="Create an event or assign due/scheduled dates to tasks to populate your 30-day agenda."
+              message="No events or scheduled tasks in this 30-day window"
+              subtitle={
+                agendaTimeline.earlierCount > 0 || agendaTimeline.laterCount > 0
+                  ? 'Use the earlier/later window controls above to view other dates, or add a new event.'
+                  : 'Create an event or assign due/scheduled dates to tasks to populate your 30-day agenda.'
+              }
               actionLabel="Add Event"
-              onActionPressed={handleOpenCreate}
+              onActionPressed={() => handleOpenCreate()}
             />
           ) : (
             <div className="space-y-2">
-              {agendaTimeline.map((entry) => {
+              {agendaTimeline.entries.map((entry) => {
                 if (entry.kind === 'event') {
                   const ev = entry.event;
                   const color = getCategoryBadgeStyle(ev.category);
+                  const multiDay = describeMultiDayEvent(ev);
                   const parsedEvDate =
                     CalendarDate.tryParse(ev.date) ?? selectedCalendarDate;
                   const linkedNotesCount = countNotesLinkedToCalendarEvent(
@@ -1256,28 +2237,60 @@ export function DaywellCalendarModule({
                       radius="lg"
                       padding="sm"
                       onClick={() => handleOpenEdit(ev)}
-                      className="hover:border-[var(--dw-primary)]/40 flex items-center justify-between gap-3"
+                      className={`hover:border-[var(--dw-primary)]/40 flex items-center justify-between gap-3 ${
+                        multiDay.isMultiDay
+                          ? 'border-l-4 border-l-[var(--dw-primary)]'
+                          : ''
+                      }`}
                     >
                       <div className="flex items-center gap-3 min-w-0">
-                        <div className="text-center w-12 py-1 bg-[var(--dw-surface-subtle)] rounded-[var(--dw-radius-md)] shrink-0">
+                        <div className="text-center w-14 py-1 px-1 bg-[var(--dw-surface-subtle)] rounded-[var(--dw-radius-md)] shrink-0">
                           <span className="block text-[9px] font-bold text-[var(--dw-text-muted)] uppercase">
                             {parsedEvDate.gregorianShortMonthName}
                           </span>
-                          <span className="block text-sm font-extrabold text-[var(--dw-text-primary)]">
+                          <span className="block text-sm font-extrabold text-[var(--dw-text-primary)] leading-tight">
                             {parsedEvDate.day}
                           </span>
+                          {multiDay.isMultiDay && multiDay.endDate && (
+                            <span className="block text-[9px] font-semibold text-[var(--dw-primary)] leading-tight truncate">
+                              →{' '}
+                              {parsedEvDate.month === multiDay.endDate.month &&
+                              parsedEvDate.year === multiDay.endDate.year
+                                ? multiDay.endDate.day
+                                : `${multiDay.endDate.gregorianShortMonthName} ${multiDay.endDate.day}`}
+                            </span>
+                          )}
                         </div>
-                        <div className="min-w-0">
-                          <h4 className="text-xs font-bold text-[var(--dw-text-primary)] truncate">
-                            {ev.title}
-                          </h4>
+                        <div className="min-w-0 space-y-0.5">
+                          <div className="flex items-center flex-wrap gap-1.5">
+                            <h4 className="text-xs font-bold text-[var(--dw-text-primary)] truncate">
+                              {ev.title}
+                            </h4>
+                            {multiDay.isMultiDay && (
+                              <DaywellStatusBadge
+                                tone="info"
+                                showIcon={false}
+                                label={
+                                  entry.continuesFromBeforeWindow
+                                    ? `Ongoing · ${multiDay.spanDays}d`
+                                    : `${multiDay.spanDays}-day span`
+                                }
+                              />
+                            )}
+                          </div>
                           <p className="text-[11px] text-[var(--dw-text-muted)] truncate flex items-center gap-2">
                             <span>
-                              {ev.isAllDay
-                                ? 'All Day'
-                                : `${ev.startTime} – ${ev.endTime || ''}`}{' '}
-                              {ev.location ? `· ${ev.location}` : ''}
+                              {multiDay.isMultiDay
+                                ? `${multiDay.dateSpanLabel} · ${multiDay.contextTimeLabel}`
+                                : multiDay.contextTimeLabel}
+                              {ev.location ? ` · ${ev.location}` : ''}
                             </span>
+                            {ev.hasReminder && (
+                              <span className="inline-flex items-center gap-1 font-medium text-[var(--dw-primary)] shrink-0">
+                                <Bell className="w-3 h-3" />
+                                Reminder
+                              </span>
+                            )}
                             {linkedNotesCount > 0 && (
                               <span className="inline-flex items-center gap-1 font-medium text-[var(--dw-primary)] shrink-0">
                                 <NotebookPen className="w-3 h-3" />
@@ -1496,14 +2509,16 @@ export function DaywellCalendarModule({
                   onChange={(e) => setFormCategory(e.target.value)}
                   className="w-full min-h-[40px] px-3 py-2 bg-[var(--dw-surface-subtle)] rounded-[var(--dw-radius-md)] border border-[var(--dw-border)] text-xs text-[var(--dw-text-primary)] outline-none focus:border-[var(--dw-primary)]"
                 >
-                  <option value="personal">Personal</option>
-                  <option value="work">Work</option>
-                  <option value="finance">Finance</option>
-                  <option value="health">Health</option>
-                  <option value="family">Family</option>
-                  {!CATEGORY_COLORS[formCategory.trim().toLowerCase()] && (
+                  {STANDARD_CALENDAR_CATEGORIES.map((opt) => (
+                    <option key={opt.key} value={opt.key}>
+                      {opt.label}
+                    </option>
+                  ))}
+                  {!STANDARD_CALENDAR_CATEGORIES.some(
+                    (opt) => opt.key === normalizeCalendarCategoryKey(formCategory)
+                  ) && (
                     <option value={formCategory}>
-                      {getCategoryBadgeStyle(formCategory).label}
+                      {formatCalendarCategoryLabel(formCategory)}
                     </option>
                   )}
                 </select>
@@ -1574,6 +2589,31 @@ export function DaywellCalendarModule({
                   </div>
                 </div>
               )}
+
+              {/* Reminder Preference Switch */}
+              <label className="flex items-start justify-between gap-3 p-2.5 bg-[var(--dw-surface-subtle)] rounded-[var(--dw-radius-md)] border border-[var(--dw-border)] cursor-pointer">
+                <div className="space-y-0.5 min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <Bell className="w-3.5 h-3.5 text-[var(--dw-primary)] shrink-0" />
+                    <span className="text-xs font-semibold text-[var(--dw-text-secondary)]">
+                      Reminder
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-[var(--dw-text-muted)] leading-snug">
+                    {!formHasReminder
+                      ? 'No reminder alert will be scheduled for this event.'
+                      : formIsAllDay
+                      ? 'Saved for 9:00 AM EAT on the start date (delivered locally on Android; preference saved in Web Preview).'
+                      : `Saved for ${formatCalendarTime12Hour(formStartTime) ?? formStartTime} EAT on the start date (delivered locally on Android; preference saved in Web Preview).`}
+                  </p>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={formHasReminder}
+                  onChange={(e) => setFormHasReminder(e.target.checked)}
+                  className="w-4 h-4 mt-0.5 accent-[var(--dw-primary)] shrink-0"
+                />
+              </label>
 
               <div className="grid grid-cols-2 gap-2.5">
                 <div>

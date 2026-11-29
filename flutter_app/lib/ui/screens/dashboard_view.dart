@@ -7,6 +7,7 @@ import '../../core/date/shared_date.dart';
 import '../../core/shared_foundation.dart';
 import '../../core/theme/daywell_theme.dart';
 import '../../domain/calendar/calendar_models.dart';
+import '../../domain/calendar/calendar_view_helpers.dart';
 import '../../domain/daily_rhythm/daily_rhythm_workflows.dart';
 import '../../domain/finance/double_entry_engine.dart';
 import '../../domain/finance/financial_engine.dart';
@@ -2377,7 +2378,11 @@ class DashboardCalendarSection extends StatelessWidget {
         }
 
         final today = CalendarDate.today();
-        final todayEvents = calendarState.eventsForCalendarDate(today);
+        final todayEvents = CalendarViewHelpers.filterEventsForDay(
+          calendarState.events,
+          today,
+          categoryFilter: 'all',
+        );
 
         return DaywellSectionContainer(
           title: "Today's Schedule",
@@ -2439,35 +2444,72 @@ class DashboardCalendarSection extends StatelessWidget {
                         final timeLabel = event.isAllDay
                             ? 'All day'
                             : (parsedTime?.toDisplay12Hour() ?? 'Scheduled');
+                        final multiDay = CalendarViewHelpers.describeMultiDayEvent(
+                          event,
+                          targetDate: today,
+                        );
+                        final subtitleParts = <String>[
+                          timeLabel,
+                          if (multiDay.dayProgressLabel != null)
+                            multiDay.dayProgressLabel!,
+                        ];
                         return Padding(
                           padding: const EdgeInsets.only(
                             bottom: SharedDesignTokens.spacingSm,
                           ),
-                          child: _AdaptiveItemRow(
-                            content: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  event.title,
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: textTheme.bodyMedium?.copyWith(
-                                    fontWeight: FontWeight.w600,
-                                    color: semantic.textPrimary,
-                                  ),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  timeLabel,
-                                  style: textTheme.bodySmall?.copyWith(
-                                    color: semantic.textSecondary,
-                                  ),
-                                ),
-                              ],
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(
+                              SharedDesignTokens.radiusSm,
                             ),
-                            trailing: DaywellStatusBadge(
-                              label: event.category.toUpperCase(),
-                              tone: DaywellStatusTone.info,
+                            onTap: () {
+                              state.calendarController
+                                  .openDateFromNavigation(today);
+                              onOpenCalendar();
+                            },
+                            child: _AdaptiveItemRow(
+                              content: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    event.title,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: textTheme.bodyMedium?.copyWith(
+                                      fontWeight: FontWeight.w600,
+                                      color: semantic.textPrimary,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Flexible(
+                                        child: Text(
+                                          subtitleParts.join(' · '),
+                                          style: textTheme.bodySmall?.copyWith(
+                                            color: semantic.textSecondary,
+                                          ),
+                                        ),
+                                      ),
+                                      if (event.hasReminder) ...[
+                                        const SizedBox(
+                                            width: SharedDesignTokens.spacingXs),
+                                        Icon(
+                                          Icons.notifications_active_outlined,
+                                          size: DaywellIconSize.xs,
+                                          color: Theme.of(context)
+                                              .colorScheme
+                                              .primary,
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                ],
+                              ),
+                              trailing: DaywellStatusBadge(
+                                label: event.category.toUpperCase(),
+                                tone: DaywellStatusTone.info,
+                              ),
                             ),
                           ),
                         );

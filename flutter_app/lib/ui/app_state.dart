@@ -386,6 +386,8 @@ class AppStateManager extends ChangeNotifier {
     );
     calendarController = CalendarController(
       repository: DriftCalendarRepository(db),
+      notificationService: _notificationService,
+      nowUtcProvider: _nowUtcProvider,
       onEventDeleted: _handleCalendarEventDeleted,
     );
     searchRepository = DriftSearchRepository(db);
@@ -1415,6 +1417,7 @@ class AppStateManager extends ChangeNotifier {
       _scheduledCommitmentReminders.clear();
       await syncFinanceDueReminders();
       await tasksController.syncTaskReminders();
+      await calendarController.reconcileReminders(clearTrackedFirst: true);
     } catch (_) {}
     notifyListeners();
     return true;
@@ -1527,7 +1530,7 @@ class AppStateManager extends ChangeNotifier {
         await _notificationService.initialize();
         _notificationServiceReady = true;
       }
-      return await _notificationService.requestPermissions();
+      return await calendarController.requestNotificationPermission();
     } catch (_) {
       return false;
     }
@@ -1679,6 +1682,7 @@ class AppStateManager extends ChangeNotifier {
         _scheduledCommitmentReminders.clear();
         await syncFinanceDueReminders();
         await tasksController.syncTaskReminders();
+        await calendarController.reconcileReminders();
       } catch (_) {}
       final ok = BackupRestoreResult.success(
         'Successfully loaded canonical snapshot state!',
@@ -1712,6 +1716,7 @@ class AppStateManager extends ChangeNotifier {
     await _rehydrateAllControllers();
     try {
       await tasksController.syncTaskReminders();
+      await calendarController.reconcileReminders();
     } catch (_) {}
     notifyListeners();
     return purged;
@@ -1789,6 +1794,7 @@ class AppStateManager extends ChangeNotifier {
         _scheduledCommitmentReminders.clear();
         await syncFinanceDueReminders();
         await tasksController.syncTaskReminders();
+        await calendarController.reconcileReminders();
       } catch (_) {}
       notifyListeners();
       return ok;

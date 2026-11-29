@@ -1758,21 +1758,97 @@ class _TasksViewState extends State<TasksView>
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            'Scheduled: ${task.scheduledDate != null ? SharedDateFormatter.formatDual(task.scheduledDate!, useAmharic: false) : 'Date not set'}${task.scheduledTime != null ? ' · ${task.scheduledTime!} EAT' : ''}',
-                            style: Theme.of(modalContext)
-                                .textTheme
-                                .bodySmall
-                                ?.copyWith(color: semantic.textPrimary),
-                          ),
+                          if (widget.onOpenCalendarDate != null &&
+                              task.scheduledDate != null)
+                            InkWell(
+                              borderRadius: BorderRadius.circular(
+                                SharedDesignTokens.radiusSm,
+                              ),
+                              onTap: () {
+                                Navigator.pop(ctx);
+                                widget.onOpenCalendarDate!(task.scheduledDate!);
+                              },
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(vertical: 2),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Flexible(
+                                      child: Text(
+                                        'Scheduled: ${SharedDateFormatter.formatDual(task.scheduledDate!, useAmharic: false)}${task.scheduledTime != null ? ' · ${task.scheduledTime!} EAT' : ''}',
+                                        style: Theme.of(modalContext)
+                                            .textTheme
+                                            .bodySmall
+                                            ?.copyWith(
+                                              color: colorScheme.primary,
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 4),
+                                    Icon(
+                                      Icons.open_in_new,
+                                      size: 13,
+                                      color: colorScheme.primary,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            )
+                          else
+                            Text(
+                              'Scheduled: ${task.scheduledDate != null ? SharedDateFormatter.formatDual(task.scheduledDate!, useAmharic: false) : 'Date not set'}${task.scheduledTime != null ? ' · ${task.scheduledTime!} EAT' : ''}',
+                              style: Theme.of(modalContext)
+                                  .textTheme
+                                  .bodySmall
+                                  ?.copyWith(color: semantic.textPrimary),
+                            ),
                           const SizedBox(height: SharedDesignTokens.spacingXs),
-                          Text(
-                            'Due Date: ${task.dueDate != null ? SharedDateFormatter.formatDual(task.dueDate!, useAmharic: false) : 'Not set'}',
-                            style: Theme.of(modalContext)
-                                .textTheme
-                                .bodySmall
-                                ?.copyWith(color: colorScheme.primary),
-                          ),
+                          if (widget.onOpenCalendarDate != null &&
+                              task.dueDate != null)
+                            InkWell(
+                              borderRadius: BorderRadius.circular(
+                                SharedDesignTokens.radiusSm,
+                              ),
+                              onTap: () {
+                                Navigator.pop(ctx);
+                                widget.onOpenCalendarDate!(task.dueDate!);
+                              },
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(vertical: 2),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Flexible(
+                                      child: Text(
+                                        'Due Date: ${SharedDateFormatter.formatDual(task.dueDate!, useAmharic: false)}',
+                                        style: Theme.of(modalContext)
+                                            .textTheme
+                                            .bodySmall
+                                            ?.copyWith(
+                                              color: colorScheme.primary,
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 4),
+                                    Icon(
+                                      Icons.open_in_new,
+                                      size: 13,
+                                      color: colorScheme.primary,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            )
+                          else
+                            Text(
+                              'Due Date: ${task.dueDate != null ? SharedDateFormatter.formatDual(task.dueDate!, useAmharic: false) : 'Not set'}',
+                              style: Theme.of(modalContext)
+                                  .textTheme
+                                  .bodySmall
+                                  ?.copyWith(color: colorScheme.primary),
+                            ),
                           if (task.projectId != null) ...[
                             Builder(
                               builder: (_) {

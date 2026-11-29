@@ -111,6 +111,11 @@ class MoreView extends StatelessWidget {
     final totalTaskReminders = state.tasksController.state.reminders
         .where((r) => r.targetType == 'task')
         .length;
+    final activeCalendarReminders =
+        state.calendarController.scheduledReminderCount;
+    final totalCalendarEventReminders = state.calendarController.state.events
+        .where((e) => e.hasReminder)
+        .length;
 
     unawaited(
       showDialog<void>(
@@ -125,9 +130,12 @@ class MoreView extends StatelessWidget {
                 children: [
                   DaywellStatusBanner(
                     tone: DaywellStatusTone.info,
-                    title: '$activeTaskReminders active task reminder(s)',
-                    message: totalTaskReminders > activeTaskReminders
-                        ? '$totalTaskReminders total saved (completed or archived tasks stay paused).'
+                    title:
+                        '$activeTaskReminders active task reminder(s) · $activeCalendarReminders upcoming event alert(s)',
+                    message: (totalTaskReminders > activeTaskReminders ||
+                            totalCalendarEventReminders >
+                                activeCalendarReminders)
+                        ? '$totalTaskReminders task reminder(s) and $totalCalendarEventReminders calendar event reminder(s) saved.'
                         : 'Shared local notifications run 100% offline with zero external push servers.',
                   ),
                   const SizedBox(height: SharedDesignTokens.spacingCompact),
@@ -141,6 +149,7 @@ class MoreView extends StatelessWidget {
                   const SizedBox(height: SharedDesignTokens.spacingXs),
                   Text(
                     '• Task Reminders (task_reminders_channel)\n'
+                    '• Calendar Event Reminders (calendar_reminders_channel)\n'
                     '• Financial Commitment Alerts (commitment_reminders_channel)\n'
                     '• General Reminders (custom_reminders_channel)',
                     style: Theme.of(dialogContext)
@@ -150,7 +159,7 @@ class MoreView extends StatelessWidget {
                   ),
                   const SizedBox(height: SharedDesignTokens.spacingSm),
                   Text(
-                    'Future reminders schedule in-session via LocalNotificationService when tasks are created, edited, completed, rescheduled, or restored.',
+                    'Calendar event reminders schedule persistently through Android (Africa/Addis_Ababa) so alerts survive closing Daywell and device reboots, unless force-stopped in Android settings. Task reminders continue scheduling in-session via LocalNotificationService.',
                     style:
                         Theme.of(dialogContext).textTheme.bodySmall?.copyWith(
                               color: colorScheme.onSurfaceVariant,
