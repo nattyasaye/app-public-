@@ -12,6 +12,16 @@ import 'package:timezone/timezone.dart' as tz;
 
 import 'support/sqlite_test_helper.dart';
 
+typedef _DateInterp = UILocalNotificationDateInterpretation;
+
+typedef _RecordedCalendarCall = ({
+  String id,
+  String title,
+  String body,
+  DateTime scheduledDateUtc,
+  String? payload,
+});
+
 typedef _RecordedZonedScheduleCall = ({
   int id,
   String title,
@@ -19,7 +29,7 @@ typedef _RecordedZonedScheduleCall = ({
   tz.TZDateTime scheduledDate,
   NotificationDetails notificationDetails,
   AndroidScheduleMode androidScheduleMode,
-  UILocalNotificationDateInterpretation uiLocalNotificationDateInterpretation,
+  _DateInterp dateInterpretation,
   String? payload,
 });
 
@@ -30,22 +40,8 @@ class _FakeCalendarNotificationService implements ICalendarNotificationService {
   bool permissionResult = true;
 
   final List<String> callLog = <String>[];
-  final List<
-      ({
-        String id,
-        String title,
-        String body,
-        DateTime scheduledDateUtc,
-        String? payload,
-      })> calendarScheduledCalls = [];
-  final List<
-      ({
-        String id,
-        String title,
-        String body,
-        DateTime scheduledDateUtc,
-        String? payload,
-      })> genericScheduledCalls = [];
+  final List<_RecordedCalendarCall> calendarScheduledCalls = [];
+  final List<_RecordedCalendarCall> genericScheduledCalls = [];
   final List<String> cancelledIds = <String>[];
 
   @override
@@ -497,8 +493,7 @@ void main() {
           required tz.TZDateTime scheduledDate,
           required NotificationDetails notificationDetails,
           required AndroidScheduleMode androidScheduleMode,
-          required UILocalNotificationDateInterpretation
-              uiLocalNotificationDateInterpretation,
+          required _DateInterp uiLocalNotificationDateInterpretation,
           String? payload,
         }) async {
           ops.add('zonedSchedule:$id');
@@ -509,8 +504,7 @@ void main() {
             scheduledDate: scheduledDate,
             notificationDetails: notificationDetails,
             androidScheduleMode: androidScheduleMode,
-            uiLocalNotificationDateInterpretation:
-                uiLocalNotificationDateInterpretation,
+            dateInterpretation: uiLocalNotificationDateInterpretation,
             payload: payload,
           ));
         }
@@ -569,7 +563,7 @@ void main() {
           AndroidScheduleMode.inexactAllowWhileIdle,
         );
         expect(
-          timedCall.uiLocalNotificationDateInterpretation,
+          timedCall.dateInterpretation,
           UILocalNotificationDateInterpretation.absoluteTime,
         );
         expect(

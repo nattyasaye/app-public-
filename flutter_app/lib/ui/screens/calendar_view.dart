@@ -2842,7 +2842,9 @@ class _CalendarViewState extends State<CalendarView> {
             searchQuery: effectiveSearchQuery,
           );
           var dayTasks = TaskCalendarEngine.occurrencesOnDate(
-              monthOccurrences, selectedDate);
+            monthOccurrences,
+            selectedDate,
+          );
 
           if (query.isNotEmpty) {
             dayTasks = dayTasks
@@ -3024,12 +3026,21 @@ class _CalendarViewState extends State<CalendarView> {
                       showSelectedIcon: false,
                       segments: const <ButtonSegment<String>>[
                         ButtonSegment<String>(
-                            value: 'month', label: Text('Month')),
+                          value: 'month',
+                          label: Text('Month'),
+                        ),
                         ButtonSegment<String>(
-                            value: 'week', label: Text('Week')),
-                        ButtonSegment<String>(value: 'day', label: Text('Day')),
+                          value: 'week',
+                          label: Text('Week'),
+                        ),
                         ButtonSegment<String>(
-                            value: 'agenda', label: Text('Agenda')),
+                          value: 'day',
+                          label: Text('Day'),
+                        ),
+                        ButtonSegment<String>(
+                          value: 'agenda',
+                          label: Text('Agenda'),
+                        ),
                       ],
                       selected: <String>{_viewMode},
                       onSelectionChanged: (Set<String> next) {
@@ -3162,15 +3173,16 @@ class _CalendarViewState extends State<CalendarView> {
                                       final hasProjectedTasks = cellTasks
                                           .any((t) => t.isProjectedOccurrence);
                                       final DailyRhythmCalendarDayInspection?
-                                          cellRhythm = rhythmSummary != null
-                                              ? DailyRhythmWorkflows
-                                                  .describeCalendarDay(
-                                                  dateIso:
-                                                      cellDate.toIsoString(),
-                                                  timelineSummary:
-                                                      rhythmSummary,
-                                                )
-                                              : null;
+                                          cellRhythm;
+                                      if (rhythmSummary != null) {
+                                        cellRhythm = DailyRhythmWorkflows
+                                            .describeCalendarDay(
+                                          dateIso: cellDate.toIsoString(),
+                                          timelineSummary: rhythmSummary,
+                                        );
+                                      } else {
+                                        cellRhythm = null;
+                                      }
 
                                       final Color bgColor = isSelected
                                           ? colorScheme.primary
@@ -3803,10 +3815,10 @@ class _LinkExistingEventNoteSheetState
 
   String _describeExistingTarget(CalendarNoteLinkCandidate candidate) {
     if (candidate.linkedTaskId != null) {
-      final taskTitle = widget.tasksController?.state
-          .findTaskById(candidate.linkedTaskId!)
-          ?.title
-          .trim();
+      final linkedTask = widget.tasksController?.state.findTaskById(
+        candidate.linkedTaskId!,
+      );
+      final taskTitle = linkedTask?.title.trim();
       if (taskTitle != null && taskTitle.isNotEmpty) {
         return 'task "$taskTitle"';
       }
