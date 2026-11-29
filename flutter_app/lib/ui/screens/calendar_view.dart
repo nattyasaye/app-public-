@@ -683,7 +683,7 @@ class _CalendarViewState extends State<CalendarView> {
           final semantic = modalContext.daywellColors;
           final dirty = hasUnsavedChanges();
 
-          Future<bool> commitEvent() async {
+          Future<bool> commitEvent({bool popModal = true}) async {
             final title = titleCtrl.text.trim();
             if (title.isEmpty) {
               setModalState(
@@ -734,8 +734,32 @@ class _CalendarViewState extends State<CalendarView> {
               widget.calendarController.setSelectedCalendarDate(eventDate);
             }
             didCommitOrDelete = true;
-            if (ctx.mounted) Navigator.pop(ctx);
+            if (popModal && ctx.mounted) Navigator.pop(ctx);
             return true;
+          }
+
+          Future<bool> confirmNavigateToNote() async {
+            if (isPromptingDiscard || didCommitOrDelete) return false;
+            if (!hasUnsavedChanges()) return true;
+            isPromptingDiscard = true;
+            try {
+              final action = await DaywellUnsavedChangesDialog.show(
+                modalContext,
+                saveLabel: isEditing ? 'Save' : 'Add Event',
+              );
+              if (!modalContext.mounted || !ctx.mounted) return false;
+              switch (action) {
+                case DaywellUnsavedChangesAction.save:
+                  return await commitEvent(popModal: false);
+                case DaywellUnsavedChangesAction.discard:
+                  didCommitOrDelete = true;
+                  return true;
+                case DaywellUnsavedChangesAction.cancel:
+                  return false;
+              }
+            } finally {
+              isPromptingDiscard = false;
+            }
           }
 
           Future<void> handleAttemptPop() async {
@@ -987,6 +1011,7 @@ class _CalendarViewState extends State<CalendarView> {
                         sheetNavigatorContext: ctx,
                         event: existing,
                         notesController: widget.notesController!,
+                        onConfirmBeforeNavigate: confirmNavigateToNote,
                       ),
                     ],
                     const SizedBox(height: SharedDesignTokens.spacingMd),
@@ -1066,6 +1091,7 @@ class _CalendarViewState extends State<CalendarView> {
     required BuildContext sheetNavigatorContext,
     required CalendarEventEntity event,
     required NotesController notesController,
+    required Future<bool> Function() onConfirmBeforeNavigate,
   }) {
     final semantic = modalContext.daywellColors;
     final colorScheme = Theme.of(modalContext).colorScheme;
@@ -1081,7 +1107,19 @@ class _CalendarViewState extends State<CalendarView> {
           includeTrashed: false,
         );
 
+        Future<void> handleOpenLinkedNote(String noteId) async {
+          if (widget.onOpenNote == null) return;
+          final approved = await onConfirmBeforeNavigate();
+          if (!approved || !sheetNavigatorContext.mounted) return;
+          Navigator.pop(sheetNavigatorContext);
+          widget.onOpenNote!(noteId);
+        }
+
         Future<void> handleCreateNote() async {
+          if (widget.onOpenNote != null) {
+            final approved = await onConfirmBeforeNavigate();
+            if (!approved || !sheetNavigatorContext.mounted) return;
+          }
           final created = await notesController.createNote(
             title: CalendarNotesHelper.buildDefaultEventNoteTitle(event),
             content: '',
@@ -1257,10 +1295,7 @@ class _CalendarViewState extends State<CalendarView> {
                               vertical: SharedDesignTokens.spacingXs,
                             ),
                             onTap: widget.onOpenNote != null
-                                ? () {
-                                    Navigator.pop(sheetNavigatorContext);
-                                    widget.onOpenNote!(note.id);
-                                  }
+                                ? () => unawaited(handleOpenLinkedNote(note.id))
                                 : null,
                             child: Row(
                               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1328,10 +1363,8 @@ class _CalendarViewState extends State<CalendarView> {
                                     icon: Icons.open_in_new,
                                     iconSize: DaywellIconSize.sm,
                                     tooltip: 'Open ${note.displayTitle}',
-                                    onPressed: () {
-                                      Navigator.pop(sheetNavigatorContext);
-                                      widget.onOpenNote!(note.id);
-                                    },
+                                    onPressed: () =>
+                                        unawaited(handleOpenLinkedNote(note.id)),
                                   ),
                                 DaywellIconButton(
                                   icon: Icons.link_off_outlined,
@@ -1836,11 +1869,12 @@ class _CalendarViewState extends State<CalendarView> {
   }) {
     final semantic = context.daywellColors;
     final textTheme = Theme.of(context).textTheme;
+    final effectiveSearchQuery = _viewMode == 'agenda' ? _searchQuery : '';
     final split = CalendarViewHelpers.groupEventsForDaySplit(
       events,
       date,
       categoryFilter: categoryFilter,
-      searchQuery: _searchQuery,
+      searchQuery: effectiveSearchQuery,
     );
 
     if (split.allDayEvents.isEmpty &&
@@ -2032,12 +2066,14 @@ class _CalendarViewState extends State<CalendarView> {
                                   primarySystem == CalendarSystem.ethiopian
                                       ? '${day.gregorianShortMonthName} ${day.day}'
                                       : '${eth.englishMonthName.substring(0, 3)} ${eth.day}';
+                              final effectiveSearchQuery =
+                                  _viewMode == 'agenda' ? _searchQuery : '';
                               final split =
                                   CalendarViewHelpers.groupEventsForDaySplit(
                                 calendarState.events,
                                 day,
                                 categoryFilter: effectiveCategoryFilter,
-                                searchQuery: _searchQuery,
+                                searchQuery: effectiveSearchQuery,
                               );
                               final dayTasks =
                                   TaskCalendarEngine.occurrencesOnDate(
@@ -2363,11 +2399,13 @@ class _CalendarViewState extends State<CalendarView> {
               final isSelected = day == selectedDate;
               final isToday = day == today;
               final eth = day.toEthiopian();
+              final effectiveSearchQuery =
+                  _viewMode == 'agenda' ? _searchQuery : '';
               final split = CalendarViewHelpers.groupEventsForDaySplit(
                 calendarState.events,
                 day,
                 categoryFilter: effectiveCategoryFilter,
-                searchQuery: _searchQuery,
+                searchQuery: effectiveSearchQuery,
               );
               final dayTasks = TaskCalendarEngine.occurrencesOnDate(
                 weekOccurrences,
@@ -2452,17 +2490,25 @@ class _CalendarViewState extends State<CalendarView> {
                           InkWell(
                             onTap: widget.onOpenTask != null
                                 ? () => widget.onOpenTask!(occ.sourceTaskId)
-                                : null,
+                                : (!occ.isProjectedOccurrence &&
+                                        widget.tasksController != null)
+                                    ? () =>
+                                        unawaited(_toggleTaskWithUndo(occ.task))
+                                    : null,
                             child: Padding(
                               padding: const EdgeInsets.symmetric(vertical: 3),
                               child: Row(
                                 children: [
                                   Icon(
-                                    occ.completed
-                                        ? Icons.check_circle
-                                        : Icons.radio_button_unchecked,
+                                    occ.isProjectedOccurrence
+                                        ? Icons.repeat
+                                        : occ.completed
+                                            ? Icons.check_circle
+                                            : Icons.radio_button_unchecked,
                                     size: DaywellIconSize.xs,
-                                    color: semantic.info,
+                                    color: occ.isProjectedOccurrence
+                                        ? semantic.transfer
+                                        : semantic.info,
                                   ),
                                   const SizedBox(
                                       width: SharedDesignTokens.spacingXs),
@@ -2475,7 +2521,9 @@ class _CalendarViewState extends State<CalendarView> {
                                         decoration: occ.completed
                                             ? TextDecoration.lineThrough
                                             : null,
-                                        color: semantic.textSecondary,
+                                        color: occ.completed
+                                            ? semantic.textDisabled
+                                            : semantic.textSecondary,
                                       ),
                                     ),
                                   ),
@@ -2752,7 +2800,9 @@ class _CalendarViewState extends State<CalendarView> {
             DateRange(start: minProj, end: maxProj),
           );
 
-          final query = _searchQuery.trim().toLowerCase();
+          final effectiveSearchQuery =
+              _viewMode == 'agenda' ? _searchQuery : '';
+          final query = effectiveSearchQuery.trim().toLowerCase();
           final categoryOptions =
               CalendarViewHelpers.buildCategoryFilterOptions(
             calendarState.events,
@@ -2766,7 +2816,7 @@ class _CalendarViewState extends State<CalendarView> {
             calendarState.events,
             selectedDate,
             categoryFilter: effectiveCategoryFilter,
-            searchQuery: _searchQuery,
+            searchQuery: effectiveSearchQuery,
           );
           var dayTasks = TaskCalendarEngine.occurrencesOnDate(
               monthOccurrences, selectedDate);

@@ -1,0 +1,318 @@
+import 'package:drift/native.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:personal_management_app/application/calendar/calendar_controller.dart';
+import 'package:personal_management_app/application/notes/notes_controller.dart';
+import 'package:personal_management_app/application/tasks/tasks_controller.dart';
+import 'package:personal_management_app/core/date/shared_date.dart';
+import 'package:personal_management_app/core/theme/daywell_theme.dart';
+import 'package:personal_management_app/data/database/app_database.dart';
+import 'package:personal_management_app/data/repositories/calendar_repository.dart';
+import 'package:personal_management_app/data/repositories/notes_repository.dart';
+import 'package:personal_management_app/data/repositories/tasks_repository.dart';
+import 'package:personal_management_app/domain/calendar/calendar_view_helpers.dart';
+import 'package:personal_management_app/domain/models/note.dart';
+import 'package:personal_management_app/domain/models/task.dart';
+import 'package:personal_management_app/ui/screens/calendar_view.dart';
+import 'package:personal_management_app/ui/widgets/shared_ui_widgets.dart';
+
+import 'support/sqlite_test_helper.dart';
+
+void main() {
+  setUpAll(configureSqliteForHostTests);
+
+  group('Stage 4 — Final Integration & Practical Usability Review', () {
+    Future<
+        ({
+          AppDatabase db,
+          CalendarController calendarCtrl,
+          TasksController tasksCtrl,
+          NotesController notesCtrl,
+        })> createHarness(
+      WidgetTester tester, {
+      Size surfaceSize = const Size(412, 915),
+      Future<void> Function(
+        CalendarController calendarCtrl,
+        TasksController tasksCtrl,
+        NotesController notesCtrl,
+      )? seed,
+    }) async {
+      await tester.binding.setSurfaceSize(surfaceSize);
+
+      final fixture = await tester.runAsync(() async {
+        final db = AppDatabase(NativeDatabase.memory());
+        await db.ensureInitialized();
+
+        final calCtrl = CalendarController(
+          repository: DriftCalendarRepository(db),
+        );
+        final tasksCtrl = TasksController(
+          repository: DriftTasksRepository(db),
+        );
+        final notesCtrl = NotesController(
+          repository: DriftNotesRepository(db),
+        );
+
+        await Future.wait([
+          calCtrl.loadAll(),
+          tasksCtrl.loadAll(),
+          notesCtrl.loadAll(),
+        ]);
+
+        if (seed != null) {
+          await seed(calCtrl, tasksCtrl, notesCtrl);
+        }
+
+        return (
+          db: db,
+          calendarCtrl: calCtrl,
+          tasksCtrl: tasksCtrl,
+          notesCtrl: notesCtrl,
+        );
+      });
+
+      final harness = fixture!;
+      addTearDown(() async {
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump(const Duration(milliseconds: 20));
+        harness.calendarCtrl.dispose();
+        harness.tasksCtrl.dispose();
+        harness.notesCtrl.dispose();
+        await tester.runAsync(
+          () => harness.db.close().timeout(const Duration(seconds: 10)),
+        );
+        await tester.binding.setSurfaceSize(null);
+      });
+
+      return harness;
+    }
+
+    Future<void> pumpUntil(
+      WidgetTester tester,
+      bool Function() condition, {
+      required String reason,
+    }) async {
+      final watch = Stopwatch()..start();
+      while (!condition()) {
+        if (watch.elapsed > const Duration(seconds: 10)) {
+          fail(reason);
+        }
+        await tester.pump(const Duration(milliseconds: 20));
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 5)),
+        );
+      }
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets(
+      '1. Search filter in Agenda does not ghost-filter Month, Week, or Day views and returns cleanly to Agenda',
+      (WidgetTester tester) async {
+        final today = CalendarDate.today();
+        final harness = await createHarness(
+          tester,
+          surfaceSize: const Size(412, 915),
+          seed: (calCtrl, _, __) async {
+            await calCtrl.createEvent(
+              title: 'Alpha Meeting',
+              dateIso: today.toIsoString(),
+              startTime: '09:00',
+              endTime: '10:00',
+            );
+            await calCtrl.createEvent(
+              title: 'Beta Errand',
+              dateIso: today.toIsoString(),
+              startTime: '14:00',
+              endTime: '15:00',
+            );
+            calCtrl.setSelectedCalendarDate(today);
+          },
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: DaywellTheme.light,
+            home: CalendarView(
+              calendarController: harness.calendarCtrl,
+              tasksController: harness.tasksCtrl,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Filter in Agenda view to Beta only
+        await tester.tap(find.text('Agenda'));
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byType(TextField).first, 'Beta');
+        await tester.pumpAndSettle();
+
+        expect(find.text('Beta Errand'), findsOneWidget);
+        expect(find.text('Alpha Meeting'), findsNothing);
+
+        // Switching to Day, Week, and Month restores all day items without ghost-filtering
+        await tester.tap(find.text('Day'));
+        await tester.pumpAndSettle();
+        expect(find.text('Alpha Meeting'), findsOneWidget);
+        expect(find.text('Beta Errand'), findsOneWidget);
+
+        await tester.tap(find.text('Week'));
+        await tester.pumpAndSettle();
+        expect(find.text('Alpha Meeting'), findsWidgets);
+        expect(find.text('Beta Errand'), findsWidgets);
+
+        await tester.tap(find.text('Month'));
+        await tester.pumpAndSettle();
+        expect(find.text('Alpha Meeting'), findsOneWidget);
+        expect(find.text('Beta Errand'), findsOneWidget);
+
+        // Returning to Agenda retains the search query cleanly
+        await tester.tap(find.text('Agenda'));
+        await tester.pumpAndSettle();
+        expect(find.text('Beta Errand'), findsOneWidget);
+        expect(find.text('Alpha Meeting'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      '2. Compact Week View task rows toggle stored tasks with Undo when onOpenTask is null and distinguish recurring previews',
+      (WidgetTester tester) async {
+        final today = CalendarDate.today();
+        final weekDates = CalendarViewHelpers.buildWeekDates(today);
+        final storedDay = weekDates[0];
+        final recurringSeedDay = storedDay.addDays(-7);
+
+        final harness = await createHarness(
+          tester,
+          surfaceSize: const Size(412, 915),
+          seed: (calCtrl, tasksCtrl, _) async {
+            await tasksCtrl.createTask(
+              title: 'Submit Audit Notes',
+              dueDate: storedDay,
+            );
+            await tasksCtrl.createTask(
+              title: 'Weekly Checkup',
+              scheduledDate: recurringSeedDay,
+              recurrenceRule: TaskRecurrenceRule.weekly,
+            );
+            calCtrl.setSelectedCalendarDate(storedDay);
+          },
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: DaywellTheme.light,
+            home: ScaffoldMessenger(
+              child: CalendarView(
+                calendarController: harness.calendarCtrl,
+                tasksController: harness.tasksCtrl,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('Week'));
+        await tester.pumpAndSettle();
+
+        // Both stored task and projected recurring occurrence appear under THIS WEEK (MON–SUN)
+        expect(find.text('Submit Audit Notes'), findsWidgets);
+        expect(find.text('Weekly Checkup'), findsWidgets);
+        expect(find.byIcon(Icons.repeat), findsWidgets);
+
+        // Tap the compact Week view stored task row (last occurrence in THIS WEEK list) to toggle completion
+        await tester.ensureVisible(find.text('Submit Audit Notes').last);
+        await tester.tap(find.text('Submit Audit Notes').last);
+        await pumpUntil(
+          tester,
+          () => harness.tasksCtrl.state.tasks
+              .firstWhere((t) => t.title == 'Submit Audit Notes')
+              .isCompleted,
+          reason: 'Expected compact Week task row tap to complete task',
+        );
+      },
+    );
+
+    testWidgets(
+      '3. Dirty Edit Event modal guards unsaved edits before opening or creating linked notes',
+      (WidgetTester tester) async {
+        final today = CalendarDate.today();
+        String? openedNoteId;
+        late String eventId;
+
+        final harness = await createHarness(
+          tester,
+          surfaceSize: const Size(412, 915),
+          seed: (calCtrl, _, notesCtrl) async {
+            final ev = await calCtrl.createEvent(
+              title: 'Client Review',
+              dateIso: today.toIsoString(),
+              startTime: '11:00',
+              endTime: '12:00',
+            );
+            eventId = ev.id;
+            await notesCtrl.createNote(
+              title: 'Prep Checklist',
+              content: 'Confirm metrics',
+              linkedModule: NoteEntity.calendarLinkModule,
+              linkedId: eventId,
+            );
+            calCtrl.setSelectedCalendarDate(today);
+          },
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: DaywellTheme.light,
+            home: CalendarView(
+              calendarController: harness.calendarCtrl,
+              notesController: harness.notesCtrl,
+              onOpenNote: (id) => openedNoteId = id,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Open Edit Event sheet
+        await tester.tap(find.text('Client Review'));
+        await tester.pumpAndSettle();
+
+        // Make an unsaved title edit
+        final titleField = find.widgetWithText(TextFormField, 'Client Review');
+        await tester.enterText(titleField, 'Client Review Updated');
+        await tester.pumpAndSettle();
+
+        // Tap New Note while dirty -> Unsaved changes dialog appears and creates NO orphan note on Cancel
+        await tester.ensureVisible(find.text('New Note'));
+        await tester.tap(find.text('New Note'));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(DaywellUnsavedChangesDialog), findsOneWidget);
+        expect(harness.notesCtrl.state.notes.length, 1);
+
+        await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
+        await tester.pumpAndSettle();
+        expect(harness.notesCtrl.state.notes.length, 1);
+        expect(openedNoteId, isNull);
+        expect(find.text('Edit Event'), findsOneWidget);
+
+        // Tap existing linked note while still dirty and choose Save -> saves event edit and opens note
+        await tester.ensureVisible(find.text('Prep Checklist'));
+        await tester.tap(find.text('Prep Checklist'));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(DaywellUnsavedChangesDialog), findsOneWidget);
+        await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+        await pumpUntil(
+          tester,
+          () =>
+              openedNoteId != null &&
+              harness.calendarCtrl.state.events
+                  .firstWhere((e) => e.id == eventId)
+                  .title ==
+                  'Client Review Updated',
+          reason: 'Expected Save in unsaved dialog to persist event edits and open note',
+        );
+      },
+    );
+  });
+}

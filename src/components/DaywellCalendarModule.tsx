@@ -285,6 +285,8 @@ export function DaywellCalendarModule({
 
   const [viewMode, setViewMode] = useState<'month' | 'week' | 'day' | 'agenda'>('month');
   const [primarySystem, setPrimarySystem] = useState<CalendarSystem>('gregorian');
+  const primarySystemRef = useRef<CalendarSystem>(primarySystem);
+  primarySystemRef.current = primarySystem;
   const [currentDate, setCurrentDate] = useState<CalendarDate>(() =>
     normalizeMonthAnchor(CalendarDate.today(), 'gregorian')
   );
@@ -299,11 +301,11 @@ export function DaywellCalendarModule({
     if (!requestedFocusDate?.dateStr) return;
     const parsed = CalendarDate.tryParse(requestedFocusDate.dateStr);
     if (!parsed) return;
-    setCurrentDate(normalizeMonthAnchor(parsed, primarySystem));
+    setCurrentDate(normalizeMonthAnchor(parsed, primarySystemRef.current));
     setSelectedDateStr(parsed.toIsoString());
     setHighlightedEventId(requestedFocusDate.eventId ?? null);
     setViewMode((prev) => (prev === 'agenda' ? 'month' : prev));
-  }, [requestedFocusDate?.nonce, requestedFocusDate?.dateStr, requestedFocusDate?.eventId, primarySystem]);
+  }, [requestedFocusDate?.nonce, requestedFocusDate?.dateStr, requestedFocusDate?.eventId]);
 
   const [internalNotes, setInternalNotes] = useState<DaywellNote[]>(() =>
     notesService.loadNotes()
@@ -412,6 +414,7 @@ export function DaywellCalendarModule({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showUnsavedPrompt, setShowUnsavedPrompt] = useState(false);
   const [initialEventValues, setInitialEventValues] = useState<Record<string, unknown> | null>(null);
+  const pendingPostDiscardActionRef = useRef<(() => void) | null>(null);
   const titleInputRef = useRef<HTMLInputElement>(null);
 
   const [undoToast, setUndoToast] = useState<{ message: string; undoAction: () => void } | null>(null);
@@ -556,12 +559,14 @@ export function DaywellCalendarModule({
     });
   }, [monthGrid, events, effectiveCategoryFilter, monthTaskOccurrences, dailyRhythmSummary]);
 
+  const effectiveSearchQuery = viewMode === 'agenda' ? searchQuery : '';
+
   const selectedDayItems = useMemo(() => {
     const split = groupEventsForDaySplit(
       events,
       selectedCalendarDate,
       effectiveCategoryFilter,
-      searchQuery
+      effectiveSearchQuery
     );
     const dayEvents = [...split.allDayEvents, ...split.timedEvents];
     const occSource = viewMode === 'week' ? weekTaskOccurrences : monthTaskOccurrences;
@@ -569,8 +574,8 @@ export function DaywellCalendarModule({
       (t) => t.occurrenceDate === selectedDateStr
     );
 
-    if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase();
+    if (effectiveSearchQuery.trim()) {
+      const q = effectiveSearchQuery.toLowerCase();
       dayTasks = dayTasks.filter(
         (t) =>
           t.task.title.toLowerCase().includes(q) ||
@@ -592,7 +597,7 @@ export function DaywellCalendarModule({
     monthTaskOccurrences,
     selectedCalendarDate,
     selectedDateStr,
-    searchQuery,
+    effectiveSearchQuery,
     effectiveCategoryFilter,
   ]);
 
@@ -687,10 +692,24 @@ export function DaywellCalendarModule({
 
   const handleAttemptClose = () => {
     if (initialEventValues && isFormDirty(initialEventValues, getCurrentEventValues())) {
+      pendingPostDiscardActionRef.current = null;
       setShowUnsavedPrompt(true);
     } else {
+      pendingPostDiscardActionRef.current = null;
       setIsModalOpen(false);
       setFormErrors({});
+    }
+  };
+
+  const runAfterUnsavedCheck = (action: () => void) => {
+    if (initialEventValues && isFormDirty(initialEventValues, getCurrentEventValues())) {
+      pendingPostDiscardActionRef.current = action;
+      setShowUnsavedPrompt(true);
+    } else {
+      pendingPostDiscardActionRef.current = null;
+      setIsModalOpen(false);
+      setFormErrors({});
+      action();
     }
   };
 
@@ -855,6 +874,10 @@ export function DaywellCalendarModule({
       setEvents(nextEvents);
       onEventsChange?.(nextEvents);
       setSelectedDateStr(formDate);
+      const createdDate = CalendarDate.tryParse(formDate);
+      if (createdDate) {
+        setCurrentDate(normalizeMonthAnchor(createdDate, primarySystem));
+      }
       setIsSubmitting(false);
       setIsModalOpen(false);
       setFormErrors({});
@@ -1498,7 +1521,7 @@ export function DaywellCalendarModule({
                     events,
                     day,
                     effectiveCategoryFilter,
-                    searchQuery
+                    effectiveSearchQuery
                   );
                   const dayTasks = weekTaskOccurrences.filter(
                     (t) => t.occurrenceDate === dateStr
@@ -1845,7 +1868,7 @@ export function DaywellCalendarModule({
                   events,
                   day,
                   effectiveCategoryFilter,
-                  searchQuery
+                  effectiveSearchQuery
                 );
                 const dayTasks = weekTaskOccurrences.filter(
                   (t) => t.occurrenceDate === dateStr
@@ -1942,21 +1965,46 @@ export function DaywellCalendarModule({
                             </button>
                           );
                         })}
-                        {dayTasks.map((occ) => (
-                          <div
-                            key={occ.id}
-                            className="flex items-center gap-2 text-[11px] text-[var(--dw-text-secondary)] py-0.5"
-                          >
-                            <Circle className="w-3 h-3 text-[var(--dw-info)] shrink-0" />
-                            <span
-                              className={`truncate ${
-                                occ.completed ? 'line-through text-[var(--dw-text-disabled)]' : ''
+                        {dayTasks.map((occ) => {
+                          const canInteract =
+                            Boolean(onNavigateToTask) ||
+                            (!occ.isProjectedOccurrence && Boolean(onToggleTask));
+                          return (
+                            <button
+                              key={occ.id}
+                              type="button"
+                              disabled={!canInteract}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                if (onNavigateToTask) {
+                                  onNavigateToTask(occ.sourceTaskId);
+                                } else if (!occ.isProjectedOccurrence && onToggleTask) {
+                                  onToggleTask(occ.sourceTaskId);
+                                }
+                              }}
+                              className={`w-full flex items-center gap-2 text-left text-[11px] text-[var(--dw-text-secondary)] py-0.5 ${
+                                canInteract
+                                  ? 'hover:text-[var(--dw-primary)] cursor-pointer'
+                                  : 'cursor-default'
                               }`}
                             >
-                              {occ.task.title}
-                            </span>
-                          </div>
-                        ))}
+                              {occ.isProjectedOccurrence ? (
+                                <Repeat className="w-3 h-3 text-[var(--dw-transfer)] shrink-0" />
+                              ) : occ.completed ? (
+                                <CheckCircle2 className="w-3 h-3 text-[var(--dw-info)] shrink-0" />
+                              ) : (
+                                <Circle className="w-3 h-3 text-[var(--dw-info)] shrink-0" />
+                              )}
+                              <span
+                                className={`truncate ${
+                                  occ.completed ? 'line-through text-[var(--dw-text-disabled)]' : ''
+                                }`}
+                              >
+                                {occ.task.title}
+                              </span>
+                            </button>
+                          );
+                        })}
                       </div>
                     )}
                   </DaywellCard>
@@ -2278,8 +2326,8 @@ export function DaywellCalendarModule({
                               />
                             )}
                           </div>
-                          <p className="text-[11px] text-[var(--dw-text-muted)] truncate flex items-center gap-2">
-                            <span>
+                          <p className="text-[11px] text-[var(--dw-text-muted)] flex items-center gap-2 min-w-0">
+                            <span className="truncate min-w-0">
                               {multiDay.isMultiDay
                                 ? `${multiDay.dateSpanLabel} · ${multiDay.contextTimeLabel}`
                                 : multiDay.contextTimeLabel}
@@ -2691,32 +2739,34 @@ export function DaywellCalendarModule({
                     allEvents={events}
                     onOpenNote={
                       onNavigateToNote
-                        ? (noteId) => {
-                            setIsModalOpen(false);
-                            setFormErrors({});
-                            onNavigateToNote(noteId);
-                          }
+                        ? (noteId) =>
+                            runAfterUnsavedCheck(() => onNavigateToNote(noteId))
                         : undefined
                     }
                     onCreateNote={() => {
-                      const res = createNoteForCalendarEvent<DaywellNote>({
-                        notes: notesRef.current,
-                        event: editingEvent,
-                      });
-                      if (!res.ok || !res.note) return;
-                      applyNotesUpdate(res.notes);
+                      const performCreate = () => {
+                        const res = createNoteForCalendarEvent<DaywellNote>({
+                          notes: notesRef.current,
+                          event: editingEvent,
+                        });
+                        if (!res.ok || !res.note) return;
+                        applyNotesUpdate(res.notes);
+                        if (onNavigateToNote) {
+                          onNavigateToNote(res.note.id);
+                        } else {
+                          triggerUndo(
+                            `Created note "${res.note.title}"`,
+                            () =>
+                              applyNotesUpdate((prev) =>
+                                prev.filter((n) => n.id !== res.note?.id)
+                              )
+                          );
+                        }
+                      };
                       if (onNavigateToNote) {
-                        setIsModalOpen(false);
-                        setFormErrors({});
-                        onNavigateToNote(res.note.id);
+                        runAfterUnsavedCheck(performCreate);
                       } else {
-                        triggerUndo(
-                          `Created note "${res.note.title}"`,
-                          () =>
-                            applyNotesUpdate((prev) =>
-                              prev.filter((n) => n.id !== res.note?.id)
-                            )
-                        );
+                        performCreate();
                       }
                     }}
                     onLinkExistingNote={(noteId, options) => {
@@ -2809,11 +2859,17 @@ export function DaywellCalendarModule({
       {/* Unsaved Changes Dialog */}
       <UnsavedChangesDialog
         isOpen={showUnsavedPrompt}
-        onContinueEditing={() => setShowUnsavedPrompt(false)}
+        onContinueEditing={() => {
+          pendingPostDiscardActionRef.current = null;
+          setShowUnsavedPrompt(false);
+        }}
         onDiscardChanges={() => {
+          const pending = pendingPostDiscardActionRef.current;
+          pendingPostDiscardActionRef.current = null;
           setShowUnsavedPrompt(false);
           setIsModalOpen(false);
           setFormErrors({});
+          pending?.();
         }}
       />
     </div>
