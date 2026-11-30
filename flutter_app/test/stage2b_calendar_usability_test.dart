@@ -378,7 +378,18 @@ void main() {
         await tester.tap(find.text('Prepare Budget Sheet'));
         await tester.pumpAndSettle();
 
-        await tester.tap(find.text('Scheduled: ${today.toIsoString()}'));
+        expect(
+          find.text(
+            'Due Date: ${SharedDateFormatter.formatDual(dueDay, useAmharic: false)}',
+          ),
+          findsOneWidget,
+        );
+        final scheduledLink = find.text(
+          'Scheduled: ${SharedDateFormatter.formatDual(today, useAmharic: false)}',
+        );
+        await tester.ensureVisible(scheduledLink);
+        await tester.pumpAndSettle();
+        await tester.tap(scheduledLink);
         await tester.pumpAndSettle();
         expect(openedCalendarDate, today);
       },

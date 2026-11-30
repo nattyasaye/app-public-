@@ -160,10 +160,27 @@ void main() {
 
         await tester.tap(find.text('Month'));
         await tester.pumpAndSettle();
+        await tester.scrollUntilVisible(
+          find.text('Alpha Meeting'),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
         expect(find.text('Alpha Meeting'), findsOneWidget);
+        await tester.scrollUntilVisible(
+          find.text('Beta Errand'),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
         expect(find.text('Beta Errand'), findsOneWidget);
 
         // Returning to Agenda retains the search query cleanly
+        await tester.scrollUntilVisible(
+          find.text('Agenda'),
+          -200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.ensureVisible(find.text('Agenda'));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Agenda'));
         await tester.pumpAndSettle();
         expect(find.text('Beta Errand'), findsOneWidget);
@@ -218,8 +235,15 @@ void main() {
         expect(find.byIcon(Icons.repeat), findsWidgets);
 
         // Tap the compact Week view stored task row (last occurrence in THIS WEEK list) to toggle completion
-        await tester.ensureVisible(find.text('Submit Audit Notes').last);
-        await tester.tap(find.text('Submit Audit Notes').last);
+        final compactTaskRow = find.text('Submit Audit Notes').last;
+        await tester.scrollUntilVisible(
+          compactTaskRow,
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.ensureVisible(compactTaskRow);
+        await tester.pumpAndSettle();
+        await tester.tap(compactTaskRow);
         await pumpUntil(
           tester,
           () => harness.tasksCtrl.state.tasks
@@ -281,6 +305,7 @@ void main() {
 
         // Tap New Note while dirty -> Unsaved changes dialog appears and creates NO orphan note on Cancel
         await tester.ensureVisible(find.text('New Note'));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('New Note'));
         await tester.pumpAndSettle();
 
@@ -295,6 +320,7 @@ void main() {
 
         // Tap existing linked note while still dirty and choose Save -> saves event edit and opens note
         await tester.ensureVisible(find.text('Prep Checklist'));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Prep Checklist'));
         await tester.pumpAndSettle();
 

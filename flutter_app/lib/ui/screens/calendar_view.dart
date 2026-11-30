@@ -677,6 +677,12 @@ class _CalendarViewState extends State<CalendarView> {
           hasReminder != initialHasReminder;
     }
 
+    var scopeAttached = false;
+    void disposeControllers() {
+      titleCtrl.dispose();
+      notesCtrl.dispose();
+    }
+
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -685,8 +691,12 @@ class _CalendarViewState extends State<CalendarView> {
           top: Radius.circular(SharedDesignTokens.radiusSheet),
         ),
       ),
-      builder: (ctx) => StatefulBuilder(
-        builder: (modalContext, setModalState) {
+      builder: (ctx) {
+        scopeAttached = true;
+        return _ModalDisposeScope(
+          onDispose: disposeControllers,
+          child: StatefulBuilder(
+            builder: (modalContext, setModalState) {
           final semantic = modalContext.daywellColors;
           final dirty = hasUnsavedChanges();
 
@@ -1079,11 +1089,14 @@ class _CalendarViewState extends State<CalendarView> {
               ),
             ),
           );
-        },
-      ),
+            },
+          ),
+        );
+      },
     );
-    titleCtrl.dispose();
-    notesCtrl.dispose();
+    if (!scopeAttached) {
+      disposeControllers();
+    }
   }
 
   String _formatReadableNoteDate(DateTime utcUpdatedAt) {
@@ -2905,15 +2918,19 @@ class _CalendarViewState extends State<CalendarView> {
                                       Row(
                                         mainAxisSize: MainAxisSize.min,
                                         children: [
-                                          Text(
-                                            CalendarViewHelpers
-                                                .formatMonthHeaderPrimary(
-                                              monthGrid,
-                                            ),
-                                            style:
-                                                textTheme.titleLarge?.copyWith(
-                                              fontWeight: FontWeight.w700,
-                                              color: semantic.textPrimary,
+                                          Flexible(
+                                            child: Text(
+                                              CalendarViewHelpers
+                                                  .formatMonthHeaderPrimary(
+                                                monthGrid,
+                                              ),
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: textTheme.titleLarge
+                                                  ?.copyWith(
+                                                fontWeight: FontWeight.w700,
+                                                color: semantic.textPrimary,
+                                              ),
                                             ),
                                           ),
                                           const SizedBox(width: 2),
@@ -3730,51 +3747,53 @@ class _CalendarCellIndicators extends StatelessWidget {
               ),
             ),
           ),
-        FittedBox(
-          fit: BoxFit.scaleDown,
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              if (visibleRhythm != null) ...[
-                DailyRhythmCalendarCellMarker(
-                  inspection: visibleRhythm,
-                  isSelected: isSelected,
-                ),
-                if (hasDots) const SizedBox(width: 2),
+        if (visibleRhythm != null || hasDots)
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                if (visibleRhythm != null) ...[
+                  DailyRhythmCalendarCellMarker(
+                    inspection: visibleRhythm,
+                    isSelected: isSelected,
+                  ),
+                  if (hasDots) const SizedBox(width: 2),
+                ],
+                if (eventIndicators.hasSingleDayEvents)
+                  Container(
+                    width: 5,
+                    height: 5,
+                    margin: const EdgeInsets.symmetric(horizontal: 1),
+                    decoration: BoxDecoration(
+                      color:
+                          isSelected ? semantic.warning : colorScheme.primary,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                if (hasStoredTasks)
+                  Container(
+                    width: 5,
+                    height: 5,
+                    margin: const EdgeInsets.symmetric(horizontal: 1),
+                    decoration: BoxDecoration(
+                      color: isSelected ? fgColor : semantic.info,
+                      shape: BoxShape.circle,
+                    ),
+                  )
+                else if (hasProjectedTasks)
+                  Container(
+                    width: 5,
+                    height: 5,
+                    margin: const EdgeInsets.symmetric(horizontal: 1),
+                    decoration: BoxDecoration(
+                      color: isSelected ? fgColor : semantic.transfer,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
               ],
-              if (eventIndicators.hasSingleDayEvents)
-                Container(
-                  width: 5,
-                  height: 5,
-                  margin: const EdgeInsets.symmetric(horizontal: 1),
-                  decoration: BoxDecoration(
-                    color: isSelected ? semantic.warning : colorScheme.primary,
-                    shape: BoxShape.circle,
-                  ),
-                ),
-              if (hasStoredTasks)
-                Container(
-                  width: 5,
-                  height: 5,
-                  margin: const EdgeInsets.symmetric(horizontal: 1),
-                  decoration: BoxDecoration(
-                    color: isSelected ? fgColor : semantic.info,
-                    shape: BoxShape.circle,
-                  ),
-                )
-              else if (hasProjectedTasks)
-                Container(
-                  width: 5,
-                  height: 5,
-                  margin: const EdgeInsets.symmetric(horizontal: 1),
-                  decoration: BoxDecoration(
-                    color: isSelected ? fgColor : semantic.transfer,
-                    shape: BoxShape.circle,
-                  ),
-                ),
-            ],
+            ),
           ),
-        ),
       ],
     );
   }
@@ -4015,4 +4034,28 @@ class _LinkExistingEventNoteSheetState
       ),
     );
   }
+}
+
+class _ModalDisposeScope extends StatefulWidget {
+  final VoidCallback onDispose;
+  final Widget child;
+
+  const _ModalDisposeScope({
+    required this.onDispose,
+    required this.child,
+  });
+
+  @override
+  State<_ModalDisposeScope> createState() => _ModalDisposeScopeState();
+}
+
+class _ModalDisposeScopeState extends State<_ModalDisposeScope> {
+  @override
+  void dispose() {
+    widget.onDispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }
