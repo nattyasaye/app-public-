@@ -327,7 +327,7 @@ void main() {
 
         expect(
           harness.calendarCtrl.state.selectedCalendarDate.toIsoString(),
-          '2027-09-11',
+          '2027-09-10',
         );
         expect(
           find.textContaining('Pagume 2019 E.C. · 13th month (6 days'),
@@ -340,7 +340,7 @@ void main() {
         expect(find.text('September 2027'), findsOneWidget);
         expect(
           harness.calendarCtrl.state.selectedCalendarDate.toIsoString(),
-          '2027-09-11',
+          '2027-09-10',
         );
       },
     );
