@@ -2079,10 +2079,10 @@ class _CalendarViewState extends State<CalendarView> {
                                   primarySystem == CalendarSystem.ethiopian
                                       ? eth.day
                                       : day.day;
-                              final secondaryCue =
-                                  primarySystem == CalendarSystem.ethiopian
-                                      ? '${day.gregorianShortMonthName} ${day.day}'
-                                      : '${eth.englishMonthName.substring(0, 3)} ${eth.day}';
+                              final secondaryCue = primarySystem ==
+                                      CalendarSystem.ethiopian
+                                  ? '${day.gregorianShortMonthName} ${day.day}'
+                                  : '${eth.englishMonthName.substring(0, 3)} ${eth.day}';
                               final effectiveSearchQuery =
                                   _viewMode == 'agenda' ? _searchQuery : '';
                               final split =
@@ -2847,16 +2847,14 @@ class _CalendarViewState extends State<CalendarView> {
           );
 
           if (query.isNotEmpty) {
-            dayTasks = dayTasks
-                .where(
-                  (t) {
-                    final title = t.task.title.toLowerCase();
-                    final rec = t.recurrenceSummary?.toLowerCase();
-                    final inRec = rec != null && rec.contains(query);
-                    return title.contains(query) || inRec;
-                  },
-                )
-                .toList(growable: false);
+            dayTasks = dayTasks.where(
+              (t) {
+                final title = t.task.title.toLowerCase();
+                final rec = t.recurrenceSummary?.toLowerCase();
+                final inRec = rec != null && rec.contains(query);
+                return title.contains(query) || inRec;
+              },
+            ).toList(growable: false);
           }
 
           final rhythmState = widget.dailyRhythmController?.state;
@@ -3152,10 +3150,11 @@ class _CalendarViewState extends State<CalendarView> {
                                       final isSelected =
                                           cellDate == selectedDate;
                                       final isToday = cellDate == today;
-                                      final secondaryLabel =
-                                          cell.secondaryDay == 1
-                                              ? '${cell.secondaryShortMonth} ${cell.secondaryDay}'
-                                              : '${cell.secondaryDay}';
+                                      final secondaryLabel = cell
+                                                  .secondaryDay ==
+                                              1
+                                          ? '${cell.secondaryShortMonth} ${cell.secondaryDay}'
+                                          : '${cell.secondaryDay}';
                                       final cellEventIndicators =
                                           CalendarViewHelpers
                                               .filterEventsForMonthCell(
@@ -3302,14 +3301,14 @@ class _CalendarViewState extends State<CalendarView> {
                     builder: (BuildContext context) {
                       final eth = selectedDate.toEthiopian();
                       final isDayToday = selectedDate == today;
-                      final primaryDateLabel =
-                          primarySystem == CalendarSystem.ethiopian
-                              ? '${selectedDate.englishWeekdayName}, ${eth.englishMonthName} ${eth.day}, ${eth.year} E.C.'
-                              : '${selectedDate.englishWeekdayName}, ${selectedDate.gregorianShortMonthName} ${selectedDate.day}, ${selectedDate.year}';
-                      final secondaryDateLabel =
-                          primarySystem == CalendarSystem.ethiopian
-                              ? '${selectedDate.gregorianShortMonthName} ${selectedDate.day}, ${selectedDate.year}'
-                              : '${eth.englishMonthName} ${eth.day}, ${eth.year} E.C.';
+                      final primaryDateLabel = primarySystem ==
+                              CalendarSystem.ethiopian
+                          ? '${selectedDate.englishWeekdayName}, ${eth.englishMonthName} ${eth.day}, ${eth.year} E.C.'
+                          : '${selectedDate.englishWeekdayName}, ${selectedDate.gregorianShortMonthName} ${selectedDate.day}, ${selectedDate.year}';
+                      final secondaryDateLabel = primarySystem ==
+                              CalendarSystem.ethiopian
+                          ? '${selectedDate.gregorianShortMonthName} ${selectedDate.day}, ${selectedDate.year}'
+                          : '${eth.englishMonthName} ${eth.day}, ${eth.year} E.C.';
                       return DaywellCard(
                         color: semantic.surfaceSubtle,
                         padding: const EdgeInsets.symmetric(
@@ -3461,16 +3460,14 @@ class _CalendarViewState extends State<CalendarView> {
                     );
 
                     if (query.isNotEmpty) {
-                      agendaTasks = agendaTasks
-                          .where(
-                            (t) {
-                              final title = t.task.title.toLowerCase();
-                              final rec = t.recurrenceSummary?.toLowerCase();
-                              final inRec = rec != null && rec.contains(query);
-                              return title.contains(query) || inRec;
-                            },
-                          )
-                          .toList();
+                      agendaTasks = agendaTasks.where(
+                        (t) {
+                          final title = t.task.title.toLowerCase();
+                          final rec = t.recurrenceSummary?.toLowerCase();
+                          final inRec = rec != null && rec.contains(query);
+                          return title.contains(query) || inRec;
+                        },
+                      ).toList();
                     }
 
                     final combined = <({
@@ -3703,9 +3700,8 @@ class _CalendarCellIndicators extends StatelessWidget {
     final bool hasDots = eventIndicators.hasSingleDayEvents ||
         hasStoredTasks ||
         hasProjectedTasks;
-    final bool hasIndicators = visibleRhythm != null ||
-        eventIndicators.hasMultiDayEvents ||
-        hasDots;
+    final bool hasIndicators =
+        visibleRhythm != null || eventIndicators.hasMultiDayEvents || hasDots;
 
     if (!hasIndicators) {
       return const SizedBox(height: 10);

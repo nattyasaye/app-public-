@@ -681,7 +681,9 @@ void main() {
         });
 
         await controller.loadAll();
-        expect(notif.staleCleanupCalls, [{'evt-kept'}]);
+        expect(notif.staleCleanupCalls, [
+          {'evt-kept'}
+        ]);
         expect(notif.calendarScheduledCalls.length, 1);
 
         // Reloading unchanged events in-session neither cleans OS orphans nor re-schedules
