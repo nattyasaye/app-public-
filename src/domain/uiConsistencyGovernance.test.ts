@@ -48,7 +48,7 @@ describe('PERMANENT UI CONSISTENCY & CROSS-PLATFORM DESIGN GOVERNANCE', () => {
     assert.strictEqual(result.passed, true);
     assert.ok(result.checkedWebFiles >= 8, 'Expected App.tsx, index.css, and Web UI components to be scanned');
     assert.ok(result.checkedFlutterFiles >= 20, 'Expected Flutter UI files to be scanned');
-    assert.strictEqual(result.flutterAllowlistCount, 4);
+    assert.strictEqual(result.flutterAllowlistCount, 2);
   });
 
   it('2. Enforces zero hardcoded hex colors in Web UI (fails closed on unallowlisted #RGB/#RRGGBB)', () => {
@@ -122,13 +122,22 @@ describe('PERMANENT UI CONSISTENCY & CROSS-PLATFORM DESIGN GOVERNANCE', () => {
         /\[flutter-unallowlisted-colors\] flutter_app\/lib\/ui\/screens\/more_view\.dart/
       );
 
-      // (c) Overflowing pre-existing allowlist maxCount fails closed
+      // (c) Graduated TasksView also fails closed on unallowlisted Colors.*, and overflowing remaining allowlist fails closed
       fs.writeFileSync(moreViewPath, originalMore, 'utf8');
       const tasksViewPath = path.join(tmpRoot, 'flutter_app', 'lib', 'ui', 'screens', 'tasks_view.dart');
+      const originalTasks = fs.readFileSync(tasksViewPath, 'utf8');
       fs.appendFileSync(tasksViewPath, '\nfinal _extraLegacyColor = Colors.amber;\n', 'utf8');
       assert.throws(
         () => checkUiConsistency({ rootDir: tmpRoot, silent: true }),
-        /\[flutter-allowlist-overflow\] flutter_app\/lib\/ui\/screens\/tasks_view\.dart/
+        /\[flutter-unallowlisted-colors\] flutter_app\/lib\/ui\/screens\/tasks_view\.dart/
+      );
+
+      fs.writeFileSync(tasksViewPath, originalTasks, 'utf8');
+      const backupViewPath = path.join(tmpRoot, 'flutter_app', 'lib', 'ui', 'screens', 'backup_view.dart');
+      fs.appendFileSync(backupViewPath, '\nfinal _extraBackupColor = Colors.amber;\n', 'utf8');
+      assert.throws(
+        () => checkUiConsistency({ rootDir: tmpRoot, silent: true }),
+        /\[flutter-allowlist-overflow\] flutter_app\/lib\/ui\/screens\/backup_view\.dart/
       );
     } finally {
       fs.rmSync(tmpRoot, { recursive: true, force: true });
@@ -157,7 +166,7 @@ describe('PERMANENT UI CONSISTENCY & CROSS-PLATFORM DESIGN GOVERNANCE', () => {
     }
   });
 
-  it('6. Migrated Flutter MoreView, DashboardView, and NotesView contain zero raw Colors.* or Color(0x...) literals', () => {
+  it('6. Migrated Flutter MoreView, DashboardView, NotesView, TasksView, QuickCaptureDialog, and DailyRhythmDashboardWidgets contain zero raw Colors.* or Color(0x...) literals', () => {
     const moreSource = fs.readFileSync(
       path.join(REPO_ROOT, 'flutter_app', 'lib', 'ui', 'screens', 'more_view.dart'),
       'utf8'
@@ -170,11 +179,26 @@ describe('PERMANENT UI CONSISTENCY & CROSS-PLATFORM DESIGN GOVERNANCE', () => {
       path.join(REPO_ROOT, 'flutter_app', 'lib', 'ui', 'screens', 'notes_view.dart'),
       'utf8'
     );
+    const tasksSource = fs.readFileSync(
+      path.join(REPO_ROOT, 'flutter_app', 'lib', 'ui', 'screens', 'tasks_view.dart'),
+      'utf8'
+    );
+    const quickCaptureSource = fs.readFileSync(
+      path.join(REPO_ROOT, 'flutter_app', 'lib', 'ui', 'widgets', 'quick_capture_dialog.dart'),
+      'utf8'
+    );
+    const dailyRhythmDashboardSource = fs.readFileSync(
+      path.join(REPO_ROOT, 'flutter_app', 'lib', 'ui', 'widgets', 'daily_rhythm_dashboard_widgets.dart'),
+      'utf8'
+    );
 
     for (const [name, src] of [
       ['more_view.dart', moreSource],
       ['dashboard_view.dart', dashboardSource],
       ['notes_view.dart', notesSource],
+      ['tasks_view.dart', tasksSource],
+      ['quick_capture_dialog.dart', quickCaptureSource],
+      ['daily_rhythm_dashboard_widgets.dart', dailyRhythmDashboardSource],
     ] as const) {
       assert.strictEqual(/Color\(\s*0x/i.test(src), false, `${name} must contain zero Color(0x...) literals`);
       const materialColors = (src.match(/\bColors\.[a-zA-Z0-9_]+/g) || []).filter(

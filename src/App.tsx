@@ -11,7 +11,9 @@ import {
   Bell,
   Repeat2,
   HardDrive,
+  ChevronDown,
   ChevronRight,
+  ChevronUp,
   Search,
   Check,
   Target,
@@ -207,15 +209,18 @@ export default function App() {
     }
   };
 
-  // Quick Capture Modal State (Figma Screen 14)
+  // Quick Capture Modal State
   const [isQuickCaptureOpen, setIsQuickCaptureOpen] = useState(false);
-  const [quickCaptureType, setQuickCaptureType] = useState<'task' | 'idea' | 'note' | 'expense' | 'reminder'>('task');
+  const [quickCaptureType, setQuickCaptureType] = useState<
+    'general' | 'task' | 'idea' | 'note' | 'expense' | 'reminder'
+  >('general');
   const [quickCaptureInput, setQuickCaptureInput] = useState('');
   const [quickCaptureExpenseAccount, setQuickCaptureExpenseAccount] = useState('CBE');
   const [quickCaptureToast, setQuickCaptureToast] = useState<string | null>(null);
   const [quickCaptureError, setQuickCaptureError] = useState<string | null>(null);
   const [showUnsavedQuickCapture, setShowUnsavedQuickCapture] = useState(false);
   const [isSubmittingQuickCapture, setIsSubmittingQuickCapture] = useState(false);
+  const [showTodayFinanceDetails, setShowTodayFinanceDetails] = useState(false);
   const [sharedFoundationToast, setSharedFoundationToast] = useState<string | null>(null);
   const [financeComposerPrefill, setFinanceComposerPrefill] =
     useState<FinanceComposerPrefill | null>(null);
@@ -753,6 +758,7 @@ export default function App() {
       setShowUnsavedQuickCapture(true);
     } else {
       setIsQuickCaptureOpen(false);
+      setQuickCaptureType('general');
       setQuickCaptureError(null);
     }
   };
@@ -935,6 +941,7 @@ export default function App() {
       setIsSubmittingQuickCapture(false);
       setIsQuickCaptureOpen(false);
       setQuickCaptureInput('');
+      setQuickCaptureType('general');
       setQuickCaptureToast(
         `Recorded ${formatBirr(built.simpleTransaction.amountCents)}: "${built.simpleTransaction.description}" to ${built.targetAccount.name}`
       );
@@ -961,6 +968,7 @@ export default function App() {
       setIsSubmittingQuickCapture(false);
       setIsQuickCaptureOpen(false);
       setQuickCaptureInput('');
+      setQuickCaptureType('general');
       setQuickCaptureToast(
         `Saved note "${previewTitle.slice(0, 24)}${previewTitle.length > 24 ? '...' : ''}" to Notes`
       );
@@ -988,13 +996,19 @@ export default function App() {
       setIsSubmittingQuickCapture(false);
       setIsQuickCaptureOpen(false);
       setQuickCaptureInput('');
+      setQuickCaptureType('general');
       setQuickCaptureToast(`Scheduled reminder "${text.slice(0, 24)}..." on Calendar`);
       setTimeout(() => setQuickCaptureToast(null), 3000);
       return;
     }
 
-    // Default ('task' | 'idea'): Stage in Shared Inbox without auto-creating duplicate Task records
-    const captureCategory = quickCaptureType === 'idea' ? 'idea' : 'task';
+    // Default ('general' | 'task' | 'idea'): Stage in Shared Inbox without auto-creating duplicate Task records
+    const captureCategory =
+      quickCaptureType === 'idea'
+        ? 'idea'
+        : quickCaptureType === 'task'
+        ? 'task'
+        : 'general';
     const captured = inboxService.captureQuickThought({
       rawText: text,
       category: captureCategory,
@@ -1010,8 +1024,11 @@ export default function App() {
     setIsSubmittingQuickCapture(false);
     setIsQuickCaptureOpen(false);
     setQuickCaptureInput('');
+    setQuickCaptureType('general');
     setQuickCaptureToast(
-      `Saved "${text.slice(0, 28)}..." to Inbox — organize in Tasks`
+      captureCategory === 'general'
+        ? `Saved "${text.slice(0, 28)}..." to Inbox for triage`
+        : `Saved "${text.slice(0, 28)}..." to Inbox — organize in Tasks`
     );
     setTimeout(() => setQuickCaptureToast(null), 3000);
   };
@@ -1443,8 +1460,8 @@ export default function App() {
               {/* SCREEN 01: TODAY DASHBOARD */}
               {activeScreen === 'today' && (
                 <div className="space-y-4">
-                  {/* Header */}
-                  <div className="flex items-start justify-between pt-1">
+                  {/* Header: Calm Date Context without Duplicate Shell Buttons */}
+                  <div className="flex items-end justify-between gap-3 pt-1">
                     <div>
                       <div className="dw-type-caption font-bold tracking-wider text-[var(--dw-text-muted)] uppercase">
                         {`${todayCal.englishWeekdayName}, ${todayCal.gregorianShortMonthName} ${todayCal.day}, ${todayCal.year}`}
@@ -1456,78 +1473,14 @@ export default function App() {
                         Today
                       </h1>
                     </div>
-                    <div className="flex items-center gap-1.5">
-                      <DaywellIconButton
-                        label="Filter options"
-                        tone="muted"
-                        onClick={() => navigateTo('more')}
-                        icon={<SlidersHorizontal className="w-5 h-5" />}
-                      />
-                      <DaywellIconButton
-                        label="Quick capture"
-                        tone="primary"
-                        onClick={() => setIsQuickCaptureOpen(true)}
-                        icon={<Plus className="w-5 h-5 stroke-[2.5]" />}
-                      />
-                    </div>
-                  </div>
-
-                  {/* Hero Greeting */}
-                  <div className="pt-1">
-                    <h2 className="dw-type-heading text-[var(--dw-text-primary)]">
-                      Good morning, {userProfile.name || 'Friend'}
-                    </h2>
-                    <p className="dw-type-body-compact text-[var(--dw-text-muted)] mt-0.5">
-                      A little focus. A little more room.
-                    </p>
-                  </div>
-
-                  {/* Core 4-Module Quick Launcher */}
-                  <div className="grid grid-cols-4 gap-2 pt-1">
-                    <button
-                      type="button"
-                      onClick={() => navigateTo('tasks')}
-                      className="p-2.5 bg-[var(--dw-card)] rounded-[var(--dw-radius-lg)] border border-[var(--dw-border)] text-center hover:border-[var(--dw-primary)] transition-all shadow-2xs cursor-pointer"
-                    >
-                      <CheckCircle2 className="w-4 h-4 text-[var(--dw-income)] mx-auto" />
-                      <span className="block text-[11px] font-bold text-[var(--dw-text-primary)] mt-1">To-Do</span>
-                      <span className="block text-[9px] text-[var(--dw-text-muted)] dw-type-numeric-body">
-                        {taskOverview.remainingCount} remaining
+                    {userProfile.name && userProfile.name !== 'Friend' && (
+                      <span className="text-xs font-medium text-[var(--dw-text-muted)] pb-1">
+                        {userProfile.name}
                       </span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => navigateTo('calendar')}
-                      className="p-2.5 bg-[var(--dw-card)] rounded-[var(--dw-radius-lg)] border border-[var(--dw-border)] text-center hover:border-[var(--dw-primary)] transition-all shadow-2xs cursor-pointer"
-                    >
-                      <CalendarDays className="w-4 h-4 text-[var(--dw-info)] mx-auto" />
-                      <span className="block text-[11px] font-bold text-[var(--dw-text-primary)] mt-1">Calendar</span>
-                      <span className="block text-[9px] text-[var(--dw-text-muted)]">Dual view</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => navigateTo('finance')}
-                      className="p-2.5 bg-[var(--dw-card)] rounded-[var(--dw-radius-lg)] border border-[var(--dw-border)] text-center hover:border-[var(--dw-primary)] transition-all shadow-2xs cursor-pointer"
-                    >
-                      <Wallet className="w-4 h-4 text-[var(--dw-warning)] mx-auto" />
-                      <span className="block text-[11px] font-bold text-[var(--dw-text-primary)] mt-1">Finance</span>
-                      <span className="block text-[9px] text-[var(--dw-text-muted)]">Ledger</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => navigateTo('notes')}
-                      className="p-2.5 bg-[var(--dw-card)] rounded-[var(--dw-radius-lg)] border border-[var(--dw-border)] text-center hover:border-[var(--dw-primary)] transition-all shadow-2xs cursor-pointer"
-                    >
-                      <NotebookPen className="w-4 h-4 text-[var(--dw-primary)] mx-auto" />
-                      <span className="block text-[11px] font-bold text-[var(--dw-text-primary)] mt-1">Notes</span>
-                      <span className="block text-[9px] text-[var(--dw-text-muted)]">Autosave</span>
-                    </button>
+                    )}
                   </div>
 
-                  {/* Central Daily Rhythm Overview */}
+                  {/* Central Daily Rhythm Check-In */}
                   <DailyRhythmDashboardCard
                     overview={dailyRhythmOverview}
                     errorMessage={faithError}
@@ -1554,16 +1507,16 @@ export default function App() {
                         : 'space-y-4'
                     }
                   >
-                    {/* Primary Operational Column: Tasks Overview, Project Progress, Inbox */}
+                    {/* Primary Operational Column: Tasks, Schedule & Inbox Triage */}
                     <div
                       className={
                         viewMode === 'desktop'
-                          ? 'lg:col-span-7 space-y-4 lg:order-2 order-1'
+                          ? 'lg:col-span-7 space-y-4 lg:order-1 order-1'
                           : 'space-y-4'
                       }
                     >
-                      {/* Live Task Overview, Today's Plan & Priorities */}
-                      <div className="space-y-2.5 pt-1">
+                      {/* Live Task Overview, My Day Summary & Up Next */}
+                      <div className="space-y-2.5">
                         <DaywellSectionHeader
                           title="Tasks Overview"
                           count={taskOverview.remainingCount > 0 ? taskOverview.remainingCount : undefined}
@@ -1585,13 +1538,8 @@ export default function App() {
                             label="Overall task completion"
                           />
 
-                          <div
-                            className={`grid gap-1.5 ${
-                              viewMode === 'desktop'
-                                ? 'grid-cols-3 sm:grid-cols-5'
-                                : 'grid-cols-3'
-                            }`}
-                          >
+                          {/* Compact Attention Counts */}
+                          <div className="flex flex-wrap gap-1.5">
                             {[
                               {
                                 key: 'overdue',
@@ -1599,7 +1547,7 @@ export default function App() {
                                 count: taskOverview.overdueCount,
                                 toneClass:
                                   taskOverview.overdueCount > 0
-                                    ? 'bg-[var(--dw-error-container)] text-[var(--dw-on-error-container)] border-[var(--dw-error)]/25'
+                                    ? 'bg-[var(--dw-error-container)] text-[var(--dw-on-error-container)] border-[var(--dw-error)]/30 font-bold'
                                     : 'bg-[var(--dw-surface-subtle)] text-[var(--dw-text-secondary)] border-[var(--dw-border)]',
                                 onClick: () => openTasksFromDashboard('overdue'),
                               },
@@ -1609,7 +1557,7 @@ export default function App() {
                                 count: taskOverview.dueTodayCount,
                                 toneClass:
                                   taskOverview.dueTodayCount > 0
-                                    ? 'bg-[var(--dw-warning-container)] text-[var(--dw-on-warning-container)] border-[var(--dw-warning)]/25'
+                                    ? 'bg-[var(--dw-warning-container)] text-[var(--dw-on-warning-container)] border-[var(--dw-warning)]/30 font-bold'
                                     : 'bg-[var(--dw-surface-subtle)] text-[var(--dw-text-secondary)] border-[var(--dw-border)]',
                                 onClick: () => openTasksFromDashboard('active', 'today'),
                               },
@@ -1618,7 +1566,7 @@ export default function App() {
                                 label: 'Upcoming',
                                 count: taskOverview.upcomingCount,
                                 toneClass:
-                                  'bg-[var(--dw-info-container)] text-[var(--dw-on-info-container)] border-[var(--dw-info)]/20',
+                                  'bg-[var(--dw-surface-subtle)] text-[var(--dw-text-secondary)] border-[var(--dw-border)]',
                                 onClick: () => openTasksFromDashboard('upcoming'),
                               },
                               {
@@ -1626,7 +1574,7 @@ export default function App() {
                                 label: 'Completed',
                                 count: taskOverview.completedCount,
                                 toneClass:
-                                  'bg-[var(--dw-success-container)] text-[var(--dw-on-success-container)] border-[var(--dw-success)]/20',
+                                  'bg-[var(--dw-surface-subtle)] text-[var(--dw-text-secondary)] border-[var(--dw-border)]',
                                 onClick: () => openTasksFromDashboard('completed'),
                               },
                               {
@@ -1642,19 +1590,17 @@ export default function App() {
                                 key={item.key}
                                 type="button"
                                 onClick={item.onClick}
-                                className={`rounded-[var(--dw-radius-md)] border px-1.5 py-2 text-center transition-opacity hover:opacity-90 cursor-pointer ${item.toneClass}`}
+                                className={`inline-flex items-center gap-1.5 rounded-[var(--dw-radius-md)] border px-2.5 py-1.5 text-[11px] transition-opacity hover:opacity-90 cursor-pointer ${item.toneClass}`}
                               >
-                                <span className="block text-sm font-extrabold dw-type-numeric-body">
+                                <span className="dw-type-numeric-body font-extrabold">
                                   {item.count}
                                 </span>
-                                <span className="block text-[10px] font-semibold leading-tight mt-0.5 truncate">
-                                  {item.label}
-                                </span>
+                                <span className="font-semibold">{item.label}</span>
                               </button>
                             ))}
                           </div>
 
-                          {/* Today's Planned Tasks (My Day) */}
+                          {/* Today's Planned Tasks (My Day) — Distinct from Daily Rhythm */}
                           <div
                             role="button"
                             tabIndex={0}
@@ -1682,7 +1628,7 @@ export default function App() {
                             </div>
                             {taskOverview.todayPlan.totalPlannedCount === 0 ? (
                               <p className="text-[11px] text-[var(--dw-text-muted)]">
-                                No tasks planned for today yet. Tap to choose priorities in My Day.
+                                No tasks planned for today yet. Choose intentions in My Day.
                               </p>
                             ) : (
                               <>
@@ -1827,8 +1773,238 @@ export default function App() {
                         </DaywellCard>
                       </div>
 
+                      {/* Shared Today's Schedule Calendar Section (Live Store) */}
+                      <DashboardCalendarSection
+                        events={calendarEvents}
+                        onOpenCalendar={() => {
+                          setRequestedCalendarFocus({
+                            dateStr: CalendarDate.today().toIsoString(),
+                            nonce: Date.now(),
+                          });
+                          navigateTo('calendar');
+                        }}
+                        onOpenEvent={(ev) => {
+                          setRequestedCalendarFocus({
+                            dateStr: CalendarDate.today().toIsoString(),
+                            eventId: ev.id,
+                            nonce: Date.now(),
+                          });
+                          navigateTo('calendar');
+                        }}
+                      />
+
+                      {/* Shared Quick Capture Inbox Section (Live Store) */}
+                      <div className="space-y-2">
+                        <DaywellSectionHeader
+                          title="Inbox Captures"
+                          count={unprocessedInboxItems.length > 0 ? unprocessedInboxItems.length : undefined}
+                          actionLabel="Review Inbox"
+                          onActionPressed={() => {
+                            setRequestedTasksFilter({ filter: 'inbox', nonce: Date.now() });
+                            setTasksSubTab('tasks');
+                            navigateTo('tasks');
+                          }}
+                        />
+                        <DaywellCard padding="compact" className="space-y-2">
+                          <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--dw-text-secondary)]">
+                            <span>
+                              {unprocessedInboxItems.length === 0
+                                ? `Inbox is clear · ${processedInboxCount} processed`
+                                : `${unprocessedInboxItems.length} waiting for triage · ${processedInboxCount} processed`}
+                            </span>
+                            <DaywellButton
+                              label="Quick capture"
+                              variant="text"
+                              size="compact"
+                              onClick={() => setIsQuickCaptureOpen(true)}
+                            />
+                          </div>
+                          {unprocessedInboxItems.length > 0 && (
+                            <div className="space-y-1.5 pt-1 border-t border-[var(--dw-divider)]">
+                              {unprocessedInboxItems.slice(0, 3).map((item) => (
+                                <div
+                                  key={item.id}
+                                  onClick={() => {
+                                    setRequestedTasksFilter({ filter: 'inbox', nonce: Date.now() });
+                                    setTasksSubTab('tasks');
+                                    navigateTo('tasks');
+                                  }}
+                                  className="flex items-start justify-between gap-2 py-1 border-t border-[var(--dw-divider)] first:border-t-0 first:pt-0 cursor-pointer"
+                                >
+                                  <p className="text-xs font-medium text-[var(--dw-text-primary)] line-clamp-2 flex-1 min-w-0">
+                                    {item.rawText}
+                                  </p>
+                                  <DaywellStatusBadge
+                                    tone="info"
+                                    showIcon={false}
+                                    label={INBOX_CATEGORY_LABELS[item.category].toUpperCase()}
+                                  />
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </DaywellCard>
+                      </div>
+                    </div>
+
+                    {/* Context & Financial Standing Column: Safe Harbor, Projects & Recent Notes */}
+                    <div
+                      className={
+                        viewMode === 'desktop'
+                          ? 'lg:col-span-5 space-y-4 lg:order-2 order-2'
+                          : 'space-y-4'
+                      }
+                    >
+                      {/* Concise Safe Harbor Summary (Detailed Breakdown Collapsible) */}
+                      <DaywellCard padding="md" radius="xl" className="space-y-2.5">
+                        <div className="flex items-center justify-between gap-2 text-[10px] font-bold tracking-wider uppercase">
+                          <span
+                            className={
+                              todaySafeHarbor.isShortfall
+                                ? 'text-[var(--dw-on-expense-container)]'
+                                : 'text-[var(--dw-text-muted)]'
+                            }
+                          >
+                            {todaySafeHarbor.isShortfall ? 'SHORTFALL · ' : ''}AVAILABLE TO SPEND (H:{' '}
+                            {todaySafeHarbor.planningPeriodEndIso})
+                          </span>
+                        </div>
+                        <div className="flex items-baseline justify-between gap-2">
+                          <span
+                            className={`dw-type-numeric-hero ${
+                              todaySafeHarbor.isShortfall
+                                ? 'text-[var(--dw-on-expense-container)]'
+                                : 'text-[var(--dw-text-primary)]'
+                            }`}
+                          >
+                            {(todaySafeHarbor.availableToSpendCents / 100).toLocaleString('en-US', {
+                              minimumFractionDigits: 2,
+                              maximumFractionDigits: 2,
+                            })}{' '}
+                            <span className="text-sm font-bold text-[var(--dw-primary)]">
+                              ETB
+                            </span>
+                          </span>
+                          <DaywellButton
+                            label="View ledger"
+                            variant="text"
+                            size="compact"
+                            trailingIcon={<ChevronRight className="w-3.5 h-3.5" />}
+                            onClick={() => navigateTo('finance')}
+                          />
+                        </div>
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--dw-text-secondary)] tabular-nums">
+                          <span>
+                            Cash {formatBirr(todaySafeHarbor.liquidCashCents)} · Due{' '}
+                            {formatBirr(
+                              todaySafeHarbor.duePayablesCents +
+                                todaySafeHarbor.dueNonDebtCommitmentsCents
+                            )}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setShowTodayFinanceDetails((prev) => !prev)}
+                            className="inline-flex items-center gap-1 font-semibold text-[var(--dw-primary)] hover:underline cursor-pointer"
+                          >
+                            {showTodayFinanceDetails ? 'Hide details' : 'Details'}
+                            {showTodayFinanceDetails ? (
+                              <ChevronUp className="w-3.5 h-3.5" />
+                            ) : (
+                              <ChevronDown className="w-3.5 h-3.5" />
+                            )}
+                          </button>
+                        </div>
+
+                        {(todaySafeHarbor.prepaidCardCreditCents > 0 ||
+                          todaySafeHarbor.unverifiedLegacyPaidCount > 0) && (
+                          <div className="text-[11px] text-[var(--dw-text-muted)] flex flex-wrap gap-x-3 gap-y-0.5 tabular-nums">
+                            {todaySafeHarbor.prepaidCardCreditCents > 0 && (
+                              <span className="text-[var(--dw-on-income-container)] font-medium">
+                                Includes +{formatBirr(todaySafeHarbor.prepaidCardCreditCents)} Prepaid
+                                Credit
+                              </span>
+                            )}
+                            {todaySafeHarbor.unverifiedLegacyPaidCount > 0 && (
+                              <span className="text-[var(--dw-on-warning-container)]">
+                                {todaySafeHarbor.unverifiedLegacyPaidCount} unverified legacy bill(s)
+                              </span>
+                            )}
+                          </div>
+                        )}
+
+                        {showTodayFinanceDetails && (
+                          <div className="pt-2 space-y-2 border-t border-[var(--dw-divider)]">
+                            <div className="grid grid-cols-2 gap-1.5 text-[11px] text-[var(--dw-text-secondary)] tabular-nums">
+                              <div>
+                                Liquid cash:{' '}
+                                <span className="font-semibold text-[var(--dw-text-primary)]">
+                                  {formatBirr(todaySafeHarbor.liquidCashCents)}
+                                </span>
+                              </div>
+                              <div>
+                                Commitments:{' '}
+                                <span className="font-semibold text-[var(--dw-text-primary)]">
+                                  {formatBirr(
+                                    todaySafeHarbor.duePayablesCents +
+                                      todaySafeHarbor.dueNonDebtCommitmentsCents
+                                  )}
+                                </span>
+                              </div>
+                              {todaySafeHarbor.virtualSavingsReservedCents > 0 && (
+                                <div>
+                                  Reserved goals:{' '}
+                                  <span className="font-semibold text-[var(--dw-text-primary)]">
+                                    {formatBirr(todaySafeHarbor.virtualSavingsReservedCents)}
+                                  </span>
+                                </div>
+                              )}
+                              {todaySafeHarbor.shortTermCreditOwedCents > 0 && (
+                                <div>
+                                  Short-term credit:{' '}
+                                  <span className="font-semibold text-[var(--dw-text-primary)]">
+                                    {formatBirr(todaySafeHarbor.shortTermCreditOwedCents)}
+                                  </span>
+                                </div>
+                              )}
+                            </div>
+
+                            {todayFinanceSummary.recentEntries.length > 0 && (
+                              <div className="pt-2 space-y-1.5 border-t border-[var(--dw-divider)]">
+                                <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--dw-text-muted)]">
+                                  Recent activity
+                                </div>
+                                {todayFinanceSummary.recentEntries.map(({ entry, formattedAmount }) => (
+                                  <div
+                                    key={entry.id}
+                                    className={`flex items-center justify-between gap-2 text-[11px] ${
+                                      entry.isVoided ? 'opacity-55' : ''
+                                    }`}
+                                  >
+                                    <div className="min-w-0 flex items-center gap-1.5">
+                                      <span
+                                        className={`truncate font-medium text-[var(--dw-text-primary)] ${
+                                          entry.isVoided ? 'line-through' : ''
+                                        }`}
+                                      >
+                                        {entry.description}
+                                      </span>
+                                      {entry.isVoided && (
+                                        <DaywellStatusBadge tone="neutral" showIcon={false} label="Voided" />
+                                      )}
+                                    </div>
+                                    <span className="dw-type-mono font-semibold text-[var(--dw-text-secondary)] shrink-0">
+                                      {formattedAmount}
+                                    </span>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </DaywellCard>
+
                       {/* Live Project Progress Summary */}
-                      <div className="space-y-2 pt-1">
+                      <div className="space-y-2">
                         <DaywellSectionHeader
                           title="Project Progress"
                           count={
@@ -1844,13 +2020,13 @@ export default function App() {
                             <DaywellEmptyState
                               icon={<Layers className="w-6 h-6" />}
                               message="No active projects yet"
-                              subtitle="Group related tasks and milestones into a project to track completion."
+                              subtitle="Group related tasks and milestones into a project."
                               actionLabel="Open Projects"
                               onActionPressed={() => openProjectsFromDashboard(null)}
                             />
                           </DaywellCard>
                         ) : (
-                          <DaywellCard padding="md" radius="lg" className="space-y-3">
+                          <DaywellCard padding="md" radius="lg" className="space-y-2.5">
                             <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--dw-text-secondary)] dw-type-numeric-body">
                               <span>
                                 {projectsOverview.completedTasks}/{projectsOverview.totalTasks}{' '}
@@ -1864,8 +2040,8 @@ export default function App() {
                                 </span>
                               )}
                             </div>
-                            <div className="space-y-2.5">
-                              {projectsOverview.projects.slice(0, 4).map((item) => (
+                            <div className="space-y-2">
+                              {projectsOverview.projects.slice(0, 3).map((item) => (
                                 <div
                                   key={item.project.id}
                                   role="button"
@@ -1924,9 +2100,9 @@ export default function App() {
                                 </div>
                               ))}
                             </div>
-                            {projectsOverview.totalProjectsCount > 4 && (
+                            {projectsOverview.totalProjectsCount > 3 && (
                               <DaywellButton
-                                label={`+ ${projectsOverview.totalProjectsCount - 4} more projects`}
+                                label={`+ ${projectsOverview.totalProjectsCount - 3} more projects`}
                                 variant="text"
                                 size="compact"
                                 onClick={() => openProjectsFromDashboard(null)}
@@ -1935,26 +2111,6 @@ export default function App() {
                           </DaywellCard>
                         )}
                       </div>
-
-                      {/* Shared Today's Schedule Calendar Section (Live Store) */}
-                      <DashboardCalendarSection
-                        events={calendarEvents}
-                        onOpenCalendar={() => {
-                          setRequestedCalendarFocus({
-                            dateStr: CalendarDate.today().toIsoString(),
-                            nonce: Date.now(),
-                          });
-                          navigateTo('calendar');
-                        }}
-                        onOpenEvent={(ev) => {
-                          setRequestedCalendarFocus({
-                            dateStr: CalendarDate.today().toIsoString(),
-                            eventId: ev.id,
-                            nonce: Date.now(),
-                          });
-                          navigateTo('calendar');
-                        }}
-                      />
 
                       {/* Shared Recent Notes Section (Live Store) */}
                       <DashboardRecentNotesSection
@@ -1966,170 +2122,18 @@ export default function App() {
                         onOpenAllNotes={() => navigateTo('notes')}
                       />
 
-                      {/* Shared Quick Capture Inbox Section (Live Store) */}
-                      <div className="space-y-2 pt-1">
-                        <DaywellSectionHeader
-                          title="Inbox Captures"
-                          count={unprocessedInboxItems.length > 0 ? unprocessedInboxItems.length : undefined}
-                          actionLabel="Review Inbox"
-                          onActionPressed={() => {
-                            setRequestedTasksFilter({ filter: 'inbox', nonce: Date.now() });
-                            setTasksSubTab('tasks');
-                            navigateTo('tasks');
-                          }}
-                        />
-                        <DaywellCard padding="compact" className="space-y-2">
-                          <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--dw-text-secondary)]">
-                            <span>
-                              {unprocessedInboxItems.length} unorganized · {processedInboxCount} processed
-                            </span>
-                            <DaywellButton
-                              label="Quick capture"
-                              variant="text"
-                              size="compact"
-                              onClick={() => setIsQuickCaptureOpen(true)}
-                            />
-                          </div>
-                          {inboxItems.length === 0 ? (
-                            <p className="text-xs text-[var(--dw-text-muted)] text-center py-1.5">
-                              Inbox is clear. Use Quick Capture to save tasks, ideas, notes, or expenses fast.
-                            </p>
-                          ) : unprocessedInboxItems.length === 0 ? (
-                            <p className="text-xs font-semibold text-[var(--dw-primary)] py-1">
-                              All captured items have been processed.
-                            </p>
-                          ) : (
-                            <div className="space-y-1.5">
-                              {unprocessedInboxItems.slice(0, 3).map((item) => (
-                                <div
-                                  key={item.id}
-                                  onClick={() => {
-                                    setRequestedTasksFilter({ filter: 'inbox', nonce: Date.now() });
-                                    setTasksSubTab('tasks');
-                                    navigateTo('tasks');
-                                  }}
-                                  className="flex items-start justify-between gap-2 py-1 border-t border-[var(--dw-divider)] first:border-t-0 first:pt-0 cursor-pointer"
-                                >
-                                  <p className="text-xs font-medium text-[var(--dw-text-primary)] line-clamp-2 flex-1 min-w-0">
-                                    {item.rawText}
-                                  </p>
-                                  <DaywellStatusBadge
-                                    tone="info"
-                                    showIcon={false}
-                                    label={INBOX_CATEGORY_LABELS[item.category].toUpperCase()}
-                                  />
-                                </div>
-                              ))}
-                            </div>
-                          )}
-                        </DaywellCard>
+                      {/* Quiet Local Storage Footer Link */}
+                      <div className="flex justify-end pt-1">
+                        <button
+                          type="button"
+                          onClick={() => navigateTo('sync_backup')}
+                          className="inline-flex items-center gap-1.5 text-[11px] text-[var(--dw-text-muted)] hover:text-[var(--dw-text-primary)] transition-colors cursor-pointer"
+                        >
+                          <HardDrive className="w-3.5 h-3.5 shrink-0" />
+                          <span>Saved on this device · Local backup</span>
+                          <ChevronRight className="w-3.5 h-3.5 shrink-0" />
+                        </button>
                       </div>
-                    </div>
-
-                    {/* Finance & Storage Column */}
-                    <div
-                      className={
-                        viewMode === 'desktop'
-                          ? 'lg:col-span-5 space-y-4 lg:order-1 order-2'
-                          : 'space-y-4'
-                      }
-                    >
-                      {/* Safe Harbor v7 Hero Snippet (Live Finance Data) */}
-                      <DaywellCard padding="md" radius="xl" className="space-y-2">
-                        <div className="flex items-center justify-between text-[10px] font-bold tracking-wider uppercase">
-                          <span
-                            className={
-                              todaySafeHarbor.isShortfall
-                                ? 'text-[var(--dw-on-expense-container)]'
-                                : 'text-[var(--dw-text-muted)]'
-                            }
-                          >
-                            {todaySafeHarbor.isShortfall ? 'SHORTFALL · ' : ''}AVAILABLE TO SPEND (H:{' '}
-                            {todaySafeHarbor.planningPeriodEndIso})
-                          </span>
-                        </div>
-                        <div className="flex items-baseline justify-between gap-2 mt-0.5">
-                          <span
-                            className={`dw-type-numeric-hero ${
-                              todaySafeHarbor.isShortfall
-                                ? 'text-[var(--dw-on-expense-container)]'
-                                : 'text-[var(--dw-text-primary)]'
-                            }`}
-                          >
-                            {(todaySafeHarbor.availableToSpendCents / 100).toLocaleString('en-US', {
-                              minimumFractionDigits: 2,
-                              maximumFractionDigits: 2,
-                            })}{' '}
-                            <span className="text-sm font-bold text-[var(--dw-primary)]">
-                              ETB
-                            </span>
-                          </span>
-                          <DaywellButton
-                            label="View ledger"
-                            variant="text"
-                            size="compact"
-                            trailingIcon={<ChevronRight className="w-3.5 h-3.5" />}
-                            onClick={() => navigateTo('finance')}
-                          />
-                        </div>
-                        {(todaySafeHarbor.prepaidCardCreditCents > 0 ||
-                          todaySafeHarbor.unverifiedLegacyPaidCount > 0) && (
-                          <div className="text-[11px] text-[var(--dw-text-muted)] flex flex-wrap gap-x-3 gap-y-0.5 tabular-nums">
-                            {todaySafeHarbor.prepaidCardCreditCents > 0 && (
-                              <span className="text-[var(--dw-on-income-container)] font-medium">
-                                Includes +{formatBirr(todaySafeHarbor.prepaidCardCreditCents)} Prepaid
-                                Credit
-                              </span>
-                            )}
-                            {todaySafeHarbor.unverifiedLegacyPaidCount > 0 && (
-                              <span className="text-[var(--dw-on-warning-container)]">
-                                {todaySafeHarbor.unverifiedLegacyPaidCount} unverified legacy bill(s)
-                              </span>
-                            )}
-                          </div>
-                        )}
-                        {todayFinanceSummary.recentEntries.length > 0 && (
-                          <div className="pt-2 space-y-1.5 border-t border-[var(--dw-divider)]">
-                            {todayFinanceSummary.recentEntries.map(({ entry, formattedAmount }) => (
-                              <div
-                                key={entry.id}
-                                className={`flex items-center justify-between gap-2 text-[11px] ${
-                                  entry.isVoided ? 'opacity-55' : ''
-                                }`}
-                              >
-                                <div className="min-w-0 flex items-center gap-1.5">
-                                  <span
-                                    className={`truncate font-medium text-[var(--dw-text-primary)] ${
-                                      entry.isVoided ? 'line-through' : ''
-                                    }`}
-                                  >
-                                    {entry.description}
-                                  </span>
-                                  {entry.isVoided && (
-                                    <DaywellStatusBadge tone="neutral" showIcon={false} label="Voided" />
-                                  )}
-                                </div>
-                                <span className="dw-type-mono font-semibold text-[var(--dw-text-secondary)] shrink-0">
-                                  {formattedAmount}
-                                </span>
-                              </div>
-                            ))}
-                          </div>
-                        )}
-                      </DaywellCard>
-
-                      {/* Device Storage & Local Export Link */}
-                      <DaywellCard
-                        padding="compact"
-                        onClick={() => navigateTo('sync_backup')}
-                        className="flex items-center justify-between text-xs text-[var(--dw-text-secondary)]"
-                      >
-                        <div className="flex items-center gap-2 min-w-0">
-                          <HardDrive className="w-3.5 h-3.5 text-[var(--dw-text-muted)] shrink-0" />
-                          <span className="truncate">Saved on this device · Local backup</span>
-                        </div>
-                        <ChevronRight className="w-3.5 h-3.5 text-[var(--dw-text-muted)] shrink-0" />
-                      </DaywellCard>
                     </div>
                   </div>
                 </div>
@@ -3146,7 +3150,7 @@ export default function App() {
               </div>
             </div>
 
-            {/* SCREEN 14: QUICK CAPTURE OVERLAY */}
+            {/* SCREEN 14: QUICK CAPTURE OVERLAY (Input-First Stage 2) */}
             {isQuickCaptureOpen && (
               <div
                 role="dialog"
@@ -3178,80 +3182,13 @@ export default function App() {
                     />
                   </div>
 
-                  {/* Type Selector Pills */}
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setQuickCaptureType('task')}
-                      className={`text-xs px-3.5 py-1.5 rounded-[var(--dw-radius-full)] font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${
-                        quickCaptureType === 'task'
-                          ? 'bg-[var(--dw-primary-container)] text-[var(--dw-on-primary-container)] border border-[var(--dw-primary)]'
-                          : 'bg-[var(--dw-surface-subtle)] text-[var(--dw-text-secondary)] border border-transparent'
-                      }`}
-                    >
-                      <CheckSquare className="w-3.5 h-3.5" />
-                      Task
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setQuickCaptureType('idea')}
-                      className={`text-xs px-3.5 py-1.5 rounded-[var(--dw-radius-full)] font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${
-                        quickCaptureType === 'idea'
-                          ? 'bg-[var(--dw-primary-container)] text-[var(--dw-on-primary-container)] border border-[var(--dw-primary)]'
-                          : 'bg-[var(--dw-surface-subtle)] text-[var(--dw-text-secondary)] border border-transparent'
-                      }`}
-                    >
-                      <Sparkles className="w-3.5 h-3.5" />
-                      Idea
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setQuickCaptureType('expense');
-                        setQuickCaptureInput('450 ETB groceries');
-                      }}
-                      className={`text-xs px-3.5 py-1.5 rounded-[var(--dw-radius-full)] font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${
-                        quickCaptureType === 'expense'
-                          ? 'bg-[var(--dw-primary-container)] text-[var(--dw-on-primary-container)] border border-[var(--dw-primary)]'
-                          : 'bg-[var(--dw-surface-subtle)] text-[var(--dw-text-secondary)] border border-transparent'
-                      }`}
-                    >
-                      <Wallet className="w-3.5 h-3.5" />
-                      Expense
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setQuickCaptureType('note')}
-                      className={`text-xs px-3.5 py-1.5 rounded-[var(--dw-radius-full)] font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${
-                        quickCaptureType === 'note'
-                          ? 'bg-[var(--dw-primary-container)] text-[var(--dw-on-primary-container)] border border-[var(--dw-primary)]'
-                          : 'bg-[var(--dw-surface-subtle)] text-[var(--dw-text-secondary)] border border-transparent'
-                      }`}
-                    >
-                      <FileText className="w-3.5 h-3.5" />
-                      Note
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setQuickCaptureType('reminder')}
-                      className={`text-xs px-3.5 py-1.5 rounded-[var(--dw-radius-full)] font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${
-                        quickCaptureType === 'reminder'
-                          ? 'bg-[var(--dw-primary-container)] text-[var(--dw-on-primary-container)] border border-[var(--dw-primary)]'
-                          : 'bg-[var(--dw-surface-subtle)] text-[var(--dw-text-secondary)] border border-transparent'
-                      }`}
-                    >
-                      <Bell className="w-3.5 h-3.5" />
-                      Reminder
-                    </button>
-                  </div>
-
-                  {/* Large Question Input */}
+                  {/* Step 1: Immediate Input First */}
                   <div className="space-y-1">
                     <label
                       htmlFor="quick-capture-input"
                       className="dw-type-caption tracking-wider text-[var(--dw-text-muted)] uppercase"
                     >
-                      WHAT'S ON YOUR MIND? <span className="text-[var(--dw-error)]">*</span>
+                      WHAT&apos;S ON YOUR MIND?
                     </label>
                     <div
                       className={`p-3 bg-[var(--dw-card)] rounded-[var(--dw-radius-lg)] border-2 ${
@@ -3260,7 +3197,7 @@ export default function App() {
                     >
                       <textarea
                         id="quick-capture-input"
-                        rows={2}
+                        rows={3}
                         autoFocus
                         value={quickCaptureInput}
                         onChange={(e) => {
@@ -3273,8 +3210,8 @@ export default function App() {
                             handleSaveQuickCapture();
                           }
                         }}
-                        placeholder="e.g. Ask landlord about move-in time"
-                        className="w-full text-sm font-bold text-[var(--dw-text-primary)] bg-transparent outline-none resize-none"
+                        placeholder="Jot down a thought, task, note, or ETB expense..."
+                        className="w-full text-sm font-semibold text-[var(--dw-text-primary)] bg-transparent outline-none resize-none"
                       />
                     </div>
                     {quickCaptureError && (
@@ -3284,6 +3221,80 @@ export default function App() {
                         className="mt-2"
                       />
                     )}
+                  </div>
+
+                  {/* Step 2: Optional Destination Selection */}
+                  <div className="space-y-2">
+                    <div className="text-[11px] font-semibold text-[var(--dw-text-secondary)]">
+                      Destination (optional · defaults to Inbox)
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {(
+                        [
+                          {
+                            id: 'general',
+                            label: 'Inbox',
+                            icon: <InboxIcon className="w-3.5 h-3.5" />,
+                          },
+                          {
+                            id: 'task',
+                            label: 'Task',
+                            icon: <CheckSquare className="w-3.5 h-3.5" />,
+                          },
+                          {
+                            id: 'idea',
+                            label: 'Idea',
+                            icon: <Sparkles className="w-3.5 h-3.5" />,
+                          },
+                          {
+                            id: 'note',
+                            label: 'Note',
+                            icon: <FileText className="w-3.5 h-3.5" />,
+                          },
+                          {
+                            id: 'expense',
+                            label: 'Expense',
+                            icon: <Wallet className="w-3.5 h-3.5" />,
+                          },
+                          {
+                            id: 'reminder',
+                            label: 'Reminder',
+                            icon: <Bell className="w-3.5 h-3.5" />,
+                          },
+                        ] as const
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => {
+                            setQuickCaptureType(opt.id);
+                            if (quickCaptureError) setQuickCaptureError(null);
+                          }}
+                          className={`text-xs px-3 py-1.5 rounded-[var(--dw-radius-md)] font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                            quickCaptureType === opt.id
+                              ? 'bg-[var(--dw-primary-container)] text-[var(--dw-on-primary-container)] border border-[var(--dw-primary)]'
+                              : 'bg-[var(--dw-surface-subtle)] text-[var(--dw-text-secondary)] border border-[var(--dw-border)] hover:text-[var(--dw-text-primary)]'
+                          }`}
+                        >
+                          {opt.icon}
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                    <p className="text-[11px] text-[var(--dw-text-muted)]">
+                      {quickCaptureType === 'general' &&
+                        'Saves straight to Tasks > Inbox so you can organize it later.'}
+                      {quickCaptureType === 'task' &&
+                        'Stages in Tasks > Inbox without cluttering your active Tasks list.'}
+                      {quickCaptureType === 'idea' &&
+                        'Stages in Tasks > Inbox tagged as an Idea until you review it.'}
+                      {quickCaptureType === 'note' &&
+                        'Saves directly as an active Note.'}
+                      {quickCaptureType === 'expense' &&
+                        'Parses an ETB amount into Finance, or opens the full Expense Composer.'}
+                      {quickCaptureType === 'reminder' &&
+                        'Schedules an all-day Calendar reminder for today.'}
+                    </p>
                   </div>
 
                   {/* Primary Save & Expense Composer Handoff */}
@@ -3334,13 +3345,24 @@ export default function App() {
                           });
                           setIsQuickCaptureOpen(false);
                           setQuickCaptureInput('');
+                          setQuickCaptureType('general');
                           setQuickCaptureError(null);
                           navigateTo('finance');
                         }}
                       />
                     )}
                     <DaywellButton
-                      label={isSubmittingQuickCapture ? 'Saving...' : 'Save to Inbox'}
+                      label={
+                        isSubmittingQuickCapture
+                          ? 'Saving...'
+                          : quickCaptureType === 'note'
+                          ? 'Save to Notes'
+                          : quickCaptureType === 'expense'
+                          ? 'Record Expense'
+                          : quickCaptureType === 'reminder'
+                          ? 'Add Reminder'
+                          : 'Save to Inbox'
+                      }
                       variant="primary"
                       fullWidth
                       isLoading={isSubmittingQuickCapture}
@@ -3349,10 +3371,6 @@ export default function App() {
                       onClick={() => handleSaveQuickCapture()}
                     />
                   </div>
-
-                  <p className="text-center text-[10px] text-[var(--dw-text-muted)] pb-1">
-                    Capture now. Organize in Inbox later.
-                  </p>
                 </div>
               </div>
             )}
@@ -3367,6 +3385,7 @@ export default function App() {
                 setShowUnsavedQuickCapture(false);
                 setIsQuickCaptureOpen(false);
                 setQuickCaptureInput('');
+                setQuickCaptureType('general');
                 setQuickCaptureError(null);
               }}
             />

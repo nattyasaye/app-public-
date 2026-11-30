@@ -418,13 +418,6 @@ export function ProjectsWorkspaceView({
                     onClick={(e) => e.stopPropagation()}
                   >
                     <DaywellIconButton
-                      label={`Export ${project.title} (.daywellproject)`}
-                      size="compact"
-                      tone="muted"
-                      onClick={() => handleExportProject(project)}
-                      icon={<Download className="w-3.5 h-3.5" />}
-                    />
-                    <DaywellIconButton
                       label={
                         project.isArchived
                           ? `Restore ${project.title}`
@@ -475,7 +468,7 @@ export function ProjectsWorkspaceView({
                 </div>
 
                 {project.description && (
-                  <p className="text-xs text-[var(--dw-text-secondary)] line-clamp-2">
+                  <p className="text-xs text-[var(--dw-text-secondary)] line-clamp-1">
                     {project.description}
                   </p>
                 )}
@@ -523,22 +516,17 @@ export function ProjectsWorkspaceView({
                         </div>
                       )}
                     {activeMetrics.length > 0 && (
-                      <div className="space-y-1 pt-1 border-t border-[var(--dw-divider)]">
-                        {activeMetrics.slice(0, 2).map((m) => (
-                          <div
-                            key={m.blockId}
-                            className="flex items-center justify-between text-[11px] text-[var(--dw-text-secondary)] dw-type-numeric-body"
-                          >
-                            <span className="truncate">{m.title}</span>
-                            <span className="shrink-0 ml-2 font-medium">
-                              {projectsService.formatBlockMetricSummary(m)}
-                            </span>
-                          </div>
-                        ))}
-                        {activeMetrics.length > 2 && (
-                          <p className="text-[11px] text-[var(--dw-text-muted)]">
-                            +{activeMetrics.length - 2} more tracking block(s)
-                          </p>
+                      <div className="flex items-center justify-between text-[11px] text-[var(--dw-text-secondary)] dw-type-numeric-body pt-0.5">
+                        <span className="truncate">
+                          {activeMetrics[0].title}:{' '}
+                          {projectsService.formatBlockMetricSummary(
+                            activeMetrics[0]
+                          )}
+                        </span>
+                        {activeMetrics.length > 1 && (
+                          <span className="text-[var(--dw-text-muted)] shrink-0 ml-2">
+                            +{activeMetrics.length - 1} more
+                          </span>
                         )}
                       </div>
                     )}

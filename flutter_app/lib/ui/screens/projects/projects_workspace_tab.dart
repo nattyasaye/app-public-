@@ -10,9 +10,7 @@ import '../../../core/shared_foundation.dart';
 import '../../../core/theme/daywell_theme.dart';
 import '../../../domain/projects/progress_engine.dart';
 import '../../../domain/projects/project_models.dart';
-import '../../../domain/projects/project_package_codec.dart';
 import '../../../domain/tasks/task_models.dart';
-import '../../../services/export/project_package_io_service.dart';
 import '../../widgets/shared_ui_widgets.dart';
 import 'project_detail_screen.dart';
 import 'project_form_sheet.dart';
@@ -161,38 +159,6 @@ class _ProjectsWorkspaceTabState extends State<ProjectsWorkspaceTab> {
         ),
       ),
     );
-  }
-
-  Future<void> _exportProject(
-    ProjectsController ctrl,
-    ProjectEntity project,
-  ) async {
-    final json = await ctrl.exportProjectPackageJson(project.id);
-    if (!mounted) return;
-    if (json == null) {
-      final err = ctrl.state.errorMessage ?? 'Unable to export project.';
-      ctrl.clearError();
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Export failed: $err')),
-      );
-      return;
-    }
-    final filename = ProjectPackageCodec.buildFilename(project.title);
-    try {
-      await ProjectPackageIoService.exportPackageFile(
-        filename: filename,
-        jsonContent: json,
-      );
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Prepared "$filename" for export.')),
-      );
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Unable to share "$filename": $e')),
-      );
-    }
   }
 
   Future<void> _importProject(ProjectsController ctrl) async {
@@ -463,7 +429,7 @@ class _ProjectsWorkspaceTabState extends State<ProjectsWorkspaceTab> {
                                 height: SharedDesignTokens.spacingXs),
                             Text(
                               project.description!.trim(),
-                              maxLines: 2,
+                              maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: textTheme.bodySmall?.copyWith(
                                 color: semantic.textSecondary,
@@ -522,11 +488,6 @@ class _ProjectsWorkspaceTabState extends State<ProjectsWorkspaceTab> {
                                     color: semantic.textMuted,
                                   ),
                                 ),
-                              ),
-                              DaywellIconButton(
-                                icon: Icons.file_download_outlined,
-                                tooltip: 'Export .daywellproject',
-                                onPressed: () => _exportProject(ctrl, project),
                               ),
                               DaywellButton(
                                 label:

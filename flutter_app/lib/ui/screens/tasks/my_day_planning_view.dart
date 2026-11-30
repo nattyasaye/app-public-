@@ -63,6 +63,8 @@ class MyDayPlanningView extends StatefulWidget {
 
 class _MyDayPlanningViewState extends State<MyDayPlanningView> {
   bool _showOtherActive = false;
+  bool _showHistory = false;
+  bool? _planSuggestionsExpanded;
 
   bool _matchesSearch(
     TaskEntity task,
@@ -193,6 +195,9 @@ class _MyDayPlanningViewState extends State<MyDayPlanningView> {
         overdueSuggestions.length +
         scheduledSuggestions.length;
 
+    final isPlanSuggestionsOpen = _planSuggestionsExpanded ??
+        (remainingItems.isEmpty || carryForwardSuggestions.isNotEmpty);
+
     final double progressRatio = snapshot.totalPlannedCount == 0
         ? 0.0
         : snapshot.completedCount / snapshot.totalPlannedCount;
@@ -302,58 +307,83 @@ class _MyDayPlanningViewState extends State<MyDayPlanningView> {
                 ],
               ),
               const Divider(height: SharedDesignTokens.spacingMd),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
+              InkWell(
+                borderRadius:
+                    BorderRadius.circular(SharedDesignTokens.radiusSm),
+                onTap: () => setState(() => _showHistory = !_showHistory),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    vertical: SharedDesignTokens.spacingXs,
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Icon(
-                        Icons.history,
-                        size: 14,
-                        color: semantic.textMuted,
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.history,
+                            size: 14,
+                            color: semantic.textMuted,
+                          ),
+                          const SizedBox(width: SharedDesignTokens.spacingXs),
+                          Text(
+                            'DAILY PLANNING HISTORY',
+                            style: DaywellTypography.caption(
+                              color: semantic.textMuted,
+                            ).copyWith(fontWeight: FontWeight.w700),
+                          ),
+                        ],
                       ),
-                      const SizedBox(width: SharedDesignTokens.spacingXs),
-                      Text(
-                        'DAILY PLANNING HISTORY',
-                        style: DaywellTypography.caption(
-                          color: semantic.textMuted,
-                        ).copyWith(fontWeight: FontWeight.w700),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            '${snapshot.historyDates.length} recorded day(s)',
+                            style: DaywellTypography.caption(
+                              color: semantic.textMuted,
+                            ),
+                          ),
+                          const SizedBox(width: SharedDesignTokens.spacingXs),
+                          Icon(
+                            _showHistory
+                                ? Icons.expand_less
+                                : Icons.expand_more,
+                            size: DaywellIconSize.sm,
+                            color: semantic.textMuted,
+                          ),
+                        ],
                       ),
                     ],
                   ),
-                  Text(
-                    '${snapshot.historyDates.length} recorded day(s)',
-                    style: DaywellTypography.caption(
-                      color: semantic.textMuted,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: SharedDesignTokens.spacingSm),
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: [
-                    for (final date in visibleHistoryDates)
-                      Padding(
-                        padding: const EdgeInsets.only(
-                          right: SharedDesignTokens.spacingXs,
-                        ),
-                        child: ChoiceChip(
-                          selected: date == snapshot.selectedDate,
-                          label: Text(
-                            date == snapshot.todayDate
-                                ? 'Today · ${date.toIsoString()}'
-                                : '${SharedDateFormatter.formatEthiopian(date.toEthiopian(), useAmharic: false, includeEra: false)} (${date.toIsoString()})',
-                            style: const TextStyle(fontSize: 11),
-                          ),
-                          onSelected: (_) => widget.onSelectDate(date),
-                        ),
-                      ),
-                  ],
                 ),
               ),
+              if (_showHistory) ...[
+                const SizedBox(height: SharedDesignTokens.spacingSm),
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      for (final date in visibleHistoryDates)
+                        Padding(
+                          padding: const EdgeInsets.only(
+                            right: SharedDesignTokens.spacingXs,
+                          ),
+                          child: ChoiceChip(
+                            selected: date == snapshot.selectedDate,
+                            label: Text(
+                              date == snapshot.todayDate
+                                  ? 'Today · ${date.toIsoString()}'
+                                  : '${SharedDateFormatter.formatEthiopian(date.toEthiopian(), useAmharic: false, includeEra: false)} (${date.toIsoString()})',
+                              style: const TextStyle(fontSize: 11),
+                            ),
+                            onSelected: (_) => widget.onSelectDate(date),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
               const Divider(height: SharedDesignTokens.spacingMd),
               DaywellProgressBar(
                 value: progressRatio,
@@ -518,191 +548,217 @@ class _MyDayPlanningViewState extends State<MyDayPlanningView> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              DaywellSectionHeader(
-                title: 'Plan & Add Tasks',
-                count: totalSuggestionsCount > 0 ? totalSuggestionsCount : null,
-              ),
-              const SizedBox(height: SharedDesignTokens.spacingSm),
-              if (carryForwardSuggestions.isNotEmpty) ...[
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              InkWell(
+                borderRadius:
+                    BorderRadius.circular(SharedDesignTokens.radiusSm),
+                onTap: () => setState(
+                  () => _planSuggestionsExpanded = !isPlanSuggestionsOpen,
+                ),
+                child: Row(
                   children: [
                     Expanded(
-                      child: Text(
-                        'CARRY FORWARD FROM PREVIOUS DAYS (${carryForwardSuggestions.length})',
-                        style: DaywellTypography.caption(
-                          color: semantic.textSecondary,
-                        ).copyWith(fontWeight: FontWeight.w700),
+                      child: DaywellSectionHeader(
+                        title: 'Plan & Add Tasks',
+                        count: totalSuggestionsCount > 0
+                            ? totalSuggestionsCount
+                            : null,
                       ),
                     ),
-                    if (!snapshot.isPastDay)
-                      DaywellButton(
-                        label: 'Carry forward all',
-                        variant: DaywellButtonVariant.secondary,
-                        size: DaywellButtonSize.compact,
-                        leadingIcon: Icons.arrow_forward,
-                        onPressed: widget.onCarryForwardAll,
-                      ),
+                    Icon(
+                      isPlanSuggestionsOpen
+                          ? Icons.expand_less
+                          : Icons.expand_more,
+                      size: DaywellIconSize.md,
+                      color: semantic.textSecondary,
+                    ),
                   ],
                 ),
-                const SizedBox(height: SharedDesignTokens.spacingXs),
-                for (final suggestion in carryForwardSuggestions)
-                  _buildSuggestionRow(
-                    context,
-                    task: suggestion.task,
-                    actionLabel: 'Carry',
-                    onAdd: () => widget.onAddToDay(
-                      suggestion.task.id,
-                      DailyPlanningActions.carriedForward,
-                    ),
-                    badges: [
-                      if (suggestion.sourcePlanDate != null)
-                        DaywellStatusBadge(
-                          label:
-                              'From ${suggestion.sourcePlanDate!.toIsoString()}',
-                          tone: DaywellStatusTone.info,
-                          showIcon: false,
-                        ),
-                      if (suggestion.task.dueDate != null &&
-                          suggestion.task.dueDate!.isBefore(snapshot.todayDate))
-                        const DaywellStatusBadge(
-                          label: 'Overdue',
-                          tone: DaywellStatusTone.error,
-                          showIcon: false,
-                        ),
-                    ],
-                  ),
+              ),
+              if (isPlanSuggestionsOpen) ...[
                 const SizedBox(height: SharedDesignTokens.spacingSm),
-              ],
-              if (overdueSuggestions.isNotEmpty) ...[
-                Text(
-                  'OVERDUE TASKS (${overdueSuggestions.length})',
-                  style: DaywellTypography.caption(
-                    color: semantic.error,
-                  ).copyWith(fontWeight: FontWeight.w700),
-                ),
-                const SizedBox(height: SharedDesignTokens.spacingXs),
-                for (final suggestion in overdueSuggestions)
-                  _buildSuggestionRow(
-                    context,
-                    task: suggestion.task,
-                    actionLabel: 'Add',
-                    onAdd: () => widget.onAddToDay(
-                      suggestion.task.id,
-                      DailyPlanningActions.planned,
-                    ),
-                    badges: [
-                      if (suggestion.task.dueDate != null)
-                        DaywellStatusBadge(
-                          label:
-                              'Overdue · ${suggestion.task.dueDate!.toIsoString()}',
-                          tone: DaywellStatusTone.error,
-                          showIcon: false,
-                        ),
-                      DaywellStatusBadge(
-                        label: _priorityLabel(suggestion.task.priority),
-                        tone: _priorityTone(suggestion.task.priority),
-                        showIcon: false,
-                      ),
-                    ],
-                  ),
-                const SizedBox(height: SharedDesignTokens.spacingSm),
-              ],
-              if (scheduledSuggestions.isNotEmpty) ...[
-                Text(
-                  'DUE OR SCHEDULED FOR ${snapshot.selectedDate.toIsoString()} (${scheduledSuggestions.length})',
-                  style: DaywellTypography.caption(
-                    color: colorScheme.primary,
-                  ).copyWith(fontWeight: FontWeight.w700),
-                ),
-                const SizedBox(height: SharedDesignTokens.spacingXs),
-                for (final suggestion in scheduledSuggestions)
-                  _buildSuggestionRow(
-                    context,
-                    task: suggestion.task,
-                    actionLabel: 'Add',
-                    onAdd: () => widget.onAddToDay(
-                      suggestion.task.id,
-                      DailyPlanningActions.planned,
-                    ),
-                    badges: [
-                      DaywellStatusBadge(
-                        label: suggestion.task.dueDate == snapshot.selectedDate
-                            ? 'Due this day'
-                            : 'Scheduled this day',
-                        tone: DaywellStatusTone.success,
-                        showIcon: false,
-                      ),
-                    ],
-                  ),
-                const SizedBox(height: SharedDesignTokens.spacingSm),
-              ],
-              if (otherActiveTasks.isNotEmpty) ...[
-                const Divider(height: SharedDesignTokens.spacingCompact),
-                InkWell(
-                  borderRadius:
-                      BorderRadius.circular(SharedDesignTokens.radiusSm),
-                  onTap: () =>
-                      setState(() => _showOtherActive = !_showOtherActive),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      vertical: SharedDesignTokens.spacingXs,
-                    ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          'Other Active Tasks (${otherActiveTasks.length})',
-                          style: textTheme.bodySmall?.copyWith(
-                            fontWeight: FontWeight.w600,
+                if (carryForwardSuggestions.isNotEmpty) ...[
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'CARRY FORWARD FROM PREVIOUS DAYS (${carryForwardSuggestions.length})',
+                          style: DaywellTypography.caption(
                             color: semantic.textSecondary,
-                          ),
+                          ).copyWith(fontWeight: FontWeight.w700),
                         ),
-                        Icon(
-                          _showOtherActive
-                              ? Icons.expand_less
-                              : Icons.expand_more,
-                          size: DaywellIconSize.md,
-                          color: semantic.textSecondary,
+                      ),
+                      if (!snapshot.isPastDay)
+                        DaywellButton(
+                          label: 'Carry forward all',
+                          variant: DaywellButtonVariant.secondary,
+                          size: DaywellButtonSize.compact,
+                          leadingIcon: Icons.arrow_forward,
+                          onPressed: widget.onCarryForwardAll,
                         ),
-                      ],
-                    ),
+                    ],
                   ),
-                ),
-                if (_showOtherActive) ...[
                   const SizedBox(height: SharedDesignTokens.spacingXs),
-                  for (final task in otherActiveTasks)
+                  for (final suggestion in carryForwardSuggestions)
                     _buildSuggestionRow(
                       context,
-                      task: task,
-                      actionLabel: 'Add',
+                      task: suggestion.task,
+                      actionLabel: 'Carry',
                       onAdd: () => widget.onAddToDay(
-                        task.id,
-                        DailyPlanningActions.planned,
+                        suggestion.task.id,
+                        DailyPlanningActions.carriedForward,
                       ),
                       badges: [
-                        DaywellStatusBadge(
-                          label: _priorityLabel(task.priority),
-                          tone: _priorityTone(task.priority),
-                          showIcon: false,
-                        ),
-                        if (task.dueDate != null)
+                        if (suggestion.sourcePlanDate != null)
                           DaywellStatusBadge(
-                            label: 'Due ${task.dueDate!.toIsoString()}',
+                            label:
+                                'From ${suggestion.sourcePlanDate!.toIsoString()}',
                             tone: DaywellStatusTone.info,
+                            showIcon: false,
+                          ),
+                        if (suggestion.task.dueDate != null &&
+                            suggestion.task.dueDate!
+                                .isBefore(snapshot.todayDate))
+                          const DaywellStatusBadge(
+                            label: 'Overdue',
+                            tone: DaywellStatusTone.error,
                             showIcon: false,
                           ),
                       ],
                     ),
+                  const SizedBox(height: SharedDesignTokens.spacingSm),
                 ],
-              ],
-              if (totalSuggestionsCount == 0 && otherActiveTasks.isEmpty)
-                Text(
-                  'No additional active tasks waiting to be planned for this day.',
-                  style: textTheme.bodySmall?.copyWith(
-                    color: semantic.textMuted,
+                if (overdueSuggestions.isNotEmpty) ...[
+                  Text(
+                    'OVERDUE TASKS (${overdueSuggestions.length})',
+                    style: DaywellTypography.caption(
+                      color: semantic.error,
+                    ).copyWith(fontWeight: FontWeight.w700),
                   ),
-                ),
+                  const SizedBox(height: SharedDesignTokens.spacingXs),
+                  for (final suggestion in overdueSuggestions)
+                    _buildSuggestionRow(
+                      context,
+                      task: suggestion.task,
+                      actionLabel: 'Add',
+                      onAdd: () => widget.onAddToDay(
+                        suggestion.task.id,
+                        DailyPlanningActions.planned,
+                      ),
+                      badges: [
+                        if (suggestion.task.dueDate != null)
+                          DaywellStatusBadge(
+                            label:
+                                'Overdue · ${suggestion.task.dueDate!.toIsoString()}',
+                            tone: DaywellStatusTone.error,
+                            showIcon: false,
+                          ),
+                        DaywellStatusBadge(
+                          label: _priorityLabel(suggestion.task.priority),
+                          tone: _priorityTone(suggestion.task.priority),
+                          showIcon: false,
+                        ),
+                      ],
+                    ),
+                  const SizedBox(height: SharedDesignTokens.spacingSm),
+                ],
+                if (scheduledSuggestions.isNotEmpty) ...[
+                  Text(
+                    'DUE OR SCHEDULED FOR ${snapshot.selectedDate.toIsoString()} (${scheduledSuggestions.length})',
+                    style: DaywellTypography.caption(
+                      color: colorScheme.primary,
+                    ).copyWith(fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: SharedDesignTokens.spacingXs),
+                  for (final suggestion in scheduledSuggestions)
+                    _buildSuggestionRow(
+                      context,
+                      task: suggestion.task,
+                      actionLabel: 'Add',
+                      onAdd: () => widget.onAddToDay(
+                        suggestion.task.id,
+                        DailyPlanningActions.planned,
+                      ),
+                      badges: [
+                        DaywellStatusBadge(
+                          label:
+                              suggestion.task.dueDate == snapshot.selectedDate
+                                  ? 'Due this day'
+                                  : 'Scheduled this day',
+                          tone: DaywellStatusTone.success,
+                          showIcon: false,
+                        ),
+                      ],
+                    ),
+                  const SizedBox(height: SharedDesignTokens.spacingSm),
+                ],
+                if (otherActiveTasks.isNotEmpty) ...[
+                  const Divider(height: SharedDesignTokens.spacingCompact),
+                  InkWell(
+                    borderRadius:
+                        BorderRadius.circular(SharedDesignTokens.radiusSm),
+                    onTap: () =>
+                        setState(() => _showOtherActive = !_showOtherActive),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        vertical: SharedDesignTokens.spacingXs,
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            'Other Active Tasks (${otherActiveTasks.length})',
+                            style: textTheme.bodySmall?.copyWith(
+                              fontWeight: FontWeight.w600,
+                              color: semantic.textSecondary,
+                            ),
+                          ),
+                          Icon(
+                            _showOtherActive
+                                ? Icons.expand_less
+                                : Icons.expand_more,
+                            size: DaywellIconSize.md,
+                            color: semantic.textSecondary,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  if (_showOtherActive) ...[
+                    const SizedBox(height: SharedDesignTokens.spacingXs),
+                    for (final task in otherActiveTasks)
+                      _buildSuggestionRow(
+                        context,
+                        task: task,
+                        actionLabel: 'Add',
+                        onAdd: () => widget.onAddToDay(
+                          task.id,
+                          DailyPlanningActions.planned,
+                        ),
+                        badges: [
+                          DaywellStatusBadge(
+                            label: _priorityLabel(task.priority),
+                            tone: _priorityTone(task.priority),
+                            showIcon: false,
+                          ),
+                          if (task.dueDate != null)
+                            DaywellStatusBadge(
+                              label: 'Due ${task.dueDate!.toIsoString()}',
+                              tone: DaywellStatusTone.info,
+                              showIcon: false,
+                            ),
+                        ],
+                      ),
+                  ],
+                ],
+                if (totalSuggestionsCount == 0 && otherActiveTasks.isEmpty)
+                  Text(
+                    'No additional active tasks waiting to be planned for this day.',
+                    style: textTheme.bodySmall?.copyWith(
+                      color: semantic.textMuted,
+                    ),
+                  ),
+              ],
             ],
           ),
         ),
@@ -772,11 +828,13 @@ class _MyDayPlanningViewState extends State<MyDayPlanningView> {
                       runSpacing: SharedDesignTokens.spacingXs,
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        DaywellStatusBadge(
-                          label: _priorityLabel(task.priority),
-                          tone: _priorityTone(task.priority),
-                          showIcon: false,
-                        ),
+                        if (task.priority == 'urgent' ||
+                            task.priority == 'high')
+                          DaywellStatusBadge(
+                            label: _priorityLabel(task.priority),
+                            tone: _priorityTone(task.priority),
+                            showIcon: false,
+                          ),
                         if (item.isCarriedForward)
                           const DaywellStatusBadge(
                             label: 'Carried forward',

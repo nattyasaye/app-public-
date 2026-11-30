@@ -1,7 +1,8 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
-import '../../core/shared_foundation.dart';
 import '../../application/inbox/inbox_controller.dart';
+import '../../core/shared_foundation.dart';
+import '../../core/theme/daywell_theme.dart';
 import '../app_state.dart';
 import 'shared_ui_widgets.dart';
 
@@ -29,7 +30,7 @@ class QuickCaptureDialog extends StatefulWidget {
 
 class _QuickCaptureDialogState extends State<QuickCaptureDialog> {
   late TextEditingController _controller;
-  String _category = 'task';
+  String _category = 'general';
   String? _errorText;
   bool _didSave = false;
   bool _isPromptingDiscard = false;
@@ -39,6 +40,22 @@ class _QuickCaptureDialogState extends State<QuickCaptureDialog> {
       !_didSave &&
       _controller.text.trim().isNotEmpty &&
       _controller.text.trim() != (widget.initialText ?? '').trim();
+
+  String get _destinationSummary {
+    switch (_category) {
+      case 'note':
+        return 'Saves directly as an active Note.';
+      case 'expense':
+        return 'Logs an ETB expense to Finance, or open the full Expense form.';
+      case 'task':
+        return 'Stages in Tasks > Inbox as a Task draft until you convert it.';
+      case 'idea':
+        return 'Stages in Tasks > Inbox tagged as an Idea until you review it.';
+      case 'general':
+      default:
+        return 'Saves straight to Tasks > Inbox so you can decide later.';
+    }
+  }
 
   @override
   void initState() {
@@ -76,13 +93,13 @@ class _QuickCaptureDialogState extends State<QuickCaptureDialog> {
     if (!mounted) return;
     _didSave = true;
     Navigator.pop(context);
-    final confirmation = (_category == 'task' || _category == 'idea')
-        ? 'Captured to Inbox — convert to Task anytime'
-        : _category == 'note'
-            ? 'Captured & saved to Notes'
-            : _category == 'expense'
-                ? 'Captured into Inbox & Expense'
-                : 'Captured to Inbox';
+    final confirmation = _category == 'note'
+        ? 'Saved to Notes'
+        : _category == 'expense'
+            ? 'Captured into Inbox & Expense'
+            : (_category == 'task' || _category == 'idea')
+                ? 'Saved to Inbox — organize in Tasks anytime'
+                : 'Saved to Inbox for triage';
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(confirmation),
@@ -134,6 +151,19 @@ class _QuickCaptureDialogState extends State<QuickCaptureDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final textTheme = theme.textTheme;
+    final semantic = context.daywellColors;
+
+    const options = <(String, String)>[
+      ('general', 'Inbox'),
+      ('task', 'Task'),
+      ('idea', 'Idea'),
+      ('note', 'Note'),
+      ('expense', 'Expense'),
+    ];
+
     return PopScope<Object?>(
       canPop: !_hasUnsavedUserInput,
       onPopInvokedWithResult: (bool didPop, Object? _) {
@@ -143,31 +173,38 @@ class _QuickCaptureDialogState extends State<QuickCaptureDialog> {
       },
       child: Dialog(
         shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(SharedDesignTokens.radiusXl)),
-        child: Padding(
-          padding: const EdgeInsets.all(20),
+          borderRadius: BorderRadius.circular(SharedDesignTokens.radiusXl),
+        ),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(SharedDesignTokens.spacingMd + 4),
           child: Column(
             mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Row(
+              Row(
                 children: [
-                  Icon(Icons.flash_on_rounded,
-                      color: SharedDesignTokens.primaryEmerald),
-                  SizedBox(width: 8),
+                  Icon(
+                    Icons.flash_on_rounded,
+                    color: colorScheme.primary,
+                    size: DaywellIconSize.md,
+                  ),
+                  const SizedBox(width: SharedDesignTokens.spacingSm),
                   Expanded(
                     child: Text(
-                      '1-Tap Quick Capture (<3s)',
-                      style:
-                          TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                      'Quick Capture',
+                      style: textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
+                        color: semantic.textPrimary,
+                      ),
                     ),
                   ),
                 ],
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: SharedDesignTokens.spacingCompact),
               TextField(
                 controller: _controller,
                 autofocus: true,
+                textInputAction: TextInputAction.newline,
                 onChanged: (_) {
                   final nextHasUnsaved = _hasUnsavedUserInput;
                   if (_errorText != null || nextHasUnsaved != _lastHasUnsaved) {
@@ -178,90 +215,77 @@ class _QuickCaptureDialogState extends State<QuickCaptureDialog> {
                   }
                 },
                 decoration: const InputDecoration(
-                  hintText: 'What is on your mind? (Idea, task, expense...)',
+                  hintText: "What's on your mind? (Task, note, expense...)",
                   border: OutlineInputBorder(),
                 ),
-                maxLines: 3,
+                minLines: 2,
+                maxLines: 4,
               ),
               if (_errorText != null) ...[
-                const SizedBox(height: 8),
-                Text(
-                  _errorText!,
-                  style: TextStyle(
-                    color: Theme.of(context).colorScheme.error,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                  ),
+                const SizedBox(height: SharedDesignTokens.spacingSm),
+                DaywellStatusBanner(
+                  tone: DaywellStatusTone.error,
+                  message: _errorText!,
                 ),
               ],
-              const SizedBox(height: 12),
-              const Text('Save as:',
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-              const SizedBox(height: 6),
+              const SizedBox(height: SharedDesignTokens.spacingCompact),
+              Text(
+                'Destination (optional)',
+                style: DaywellTypography.label(
+                  color: semantic.textSecondary,
+                ),
+              ),
+              const SizedBox(height: SharedDesignTokens.spacingXs),
               Wrap(
-                spacing: 8,
+                spacing: SharedDesignTokens.spacingSm,
+                runSpacing: SharedDesignTokens.spacingXs,
                 children: [
-                  ChoiceChip(
-                    label: const Text('Task'),
-                    selected: _category == 'task',
-                    onSelected: (sel) => setState(() {
-                      _category = 'task';
-                      _errorText = null;
-                    }),
-                  ),
-                  ChoiceChip(
-                    label: const Text('Expense'),
-                    selected: _category == 'expense',
-                    onSelected: (sel) => setState(() {
-                      _category = 'expense';
-                      _errorText = null;
-                    }),
-                  ),
-                  ChoiceChip(
-                    label: const Text('Note'),
-                    selected: _category == 'note',
-                    onSelected: (sel) => setState(() {
-                      _category = 'note';
-                      _errorText = null;
-                    }),
-                  ),
-                  ChoiceChip(
-                    label: const Text('Idea'),
-                    selected: _category == 'idea',
-                    onSelected: (sel) => setState(() {
-                      _category = 'idea';
-                      _errorText = null;
-                    }),
-                  ),
+                  for (final option in options)
+                    ChoiceChip(
+                      label: Text(option.$2),
+                      selected: _category == option.$1,
+                      onSelected: (_) => setState(() {
+                        _category = option.$1;
+                        _errorText = null;
+                      }),
+                    ),
                 ],
               ),
-              const SizedBox(height: 20),
+              const SizedBox(height: SharedDesignTokens.spacingSm),
+              Text(
+                _destinationSummary,
+                style: DaywellTypography.caption(
+                  color: semantic.textMuted,
+                ),
+              ),
+              const SizedBox(height: SharedDesignTokens.spacingMd),
               Align(
                 alignment: AlignmentDirectional.centerEnd,
                 child: Wrap(
                   alignment: WrapAlignment.end,
-                  spacing: 8,
-                  runSpacing: 8,
+                  spacing: SharedDesignTokens.spacingSm,
+                  runSpacing: SharedDesignTokens.spacingSm,
                   children: [
-                    TextButton(
+                    DaywellButton(
+                      label: 'Cancel',
+                      variant: DaywellButtonVariant.text,
+                      size: DaywellButtonSize.compact,
                       onPressed: () => Navigator.of(context).maybePop(),
-                      child: const Text('Cancel'),
                     ),
                     if (_category == 'expense' &&
                         widget.onOpenExpenseComposer != null)
-                      OutlinedButton.icon(
+                      DaywellButton(
+                        label: 'Open in Composer',
+                        variant: DaywellButtonVariant.outlined,
+                        size: DaywellButtonSize.compact,
+                        leadingIcon: Icons.account_balance_wallet_outlined,
                         onPressed: _openInComposer,
-                        icon: const Icon(Icons.account_balance_wallet_outlined,
-                            size: 18),
-                        label: const Text('Open in Composer'),
                       ),
-                    ElevatedButton(
+                    DaywellButton(
+                      label: 'Capture',
+                      variant: DaywellButtonVariant.primary,
+                      size: DaywellButtonSize.compact,
                       onPressed: _save,
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: SharedDesignTokens.primaryEmerald,
-                        foregroundColor: Colors.white,
-                      ),
-                      child: const Text('Capture'),
                     ),
                   ],
                 ),

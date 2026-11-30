@@ -49,6 +49,7 @@ export function DailyRhythmDashboardCard({
   onOpenFinanceReview,
   onOpenCalendarHistory,
 }: DailyRhythmDashboardCardProps) {
+  const [showStreakDetails, setShowStreakDetails] = useState(false);
   const [showFreezeRules, setShowFreezeRules] = useState(false);
 
   if (isLoading && !overview) {
@@ -111,7 +112,7 @@ export function DailyRhythmDashboardCard({
     <DaywellCard
       padding="md"
       radius="xl"
-      className="space-y-4 border border-[var(--dw-border)]"
+      className="space-y-3.5 border border-[var(--dw-border)]"
     >
       {/* Top Progress Header */}
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -137,7 +138,7 @@ export function DailyRhythmDashboardCard({
 
         <DaywellButton
           label="History"
-          variant="outlined"
+          variant="text"
           size="compact"
           leadingIcon={<CalendarDays className="w-3.5 h-3.5" />}
           onClick={onOpenCalendarHistory}
@@ -155,23 +156,15 @@ export function DailyRhythmDashboardCard({
       )}
 
       {/* Overall 0-3 Progress Bar */}
-      <div className="space-y-1.5">
-        <div className="flex items-center justify-between text-[11px] font-semibold text-[var(--dw-text-secondary)] dw-type-numeric-body">
-          <span>Today&apos;s progress</span>
-          <span>
-            {overview.completedResponsibilities} / {overview.totalResponsibilities}
-          </span>
-        </div>
-        <DaywellProgressBar
-          value={overview.progressPercent}
-          tone={overview.isDayQualified ? 'income' : 'primary'}
-          label="Daily Rhythm responsibility completion"
-        />
-      </div>
+      <DaywellProgressBar
+        value={overview.progressPercent}
+        tone={overview.isDayQualified ? 'income' : 'primary'}
+        label="Daily Rhythm responsibility completion"
+      />
 
-      {/* Highlighted Next Incomplete Responsibility or Calm Completion Banner */}
+      {/* Highlighted Next Incomplete Responsibility or Calm Completion Strip */}
       <div
-        className={`rounded-[var(--dw-radius-lg)] border p-3 flex flex-wrap items-center justify-between gap-3 ${
+        className={`rounded-[var(--dw-radius-lg)] border px-3 py-2.5 flex flex-wrap items-center justify-between gap-2.5 ${
           overview.isDayQualified
             ? 'bg-[var(--dw-success-container)]/55 border-[var(--dw-success)]/30'
             : overview.financeNeedsReconfirmation
@@ -200,18 +193,16 @@ export function DailyRhythmDashboardCard({
         />
       </div>
 
-      {/* Three Responsibilities */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+      {/* Unified Three-Responsibility Check-In List */}
+      <div className="rounded-[var(--dw-radius-lg)] border border-[var(--dw-border)] bg-[var(--dw-surface-subtle)] divide-y divide-[var(--dw-divider)]">
         {/* 1. Faith */}
-        <div className="rounded-[var(--dw-radius-lg)] border border-[var(--dw-border)] bg-[var(--dw-surface-subtle)] p-3 flex flex-col justify-between gap-2.5">
-          <div className="space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 min-w-0">
-                <BookOpen className="w-4 h-4 text-[var(--dw-primary)] shrink-0" />
-                <span className="text-xs font-bold text-[var(--dw-text-primary)] truncate">
-                  Faith
-                </span>
-              </div>
+        <div className="p-3 flex flex-wrap items-center justify-between gap-2.5">
+          <div className="min-w-0 flex-1 space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <BookOpen className="w-4 h-4 text-[var(--dw-primary)] shrink-0" />
+              <span className="text-xs font-bold text-[var(--dw-text-primary)]">
+                Faith
+              </span>
               <DaywellStatusBadge
                 tone={
                   overview.faithComplete
@@ -223,9 +214,8 @@ export function DailyRhythmDashboardCard({
                 label={overview.faithProgressLabel}
               />
             </div>
-
-            <div className="space-y-1 text-[11px]">
-              <div className="flex items-center gap-1.5 text-[var(--dw-text-secondary)]">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[var(--dw-text-secondary)]">
+              <span className="inline-flex items-center gap-1">
                 {overview.bibleStudyDone ? (
                   <CheckCircle2 className="w-3.5 h-3.5 text-[var(--dw-success)] shrink-0" />
                 ) : (
@@ -237,8 +227,8 @@ export function DailyRhythmDashboardCard({
                     {overview.bibleStudyDone ? 'Done' : 'Pending'}
                   </strong>
                 </span>
-              </div>
-              <div className="flex items-center gap-1.5 text-[var(--dw-text-secondary)]">
+              </span>
+              <span className="inline-flex items-center gap-1">
                 {overview.prayerDone ? (
                   <CheckCircle2 className="w-3.5 h-3.5 text-[var(--dw-success)] shrink-0" />
                 ) : (
@@ -250,18 +240,17 @@ export function DailyRhythmDashboardCard({
                     {overview.prayerDone ? 'Done' : 'Pending'}
                   </strong>
                 </span>
-              </div>
+              </span>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5 pt-1">
+          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
             {overview.nextFaithStep && onCompleteFaithStep ? (
               <DaywellButton
                 label={overview.faithActionLabel}
                 variant="tonal"
                 size="compact"
                 onClick={() => onCompleteFaithStep(overview.nextFaithStep!)}
-                className="flex-1"
               />
             ) : null}
             <DaywellButton
@@ -274,58 +263,46 @@ export function DailyRhythmDashboardCard({
         </div>
 
         {/* 2. Tasks */}
-        <div className="rounded-[var(--dw-radius-lg)] border border-[var(--dw-border)] bg-[var(--dw-surface-subtle)] p-3 flex flex-col justify-between gap-2.5">
-          <div className="space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 min-w-0">
-                <ListChecks className="w-4 h-4 text-[var(--dw-info)] shrink-0" />
-                <span className="text-xs font-bold text-[var(--dw-text-primary)] truncate">
-                  Tasks
-                </span>
-              </div>
+        <div className="p-3 flex flex-wrap items-center justify-between gap-2.5">
+          <div className="min-w-0 flex-1 space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <ListChecks className="w-4 h-4 text-[var(--dw-info)] shrink-0" />
+              <span className="text-xs font-bold text-[var(--dw-text-primary)]">
+                Tasks
+              </span>
               <DaywellStatusBadge
                 tone={overview.tasksComplete ? 'success' : 'neutral'}
                 label={overview.tasksComplete ? 'Reviewed' : 'Open'}
               />
             </div>
-
-            <div className="space-y-1 text-[11px]">
-              <p className="font-semibold text-[var(--dw-text-primary)]">
-                {overview.tasksStatusLabel}
-              </p>
-              <p className="text-[var(--dw-text-muted)] leading-snug">
-                {overview.tasksContextLabel}
-              </p>
-            </div>
+            <p className="text-[11px] text-[var(--dw-text-secondary)] leading-snug">
+              <strong className="text-[var(--dw-text-primary)]">{overview.tasksStatusLabel}</strong>
+              {' · '}
+              {overview.tasksContextLabel}
+            </p>
           </div>
 
-          <div className="pt-1">
-            <DaywellButton
-              label={overview.tasksActionLabel}
-              variant={overview.tasksComplete ? 'text' : 'tonal'}
-              size="compact"
-              onClick={onOpenTasksReview}
-              fullWidth={!overview.tasksComplete}
-            />
-          </div>
+          <DaywellButton
+            label={overview.tasksActionLabel}
+            variant={overview.tasksComplete ? 'text' : 'tonal'}
+            size="compact"
+            onClick={onOpenTasksReview}
+            className="shrink-0"
+          />
         </div>
 
         {/* 3. Finance */}
         <div
-          className={`rounded-[var(--dw-radius-lg)] border p-3 flex flex-col justify-between gap-2.5 ${
-            overview.financeNeedsReconfirmation
-              ? 'border-[var(--dw-warning)]/40 bg-[var(--dw-warning-container)]/35'
-              : 'border-[var(--dw-border)] bg-[var(--dw-surface-subtle)]'
+          className={`p-3 flex flex-wrap items-center justify-between gap-2.5 ${
+            overview.financeNeedsReconfirmation ? 'bg-[var(--dw-warning-container)]/35' : ''
           }`}
         >
-          <div className="space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 min-w-0">
-                <Wallet className="w-4 h-4 text-[var(--dw-warning)] shrink-0" />
-                <span className="text-xs font-bold text-[var(--dw-text-primary)] truncate">
-                  Finance
-                </span>
-              </div>
+          <div className="min-w-0 flex-1 space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <Wallet className="w-4 h-4 text-[var(--dw-warning)] shrink-0" />
+              <span className="text-xs font-bold text-[var(--dw-text-primary)]">
+                Finance
+              </span>
               <DaywellStatusBadge
                 tone={
                   overview.financeComplete
@@ -337,83 +314,73 @@ export function DailyRhythmDashboardCard({
                 label={overview.financeStatusLabel}
               />
             </div>
-
-            <div className="space-y-1 text-[11px]">
-              <p className="text-[var(--dw-text-secondary)]">
-                {overview.financeContextLabel}
+            <p className="text-[11px] text-[var(--dw-text-secondary)] leading-snug">
+              {overview.financeContextLabel}
+            </p>
+            {overview.financeNeedsReconfirmation && (
+              <p className="text-[11px] font-medium text-[var(--dw-on-warning-container)] leading-snug">
+                Ledger changed after closing — reconfirm today&apos;s review.
               </p>
-              {overview.financeNeedsReconfirmation && (
-                <p className="font-medium text-[var(--dw-on-warning-container)] leading-snug">
-                  Ledger changed after closing — reconfirm today&apos;s review.
-                </p>
-              )}
-            </div>
+            )}
           </div>
 
-          <div className="pt-1">
-            <DaywellButton
-              label={overview.financeActionLabel}
-              variant={
-                overview.financeNeedsReconfirmation
-                  ? 'primary'
-                  : overview.financeComplete
-                  ? 'text'
-                  : 'tonal'
-              }
-              size="compact"
-              onClick={onOpenFinanceReview}
-              fullWidth={!overview.financeComplete}
-            />
-          </div>
+          <DaywellButton
+            label={overview.financeActionLabel}
+            variant={
+              overview.financeNeedsReconfirmation
+                ? 'primary'
+                : overview.financeComplete
+                ? 'text'
+                : 'tonal'
+            }
+            size="compact"
+            onClick={onOpenFinanceReview}
+            className="shrink-0"
+          />
         </div>
       </div>
 
-      {/* Streak & Freeze Summary */}
-      <div className="rounded-[var(--dw-radius-lg)] border border-[var(--dw-border)] bg-[var(--dw-surface-subtle)]/70 p-3 space-y-2.5">
-        <div className="grid grid-cols-3 gap-2 text-center">
-          <div className="rounded-[var(--dw-radius-md)] bg-[var(--dw-card)] border border-[var(--dw-border)] px-2 py-2">
-            <div className="flex items-center justify-center gap-1 text-[10px] font-bold uppercase tracking-wider text-[var(--dw-text-muted)]">
+      {/* Compact Streak & Freeze Strip */}
+      <div className="pt-1 space-y-2 border-t border-[var(--dw-divider)]">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-3 text-xs dw-type-numeric-body">
+            <span className="inline-flex items-center gap-1 font-bold text-[var(--dw-text-primary)]">
               <Flame className="w-3.5 h-3.5 text-[var(--dw-warning)]" />
-              <span>Streak</span>
-            </div>
-            <div className="text-base font-extrabold text-[var(--dw-text-primary)] dw-type-numeric-body mt-0.5">
-              {overview.currentStreak}d
-            </div>
-          </div>
-
-          <div className="rounded-[var(--dw-radius-md)] bg-[var(--dw-card)] border border-[var(--dw-border)] px-2 py-2">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--dw-text-muted)]">
-              Best streak
-            </div>
-            <div className="text-base font-extrabold text-[var(--dw-text-primary)] dw-type-numeric-body mt-0.5">
-              {overview.bestStreak}d
-            </div>
-          </div>
-
-          <div className="rounded-[var(--dw-radius-md)] bg-[var(--dw-card)] border border-[var(--dw-border)] px-2 py-2">
-            <div className="flex items-center justify-center gap-1 text-[10px] font-bold uppercase tracking-wider text-[var(--dw-text-muted)]">
+              Streak: {overview.currentStreak}d
+            </span>
+            <span className="inline-flex items-center gap-1 font-semibold text-[var(--dw-text-secondary)]">
               <Snowflake className="w-3.5 h-3.5 text-[var(--dw-info)]" />
-              <span>Freezes</span>
-            </div>
-            <div className="text-base font-extrabold text-[var(--dw-text-primary)] dw-type-numeric-body mt-0.5">
-              {overview.availableFreezes} / {overview.maxFreezes}
-            </div>
-          </div>
-        </div>
-
-        {/* Next Freeze Progress */}
-        <div className="space-y-1">
-          <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--dw-text-secondary)] dw-type-numeric-body">
-            <span>Next freeze progress</span>
-            <span className="font-semibold text-[var(--dw-text-primary)]">
-              {overview.daysTowardNextFreeze} / {overview.qualifyingDaysPerFreeze} qualifying days ({overview.daysUntilNextFreeze} to go)
+              Freezes: {overview.availableFreezes} / {overview.maxFreezes}
             </span>
           </div>
-          <DaywellProgressBar
-            value={overview.nextFreezeProgressPercent}
-            tone="primary"
-            label="Progress toward next streak freeze"
-          />
+
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setShowStreakDetails((prev) => !prev)}
+              className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--dw-text-secondary)] hover:text-[var(--dw-text-primary)] cursor-pointer min-h-[32px]"
+            >
+              <span>{showStreakDetails ? 'Hide streak details' : 'Streak details'}</span>
+              {showStreakDetails ? (
+                <ChevronUp className="w-3.5 h-3.5" />
+              ) : (
+                <ChevronDown className="w-3.5 h-3.5" />
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowFreezeRules((prev) => !prev)}
+              className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--dw-primary)] hover:underline cursor-pointer min-h-[32px]"
+            >
+              <span>How streak freezes work</span>
+              {showFreezeRules ? (
+                <ChevronUp className="w-3.5 h-3.5" />
+              ) : (
+                <ChevronDown className="w-3.5 h-3.5" />
+              )}
+            </button>
+          </div>
         </div>
 
         {overview.provisionalFreezeActive && (
@@ -425,32 +392,40 @@ export function DailyRhythmDashboardCard({
           />
         )}
 
-        <p className="text-[11px] text-[var(--dw-text-muted)] leading-relaxed">
-          {overview.freezeStatusSummary}
-        </p>
+        {showStreakDetails && (
+          <div className="rounded-[var(--dw-radius-md)] border border-[var(--dw-border)] bg-[var(--dw-surface-subtle)] p-3 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="text-[var(--dw-text-secondary)]">Best streak</span>
+              <span className="font-bold text-[var(--dw-text-primary)] dw-type-numeric-body">
+                {overview.bestStreak}d
+              </span>
+            </div>
+            <div className="space-y-1">
+              <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--dw-text-secondary)] dw-type-numeric-body">
+                <span>Next freeze progress</span>
+                <span className="font-semibold text-[var(--dw-text-primary)]">
+                  {overview.daysTowardNextFreeze} / {overview.qualifyingDaysPerFreeze} qualifying days ({overview.daysUntilNextFreeze} to go)
+                </span>
+              </div>
+              <DaywellProgressBar
+                value={overview.nextFreezeProgressPercent}
+                tone="primary"
+                label="Progress toward next streak freeze"
+              />
+            </div>
+            <p className="text-[11px] text-[var(--dw-text-muted)] leading-relaxed">
+              {overview.freezeStatusSummary}
+            </p>
+          </div>
+        )}
 
-        <div>
-          <button
-            type="button"
-            onClick={() => setShowFreezeRules((prev) => !prev)}
-            className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--dw-primary)] hover:underline cursor-pointer min-h-[32px]"
-          >
-            <span>How streak freezes work</span>
-            {showFreezeRules ? (
-              <ChevronUp className="w-3.5 h-3.5" />
-            ) : (
-              <ChevronDown className="w-3.5 h-3.5" />
-            )}
-          </button>
-
-          {showFreezeRules && (
-            <ul className="mt-1.5 space-y-1 pl-4 list-disc text-[11px] text-[var(--dw-text-secondary)] leading-snug">
-              {overview.freezeRules.map((rule) => (
-                <li key={rule}>{rule}</li>
-              ))}
-            </ul>
-          )}
-        </div>
+        {showFreezeRules && (
+          <ul className="space-y-1 pl-4 list-disc text-[11px] text-[var(--dw-text-secondary)] leading-snug">
+            {overview.freezeRules.map((rule) => (
+              <li key={rule}>{rule}</li>
+            ))}
+          </ul>
+        )}
       </div>
     </DaywellCard>
   );

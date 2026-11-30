@@ -44,6 +44,7 @@ import {
   Calendar,
   Check,
   CheckSquare,
+  ChevronDown,
   Clock,
   Edit3,
   Flag,
@@ -126,6 +127,7 @@ export function ProjectTasksSectionsCard({
   const [taskRecRepeatFrom, setTaskRecRepeatFrom] =
     useState<SharedTaskRecurrenceRepeatFrom>('due_date');
   const [taskFormError, setTaskFormError] = useState<string | null>(null);
+  const [showTaskMoreOptions, setShowTaskMoreOptions] = useState(false);
   const [taskRecurrenceErrors, setTaskRecurrenceErrors] = useState<
     Record<string, string>
   >({});
@@ -250,6 +252,7 @@ export function ProjectTasksSectionsCard({
     setTaskRecRepeatFrom('due_date');
     setTaskRecurrenceErrors({});
     setTaskFormError(null);
+    setShowTaskMoreOptions(false);
     setIsTaskModalOpen(true);
   };
 
@@ -295,6 +298,19 @@ export function ProjectTasksSectionsCard({
     setTaskRecRepeatFrom(rec?.repeatFrom ?? 'due_date');
     setTaskRecurrenceErrors({});
     setTaskFormError(null);
+    const effectiveStatus = resolveEffectiveTaskStatus(task);
+    setShowTaskMoreOptions(
+      Boolean(
+        task.description ||
+          effectiveStatus !== 'not_started' ||
+          task.milestoneId ||
+          task.scheduledDate ||
+          task.scheduledTime ||
+          existingReminder ||
+          task.hasReminder ||
+          rec
+      )
+    );
     setIsTaskModalOpen(true);
   };
 
@@ -456,6 +472,7 @@ export function ProjectTasksSectionsCard({
         const msg = remCheck.error ?? 'Choose a valid reminder date and time.';
         setTaskReminderError(msg);
         setTaskFormError(msg);
+        setShowTaskMoreOptions(true);
         return;
       }
       computedReminderTriggerUtc = remCheck.triggerTimeUtc;
@@ -483,6 +500,7 @@ export function ProjectTasksSectionsCard({
         setTaskFormError(
           Object.values(recCheck.errors)[0] ?? 'Invalid recurrence settings.'
         );
+        setShowTaskMoreOptions(true);
         return;
       }
     }
@@ -640,7 +658,6 @@ export function ProjectTasksSectionsCard({
     const milestone = task.milestoneId
       ? milestoneById.get(task.milestoneId)
       : undefined;
-    const currentSectionId = taskToSectionId.get(task.id) ?? '';
 
     return (
       <div
@@ -685,18 +702,20 @@ export function ProjectTasksSectionsCard({
               {task.title}
             </p>
             <div className="flex flex-wrap items-center gap-2 text-[11px] text-[var(--dw-text-muted)] dw-type-numeric-body">
-              <span
-                className={`flex items-center gap-0.5 font-semibold ${
-                  task.priority === 'urgent'
-                    ? 'text-[var(--dw-error)]'
-                    : task.priority === 'high'
-                    ? 'text-[var(--dw-warning)]'
-                    : 'text-[var(--dw-text-muted)]'
-                }`}
-              >
-                <Flag className="w-3 h-3" />
-                {TASK_PRIORITY_LABELS[task.priority]}
-              </span>
+              {task.priority !== 'medium' && (
+                <span
+                  className={`flex items-center gap-0.5 font-semibold ${
+                    task.priority === 'urgent'
+                      ? 'text-[var(--dw-error)]'
+                      : task.priority === 'high'
+                      ? 'text-[var(--dw-warning)]'
+                      : 'text-[var(--dw-text-muted)]'
+                  }`}
+                >
+                  <Flag className="w-3 h-3" />
+                  {TASK_PRIORITY_LABELS[task.priority]}
+                </span>
+              )}
               {milestone && (
                 <DaywellStatusBadge
                   tone={milestone.isCompleted ? 'success' : 'info'}
@@ -753,22 +772,7 @@ export function ProjectTasksSectionsCard({
           </div>
         </div>
 
-        <div className="flex items-center gap-1 shrink-0">
-          {sectionsView.sections.length > 0 && (
-            <select
-              aria-label={`Section for ${task.title}`}
-              value={currentSectionId}
-              onChange={(e) => handleMoveTaskSection(task, e.target.value)}
-              className="max-w-[110px] min-h-[30px] px-2 py-0.5 bg-[var(--dw-surface-subtle)] border border-[var(--dw-border)] rounded-[var(--dw-radius-sm)] text-[11px] text-[var(--dw-text-secondary)] outline-none focus:border-[var(--dw-primary)]"
-            >
-              <option value="">General</option>
-              {sectionsView.sections.map((s) => (
-                <option key={s.record.id} value={s.record.id}>
-                  {s.record.title}
-                </option>
-              ))}
-            </select>
-          )}
+        <div className="flex items-center gap-0.5 shrink-0">
           <DaywellIconButton
             label={`Edit task ${task.title}`}
             size="compact"
@@ -1032,18 +1036,6 @@ export function ProjectTasksSectionsCard({
                 />
               </div>
 
-              <div>
-                <label className="block dw-type-caption uppercase text-[var(--dw-text-muted)] mb-1">
-                  Description (Optional)
-                </label>
-                <textarea
-                  rows={2}
-                  value={taskDescription}
-                  onChange={(e) => setTaskDescription(e.target.value)}
-                  className="w-full px-3 py-2 bg-[var(--dw-surface-subtle)] rounded-[var(--dw-radius-md)] border border-[var(--dw-border)] text-xs text-[var(--dw-text-primary)] outline-none focus:border-[var(--dw-primary)]"
-                />
-              </div>
-
               <div className="grid grid-cols-2 gap-2.5">
                 <div>
                   <label className="block dw-type-caption uppercase text-[var(--dw-text-muted)] mb-1">
@@ -1066,24 +1058,19 @@ export function ProjectTasksSectionsCard({
                 </div>
                 <div>
                   <label className="block dw-type-caption uppercase text-[var(--dw-text-muted)] mb-1">
-                    Status
+                    Due Date
                   </label>
-                  <select
-                    aria-label="Project task status"
-                    value={taskStatus}
-                    onChange={(e) => setTaskStatus(e.target.value as TaskStatus)}
+                  <input
+                    aria-label="Project task due date"
+                    type="date"
+                    value={taskDueDate}
+                    onChange={(e) => setTaskDueDate(e.target.value)}
                     className="w-full min-h-[38px] px-2.5 py-1.5 bg-[var(--dw-surface-subtle)] rounded-[var(--dw-radius-md)] border border-[var(--dw-border)] text-xs text-[var(--dw-text-primary)] outline-none focus:border-[var(--dw-primary)]"
-                  >
-                    {CANONICAL_TASK_STATUSES.map((s) => (
-                      <option key={s} value={s}>
-                        {TASK_STATUS_LABELS[s]}
-                      </option>
-                    ))}
-                  </select>
+                  />
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-2.5">
+              {sectionsView.sections.length > 0 && (
                 <div>
                   <label className="block dw-type-caption uppercase text-[var(--dw-text-muted)] mb-1">
                     Section
@@ -1102,114 +1089,182 @@ export function ProjectTasksSectionsCard({
                     ))}
                   </select>
                 </div>
-                <div>
-                  <label className="block dw-type-caption uppercase text-[var(--dw-text-muted)] mb-1">
-                    Milestone
-                  </label>
-                  <select
-                    aria-label="Project task milestone"
-                    value={taskMilestoneId}
-                    onChange={(e) => setTaskMilestoneId(e.target.value)}
-                    className="w-full min-h-[38px] px-2.5 py-1.5 bg-[var(--dw-surface-subtle)] rounded-[var(--dw-radius-md)] border border-[var(--dw-border)] text-xs text-[var(--dw-text-primary)] outline-none focus:border-[var(--dw-primary)]"
-                  >
-                    <option value="">None</option>
-                    {milestones.map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.title}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+              )}
+
+              <div className="pt-1">
+                <button
+                  type="button"
+                  aria-expanded={showTaskMoreOptions}
+                  onClick={() => setShowTaskMoreOptions((v) => !v)}
+                  className="w-full flex items-center justify-between px-3 py-2 rounded-[var(--dw-radius-md)] bg-[var(--dw-surface-subtle)] border border-[var(--dw-border)] text-xs font-semibold text-[var(--dw-text-primary)] hover:border-[var(--dw-primary)] transition-colors cursor-pointer"
+                >
+                  <span>
+                    More options
+                    {!showTaskMoreOptions &&
+                      (taskDescription ||
+                        taskStatus !== 'not_started' ||
+                        taskMilestoneId ||
+                        taskScheduledDate ||
+                        taskScheduledTime ||
+                        taskReminderEnabled ||
+                        taskIsRecurring) && (
+                        <span className="ml-1.5 text-[11px] font-normal text-[var(--dw-text-muted)]">
+                          (
+                          {[
+                            taskDescription ? 'Notes' : null,
+                            taskStatus !== 'not_started'
+                              ? TASK_STATUS_LABELS[taskStatus]
+                              : null,
+                            taskMilestoneId ? 'Milestone' : null,
+                            taskScheduledDate ? 'Scheduled' : null,
+                            taskReminderEnabled ? 'Reminder' : null,
+                            taskIsRecurring ? 'Repeating' : null,
+                          ]
+                            .filter(Boolean)
+                            .join(', ')}
+                          )
+                        </span>
+                      )}
+                  </span>
+                  <ChevronDown
+                    className={`w-4 h-4 text-[var(--dw-text-muted)] transition-transform ${
+                      showTaskMoreOptions ? 'rotate-180' : ''
+                    }`}
+                  />
+                </button>
               </div>
 
-              <div className="grid grid-cols-2 gap-2.5">
-                <div>
-                  <label className="block dw-type-caption uppercase text-[var(--dw-text-muted)] mb-1">
-                    Scheduled Date
-                  </label>
-                  <input
-                    aria-label="Project task scheduled date"
-                    type="date"
-                    value={taskScheduledDate}
-                    onChange={(e) => setTaskScheduledDate(e.target.value)}
-                    className="w-full min-h-[38px] px-2.5 py-1.5 bg-[var(--dw-surface-subtle)] rounded-[var(--dw-radius-md)] border border-[var(--dw-border)] text-xs text-[var(--dw-text-primary)] outline-none focus:border-[var(--dw-primary)]"
+              {showTaskMoreOptions && (
+                <div className="space-y-3 pt-1">
+                  <div>
+                    <label className="block dw-type-caption uppercase text-[var(--dw-text-muted)] mb-1">
+                      Description (Optional)
+                    </label>
+                    <textarea
+                      rows={2}
+                      value={taskDescription}
+                      onChange={(e) => setTaskDescription(e.target.value)}
+                      className="w-full px-3 py-2 bg-[var(--dw-surface-subtle)] rounded-[var(--dw-radius-md)] border border-[var(--dw-border)] text-xs text-[var(--dw-text-primary)] outline-none focus:border-[var(--dw-primary)]"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="block dw-type-caption uppercase text-[var(--dw-text-muted)] mb-1">
+                        Status
+                      </label>
+                      <select
+                        aria-label="Project task status"
+                        value={taskStatus}
+                        onChange={(e) => setTaskStatus(e.target.value as TaskStatus)}
+                        className="w-full min-h-[38px] px-2.5 py-1.5 bg-[var(--dw-surface-subtle)] rounded-[var(--dw-radius-md)] border border-[var(--dw-border)] text-xs text-[var(--dw-text-primary)] outline-none focus:border-[var(--dw-primary)]"
+                      >
+                        {CANONICAL_TASK_STATUSES.map((s) => (
+                          <option key={s} value={s}>
+                            {TASK_STATUS_LABELS[s]}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    {milestones.length > 0 && (
+                      <div>
+                        <label className="block dw-type-caption uppercase text-[var(--dw-text-muted)] mb-1">
+                          Milestone
+                        </label>
+                        <select
+                          aria-label="Project task milestone"
+                          value={taskMilestoneId}
+                          onChange={(e) => setTaskMilestoneId(e.target.value)}
+                          className="w-full min-h-[38px] px-2.5 py-1.5 bg-[var(--dw-surface-subtle)] rounded-[var(--dw-radius-md)] border border-[var(--dw-border)] text-xs text-[var(--dw-text-primary)] outline-none focus:border-[var(--dw-primary)]"
+                        >
+                          <option value="">None</option>
+                          {milestones.map((m) => (
+                            <option key={m.id} value={m.id}>
+                              {m.title}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="block dw-type-caption uppercase text-[var(--dw-text-muted)] mb-1">
+                        Scheduled Date
+                      </label>
+                      <input
+                        aria-label="Project task scheduled date"
+                        type="date"
+                        value={taskScheduledDate}
+                        onChange={(e) => setTaskScheduledDate(e.target.value)}
+                        className="w-full min-h-[38px] px-2.5 py-1.5 bg-[var(--dw-surface-subtle)] rounded-[var(--dw-radius-md)] border border-[var(--dw-border)] text-xs text-[var(--dw-text-primary)] outline-none focus:border-[var(--dw-primary)]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block dw-type-caption uppercase text-[var(--dw-text-muted)] mb-1">
+                        Scheduled Time (Optional)
+                      </label>
+                      <input
+                        aria-label="Project task scheduled time"
+                        type="time"
+                        value={taskScheduledTime}
+                        onChange={(e) => setTaskScheduledTime(e.target.value)}
+                        className="w-full min-h-[38px] px-2.5 py-1.5 bg-[var(--dw-surface-subtle)] rounded-[var(--dw-radius-md)] border border-[var(--dw-border)] text-xs text-[var(--dw-text-primary)] outline-none focus:border-[var(--dw-primary)]"
+                      />
+                    </div>
+                  </div>
+
+                  <TaskReminderEditorSection
+                    compact
+                    enabled={taskReminderEnabled}
+                    onToggle={(next) => {
+                      setTaskReminderEnabled(next);
+                      setTaskReminderError(undefined);
+                    }}
+                    preset={taskReminderPreset}
+                    onChangePreset={(next) => {
+                      setTaskReminderPreset(next);
+                      setTaskReminderError(undefined);
+                    }}
+                    customDate={taskReminderCustomDate}
+                    onChangeCustomDate={(next) => {
+                      setTaskReminderCustomDate(next);
+                      setTaskReminderError(undefined);
+                    }}
+                    customTime={taskReminderCustomTime}
+                    onChangeCustomTime={(next) => {
+                      setTaskReminderCustomTime(next);
+                      setTaskReminderError(undefined);
+                    }}
+                    dueDate={taskDueDate}
+                    scheduledDate={taskScheduledDate}
+                    scheduledTime={taskScheduledTime}
+                    error={taskReminderError}
+                  />
+
+                  <TaskRecurrenceEditorSection
+                    compact
+                    isRecurring={taskIsRecurring}
+                    onToggleRecurring={setTaskIsRecurring}
+                    frequency={taskRecFrequency}
+                    onChangeFrequency={setTaskRecFrequency}
+                    interval={taskRecInterval}
+                    onChangeInterval={setTaskRecInterval}
+                    weekdays={taskRecWeekdays}
+                    onChangeWeekdays={setTaskRecWeekdays}
+                    startDate={taskRecStartDate}
+                    onChangeStartDate={setTaskRecStartDate}
+                    endDate={taskRecEndDate}
+                    onChangeEndDate={setTaskRecEndDate}
+                    repeatFrom={taskRecRepeatFrom}
+                    onChangeRepeatFrom={setTaskRecRepeatFrom}
+                    dueDate={taskDueDate}
+                    scheduledDate={taskScheduledDate}
+                    errors={taskRecurrenceErrors}
                   />
                 </div>
-                <div>
-                  <label className="block dw-type-caption uppercase text-[var(--dw-text-muted)] mb-1">
-                    Due Date
-                  </label>
-                  <input
-                    aria-label="Project task due date"
-                    type="date"
-                    value={taskDueDate}
-                    onChange={(e) => setTaskDueDate(e.target.value)}
-                    className="w-full min-h-[38px] px-2.5 py-1.5 bg-[var(--dw-surface-subtle)] rounded-[var(--dw-radius-md)] border border-[var(--dw-border)] text-xs text-[var(--dw-text-primary)] outline-none focus:border-[var(--dw-primary)]"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block dw-type-caption uppercase text-[var(--dw-text-muted)] mb-1">
-                  Scheduled Time (Optional)
-                </label>
-                <input
-                  aria-label="Project task scheduled time"
-                  type="time"
-                  value={taskScheduledTime}
-                  onChange={(e) => setTaskScheduledTime(e.target.value)}
-                  className="w-full min-h-[38px] px-2.5 py-1.5 bg-[var(--dw-surface-subtle)] rounded-[var(--dw-radius-md)] border border-[var(--dw-border)] text-xs text-[var(--dw-text-primary)] outline-none focus:border-[var(--dw-primary)]"
-                />
-              </div>
-
-              <TaskReminderEditorSection
-                compact
-                enabled={taskReminderEnabled}
-                onToggle={(next) => {
-                  setTaskReminderEnabled(next);
-                  setTaskReminderError(undefined);
-                }}
-                preset={taskReminderPreset}
-                onChangePreset={(next) => {
-                  setTaskReminderPreset(next);
-                  setTaskReminderError(undefined);
-                }}
-                customDate={taskReminderCustomDate}
-                onChangeCustomDate={(next) => {
-                  setTaskReminderCustomDate(next);
-                  setTaskReminderError(undefined);
-                }}
-                customTime={taskReminderCustomTime}
-                onChangeCustomTime={(next) => {
-                  setTaskReminderCustomTime(next);
-                  setTaskReminderError(undefined);
-                }}
-                dueDate={taskDueDate}
-                scheduledDate={taskScheduledDate}
-                scheduledTime={taskScheduledTime}
-                error={taskReminderError}
-              />
-
-              <TaskRecurrenceEditorSection
-                compact
-                isRecurring={taskIsRecurring}
-                onToggleRecurring={setTaskIsRecurring}
-                frequency={taskRecFrequency}
-                onChangeFrequency={setTaskRecFrequency}
-                interval={taskRecInterval}
-                onChangeInterval={setTaskRecInterval}
-                weekdays={taskRecWeekdays}
-                onChangeWeekdays={setTaskRecWeekdays}
-                startDate={taskRecStartDate}
-                onChangeStartDate={setTaskRecStartDate}
-                endDate={taskRecEndDate}
-                onChangeEndDate={setTaskRecEndDate}
-                repeatFrom={taskRecRepeatFrom}
-                onChangeRepeatFrom={setTaskRecRepeatFrom}
-                dueDate={taskDueDate}
-                scheduledDate={taskScheduledDate}
-                errors={taskRecurrenceErrors}
-              />
+              )}
 
               {taskFormError && (
                 <p className="text-[11px] text-[var(--dw-error)] font-medium">

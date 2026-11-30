@@ -27,6 +27,7 @@ import {
   Link2,
   Unlink,
   ArrowUpRight,
+  ChevronDown,
   Layers,
 } from 'lucide-react';
 import {
@@ -511,6 +512,7 @@ export function DaywellTasksModule({
   const [pendingDeleteTask, setPendingDeleteTask] = useState<DaywellTask | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
+  const [showTaskFormMoreOptions, setShowTaskFormMoreOptions] = useState(false);
 
   // Form Fields
   const [formTitle, setFormTitle] = useState('');
@@ -1575,6 +1577,7 @@ export function DaywellTasksModule({
     setEditingFormSubtaskError('');
     setFormErrors({});
     setIsSubmitting(false);
+    setShowTaskFormMoreOptions(false);
 
     setInitialTaskValues({
       title: '',
@@ -1651,6 +1654,7 @@ export function DaywellTasksModule({
     setEditingFormSubtaskError('');
     setFormErrors({});
     setIsSubmitting(false);
+    setShowTaskFormMoreOptions(Boolean(draft.description || initLabels.length > 0));
 
     setInitialTaskValues({
       title: draft.title,
@@ -1748,6 +1752,19 @@ export function DaywellTasksModule({
     setEditingFormSubtaskError('');
     setFormErrors({});
     setIsSubmitting(false);
+    setShowTaskFormMoreOptions(
+      Boolean(
+        task.description ||
+          (effectiveStatus !== 'not_started' && effectiveStatus !== 'inbox') ||
+          task.milestoneId ||
+          task.scheduledDate ||
+          task.scheduledTime ||
+          labelsCopy.length > 0 ||
+          subtasksCopy.length > 0 ||
+          initHasReminder ||
+          Boolean(effectiveRec)
+      )
+    );
 
     setInitialTaskValues({
       title: task.title,
@@ -1803,6 +1820,7 @@ export function DaywellTasksModule({
           ...prevErr,
           reminder: remCheck.error ?? 'Choose a valid reminder date and time.',
         }));
+        setShowTaskFormMoreOptions(true);
         return;
       }
       computedReminderTriggerUtc = remCheck.triggerTimeUtc;
@@ -1866,7 +1884,18 @@ export function DaywellTasksModule({
 
       if (!result.ok) {
         setFormErrors(result.errors);
-        if (result.errors.title) titleInputRef.current?.focus();
+        if (result.errors.title) {
+          titleInputRef.current?.focus();
+        }
+        if (
+          result.errors.scheduledDate ||
+          result.errors.recurrenceStartDate ||
+          result.errors.recurrenceEndDate ||
+          result.errors.recurrenceInterval ||
+          result.errors.recurrenceWeekdays
+        ) {
+          setShowTaskFormMoreOptions(true);
+        }
         return;
       }
 
@@ -1988,7 +2017,18 @@ export function DaywellTasksModule({
 
       if (!result.ok) {
         setFormErrors(result.errors);
-        if (result.errors.title) titleInputRef.current?.focus();
+        if (result.errors.title) {
+          titleInputRef.current?.focus();
+        }
+        if (
+          result.errors.scheduledDate ||
+          result.errors.recurrenceStartDate ||
+          result.errors.recurrenceEndDate ||
+          result.errors.recurrenceInterval ||
+          result.errors.recurrenceWeekdays
+        ) {
+          setShowTaskFormMoreOptions(true);
+        }
         return;
       }
 
@@ -2755,20 +2795,19 @@ export function DaywellTasksModule({
             </div>
           )}
 
-          {/* Status Progress Header (omitted in My Day, which shows per-day progress) */}
+          {/* Status Progress Summary (omitted in My Day, which shows per-day progress) */}
           {activeFilter !== 'my_day' && (
-            <div className="flex items-center justify-between pt-1">
-              <div>
-                <span className="dw-type-numeric-body text-xl font-bold text-[var(--dw-text-primary)]">
-                  {tabCounts.completedCount} of {tabCounts.allCount}
-                </span>
-                <p className="dw-type-label text-[var(--dw-text-muted)]">active tasks completed</p>
-              </div>
-              <DaywellStatusBadge
-                tone="neutral"
-                showIcon={false}
-                label={`${activeFilter.toUpperCase()} · ${filteredTasks.length} ITEMS`}
-              />
+            <div className="flex items-center justify-between pt-0.5 text-xs text-[var(--dw-text-muted)]">
+              <span>
+                <strong className="dw-type-numeric-body text-[var(--dw-text-primary)]">
+                  {tabCounts.completedCount}/{tabCounts.allCount}
+                </strong>{' '}
+                completed
+              </span>
+              <span className="dw-type-numeric-body">
+                {filteredTasks.length}{' '}
+                {filteredTasks.length === 1 ? 'task' : 'tasks'}
+              </span>
             </div>
           )}
 
@@ -3116,7 +3155,7 @@ export function DaywellTasksModule({
                     )}
 
                     <div className="flex items-center flex-wrap gap-2 text-[11px] text-[var(--dw-text-muted)] mt-1">
-                      {task.priority && (
+                      {task.priority && task.priority !== 'medium' && (
                         <span
                           className={`flex items-center gap-1 font-bold ${
                             task.priority === 'urgent'
@@ -3238,7 +3277,7 @@ export function DaywellTasksModule({
                         );
                       })()}
 
-                      {(task.labels ?? []).map((lbl) => (
+                      {(task.labels ?? []).slice(0, 2).map((lbl) => (
                         <span
                           key={lbl}
                           className="inline-flex items-center px-2 py-0.5 rounded-[var(--dw-radius-full)] bg-[var(--dw-surface-subtle)] border border-[var(--dw-border)] text-[10px] font-semibold text-[var(--dw-text-secondary)]"
@@ -3246,17 +3285,16 @@ export function DaywellTasksModule({
                           @{lbl}
                         </span>
                       ))}
+                      {(task.labels ?? []).length > 2 && (
+                        <span className="text-[10px] font-medium text-[var(--dw-text-muted)]">
+                          +{(task.labels ?? []).length - 2}
+                        </span>
+                      )}
                     </div>
                   </div>
 
-                  {/* Badges & Quick Actions */}
+                  {/* Quick Actions */}
                   <div className="flex items-center gap-1 text-[var(--dw-text-muted)] shrink-0">
-                    {task.hasReminder && (
-                      <Bell
-                        className="w-3.5 h-3.5 text-[var(--dw-primary)]"
-                        aria-label="Has reminder"
-                      />
-                    )}
                     {task.isArchived ? (
                       <>
                         <DaywellIconButton
@@ -3313,39 +3351,17 @@ export function DaywellTasksModule({
                   </div>
                 </div>
 
-                {/* Subtask checklist progress & items */}
+                {/* Compact checklist progress summary (full interactive checklist in Task Details) */}
                 {hasSubtasks && (
-                  <div className="pl-8 pt-1.5 space-y-1.5 border-t border-[var(--dw-divider)]">
-                    <div className="flex items-center justify-between gap-3 text-[10px] text-[var(--dw-text-muted)]">
-                      <span>
-                        Checklist: {subProgress.completed} of {subProgress.total} done ({subProgress.percentage}%)
-                      </span>
-                      <DaywellProgressBar
-                        value={subProgress.percentage}
-                        label={`Subtask progress for ${task.title}`}
-                        className="!w-24"
-                      />
-                    </div>
-                    {task.subtasks.map((st) => (
-                      <div
-                        key={st.id}
-                        onClick={() => toggleSubtask(task.id, st.id)}
-                        className="flex items-center gap-2 text-xs text-[var(--dw-text-secondary)] cursor-pointer hover:text-[var(--dw-text-primary)]"
-                      >
-                        <div
-                          className={`w-3.5 h-3.5 rounded border flex items-center justify-center ${
-                            st.completed
-                              ? 'bg-[var(--dw-primary)] border-[var(--dw-primary)] text-[var(--dw-on-primary)]'
-                              : 'border-[var(--dw-border)]'
-                          }`}
-                        >
-                          {st.completed && <Check className="w-2.5 h-2.5 stroke-[3]" />}
-                        </div>
-                        <span className={st.completed ? 'line-through text-[var(--dw-text-disabled)]' : ''}>
-                          {st.title}
-                        </span>
-                      </div>
-                    ))}
+                  <div className="pl-8 flex items-center justify-between gap-3 text-[10px] text-[var(--dw-text-muted)]">
+                    <span>
+                      Checklist: {subProgress.completed}/{subProgress.total} ({subProgress.percentage}%)
+                    </span>
+                    <DaywellProgressBar
+                      value={subProgress.percentage}
+                      label={`Subtask progress for ${task.title}`}
+                      className="!w-24"
+                    />
                   </div>
                 )}
               </DaywellCard>
@@ -3353,13 +3369,6 @@ export function DaywellTasksModule({
           })
         )}
       </div>
-
-      {/* Tip Card */}
-      <DaywellStatusBanner
-        tone="success"
-        title="Capture first. Organize later."
-        message="Your Inbox holds unorganized thoughts. Assign projects, due dates, and checklist items when you are ready to focus."
-      />
         </>
       )}
         </>
@@ -3436,19 +3445,6 @@ export function DaywellTasksModule({
                 )}
               </div>
 
-              <div>
-                <label className="block dw-type-caption uppercase tracking-wider text-[var(--dw-text-muted)] mb-1">
-                  Description / Notes (Optional)
-                </label>
-                <textarea
-                  rows={2}
-                  placeholder="Additional context, sub-points or references..."
-                  value={formDescription}
-                  onChange={(e) => setFormDescription(e.target.value)}
-                  className="w-full px-3.5 py-2 bg-[var(--dw-surface-subtle)] rounded-[var(--dw-radius-md)] border border-[var(--dw-border)] text-xs text-[var(--dw-text-primary)] outline-none focus:border-[var(--dw-primary)]"
-                />
-              </div>
-
               <div className="grid grid-cols-2 gap-2.5">
                 <div>
                   <label className="block dw-type-caption uppercase tracking-wider text-[var(--dw-text-muted)] mb-1">
@@ -3469,21 +3465,37 @@ export function DaywellTasksModule({
                 </div>
 
                 <div>
-                  <label className="block dw-type-caption uppercase tracking-wider text-[var(--dw-text-muted)] mb-1">
-                    Status
-                  </label>
-                  <select
-                    aria-label="Status"
-                    value={formStatus}
-                    onChange={(e) => setFormStatus(e.target.value as SharedTaskStatus)}
-                    className="w-full min-h-[40px] px-3 py-2 bg-[var(--dw-surface-subtle)] rounded-[var(--dw-radius-md)] border border-[var(--dw-border)] text-xs text-[var(--dw-text-primary)] outline-none focus:border-[var(--dw-primary)]"
-                  >
-                    {CANONICAL_TASK_STATUSES.map((s) => (
-                      <option key={s} value={s}>
-                        {TASK_STATUS_LABELS[s]}
-                      </option>
-                    ))}
-                  </select>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block dw-type-caption uppercase text-[var(--dw-text-muted)]">
+                      Due Date
+                    </label>
+                    {formDueDate && (
+                      <button
+                        type="button"
+                        onClick={() => setFormDueDate('')}
+                        className="text-[10px] font-semibold text-[var(--dw-primary)] hover:underline cursor-pointer"
+                      >
+                        Clear
+                      </button>
+                    )}
+                  </div>
+                  <input
+                    aria-label="Due Date"
+                    type="date"
+                    value={formDueDate}
+                    onChange={(e) => {
+                      setFormDueDate(e.target.value);
+                      if (formErrors.dueDate) {
+                        setFormErrors((prev) => ({ ...prev, dueDate: '' }));
+                      }
+                    }}
+                    className={`w-full min-h-[40px] px-3 py-2 bg-[var(--dw-surface-subtle)] rounded-[var(--dw-radius-md)] border text-xs text-[var(--dw-text-primary)] outline-none focus:border-[var(--dw-primary)] ${
+                      formErrors.dueDate ? 'border-[var(--dw-error)]' : 'border-[var(--dw-border)]'
+                    }`}
+                  />
+                  {formErrors.dueDate && (
+                    <p className="text-[11px] text-[var(--dw-error)] mt-1">{formErrors.dueDate}</p>
+                  )}
                 </div>
               </div>
 
@@ -3522,436 +3534,490 @@ export function DaywellTasksModule({
                 )}
               </div>
 
-              {formProjectId && availableMilestones.length > 0 && (
-                <div>
-                  <label className="block dw-type-caption uppercase tracking-wider text-[var(--dw-text-muted)] mb-1">
-                    Milestone (Optional)
-                  </label>
-                  <select
-                    aria-label="Milestone"
-                    value={formMilestoneId}
-                    onChange={(e) => setFormMilestoneId(e.target.value)}
-                    className="w-full min-h-[40px] px-3 py-2 bg-[var(--dw-surface-subtle)] rounded-[var(--dw-radius-md)] border border-[var(--dw-border)] text-xs text-[var(--dw-text-primary)] outline-none focus:border-[var(--dw-primary)]"
-                  >
-                    <option value="">No milestone</option>
-                    {availableMilestones.map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.title}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
-
-              <div className="grid grid-cols-2 gap-2.5">
-                <div>
-                  <div className="flex items-center justify-between mb-1">
-                    <label className="block dw-type-caption uppercase text-[var(--dw-text-muted)]">
-                      Scheduled Date
-                    </label>
-                    {formScheduledDate && (
-                      <button
-                        type="button"
-                        onClick={() => setFormScheduledDate('')}
-                        className="text-[10px] font-semibold text-[var(--dw-primary)] hover:underline cursor-pointer"
-                      >
-                        Clear
-                      </button>
-                    )}
-                  </div>
-                  <input
-                    aria-label="Scheduled Date"
-                    type="date"
-                    value={formScheduledDate}
-                    onChange={(e) => {
-                      setFormScheduledDate(e.target.value);
-                      if (formErrors.scheduledDate) {
-                        setFormErrors((prev) => ({ ...prev, scheduledDate: '' }));
-                      }
-                    }}
-                    className={`w-full min-h-[40px] px-3 py-2 bg-[var(--dw-surface-subtle)] rounded-[var(--dw-radius-md)] border text-xs text-[var(--dw-text-primary)] outline-none focus:border-[var(--dw-primary)] ${
-                      formErrors.scheduledDate ? 'border-[var(--dw-error)]' : 'border-[var(--dw-border)]'
-                    }`}
-                  />
-                  {formErrors.scheduledDate && (
-                    <p className="text-[11px] text-[var(--dw-error)] mt-1">{formErrors.scheduledDate}</p>
-                  )}
-                </div>
-                <div>
-                  <div className="flex items-center justify-between mb-1">
-                    <label className="block dw-type-caption uppercase text-[var(--dw-text-muted)]">
-                      Due Date
-                    </label>
-                    {formDueDate && (
-                      <button
-                        type="button"
-                        onClick={() => setFormDueDate('')}
-                        className="text-[10px] font-semibold text-[var(--dw-primary)] hover:underline cursor-pointer"
-                      >
-                        Clear
-                      </button>
-                    )}
-                  </div>
-                  <input
-                    aria-label="Due Date"
-                    type="date"
-                    value={formDueDate}
-                    onChange={(e) => {
-                      setFormDueDate(e.target.value);
-                      if (formErrors.dueDate) {
-                        setFormErrors((prev) => ({ ...prev, dueDate: '' }));
-                      }
-                    }}
-                    className={`w-full min-h-[40px] px-3 py-2 bg-[var(--dw-surface-subtle)] rounded-[var(--dw-radius-md)] border text-xs text-[var(--dw-text-primary)] outline-none focus:border-[var(--dw-primary)] ${
-                      formErrors.dueDate ? 'border-[var(--dw-error)]' : 'border-[var(--dw-border)]'
-                    }`}
-                  />
-                  {formErrors.dueDate && (
-                    <p className="text-[11px] text-[var(--dw-error)] mt-1">{formErrors.dueDate}</p>
-                  )}
-                </div>
-              </div>
-
-              <div>
-                <label className="block dw-type-caption uppercase text-[var(--dw-text-muted)] mb-1">
-                  Scheduled Time (Optional)
-                </label>
-                <input
-                  aria-label="Scheduled Time"
-                  type="time"
-                  value={formScheduledTime}
-                  onChange={(e) => setFormScheduledTime(e.target.value)}
-                  className="w-full min-h-[40px] px-3 py-2 bg-[var(--dw-surface-subtle)] rounded-[var(--dw-radius-md)] border border-[var(--dw-border)] text-xs text-[var(--dw-text-primary)] outline-none focus:border-[var(--dw-primary)]"
-                />
-              </div>
-
-              {/* Tags / Labels editor */}
-              <div className="space-y-2 pt-2 border-t border-[var(--dw-divider)]">
-                <div className="flex items-center justify-between gap-2">
-                  <label className="block dw-type-caption uppercase tracking-wider text-[var(--dw-text-muted)]">
-                    Tags / Labels (Optional)
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => setIsTagManagerOpen(true)}
-                    className="text-[11px] font-semibold text-[var(--dw-primary)] hover:underline cursor-pointer"
-                  >
-                    Manage all tags
-                  </button>
-                </div>
-
-                {formLabels.length > 0 && (
-                  <div className="flex flex-wrap gap-1.5">
-                    {formLabels.map((lbl) => (
-                      <span
-                        key={lbl}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[var(--dw-radius-full)] bg-[var(--dw-primary-container)] text-[var(--dw-on-primary-container)] border border-[var(--dw-primary)] text-[11px] font-semibold"
-                      >
-                        <span>@{lbl}</span>
-                        <button
-                          type="button"
-                          aria-label={`Remove tag ${lbl}`}
-                          onClick={() => handleToggleFormLabel(lbl)}
-                          className="hover:opacity-75 cursor-pointer"
-                        >
-                          <X className="w-3 h-3" />
-                        </button>
-                      </span>
-                    ))}
-                  </div>
-                )}
-
-                <div className="flex items-center gap-2">
-                  <input
-                    aria-label="Add task tag"
-                    type="text"
-                    placeholder="Add tag (e.g. work, finance)..."
-                    value={newFormLabelInput}
-                    onChange={(e) => {
-                      setNewFormLabelInput(e.target.value);
-                      if (formLabelError) setFormLabelError('');
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        handleAddFormLabel();
-                      }
-                    }}
-                    className={`flex-1 min-h-[38px] px-3 py-1.5 bg-[var(--dw-surface-subtle)] rounded-[var(--dw-radius-md)] border text-xs text-[var(--dw-text-primary)] outline-none focus:border-[var(--dw-primary)] ${
-                      formLabelError ? 'border-[var(--dw-error)]' : 'border-[var(--dw-border)]'
-                    }`}
-                  />
-                  <DaywellButton
-                    label="Add"
-                    variant="tonal"
-                    size="compact"
-                    onClick={() => handleAddFormLabel()}
-                  />
-                </div>
-                {formLabelError && (
-                  <p className="text-[11px] text-[var(--dw-error)]">{formLabelError}</p>
-                )}
-
-                {availableLabels.length > 0 && (
-                  <div className="flex flex-wrap gap-1">
-                    {availableLabels
-                      .filter(
-                        (lbl) =>
-                          !formLabels.some(
-                            (cur) => cur.toLowerCase() === lbl.toLowerCase()
+              <div className="pt-1">
+                <button
+                  type="button"
+                  aria-expanded={showTaskFormMoreOptions}
+                  onClick={() => setShowTaskFormMoreOptions((cur) => !cur)}
+                  className="w-full flex items-center justify-between px-3 py-2 rounded-[var(--dw-radius-md)] bg-[var(--dw-surface-subtle)] border border-[var(--dw-border)] text-xs font-semibold text-[var(--dw-text-primary)] hover:border-[var(--dw-primary)] transition-colors cursor-pointer"
+                >
+                  <span>
+                    More options
+                    {!showTaskFormMoreOptions &&
+                      (formDescription ||
+                        (formStatus !== 'not_started' && formStatus !== 'inbox') ||
+                        formMilestoneId ||
+                        formScheduledDate ||
+                        formScheduledTime ||
+                        formLabels.length > 0 ||
+                        formSubtasks.length > 0 ||
+                        formHasReminder ||
+                        formIsRecurring) && (
+                        <span className="ml-1.5 text-[11px] font-normal text-[var(--dw-text-muted)]">
+                          (
+                          {[
+                            formDescription ? 'Notes' : null,
+                            formStatus !== 'not_started' && formStatus !== 'inbox'
+                              ? TASK_STATUS_LABELS[formStatus]
+                              : null,
+                            formScheduledDate ? 'Scheduled' : null,
+                            formLabels.length > 0
+                              ? `${formLabels.length} tag${formLabels.length === 1 ? '' : 's'}`
+                              : null,
+                            formSubtasks.length > 0
+                              ? `${formSubtasks.length} subtask${formSubtasks.length === 1 ? '' : 's'}`
+                              : null,
+                            formHasReminder ? 'Reminder' : null,
+                            formIsRecurring ? 'Repeating' : null,
+                          ]
+                            .filter(Boolean)
+                            .join(', ')}
                           )
-                      )
-                      .map((lbl) => (
-                        <button
-                          key={lbl}
-                          type="button"
-                          onClick={() => handleAddFormLabel(lbl)}
-                          className="text-[11px] px-2 py-0.5 rounded-[var(--dw-radius-full)] bg-[var(--dw-card)] border border-[var(--dw-border)] text-[var(--dw-text-secondary)] hover:border-[var(--dw-primary)] cursor-pointer"
-                        >
-                          + @{lbl}
-                        </button>
-                      ))}
-                  </div>
-                )}
-              </div>
-
-              {/* Subtasks checklist builder */}
-              <div className="space-y-2 pt-2 border-t border-[var(--dw-divider)]">
-                <div className="flex items-center justify-between gap-2">
-                  <label className="block dw-type-caption uppercase tracking-wider text-[var(--dw-text-muted)]">
-                    Checklist / Subtasks (Optional)
-                  </label>
-                  {formSubtasks.length > 0 && (() => {
-                    const draftProg = computeSubtaskProgress(formSubtasks);
-                    return (
-                      <span className="text-[11px] font-semibold text-[var(--dw-text-secondary)]">
-                        {draftProg.completed} of {draftProg.total} done ({draftProg.percentage}%)
-                      </span>
-                    );
-                  })()}
-                </div>
-                {formSubtasks.length > 0 && (
-                  <DaywellProgressBar
-                    value={computeSubtaskProgress(formSubtasks).percentage}
-                    label="Draft subtask progress"
-                  />
-                )}
-                <div className="flex items-center gap-2">
-                  <input
-                    aria-label="Add draft subtask"
-                    type="text"
-                    placeholder="Add subtask..."
-                    value={newSubtaskInput}
-                    onChange={(e) => {
-                      setNewSubtaskInput(e.target.value);
-                      if (formSubtaskError) setFormSubtaskError('');
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        handleAddSubtask();
-                      }
-                    }}
-                    className={`flex-1 min-h-[38px] px-3 py-1.5 bg-[var(--dw-surface-subtle)] rounded-[var(--dw-radius-md)] border text-xs text-[var(--dw-text-primary)] outline-none focus:border-[var(--dw-primary)] ${
-                      formSubtaskError ? 'border-[var(--dw-error)]' : 'border-[var(--dw-border)]'
+                        </span>
+                      )}
+                  </span>
+                  <ChevronDown
+                    className={`w-4 h-4 text-[var(--dw-text-muted)] transition-transform ${
+                      showTaskFormMoreOptions ? 'rotate-180' : ''
                     }`}
                   />
-                  <DaywellButton
-                    label="Add"
-                    variant="tonal"
-                    size="compact"
-                    onClick={handleAddSubtask}
-                  />
-                </div>
-                {formSubtaskError && (
-                  <p className="text-[11px] text-[var(--dw-error)]">{formSubtaskError}</p>
-                )}
+                </button>
+              </div>
 
-                {formSubtasks.length > 0 && (
-                  <div className="space-y-1.5 max-h-44 overflow-y-auto">
-                    {formSubtasks.map((st, idx) => {
-                      const isEditingSub = editingFormSubtaskId === st.id;
-                      return (
-                        <div
-                          key={st.id}
-                          className="p-1.5 bg-[var(--dw-surface-subtle)] rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] space-y-1"
+              {showTaskFormMoreOptions && (
+                <div className="space-y-3.5 pt-1">
+                  <div>
+                    <label className="block dw-type-caption uppercase tracking-wider text-[var(--dw-text-muted)] mb-1">
+                      Description / Notes (Optional)
+                    </label>
+                    <textarea
+                      rows={2}
+                      placeholder="Additional context, sub-points or references..."
+                      value={formDescription}
+                      onChange={(e) => setFormDescription(e.target.value)}
+                      className="w-full px-3.5 py-2 bg-[var(--dw-surface-subtle)] rounded-[var(--dw-radius-md)] border border-[var(--dw-border)] text-xs text-[var(--dw-text-primary)] outline-none focus:border-[var(--dw-primary)]"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="block dw-type-caption uppercase tracking-wider text-[var(--dw-text-muted)] mb-1">
+                        Status
+                      </label>
+                      <select
+                        aria-label="Status"
+                        value={formStatus}
+                        onChange={(e) => setFormStatus(e.target.value as SharedTaskStatus)}
+                        className="w-full min-h-[40px] px-3 py-2 bg-[var(--dw-surface-subtle)] rounded-[var(--dw-radius-md)] border border-[var(--dw-border)] text-xs text-[var(--dw-text-primary)] outline-none focus:border-[var(--dw-primary)]"
+                      >
+                        {CANONICAL_TASK_STATUSES.map((s) => (
+                          <option key={s} value={s}>
+                            {TASK_STATUS_LABELS[s]}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    {formProjectId && availableMilestones.length > 0 && (
+                      <div>
+                        <label className="block dw-type-caption uppercase tracking-wider text-[var(--dw-text-muted)] mb-1">
+                          Milestone (Optional)
+                        </label>
+                        <select
+                          aria-label="Milestone"
+                          value={formMilestoneId}
+                          onChange={(e) => setFormMilestoneId(e.target.value)}
+                          className="w-full min-h-[40px] px-3 py-2 bg-[var(--dw-surface-subtle)] rounded-[var(--dw-radius-md)] border border-[var(--dw-border)] text-xs text-[var(--dw-text-primary)] outline-none focus:border-[var(--dw-primary)]"
                         >
-                          {isEditingSub ? (
-                            <div className="space-y-1">
-                              <div className="flex items-center gap-1.5">
-                                <input
-                                  aria-label={`Edit draft subtask ${st.title}`}
-                                  type="text"
-                                  value={editingFormSubtaskTitle}
-                                  onChange={(e) => {
-                                    setEditingFormSubtaskTitle(e.target.value);
-                                    if (editingFormSubtaskError) setEditingFormSubtaskError('');
-                                  }}
-                                  onKeyDown={(e) => {
-                                    if (e.key === 'Enter') {
-                                      e.preventDefault();
-                                      handleSaveFormSubtaskEdit(st.id);
-                                    } else if (e.key === 'Escape') {
-                                      e.preventDefault();
-                                      setEditingFormSubtaskId(null);
-                                      setEditingFormSubtaskTitle('');
-                                      setEditingFormSubtaskError('');
-                                    }
-                                  }}
-                                  className="flex-1 min-h-[32px] px-2.5 py-1 bg-[var(--dw-card)] rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] text-xs text-[var(--dw-text-primary)] outline-none focus:border-[var(--dw-primary)]"
-                                />
-                                <DaywellIconButton
-                                  label={`Save draft subtask ${st.title}`}
-                                  size="compact"
-                                  tone="primary"
-                                  onClick={() => handleSaveFormSubtaskEdit(st.id)}
-                                  icon={<Check className="w-3.5 h-3.5" />}
-                                />
-                                <DaywellIconButton
-                                  label="Cancel editing draft subtask"
-                                  size="compact"
-                                  tone="muted"
-                                  onClick={() => {
-                                    setEditingFormSubtaskId(null);
-                                    setEditingFormSubtaskTitle('');
-                                    setEditingFormSubtaskError('');
-                                  }}
-                                  icon={<X className="w-3.5 h-3.5" />}
-                                />
-                              </div>
-                              {editingFormSubtaskError && (
-                                <p className="text-[11px] text-[var(--dw-error)]">
-                                  {editingFormSubtaskError}
-                                </p>
+                          <option value="">No milestone</option>
+                          {availableMilestones.map((m) => (
+                            <option key={m.id} value={m.id}>
+                              {m.title}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <label className="block dw-type-caption uppercase text-[var(--dw-text-muted)]">
+                          Scheduled Date
+                        </label>
+                        {formScheduledDate && (
+                          <button
+                            type="button"
+                            onClick={() => setFormScheduledDate('')}
+                            className="text-[10px] font-semibold text-[var(--dw-primary)] hover:underline cursor-pointer"
+                          >
+                            Clear
+                          </button>
+                        )}
+                      </div>
+                      <input
+                        aria-label="Scheduled Date"
+                        type="date"
+                        value={formScheduledDate}
+                        onChange={(e) => {
+                          setFormScheduledDate(e.target.value);
+                          if (formErrors.scheduledDate) {
+                            setFormErrors((prev) => ({ ...prev, scheduledDate: '' }));
+                          }
+                        }}
+                        className={`w-full min-h-[40px] px-3 py-2 bg-[var(--dw-surface-subtle)] rounded-[var(--dw-radius-md)] border text-xs text-[var(--dw-text-primary)] outline-none focus:border-[var(--dw-primary)] ${
+                          formErrors.scheduledDate ? 'border-[var(--dw-error)]' : 'border-[var(--dw-border)]'
+                        }`}
+                      />
+                      {formErrors.scheduledDate && (
+                        <p className="text-[11px] text-[var(--dw-error)] mt-1">{formErrors.scheduledDate}</p>
+                      )}
+                    </div>
+
+                    <div>
+                      <label className="block dw-type-caption uppercase text-[var(--dw-text-muted)] mb-1">
+                        Scheduled Time (Optional)
+                      </label>
+                      <input
+                        aria-label="Scheduled Time"
+                        type="time"
+                        value={formScheduledTime}
+                        onChange={(e) => setFormScheduledTime(e.target.value)}
+                        className="w-full min-h-[40px] px-3 py-2 bg-[var(--dw-surface-subtle)] rounded-[var(--dw-radius-md)] border border-[var(--dw-border)] text-xs text-[var(--dw-text-primary)] outline-none focus:border-[var(--dw-primary)]"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Tags / Labels editor */}
+                  <div className="space-y-2 pt-2 border-t border-[var(--dw-divider)]">
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="block dw-type-caption uppercase tracking-wider text-[var(--dw-text-muted)]">
+                        Tags / Labels (Optional)
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => setIsTagManagerOpen(true)}
+                        className="text-[11px] font-semibold text-[var(--dw-primary)] hover:underline cursor-pointer"
+                      >
+                        Manage all tags
+                      </button>
+                    </div>
+
+                    {formLabels.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5">
+                        {formLabels.map((lbl) => (
+                          <span
+                            key={lbl}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[var(--dw-radius-full)] bg-[var(--dw-primary-container)] text-[var(--dw-on-primary-container)] border border-[var(--dw-primary)] text-[11px] font-semibold"
+                          >
+                            <span>@{lbl}</span>
+                            <button
+                              type="button"
+                              aria-label={`Remove tag ${lbl}`}
+                              onClick={() => handleToggleFormLabel(lbl)}
+                              className="hover:opacity-75 cursor-pointer"
+                            >
+                              <X className="w-3 h-3" />
+                            </button>
+                          </span>
+                        ))}
+                      </div>
+                    )}
+
+                    <div className="flex items-center gap-2">
+                      <input
+                        aria-label="Add task tag"
+                        type="text"
+                        placeholder="Add tag (e.g. work, finance)..."
+                        value={newFormLabelInput}
+                        onChange={(e) => {
+                          setNewFormLabelInput(e.target.value);
+                          if (formLabelError) setFormLabelError('');
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            handleAddFormLabel();
+                          }
+                        }}
+                        className={`flex-1 min-h-[38px] px-3 py-1.5 bg-[var(--dw-surface-subtle)] rounded-[var(--dw-radius-md)] border text-xs text-[var(--dw-text-primary)] outline-none focus:border-[var(--dw-primary)] ${
+                          formLabelError ? 'border-[var(--dw-error)]' : 'border-[var(--dw-border)]'
+                        }`}
+                      />
+                      <DaywellButton
+                        label="Add"
+                        variant="tonal"
+                        size="compact"
+                        onClick={() => handleAddFormLabel()}
+                      />
+                    </div>
+                    {formLabelError && (
+                      <p className="text-[11px] text-[var(--dw-error)]">{formLabelError}</p>
+                    )}
+
+                    {availableLabels.length > 0 && (
+                      <div className="flex flex-wrap gap-1">
+                        {availableLabels
+                          .filter(
+                            (lbl) =>
+                              !formLabels.some(
+                                (cur) => cur.toLowerCase() === lbl.toLowerCase()
+                              )
+                          )
+                          .map((lbl) => (
+                            <button
+                              key={lbl}
+                              type="button"
+                              onClick={() => handleAddFormLabel(lbl)}
+                              className="text-[11px] px-2 py-0.5 rounded-[var(--dw-radius-full)] bg-[var(--dw-card)] border border-[var(--dw-border)] text-[var(--dw-text-secondary)] hover:border-[var(--dw-primary)] cursor-pointer"
+                            >
+                              + @{lbl}
+                            </button>
+                          ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Subtasks checklist builder */}
+                  <div className="space-y-2 pt-2 border-t border-[var(--dw-divider)]">
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="block dw-type-caption uppercase tracking-wider text-[var(--dw-text-muted)]">
+                        Checklist / Subtasks (Optional)
+                      </label>
+                      {formSubtasks.length > 0 && (() => {
+                        const draftProg = computeSubtaskProgress(formSubtasks);
+                        return (
+                          <span className="text-[11px] font-semibold text-[var(--dw-text-secondary)]">
+                            {draftProg.completed} of {draftProg.total} done ({draftProg.percentage}%)
+                          </span>
+                        );
+                      })()}
+                    </div>
+                    {formSubtasks.length > 0 && (
+                      <DaywellProgressBar
+                        value={computeSubtaskProgress(formSubtasks).percentage}
+                        label="Draft subtask progress"
+                      />
+                    )}
+                    <div className="flex items-center gap-2">
+                      <input
+                        aria-label="Add draft subtask"
+                        type="text"
+                        placeholder="Add subtask..."
+                        value={newSubtaskInput}
+                        onChange={(e) => {
+                          setNewSubtaskInput(e.target.value);
+                          if (formSubtaskError) setFormSubtaskError('');
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            handleAddSubtask();
+                          }
+                        }}
+                        className={`flex-1 min-h-[38px] px-3 py-1.5 bg-[var(--dw-surface-subtle)] rounded-[var(--dw-radius-md)] border text-xs text-[var(--dw-text-primary)] outline-none focus:border-[var(--dw-primary)] ${
+                          formSubtaskError ? 'border-[var(--dw-error)]' : 'border-[var(--dw-border)]'
+                        }`}
+                      />
+                      <DaywellButton
+                        label="Add"
+                        variant="tonal"
+                        size="compact"
+                        onClick={handleAddSubtask}
+                      />
+                    </div>
+                    {formSubtaskError && (
+                      <p className="text-[11px] text-[var(--dw-error)]">{formSubtaskError}</p>
+                    )}
+
+                    {formSubtasks.length > 0 && (
+                      <div className="space-y-1.5 max-h-44 overflow-y-auto">
+                        {formSubtasks.map((st, idx) => {
+                          const isEditingSub = editingFormSubtaskId === st.id;
+                          return (
+                            <div
+                              key={st.id}
+                              className="p-1.5 bg-[var(--dw-surface-subtle)] rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] space-y-1"
+                            >
+                              {isEditingSub ? (
+                                <div className="space-y-1">
+                                  <div className="flex items-center gap-1.5">
+                                    <input
+                                      aria-label={`Edit draft subtask ${st.title}`}
+                                      type="text"
+                                      value={editingFormSubtaskTitle}
+                                      onChange={(e) => {
+                                        setEditingFormSubtaskTitle(e.target.value);
+                                        if (editingFormSubtaskError) setEditingFormSubtaskError('');
+                                      }}
+                                      onKeyDown={(e) => {
+                                        if (e.key === 'Enter') {
+                                          e.preventDefault();
+                                          handleSaveFormSubtaskEdit(st.id);
+                                        } else if (e.key === 'Escape') {
+                                          e.preventDefault();
+                                          setEditingFormSubtaskId(null);
+                                          setEditingFormSubtaskTitle('');
+                                          setEditingFormSubtaskError('');
+                                        }
+                                      }}
+                                      className="flex-1 min-h-[32px] px-2.5 py-1 bg-[var(--dw-card)] rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] text-xs text-[var(--dw-text-primary)] outline-none focus:border-[var(--dw-primary)]"
+                                    />
+                                    <DaywellIconButton
+                                      label={`Save draft subtask ${st.title}`}
+                                      size="compact"
+                                      tone="primary"
+                                      onClick={() => handleSaveFormSubtaskEdit(st.id)}
+                                      icon={<Check className="w-3.5 h-3.5" />}
+                                    />
+                                    <DaywellIconButton
+                                      label="Cancel editing draft subtask"
+                                      size="compact"
+                                      tone="muted"
+                                      onClick={() => {
+                                        setEditingFormSubtaskId(null);
+                                        setEditingFormSubtaskTitle('');
+                                        setEditingFormSubtaskError('');
+                                      }}
+                                      icon={<X className="w-3.5 h-3.5" />}
+                                    />
+                                  </div>
+                                  {editingFormSubtaskError && (
+                                    <p className="text-[11px] text-[var(--dw-error)]">
+                                      {editingFormSubtaskError}
+                                    </p>
+                                  )}
+                                </div>
+                              ) : (
+                                <div className="flex items-center justify-between gap-2 text-xs">
+                                  <div className="flex items-center gap-2 flex-1 min-w-0">
+                                    <button
+                                      type="button"
+                                      aria-label={`Toggle draft subtask ${st.title}`}
+                                      onClick={() => handleToggleFormSubtask(st.id)}
+                                      className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 cursor-pointer ${
+                                        st.completed
+                                          ? 'bg-[var(--dw-primary)] border-[var(--dw-primary)] text-[var(--dw-on-primary)]'
+                                          : 'border-[var(--dw-border)] bg-[var(--dw-card)]'
+                                      }`}
+                                    >
+                                      {st.completed && <Check className="w-3 h-3 stroke-[3]" />}
+                                    </button>
+                                    <span
+                                      className={`truncate ${
+                                        st.completed
+                                          ? 'line-through text-[var(--dw-text-disabled)]'
+                                          : 'text-[var(--dw-text-primary)]'
+                                      }`}
+                                    >
+                                      {st.title}
+                                    </span>
+                                  </div>
+                                  <div className="flex items-center gap-0.5 shrink-0">
+                                    <DaywellIconButton
+                                      label={`Move draft subtask up ${st.title}`}
+                                      size="compact"
+                                      tone="muted"
+                                      disabled={idx === 0}
+                                      onClick={() => handleReorderFormSubtask(idx, idx - 1)}
+                                      icon={<ArrowUp className="w-3.5 h-3.5" />}
+                                    />
+                                    <DaywellIconButton
+                                      label={`Move draft subtask down ${st.title}`}
+                                      size="compact"
+                                      tone="muted"
+                                      disabled={idx === formSubtasks.length - 1}
+                                      onClick={() => handleReorderFormSubtask(idx, idx + 1)}
+                                      icon={<ArrowDown className="w-3.5 h-3.5" />}
+                                    />
+                                    <DaywellIconButton
+                                      label={`Edit draft subtask ${st.title}`}
+                                      size="compact"
+                                      tone="muted"
+                                      onClick={() => {
+                                        setEditingFormSubtaskId(st.id);
+                                        setEditingFormSubtaskTitle(st.title);
+                                        setEditingFormSubtaskError('');
+                                      }}
+                                      icon={<Edit3 className="w-3.5 h-3.5" />}
+                                    />
+                                    <DaywellIconButton
+                                      label={`Remove subtask ${st.title}`}
+                                      size="compact"
+                                      tone="danger"
+                                      onClick={() => handleRemoveSubtask(st.id)}
+                                      icon={<X className="w-3.5 h-3.5" />}
+                                    />
+                                  </div>
+                                </div>
                               )}
                             </div>
-                          ) : (
-                            <div className="flex items-center justify-between gap-2 text-xs">
-                              <div className="flex items-center gap-2 flex-1 min-w-0">
-                                <button
-                                  type="button"
-                                  aria-label={`Toggle draft subtask ${st.title}`}
-                                  onClick={() => handleToggleFormSubtask(st.id)}
-                                  className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 cursor-pointer ${
-                                    st.completed
-                                      ? 'bg-[var(--dw-primary)] border-[var(--dw-primary)] text-[var(--dw-on-primary)]'
-                                      : 'border-[var(--dw-border)] bg-[var(--dw-card)]'
-                                  }`}
-                                >
-                                  {st.completed && <Check className="w-3 h-3 stroke-[3]" />}
-                                </button>
-                                <span
-                                  className={`truncate ${
-                                    st.completed
-                                      ? 'line-through text-[var(--dw-text-disabled)]'
-                                      : 'text-[var(--dw-text-primary)]'
-                                  }`}
-                                >
-                                  {st.title}
-                                </span>
-                              </div>
-                              <div className="flex items-center gap-0.5 shrink-0">
-                                <DaywellIconButton
-                                  label={`Move draft subtask up ${st.title}`}
-                                  size="compact"
-                                  tone="muted"
-                                  disabled={idx === 0}
-                                  onClick={() => handleReorderFormSubtask(idx, idx - 1)}
-                                  icon={<ArrowUp className="w-3.5 h-3.5" />}
-                                />
-                                <DaywellIconButton
-                                  label={`Move draft subtask down ${st.title}`}
-                                  size="compact"
-                                  tone="muted"
-                                  disabled={idx === formSubtasks.length - 1}
-                                  onClick={() => handleReorderFormSubtask(idx, idx + 1)}
-                                  icon={<ArrowDown className="w-3.5 h-3.5" />}
-                                />
-                                <DaywellIconButton
-                                  label={`Edit draft subtask ${st.title}`}
-                                  size="compact"
-                                  tone="muted"
-                                  onClick={() => {
-                                    setEditingFormSubtaskId(st.id);
-                                    setEditingFormSubtaskTitle(st.title);
-                                    setEditingFormSubtaskError('');
-                                  }}
-                                  icon={<Edit3 className="w-3.5 h-3.5" />}
-                                />
-                                <DaywellIconButton
-                                  label={`Remove subtask ${st.title}`}
-                                  size="compact"
-                                  tone="danger"
-                                  onClick={() => handleRemoveSubtask(st.id)}
-                                  icon={<X className="w-3.5 h-3.5" />}
-                                />
-                              </div>
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })}
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
-                )}
-              </div>
 
-              {/* Options, Reminders & Recurrence */}
-              <div className="space-y-2.5 pt-1">
-                <TaskReminderEditorSection
-                  enabled={formHasReminder}
-                  onToggle={(next) => {
-                    setFormHasReminder(next);
-                    if (formErrors.reminder) {
-                      setFormErrors((cur) => ({ ...cur, reminder: '' }));
-                    }
-                  }}
-                  preset={formReminderPreset}
-                  onChangePreset={(next) => {
-                    setFormReminderPreset(next);
-                    if (formErrors.reminder) {
-                      setFormErrors((cur) => ({ ...cur, reminder: '' }));
-                    }
-                  }}
-                  customDate={formReminderCustomDate}
-                  onChangeCustomDate={(next) => {
-                    setFormReminderCustomDate(next);
-                    if (formErrors.reminder) {
-                      setFormErrors((cur) => ({ ...cur, reminder: '' }));
-                    }
-                  }}
-                  customTime={formReminderCustomTime}
-                  onChangeCustomTime={(next) => {
-                    setFormReminderCustomTime(next);
-                    if (formErrors.reminder) {
-                      setFormErrors((cur) => ({ ...cur, reminder: '' }));
-                    }
-                  }}
-                  dueDate={formDueDate}
-                  scheduledDate={formScheduledDate}
-                  scheduledTime={formScheduledTime}
-                  error={formErrors.reminder}
-                />
+                  {/* Options, Reminders & Recurrence */}
+                  <div className="space-y-2.5 pt-1">
+                    <TaskReminderEditorSection
+                      enabled={formHasReminder}
+                      onToggle={(next) => {
+                        setFormHasReminder(next);
+                        if (formErrors.reminder) {
+                          setFormErrors((cur) => ({ ...cur, reminder: '' }));
+                        }
+                      }}
+                      preset={formReminderPreset}
+                      onChangePreset={(next) => {
+                        setFormReminderPreset(next);
+                        if (formErrors.reminder) {
+                          setFormErrors((cur) => ({ ...cur, reminder: '' }));
+                        }
+                      }}
+                      customDate={formReminderCustomDate}
+                      onChangeCustomDate={(next) => {
+                        setFormReminderCustomDate(next);
+                        if (formErrors.reminder) {
+                          setFormErrors((cur) => ({ ...cur, reminder: '' }));
+                        }
+                      }}
+                      customTime={formReminderCustomTime}
+                      onChangeCustomTime={(next) => {
+                        setFormReminderCustomTime(next);
+                        if (formErrors.reminder) {
+                          setFormErrors((cur) => ({ ...cur, reminder: '' }));
+                        }
+                      }}
+                      dueDate={formDueDate}
+                      scheduledDate={formScheduledDate}
+                      scheduledTime={formScheduledTime}
+                      error={formErrors.reminder}
+                    />
 
-                <TaskRecurrenceEditorSection
-                  isRecurring={formIsRecurring}
-                  onToggleRecurring={setFormIsRecurring}
-                  frequency={formRecurrenceFrequency}
-                  onChangeFrequency={setFormRecurrenceFrequency}
-                  interval={formRecurrenceInterval}
-                  onChangeInterval={setFormRecurrenceInterval}
-                  weekdays={formRecurrenceWeekdays}
-                  onChangeWeekdays={setFormRecurrenceWeekdays}
-                  startDate={formRecurrenceStartDate}
-                  onChangeStartDate={setFormRecurrenceStartDate}
-                  endDate={formRecurrenceEndDate}
-                  onChangeEndDate={setFormRecurrenceEndDate}
-                  repeatFrom={formRecurrenceRepeatFrom}
-                  onChangeRepeatFrom={setFormRecurrenceRepeatFrom}
-                  dueDate={formDueDate}
-                  scheduledDate={formScheduledDate}
-                  errors={formErrors}
-                />
-              </div>
+                    <TaskRecurrenceEditorSection
+                      isRecurring={formIsRecurring}
+                      onToggleRecurring={setFormIsRecurring}
+                      frequency={formRecurrenceFrequency}
+                      onChangeFrequency={setFormRecurrenceFrequency}
+                      interval={formRecurrenceInterval}
+                      onChangeInterval={setFormRecurrenceInterval}
+                      weekdays={formRecurrenceWeekdays}
+                      onChangeWeekdays={setFormRecurrenceWeekdays}
+                      startDate={formRecurrenceStartDate}
+                      onChangeStartDate={setFormRecurrenceStartDate}
+                      endDate={formRecurrenceEndDate}
+                      onChangeEndDate={setFormRecurrenceEndDate}
+                      repeatFrom={formRecurrenceRepeatFrom}
+                      onChangeRepeatFrom={setFormRecurrenceRepeatFrom}
+                      dueDate={formDueDate}
+                      scheduledDate={formScheduledDate}
+                      errors={formErrors}
+                    />
+                  </div>
+                </div>
+              )}
 
               {/* Action Buttons */}
               <div className="flex items-center justify-between pt-2">
@@ -4188,9 +4254,25 @@ export function DaywellTasksModule({
                   {detailTask.projectName && (
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-[var(--dw-text-muted)]">Project / Area</span>
-                      <span className="font-semibold text-[var(--dw-text-primary)]">
-                        {detailTask.projectName}
-                      </span>
+                      {detailTask.projectId ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const pid = detailTask.projectId!;
+                            setDetailTaskId(null);
+                            setSubTab('projects');
+                            setSelectedProjectId(pid);
+                          }}
+                          className="font-semibold text-[var(--dw-primary)] hover:underline cursor-pointer text-right inline-flex items-center gap-1"
+                        >
+                          <span>{detailTask.projectName}</span>
+                          <ArrowUpRight className="w-3 h-3" />
+                        </button>
+                      ) : (
+                        <span className="font-semibold text-[var(--dw-text-primary)]">
+                          {detailTask.projectName}
+                        </span>
+                      )}
                     </div>
                   )}
                   {detailMilestoneTitle && (

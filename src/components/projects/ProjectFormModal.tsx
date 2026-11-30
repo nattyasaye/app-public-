@@ -12,7 +12,7 @@ import {
   parseCounterBlockConfig,
   projectsService,
 } from '../../services/projectsService';
-import { Layers, Plus, Trash2, X } from 'lucide-react';
+import { ChevronDown, Layers, Plus, Trash2, X } from 'lucide-react';
 import {
   DaywellButton,
   DaywellCard,
@@ -78,6 +78,7 @@ export function ProjectFormModal({
 
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [draftErrorMsg, setDraftErrorMsg] = useState<string | null>(null);
+  const [showMoreOptions, setShowMoreOptions] = useState(false);
   const [showUnsavedPrompt, setShowUnsavedPrompt] = useState(false);
 
   const goals: SharedGoal[] = useMemo(() => {
@@ -132,6 +133,13 @@ export function ProjectFormModal({
     setErrorMsg(null);
     setDraftErrorMsg(null);
     setShowUnsavedPrompt(false);
+    setShowMoreOptions(
+      Boolean(
+        editingProject?.startDate ||
+          editingProject?.goalId ||
+          activeExistingBlocks.length > 0
+      )
+    );
 
     const timer = setTimeout(() => {
       titleRef.current?.focus();
@@ -460,7 +468,7 @@ export function ProjectFormModal({
               />
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <DaywellSelectField
                 label="Status"
                 value={status}
@@ -474,12 +482,6 @@ export function ProjectFormModal({
                 ]}
               />
               <DaywellTextField
-                label="Start Date"
-                type="date"
-                value={startDate}
-                onChange={(e) => setStartDate(e.target.value)}
-              />
-              <DaywellTextField
                 label="Target Date"
                 type="date"
                 value={targetDate}
@@ -487,45 +489,91 @@ export function ProjectFormModal({
               />
             </div>
 
-            {(goals.length > 0 || goalId) && (
-              <DaywellSelectField
-                label="Linked Goal (Optional)"
-                value={goalId}
-                onChange={(e) => setGoalId(e.target.value)}
-                options={[
-                  { value: '', label: 'No goal linked' },
-                  ...goals.map((g) => ({ value: g.id, label: g.title })),
-                  ...(goalId && !goals.some((g) => g.id === goalId)
-                    ? [{ value: goalId, label: `Goal (${goalId})` }]
-                    : []),
-                ]}
-              />
-            )}
+            <div className="pt-2 border-t border-[var(--dw-divider)]">
+              <button
+                type="button"
+                aria-expanded={showMoreOptions}
+                onClick={() => setShowMoreOptions((prev) => !prev)}
+                className="w-full flex items-center justify-between gap-2 py-1 text-left cursor-pointer group"
+              >
+                <span className="text-xs font-semibold text-[var(--dw-text-secondary)] group-hover:text-[var(--dw-primary)]">
+                  More options
+                  {!showMoreOptions &&
+                    (startDate ||
+                      goalId ||
+                      activeExistingBlocks.length > 0 ||
+                      draftBlocks.length > 0) && (
+                      <span className="ml-1.5 text-[11px] font-normal text-[var(--dw-text-muted)]">
+                        (
+                        {[
+                          startDate ? 'Start date' : null,
+                          goalId ? 'Goal linked' : null,
+                          activeExistingBlocks.length + draftBlocks.length > 0
+                            ? `${activeExistingBlocks.length + draftBlocks.length} tracking block(s)`
+                            : null,
+                        ]
+                          .filter(Boolean)
+                          .join(', ')}
+                        )
+                      </span>
+                    )}
+                </span>
+                <ChevronDown
+                  className={`w-4 h-4 text-[var(--dw-text-muted)] transition-transform ${
+                    showMoreOptions ? 'rotate-180' : ''
+                  }`}
+                />
+              </button>
+            </div>
 
-            {/* Inline Tracking Blocks Section */}
-            <div className="pt-3 border-t border-[var(--dw-divider)] space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <h3 className="dw-type-label text-[var(--dw-text-primary)]">
-                    Tracking Blocks (Optional)
-                  </h3>
-                  <p className="text-[11px] text-[var(--dw-text-muted)]">
-                    Add counters, grouped lists, checklists, or schedules now or later in details.
-                  </p>
-                </div>
-                {!isAddingDraft && (
-                  <DaywellButton
-                    label="Add Block"
-                    variant="tonal"
-                    size="compact"
-                    leadingIcon={<Plus className="w-3.5 h-3.5" />}
-                    onClick={() => {
-                      setIsAddingDraft(true);
-                      setDraftErrorMsg(null);
-                    }}
+            {showMoreOptions && (
+              <div className="space-y-4">
+                <DaywellTextField
+                  label="Start Date (Optional)"
+                  type="date"
+                  value={startDate}
+                  onChange={(e) => setStartDate(e.target.value)}
+                />
+
+                {(goals.length > 0 || goalId) && (
+                  <DaywellSelectField
+                    label="Linked Goal (Optional)"
+                    value={goalId}
+                    onChange={(e) => setGoalId(e.target.value)}
+                    options={[
+                      { value: '', label: 'No goal linked' },
+                      ...goals.map((g) => ({ value: g.id, label: g.title })),
+                      ...(goalId && !goals.some((g) => g.id === goalId)
+                        ? [{ value: goalId, label: `Goal (${goalId})` }]
+                        : []),
+                    ]}
                   />
                 )}
-              </div>
+
+                {/* Inline Tracking Blocks Section */}
+                <div className="pt-3 border-t border-[var(--dw-divider)] space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <h3 className="dw-type-label text-[var(--dw-text-primary)]">
+                        Tracking Blocks (Optional)
+                      </h3>
+                      <p className="text-[11px] text-[var(--dw-text-muted)]">
+                        Add counters, grouped lists, checklists, or schedules now or later in details.
+                      </p>
+                    </div>
+                  {!isAddingDraft && (
+                    <DaywellButton
+                      label="Add Block"
+                      variant="tonal"
+                      size="compact"
+                      leadingIcon={<Plus className="w-3.5 h-3.5" />}
+                      onClick={() => {
+                        setIsAddingDraft(true);
+                        setDraftErrorMsg(null);
+                      }}
+                    />
+                  )}
+                </div>
 
               {activeExistingBlocks.length > 0 && (
                 <div className="space-y-1.5">
@@ -785,15 +833,17 @@ export function ProjectFormModal({
                 </DaywellCard>
               )}
 
-              {primaryBlockOptions.length > 1 && (
-                <DaywellSelectField
-                  label="Primary Progress Block (Optional)"
-                  value={primarySelection}
-                  onChange={(e) => setPrimarySelection(e.target.value)}
-                  options={primaryBlockOptions}
-                />
-              )}
-            </div>
+                  {primaryBlockOptions.length > 1 && (
+                    <DaywellSelectField
+                      label="Primary Progress Block (Optional)"
+                      value={primarySelection}
+                      onChange={(e) => setPrimarySelection(e.target.value)}
+                      options={primaryBlockOptions}
+                    />
+                  )}
+                </div>
+              </div>
+            )}
 
             <div className="flex items-center justify-end gap-2 pt-2 border-t border-[var(--dw-divider)]">
               <DaywellButton

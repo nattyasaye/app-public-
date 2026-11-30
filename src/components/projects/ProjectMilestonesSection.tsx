@@ -245,11 +245,7 @@ export function ProjectMilestonesSection({
         </form>
       )}
 
-      {milestones.length === 0 && !isAdding ? (
-        <p className="text-xs text-[var(--dw-text-muted)] italic">
-          No milestones yet. Add key checkpoints and optionally link tasks to them.
-        </p>
-      ) : (
+      {milestones.length > 0 && (
         <div className="space-y-2">
           {milestones.map((m) => {
             const isEditing = editingId === m.id;

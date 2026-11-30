@@ -26,6 +26,7 @@ import '../app_state.dart';
 import '../shell/daywell_shell_routes.dart';
 import '../widgets/daily_rhythm_workflow_widgets.dart';
 import '../widgets/shared_ui_widgets.dart';
+import 'projects/project_detail_screen.dart';
 import 'projects/project_form_sheet.dart';
 import 'projects/projects_workspace_tab.dart';
 import 'tasks/my_day_planning_view.dart';
@@ -628,6 +629,20 @@ class _TasksViewState extends State<TasksView>
             .timeOfDay
         : (DayTimeOfDay.tryParse(scheduledTime) ?? fallbackWall.timeOfDay);
     bool? reminderPermissionGranted;
+    bool showMoreOptions = isEditing
+        ? ((existingTask.description?.trim().isNotEmpty ?? false) ||
+            (existingTask.status != 'not_started' &&
+                existingTask.status != 'inbox') ||
+            existingTask.milestoneId != null ||
+            existingTask.scheduledDate != null ||
+            existingTask.scheduledTime != null ||
+            modalLabels.isNotEmpty ||
+            modalSubtasks.isNotEmpty ||
+            modalIsRecurring ||
+            reminderEnabled)
+        : (isConvertingInbox &&
+            ((inboxDraft?.description.trim().isNotEmpty ?? false) ||
+                modalLabels.isNotEmpty));
 
     final initialTitle = titleCtrl.text.trim();
     final initialDesc = descCtrl.text.trim();
@@ -731,9 +746,10 @@ class _TasksViewState extends State<TasksView>
               final recValidation =
                   TaskRecurrenceEngine.validateConfig(recConfig);
               if (!recValidation.isValid) {
-                setModalState(
-                  () => modalRecError = recValidation.errors.values.first,
-                );
+                setModalState(() {
+                  modalRecError = recValidation.errors.values.first;
+                  showMoreOptions = true;
+                });
                 return;
               }
             }
@@ -935,204 +951,22 @@ class _TasksViewState extends State<TasksView>
                       },
                     ),
                     const SizedBox(height: SharedDesignTokens.spacingCompact),
-                    DaywellTextField(
-                      controller: descCtrl,
-                      label: 'Description (optional)',
-                      hintText: 'Notes or context...',
-                      maxLines: 2,
-                    ),
-                    const SizedBox(height: SharedDesignTokens.spacingCompact),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: DaywellDropdownField<String>(
-                            label: 'Priority',
-                            value: priority,
-                            items: [
-                              for (final p in _priorityOptions)
-                                DropdownMenuItem(
-                                  value: p.$1,
-                                  child: Text(p.$2),
-                                ),
-                            ],
-                            onChanged: (v) {
-                              if (v != null) {
-                                setModalState(() => priority = v);
-                              }
-                            },
-                          ),
-                        ),
-                        const SizedBox(width: SharedDesignTokens.spacingSm),
-                        Expanded(
-                          child: DaywellDropdownField<String>(
-                            label: 'Status',
-                            value: status,
-                            items: [
-                              for (final s in _statusOptions)
-                                DropdownMenuItem(
-                                  value: s.$1,
-                                  child: Text(s.$2),
-                                ),
-                            ],
-                            onChanged: (v) {
-                              if (v != null) {
-                                setModalState(() => status = v);
-                              }
-                            },
-                          ),
-                        ),
-                      ],
-                    ),
-                    if (projects.isNotEmpty) ...[
-                      const SizedBox(height: SharedDesignTokens.spacingCompact),
-                      DaywellDropdownField<String?>(
-                        label: 'Project (Inbox if none)',
-                        value: projects.any((p) => p.id == selectedProjectId)
-                            ? selectedProjectId
-                            : null,
-                        items: [
-                          const DropdownMenuItem<String?>(
-                            value: null,
-                            child: Text('Inbox'),
-                          ),
-                          ...projects.map(
-                            (p) => DropdownMenuItem<String?>(
-                              value: p.id,
-                              child: Text(p.title),
-                            ),
-                          ),
-                        ],
-                        onChanged: (v) => setModalState(() {
-                          selectedProjectId = v;
-                          selectedMilestoneId = null;
-                        }),
-                      ),
-                      Builder(
-                        builder: (_) {
-                          final projectMilestones = selectedProjectId == null
-                              ? const <MilestoneEntity>[]
-                              : controller.state.milestones
-                                  .where(
-                                      (m) => m.projectId == selectedProjectId)
-                                  .toList(growable: false);
-                          if (projectMilestones.isEmpty) {
-                            return const SizedBox.shrink();
-                          }
-                          final validMilestoneId = projectMilestones
-                                  .any((m) => m.id == selectedMilestoneId)
-                              ? selectedMilestoneId
-                              : null;
-                          return Padding(
-                            padding: const EdgeInsets.only(
-                              top: SharedDesignTokens.spacingCompact,
-                            ),
-                            child: DaywellDropdownField<String?>(
-                              label: 'Milestone (optional)',
-                              value: validMilestoneId,
-                              items: [
-                                const DropdownMenuItem<String?>(
-                                  value: null,
-                                  child: Text('No milestone'),
-                                ),
-                                ...projectMilestones.map(
-                                  (m) => DropdownMenuItem<String?>(
-                                    value: m.id,
-                                    child: Text(m.title),
-                                  ),
-                                ),
-                              ],
-                              onChanged: (v) =>
-                                  setModalState(() => selectedMilestoneId = v),
-                            ),
-                          );
-                        },
-                      ),
-                    ],
-                    const SizedBox(height: SharedDesignTokens.spacingCompact),
-                    Text(
-                      'Scheduled Date',
-                      style: Theme.of(modalContext)
-                          .textTheme
-                          .labelMedium
-                          ?.copyWith(
-                            color: semantic.textSecondary,
-                          ),
-                    ),
-                    const SizedBox(height: SharedDesignTokens.spacingXs),
-                    Wrap(
-                      spacing: SharedDesignTokens.spacingSm,
-                      runSpacing: SharedDesignTokens.spacingXs,
-                      children: [
-                        ActionChip(
-                          avatar: const Icon(Icons.today, size: 16),
-                          label: const Text('Today'),
-                          onPressed: () => setModalState(
-                            () => scheduledDate = CalendarDate.today(),
-                          ),
-                        ),
-                        ActionChip(
-                          avatar: const Icon(Icons.wb_sunny_outlined, size: 16),
-                          label: const Text('Tomorrow'),
-                          onPressed: () => setModalState(
-                            () =>
-                                scheduledDate = CalendarDate.today().addDays(1),
-                          ),
-                        ),
-                        ActionChip(
-                          avatar: const Icon(Icons.edit_calendar, size: 16),
-                          label: const Text('Pick Date'),
-                          onPressed: () async {
-                            final picked =
-                                await _pickCalendarDate(scheduledDate);
-                            if (picked != null && ctx.mounted) {
-                              setModalState(() => scheduledDate = picked);
-                            }
-                          },
-                        ),
-                        if (scheduledDate != null)
-                          ActionChip(
-                            avatar: const Icon(Icons.clear, size: 16),
-                            label: const Text('Clear Scheduled'),
-                            onPressed: () =>
-                                setModalState(() => scheduledDate = null),
-                          ),
-                        ActionChip(
-                          avatar: const Icon(Icons.schedule, size: 16),
-                          label: Text(
-                            scheduledTime != null
-                                ? 'Time: $scheduledTime EAT'
-                                : 'Pick Time',
-                          ),
-                          onPressed: () async {
-                            final picked = await _pickTimeOfDay(
-                              DayTimeOfDay.tryParse(scheduledTime),
-                            );
-                            if (picked != null && ctx.mounted) {
-                              setModalState(
-                                () => scheduledTime = picked.toIsoString(),
-                              );
-                            }
-                          },
-                        ),
-                        if (scheduledTime != null)
-                          ActionChip(
-                            avatar: const Icon(Icons.clear, size: 16),
-                            label: const Text('Clear Time'),
-                            onPressed: () =>
-                                setModalState(() => scheduledTime = null),
+                    DaywellDropdownField<String>(
+                      label: 'Priority',
+                      value: priority,
+                      items: [
+                        for (final p in _priorityOptions)
+                          DropdownMenuItem(
+                            value: p.$1,
+                            child: Text(p.$2),
                           ),
                       ],
+                      onChanged: (v) {
+                        if (v != null) {
+                          setModalState(() => priority = v);
+                        }
+                      },
                     ),
-                    if (scheduledDate != null || scheduledTime != null)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 6),
-                        child: Text(
-                          'Scheduled: ${scheduledDate != null ? SharedDateFormatter.formatDual(scheduledDate!, useAmharic: false) : 'Date not set'}${scheduledTime != null ? ' · $scheduledTime EAT' : ''}',
-                          style: DaywellTypography.label(
-                            color: semantic.textSecondary,
-                          ),
-                        ),
-                      ),
                     const SizedBox(height: SharedDesignTokens.spacingCompact),
                     Text(
                       'Due Date',
@@ -1198,170 +1032,412 @@ class _TasksViewState extends State<TasksView>
                           ),
                         ),
                       ),
-                    const SizedBox(height: SharedDesignTokens.spacingCompact),
-                    TaskRecurrenceEditorSection(
-                      isRecurring: modalIsRecurring,
-                      onToggleRecurring: (val) => setModalState(() {
-                        modalIsRecurring = val;
-                        modalRecError = null;
-                      }),
-                      frequency: modalRecFrequency,
-                      onFrequencyChanged: (val) => setModalState(() {
-                        modalRecFrequency = val;
-                        modalRecError = null;
-                      }),
-                      interval: modalRecInterval,
-                      onIntervalChanged: (val) => setModalState(() {
-                        modalRecInterval = val;
-                        modalRecError = null;
-                      }),
-                      weekdays: modalRecWeekdays,
-                      onWeekdaysChanged: (val) => setModalState(() {
-                        modalRecWeekdays = val;
-                        modalRecError = null;
-                      }),
-                      startDate: modalRecStartDate,
-                      onStartDateChanged: (val) => setModalState(() {
-                        modalRecStartDate = val;
-                        modalRecError = null;
-                      }),
-                      endDate: modalRecEndDate,
-                      onEndDateChanged: (val) => setModalState(() {
-                        modalRecEndDate = val;
-                        modalRecError = null;
-                      }),
-                      repeatFrom: modalRecRepeatFrom,
-                      onRepeatFromChanged: (val) => setModalState(() {
-                        modalRecRepeatFrom = val;
-                        modalRecError = null;
-                      }),
-                      onPickDate: _pickCalendarDate,
-                      dueDate: dueDate,
-                      scheduledDate: scheduledDate,
-                      errorText: modalRecError,
-                    ),
-                    const SizedBox(height: SharedDesignTokens.spacingCompact),
-                    TaskReminderEditorSection(
-                      isEnabled: reminderEnabled,
-                      onToggleReminder: (val) => setModalState(() {
-                        reminderEnabled = val;
-                        if (val &&
-                            (reminderCustomDate == null ||
-                                reminderCustomTime == null)) {
-                          final anchorProbe = TaskEntity(
-                            id: existingTask?.id ?? 'draft',
-                            title: titleCtrl.text.trim(),
-                            dueDate: dueDate,
-                            scheduledDate: scheduledDate,
-                            scheduledTime: scheduledTime,
-                          );
-                          final anchor =
-                              TaskReminderEngine.resolveAnchor(anchorProbe);
-                          reminderCustomDate ??=
-                              anchor?.date ?? fallbackWall.date;
-                          reminderCustomTime ??=
-                              anchor?.time ?? fallbackWall.timeOfDay;
-                        }
-                      }),
-                      preset: reminderPreset,
-                      onPresetChanged: (p) =>
-                          setModalState(() => reminderPreset = p),
-                      customDate: reminderCustomDate,
-                      onCustomDateChanged: (d) =>
-                          setModalState(() => reminderCustomDate = d),
-                      customTime: reminderCustomTime,
-                      onCustomTimeChanged: (t) =>
-                          setModalState(() => reminderCustomTime = t),
-                      onPickDate: _pickCalendarDate,
-                      onPickTime: _pickTimeOfDay,
-                      dueDate: dueDate,
-                      scheduledDate: scheduledDate,
-                      scheduledTime: scheduledTime,
-                      notificationPermissionGranted: reminderPermissionGranted,
-                      onRequestPermission: () async {
-                        final granted =
-                            await controller.requestNotificationPermission();
-                        if (ctx.mounted) {
-                          setModalState(
-                            () => reminderPermissionGranted = granted,
-                          );
-                        }
-                      },
-                    ),
+                    if (projects.isNotEmpty) ...[
+                      const SizedBox(height: SharedDesignTokens.spacingCompact),
+                      DaywellDropdownField<String?>(
+                        label: 'Project (Inbox if none)',
+                        value: projects.any((p) => p.id == selectedProjectId)
+                            ? selectedProjectId
+                            : null,
+                        items: [
+                          const DropdownMenuItem<String?>(
+                            value: null,
+                            child: Text('Inbox'),
+                          ),
+                          ...projects.map(
+                            (p) => DropdownMenuItem<String?>(
+                              value: p.id,
+                              child: Text(p.title),
+                            ),
+                          ),
+                        ],
+                        onChanged: (v) => setModalState(() {
+                          selectedProjectId = v;
+                          selectedMilestoneId = null;
+                        }),
+                      ),
+                    ],
                     const SizedBox(height: SharedDesignTokens.spacingCompact),
                     DaywellCard(
-                      padding: const EdgeInsets.all(
-                        SharedDesignTokens.spacingCompact,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: SharedDesignTokens.spacingCompact,
+                        vertical: SharedDesignTokens.spacingSm,
                       ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  'Tags / Labels',
-                                  style: Theme.of(modalContext)
-                                      .textTheme
-                                      .titleSmall
-                                      ?.copyWith(
-                                        fontWeight: FontWeight.w700,
-                                        color: semantic.textPrimary,
-                                      ),
-                                ),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(
+                          SharedDesignTokens.radiusSm,
+                        ),
+                        onTap: () => setModalState(
+                          () => showMoreOptions = !showMoreOptions,
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                'More options',
+                                style: Theme.of(modalContext)
+                                    .textTheme
+                                    .titleSmall
+                                    ?.copyWith(
+                                      fontWeight: FontWeight.w700,
+                                      color: semantic.textPrimary,
+                                    ),
                               ),
-                              const SizedBox(
-                                width: SharedDesignTokens.spacingSm,
-                              ),
-                              TextButton(
-                                onPressed: () =>
-                                    _showManageTagsDialog(controller),
-                                child: const Text('Manage tags'),
-                              ),
-                            ],
-                          ),
-                          if (modalLabels.isNotEmpty) ...[
-                            const SizedBox(
-                                height: SharedDesignTokens.spacingXs),
-                            Wrap(
-                              spacing: SharedDesignTokens.spacingXs,
-                              runSpacing: SharedDesignTokens.spacingXs,
-                              children: [
-                                for (final lbl in modalLabels)
-                                  InputChip(
-                                    label: Text('@$lbl'),
-                                    onDeleted: () => setModalState(() {
-                                      modalLabels = modalLabels
-                                          .where(
-                                            (l) =>
-                                                l.toLowerCase() !=
-                                                lbl.toLowerCase(),
-                                          )
-                                          .toList();
-                                    }),
-                                  ),
-                              ],
+                            ),
+                            Icon(
+                              showMoreOptions
+                                  ? Icons.expand_less
+                                  : Icons.expand_more,
+                              color: semantic.textSecondary,
                             ),
                           ],
-                          const SizedBox(height: SharedDesignTokens.spacingSm),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: TextField(
-                                  controller: modalTagAddCtrl,
-                                  decoration: InputDecoration(
-                                    hintText: 'Add a tag (e.g. work)...',
-                                    errorText: modalTagError,
-                                    isDense: true,
+                        ),
+                      ),
+                    ),
+                    if (showMoreOptions) ...[
+                      const SizedBox(height: SharedDesignTokens.spacingCompact),
+                      DaywellTextField(
+                        controller: descCtrl,
+                        label: 'Description (optional)',
+                        hintText: 'Notes or context...',
+                        maxLines: 2,
+                      ),
+                      const SizedBox(height: SharedDesignTokens.spacingCompact),
+                      DaywellDropdownField<String>(
+                        label: 'Status',
+                        value: status,
+                        items: [
+                          for (final s in _statusOptions)
+                            DropdownMenuItem(
+                              value: s.$1,
+                              child: Text(s.$2),
+                            ),
+                        ],
+                        onChanged: (v) {
+                          if (v != null) {
+                            setModalState(() => status = v);
+                          }
+                        },
+                      ),
+                      if (projects.isNotEmpty)
+                        Builder(
+                          builder: (_) {
+                            final projectMilestones = selectedProjectId == null
+                                ? const <MilestoneEntity>[]
+                                : controller.state.milestones
+                                    .where(
+                                        (m) => m.projectId == selectedProjectId)
+                                    .toList(growable: false);
+                            if (projectMilestones.isEmpty) {
+                              return const SizedBox.shrink();
+                            }
+                            final validMilestoneId = projectMilestones
+                                    .any((m) => m.id == selectedMilestoneId)
+                                ? selectedMilestoneId
+                                : null;
+                            return Padding(
+                              padding: const EdgeInsets.only(
+                                top: SharedDesignTokens.spacingCompact,
+                              ),
+                              child: DaywellDropdownField<String?>(
+                                label: 'Milestone (optional)',
+                                value: validMilestoneId,
+                                items: [
+                                  const DropdownMenuItem<String?>(
+                                    value: null,
+                                    child: Text('No milestone'),
                                   ),
-                                  onChanged: (_) {
-                                    if (modalTagError != null) {
-                                      setModalState(() => modalTagError = null);
-                                    }
-                                  },
-                                  onSubmitted: (raw) {
+                                  ...projectMilestones.map(
+                                    (m) => DropdownMenuItem<String?>(
+                                      value: m.id,
+                                      child: Text(m.title),
+                                    ),
+                                  ),
+                                ],
+                                onChanged: (v) =>
+                                    setModalState(() => selectedMilestoneId = v),
+                              ),
+                            );
+                          },
+                        ),
+                      const SizedBox(height: SharedDesignTokens.spacingCompact),
+                      Text(
+                        'Scheduled Date',
+                        style: Theme.of(modalContext)
+                            .textTheme
+                            .labelMedium
+                            ?.copyWith(
+                              color: semantic.textSecondary,
+                            ),
+                      ),
+                      const SizedBox(height: SharedDesignTokens.spacingXs),
+                      Wrap(
+                        spacing: SharedDesignTokens.spacingSm,
+                        runSpacing: SharedDesignTokens.spacingXs,
+                        children: [
+                          ActionChip(
+                            avatar: const Icon(Icons.today, size: 16),
+                            label: const Text('Today'),
+                            onPressed: () => setModalState(
+                              () => scheduledDate = CalendarDate.today(),
+                            ),
+                          ),
+                          ActionChip(
+                            avatar: const Icon(Icons.wb_sunny_outlined, size: 16),
+                            label: const Text('Tomorrow'),
+                            onPressed: () => setModalState(
+                              () => scheduledDate =
+                                  CalendarDate.today().addDays(1),
+                            ),
+                          ),
+                          ActionChip(
+                            avatar: const Icon(Icons.edit_calendar, size: 16),
+                            label: const Text('Pick Date'),
+                            onPressed: () async {
+                              final picked =
+                                  await _pickCalendarDate(scheduledDate);
+                              if (picked != null && ctx.mounted) {
+                                setModalState(() => scheduledDate = picked);
+                              }
+                            },
+                          ),
+                          if (scheduledDate != null)
+                            ActionChip(
+                              avatar: const Icon(Icons.clear, size: 16),
+                              label: const Text('Clear Scheduled'),
+                              onPressed: () =>
+                                  setModalState(() => scheduledDate = null),
+                            ),
+                          ActionChip(
+                            avatar: const Icon(Icons.schedule, size: 16),
+                            label: Text(
+                              scheduledTime != null
+                                  ? 'Time: $scheduledTime EAT'
+                                  : 'Pick Time',
+                            ),
+                            onPressed: () async {
+                              final picked = await _pickTimeOfDay(
+                                DayTimeOfDay.tryParse(scheduledTime),
+                              );
+                              if (picked != null && ctx.mounted) {
+                                setModalState(
+                                  () => scheduledTime = picked.toIsoString(),
+                                );
+                              }
+                            },
+                          ),
+                          if (scheduledTime != null)
+                            ActionChip(
+                              avatar: const Icon(Icons.clear, size: 16),
+                              label: const Text('Clear Time'),
+                              onPressed: () =>
+                                  setModalState(() => scheduledTime = null),
+                            ),
+                        ],
+                      ),
+                      if (scheduledDate != null || scheduledTime != null)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 6),
+                          child: Text(
+                            'Scheduled: ${scheduledDate != null ? SharedDateFormatter.formatDual(scheduledDate!, useAmharic: false) : 'Date not set'}${scheduledTime != null ? ' · $scheduledTime EAT' : ''}',
+                            style: DaywellTypography.label(
+                              color: semantic.textSecondary,
+                            ),
+                          ),
+                        ),
+                      const SizedBox(height: SharedDesignTokens.spacingCompact),
+                      TaskRecurrenceEditorSection(
+                        isRecurring: modalIsRecurring,
+                        onToggleRecurring: (val) => setModalState(() {
+                          modalIsRecurring = val;
+                          modalRecError = null;
+                        }),
+                        frequency: modalRecFrequency,
+                        onFrequencyChanged: (val) => setModalState(() {
+                          modalRecFrequency = val;
+                          modalRecError = null;
+                        }),
+                        interval: modalRecInterval,
+                        onIntervalChanged: (val) => setModalState(() {
+                          modalRecInterval = val;
+                          modalRecError = null;
+                        }),
+                        weekdays: modalRecWeekdays,
+                        onWeekdaysChanged: (val) => setModalState(() {
+                          modalRecWeekdays = val;
+                          modalRecError = null;
+                        }),
+                        startDate: modalRecStartDate,
+                        onStartDateChanged: (val) => setModalState(() {
+                          modalRecStartDate = val;
+                          modalRecError = null;
+                        }),
+                        endDate: modalRecEndDate,
+                        onEndDateChanged: (val) => setModalState(() {
+                          modalRecEndDate = val;
+                          modalRecError = null;
+                        }),
+                        repeatFrom: modalRecRepeatFrom,
+                        onRepeatFromChanged: (val) => setModalState(() {
+                          modalRecRepeatFrom = val;
+                          modalRecError = null;
+                        }),
+                        onPickDate: _pickCalendarDate,
+                        dueDate: dueDate,
+                        scheduledDate: scheduledDate,
+                        errorText: modalRecError,
+                      ),
+                      const SizedBox(height: SharedDesignTokens.spacingCompact),
+                      TaskReminderEditorSection(
+                        isEnabled: reminderEnabled,
+                        onToggleReminder: (val) => setModalState(() {
+                          reminderEnabled = val;
+                          if (val &&
+                              (reminderCustomDate == null ||
+                                  reminderCustomTime == null)) {
+                            final anchorProbe = TaskEntity(
+                              id: existingTask?.id ?? 'draft',
+                              title: titleCtrl.text.trim(),
+                              dueDate: dueDate,
+                              scheduledDate: scheduledDate,
+                              scheduledTime: scheduledTime,
+                            );
+                            final anchor =
+                                TaskReminderEngine.resolveAnchor(anchorProbe);
+                            reminderCustomDate ??=
+                                anchor?.date ?? fallbackWall.date;
+                            reminderCustomTime ??=
+                                anchor?.time ?? fallbackWall.timeOfDay;
+                          }
+                        }),
+                        preset: reminderPreset,
+                        onPresetChanged: (p) =>
+                            setModalState(() => reminderPreset = p),
+                        customDate: reminderCustomDate,
+                        onCustomDateChanged: (d) =>
+                            setModalState(() => reminderCustomDate = d),
+                        customTime: reminderCustomTime,
+                        onCustomTimeChanged: (t) =>
+                            setModalState(() => reminderCustomTime = t),
+                        onPickDate: _pickCalendarDate,
+                        onPickTime: _pickTimeOfDay,
+                        dueDate: dueDate,
+                        scheduledDate: scheduledDate,
+                        scheduledTime: scheduledTime,
+                        notificationPermissionGranted:
+                            reminderPermissionGranted,
+                        onRequestPermission: () async {
+                          final granted =
+                              await controller.requestNotificationPermission();
+                          if (ctx.mounted) {
+                            setModalState(
+                              () => reminderPermissionGranted = granted,
+                            );
+                          }
+                        },
+                      ),
+                      const SizedBox(height: SharedDesignTokens.spacingCompact),
+                      DaywellCard(
+                        padding: const EdgeInsets.all(
+                          SharedDesignTokens.spacingCompact,
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    'Tags / Labels',
+                                    style: Theme.of(modalContext)
+                                        .textTheme
+                                        .titleSmall
+                                        ?.copyWith(
+                                          fontWeight: FontWeight.w700,
+                                          color: semantic.textPrimary,
+                                        ),
+                                  ),
+                                ),
+                                const SizedBox(
+                                  width: SharedDesignTokens.spacingSm,
+                                ),
+                                TextButton(
+                                  onPressed: () =>
+                                      _showManageTagsDialog(controller),
+                                  child: const Text('Manage tags'),
+                                ),
+                              ],
+                            ),
+                            if (modalLabels.isNotEmpty) ...[
+                              const SizedBox(
+                                  height: SharedDesignTokens.spacingXs),
+                              Wrap(
+                                spacing: SharedDesignTokens.spacingXs,
+                                runSpacing: SharedDesignTokens.spacingXs,
+                                children: [
+                                  for (final lbl in modalLabels)
+                                    InputChip(
+                                      label: Text('@$lbl'),
+                                      onDeleted: () => setModalState(() {
+                                        modalLabels = modalLabels
+                                            .where(
+                                              (l) =>
+                                                  l.toLowerCase() !=
+                                                  lbl.toLowerCase(),
+                                            )
+                                            .toList();
+                                      }),
+                                    ),
+                                ],
+                              ),
+                            ],
+                            const SizedBox(height: SharedDesignTokens.spacingSm),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: TextField(
+                                    controller: modalTagAddCtrl,
+                                    decoration: InputDecoration(
+                                      hintText: 'Add a tag (e.g. work)...',
+                                      errorText: modalTagError,
+                                      isDense: true,
+                                    ),
+                                    onChanged: (_) {
+                                      if (modalTagError != null) {
+                                        setModalState(
+                                            () => modalTagError = null);
+                                      }
+                                    },
+                                    onSubmitted: (raw) {
+                                      final normalized =
+                                          TasksModuleState.normalizeLabel(raw);
+                                      if (normalized.isEmpty) {
+                                        setModalState(
+                                          () => modalTagError =
+                                              'Tag name is required',
+                                        );
+                                        return;
+                                      }
+                                      setModalState(() {
+                                        modalLabels =
+                                            TasksModuleState.normalizeLabels([
+                                          ...modalLabels,
+                                          normalized,
+                                        ]).toList();
+                                        modalTagAddCtrl.clear();
+                                        modalTagError = null;
+                                      });
+                                    },
+                                  ),
+                                ),
+                                IconButton(
+                                  icon: const Icon(Icons.add),
+                                  tooltip: 'Add tag',
+                                  onPressed: () {
                                     final normalized =
-                                        TasksModuleState.normalizeLabel(raw);
+                                        TasksModuleState.normalizeLabel(
+                                      modalTagAddCtrl.text,
+                                    );
                                     if (normalized.isEmpty) {
                                       setModalState(
                                         () => modalTagError =
@@ -1380,179 +1456,155 @@ class _TasksViewState extends State<TasksView>
                                     });
                                   },
                                 ),
-                              ),
-                              IconButton(
-                                icon: const Icon(Icons.add),
-                                tooltip: 'Add tag',
-                                onPressed: () {
-                                  final normalized =
-                                      TasksModuleState.normalizeLabel(
-                                    modalTagAddCtrl.text,
-                                  );
-                                  if (normalized.isEmpty) {
-                                    setModalState(
-                                      () => modalTagError =
-                                          'Tag name is required',
-                                    );
-                                    return;
-                                  }
-                                  setModalState(() {
-                                    modalLabels =
-                                        TasksModuleState.normalizeLabels([
-                                      ...modalLabels,
-                                      normalized,
-                                    ]).toList();
-                                    modalTagAddCtrl.clear();
-                                    modalTagError = null;
-                                  });
-                                },
-                              ),
-                            ],
-                          ),
-                          if (controller.state.availableTags.any(
-                            (tag) => !modalLabels.any(
-                              (cur) => cur.toLowerCase() == tag.toLowerCase(),
-                            ),
-                          )) ...[
-                            const SizedBox(
-                                height: SharedDesignTokens.spacingXs),
-                            Wrap(
-                              spacing: SharedDesignTokens.spacingXs,
-                              runSpacing: SharedDesignTokens.spacingXs,
-                              children: [
-                                for (final tag
-                                    in controller.state.availableTags)
-                                  if (!modalLabels.any(
-                                    (cur) =>
-                                        cur.toLowerCase() == tag.toLowerCase(),
-                                  ))
-                                    ActionChip(
-                                      label: Text('+ @$tag'),
-                                      onPressed: () => setModalState(() {
-                                        modalLabels =
-                                            TasksModuleState.normalizeLabels([
-                                          ...modalLabels,
-                                          tag,
-                                        ]).toList();
-                                      }),
-                                    ),
                               ],
                             ),
+                            if (controller.state.availableTags.any(
+                              (tag) => !modalLabels.any(
+                                (cur) => cur.toLowerCase() == tag.toLowerCase(),
+                              ),
+                            )) ...[
+                              const SizedBox(
+                                  height: SharedDesignTokens.spacingXs),
+                              Wrap(
+                                spacing: SharedDesignTokens.spacingXs,
+                                runSpacing: SharedDesignTokens.spacingXs,
+                                children: [
+                                  for (final tag
+                                      in controller.state.availableTags)
+                                    if (!modalLabels.any(
+                                      (cur) =>
+                                          cur.toLowerCase() ==
+                                          tag.toLowerCase(),
+                                    ))
+                                      ActionChip(
+                                        label: Text('+ @$tag'),
+                                        onPressed: () => setModalState(() {
+                                          modalLabels =
+                                              TasksModuleState.normalizeLabels([
+                                            ...modalLabels,
+                                            tag,
+                                          ]).toList();
+                                        }),
+                                      ),
+                                ],
+                              ),
+                            ],
                           ],
-                        ],
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: SharedDesignTokens.spacingCompact),
-                    _SubtasksChecklistSection(
-                      subtasks: modalSubtasks,
-                      progress: modalSubtasks.isEmpty
-                          ? 0.0
-                          : modalSubtasks.where((s) => s.done).length /
-                              modalSubtasks.length,
-                      completedCount: modalSubtasks.where((s) => s.done).length,
-                      addController: modalSubtaskAddCtrl,
-                      addErrorText: modalSubtaskAddError,
-                      editingSubtaskId: editingModalSubtaskId,
-                      editController: modalSubtaskEditCtrl,
-                      editErrorText: modalSubtaskEditError,
-                      onAdd: () {
-                        final txt = modalSubtaskAddCtrl.text.trim();
-                        if (txt.isEmpty) {
-                          setModalState(
-                            () => modalSubtaskAddError =
-                                'Subtask title is required',
-                          );
-                          return;
-                        }
-                        setModalState(() {
-                          final prefixId = existingTask?.id ?? 'draft';
-                          modalSubtasks = [
-                            ...modalSubtasks,
-                            TaskSubtask(
-                              id: TaskSubtask.nextId(prefixId, modalSubtasks),
-                              title: txt,
-                              done: false,
-                            ),
-                          ];
-                          modalSubtaskAddCtrl.clear();
-                          modalSubtaskAddError = null;
-                        });
-                      },
-                      onAddTextChanged: () {
-                        if (modalSubtaskAddError != null) {
-                          setModalState(() => modalSubtaskAddError = null);
-                        }
-                      },
-                      onToggle: (index, done) {
-                        setModalState(() {
-                          final copy = List<TaskSubtask>.from(modalSubtasks);
-                          copy[index] = copy[index].copyWith(done: done);
-                          modalSubtasks = copy;
-                        });
-                      },
-                      onMove: (fromIdx, toIdx) {
-                        setModalState(() {
-                          modalSubtasks = TaskSubtask.reorderList(
-                            modalSubtasks,
-                            fromIdx,
-                            toIdx,
-                          );
-                        });
-                      },
-                      onStartEdit: (item) {
-                        setModalState(() {
-                          editingModalSubtaskId = item.id;
-                          modalSubtaskEditCtrl.text = item.title;
-                          modalSubtaskEditError = null;
-                        });
-                      },
-                      onSaveEdit: (subtaskId) {
-                        final trimmed = modalSubtaskEditCtrl.text.trim();
-                        if (trimmed.isEmpty) {
-                          setModalState(
-                            () => modalSubtaskEditError =
-                                'Subtask title is required',
-                          );
-                          return;
-                        }
-                        setModalState(() {
-                          modalSubtasks = [
-                            for (final item in modalSubtasks)
-                              if (item.id == subtaskId)
-                                item.copyWith(title: trimmed)
-                              else
-                                item,
-                          ];
-                          editingModalSubtaskId = null;
-                          modalSubtaskEditCtrl.clear();
-                          modalSubtaskEditError = null;
-                        });
-                      },
-                      onCancelEdit: () {
-                        setModalState(() {
-                          editingModalSubtaskId = null;
-                          modalSubtaskEditCtrl.clear();
-                          modalSubtaskEditError = null;
-                        });
-                      },
-                      onEditTextChanged: () {
-                        if (modalSubtaskEditError != null) {
-                          setModalState(() => modalSubtaskEditError = null);
-                        }
-                      },
-                      onDelete: (subtaskId) {
-                        setModalState(() {
-                          modalSubtasks = modalSubtasks
-                              .where((s) => s.id != subtaskId)
-                              .toList();
-                          if (editingModalSubtaskId == subtaskId) {
+                      const SizedBox(height: SharedDesignTokens.spacingCompact),
+                      _SubtasksChecklistSection(
+                        subtasks: modalSubtasks,
+                        progress: modalSubtasks.isEmpty
+                            ? 0.0
+                            : modalSubtasks.where((s) => s.done).length /
+                                modalSubtasks.length,
+                        completedCount:
+                            modalSubtasks.where((s) => s.done).length,
+                        addController: modalSubtaskAddCtrl,
+                        addErrorText: modalSubtaskAddError,
+                        editingSubtaskId: editingModalSubtaskId,
+                        editController: modalSubtaskEditCtrl,
+                        editErrorText: modalSubtaskEditError,
+                        onAdd: () {
+                          final txt = modalSubtaskAddCtrl.text.trim();
+                          if (txt.isEmpty) {
+                            setModalState(
+                              () => modalSubtaskAddError =
+                                  'Subtask title is required',
+                            );
+                            return;
+                          }
+                          setModalState(() {
+                            final prefixId = existingTask?.id ?? 'draft';
+                            modalSubtasks = [
+                              ...modalSubtasks,
+                              TaskSubtask(
+                                id: TaskSubtask.nextId(prefixId, modalSubtasks),
+                                title: txt,
+                                done: false,
+                              ),
+                            ];
+                            modalSubtaskAddCtrl.clear();
+                            modalSubtaskAddError = null;
+                          });
+                        },
+                        onAddTextChanged: () {
+                          if (modalSubtaskAddError != null) {
+                            setModalState(() => modalSubtaskAddError = null);
+                          }
+                        },
+                        onToggle: (index, done) {
+                          setModalState(() {
+                            final copy = List<TaskSubtask>.from(modalSubtasks);
+                            copy[index] = copy[index].copyWith(done: done);
+                            modalSubtasks = copy;
+                          });
+                        },
+                        onMove: (fromIdx, toIdx) {
+                          setModalState(() {
+                            modalSubtasks = TaskSubtask.reorderList(
+                              modalSubtasks,
+                              fromIdx,
+                              toIdx,
+                            );
+                          });
+                        },
+                        onStartEdit: (item) {
+                          setModalState(() {
+                            editingModalSubtaskId = item.id;
+                            modalSubtaskEditCtrl.text = item.title;
+                            modalSubtaskEditError = null;
+                          });
+                        },
+                        onSaveEdit: (subtaskId) {
+                          final trimmed = modalSubtaskEditCtrl.text.trim();
+                          if (trimmed.isEmpty) {
+                            setModalState(
+                              () => modalSubtaskEditError =
+                                  'Subtask title is required',
+                            );
+                            return;
+                          }
+                          setModalState(() {
+                            modalSubtasks = [
+                              for (final item in modalSubtasks)
+                                if (item.id == subtaskId)
+                                  item.copyWith(title: trimmed)
+                                else
+                                  item,
+                            ];
                             editingModalSubtaskId = null;
                             modalSubtaskEditCtrl.clear();
                             modalSubtaskEditError = null;
+                          });
+                        },
+                        onCancelEdit: () {
+                          setModalState(() {
+                            editingModalSubtaskId = null;
+                            modalSubtaskEditCtrl.clear();
+                            modalSubtaskEditError = null;
+                          });
+                        },
+                        onEditTextChanged: () {
+                          if (modalSubtaskEditError != null) {
+                            setModalState(() => modalSubtaskEditError = null);
                           }
-                        });
-                      },
-                    ),
+                        },
+                        onDelete: (subtaskId) {
+                          setModalState(() {
+                            modalSubtasks = modalSubtasks
+                                .where((s) => s.id != subtaskId)
+                                .toList();
+                            if (editingModalSubtaskId == subtaskId) {
+                              editingModalSubtaskId = null;
+                              modalSubtaskEditCtrl.clear();
+                              modalSubtaskEditError = null;
+                            }
+                          });
+                        },
+                      ),
+                    ],
                     const SizedBox(height: SharedDesignTokens.spacingMd),
                     DaywellButton(
                       label: isEditing
@@ -1870,17 +1922,78 @@ class _TasksViewState extends State<TasksView>
                                 if (linkedProject == null) {
                                   return const SizedBox.shrink();
                                 }
+                                final projectsCtrl =
+                                    widget.effectiveProjectsController;
+                                final targetProject = linkedProject;
                                 return Padding(
                                   padding: const EdgeInsets.only(
                                     top: SharedDesignTokens.spacingXs,
                                   ),
-                                  child: Text(
-                                    'Project: ${linkedProject.title}',
-                                    style: Theme.of(modalContext)
-                                        .textTheme
-                                        .bodySmall
-                                        ?.copyWith(color: semantic.textPrimary),
-                                  ),
+                                  child: projectsCtrl != null
+                                      ? InkWell(
+                                          borderRadius: BorderRadius.circular(
+                                            SharedDesignTokens.radiusSm,
+                                          ),
+                                          onTap: () {
+                                            Navigator.pop(ctx);
+                                            unawaited(
+                                              Navigator.of(context).push<void>(
+                                                MaterialPageRoute<void>(
+                                                  builder: (_) =>
+                                                      ProjectDetailScreen(
+                                                    projectId: targetProject.id,
+                                                    projectsController:
+                                                        projectsCtrl,
+                                                    tasksController: controller,
+                                                    notesController: notesCtrl,
+                                                    onOpenNote:
+                                                        widget.onOpenNote,
+                                                  ),
+                                                ),
+                                              ),
+                                            );
+                                          },
+                                          child: Padding(
+                                            padding: const EdgeInsets.symmetric(
+                                              vertical: 2,
+                                            ),
+                                            child: Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                Flexible(
+                                                  child: Text(
+                                                    'Project: ${targetProject.title}',
+                                                    style: Theme.of(
+                                                            modalContext)
+                                                        .textTheme
+                                                        .bodySmall
+                                                        ?.copyWith(
+                                                          color: colorScheme
+                                                              .primary,
+                                                          fontWeight:
+                                                              FontWeight.w600,
+                                                        ),
+                                                  ),
+                                                ),
+                                                const SizedBox(width: 4),
+                                                Icon(
+                                                  Icons.open_in_new,
+                                                  size: 13,
+                                                  color: colorScheme.primary,
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        )
+                                      : Text(
+                                          'Project: ${targetProject.title}',
+                                          style: Theme.of(modalContext)
+                                              .textTheme
+                                              .bodySmall
+                                              ?.copyWith(
+                                                color: semantic.textPrimary,
+                                              ),
+                                        ),
                                 );
                               },
                             ),
@@ -3215,6 +3328,7 @@ class _TasksViewState extends State<TasksView>
           );
         }
         final tasks = moduleState.filterTasks(sectionTaskIds: sectionTaskIds);
+        final semantic = context.daywellColors;
 
         return Scaffold(
           appBar: AppBar(
@@ -3229,7 +3343,7 @@ class _TasksViewState extends State<TasksView>
                       onPressed: controller.batchToggleSelected,
                     ),
                     IconButton(
-                      icon: const Icon(Icons.delete_outline, color: Colors.red),
+                      icon: Icon(Icons.delete_outline, color: semantic.error),
                       onPressed: controller.batchDeleteSelected,
                     ),
                     IconButton(
@@ -3883,18 +3997,17 @@ class _TasksViewState extends State<TasksView>
                 spacing: 8,
                 runSpacing: 4,
                 children: [
-                  Text(
-                    _priorityLabel(task.priority),
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: task.priority == 'urgent'
-                          ? semantic.error
-                          : task.priority == 'high'
-                              ? semantic.warning
-                              : semantic.textMuted,
+                  if (task.priority == 'urgent' || task.priority == 'high')
+                    Text(
+                      _priorityLabel(task.priority),
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: task.priority == 'urgent'
+                            ? semantic.error
+                            : semantic.warning,
+                      ),
                     ),
-                  ),
                   if (task.status != 'not_started' &&
                       task.status != 'completed')
                     Text(
@@ -4006,10 +4119,15 @@ class _TasksViewState extends State<TasksView>
                         ),
                       ],
                     ),
-                  for (final l in task.labels)
+                  for (final l in task.labels.take(2))
                     Text(
                       '@$l',
                       style: TextStyle(fontSize: 11, color: semantic.transfer),
+                    ),
+                  if (task.labels.length > 2)
+                    Text(
+                      '+${task.labels.length - 2}',
+                      style: TextStyle(fontSize: 11, color: semantic.textMuted),
                     ),
                 ],
               ),

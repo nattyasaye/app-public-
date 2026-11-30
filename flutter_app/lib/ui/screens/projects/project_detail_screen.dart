@@ -22,7 +22,7 @@ import 'project_tasks_sections_widget.dart';
 import 'project_tracking_blocks_widget.dart';
 import 'project_ui_helpers.dart';
 
-class ProjectDetailScreen extends StatelessWidget {
+class ProjectDetailScreen extends StatefulWidget {
   final String projectId;
   final ProjectsController projectsController;
   final TasksController? tasksController;
@@ -37,6 +37,14 @@ class ProjectDetailScreen extends StatelessWidget {
     this.notesController,
     this.onOpenNote,
   });
+
+  @override
+  State<ProjectDetailScreen> createState() => _ProjectDetailScreenState();
+}
+
+class _ProjectDetailScreenState extends State<ProjectDetailScreen> {
+  bool _showOptionalTracking = false;
+  bool _showProgressHistory = false;
 
   Future<void> _archiveOrRestore(
     BuildContext context,
@@ -54,8 +62,9 @@ class ProjectDetailScreen extends StatelessWidget {
       );
       if (!confirmed || !context.mounted) return;
     }
-    await projectsController.setProjectArchived(project.id, targetArchived);
-    syncTasksControllerProjects(tasksController);
+    await widget.projectsController
+        .setProjectArchived(project.id, targetArchived);
+    syncTasksControllerProjects(widget.tasksController);
     if (!context.mounted) return;
     ScaffoldMessenger.of(context).clearSnackBars();
     ScaffoldMessenger.of(context).showSnackBar(
@@ -69,11 +78,11 @@ class ProjectDetailScreen extends StatelessWidget {
           label: 'Undo',
           onPressed: () {
             unawaited(() async {
-              await projectsController.setProjectArchived(
+              await widget.projectsController.setProjectArchived(
                 project.id,
                 !targetArchived,
               );
-              syncTasksControllerProjects(tasksController);
+              syncTasksControllerProjects(widget.tasksController);
             }());
           },
         ),
@@ -97,9 +106,9 @@ class ProjectDetailScreen extends StatelessWidget {
       icon: Icons.delete_forever_outlined,
     );
     if (!confirmed || !context.mounted) return;
-    final ok = await projectsController.deleteProject(project.id);
-    syncTasksControllerProjects(tasksController);
-    syncNotesControllerProjects(notesController);
+    final ok = await widget.projectsController.deleteProject(project.id);
+    syncTasksControllerProjects(widget.tasksController);
+    syncNotesControllerProjects(widget.notesController);
     if (ok && context.mounted) {
       Navigator.of(context).pop();
     }
@@ -109,12 +118,13 @@ class ProjectDetailScreen extends StatelessWidget {
     BuildContext context,
     ProjectEntity project,
   ) async {
-    final json = await projectsController.exportProjectPackageJson(project.id);
+    final json =
+        await widget.projectsController.exportProjectPackageJson(project.id);
     if (!context.mounted) return;
     if (json == null) {
-      final err =
-          projectsController.state.errorMessage ?? 'Unable to export project.';
-      projectsController.clearError();
+      final err = widget.projectsController.state.errorMessage ??
+          'Unable to export project.';
+      widget.projectsController.clearError();
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Export failed: $err')),
       );
@@ -140,15 +150,15 @@ class ProjectDetailScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final listenable = tasksController != null
-        ? Listenable.merge([projectsController, tasksController!])
-        : projectsController;
+    final listenable = widget.tasksController != null
+        ? Listenable.merge([widget.projectsController, widget.tasksController!])
+        : widget.projectsController;
 
     return AnimatedBuilder(
       animation: listenable,
       builder: (context, _) {
-        final state = projectsController.state;
-        final project = state.findProjectById(projectId);
+        final state = widget.projectsController.state;
+        final project = state.findProjectById(widget.projectId);
 
         if (project == null) {
           return Scaffold(
@@ -166,9 +176,13 @@ class ProjectDetailScreen extends StatelessWidget {
         final blocks =
             state.blocksForProject(project.id, includeArchived: true);
         final records = state.recordsForProject(project.id);
+        final progressLogsCount = records
+            .where((r) => r.recordType == ProjectRecordType.progressLog)
+            .length;
+        final activeBlockCount = blocks.where((b) => !b.isArchived).length;
         final summary = state.summaryForProject(project.id);
         final linkedTasks =
-            (tasksController?.state.tasks ?? const <TaskEntity>[])
+            (widget.tasksController?.state.tasks ?? const <TaskEntity>[])
                 .where(
                   (t) =>
                       t.projectId == project.id &&
@@ -177,7 +191,8 @@ class ProjectDetailScreen extends StatelessWidget {
                 )
                 .toList(growable: false);
         final projectMilestones =
-            (tasksController?.state.milestones ?? const <MilestoneEntity>[])
+            (widget.tasksController?.state.milestones ??
+                    const <MilestoneEntity>[])
                 .where((m) => m.projectId == project.id)
                 .toList(growable: false);
         final completedTasksCount =
@@ -206,8 +221,8 @@ class ProjectDetailScreen extends StatelessWidget {
                 tooltip: 'Edit project',
                 onPressed: () => ProjectFormSheet.show(
                   context,
-                  projectsController: projectsController,
-                  tasksController: tasksController,
+                  projectsController: widget.projectsController,
+                  tasksController: widget.tasksController,
                   existingProject: project,
                 ),
               ),
@@ -364,14 +379,15 @@ class ProjectDetailScreen extends StatelessWidget {
                       completedTasks: completedTasksCount,
                       totalMilestones: projectMilestones.length,
                       completedMilestones: completedMilestonesCount,
+                      hasActiveBlocks: activeBlockCount > 0,
                     ),
                     const SizedBox(height: SharedDesignTokens.spacingMd),
                     ProjectMilestonesWidget(
                       project: project,
                       milestones: projectMilestones,
                       tasks: linkedTasks,
-                      tasksController: tasksController,
-                      projectsController: projectsController,
+                      tasksController: widget.tasksController,
+                      projectsController: widget.projectsController,
                     ),
                     const SizedBox(height: SharedDesignTokens.spacingMd),
                     ProjectTasksSectionsWidget(
@@ -380,37 +396,120 @@ class ProjectDetailScreen extends StatelessWidget {
                       records: records,
                       milestones: projectMilestones,
                       tasks: linkedTasks,
-                      tasksController: tasksController,
-                      projectsController: projectsController,
+                      tasksController: widget.tasksController,
+                      projectsController: widget.projectsController,
                     ),
                     const SizedBox(height: SharedDesignTokens.spacingMd),
                     ProjectNotesWidget(
                       project: project,
-                      notesController: notesController,
-                      onOpenNote: onOpenNote == null
+                      notesController: widget.notesController,
+                      onOpenNote: widget.onOpenNote == null
                           ? null
                           : (noteId) {
                               if (Navigator.of(context).canPop()) {
                                 Navigator.of(context).pop();
                               }
-                              onOpenNote!(noteId);
+                              widget.onOpenNote!(noteId);
                             },
                     ),
                     const SizedBox(height: SharedDesignTokens.spacingMd),
-                    ProjectTrackingBlocksWidget(
-                      project: project,
-                      blocks: blocks,
-                      records: records,
-                      summary: summary,
-                      projectsController: projectsController,
-                    ),
-                    const SizedBox(height: SharedDesignTokens.spacingMd),
-                    ProjectProgressHistoryWidget(
-                      projectId: project.id,
-                      blocks: blocks,
-                      records: records,
-                      projectsController: projectsController,
-                    ),
+                    if (blocks.isNotEmpty || _showOptionalTracking)
+                      ProjectTrackingBlocksWidget(
+                        project: project,
+                        blocks: blocks,
+                        records: records,
+                        summary: summary,
+                        projectsController: widget.projectsController,
+                      )
+                    else
+                      DaywellCard(
+                        padding:
+                            const EdgeInsets.all(SharedDesignTokens.spacingSm),
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.layers_outlined,
+                              size: DaywellIconSize.md,
+                              color: semantic.textMuted,
+                            ),
+                            const SizedBox(width: SharedDesignTokens.spacingSm),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'Optional Tracking Blocks',
+                                    style: textTheme.bodySmall?.copyWith(
+                                      fontWeight: FontWeight.w700,
+                                      color: semantic.textPrimary,
+                                    ),
+                                  ),
+                                  Text(
+                                    'Add custom counters, grouped lists, checklists, or schedules if needed.',
+                                    style: textTheme.bodySmall?.copyWith(
+                                      color: semantic.textMuted,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: SharedDesignTokens.spacingSm),
+                            DaywellButton(
+                              label: 'Add Block',
+                              variant: DaywellButtonVariant.outlined,
+                              size: DaywellButtonSize.compact,
+                              leadingIcon: Icons.add,
+                              onPressed: () =>
+                                  setState(() => _showOptionalTracking = true),
+                            ),
+                          ],
+                        ),
+                      ),
+                    if (progressLogsCount > 0 || blocks.isNotEmpty) ...[
+                      const SizedBox(height: SharedDesignTokens.spacingMd),
+                      DaywellCard(
+                        padding:
+                            const EdgeInsets.all(SharedDesignTokens.spacingSm),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(
+                            SharedDesignTokens.radiusSm,
+                          ),
+                          onTap: () => setState(
+                            () => _showProgressHistory = !_showProgressHistory,
+                          ),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Text(
+                                'Progress Activity ($progressLogsCount)',
+                                style: textTheme.labelMedium?.copyWith(
+                                  fontWeight: FontWeight.w700,
+                                  color: semantic.textSecondary,
+                                ),
+                              ),
+                              Icon(
+                                _showProgressHistory
+                                    ? Icons.expand_less
+                                    : Icons.expand_more,
+                                size: DaywellIconSize.md,
+                                color: semantic.textMuted,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      if (_showProgressHistory) ...[
+                        const SizedBox(
+                          height: SharedDesignTokens.spacingCompact,
+                        ),
+                        ProjectProgressHistoryWidget(
+                          projectId: project.id,
+                          blocks: blocks,
+                          records: records,
+                          projectsController: widget.projectsController,
+                        ),
+                      ],
+                    ],
                     const SizedBox(height: SharedDesignTokens.spacingXl),
                   ],
                 ),
@@ -430,6 +529,7 @@ class ProjectDetailScreen extends StatelessWidget {
     required int completedTasks,
     required int totalMilestones,
     required int completedMilestones,
+    required bool hasActiveBlocks,
   }) {
     final semantic = context.daywellColors;
     final textTheme = Theme.of(context).textTheme;
@@ -505,11 +605,13 @@ class ProjectDetailScreen extends StatelessWidget {
               value: derivedPct / 100.0,
               semanticLabel: 'Derived project completion progress',
             ),
-            const SizedBox(height: SharedDesignTokens.spacingXs),
-            Text(
-              'Star a tracking block below to feature block progress instead.',
-              style: textTheme.bodySmall?.copyWith(color: semantic.textMuted),
-            ),
+            if (hasActiveBlocks) ...[
+              const SizedBox(height: SharedDesignTokens.spacingXs),
+              Text(
+                'Star a tracking block below to feature block progress instead.',
+                style: textTheme.bodySmall?.copyWith(color: semantic.textMuted),
+              ),
+            ],
           ],
         ),
       );

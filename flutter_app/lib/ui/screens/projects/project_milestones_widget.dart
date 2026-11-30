@@ -352,17 +352,6 @@ class ProjectMilestonesWidget extends StatelessWidget {
                   );
                 },
               ),
-            ],
-          ] else ...[
-            const SizedBox(height: SharedDesignTokens.spacingSm),
-            Text(
-              tasksController == null
-                  ? 'Milestones appear here once TasksController is connected.'
-                  : 'No milestones yet. Add key checkpoints to track major phases.',
-              style: textTheme.bodySmall?.copyWith(
-                color: semantic.textMuted,
-              ),
-            ),
           ],
         ],
       ),

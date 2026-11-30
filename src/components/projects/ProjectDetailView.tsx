@@ -16,8 +16,11 @@ import {
   Archive,
   ArrowLeft,
   Calendar,
+  ChevronDown,
   Download,
   Edit3,
+  Layers,
+  Plus,
   RotateCcw,
   Target,
   Trash2,
@@ -99,6 +102,8 @@ export function ProjectDetailView({
   } | null>(null);
   const [isEditOpen, setIsEditOpen] = useState(false);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [showOptionalTracking, setShowOptionalTracking] = useState(false);
+  const [showProgressHistory, setShowProgressHistory] = useState(false);
 
   const loadSnapshot = useCallback(() => {
     try {
@@ -645,22 +650,70 @@ export function ProjectDetailView({
               errorMessage={noteActionError}
             />
 
-            {/* Tracking Blocks */}
-            <ProjectTrackingBlocksSection
-              project={project}
-              blocks={blocks}
-              records={records}
-              blockMetrics={summary.blockMetrics}
-              primaryBlockId={summary.primaryBlockId}
-              onRefresh={loadSnapshot}
-            />
+            {/* Tracking Blocks (auto-expanded when blocks exist, compact disclosure when empty) */}
+            {blocks.length > 0 || showOptionalTracking ? (
+              <ProjectTrackingBlocksSection
+                project={project}
+                blocks={blocks}
+                records={records}
+                blockMetrics={summary.blockMetrics}
+                primaryBlockId={summary.primaryBlockId}
+                onRefresh={loadSnapshot}
+              />
+            ) : (
+              <DaywellCard padding="sm" radius="lg">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Layers className="w-4 h-4 text-[var(--dw-text-muted)] shrink-0" />
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-[var(--dw-text-primary)]">
+                        Optional Tracking Blocks
+                      </p>
+                      <p className="text-[11px] text-[var(--dw-text-muted)]">
+                        Add custom counters, grouped lists, checklists, or schedules if needed.
+                      </p>
+                    </div>
+                  </div>
+                  <DaywellButton
+                    label="Add Block"
+                    variant="outlined"
+                    size="compact"
+                    leadingIcon={<Plus className="w-3.5 h-3.5" />}
+                    onClick={() => setShowOptionalTracking(true)}
+                  />
+                </div>
+              </DaywellCard>
+            )}
 
-            {/* Append-Only Progress History + Adjustment */}
-            <ProjectProgressHistorySection
-              projectId={project.id}
-              history={history}
-              onRefresh={loadSnapshot}
-            />
+            {/* Progress Activity (collapsed by default behind disclosure) */}
+            {(history.length > 0 || blocks.length > 0) && (
+              <div className="space-y-3">
+                <DaywellCard padding="sm" radius="lg">
+                  <button
+                    type="button"
+                    aria-expanded={showProgressHistory}
+                    onClick={() => setShowProgressHistory((v) => !v)}
+                    className="w-full flex items-center justify-between gap-2 text-left cursor-pointer group"
+                  >
+                    <span className="text-xs font-bold uppercase tracking-wider text-[var(--dw-text-secondary)] group-hover:text-[var(--dw-primary)]">
+                      Progress Activity ({history.length})
+                    </span>
+                    <ChevronDown
+                      className={`w-4 h-4 text-[var(--dw-text-muted)] transition-transform ${
+                        showProgressHistory ? 'rotate-180' : ''
+                      }`}
+                    />
+                  </button>
+                </DaywellCard>
+                {showProgressHistory && (
+                  <ProjectProgressHistorySection
+                    projectId={project.id}
+                    history={history}
+                    onRefresh={loadSnapshot}
+                  />
+                )}
+              </div>
+            )}
           </div>
         )}
       </DaywellContentState>

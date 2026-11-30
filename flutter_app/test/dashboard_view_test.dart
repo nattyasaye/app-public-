@@ -2382,11 +2382,6 @@ void main() {
         await tester.tap(find.text('Active Tasks'));
         await tester.tap(find.text('Commitments'));
         await tester.tap(find.text('Notes'));
-        await tester.tap(find.text('Open Tasks').first);
-        await tester.tap(find.text('Open Calendar').first);
-        await tester.tap(find.text('Open Notes').first);
-        await tester.tap(find.text('Open Finance').first);
-        await tester.tap(find.text('Capture <3s'));
 
         for (final String sectionAction in const <String>[
           'Manage',
@@ -2401,16 +2396,12 @@ void main() {
           await tester.tap(finder);
         }
 
-        expect(quickCaptureCount, 2);
+        expect(quickCaptureCount, 1);
         expect(backupCount, 1);
         expect(selectedTabs, <DaywellTabId>[
           DaywellTabId.tasks,
           DaywellTabId.finance,
           DaywellTabId.notes,
-          DaywellTabId.tasks,
-          DaywellTabId.calendar,
-          DaywellTabId.notes,
-          DaywellTabId.finance,
           DaywellTabId.finance,
           DaywellTabId.tasks,
           DaywellTabId.calendar,

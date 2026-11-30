@@ -120,6 +120,10 @@ export function MyDayPlanningView({
   dailyRhythmRecord,
   onConfirmDailyReview,
 }: MyDayPlanningViewProps) {
+  const [showHistory, setShowHistory] = useState(false);
+  const [planSuggestionsExpanded, setPlanSuggestionsExpanded] = useState<
+    boolean | null
+  >(null);
   const [showOtherActive, setShowOtherActive] = useState(false);
 
   const taskReviewSnapshot = useMemo(
@@ -226,6 +230,10 @@ export function MyDayPlanningView({
     overdueSuggestions.length +
     scheduledSuggestions.length;
 
+  const isPlanSuggestionsOpen =
+    planSuggestionsExpanded ??
+    (remainingItems.length === 0 || carryForwardSuggestions.length > 0);
+
   const renderPlannedItemRow = (
     item: DailyPlanItem,
     index: number,
@@ -274,11 +282,13 @@ export function MyDayPlanningView({
           </p>
 
           <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
-            <DaywellStatusBadge
-              tone={priorityTone(task.priority)}
-              showIcon={false}
-              label={TASK_PRIORITY_LABELS[task.priority]}
-            />
+            {(task.priority === 'urgent' || task.priority === 'high') && (
+              <DaywellStatusBadge
+                tone={priorityTone(task.priority)}
+                showIcon={false}
+                label={TASK_PRIORITY_LABELS[task.priority]}
+              />
+            )}
             {item.isCarriedForward && (
               <DaywellStatusBadge
                 tone="info"
@@ -441,46 +451,58 @@ export function MyDayPlanningView({
           </div>
         </div>
 
-        {/* Planning History Strip */}
+        {/* Collapsible Planning History Strip */}
         <div className="space-y-1.5 pt-1 border-t border-[var(--dw-divider)]">
-          <div className="flex items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-[var(--dw-text-muted)]">
+          <button
+            type="button"
+            onClick={() => setShowHistory((prev) => !prev)}
+            aria-expanded={showHistory}
+            className="w-full flex items-center justify-between gap-2 py-0.5 text-left cursor-pointer group"
+          >
+            <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-[var(--dw-text-muted)] group-hover:text-[var(--dw-primary)]">
               <History className="w-3 h-3" />
               Daily Planning History
             </span>
-            <span className="text-[10px] text-[var(--dw-text-muted)]">
-              {snapshot.historyDates.length} recorded day(s)
+            <span className="inline-flex items-center gap-1 text-[10px] text-[var(--dw-text-muted)]">
+              <span>{snapshot.historyDates.length} recorded day(s)</span>
+              <ChevronDown
+                className={`w-3.5 h-3.5 transition-transform ${
+                  showHistory ? 'rotate-180' : ''
+                }`}
+              />
             </span>
-          </div>
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
-            {historyChips.map((dateIso) => {
-              const active = dateIso === selectedDate;
-              const isTodayChip = dateIso === todayDate;
-              const parsed = CalendarDate.tryParse(dateIso);
-              const label = isTodayChip
-                ? `Today · ${dateIso}`
-                : parsed
-                  ? SharedDateFormatter.formatEthiopian(
-                      parsed.toEthiopian(),
-                      { useAmharic: false, includeEra: false }
-                    ) + ` (${dateIso})`
-                  : dateIso;
-              return (
-                <button
-                  key={dateIso}
-                  type="button"
-                  onClick={() => onSelectDate(dateIso)}
-                  className={`min-h-[30px] px-2.5 py-1 rounded-[var(--dw-radius-full)] text-[11px] font-semibold shrink-0 transition-colors cursor-pointer ${
-                    active
-                      ? 'bg-[var(--dw-primary-container)] text-[var(--dw-on-primary-container)] border border-[var(--dw-primary)]'
-                      : 'bg-[var(--dw-surface-subtle)] text-[var(--dw-text-secondary)] border border-[var(--dw-border)] hover:border-[var(--dw-primary)]'
-                  }`}
-                >
-                  {label}
-                </button>
-              );
-            })}
-          </div>
+          </button>
+          {showHistory && (
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 pt-1">
+              {historyChips.map((dateIso) => {
+                const active = dateIso === selectedDate;
+                const isTodayChip = dateIso === todayDate;
+                const parsed = CalendarDate.tryParse(dateIso);
+                const label = isTodayChip
+                  ? `Today · ${dateIso}`
+                  : parsed
+                    ? SharedDateFormatter.formatEthiopian(
+                        parsed.toEthiopian(),
+                        { useAmharic: false, includeEra: false }
+                      ) + ` (${dateIso})`
+                    : dateIso;
+                return (
+                  <button
+                    key={dateIso}
+                    type="button"
+                    onClick={() => onSelectDate(dateIso)}
+                    className={`min-h-[30px] px-2.5 py-1 rounded-[var(--dw-radius-full)] text-[11px] font-semibold shrink-0 transition-colors cursor-pointer ${
+                      active
+                        ? 'bg-[var(--dw-primary-container)] text-[var(--dw-on-primary-container)] border border-[var(--dw-primary)]'
+                        : 'bg-[var(--dw-surface-subtle)] text-[var(--dw-text-secondary)] border border-[var(--dw-border)] hover:border-[var(--dw-primary)]'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
 
         {/* Daily Progress Bar & Carry-Forward Banner */}
@@ -593,12 +615,33 @@ export function MyDayPlanningView({
         </DaywellCard>
       )}
 
-      {/* Suggestions & Add Tasks to Day */}
+      {/* Suggestions & Add Tasks to Day (Collapsible once tasks are already planned) */}
       <DaywellCard padding="sm" radius="lg" className="space-y-3">
-        <DaywellSectionHeader
-          title="Plan & Add Tasks"
-          count={totalSuggestionsCount > 0 ? totalSuggestionsCount : undefined}
-        />
+        <button
+          type="button"
+          onClick={() => setPlanSuggestionsExpanded(!isPlanSuggestionsOpen)}
+          aria-expanded={isPlanSuggestionsOpen}
+          className="w-full flex items-center justify-between gap-2 text-left cursor-pointer group"
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <h3 className="dw-type-caption uppercase tracking-wider text-[var(--dw-text-secondary)] group-hover:text-[var(--dw-primary)]">
+              Plan &amp; Add Tasks
+            </h3>
+            {(totalSuggestionsCount > 0 || otherActiveTasks.length > 0) && (
+              <span className="text-[11px] font-semibold text-[var(--dw-text-muted)]">
+                ({totalSuggestionsCount > 0 ? totalSuggestionsCount : otherActiveTasks.length})
+              </span>
+            )}
+          </div>
+          <ChevronDown
+            className={`w-4 h-4 text-[var(--dw-text-muted)] transition-transform ${
+              isPlanSuggestionsOpen ? 'rotate-180' : ''
+            }`}
+          />
+        </button>
+
+        {isPlanSuggestionsOpen && (
+          <>
 
         {carryForwardSuggestions.length > 0 && (
           <div className="space-y-2">
@@ -842,6 +885,8 @@ export function MyDayPlanningView({
           <p className="text-[11px] text-[var(--dw-text-muted)]">
             No additional active tasks waiting to be planned for this day.
           </p>
+        )}
+          </>
         )}
       </DaywellCard>
     </div>

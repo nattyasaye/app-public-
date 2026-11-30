@@ -299,6 +299,16 @@ class ProjectTasksSectionsWidget extends StatelessWidget {
             .timeOfDay
         : (DayTimeOfDay.tryParse(scheduledTime) ?? fallbackWall.timeOfDay);
     bool? reminderPermissionGranted;
+    bool showMoreOptions = existingTask != null
+        ? (existingTask.description?.trim().isNotEmpty == true ||
+            (existingTask.status != 'not_started' &&
+                existingTask.status != 'inbox') ||
+            existingTask.milestoneId != null ||
+            existingTask.scheduledDate != null ||
+            existingTask.scheduledTime != null ||
+            isRecurring ||
+            reminderEnabled)
+        : false;
 
     await showDialog<void>(
       context: context,
@@ -326,46 +336,16 @@ class ProjectTasksSectionsWidget extends StatelessWidget {
                       }
                     },
                   ),
-                  const SizedBox(height: SharedDesignTokens.spacingCompact),
-                  DaywellTextField(
-                    controller: descCtrl,
-                    label: 'Description (optional)',
-                    hintText: 'Notes or context...',
-                    maxLines: 2,
-                  ),
-                  const SizedBox(height: SharedDesignTokens.spacingCompact),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: DaywellDropdownField<String>(
-                          label: 'Priority',
-                          value: priority,
-                          items: [
-                            for (final p in _priorityOptions)
-                              DropdownMenuItem(value: p.$1, child: Text(p.$2)),
-                          ],
-                          onChanged: (v) {
-                            if (v != null) setDialogState(() => priority = v);
-                          },
-                        ),
-                      ),
-                      const SizedBox(width: SharedDesignTokens.spacingSm),
-                      Expanded(
-                        child: DaywellDropdownField<String>(
-                          label: 'Status',
-                          value: _statusOptions.any((s) => s.$1 == status)
-                              ? status
-                              : 'not_started',
-                          items: [
-                            for (final s in _statusOptions)
-                              DropdownMenuItem(value: s.$1, child: Text(s.$2)),
-                          ],
-                          onChanged: (v) {
-                            if (v != null) setDialogState(() => status = v);
-                          },
-                        ),
-                      ),
+                  DaywellDropdownField<String>(
+                    label: 'Priority',
+                    value: priority,
+                    items: [
+                      for (final p in _priorityOptions)
+                        DropdownMenuItem(value: p.$1, child: Text(p.$2)),
                     ],
+                    onChanged: (v) {
+                      if (v != null) setDialogState(() => priority = v);
+                    },
                   ),
                   if (sections.isNotEmpty) ...[
                     const SizedBox(height: SharedDesignTokens.spacingCompact),
@@ -389,66 +369,11 @@ class ProjectTasksSectionsWidget extends StatelessWidget {
                           setDialogState(() => selectedSectionId = v),
                     ),
                   ],
-                  if (milestones.isNotEmpty) ...[
-                    const SizedBox(height: SharedDesignTokens.spacingCompact),
-                    DaywellDropdownField<String?>(
-                      label: 'Milestone (optional)',
-                      value: milestones.any((m) => m.id == selectedMilestoneId)
-                          ? selectedMilestoneId
-                          : null,
-                      items: [
-                        const DropdownMenuItem<String?>(
-                          value: null,
-                          child: Text('No milestone'),
-                        ),
-                        for (final m in milestones)
-                          DropdownMenuItem<String?>(
-                            value: m.id,
-                            child: Text(m.title),
-                          ),
-                      ],
-                      onChanged: (v) =>
-                          setDialogState(() => selectedMilestoneId = v),
-                    ),
-                  ],
                   const SizedBox(height: SharedDesignTokens.spacingCompact),
-                  Text(
-                    'Dates',
-                    style: Theme.of(ctx).textTheme.labelMedium?.copyWith(
-                          color: semantic.textSecondary,
-                        ),
-                  ),
-                  const SizedBox(height: SharedDesignTokens.spacingXs),
                   Wrap(
                     spacing: SharedDesignTokens.spacingSm,
                     runSpacing: SharedDesignTokens.spacingXs,
                     children: [
-                      ActionChip(
-                        avatar: const Icon(Icons.event_available_outlined,
-                            size: 16),
-                        label: Text(
-                          scheduledDate == null
-                              ? 'Schedule'
-                              : 'Sched: ${scheduledDate!.toIsoString()}',
-                        ),
-                        onPressed: () async {
-                          final picked = await pickProjectCalendarDate(
-                            ctx,
-                            initialDate: scheduledDate,
-                            helpText: 'Scheduled Date',
-                          );
-                          if (picked != null && ctx.mounted) {
-                            setDialogState(() => scheduledDate = picked);
-                          }
-                        },
-                      ),
-                      if (scheduledDate != null)
-                        ActionChip(
-                          avatar: const Icon(Icons.clear, size: 16),
-                          label: const Text('Clear Sched'),
-                          onPressed: () =>
-                              setDialogState(() => scheduledDate = null),
-                        ),
                       ActionChip(
                         avatar:
                             const Icon(Icons.edit_calendar_outlined, size: 16),
@@ -474,134 +399,253 @@ class ProjectTasksSectionsWidget extends StatelessWidget {
                           label: const Text('Clear Due'),
                           onPressed: () => setDialogState(() => dueDate = null),
                         ),
-                      ActionChip(
-                        avatar: const Icon(Icons.schedule, size: 16),
-                        label: Text(
-                          scheduledTime != null
-                              ? 'Time: $scheduledTime'
-                              : 'Set Time',
-                        ),
-                        onPressed: () async {
-                          final picked = await _pickTimeOfDay(
-                            ctx,
-                            DayTimeOfDay.tryParse(scheduledTime),
-                          );
-                          if (picked != null && ctx.mounted) {
-                            setDialogState(
-                              () => scheduledTime = picked.toIsoString(),
-                            );
-                          }
-                        },
-                      ),
-                      if (scheduledTime != null)
-                        ActionChip(
-                          avatar: const Icon(Icons.clear, size: 16),
-                          label: const Text('Clear Time'),
-                          onPressed: () =>
-                              setDialogState(() => scheduledTime = null),
-                        ),
                     ],
                   ),
                   const SizedBox(height: SharedDesignTokens.spacingCompact),
-                  TaskRecurrenceEditorSection(
-                    isRecurring: isRecurring,
-                    onToggleRecurring: (enabled) => setDialogState(() {
-                      isRecurring = enabled;
-                      recError = null;
-                      if (enabled && recStartDate == null) {
-                        recStartDate = scheduledDate ?? dueDate;
-                      }
-                    }),
-                    frequency: recFrequency,
-                    onFrequencyChanged: (freq) => setDialogState(() {
-                      recFrequency = freq;
-                      recError = null;
-                    }),
-                    interval: recInterval,
-                    onIntervalChanged: (next) => setDialogState(() {
-                      recInterval = next < 1 ? 1 : next;
-                      recError = null;
-                    }),
-                    weekdays: recWeekdays,
-                    onWeekdaysChanged: (days) => setDialogState(() {
-                      recWeekdays = days;
-                      recError = null;
-                    }),
-                    startDate: recStartDate,
-                    onStartDateChanged: (d) => setDialogState(() {
-                      recStartDate = d;
-                      recError = null;
-                    }),
-                    endDate: recEndDate,
-                    onEndDateChanged: (d) => setDialogState(() {
-                      recEndDate = d;
-                      recError = null;
-                    }),
-                    repeatFrom: recRepeatFrom,
-                    onRepeatFromChanged: (mode) => setDialogState(() {
-                      recRepeatFrom = mode;
-                    }),
-                    onPickDate: (current) => pickProjectCalendarDate(
-                      ctx,
-                      initialDate: current,
-                      helpText: 'Select Recurrence Date',
+                  DaywellCard(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: SharedDesignTokens.spacingCompact,
+                      vertical: SharedDesignTokens.spacingSm,
                     ),
-                    dueDate: dueDate,
-                    scheduledDate: scheduledDate,
-                    errorText: recError,
-                  ),
-                  const SizedBox(height: SharedDesignTokens.spacingCompact),
-                  TaskReminderEditorSection(
-                    isEnabled: reminderEnabled,
-                    onToggleReminder: (val) => setDialogState(() {
-                      reminderEnabled = val;
-                      if (val &&
-                          (reminderCustomDate == null ||
-                              reminderCustomTime == null)) {
-                        final anchorProbe = TaskEntity(
-                          id: existingTask?.id ?? 'draft',
-                          title: titleCtrl.text.trim(),
-                          dueDate: dueDate,
-                          scheduledDate: scheduledDate,
-                          scheduledTime: scheduledTime,
-                        );
-                        final anchor =
-                            TaskReminderEngine.resolveAnchor(anchorProbe);
-                        reminderCustomDate ??=
-                            anchor?.date ?? fallbackWall.date;
-                        reminderCustomTime ??=
-                            anchor?.time ?? fallbackWall.timeOfDay;
-                      }
-                    }),
-                    preset: reminderPreset,
-                    onPresetChanged: (p) =>
-                        setDialogState(() => reminderPreset = p),
-                    customDate: reminderCustomDate,
-                    onCustomDateChanged: (d) =>
-                        setDialogState(() => reminderCustomDate = d),
-                    customTime: reminderCustomTime,
-                    onCustomTimeChanged: (t) =>
-                        setDialogState(() => reminderCustomTime = t),
-                    onPickDate: (current) => pickProjectCalendarDate(
-                      ctx,
-                      initialDate: current,
-                      helpText: 'Select Reminder Date',
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(
+                        SharedDesignTokens.radiusSm,
+                      ),
+                      onTap: () => setDialogState(
+                        () => showMoreOptions = !showMoreOptions,
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              'More options',
+                              style: Theme.of(ctx)
+                                  .textTheme
+                                  .titleSmall
+                                  ?.copyWith(fontWeight: FontWeight.w700),
+                            ),
+                          ),
+                          Icon(
+                            showMoreOptions
+                                ? Icons.expand_less
+                                : Icons.expand_more,
+                            color: semantic.textSecondary,
+                          ),
+                        ],
+                      ),
                     ),
-                    onPickTime: (current) => _pickTimeOfDay(ctx, current),
-                    dueDate: dueDate,
-                    scheduledDate: scheduledDate,
-                    scheduledTime: scheduledTime,
-                    notificationPermissionGranted: reminderPermissionGranted,
-                    onRequestPermission: () async {
-                      final granted =
-                          await ctrl.requestNotificationPermission();
-                      if (ctx.mounted) {
-                        setDialogState(
-                          () => reminderPermissionGranted = granted,
-                        );
-                      }
-                    },
                   ),
+                  if (showMoreOptions) ...[
+                    const SizedBox(height: SharedDesignTokens.spacingCompact),
+                    DaywellTextField(
+                      controller: descCtrl,
+                      label: 'Description (optional)',
+                      hintText: 'Notes or context...',
+                      maxLines: 2,
+                    ),
+                    const SizedBox(height: SharedDesignTokens.spacingCompact),
+                    DaywellDropdownField<String>(
+                      label: 'Status',
+                      value: _statusOptions.any((s) => s.$1 == status)
+                          ? status
+                          : 'not_started',
+                      items: [
+                        for (final s in _statusOptions)
+                          DropdownMenuItem(value: s.$1, child: Text(s.$2)),
+                      ],
+                      onChanged: (v) {
+                        if (v != null) setDialogState(() => status = v);
+                      },
+                    ),
+                    if (milestones.isNotEmpty) ...[
+                      const SizedBox(height: SharedDesignTokens.spacingCompact),
+                      DaywellDropdownField<String?>(
+                        label: 'Milestone (optional)',
+                        value: milestones.any((m) => m.id == selectedMilestoneId)
+                            ? selectedMilestoneId
+                            : null,
+                        items: [
+                          const DropdownMenuItem<String?>(
+                            value: null,
+                            child: Text('No milestone'),
+                          ),
+                          for (final m in milestones)
+                            DropdownMenuItem<String?>(
+                              value: m.id,
+                              child: Text(m.title),
+                            ),
+                        ],
+                        onChanged: (v) =>
+                            setDialogState(() => selectedMilestoneId = v),
+                      ),
+                    ],
+                    const SizedBox(height: SharedDesignTokens.spacingCompact),
+                    Text(
+                      'Schedule & Time',
+                      style: Theme.of(ctx).textTheme.labelMedium?.copyWith(
+                            color: semantic.textSecondary,
+                          ),
+                    ),
+                    const SizedBox(height: SharedDesignTokens.spacingXs),
+                    Wrap(
+                      spacing: SharedDesignTokens.spacingSm,
+                      runSpacing: SharedDesignTokens.spacingXs,
+                      children: [
+                        ActionChip(
+                          avatar: const Icon(Icons.event_available_outlined,
+                              size: 16),
+                          label: Text(
+                            scheduledDate == null
+                                ? 'Schedule'
+                                : 'Sched: ${scheduledDate!.toIsoString()}',
+                          ),
+                          onPressed: () async {
+                            final picked = await pickProjectCalendarDate(
+                              ctx,
+                              initialDate: scheduledDate,
+                              helpText: 'Scheduled Date',
+                            );
+                            if (picked != null && ctx.mounted) {
+                              setDialogState(() => scheduledDate = picked);
+                            }
+                          },
+                        ),
+                        if (scheduledDate != null)
+                          ActionChip(
+                            avatar: const Icon(Icons.clear, size: 16),
+                            label: const Text('Clear Sched'),
+                            onPressed: () =>
+                                setDialogState(() => scheduledDate = null),
+                          ),
+                        ActionChip(
+                          avatar: const Icon(Icons.schedule, size: 16),
+                          label: Text(
+                            scheduledTime != null
+                                ? 'Time: $scheduledTime'
+                                : 'Set Time',
+                          ),
+                          onPressed: () async {
+                            final picked = await _pickTimeOfDay(
+                              ctx,
+                              DayTimeOfDay.tryParse(scheduledTime),
+                            );
+                            if (picked != null && ctx.mounted) {
+                              setDialogState(
+                                () => scheduledTime = picked.toIsoString(),
+                              );
+                            }
+                          },
+                        ),
+                        if (scheduledTime != null)
+                          ActionChip(
+                            avatar: const Icon(Icons.clear, size: 16),
+                            label: const Text('Clear Time'),
+                            onPressed: () =>
+                                setDialogState(() => scheduledTime = null),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: SharedDesignTokens.spacingCompact),
+                    TaskRecurrenceEditorSection(
+                      isRecurring: isRecurring,
+                      onToggleRecurring: (enabled) => setDialogState(() {
+                        isRecurring = enabled;
+                        recError = null;
+                        if (enabled && recStartDate == null) {
+                          recStartDate = scheduledDate ?? dueDate;
+                        }
+                      }),
+                      frequency: recFrequency,
+                      onFrequencyChanged: (freq) => setDialogState(() {
+                        recFrequency = freq;
+                        recError = null;
+                      }),
+                      interval: recInterval,
+                      onIntervalChanged: (next) => setDialogState(() {
+                        recInterval = next < 1 ? 1 : next;
+                        recError = null;
+                      }),
+                      weekdays: recWeekdays,
+                      onWeekdaysChanged: (days) => setDialogState(() {
+                        recWeekdays = days;
+                        recError = null;
+                      }),
+                      startDate: recStartDate,
+                      onStartDateChanged: (d) => setDialogState(() {
+                        recStartDate = d;
+                        recError = null;
+                      }),
+                      endDate: recEndDate,
+                      onEndDateChanged: (d) => setDialogState(() {
+                        recEndDate = d;
+                        recError = null;
+                      }),
+                      repeatFrom: recRepeatFrom,
+                      onRepeatFromChanged: (mode) => setDialogState(() {
+                        recRepeatFrom = mode;
+                      }),
+                      onPickDate: (current) => pickProjectCalendarDate(
+                        ctx,
+                        initialDate: current,
+                        helpText: 'Select Recurrence Date',
+                      ),
+                      dueDate: dueDate,
+                      scheduledDate: scheduledDate,
+                      errorText: recError,
+                    ),
+                    const SizedBox(height: SharedDesignTokens.spacingCompact),
+                    TaskReminderEditorSection(
+                      isEnabled: reminderEnabled,
+                      onToggleReminder: (val) => setDialogState(() {
+                        reminderEnabled = val;
+                        if (val &&
+                            (reminderCustomDate == null ||
+                                reminderCustomTime == null)) {
+                          final anchorProbe = TaskEntity(
+                            id: existingTask?.id ?? 'draft',
+                            title: titleCtrl.text.trim(),
+                            dueDate: dueDate,
+                            scheduledDate: scheduledDate,
+                            scheduledTime: scheduledTime,
+                          );
+                          final anchor =
+                              TaskReminderEngine.resolveAnchor(anchorProbe);
+                          reminderCustomDate ??=
+                              anchor?.date ?? fallbackWall.date;
+                          reminderCustomTime ??=
+                              anchor?.time ?? fallbackWall.timeOfDay;
+                        }
+                      }),
+                      preset: reminderPreset,
+                      onPresetChanged: (p) =>
+                          setDialogState(() => reminderPreset = p),
+                      customDate: reminderCustomDate,
+                      onCustomDateChanged: (d) =>
+                          setDialogState(() => reminderCustomDate = d),
+                      customTime: reminderCustomTime,
+                      onCustomTimeChanged: (t) =>
+                          setDialogState(() => reminderCustomTime = t),
+                      onPickDate: (current) => pickProjectCalendarDate(
+                        ctx,
+                        initialDate: current,
+                        helpText: 'Select Reminder Date',
+                      ),
+                      onPickTime: (current) => _pickTimeOfDay(ctx, current),
+                      dueDate: dueDate,
+                      scheduledDate: scheduledDate,
+                      scheduledTime: scheduledTime,
+                      notificationPermissionGranted: reminderPermissionGranted,
+                      onRequestPermission: () async {
+                        final granted =
+                            await ctrl.requestNotificationPermission();
+                        if (ctx.mounted) {
+                          setDialogState(
+                            () => reminderPermissionGranted = granted,
+                          );
+                        }
+                      },
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -637,9 +681,10 @@ class ProjectTasksSectionsWidget extends StatelessWidget {
                     final validation =
                         TaskRecurrenceEngine.validateConfig(recConfig);
                     if (!validation.isValid) {
-                      setDialogState(
-                        () => recError = validation.errors.values.first,
-                      );
+                      setDialogState(() {
+                        recError = validation.errors.values.first;
+                        showMoreOptions = true;
+                      });
                       return;
                     }
                   }
@@ -1301,18 +1346,17 @@ class ProjectTasksSectionsWidget extends StatelessWidget {
                     spacing: SharedDesignTokens.spacingSm,
                     runSpacing: 2,
                     children: [
-                      Text(
-                        task.priority[0].toUpperCase() +
-                            task.priority.substring(1),
-                        style: textTheme.bodySmall?.copyWith(
-                          color: task.priority == 'urgent'
-                              ? semantic.error
-                              : task.priority == 'high'
-                                  ? semantic.warning
-                                  : semantic.textMuted,
-                          fontWeight: FontWeight.w600,
+                      if (task.priority == 'urgent' || task.priority == 'high')
+                        Text(
+                          task.priority[0].toUpperCase() +
+                              task.priority.substring(1),
+                          style: textTheme.bodySmall?.copyWith(
+                            color: task.priority == 'urgent'
+                                ? semantic.error
+                                : semantic.warning,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
-                      ),
                       if (milestone != null)
                         Text(
                           'Milestone: ${milestone.title}',

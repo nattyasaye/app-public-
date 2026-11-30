@@ -117,12 +117,6 @@ class _DashboardViewState extends State<DashboardView> {
     }
   }
 
-  DaywellDestinationSpec _destinationFor(DaywellTabId tab) {
-    return kDaywellPrimaryDestinations.firstWhere(
-      (DaywellDestinationSpec d) => d.id == tab,
-      orElse: () => kDaywellPrimaryDestinations.first,
-    );
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -204,15 +198,6 @@ class _DashboardViewState extends State<DashboardView> {
                   onSelectTab: _goToTab,
                 ),
                 const SizedBox(height: SharedDesignTokens.spacingMd),
-                _DashboardQuickNavigationStrip(
-                  tasksSpec: _destinationFor(DaywellTabId.tasks),
-                  calendarSpec: _destinationFor(DaywellTabId.calendar),
-                  notesSpec: _destinationFor(DaywellTabId.notes),
-                  financeSpec: _destinationFor(DaywellTabId.finance),
-                  onSelectTab: _goToTab,
-                  onOpenQuickCapture: widget.onOpenQuickCapture,
-                ),
-                const SizedBox(height: SharedDesignTokens.spacingLg),
                 DashboardDailyRhythmSection(
                   state: widget.state,
                   onOpenFaith: widget.onOpenMore ?? () {},
@@ -244,6 +229,13 @@ class _DashboardViewState extends State<DashboardView> {
                               onOpenFinance: () =>
                                   _goToTab(DaywellTabId.finance),
                             ),
+                            const SizedBox(
+                                height: SharedDesignTokens.spacingLg),
+                            DashboardProjectProgressSection(
+                              state: widget.state,
+                              onOpenProjects: widget.onOpenProjects ??
+                                  () => _openTasksTab(1),
+                            ),
                           ],
                         ),
                       ),
@@ -258,24 +250,10 @@ class _DashboardViewState extends State<DashboardView> {
                             ),
                             const SizedBox(
                                 height: SharedDesignTokens.spacingLg),
-                            DashboardProjectProgressSection(
-                              state: widget.state,
-                              onOpenProjects: widget.onOpenProjects ??
-                                  () => _openTasksTab(1),
-                            ),
-                            const SizedBox(
-                                height: SharedDesignTokens.spacingLg),
                             DashboardCalendarSection(
                               state: widget.state,
                               onOpenCalendar: () =>
                                   _goToTab(DaywellTabId.calendar),
-                            ),
-                            const SizedBox(
-                                height: SharedDesignTokens.spacingLg),
-                            DashboardNotesSection(
-                              state: widget.state,
-                              onOpenNotes: () => _goToTab(DaywellTabId.notes),
-                              onOpenNote: widget.onOpenNote,
                             ),
                             const SizedBox(
                                 height: SharedDesignTokens.spacingLg),
@@ -287,6 +265,13 @@ class _DashboardViewState extends State<DashboardView> {
                                 _openTasksTab(0);
                               },
                               onOpenQuickCapture: widget.onOpenQuickCapture,
+                            ),
+                            const SizedBox(
+                                height: SharedDesignTokens.spacingLg),
+                            DashboardNotesSection(
+                              state: widget.state,
+                              onOpenNotes: () => _goToTab(DaywellTabId.notes),
+                              onOpenNote: widget.onOpenNote,
                             ),
                           ],
                         ),
@@ -304,21 +289,9 @@ class _DashboardViewState extends State<DashboardView> {
                     onOpenTasks: () => _openTasksTab(0),
                   ),
                   const SizedBox(height: SharedDesignTokens.spacingLg),
-                  DashboardProjectProgressSection(
-                    state: widget.state,
-                    onOpenProjects:
-                        widget.onOpenProjects ?? () => _openTasksTab(1),
-                  ),
-                  const SizedBox(height: SharedDesignTokens.spacingLg),
                   DashboardCalendarSection(
                     state: widget.state,
                     onOpenCalendar: () => _goToTab(DaywellTabId.calendar),
-                  ),
-                  const SizedBox(height: SharedDesignTokens.spacingLg),
-                  DashboardNotesSection(
-                    state: widget.state,
-                    onOpenNotes: () => _goToTab(DaywellTabId.notes),
-                    onOpenNote: widget.onOpenNote,
                   ),
                   const SizedBox(height: SharedDesignTokens.spacingLg),
                   DashboardInboxSection(
@@ -329,6 +302,18 @@ class _DashboardViewState extends State<DashboardView> {
                       _openTasksTab(0);
                     },
                     onOpenQuickCapture: widget.onOpenQuickCapture,
+                  ),
+                  const SizedBox(height: SharedDesignTokens.spacingLg),
+                  DashboardProjectProgressSection(
+                    state: widget.state,
+                    onOpenProjects:
+                        widget.onOpenProjects ?? () => _openTasksTab(1),
+                  ),
+                  const SizedBox(height: SharedDesignTokens.spacingLg),
+                  DashboardNotesSection(
+                    state: widget.state,
+                    onOpenNotes: () => _goToTab(DaywellTabId.notes),
+                    onOpenNote: widget.onOpenNote,
                   ),
                 ],
                 const SizedBox(height: SharedDesignTokens.spacingXl),
@@ -466,72 +451,6 @@ class _DashboardMetricsGrid extends StatelessWidget {
           ],
         );
       },
-    );
-  }
-}
-
-class _DashboardQuickNavigationStrip extends StatelessWidget {
-  final DaywellDestinationSpec tasksSpec;
-  final DaywellDestinationSpec calendarSpec;
-  final DaywellDestinationSpec notesSpec;
-  final DaywellDestinationSpec financeSpec;
-  final void Function(DaywellTabId tab) onSelectTab;
-  final VoidCallback onOpenQuickCapture;
-
-  const _DashboardQuickNavigationStrip({
-    required this.tasksSpec,
-    required this.calendarSpec,
-    required this.notesSpec,
-    required this.financeSpec,
-    required this.onSelectTab,
-    required this.onOpenQuickCapture,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return DaywellSectionContainer(
-      title: 'Quick Navigation',
-      child: Wrap(
-        spacing: SharedDesignTokens.spacingSm,
-        runSpacing: SharedDesignTokens.spacingSm,
-        children: [
-          DaywellButton(
-            label: 'Open ${tasksSpec.label}',
-            leadingIcon: tasksSpec.icon,
-            variant: DaywellButtonVariant.secondary,
-            size: DaywellButtonSize.compact,
-            onPressed: () => onSelectTab(DaywellTabId.tasks),
-          ),
-          DaywellButton(
-            label: 'Open ${calendarSpec.label}',
-            leadingIcon: calendarSpec.icon,
-            variant: DaywellButtonVariant.secondary,
-            size: DaywellButtonSize.compact,
-            onPressed: () => onSelectTab(DaywellTabId.calendar),
-          ),
-          DaywellButton(
-            label: 'Open ${notesSpec.label}',
-            leadingIcon: notesSpec.icon,
-            variant: DaywellButtonVariant.secondary,
-            size: DaywellButtonSize.compact,
-            onPressed: () => onSelectTab(DaywellTabId.notes),
-          ),
-          DaywellButton(
-            label: 'Open ${financeSpec.label}',
-            leadingIcon: financeSpec.icon,
-            variant: DaywellButtonVariant.secondary,
-            size: DaywellButtonSize.compact,
-            onPressed: () => onSelectTab(DaywellTabId.finance),
-          ),
-          DaywellButton(
-            label: 'Capture <3s',
-            leadingIcon: Icons.flash_on_rounded,
-            variant: DaywellButtonVariant.primary,
-            size: DaywellButtonSize.compact,
-            onPressed: onOpenQuickCapture,
-          ),
-        ],
-      ),
     );
   }
 }
@@ -687,9 +606,12 @@ class _MetricTileCard extends StatelessWidget {
 
     return DaywellCard(
       onTap: onTap,
-      padding: const EdgeInsets.all(SharedDesignTokens.spacingCompact),
+      padding: const EdgeInsets.symmetric(
+        horizontal: SharedDesignTokens.spacingCompact,
+        vertical: SharedDesignTokens.spacingSm,
+      ),
       child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 72),
+        constraints: const BoxConstraints(minHeight: 52),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -697,7 +619,21 @@ class _MetricTileCard extends StatelessWidget {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Icon(icon, color: iconColor, size: DaywellIconSize.md),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(icon, color: iconColor, size: DaywellIconSize.sm),
+                    const SizedBox(width: SharedDesignTokens.spacingXs),
+                    Text(
+                      value,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: DaywellTypography.numericBody(
+                        color: semantic.textPrimary,
+                      ).copyWith(fontWeight: FontWeight.w700),
+                    ),
+                  ],
+                ),
                 const SizedBox(width: SharedDesignTokens.spacingXs),
                 Flexible(
                   child: Text(
@@ -710,15 +646,6 @@ class _MetricTileCard extends StatelessWidget {
                   ),
                 ),
               ],
-            ),
-            const SizedBox(height: SharedDesignTokens.spacingSm),
-            Text(
-              value,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: DaywellTypography.numericBody(
-                color: semantic.textPrimary,
-              ).copyWith(fontSize: 20, fontWeight: FontWeight.w700),
             ),
             const SizedBox(height: SharedDesignTokens.spacingXs),
             Text(
@@ -887,7 +814,7 @@ class DashboardFinanceSection extends StatelessWidget {
   }
 }
 
-class _SafeHarborSummaryCard extends StatelessWidget {
+class _SafeHarborSummaryCard extends StatefulWidget {
   final FinanceModuleState financeState;
   final VoidCallback? onPickHorizon;
 
@@ -897,11 +824,19 @@ class _SafeHarborSummaryCard extends StatelessWidget {
   });
 
   @override
+  State<_SafeHarborSummaryCard> createState() => _SafeHarborSummaryCardState();
+}
+
+class _SafeHarborSummaryCardState extends State<_SafeHarborSummaryCard> {
+  bool _showBreakdown = false;
+
+  @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
     final semantic = context.daywellColors;
     final onContainer = colorScheme.onPrimaryContainer;
+    final financeState = widget.financeState;
     final breakdown = financeState.availableToSpendBreakdown;
     final horizonLabel = SharedDateFormatter.formatGregorianShort(
       financeState.effectivePlanningPeriodEnd,
@@ -936,7 +871,7 @@ class _SafeHarborSummaryCard extends StatelessWidget {
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   InkWell(
-                    onTap: onPickHorizon,
+                    onTap: widget.onPickHorizon,
                     borderRadius:
                         BorderRadius.circular(SharedDesignTokens.radiusSm),
                     child: Container(
@@ -987,71 +922,116 @@ class _SafeHarborSummaryCard extends StatelessWidget {
               color: financeState.isShortfall ? semantic.error : onContainer,
             ),
           ),
-          const SizedBox(height: SharedDesignTokens.spacingCompact),
-          Divider(color: onContainer.withOpacity(0.2)),
-          const SizedBox(height: SharedDesignTokens.spacingSm),
+          const SizedBox(height: SharedDesignTokens.spacingXs),
           Wrap(
-            spacing: SharedDesignTokens.spacingMd,
-            runSpacing: SharedDesignTokens.spacingSm,
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: SharedDesignTokens.spacingSm,
+            runSpacing: SharedDesignTokens.spacingXs,
             children: [
-              _SafeHarborBreakdownItem(
-                label: 'Liquid Cash',
-                value: FinancialEngine.formatBirr(breakdown.liquidCashCents),
-                textColor: onContainer,
+              Text(
+                'Cash ${FinancialEngine.formatBirr(breakdown.liquidCashCents)} · Due ${FinancialEngine.formatBirr(breakdown.duePayablesCents + breakdown.dueNonDebtCommitmentsCents)}',
+                style: DaywellTypography.caption(
+                  color: onContainer.withOpacity(0.85),
+                ),
               ),
-              if (breakdown.prepaidCardCreditCents > 0)
-                _SafeHarborBreakdownItem(
-                  label: 'Prepaid Credit',
-                  value: FinancialEngine.formatBirr(
-                    breakdown.prepaidCardCreditCents,
+              InkWell(
+                onTap: () => setState(() => _showBreakdown = !_showBreakdown),
+                borderRadius:
+                    BorderRadius.circular(SharedDesignTokens.radiusSm),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: SharedDesignTokens.spacingXs,
+                    vertical: 2,
                   ),
-                  textColor: onContainer,
-                ),
-              _SafeHarborBreakdownItem(
-                label: 'Due Payables',
-                value: FinancialEngine.formatBirr(breakdown.duePayablesCents),
-                textColor: onContainer,
-              ),
-              if (breakdown.dueNonDebtCommitmentsCents > 0)
-                _SafeHarborBreakdownItem(
-                  label: 'Bills Due',
-                  value: FinancialEngine.formatBirr(
-                    breakdown.dueNonDebtCommitmentsCents,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        _showBreakdown ? 'Hide breakdown' : 'Details',
+                        style: DaywellTypography.caption(
+                          color: colorScheme.primary,
+                        ).copyWith(fontWeight: FontWeight.w700),
+                      ),
+                      const SizedBox(width: 2),
+                      Icon(
+                        _showBreakdown ? Icons.expand_less : Icons.expand_more,
+                        size: DaywellIconSize.xs,
+                        color: colorScheme.primary,
+                      ),
+                    ],
                   ),
-                  textColor: onContainer,
                 ),
-              if (breakdown.shortTermCreditOwedCents > 0)
-                _SafeHarborBreakdownItem(
-                  label: 'Card Owed',
-                  value: FinancialEngine.formatBirr(
-                    breakdown.shortTermCreditOwedCents,
-                  ),
-                  textColor: onContainer,
-                ),
-              if (breakdown.virtualSavingsReservedCents > 0)
-                _SafeHarborBreakdownItem(
-                  label: 'Reserved',
-                  value: FinancialEngine.formatBirr(
-                    breakdown.virtualSavingsReservedCents,
-                  ),
-                  textColor: onContainer,
-                ),
-              _SafeHarborBreakdownItem(
-                label: 'Net Position',
-                value: FinancialEngine.formatBirr(
-                  financeState.netFinancialPositionCents,
-                ),
-                textColor: onContainer,
               ),
             ],
           ),
-          const SizedBox(height: SharedDesignTokens.spacingXs),
-          Text(
-            'Liquid cash plus prepaid card credit minus card debt, due obligations through $horizonLabel, and virtual savings reserves.',
-            style: textTheme.bodySmall?.copyWith(
-              color: onContainer.withOpacity(0.8),
+          if (_showBreakdown) ...[
+            const SizedBox(height: SharedDesignTokens.spacingSm),
+            Divider(color: onContainer.withOpacity(0.2)),
+            const SizedBox(height: SharedDesignTokens.spacingSm),
+            Wrap(
+              spacing: SharedDesignTokens.spacingMd,
+              runSpacing: SharedDesignTokens.spacingSm,
+              children: [
+                _SafeHarborBreakdownItem(
+                  label: 'Liquid Cash',
+                  value: FinancialEngine.formatBirr(breakdown.liquidCashCents),
+                  textColor: onContainer,
+                ),
+                if (breakdown.prepaidCardCreditCents > 0)
+                  _SafeHarborBreakdownItem(
+                    label: 'Prepaid Credit',
+                    value: FinancialEngine.formatBirr(
+                      breakdown.prepaidCardCreditCents,
+                    ),
+                    textColor: onContainer,
+                  ),
+                _SafeHarborBreakdownItem(
+                  label: 'Due Payables',
+                  value: FinancialEngine.formatBirr(breakdown.duePayablesCents),
+                  textColor: onContainer,
+                ),
+                if (breakdown.dueNonDebtCommitmentsCents > 0)
+                  _SafeHarborBreakdownItem(
+                    label: 'Bills Due',
+                    value: FinancialEngine.formatBirr(
+                      breakdown.dueNonDebtCommitmentsCents,
+                    ),
+                    textColor: onContainer,
+                  ),
+                if (breakdown.shortTermCreditOwedCents > 0)
+                  _SafeHarborBreakdownItem(
+                    label: 'Card Owed',
+                    value: FinancialEngine.formatBirr(
+                      breakdown.shortTermCreditOwedCents,
+                    ),
+                    textColor: onContainer,
+                  ),
+                if (breakdown.virtualSavingsReservedCents > 0)
+                  _SafeHarborBreakdownItem(
+                    label: 'Reserved',
+                    value: FinancialEngine.formatBirr(
+                      breakdown.virtualSavingsReservedCents,
+                    ),
+                    textColor: onContainer,
+                  ),
+                _SafeHarborBreakdownItem(
+                  label: 'Net Position',
+                  value: FinancialEngine.formatBirr(
+                    financeState.netFinancialPositionCents,
+                  ),
+                  textColor: onContainer,
+                ),
+              ],
             ),
-          ),
+            const SizedBox(height: SharedDesignTokens.spacingXs),
+            Text(
+              'Liquid cash plus prepaid card credit minus card debt, due obligations through $horizonLabel, and virtual savings reserves.',
+              style: textTheme.bodySmall?.copyWith(
+                color: onContainer.withOpacity(0.8),
+              ),
+            ),
+          ],
         ],
       ),
     );
@@ -1118,7 +1098,7 @@ class _FinanceCommitmentsPreview extends StatelessWidget {
           : Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                ...commitments.take(3).map(
+                ...commitments.take(2).map(
                   (CommitmentModel commitment) {
                     final res =
                         financeState.resolveCommitmentCurrency(commitment);
@@ -1189,11 +1169,11 @@ class _FinanceCommitmentsPreview extends StatelessWidget {
                     );
                   },
                 ),
-                if (commitments.length > 3)
+                if (commitments.length > 2)
                   Align(
                     alignment: AlignmentDirectional.centerStart,
                     child: DaywellButton(
-                      label: '+ ${commitments.length - 3} more commitments',
+                      label: '+ ${commitments.length - 2} more commitments',
                       variant: DaywellButtonVariant.text,
                       size: DaywellButtonSize.compact,
                       onPressed: onOpenFinance,
@@ -1374,7 +1354,7 @@ class _FinanceTransactionsPreview extends StatelessWidget {
           : Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                ...items.take(3).map(
+                ...items.take(2).map(
                   (_FinanceActivityPreviewItem item) {
                     final Color amountColor;
                     switch (item.kind) {
@@ -1425,11 +1405,11 @@ class _FinanceTransactionsPreview extends StatelessWidget {
                     );
                   },
                 ),
-                if (items.length > 3)
+                if (items.length > 2)
                   Align(
                     alignment: AlignmentDirectional.centerStart,
                     child: DaywellButton(
-                      label: '+ ${items.length - 3} more transactions',
+                      label: '+ ${items.length - 2} more transactions',
                       variant: DaywellButtonVariant.text,
                       size: DaywellButtonSize.compact,
                       onPressed: onOpenFinance,
@@ -1739,7 +1719,7 @@ class DashboardTasksSection extends StatelessWidget {
                         ).copyWith(fontWeight: FontWeight.w700),
                       ),
                       const SizedBox(height: SharedDesignTokens.spacingXs),
-                      ...pendingTasks.take(4).map(
+                      ...pendingTasks.take(3).map(
                         (TaskEntity task) {
                           final DaywellStatusTone badgeTone =
                               task.isOverdue || task.priority == 'urgent'
@@ -1844,12 +1824,12 @@ class DashboardTasksSection extends StatelessWidget {
                         },
                       ),
                     ],
-                    if (pendingTasks.length > 4)
+                    if (pendingTasks.length > 3)
                       Align(
                         alignment: AlignmentDirectional.centerStart,
                         child: DaywellButton(
                           label:
-                              '+ ${pendingTasks.length - 4} more remaining tasks',
+                              '+ ${pendingTasks.length - 3} more remaining tasks',
                           variant: DaywellButtonVariant.text,
                           size: DaywellButtonSize.compact,
                           onPressed: () =>

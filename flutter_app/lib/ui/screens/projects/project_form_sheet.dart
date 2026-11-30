@@ -158,6 +158,7 @@ class _ProjectFormSheetState extends State<ProjectFormSheet> {
   bool _didSave = false;
   bool _isPromptingDiscard = false;
   bool _lastHasUnsavedChanges = false;
+  bool _showMoreOptions = false;
 
   late String _initialTitle;
   late String _initialDesc;
@@ -230,6 +231,9 @@ class _ProjectFormSheetState extends State<ProjectFormSheet> {
     _initialTargetDate = _targetDate;
     _initialPrimaryDraftId = _primaryDraftId;
     _initialBlocksSignature = _computeBlocksSignature();
+    _showMoreOptions = _startDate != null ||
+        (existing?.goalId?.isNotEmpty ?? false) ||
+        _blocks.isNotEmpty;
 
     _titleCtrl.addListener(_onTextDirtyChanged);
     _descCtrl.addListener(_onTextDirtyChanged);
@@ -308,13 +312,17 @@ class _ProjectFormSheetState extends State<ProjectFormSheet> {
       setState(() {
         _titleError = null;
         _formError = 'Target date cannot be earlier than start date.';
+        _showMoreOptions = true;
       });
       return;
     }
 
     for (final block in _blocks) {
       if (block.title.trim().isEmpty) {
-        setState(() => _formError = 'Every tracking block must have a title.');
+        setState(() {
+          _formError = 'Every tracking block must have a title.';
+          _showMoreOptions = true;
+        });
         return;
       }
       if (block.blockType == ProjectBlockType.counter && block.isRollup) {
@@ -329,6 +337,7 @@ class _ProjectFormSheetState extends State<ProjectFormSheet> {
           setState(() {
             _formError =
                 'Rollup counter "${block.title}" needs a non-rollup source block.';
+            _showMoreOptions = true;
           });
           return;
         }
@@ -596,195 +605,231 @@ class _ProjectFormSheetState extends State<ProjectFormSheet> {
                 },
               ),
               const SizedBox(height: SharedDesignTokens.spacingCompact),
-              Row(
-                children: [
-                  Expanded(
-                    child: _DatePickerTile(
-                      label: 'Start Date',
-                      date: _startDate,
-                      onPick: () async {
-                        final picked = await pickProjectCalendarDate(
-                          context,
-                          initialDate: _startDate,
-                          helpText: 'Select start date',
-                        );
-                        if (picked != null && mounted) {
-                          setState(() => _startDate = picked);
-                        }
-                      },
-                      onClear: _startDate != null
-                          ? () => setState(() => _startDate = null)
-                          : null,
-                    ),
-                  ),
-                  const SizedBox(width: SharedDesignTokens.spacingSm),
-                  Expanded(
-                    child: _DatePickerTile(
-                      label: 'Target Date',
-                      date: _targetDate,
-                      onPick: () async {
-                        final picked = await pickProjectCalendarDate(
-                          context,
-                          initialDate: _targetDate ?? _startDate,
-                          helpText: 'Select target date',
-                        );
-                        if (picked != null && mounted) {
-                          setState(() => _targetDate = picked);
-                        }
-                      },
-                      onClear: _targetDate != null
-                          ? () => setState(() => _targetDate = null)
-                          : null,
-                    ),
-                  ),
-                ],
+              _DatePickerTile(
+                label: 'Target Date',
+                date: _targetDate,
+                onPick: () async {
+                  final picked = await pickProjectCalendarDate(
+                    context,
+                    initialDate: _targetDate ?? _startDate,
+                    helpText: 'Select target date',
+                  );
+                  if (picked != null && mounted) {
+                    setState(() => _targetDate = picked);
+                  }
+                },
+                onClear: _targetDate != null
+                    ? () => setState(() => _targetDate = null)
+                    : null,
               ),
-              if (widget.existingProject?.goalId != null &&
-                  widget.existingProject!.goalId!.isNotEmpty) ...[
-                const SizedBox(height: SharedDesignTokens.spacingSm),
-                Text(
-                  'Linked Goal ID: ${widget.existingProject!.goalId}',
-                  style: textTheme.bodySmall?.copyWith(
-                    color: semantic.textMuted,
-                  ),
+              const SizedBox(height: SharedDesignTokens.spacingCompact),
+              DaywellCard(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: SharedDesignTokens.spacingCompact,
+                  vertical: SharedDesignTokens.spacingSm,
                 ),
-              ],
-              const SizedBox(height: SharedDesignTokens.spacingMd),
-              DaywellSectionHeader(
-                title: 'Tracking Blocks',
-                count: _blocks.length,
-                actionLabel: 'Add Block',
-                onActionPressed: () => _openInlineBlockEditor(),
-              ),
-              const SizedBox(height: SharedDesignTokens.spacingSm),
-              if (_blocks.isEmpty)
-                DaywellCard(
-                  padding: const EdgeInsets.all(
-                    SharedDesignTokens.spacingCompact,
-                  ),
+                child: InkWell(
+                  borderRadius:
+                      BorderRadius.circular(SharedDesignTokens.radiusSm),
+                  onTap: () =>
+                      setState(() => _showMoreOptions = !_showMoreOptions),
                   child: Row(
                     children: [
-                      Icon(
-                        Icons.widgets_outlined,
-                        color: semantic.textMuted,
-                        size: DaywellIconSize.md,
-                      ),
-                      const SizedBox(width: SharedDesignTokens.spacingSm),
                       Expanded(
                         child: Text(
-                          'Optional: add counters, grouped lists, checklists, or schedules now or later inside Project Details.',
-                          style: textTheme.bodySmall?.copyWith(
-                            color: semantic.textSecondary,
+                          'More options',
+                          style: textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.w700,
                           ),
                         ),
+                      ),
+                      if (_blocks.isNotEmpty) ...[
+                        DaywellStatusBadge(
+                          label:
+                              '${_blocks.length} ${_blocks.length == 1 ? 'block' : 'blocks'}',
+                          tone: DaywellStatusTone.info,
+                          showIcon: false,
+                        ),
+                        const SizedBox(width: SharedDesignTokens.spacingXs),
+                      ],
+                      Icon(
+                        _showMoreOptions
+                            ? Icons.expand_less
+                            : Icons.expand_more,
+                        color: semantic.textSecondary,
                       ),
                     ],
                   ),
-                )
-              else
-                Column(
-                  children: [
-                    for (var i = 0; i < _blocks.length; i++)
-                      Padding(
-                        padding: const EdgeInsets.only(
-                          bottom: SharedDesignTokens.spacingSm,
+                ),
+              ),
+              if (_showMoreOptions) ...[
+                const SizedBox(height: SharedDesignTokens.spacingCompact),
+                _DatePickerTile(
+                  label: 'Start Date',
+                  date: _startDate,
+                  onPick: () async {
+                    final picked = await pickProjectCalendarDate(
+                      context,
+                      initialDate: _startDate,
+                      helpText: 'Select start date',
+                    );
+                    if (picked != null && mounted) {
+                      setState(() => _startDate = picked);
+                    }
+                  },
+                  onClear: _startDate != null
+                      ? () => setState(() => _startDate = null)
+                      : null,
+                ),
+                if (widget.existingProject?.goalId != null &&
+                    widget.existingProject!.goalId!.isNotEmpty) ...[
+                  const SizedBox(height: SharedDesignTokens.spacingSm),
+                  Text(
+                    'Linked Goal ID: ${widget.existingProject!.goalId}',
+                    style: textTheme.bodySmall?.copyWith(
+                      color: semantic.textMuted,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: SharedDesignTokens.spacingMd),
+                DaywellSectionHeader(
+                  title: 'Tracking Blocks',
+                  count: _blocks.length,
+                  actionLabel: 'Add Block',
+                  onActionPressed: () => _openInlineBlockEditor(),
+                ),
+                const SizedBox(height: SharedDesignTokens.spacingSm),
+                if (_blocks.isEmpty)
+                  DaywellCard(
+                    padding: const EdgeInsets.all(
+                      SharedDesignTokens.spacingCompact,
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.widgets_outlined,
+                          color: semantic.textMuted,
+                          size: DaywellIconSize.md,
                         ),
-                        child: DaywellCard(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: SharedDesignTokens.spacingCompact,
-                            vertical: SharedDesignTokens.spacingSm,
-                          ),
-                          child: Row(
-                            children: [
-                              Icon(
-                                blockTypeIcon(_blocks[i].blockType),
-                                size: DaywellIconSize.md,
-                                color: colorScheme.primary,
-                              ),
-                              const SizedBox(
-                                width: SharedDesignTokens.spacingSm,
-                              ),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      _blocks[i].title,
-                                      style: textTheme.bodyMedium?.copyWith(
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                    ),
-                                    Text(
-                                      [
-                                        blockTypeLabel(_blocks[i].blockType),
-                                        if (_blocks[i].isRollup) 'Rollup',
-                                        if (_blocks[i].targetValue != null)
-                                          'Target ${formatProjectNumber(_blocks[i].targetValue!)}',
-                                        if (_blocks[i]
-                                            .unitLabel
-                                            .trim()
-                                            .isNotEmpty)
-                                          _blocks[i].unitLabel.trim(),
-                                      ].join(' · '),
-                                      style: textTheme.bodySmall?.copyWith(
-                                        color: semantic.textMuted,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              DaywellIconButton(
-                                icon: Icons.edit_outlined,
-                                tooltip: 'Edit block',
-                                onPressed: () => _openInlineBlockEditor(
-                                  editingDraft: _blocks[i],
-                                ),
-                              ),
-                              if (!_blocks[i].isExisting)
-                                DaywellIconButton(
-                                  icon: Icons.delete_outline,
-                                  tooltip: 'Remove staged block',
-                                  isDestructive: true,
-                                  onPressed: () {
-                                    setState(() {
-                                      final removedId = _blocks[i].tempId;
-                                      _blocks.removeAt(i);
-                                      if (_primaryDraftId == removedId) {
-                                        _primaryDraftId = null;
-                                      }
-                                      for (final b in _blocks) {
-                                        if (b.rollupSourceTempId == removedId) {
-                                          b.rollupSourceTempId = null;
-                                        }
-                                      }
-                                    });
-                                  },
-                                ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    const SizedBox(height: SharedDesignTokens.spacingSm),
-                    DaywellDropdownField<String?>(
-                      value: validPrimaryValue,
-                      label: 'Primary Progress Block (Optional)',
-                      items: [
-                        const DropdownMenuItem<String?>(
-                          value: null,
-                          child: Text('None (track each block independently)'),
-                        ),
-                        for (final b in _blocks)
-                          DropdownMenuItem<String?>(
-                            value: b.tempId,
-                            child: Text(
-                              '${b.title} (${blockTypeLabel(b.blockType)})',
+                        const SizedBox(width: SharedDesignTokens.spacingSm),
+                        Expanded(
+                          child: Text(
+                            'Optional: add counters, grouped lists, checklists, or schedules now or later inside Project Details.',
+                            style: textTheme.bodySmall?.copyWith(
+                              color: semantic.textSecondary,
                             ),
                           ),
+                        ),
                       ],
-                      onChanged: (v) => setState(() => _primaryDraftId = v),
                     ),
-                  ],
-                ),
+                  )
+                else
+                  Column(
+                    children: [
+                      for (var i = 0; i < _blocks.length; i++)
+                        Padding(
+                          padding: const EdgeInsets.only(
+                            bottom: SharedDesignTokens.spacingSm,
+                          ),
+                          child: DaywellCard(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: SharedDesignTokens.spacingCompact,
+                              vertical: SharedDesignTokens.spacingSm,
+                            ),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  blockTypeIcon(_blocks[i].blockType),
+                                  size: DaywellIconSize.md,
+                                  color: colorScheme.primary,
+                                ),
+                                const SizedBox(
+                                  width: SharedDesignTokens.spacingSm,
+                                ),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        _blocks[i].title,
+                                        style: textTheme.bodyMedium?.copyWith(
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                      Text(
+                                        [
+                                          blockTypeLabel(_blocks[i].blockType),
+                                          if (_blocks[i].isRollup) 'Rollup',
+                                          if (_blocks[i].targetValue != null)
+                                            'Target ${formatProjectNumber(_blocks[i].targetValue!)}',
+                                          if (_blocks[i]
+                                              .unitLabel
+                                              .trim()
+                                              .isNotEmpty)
+                                            _blocks[i].unitLabel.trim(),
+                                        ].join(' · '),
+                                        style: textTheme.bodySmall?.copyWith(
+                                          color: semantic.textMuted,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                DaywellIconButton(
+                                  icon: Icons.edit_outlined,
+                                  tooltip: 'Edit block',
+                                  onPressed: () => _openInlineBlockEditor(
+                                    editingDraft: _blocks[i],
+                                  ),
+                                ),
+                                if (!_blocks[i].isExisting)
+                                  DaywellIconButton(
+                                    icon: Icons.delete_outline,
+                                    tooltip: 'Remove staged block',
+                                    isDestructive: true,
+                                    onPressed: () {
+                                      setState(() {
+                                        final removedId = _blocks[i].tempId;
+                                        _blocks.removeAt(i);
+                                        if (_primaryDraftId == removedId) {
+                                          _primaryDraftId = null;
+                                        }
+                                        for (final b in _blocks) {
+                                          if (b.rollupSourceTempId ==
+                                              removedId) {
+                                            b.rollupSourceTempId = null;
+                                          }
+                                        }
+                                      });
+                                    },
+                                  ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      const SizedBox(height: SharedDesignTokens.spacingSm),
+                      DaywellDropdownField<String?>(
+                        value: validPrimaryValue,
+                        label: 'Primary Progress Block (Optional)',
+                        items: [
+                          const DropdownMenuItem<String?>(
+                            value: null,
+                            child: Text('None (track each block independently)'),
+                          ),
+                          for (final b in _blocks)
+                            DropdownMenuItem<String?>(
+                              value: b.tempId,
+                              child: Text(
+                                '${b.title} (${blockTypeLabel(b.blockType)})',
+                              ),
+                            ),
+                        ],
+                        onChanged: (v) => setState(() => _primaryDraftId = v),
+                      ),
+                    ],
+                  ),
+              ],
               const SizedBox(height: SharedDesignTokens.spacingMd),
               Row(
                 children: [

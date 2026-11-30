@@ -49,6 +49,7 @@ class DailyRhythmDashboardCard extends StatefulWidget {
 }
 
 class _DailyRhythmDashboardCardState extends State<DailyRhythmDashboardCard> {
+  bool _showStreakDetails = false;
   bool _showFreezeRules = false;
 
   void _handleNextAction(DailyRhythmDashboardOverview overview) {
@@ -162,7 +163,9 @@ class _DailyRhythmDashboardCardState extends State<DailyRhythmDashboardCard> {
                   ),
                   const SizedBox(height: SharedDesignTokens.spacingXs),
                   Text(
-                    '${overview.completedResponsibilities} of ${overview.totalResponsibilities} responsibilities complete',
+                    overview.isDayQualified
+                        ? 'Today is steady and qualified'
+                        : '${overview.completedResponsibilities} of ${overview.totalResponsibilities} responsibilities complete',
                     style: textTheme.titleMedium?.copyWith(
                       fontWeight: FontWeight.w700,
                       color: semantic.textPrimary,
@@ -210,7 +213,7 @@ class _DailyRhythmDashboardCardState extends State<DailyRhythmDashboardCard> {
           ),
           const SizedBox(height: SharedDesignTokens.spacingCompact),
 
-          // Highlighted Next Step / Completed Calm Banner
+          // Highlighted Next Step / Calm Completion Strip
           Container(
             padding: const EdgeInsets.all(SharedDesignTokens.spacingCompact),
             decoration: BoxDecoration(
@@ -231,52 +234,47 @@ class _DailyRhythmDashboardCardState extends State<DailyRhythmDashboardCard> {
             child: LayoutBuilder(
               builder: (BuildContext context, BoxConstraints constraints) {
                 final stackButton = constraints.maxWidth < 400;
-                final details = Column(
+                final details = Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Icon(
-                          nextActionIcon,
-                          size: DaywellIconSize.md,
-                          color: overview.isDayQualified
-                              ? semantic.onSuccessContainer
-                              : overview.financeNeedsReconfirmation
-                                  ? semantic.onWarningContainer
-                                  : colorScheme.primary,
-                        ),
-                        const SizedBox(width: SharedDesignTokens.spacingSm),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                overview.nextActionTitle,
-                                style: textTheme.titleSmall?.copyWith(
-                                  fontWeight: FontWeight.w700,
-                                  color: overview.isDayQualified
-                                      ? semantic.onSuccessContainer
-                                      : overview.financeNeedsReconfirmation
-                                          ? semantic.onWarningContainer
-                                          : semantic.textPrimary,
-                                ),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                overview.nextActionDescription,
-                                style: textTheme.bodySmall?.copyWith(
-                                  color: overview.isDayQualified
-                                      ? semantic.onSuccessContainer
-                                      : overview.financeNeedsReconfirmation
-                                          ? semantic.onWarningContainer
-                                          : semantic.textSecondary,
-                                ),
-                              ),
-                            ],
+                    Icon(
+                      nextActionIcon,
+                      size: DaywellIconSize.md,
+                      color: overview.isDayQualified
+                          ? semantic.onSuccessContainer
+                          : overview.financeNeedsReconfirmation
+                              ? semantic.onWarningContainer
+                              : colorScheme.primary,
+                    ),
+                    const SizedBox(width: SharedDesignTokens.spacingSm),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            overview.nextActionTitle,
+                            style: textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.w700,
+                              color: overview.isDayQualified
+                                  ? semantic.onSuccessContainer
+                                  : overview.financeNeedsReconfirmation
+                                      ? semantic.onWarningContainer
+                                      : semantic.textPrimary,
+                            ),
                           ),
-                        ),
-                      ],
+                          const SizedBox(height: 2),
+                          Text(
+                            overview.nextActionDescription,
+                            style: textTheme.bodySmall?.copyWith(
+                              color: overview.isDayQualified
+                                  ? semantic.onSuccessContainer
+                                  : overview.financeNeedsReconfirmation
+                                      ? semantic.onWarningContainer
+                                      : semantic.textSecondary,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ],
                 );
@@ -321,177 +319,8 @@ class _DailyRhythmDashboardCardState extends State<DailyRhythmDashboardCard> {
 
           const SizedBox(height: SharedDesignTokens.spacingCompact),
 
-          // Three Daily Responsibilities
-          LayoutBuilder(
-            builder: (BuildContext context, BoxConstraints constraints) {
-              final faithTile = _ResponsibilityTile(
-                title: 'Faith',
-                icon: Icons.menu_book_outlined,
-                badgeLabel: overview.faithProgressLabel,
-                badgeTone: overview.faithComplete
-                    ? DaywellStatusTone.success
-                    : overview.faithCompletedCount == 1
-                        ? DaywellStatusTone.warning
-                        : DaywellStatusTone.info,
-                body: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _StepLine(
-                      done: overview.bibleStudyDone,
-                      label: 'Bible study',
-                    ),
-                    const SizedBox(height: 4),
-                    _StepLine(
-                      done: overview.prayerDone,
-                      label: 'Prayer',
-                    ),
-                  ],
-                ),
-                primaryAction: DaywellButton(
-                  label: overview.faithActionLabel,
-                  variant: overview.faithComplete
-                      ? DaywellButtonVariant.outlined
-                      : DaywellButtonVariant.secondary,
-                  size: DaywellButtonSize.compact,
-                  fullWidth: true,
-                  onPressed: widget.isSaving
-                      ? null
-                      : () {
-                          final step = overview.nextFaithStep;
-                          if (step != null &&
-                              widget.onCompleteFaithStep != null) {
-                            widget.onCompleteFaithStep!(step);
-                          } else {
-                            widget.onOpenFaith();
-                          }
-                        },
-                ),
-                secondaryAction: overview.nextFaithStep != null
-                    ? DaywellButton(
-                        label: 'Open in More',
-                        variant: DaywellButtonVariant.text,
-                        size: DaywellButtonSize.compact,
-                        fullWidth: true,
-                        onPressed: widget.onOpenFaith,
-                      )
-                    : null,
-              );
-
-              final tasksTile = _ResponsibilityTile(
-                title: 'Tasks',
-                icon: Icons.fact_check_outlined,
-                badgeLabel: overview.tasksComplete ? 'Reviewed' : 'Review',
-                badgeTone: overview.tasksComplete
-                    ? DaywellStatusTone.success
-                    : overview.tasksOverdueCount > 0
-                        ? DaywellStatusTone.warning
-                        : DaywellStatusTone.info,
-                body: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      overview.tasksStatusLabel,
-                      style: textTheme.labelMedium?.copyWith(
-                        fontWeight: FontWeight.w700,
-                        color: semantic.textPrimary,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      overview.tasksContextLabel,
-                      style: textTheme.bodySmall?.copyWith(
-                        color: semantic.textSecondary,
-                      ),
-                    ),
-                  ],
-                ),
-                primaryAction: DaywellButton(
-                  label: overview.tasksActionLabel,
-                  variant: overview.tasksComplete
-                      ? DaywellButtonVariant.outlined
-                      : DaywellButtonVariant.secondary,
-                  size: DaywellButtonSize.compact,
-                  fullWidth: true,
-                  onPressed: widget.onOpenTasksReview,
-                ),
-              );
-
-              final financeTile = _ResponsibilityTile(
-                title: 'Finance',
-                icon: Icons.account_balance_wallet_outlined,
-                badgeLabel: overview.financeComplete
-                    ? 'Closed'
-                    : overview.financeNeedsReconfirmation
-                        ? 'Reconfirm'
-                        : 'Open',
-                badgeTone: overview.financeComplete
-                    ? DaywellStatusTone.success
-                    : overview.financeNeedsReconfirmation
-                        ? DaywellStatusTone.warning
-                        : DaywellStatusTone.info,
-                body: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      overview.financeStatusLabel,
-                      style: textTheme.labelMedium?.copyWith(
-                        fontWeight: FontWeight.w700,
-                        color: overview.financeNeedsReconfirmation
-                            ? semantic.warning
-                            : semantic.textPrimary,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      overview.financeContextLabel,
-                      style: textTheme.bodySmall?.copyWith(
-                        color: semantic.textSecondary,
-                      ),
-                    ),
-                  ],
-                ),
-                primaryAction: DaywellButton(
-                  label: overview.financeActionLabel,
-                  variant: overview.financeComplete
-                      ? DaywellButtonVariant.outlined
-                      : DaywellButtonVariant.secondary,
-                  size: DaywellButtonSize.compact,
-                  fullWidth: true,
-                  onPressed: widget.onOpenFinanceReview,
-                ),
-              );
-
-              if (constraints.maxWidth >= 600) {
-                return Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(child: faithTile),
-                    const SizedBox(width: SharedDesignTokens.spacingSm),
-                    Expanded(child: tasksTile),
-                    const SizedBox(width: SharedDesignTokens.spacingSm),
-                    Expanded(child: financeTile),
-                  ],
-                );
-              }
-
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  faithTile,
-                  const SizedBox(height: SharedDesignTokens.spacingSm),
-                  tasksTile,
-                  const SizedBox(height: SharedDesignTokens.spacingSm),
-                  financeTile,
-                ],
-              );
-            },
-          ),
-
-          const SizedBox(height: SharedDesignTokens.spacingCompact),
-
-          // Streak & Freeze Section
+          // Unified Three-Responsibility Check-In List
           Container(
-            padding: const EdgeInsets.all(SharedDesignTokens.spacingCompact),
             decoration: BoxDecoration(
               color: semantic.surfaceSubtle,
               borderRadius: BorderRadius.circular(SharedDesignTokens.radiusLg),
@@ -500,61 +329,209 @@ class _DailyRhythmDashboardCardState extends State<DailyRhythmDashboardCard> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Wrap(
-                  spacing: SharedDesignTokens.spacingSm,
-                  runSpacing: SharedDesignTokens.spacingSm,
-                  children: [
-                    _StreakStatPill(
-                      icon: Icons.local_fire_department_outlined,
-                      iconColor: semantic.warning,
-                      label: 'Current streak',
-                      value: '${overview.currentStreak}d',
-                    ),
-                    _StreakStatPill(
-                      icon: Icons.emoji_events_outlined,
-                      iconColor: colorScheme.primary,
-                      label: 'Best streak',
-                      value: '${overview.bestStreak}d',
-                    ),
-                    _StreakStatPill(
-                      icon: Icons.ac_unit,
-                      iconColor: semantic.info,
-                      label: 'Freezes',
-                      value:
-                          '${overview.availableFreezes} / ${overview.maxFreezes}',
-                    ),
-                  ],
-                ),
-                const SizedBox(height: SharedDesignTokens.spacingSm),
-                DaywellProgressBar(
-                  value: overview.nextFreezeProgressFraction,
-                  label: 'Next freeze progress',
-                  valueText:
-                      '${overview.daysTowardNextFreeze} / ${overview.qualifyingDaysPerFreeze} qualifying days',
-                  tone: DaywellStatusTone.info,
-                  semanticLabel:
-                      'Next freeze progress ${overview.daysTowardNextFreeze} of ${overview.qualifyingDaysPerFreeze} qualifying days',
-                ),
-                const SizedBox(height: SharedDesignTokens.spacingXs),
-                if (overview.provisionalFreezeActive) ...[
-                  const SizedBox(height: SharedDesignTokens.spacingXs),
-                  DaywellStatusBanner(
-                    tone: DaywellStatusTone.warning,
-                    icon: Icons.ac_unit,
-                    title: 'Provisional freeze active',
-                    message: overview.freezeStatusSummary,
+                _ResponsibilityRow(
+                  title: 'Faith',
+                  icon: Icons.menu_book_outlined,
+                  badgeLabel: overview.faithProgressLabel,
+                  badgeTone: overview.faithComplete
+                      ? DaywellStatusTone.success
+                      : overview.faithCompletedCount == 1
+                          ? DaywellStatusTone.warning
+                          : DaywellStatusTone.info,
+                  body: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _StepLine(
+                        done: overview.bibleStudyDone,
+                        label: 'Bible study',
+                      ),
+                      const SizedBox(height: 2),
+                      _StepLine(
+                        done: overview.prayerDone,
+                        label: 'Prayer',
+                      ),
+                    ],
                   ),
-                ] else
-                  Text(
-                    overview.freezeStatusSummary,
+                  actions: Wrap(
+                    spacing: SharedDesignTokens.spacingXs,
+                    runSpacing: SharedDesignTokens.spacingXs,
+                    alignment: WrapAlignment.end,
+                    children: [
+                      DaywellButton(
+                        label: overview.faithActionLabel,
+                        variant: overview.faithComplete
+                            ? DaywellButtonVariant.text
+                            : DaywellButtonVariant.tonal,
+                        size: DaywellButtonSize.compact,
+                        onPressed: widget.isSaving
+                            ? null
+                            : () {
+                                final step = overview.nextFaithStep;
+                                if (step != null &&
+                                    widget.onCompleteFaithStep != null) {
+                                  widget.onCompleteFaithStep!(step);
+                                } else {
+                                  widget.onOpenFaith();
+                                }
+                              },
+                      ),
+                      if (overview.nextFaithStep != null)
+                        DaywellButton(
+                          label: 'Open in More',
+                          variant: DaywellButtonVariant.text,
+                          size: DaywellButtonSize.compact,
+                          onPressed: widget.onOpenFaith,
+                        ),
+                    ],
+                  ),
+                ),
+                Divider(height: 1, thickness: 1, color: semantic.divider),
+                _ResponsibilityRow(
+                  title: 'Tasks',
+                  icon: Icons.fact_check_outlined,
+                  badgeLabel: overview.tasksComplete ? 'Reviewed' : 'Review',
+                  badgeTone: overview.tasksComplete
+                      ? DaywellStatusTone.success
+                      : overview.tasksOverdueCount > 0
+                          ? DaywellStatusTone.warning
+                          : DaywellStatusTone.info,
+                  body: Text(
+                    '${overview.tasksStatusLabel} · ${overview.tasksContextLabel}',
                     style: textTheme.bodySmall?.copyWith(
                       color: semantic.textSecondary,
                     ),
                   ),
-                const SizedBox(height: SharedDesignTokens.spacingXs),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: DaywellButton(
+                  actions: DaywellButton(
+                    label: overview.tasksActionLabel,
+                    variant: overview.tasksComplete
+                        ? DaywellButtonVariant.text
+                        : DaywellButtonVariant.tonal,
+                    size: DaywellButtonSize.compact,
+                    onPressed: widget.onOpenTasksReview,
+                  ),
+                ),
+                Divider(height: 1, thickness: 1, color: semantic.divider),
+                _ResponsibilityRow(
+                  title: 'Finance',
+                  icon: Icons.account_balance_wallet_outlined,
+                  highlightBackground: overview.financeNeedsReconfirmation
+                      ? semantic.warningContainer.withOpacity(0.45)
+                      : null,
+                  badgeLabel: overview.financeComplete
+                      ? 'Closed'
+                      : overview.financeNeedsReconfirmation
+                          ? 'Reconfirm'
+                          : 'Open',
+                  badgeTone: overview.financeComplete
+                      ? DaywellStatusTone.success
+                      : overview.financeNeedsReconfirmation
+                          ? DaywellStatusTone.warning
+                          : DaywellStatusTone.info,
+                  body: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        overview.financeStatusLabel,
+                        style: textTheme.labelMedium?.copyWith(
+                          fontWeight: FontWeight.w700,
+                          color: overview.financeNeedsReconfirmation
+                              ? semantic.warning
+                              : semantic.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        overview.financeContextLabel,
+                        style: textTheme.bodySmall?.copyWith(
+                          color: semantic.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                  actions: DaywellButton(
+                    label: overview.financeActionLabel,
+                    variant: overview.financeNeedsReconfirmation
+                        ? DaywellButtonVariant.primary
+                        : overview.financeComplete
+                            ? DaywellButtonVariant.text
+                            : DaywellButtonVariant.tonal,
+                    size: DaywellButtonSize.compact,
+                    onPressed: widget.onOpenFinanceReview,
+                  ),
+                ),
+              ],
+            ),
+          ),
+
+          const SizedBox(height: SharedDesignTokens.spacingCompact),
+
+          // Compact Streak & Freeze Strip
+          Divider(height: 1, thickness: 1, color: semantic.divider),
+          const SizedBox(height: SharedDesignTokens.spacingSm),
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: SharedDesignTokens.spacingSm,
+            runSpacing: SharedDesignTokens.spacingXs,
+            children: [
+              Wrap(
+                spacing: SharedDesignTokens.spacingMd,
+                runSpacing: SharedDesignTokens.spacingXs,
+                children: [
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.local_fire_department_outlined,
+                        size: DaywellIconSize.sm,
+                        color: semantic.warning,
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        'Streak: ${overview.currentStreak}d',
+                        style: DaywellTypography.numericBody(
+                          color: semantic.textPrimary,
+                        ),
+                      ),
+                    ],
+                  ),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.ac_unit,
+                        size: DaywellIconSize.sm,
+                        color: semantic.info,
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        'Freezes: ${overview.availableFreezes} / ${overview.maxFreezes}',
+                        style: DaywellTypography.numericBody(
+                          color: semantic.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+              Wrap(
+                spacing: SharedDesignTokens.spacingXs,
+                runSpacing: SharedDesignTokens.spacingXs,
+                children: [
+                  DaywellButton(
+                    label: _showStreakDetails
+                        ? 'Hide streak details'
+                        : 'Streak details',
+                    variant: DaywellButtonVariant.text,
+                    size: DaywellButtonSize.compact,
+                    trailingIcon: _showStreakDetails
+                        ? Icons.expand_less
+                        : Icons.expand_more,
+                    onPressed: () {
+                      setState(() => _showStreakDetails = !_showStreakDetails);
+                    },
+                  ),
+                  DaywellButton(
                     label: _showFreezeRules
                         ? 'Hide freeze rules'
                         : 'How streak freezes work',
@@ -568,60 +545,122 @@ class _DailyRhythmDashboardCardState extends State<DailyRhythmDashboardCard> {
                       setState(() => _showFreezeRules = !_showFreezeRules);
                     },
                   ),
-                ),
-                if (_showFreezeRules) ...[
+                ],
+              ),
+            ],
+          ),
+
+          if (overview.provisionalFreezeActive) ...[
+            const SizedBox(height: SharedDesignTokens.spacingSm),
+            DaywellStatusBanner(
+              tone: DaywellStatusTone.warning,
+              icon: Icons.ac_unit,
+              title: 'Provisional freeze active',
+              message: overview.freezeStatusSummary,
+            ),
+          ],
+
+          if (_showStreakDetails) ...[
+            const SizedBox(height: SharedDesignTokens.spacingSm),
+            Container(
+              padding: const EdgeInsets.all(SharedDesignTokens.spacingCompact),
+              decoration: BoxDecoration(
+                color: semantic.surfaceSubtle,
+                borderRadius: BorderRadius.circular(SharedDesignTokens.radiusMd),
+                border: Border.all(color: semantic.border),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        'Best streak',
+                        style: textTheme.bodySmall?.copyWith(
+                          color: semantic.textSecondary,
+                        ),
+                      ),
+                      Text(
+                        '${overview.bestStreak}d',
+                        style: DaywellTypography.numericBody(
+                          color: semantic.textPrimary,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: SharedDesignTokens.spacingSm),
+                  DaywellProgressBar(
+                    value: overview.nextFreezeProgressFraction,
+                    label: 'Next freeze progress',
+                    valueText:
+                        '${overview.daysTowardNextFreeze} / ${overview.qualifyingDaysPerFreeze} qualifying days',
+                    tone: DaywellStatusTone.info,
+                    semanticLabel:
+                        'Next freeze progress ${overview.daysTowardNextFreeze} of ${overview.qualifyingDaysPerFreeze} qualifying days',
+                  ),
                   const SizedBox(height: SharedDesignTokens.spacingXs),
-                  for (final rule in overview.freezeRules)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 4),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            '• ',
-                            style: textTheme.bodySmall?.copyWith(
-                              color: semantic.textSecondary,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                          Expanded(
-                            child: Text(
-                              rule,
-                              style: textTheme.bodySmall?.copyWith(
-                                color: semantic.textSecondary,
-                              ),
-                            ),
-                          ),
-                        ],
+                  Text(
+                    overview.freezeStatusSummary,
+                    style: textTheme.bodySmall?.copyWith(
+                      color: semantic.textSecondary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+
+          if (_showFreezeRules) ...[
+            const SizedBox(height: SharedDesignTokens.spacingSm),
+            for (final rule in overview.freezeRules)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 4),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '• ',
+                      style: textTheme.bodySmall?.copyWith(
+                        color: semantic.textSecondary,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
-                ],
-              ],
-            ),
-          ),
+                    Expanded(
+                      child: Text(
+                        rule,
+                        style: textTheme.bodySmall?.copyWith(
+                          color: semantic.textSecondary,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+          ],
         ],
       ),
     );
   }
 }
 
-class _ResponsibilityTile extends StatelessWidget {
+class _ResponsibilityRow extends StatelessWidget {
   final String title;
   final IconData icon;
   final String badgeLabel;
   final DaywellStatusTone badgeTone;
   final Widget body;
-  final Widget primaryAction;
-  final Widget? secondaryAction;
+  final Widget actions;
+  final Color? highlightBackground;
 
-  const _ResponsibilityTile({
+  const _ResponsibilityRow({
     required this.title,
     required this.icon,
     required this.badgeLabel,
     required this.badgeTone,
     required this.body,
-    required this.primaryAction,
-    this.secondaryAction,
+    required this.actions,
+    this.highlightBackground,
   });
 
   @override
@@ -631,58 +670,68 @@ class _ResponsibilityTile extends StatelessWidget {
     final textTheme = Theme.of(context).textTheme;
 
     return Container(
+      color: highlightBackground,
       padding: const EdgeInsets.all(SharedDesignTokens.spacingCompact),
-      decoration: BoxDecoration(
-        color: semantic.surfaceSubtle,
-        borderRadius: BorderRadius.circular(SharedDesignTokens.radiusLg),
-        border: Border.all(color: semantic.border),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: SharedDesignTokens.spacingXs,
-            runSpacing: SharedDesignTokens.spacingXs,
+      child: LayoutBuilder(
+        builder: (BuildContext context, BoxConstraints constraints) {
+          final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+          final bool stack = constraints.maxWidth < 420 || textScale >= 1.35;
+
+          final infoColumn = Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                mainAxisSize: MainAxisSize.min,
+              Wrap(
+                spacing: SharedDesignTokens.spacingXs,
+                runSpacing: SharedDesignTokens.spacingXs,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   Icon(
                     icon,
                     size: DaywellIconSize.sm,
                     color: colorScheme.primary,
                   ),
-                  const SizedBox(width: 6),
-                  Flexible(
-                    child: Text(
-                      title,
-                      overflow: TextOverflow.ellipsis,
-                      style: textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w700,
-                        color: semantic.textPrimary,
-                      ),
+                  Text(
+                    title,
+                    style: textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                      color: semantic.textPrimary,
                     ),
+                  ),
+                  DaywellStatusBadge(
+                    label: badgeLabel,
+                    tone: badgeTone,
+                    showIcon: false,
                   ),
                 ],
               ),
-              DaywellStatusBadge(
-                label: badgeLabel,
-                tone: badgeTone,
-                showIcon: false,
-              ),
+              const SizedBox(height: SharedDesignTokens.spacingXs),
+              body,
             ],
-          ),
-          const SizedBox(height: SharedDesignTokens.spacingSm),
-          body,
-          const SizedBox(height: SharedDesignTokens.spacingSm),
-          primaryAction,
-          if (secondaryAction != null) ...[
-            const SizedBox(height: 2),
-            secondaryAction!,
-          ],
-        ],
+          );
+
+          if (stack) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                infoColumn,
+                const SizedBox(height: SharedDesignTokens.spacingSm),
+                Align(
+                  alignment: AlignmentDirectional.centerEnd,
+                  child: actions,
+                ),
+              ],
+            );
+          }
+
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Expanded(child: infoColumn),
+              const SizedBox(width: SharedDesignTokens.spacingSm),
+              actions,
+            ],
+          );
+        },
       ),
     );
   }
@@ -720,71 +769,6 @@ class _StepLine extends StatelessWidget {
           ),
         ),
       ],
-    );
-  }
-}
-
-class _StreakStatPill extends StatelessWidget {
-  final IconData icon;
-  final Color iconColor;
-  final String label;
-  final String value;
-
-  const _StreakStatPill({
-    required this.icon,
-    required this.iconColor,
-    required this.label,
-    required this.value,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final semantic = context.daywellColors;
-    final textTheme = Theme.of(context).textTheme;
-
-    return Container(
-      constraints: const BoxConstraints(minWidth: 100),
-      padding: const EdgeInsets.symmetric(
-        horizontal: SharedDesignTokens.spacingCompact,
-        vertical: SharedDesignTokens.spacingSm,
-      ),
-      decoration: BoxDecoration(
-        color: semantic.card,
-        borderRadius: BorderRadius.circular(SharedDesignTokens.radiusMd),
-        border: Border.all(color: semantic.border),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, size: DaywellIconSize.xs, color: iconColor),
-              const SizedBox(width: 4),
-              Flexible(
-                child: Text(
-                  label.toUpperCase(),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: textTheme.labelSmall?.copyWith(
-                    color: semantic.textMuted,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 2),
-          Text(
-            value,
-            style: textTheme.titleMedium?.copyWith(
-              color: semantic.textPrimary,
-              fontWeight: FontWeight.w800,
-            ),
-          ),
-        ],
-      ),
     );
   }
 }
