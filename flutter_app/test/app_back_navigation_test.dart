@@ -323,14 +323,10 @@ void main() {
       expect(find.text('MON'), findsOneWidget);
       expect(shell.currentTab, DaywellTabId.calendar);
 
-      // 3. Visit More -> Settings Appearance dialog -> Back dismisses dialog -> BackupView -> Back unwinds
-      await tester.tap(
-        find.descendant(
-          of: find.byType(NavigationBar),
-          matching: find.text('More'),
-        ),
-      );
+      // 3. Visit More & Settings -> Appearance dialog -> Back dismisses dialog -> BackupView -> Back unwinds secondary stack
+      await tester.tap(find.byTooltip('More & Settings'));
       await settle(tester);
+      expect(shell.activeSecondaryRoute, DaywellSecondaryRoute.more);
 
       final moreScrollable = find
           .descendant(
@@ -352,7 +348,7 @@ void main() {
       await tester.binding.handlePopRoute();
       await settle(tester);
       expect(find.byType(DaywellRadioTile<ThemeMode>), findsNothing);
-      expect(shell.currentTab, DaywellTabId.more);
+      expect(shell.activeSecondaryRoute, DaywellSecondaryRoute.more);
 
       await tester.scrollUntilVisible(
         find.text('Sync & backup'),
@@ -364,15 +360,17 @@ void main() {
       await tester.tap(find.text('Sync & backup'));
       await settle(tester);
       expect(find.byType(BackupView), findsOneWidget);
+      expect(shell.activeSecondaryRoute, DaywellSecondaryRoute.backup);
 
       await tester.binding.handlePopRoute();
       await settle(tester);
       expect(find.byType(BackupView), findsNothing);
-      expect(shell.currentTab, DaywellTabId.more);
+      expect(shell.activeSecondaryRoute, DaywellSecondaryRoute.more);
 
-      // 4. Unwind main-tab history: More -> Calendar -> Tasks -> Today (never exiting early)
+      // 4. Unwind secondary More route and main-tab history: More -> Calendar -> Tasks -> Today (never exiting early)
       await tester.binding.handlePopRoute();
       await settle(tester);
+      expect(shell.hasSecondaryRoute, isFalse);
       expect(shell.currentTab, DaywellTabId.calendar);
       expect(exitCalls, 0);
 

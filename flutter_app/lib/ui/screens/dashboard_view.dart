@@ -35,6 +35,8 @@ class DashboardView extends StatefulWidget {
   final void Function(int tabIndex)? onOpenFinanceTab;
   final void Function(String noteId)? onOpenNote;
   final VoidCallback? onOpenBackup;
+  final VoidCallback? onOpenProjects;
+  final VoidCallback? onOpenMore;
 
   const DashboardView({
     super.key,
@@ -46,6 +48,8 @@ class DashboardView extends StatefulWidget {
     this.onOpenFinanceTab,
     this.onOpenNote,
     this.onOpenBackup,
+    this.onOpenProjects,
+    this.onOpenMore,
   });
 
   @override
@@ -174,6 +178,13 @@ class _DashboardViewState extends State<DashboardView> {
             semanticLabel: 'Open Encrypted Backup',
             onPressed: widget.onOpenBackup != null ? _goToBackup : null,
           ),
+          if (widget.onOpenMore != null)
+            DaywellIconButton(
+              icon: Icons.tune_rounded,
+              tooltip: 'More & Settings',
+              semanticLabel: 'Open More and Settings',
+              onPressed: widget.onOpenMore,
+            ),
         ],
       ),
       body: RefreshIndicator(
@@ -204,7 +215,7 @@ class _DashboardViewState extends State<DashboardView> {
                 const SizedBox(height: SharedDesignTokens.spacingLg),
                 DashboardDailyRhythmSection(
                   state: widget.state,
-                  onOpenFaith: () => _goToTab(DaywellTabId.more),
+                  onOpenFaith: widget.onOpenMore ?? () {},
                   onOpenTasksReview: () {
                     widget.state.tasksController.openDashboardFilter(
                       viewFilter: 'active',
@@ -249,7 +260,8 @@ class _DashboardViewState extends State<DashboardView> {
                                 height: SharedDesignTokens.spacingLg),
                             DashboardProjectProgressSection(
                               state: widget.state,
-                              onOpenProjects: () => _openTasksTab(1),
+                              onOpenProjects: widget.onOpenProjects ??
+                                  () => _openTasksTab(1),
                             ),
                             const SizedBox(
                                 height: SharedDesignTokens.spacingLg),
@@ -294,7 +306,8 @@ class _DashboardViewState extends State<DashboardView> {
                   const SizedBox(height: SharedDesignTokens.spacingLg),
                   DashboardProjectProgressSection(
                     state: widget.state,
-                    onOpenProjects: () => _openTasksTab(1),
+                    onOpenProjects:
+                        widget.onOpenProjects ?? () => _openTasksTab(1),
                   ),
                   const SizedBox(height: SharedDesignTokens.spacingLg),
                   DashboardCalendarSection(

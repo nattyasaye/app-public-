@@ -1,5 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 
 // Mock localStorage for test environment
 class MockLocalStorage {
@@ -78,60 +80,55 @@ describe('Batch 1 — Application Foundation and Navigation (Tasks 001–005)', 
     });
   });
 
-  // TASK 002: Main module navigation
-  describe('TASK 002 — Main module navigation (Finance, To-Do, Notes, Calendar)', () => {
-    const modules = [
+  // TASK 002: Main module navigation (5 primary destinations)
+  describe('TASK 002 — Main module navigation (Today, Tasks, Calendar, Notes, Finance)', () => {
+    const primaryModules = [
       { id: 'today', name: 'Today', icon: 'Calendar' },
-      { id: 'tasks', name: 'To-Do', icon: 'CheckCircle2' },
+      { id: 'tasks', name: 'Tasks', icon: 'CheckCircle2' },
       { id: 'calendar', name: 'Calendar', icon: 'CalendarDays' },
       { id: 'notes', name: 'Notes', icon: 'NotebookPen' },
       { id: 'finance', name: 'Finance', icon: 'Wallet' },
-      { id: 'more', name: 'More', icon: 'Grid2X2' },
     ];
 
-    it('2.1 All 4 core modules plus Today and More exist in main bottom navigation', () => {
-      const moduleIds = modules.map((m) => m.id);
-      assert.ok(moduleIds.includes('finance'), 'Finance module is present');
-      assert.ok(moduleIds.includes('tasks'), 'To-Do module is present');
-      assert.ok(moduleIds.includes('notes'), 'Notes module is present');
-      assert.ok(moduleIds.includes('calendar'), 'Calendar module is present');
+    it('2.1 Exact 5 primary destinations exist without cluttering primary nav with More', () => {
+      const moduleIds = primaryModules.map((m) => m.id);
       assert.ok(moduleIds.includes('today'), 'Today dashboard is present');
-      assert.ok(moduleIds.includes('more'), 'More / Hub is present');
-      assert.equal(modules.length, 6, 'Exactly 6 primary navigation destinations');
+      assert.ok(moduleIds.includes('tasks'), 'Tasks module is present');
+      assert.ok(moduleIds.includes('calendar'), 'Calendar module is present');
+      assert.ok(moduleIds.includes('notes'), 'Notes module is present');
+      assert.ok(moduleIds.includes('finance'), 'Finance module is present');
+      assert.strictEqual(moduleIds.includes('more'), false, 'More is moved to secondary destinations');
+      assert.equal(primaryModules.length, 5, 'Exactly 5 primary navigation destinations');
     });
 
-    it('2.2 Tapping any module switches active screen and active tab synchronously', () => {
+    it('2.2 Tapping primary or secondary destinations updates single activeScreen cleanly', () => {
       let activeScreen = 'today';
-      let currentTab = 'today';
 
       const navigateTo = (screen: string) => {
         activeScreen = screen;
-        if (['today', 'tasks', 'calendar', 'notes', 'finance'].includes(screen)) {
-          currentTab = screen;
-        } else {
-          currentTab = 'more';
-        }
       };
 
       // Tapping Finance
       navigateTo('finance');
       assert.equal(activeScreen, 'finance');
-      assert.equal(currentTab, 'finance');
 
-      // Tapping To-Do (tasks)
+      // Secondary Destinations
+      navigateTo('projects_workspace');
+      assert.equal(activeScreen, 'projects_workspace');
+      navigateTo('more');
+      assert.equal(activeScreen, 'more');
+
+      // Tapping Tasks
       navigateTo('tasks');
       assert.equal(activeScreen, 'tasks');
-      assert.equal(currentTab, 'tasks');
 
       // Tapping Notes
       navigateTo('notes');
       assert.equal(activeScreen, 'notes');
-      assert.equal(currentTab, 'notes');
 
       // Tapping Calendar
       navigateTo('calendar');
       assert.equal(activeScreen, 'calendar');
-      assert.equal(currentTab, 'calendar');
     });
 
     it('2.3 Tapping already-active module avoids duplicate history entries', () => {
@@ -278,6 +275,43 @@ describe('Batch 1 — Application Foundation and Navigation (Tasks 001–005)', 
       assert.ok(activePillClassesDark.includes('dark:bg-[#1F382E]'));
       assert.ok(activePillClassesDark.includes('dark:text-[#81C784]'));
       assert.ok(inactiveClasses.includes('text-gray-400'));
+    });
+
+    it('5.3 Stage 1 Shell Alignment: Web App.tsx and Flutter Shell both enforce 5 primary destinations, independent Projects workspace, and organized More & Settings', () => {
+      const repoRoot = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..', '..');
+      const webApp = fs.readFileSync(path.join(repoRoot, 'src', 'App.tsx'), 'utf8');
+      const flutterRoutes = fs.readFileSync(
+        path.join(repoRoot, 'flutter_app', 'lib', 'ui', 'shell', 'daywell_shell_routes.dart'),
+        'utf8'
+      );
+      const flutterShell = fs.readFileSync(
+        path.join(repoRoot, 'flutter_app', 'lib', 'ui', 'shell', 'daywell_app_shell.dart'),
+        'utf8'
+      );
+      const flutterMore = fs.readFileSync(
+        path.join(repoRoot, 'flutter_app', 'lib', 'ui', 'screens', 'more_view.dart'),
+        'utf8'
+      );
+
+      // Web shell single source of truth & 5-tab bar
+      assert.strictEqual(webApp.includes('currentTab'), false, 'Competing currentTab state removed');
+      assert.ok(webApp.includes('grid-cols-5'), 'Web mobile bottom bar uses 5 primary destinations');
+      assert.ok(webApp.includes('Workspace Navigation Rail'), 'Web desktop uses responsive Navigation Rail');
+      assert.ok(webApp.includes("activeScreen === 'projects_workspace'"), 'Web hosts standalone Projects workspace');
+      assert.ok(webApp.includes('Recovery & archive'), 'Web More screen surfaces Notes Trash & Archive honesty');
+      assert.ok(webApp.includes('Notes Trash'), 'Web More screen surfaces Notes Trash recovery');
+      assert.strictEqual(
+        webApp.includes('<option value="goals">'),
+        false,
+        'Deprecated prototype screens removed from primary Web Screen selector'
+      );
+
+      // Flutter shell parity
+      assert.strictEqual(flutterRoutes.includes('DaywellTabId.more'), false, 'More removed from DaywellTabId');
+      assert.ok(flutterRoutes.includes('DaywellSecondaryRoute'), 'Secondary routes include projects, more, backup');
+      assert.ok(flutterShell.includes('onOpenQuickCapture'), 'Flutter shell exposes global Quick Capture action');
+      assert.ok(flutterMore.includes('Recovery & archive'), 'Flutter MoreView organizes Notes Trash recovery');
+      assert.ok(flutterMore.includes('Notes Trash'), 'Flutter MoreView surfaces Notes Trash directly');
     });
   });
 });

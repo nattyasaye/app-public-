@@ -7,11 +7,12 @@ enum DaywellTabId {
   calendar,
   notes,
   finance,
-  more,
 }
 
-/// Secondary utility destinations unwound via back navigation.
+/// Secondary and workspace destinations unwound via back navigation.
 enum DaywellSecondaryRoute {
+  projects,
+  more,
   backup,
 }
 
@@ -32,8 +33,25 @@ class DaywellDestinationSpec {
   });
 }
 
-/// Ordered registry of primary destinations shared by mobile [NavigationBar]
-/// and tablet [NavigationRail].
+/// Declarative metadata describing a secondary shell destination.
+class DaywellSecondaryDestinationSpec {
+  final DaywellSecondaryRoute route;
+  final String routeKey;
+  final String label;
+  final IconData icon;
+  final IconData selectedIcon;
+
+  const DaywellSecondaryDestinationSpec({
+    required this.route,
+    required this.routeKey,
+    required this.label,
+    required this.icon,
+    required this.selectedIcon,
+  });
+}
+
+/// Ordered registry of the 5 primary destinations shared by mobile
+/// [NavigationBar] and tablet [NavigationRail].
 const List<DaywellDestinationSpec> kDaywellPrimaryDestinations =
     <DaywellDestinationSpec>[
   DaywellDestinationSpec(
@@ -71,12 +89,24 @@ const List<DaywellDestinationSpec> kDaywellPrimaryDestinations =
     icon: Icons.account_balance_wallet_outlined,
     selectedIcon: Icons.account_balance_wallet_rounded,
   ),
-  DaywellDestinationSpec(
-    id: DaywellTabId.more,
+];
+
+/// Ordered registry of shell-level secondary destinations (Workspaces & Settings).
+const List<DaywellSecondaryDestinationSpec> kDaywellSecondaryDestinations =
+    <DaywellSecondaryDestinationSpec>[
+  DaywellSecondaryDestinationSpec(
+    route: DaywellSecondaryRoute.projects,
+    routeKey: 'projects',
+    label: 'Projects',
+    icon: Icons.layers_outlined,
+    selectedIcon: Icons.layers_rounded,
+  ),
+  DaywellSecondaryDestinationSpec(
+    route: DaywellSecondaryRoute.more,
     routeKey: 'more',
-    label: 'More',
-    icon: Icons.grid_view_outlined,
-    selectedIcon: Icons.grid_view_rounded,
+    label: 'More & Settings',
+    icon: Icons.tune_outlined,
+    selectedIcon: Icons.tune_rounded,
   ),
 ];
 
@@ -99,7 +129,8 @@ class DaywellShellController extends ChangeNotifier {
   static const Duration defaultExitConfirmWindow = Duration(seconds: 2);
 
   DaywellTabId _currentTab;
-  DaywellSecondaryRoute? _activeSecondaryRoute;
+  final List<DaywellSecondaryRoute> _secondaryRouteStack =
+      <DaywellSecondaryRoute>[];
   final Set<DaywellTabId> _visitedTabs = <DaywellTabId>{};
   final List<DaywellTabId> _tabHistory;
   final Map<DaywellTabId, DaywellBackNavigationHandler> _tabBackHandlers =
@@ -125,12 +156,15 @@ class DaywellShellController extends ChangeNotifier {
 
   DaywellTabId get currentTab => _currentTab;
   int get currentTabIndex => indexIn();
-  DaywellSecondaryRoute? get activeSecondaryRoute => _activeSecondaryRoute;
-  bool get hasSecondaryRoute => _activeSecondaryRoute != null;
+  DaywellSecondaryRoute? get activeSecondaryRoute =>
+      _secondaryRouteStack.isEmpty ? null : _secondaryRouteStack.last;
+  List<DaywellSecondaryRoute> get secondaryRouteStack =>
+      List<DaywellSecondaryRoute>.unmodifiable(_secondaryRouteStack);
+  bool get hasSecondaryRoute => _secondaryRouteStack.isNotEmpty;
   List<DaywellTabId> get tabHistory =>
       List<DaywellTabId>.unmodifiable(_tabHistory);
   bool get isAtTodayRoot =>
-      _activeSecondaryRoute == null &&
+      _secondaryRouteStack.isEmpty &&
       _currentTab == DaywellTabId.today &&
       _tabHistory.length <= 1;
 
@@ -185,10 +219,10 @@ class DaywellShellController extends ChangeNotifier {
 
   void selectTab(DaywellTabId tab) {
     _lastRootBackAttemptAt = null;
-    if (_currentTab == tab && _activeSecondaryRoute == null) return;
+    if (_currentTab == tab && _secondaryRouteStack.isEmpty) return;
     _currentTab = tab;
     _visitedTabs.add(tab);
-    _activeSecondaryRoute = null;
+    _secondaryRouteStack.clear();
     if (tab == DaywellTabId.today) {
       _tabHistory
         ..clear()
@@ -216,8 +250,11 @@ class DaywellShellController extends ChangeNotifier {
 
   void openSecondaryRoute(DaywellSecondaryRoute route) {
     _lastRootBackAttemptAt = null;
-    if (_activeSecondaryRoute == route) return;
-    _activeSecondaryRoute = route;
+    if (_secondaryRouteStack.isNotEmpty && _secondaryRouteStack.last == route) {
+      return;
+    }
+    _secondaryRouteStack.remove(route);
+    _secondaryRouteStack.add(route);
     notifyListeners();
   }
 
@@ -225,8 +262,8 @@ class DaywellShellController extends ChangeNotifier {
   /// handled. Used by secondary AppBar back buttons and unit tests.
   bool handleBackNavigation() {
     _lastRootBackAttemptAt = null;
-    if (_activeSecondaryRoute == null) return false;
-    _activeSecondaryRoute = null;
+    if (_secondaryRouteStack.isEmpty) return false;
+    _secondaryRouteStack.removeLast();
     notifyListeners();
     return true;
   }
@@ -234,7 +271,7 @@ class DaywellShellController extends ChangeNotifier {
   /// Pops one entry from main-tab navigation history back toward
   /// [DaywellTabId.today], returning `true` when the active tab changed.
   bool popTabHistory() {
-    if (_activeSecondaryRoute != null) return false;
+    if (_secondaryRouteStack.isNotEmpty) return false;
     if (_tabHistory.length > 1) {
       _tabHistory.removeLast();
       final previousTab = _tabHistory.last;
@@ -266,7 +303,7 @@ class DaywellShellController extends ChangeNotifier {
   /// 3. Main-tab navigation history back toward [DaywellTabId.today]
   /// 4. Double-back-to-exit within [exitConfirmWindow] at [DaywellTabId.today]
   Future<DaywellShellBackOutcome> handleSystemBack() async {
-    final secondary = _activeSecondaryRoute;
+    final secondary = activeSecondaryRoute;
     if (secondary != null) {
       _lastRootBackAttemptAt = null;
       final secondaryHandler = _secondaryBackHandlers[secondary];
@@ -276,8 +313,10 @@ class DaywellShellController extends ChangeNotifier {
           return DaywellShellBackOutcome.handledSecondaryRoute;
         }
       }
-      _activeSecondaryRoute = null;
-      notifyListeners();
+      if (_secondaryRouteStack.isNotEmpty) {
+        _secondaryRouteStack.removeLast();
+        notifyListeners();
+      }
       return DaywellShellBackOutcome.handledSecondaryRoute;
     }
 
@@ -316,7 +355,11 @@ class DaywellShellController extends ChangeNotifier {
         return;
       }
     }
-    if (routeKey == 'backup') {
+    if (routeKey == 'projects') {
+      openSecondaryRoute(DaywellSecondaryRoute.projects);
+    } else if (routeKey == 'more' || routeKey == 'settings') {
+      openSecondaryRoute(DaywellSecondaryRoute.more);
+    } else if (routeKey == 'backup') {
       openSecondaryRoute(DaywellSecondaryRoute.backup);
     }
   }

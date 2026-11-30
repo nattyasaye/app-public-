@@ -18,6 +18,7 @@ import 'ui/screens/finance/finance_formatters.dart';
 import 'ui/screens/finance_view.dart';
 import 'ui/screens/more_view.dart';
 import 'ui/screens/notes_view.dart';
+import 'ui/screens/projects/projects_workspace_screen.dart';
 import 'ui/screens/tasks_view.dart';
 import 'ui/shell/daywell_app_shell.dart';
 import 'ui/shell/daywell_shell_routes.dart';
@@ -478,6 +479,12 @@ class _MainDaywellScreenState extends State<MainDaywellScreen>
           },
           onOpenBackup: () =>
               _shellController.openSecondaryRoute(DaywellSecondaryRoute.backup),
+          onOpenProjects: () => _shellController.openSecondaryRoute(
+            DaywellSecondaryRoute.projects,
+          ),
+          onOpenMore: () => _shellController.openSecondaryRoute(
+            DaywellSecondaryRoute.more,
+          ),
         );
       case DaywellTabId.tasks:
         return TasksView(
@@ -500,6 +507,10 @@ class _MainDaywellScreenState extends State<MainDaywellScreen>
             });
             _shellController.selectTab(DaywellTabId.notes);
           },
+          onOpenQuickCapture: () => _openQuickCapture(),
+          onOpenMore: () => _shellController.openSecondaryRoute(
+            DaywellSecondaryRoute.more,
+          ),
         );
       case DaywellTabId.calendar:
         return CalendarView(
@@ -522,6 +533,10 @@ class _MainDaywellScreenState extends State<MainDaywellScreen>
             });
             _shellController.selectTab(DaywellTabId.notes);
           },
+          onOpenQuickCapture: () => _openQuickCapture(),
+          onOpenMore: () => _shellController.openSecondaryRoute(
+            DaywellSecondaryRoute.more,
+          ),
         );
       case DaywellTabId.notes:
         return NotesView(
@@ -545,6 +560,10 @@ class _MainDaywellScreenState extends State<MainDaywellScreen>
             _state.calendarController.openDateFromNavigation(event.startDate);
             _shellController.selectTab(DaywellTabId.calendar);
           },
+          onOpenQuickCapture: () => _openQuickCapture(),
+          onOpenMore: () => _shellController.openSecondaryRoute(
+            DaywellSecondaryRoute.more,
+          ),
         );
       case DaywellTabId.finance:
         return FinanceView(
@@ -554,20 +573,63 @@ class _MainDaywellScreenState extends State<MainDaywellScreen>
           requestedTab: _requestedFinanceTab,
           shellController: _shellController,
           onOpenQuickCapture: () => _openQuickCapture(),
-        );
-      case DaywellTabId.more:
-        return MoreView(
-          state: _state,
-          onSelectTab: _shellController.selectTab,
-          onOpenBackup: () =>
-              _shellController.openSecondaryRoute(DaywellSecondaryRoute.backup),
-          themeController: _themeController,
+          onOpenMore: () => _shellController.openSecondaryRoute(
+            DaywellSecondaryRoute.more,
+          ),
         );
     }
   }
 
   Widget _buildSecondaryRoute(DaywellSecondaryRoute route) {
     switch (route) {
+      case DaywellSecondaryRoute.projects:
+        return ProjectsWorkspaceScreen(
+          projectsController: _state.projectsController,
+          tasksController: _state.tasksController,
+          notesController: _state.notesController,
+          onBack: _shellController.handleBackNavigation,
+          onOpenNote: (String noteId) {
+            setState(() {
+              _requestedNoteFocus = (noteId: noteId, nonce: ++_noteFocusNonce);
+            });
+            _shellController.selectTab(DaywellTabId.notes);
+          },
+          onOpenTasks: () {
+            setState(() {
+              _requestedTasksSubTab = (tabIndex: 0, nonce: ++_tasksSubTabNonce);
+            });
+            _shellController.selectTab(DaywellTabId.tasks);
+          },
+          onOpenQuickCapture: () => _openQuickCapture(),
+          onOpenMore: () => _shellController.openSecondaryRoute(
+            DaywellSecondaryRoute.more,
+          ),
+        );
+      case DaywellSecondaryRoute.more:
+        return MoreView(
+          state: _state,
+          onSelectTab: _shellController.selectTab,
+          onOpenProjects: () => _shellController.openSecondaryRoute(
+            DaywellSecondaryRoute.projects,
+          ),
+          onOpenInbox: () {
+            _state.tasksController.openDashboardFilter(viewFilter: 'inbox');
+            setState(() {
+              _requestedTasksSubTab = (tabIndex: 0, nonce: ++_tasksSubTabNonce);
+            });
+            _shellController.selectTab(DaywellTabId.tasks);
+          },
+          onOpenNotesTrash: () {
+            _state.notesController.setSectionFilter('trash');
+            _shellController.selectTab(DaywellTabId.notes);
+          },
+          onOpenBackup: () => _shellController.openSecondaryRoute(
+            DaywellSecondaryRoute.backup,
+          ),
+          onOpenQuickCapture: () => _openQuickCapture(),
+          onBack: _shellController.handleBackNavigation,
+          themeController: _themeController,
+        );
       case DaywellSecondaryRoute.backup:
         return BackupView(
           state: _state,
@@ -734,6 +796,13 @@ class _MainDaywellScreenState extends State<MainDaywellScreen>
       shellController: _shellController,
       tabBuilder: _buildTabPage,
       secondaryRouteBuilder: _buildSecondaryRoute,
+      onOpenQuickCapture: () => _openQuickCapture(),
+      onOpenProjects: () => _shellController.openSecondaryRoute(
+        DaywellSecondaryRoute.projects,
+      ),
+      onOpenMore: () => _shellController.openSecondaryRoute(
+        DaywellSecondaryRoute.more,
+      ),
       onExitApp: widget.onExitApp,
     );
   }

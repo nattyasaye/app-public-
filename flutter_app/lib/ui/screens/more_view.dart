@@ -13,7 +13,12 @@ class MoreView extends StatelessWidget {
   final AppStateManager state;
   final Function(String route)? onNavigateSubScreen;
   final void Function(DaywellTabId tab)? onSelectTab;
+  final VoidCallback? onOpenProjects;
+  final VoidCallback? onOpenInbox;
+  final VoidCallback? onOpenNotesTrash;
   final VoidCallback? onOpenBackup;
+  final VoidCallback? onOpenQuickCapture;
+  final VoidCallback? onBack;
   final DaywellThemeController? themeController;
 
   const MoreView({
@@ -21,7 +26,12 @@ class MoreView extends StatelessWidget {
     required this.state,
     this.onNavigateSubScreen,
     this.onSelectTab,
+    this.onOpenProjects,
+    this.onOpenInbox,
+    this.onOpenNotesTrash,
     this.onOpenBackup,
+    this.onOpenQuickCapture,
+    this.onBack,
     this.themeController,
   });
 
@@ -30,6 +40,31 @@ class MoreView extends StatelessWidget {
       onSelectTab!(tab);
     } else {
       onNavigateSubScreen?.call(routeKey);
+    }
+  }
+
+  void _openProjects() {
+    if (onOpenProjects != null) {
+      onOpenProjects!();
+    } else {
+      onNavigateSubScreen?.call('projects');
+    }
+  }
+
+  void _openInbox() {
+    if (onOpenInbox != null) {
+      onOpenInbox!();
+    } else {
+      _goToTab(DaywellTabId.tasks, 'tasks');
+    }
+  }
+
+  void _openNotesTrash() {
+    if (onOpenNotesTrash != null) {
+      onOpenNotesTrash!();
+    } else {
+      state.notesController.setSectionFilter('trash');
+      _goToTab(DaywellTabId.notes, 'notes');
     }
   }
 
@@ -218,12 +253,19 @@ class MoreView extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(
         toolbarHeight: adaptiveToolbarHeight,
+        leading: onBack != null
+            ? IconButton(
+                icon: const Icon(Icons.arrow_back),
+                tooltip: 'Back',
+                onPressed: onBack,
+              )
+            : null,
         title: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'DAYWELL / ALL AREAS',
+              'DAYWELL / MORE & SETTINGS',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: DaywellTypography.caption(
@@ -231,7 +273,7 @@ class MoreView extends StatelessWidget {
               ).copyWith(fontWeight: FontWeight.w700, letterSpacing: 1.2),
             ),
             Text(
-              'Your space',
+              'More & Settings',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: textTheme.titleLarge?.copyWith(
@@ -240,10 +282,27 @@ class MoreView extends StatelessWidget {
             ),
           ],
         ),
+        actions: [
+          if (onOpenQuickCapture != null)
+            DaywellIconButton(
+              icon: Icons.flash_on_rounded,
+              tooltip: 'Quick Capture',
+              semanticLabel: 'Open Quick Capture',
+              foregroundColor: colorScheme.primary,
+              onPressed: onOpenQuickCapture,
+            ),
+        ],
       ),
       body: ListenableBuilder(
         listenable: state,
         builder: (BuildContext context, Widget? _) {
+          final activeProjectsCount = state.projectsController.state.projects
+              .where((p) => !p.isArchived)
+              .length;
+          final inboxCount = state.inboxController.state.unprocessedCount;
+          final trashedNotesCount =
+              state.notesController.state.trashedNotesCount;
+
           return ListView(
             padding: const EdgeInsets.all(SharedDesignTokens.spacingMd),
             children: [
@@ -278,7 +337,7 @@ class MoreView extends StatelessWidget {
                           ),
                           const SizedBox(height: 2),
                           Text(
-                            'A little more intentional, every day.',
+                            '100% offline personal workspace & settings.',
                             style: textTheme.bodySmall?.copyWith(
                               color: semantic.textMuted,
                             ),
@@ -292,6 +351,36 @@ class MoreView extends StatelessWidget {
 
               const SizedBox(height: SharedDesignTokens.spacingLg),
 
+              // Workspaces & Triage (Frequently used secondary destinations)
+              const DaywellSectionHeader(title: 'Workspaces'),
+              const SizedBox(height: SharedDesignTokens.spacingSm),
+
+              GridView.count(
+                crossAxisCount: 2,
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                crossAxisSpacing: SharedDesignTokens.spacingCompact,
+                mainAxisSpacing: SharedDesignTokens.spacingCompact,
+                childAspectRatio: textScale > 1.2 ? 1.25 : 1.5,
+                children: [
+                  _AreaCard(
+                    icon: Icons.layers_rounded,
+                    title: 'Projects',
+                    subtitle: '$activeProjectsCount active',
+                    onTap: _openProjects,
+                  ),
+                  _AreaCard(
+                    icon: Icons.inbox_outlined,
+                    title: 'Inbox triage',
+                    subtitle: '$inboxCount unorganized',
+                    onTap: _openInbox,
+                  ),
+                ],
+              ),
+
+              const SizedBox(height: SharedDesignTokens.spacingLg),
+
+              // Daily Rhythm Faith Check-In
               Builder(
                 builder: (BuildContext context) {
                   final todayIso = CalendarDate.today().toIsoString();
@@ -321,78 +410,62 @@ class MoreView extends StatelessWidget {
 
               const SizedBox(height: SharedDesignTokens.spacingLg),
 
-              // All Areas 8-Grid Section
-              const DaywellSectionHeader(title: 'All areas'),
-              const SizedBox(height: SharedDesignTokens.spacingCompact),
+              // Recovery & Archive (Occasional)
+              const DaywellSectionHeader(title: 'Recovery & archive'),
+              const SizedBox(height: SharedDesignTokens.spacingSm),
 
-              GridView.count(
-                crossAxisCount: 2,
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                crossAxisSpacing: SharedDesignTokens.spacingCompact,
-                mainAxisSpacing: SharedDesignTokens.spacingCompact,
-                childAspectRatio: textScale > 1.2 ? 1.25 : 1.5,
-                children: [
-                  _AreaCard(
-                    icon: Icons.track_changes_rounded,
-                    title: 'Goals',
-                    subtitle:
-                        '${state.financeController.state.savingsGoals.length} in progress',
-                    onTap: () => _goToTab(DaywellTabId.finance, 'finance'),
-                  ),
-                  _AreaCard(
-                    icon: Icons.menu_book_rounded,
-                    title: 'Notes & knowledge',
-                    subtitle:
-                        '${state.notesController.state.activeNotesCount} in notes',
-                    onTap: () => _goToTab(DaywellTabId.notes, 'notes'),
-                  ),
-                  _AreaCard(
-                    icon: Icons.account_balance_wallet_rounded,
-                    title: 'Finance',
-                    subtitle:
-                        '${state.financeController.state.accounts.length} accounts',
-                    onTap: () => _goToTab(DaywellTabId.finance, 'finance'),
-                  ),
-                  _AreaCard(
-                    icon: Icons.calendar_month_rounded,
-                    title: 'Calendar',
-                    subtitle:
-                        '${state.calendarController.state.events.length} events',
-                    onTap: () => _goToTab(DaywellTabId.calendar, 'calendar'),
-                  ),
-                  _AreaCard(
-                    icon: Icons.list_alt_rounded,
-                    title: 'Priorities',
-                    subtitle: 'Your top 3',
-                    onTap: () => _goToTab(DaywellTabId.tasks, 'tasks'),
-                  ),
-                  _AreaCard(
-                    icon: Icons.calculate_outlined,
-                    title: 'Calculations & tools',
-                    subtitle: 'Everyday utilities',
-                    onTap: () => _goToTab(DaywellTabId.today, 'today'),
-                  ),
-                  _AreaCard(
-                    icon: Icons.bar_chart_rounded,
-                    title: 'History & progress',
-                    subtitle: 'Weekly summary',
-                    onTap: () => _goToTab(DaywellTabId.today, 'today'),
-                  ),
-                  _AreaCard(
-                    icon: Icons.inbox_outlined,
-                    title: 'Inbox',
-                    subtitle:
-                        '${state.inboxController.state.unprocessedCount} unorganized',
-                    onTap: () => _goToTab(DaywellTabId.tasks, 'tasks'),
-                  ),
-                ],
+              DaywellCard(
+                borderRadius: SharedDesignTokens.radiusLg,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    ListTile(
+                      leading: Icon(
+                        Icons.delete_outline_rounded,
+                        size: DaywellIconSize.lg,
+                        color: colorScheme.primary,
+                      ),
+                      title: Text(
+                        'Notes Trash',
+                        style: textTheme.bodyMedium?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      subtitle: Text(
+                        trashedNotesCount > 0
+                            ? '$trashedNotesCount trashed note${trashedNotesCount == 1 ? '' : 's'} ready to restore or empty'
+                            : 'Restore or permanently remove trashed notes',
+                        style: textTheme.bodySmall?.copyWith(
+                          color: semantic.textSecondary,
+                        ),
+                      ),
+                      trailing: Icon(
+                        Icons.chevron_right,
+                        size: DaywellIconSize.md,
+                        color: semantic.textMuted,
+                      ),
+                      onTap: _openNotesTrash,
+                    ),
+                    Divider(height: 1, color: semantic.divider),
+                    Padding(
+                      padding: const EdgeInsets.all(
+                        SharedDesignTokens.spacingCompact,
+                      ),
+                      child: Text(
+                        'Tasks, Projects, and Finance use Archive, Void, and Undo inside their workspaces rather than a separate Trash bin.',
+                        style: DaywellTypography.caption(
+                          color: semantic.textMuted,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
 
               const SizedBox(height: SharedDesignTokens.spacingLg),
 
-              // Make it yours Section
-              const DaywellSectionHeader(title: 'Make it yours'),
+              // Settings & Data (Administrative)
+              const DaywellSectionHeader(title: 'Settings & data'),
               const SizedBox(height: SharedDesignTokens.spacingSm),
 
               DaywellCard(
@@ -482,23 +555,10 @@ class MoreView extends StatelessWidget {
                       ),
                       onTap: () => _openNotificationsInfoDialog(context),
                     ),
-                  ],
-                ),
-              ),
-
-              const SizedBox(height: SharedDesignTokens.spacingLg),
-
-              // Your data Section
-              const DaywellSectionHeader(title: 'Your data'),
-              const SizedBox(height: SharedDesignTokens.spacingSm),
-
-              DaywellCard(
-                borderRadius: SharedDesignTokens.radiusLg,
-                child: Column(
-                  children: [
+                    Divider(height: 1, color: semantic.divider),
                     ListTile(
                       leading: Icon(
-                        Icons.sync_rounded,
+                        Icons.security_rounded,
                         size: DaywellIconSize.lg,
                         color: colorScheme.primary,
                       ),
@@ -509,59 +569,7 @@ class MoreView extends StatelessWidget {
                         ),
                       ),
                       subtitle: Text(
-                        'Local save, sync status & recovery',
-                        style: textTheme.bodySmall?.copyWith(
-                          color: semantic.textSecondary,
-                        ),
-                      ),
-                      trailing: Icon(
-                        Icons.chevron_right,
-                        size: DaywellIconSize.md,
-                        color: semantic.textMuted,
-                      ),
-                      onTap: _openBackup,
-                    ),
-                    Divider(height: 1, color: semantic.divider),
-                    ListTile(
-                      leading: Icon(
-                        Icons.send_rounded,
-                        size: DaywellIconSize.lg,
-                        color: colorScheme.primary,
-                      ),
-                      title: Text(
-                        'Telegram backup',
-                        style: textTheme.bodyMedium?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      subtitle: Text(
-                        'Configure external backup destination',
-                        style: textTheme.bodySmall?.copyWith(
-                          color: semantic.textSecondary,
-                        ),
-                      ),
-                      trailing: Icon(
-                        Icons.chevron_right,
-                        size: DaywellIconSize.md,
-                        color: semantic.textMuted,
-                      ),
-                      onTap: _openBackup,
-                    ),
-                    Divider(height: 1, color: semantic.divider),
-                    ListTile(
-                      leading: Icon(
-                        Icons.security_rounded,
-                        size: DaywellIconSize.lg,
-                        color: colorScheme.primary,
-                      ),
-                      title: Text(
-                        'Data management',
-                        style: textTheme.bodyMedium?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      subtitle: Text(
-                        'AES-GCM-256 export & restore',
+                        'AES-GCM-256 .daywell export, restore & JSON exchange',
                         style: textTheme.bodySmall?.copyWith(
                           color: semantic.textSecondary,
                         ),

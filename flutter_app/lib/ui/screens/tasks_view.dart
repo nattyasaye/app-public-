@@ -45,6 +45,8 @@ class TasksView extends StatefulWidget {
   final ({int tabIndex, int nonce})? requestedSubTab;
   final void Function(CalendarDate date)? onOpenCalendarDate;
   final void Function(String noteId)? onOpenNote;
+  final VoidCallback? onOpenQuickCapture;
+  final VoidCallback? onOpenMore;
 
   const TasksView({
     super.key,
@@ -60,6 +62,8 @@ class TasksView extends StatefulWidget {
     this.requestedSubTab,
     this.onOpenCalendarDate,
     this.onOpenNote,
+    this.onOpenQuickCapture,
+    this.onOpenMore,
   }) : assert(
           state != null || controller != null,
           'Either state or controller must be provided to TasksView',
@@ -3269,6 +3273,21 @@ class _TasksViewState extends State<TasksView>
                         ),
                       ],
                     ),
+                    if (widget.onOpenQuickCapture != null)
+                      DaywellIconButton(
+                        icon: Icons.flash_on_rounded,
+                        tooltip: 'Quick Capture',
+                        semanticLabel: 'Open Quick Capture',
+                        foregroundColor: colorScheme.primary,
+                        onPressed: widget.onOpenQuickCapture,
+                      ),
+                    if (widget.onOpenMore != null)
+                      DaywellIconButton(
+                        icon: Icons.tune_rounded,
+                        tooltip: 'More & Settings',
+                        semanticLabel: 'Open More and Settings',
+                        onPressed: widget.onOpenMore,
+                      ),
                   ],
             bottom: TabBar(
               controller: _tabController,

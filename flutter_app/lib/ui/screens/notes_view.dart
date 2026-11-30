@@ -162,6 +162,8 @@ class NotesView extends StatefulWidget {
   final void Function(Future<bool> Function()? flushHandler)?
       onRegisterPendingSaveFlush;
   final DaywellShellController? shellController;
+  final VoidCallback? onOpenQuickCapture;
+  final VoidCallback? onOpenMore;
 
   const NotesView({
     super.key,
@@ -175,6 +177,8 @@ class NotesView extends StatefulWidget {
     this.onOpenCalendarEvent,
     this.onRegisterPendingSaveFlush,
     this.shellController,
+    this.onOpenQuickCapture,
+    this.onOpenMore,
   }) : assert(state != null || controller != null,
             'Either state or controller must be provided to NotesView');
 
@@ -1786,6 +1790,21 @@ class _NotesViewState extends State<NotesView> {
                         ),
                     ],
                   ),
+                  if (widget.onOpenQuickCapture != null)
+                    DaywellIconButton(
+                      icon: Icons.flash_on_rounded,
+                      tooltip: 'Quick Capture',
+                      semanticLabel: 'Open Quick Capture',
+                      foregroundColor: colorScheme.primary,
+                      onPressed: widget.onOpenQuickCapture,
+                    ),
+                  if (widget.onOpenMore != null)
+                    DaywellIconButton(
+                      icon: Icons.tune_rounded,
+                      tooltip: 'More & Settings',
+                      semanticLabel: 'Open More and Settings',
+                      onPressed: widget.onOpenMore,
+                    ),
                 ],
               ),
               floatingActionButton: isWide

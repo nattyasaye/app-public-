@@ -21,6 +21,7 @@ class FinanceView extends StatefulWidget {
   final DailyRhythmController? dailyRhythmController;
   final DaywellShellController? shellController;
   final VoidCallback? onOpenQuickCapture;
+  final VoidCallback? onOpenMore;
   final ({int tabIndex, int nonce})? requestedTab;
 
   const FinanceView({
@@ -30,6 +31,7 @@ class FinanceView extends StatefulWidget {
     this.dailyRhythmController,
     this.shellController,
     this.onOpenQuickCapture,
+    this.onOpenMore,
     this.requestedTab,
   }) : assert(
           state != null || controller != null,
@@ -175,6 +177,21 @@ class _FinanceViewState extends State<FinanceView>
                   controller: ctrl,
                 ),
               ),
+            ),
+          if (widget.onOpenQuickCapture != null)
+            DaywellIconButton(
+              icon: Icons.flash_on_rounded,
+              tooltip: 'Quick Capture',
+              semanticLabel: 'Open Quick Capture',
+              foregroundColor: Theme.of(context).colorScheme.primary,
+              onPressed: widget.onOpenQuickCapture,
+            ),
+          if (widget.onOpenMore != null)
+            DaywellIconButton(
+              icon: Icons.tune_rounded,
+              tooltip: 'More & Settings',
+              semanticLabel: 'Open More and Settings',
+              onPressed: widget.onOpenMore,
             ),
         ],
         bottom: financeState.isSetupCompleted

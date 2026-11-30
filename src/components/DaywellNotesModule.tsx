@@ -164,6 +164,10 @@ interface DaywellNotesModuleProps {
     noteId: string;
     nonce: number;
   } | null;
+  requestedSectionFocus?: {
+    section: 'all' | 'pinned' | 'favorites' | 'archived' | 'trash';
+    nonce: number;
+  } | null;
   layoutMode?: 'auto' | 'compact';
   isActive?: boolean;
   onNavigateToTask?: (taskId: string) => void;
@@ -215,6 +219,7 @@ export function DaywellNotesModule({
   projects: controlledProjects,
   calendarEvents: controlledCalendarEvents,
   requestedNoteFocus,
+  requestedSectionFocus,
   layoutMode = 'auto',
   isActive = true,
   onNavigateToTask,
@@ -946,6 +951,23 @@ export function DaywellNotesModule({
     openEditor(target, { skipFlush: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [requestedNoteFocus?.nonce]);
+
+  useEffect(() => {
+    if (!requestedSectionFocus) return;
+    if (isEditorOpen) {
+      commitEditorDraftToNote();
+      clearAutosaveTimer();
+      selectedNoteIdRef.current = null;
+      setSelectedNoteId(null);
+      setIsEditorOpen(false);
+    }
+    setActiveTab(requestedSectionFocus.section);
+    setNotebookFilter('all');
+    setTagFilter('all');
+    setDateFilter('all');
+    setSearchQuery('');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [requestedSectionFocus?.nonce]);
 
   const applyEditorAwareMutation = (
     noteId: string | null,

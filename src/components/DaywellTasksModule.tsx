@@ -27,6 +27,7 @@ import {
   Link2,
   Unlink,
   ArrowUpRight,
+  Layers,
 } from 'lucide-react';
 import {
   buildDailyPlanSnapshot,
@@ -204,6 +205,7 @@ interface DaywellTasksModuleProps {
   onSubTabChange?: (tab: 'tasks' | 'projects') => void;
   selectedProjectId?: string | null;
   onSelectProjectId?: (projectId: string | null) => void;
+  onOpenProjectsWorkspace?: () => void;
 }
 
 const DEFAULT_SAMPLE_TASKS: DaywellTask[] = [
@@ -332,6 +334,7 @@ export function DaywellTasksModule({
   onSubTabChange,
   selectedProjectId: controlledProjectId,
   onSelectProjectId,
+  onOpenProjectsWorkspace,
 }: DaywellTasksModuleProps) {
   const [internalSubTab, setInternalSubTab] = useState<'tasks' | 'projects'>('tasks');
   const [internalProjectId, setInternalProjectId] = useState<string | null>(null);
@@ -2360,19 +2363,30 @@ export function DaywellTasksModule({
                 {subTab === 'projects' ? 'Projects' : 'Tasks'}
               </h1>
             </div>
-            <DaywellIconButton
-              label={subTab === 'projects' ? 'New Project' : 'Add New Task'}
-              tone="primary"
-              onClick={() => {
-                if (subTab === 'projects') {
-                  setProjectCreateTrigger((n) => n + 1);
-                } else {
-                  handleOpenCreate();
-                }
-              }}
-              icon={<Plus className="w-5 h-5 stroke-[2.5]" />}
-              className="bg-[var(--dw-primary-container)] text-[var(--dw-on-primary-container)] hover:opacity-90"
-            />
+            <div className="flex items-center gap-1.5">
+              {onOpenProjectsWorkspace && (
+                <DaywellButton
+                  label="Projects"
+                  variant="outlined"
+                  size="compact"
+                  leadingIcon={<Layers className="w-3.5 h-3.5" />}
+                  onClick={onOpenProjectsWorkspace}
+                />
+              )}
+              <DaywellIconButton
+                label={subTab === 'projects' ? 'New Project' : 'Add New Task'}
+                tone="primary"
+                onClick={() => {
+                  if (subTab === 'projects') {
+                    setProjectCreateTrigger((n) => n + 1);
+                  } else {
+                    handleOpenCreate();
+                  }
+                }}
+                icon={<Plus className="w-5 h-5 stroke-[2.5]" />}
+                className="bg-[var(--dw-primary-container)] text-[var(--dw-on-primary-container)] hover:opacity-90"
+              />
+            </div>
           </div>
 
           <div

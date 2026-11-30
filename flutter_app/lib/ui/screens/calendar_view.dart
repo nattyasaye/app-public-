@@ -36,6 +36,8 @@ class CalendarView extends StatefulWidget {
   final void Function(String taskId)? onOpenTask;
   final void Function(String noteId)? onOpenNote;
   final VoidCallback? onOpenTasks;
+  final VoidCallback? onOpenQuickCapture;
+  final VoidCallback? onOpenMore;
 
   const CalendarView({
     super.key,
@@ -48,6 +50,8 @@ class CalendarView extends StatefulWidget {
     this.onOpenTask,
     this.onOpenNote,
     this.onOpenTasks,
+    this.onOpenQuickCapture,
+    this.onOpenMore,
   });
 
   @override
@@ -2803,6 +2807,21 @@ class _CalendarViewState extends State<CalendarView> {
             semanticLabel: 'Add Calendar Event',
             onPressed: () => unawaited(_showEventFormModal()),
           ),
+          if (widget.onOpenQuickCapture != null)
+            DaywellIconButton(
+              icon: Icons.flash_on_rounded,
+              tooltip: 'Quick Capture',
+              semanticLabel: 'Open Quick Capture',
+              foregroundColor: Theme.of(context).colorScheme.primary,
+              onPressed: widget.onOpenQuickCapture,
+            ),
+          if (widget.onOpenMore != null)
+            DaywellIconButton(
+              icon: Icons.tune_rounded,
+              tooltip: 'More & Settings',
+              semanticLabel: 'Open More and Settings',
+              onPressed: widget.onOpenMore,
+            ),
         ],
       ),
       body: ListenableBuilder(

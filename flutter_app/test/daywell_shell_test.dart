@@ -20,6 +20,7 @@ import 'package:personal_management_app/ui/screens/dashboard_view.dart';
 import 'package:personal_management_app/ui/screens/finance_view.dart';
 import 'package:personal_management_app/ui/screens/more_view.dart';
 import 'package:personal_management_app/ui/screens/notes_view.dart';
+import 'package:personal_management_app/ui/screens/projects/projects_workspace_screen.dart';
 import 'package:personal_management_app/ui/screens/tasks_view.dart';
 import 'package:personal_management_app/ui/shell/calendar_placeholder_view.dart';
 import 'package:personal_management_app/ui/shell/daywell_app_shell.dart';
@@ -315,9 +316,11 @@ void main() {
       final shell = DaywellShellController(initialTab: DaywellTabId.notes);
       addTearDown(shell.dispose);
 
-      // DaywellTabId.notes.index is 3, but in reversedDestinations its index is 2.
+      // Five primary destinations in registry: today, tasks, calendar, notes, finance.
+      expect(kDaywellPrimaryDestinations.length, 5);
+      // DaywellTabId.notes.index is 3, and in 5-item reversedDestinations its index is 1.
       expect(DaywellTabId.notes.index, 3);
-      expect(shell.indexIn(reversedDestinations), 2);
+      expect(shell.indexIn(reversedDestinations), 1);
 
       // Out-of-range indexes are safely ignored.
       shell.selectDestinationAt(-1, destinations: reversedDestinations);
@@ -325,8 +328,8 @@ void main() {
       shell.selectDestinationAt(99, destinations: reversedDestinations);
       expect(shell.currentTab, DaywellTabId.notes);
 
-      // Selecting index 4 in reversedDestinations selects DaywellTabId.tasks.
-      shell.selectDestinationAt(4, destinations: reversedDestinations);
+      // Selecting index 3 in reversedDestinations selects DaywellTabId.tasks.
+      shell.selectDestinationAt(3, destinations: reversedDestinations);
       expect(shell.currentTab, DaywellTabId.tasks);
     });
 
@@ -338,7 +341,7 @@ void main() {
 
       final reversedDestinations =
           kDaywellPrimaryDestinations.reversed.toList(growable: false);
-      final shell = DaywellShellController(initialTab: DaywellTabId.more);
+      final shell = DaywellShellController(initialTab: DaywellTabId.finance);
       addTearDown(shell.dispose);
 
       await tester.pumpWidget(
@@ -357,7 +360,7 @@ void main() {
       );
       await settleShell(tester);
 
-      expect(find.text('Tab:more'), findsOneWidget);
+      expect(find.text('Tab:finance'), findsOneWidget);
 
       await tester.tap(
         find.descendant(
@@ -726,20 +729,25 @@ void main() {
       expect(shellController.hasSecondaryRoute, isFalse);
       expect(shellController.currentTab, DaywellTabId.today);
 
-      // Navigate via More All-areas cards -> CalendarView, Sync & backup
-      await tester.tap(
+      // Navigate via More & Settings secondary route -> Projects workspace, Sync & backup, and unwind stack
+      expect(
         find.descendant(
           of: find.byType(NavigationBar),
           matching: find.text('More'),
         ),
+        findsNothing,
       );
+      await tester.tap(find.byTooltip('More & Settings'));
       await settleShell(tester);
-      final Finder moreCalendarCard = find.descendant(
+      expect(find.byType(MoreView), findsOneWidget);
+      expect(shellController.activeSecondaryRoute, DaywellSecondaryRoute.more);
+
+      final Finder moreProjectsCard = find.descendant(
         of: find.byType(MoreView),
-        matching: find.text('Calendar'),
+        matching: find.text('Projects'),
       );
       await tester.scrollUntilVisible(
-        moreCalendarCard,
+        moreProjectsCard,
         200.0,
         scrollable: find
             .descendant(
@@ -748,18 +756,20 @@ void main() {
             )
             .first,
       );
-      await tester.tap(moreCalendarCard);
+      await tester.tap(moreProjectsCard);
       await settleShell(tester);
-      expect(shellController.currentTab, DaywellTabId.calendar);
-      expect(find.byType(CalendarView), findsOneWidget);
-
-      await tester.tap(
-        find.descendant(
-          of: find.byType(NavigationBar),
-          matching: find.text('More'),
-        ),
+      expect(find.byType(ProjectsWorkspaceScreen), findsOneWidget);
+      expect(
+        shellController.activeSecondaryRoute,
+        DaywellSecondaryRoute.projects,
       );
+
+      await tester.tap(find.byType(BackButton));
       await settleShell(tester);
+      expect(find.byType(ProjectsWorkspaceScreen), findsNothing);
+      expect(find.byType(MoreView), findsOneWidget);
+      expect(shellController.activeSecondaryRoute, DaywellSecondaryRoute.more);
+
       final Finder moreSyncBackupTile = find.descendant(
         of: find.byType(MoreView),
         matching: find.text('Sync & backup'),
@@ -777,11 +787,21 @@ void main() {
       await tester.tap(moreSyncBackupTile);
       await settleShell(tester);
       expect(find.byType(BackupView), findsOneWidget);
+      expect(
+        shellController.activeSecondaryRoute,
+        DaywellSecondaryRoute.backup,
+      );
 
       await tester.tap(find.byType(BackButton));
       await settleShell(tester);
       expect(find.byType(BackupView), findsNothing);
-      expect(shellController.currentTab, DaywellTabId.more);
+      expect(shellController.activeSecondaryRoute, DaywellSecondaryRoute.more);
+
+      await tester.binding.handlePopRoute();
+      await settleShell(tester);
+      expect(find.byType(MoreView), findsNothing);
+      expect(shellController.hasSecondaryRoute, isFalse);
+      expect(shellController.currentTab, DaywellTabId.today);
     });
 
     testWidgets(

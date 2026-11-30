@@ -1,39 +1,32 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   Calendar,
   CheckCircle2,
   Layers,
-  Grid2X2,
   Plus,
   SlidersHorizontal,
-  ArrowUpRight,
-  Clock3,
+  Trash2,
+  Zap,
   Flag,
   Bell,
   Repeat2,
-  Landmark,
   HardDrive,
   ChevronRight,
-  ChevronLeft,
   Search,
   Check,
   Target,
   NotebookPen,
   Wallet,
   UsersRound,
-  ListOrdered,
   Calculator,
-  ChartNoAxesColumn,
   SunMoon,
   Send,
-  Database,
   Info,
   ShieldCheck,
   Download,
   FolderOpen,
   CloudOff,
   RefreshCw,
-  FileQuestion,
   X,
   FileText,
   CalendarDays,
@@ -79,6 +72,7 @@ import { DaywellFinanceModule } from './components/DaywellFinanceModule';
 import { DaywellCalendarModule, CalendarEvent } from './components/DaywellCalendarModule';
 import { DaywellTasksModule, DaywellTask, DEFAULT_SAMPLE_TASKS } from './components/DaywellTasksModule';
 import { DaywellNotesModule, DaywellNote } from './components/DaywellNotesModule';
+import { ProjectsWorkspaceView } from './components/projects';
 import { DashboardCalendarSection } from './components/calendar/DashboardCalendarSection';
 import { DashboardRecentNotesSection } from './components/notes/DashboardRecentNotesSection';
 import { FirstTimeSetupWizard, UserProfile } from './components/FirstTimeSetupWizard';
@@ -155,6 +149,7 @@ export type ScreenId =
   | 'today'
   | 'tasks'
   | 'calendar'
+  | 'projects_workspace'
   | 'projects'
   | 'project_detail'
   | 'goals'
@@ -168,12 +163,12 @@ export type ScreenId =
   | 'sync_backup';
 
 export default function App() {
-  // Navigation & Screen View State
-  const [currentTab, setCurrentTab] = useState<'today' | 'tasks' | 'calendar' | 'notes' | 'finance' | 'more'>('today');
+  // Single Source of Truth for Screen Navigation
   const [activeScreen, setActiveScreen] = useState<ScreenId>('today');
   const [screenHistory, setScreenHistory] = useState<ScreenId[]>(['today']);
   const [tasksSubTab, setTasksSubTab] = useState<'tasks' | 'projects'>('tasks');
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
+  const [projectsWorkspaceCreateTrigger, setProjectsWorkspaceCreateTrigger] = useState(0);
 
   // Theme State: 'system' | 'light' | 'dark'
   const [themeMode, setThemeMode] = useState<'system' | 'light' | 'dark'>('system');
@@ -243,6 +238,10 @@ export default function App() {
   } | null>(null);
   const [requestedNoteFocus, setRequestedNoteFocus] = useState<{
     noteId: string;
+    nonce: number;
+  } | null>(null);
+  const [requestedNotesSection, setRequestedNotesSection] = useState<{
+    section: 'all' | 'pinned' | 'favorites' | 'archived' | 'trash';
     nonce: number;
   } | null>(null);
   const [requestedFinanceTab, setRequestedFinanceTab] = useState<{
@@ -705,13 +704,14 @@ export default function App() {
     });
   }, [tasks, todayCal]);
 
-  // Navigate Screen Helper
+  // Navigate Screen Helper (Single Source of Truth)
   const navigateTo = (rawScreen: ScreenId) => {
     let screen = rawScreen;
     if (rawScreen === 'projects' || rawScreen === 'project_detail') {
-      setTasksSubTab('projects');
-      setSelectedProjectId(null);
-      screen = 'tasks';
+      if (rawScreen === 'projects') {
+        setSelectedProjectId(null);
+      }
+      screen = 'projects_workspace';
     }
     if (activeScreen === screen) return; // Prevent duplicate navigation stack entries!
     setActiveScreen(screen);
@@ -719,14 +719,6 @@ export default function App() {
       if (prev.length > 0 && prev[prev.length - 1] === screen) return prev;
       return [...prev, screen];
     });
-
-    // Keep primary tab bar sync
-    if (screen === 'today') setCurrentTab('today');
-    else if (screen === 'tasks') setCurrentTab('tasks');
-    else if (screen === 'calendar') setCurrentTab('calendar');
-    else if (screen === 'notes') setCurrentTab('notes');
-    else if (screen === 'finance') setCurrentTab('finance');
-    else setCurrentTab('more');
 
     try {
       window.history.pushState({ screen }, '', `#${screen}`);
@@ -752,9 +744,8 @@ export default function App() {
   };
 
   const openProjectsFromDashboard = (projectId: string | null = null) => {
-    setTasksSubTab('projects');
     setSelectedProjectId(projectId);
-    navigateTo('tasks');
+    navigateTo('projects_workspace');
   };
 
   const handleAttemptCloseQuickCapture = () => {
@@ -779,19 +770,20 @@ export default function App() {
       const prevScreen = newHist[newHist.length - 1];
       setScreenHistory(newHist);
       setActiveScreen(prevScreen);
-
-      if (prevScreen === 'today') setCurrentTab('today');
-      else if (prevScreen === 'tasks') setCurrentTab('tasks');
-      else if (prevScreen === 'calendar') setCurrentTab('calendar');
-      else if (prevScreen === 'notes') setCurrentTab('notes');
-      else if (prevScreen === 'finance') setCurrentTab('finance');
-      else setCurrentTab('more');
     } else {
       setActiveScreen('today');
-      setCurrentTab('today');
       setScreenHistory(['today']);
     }
   };
+
+  const activeScreenRef = useRef(activeScreen);
+  activeScreenRef.current = activeScreen;
+  const isQuickCaptureOpenRef = useRef(isQuickCaptureOpen);
+  isQuickCaptureOpenRef.current = isQuickCaptureOpen;
+  const handleAttemptCloseQuickCaptureRef = useRef(handleAttemptCloseQuickCapture);
+  handleAttemptCloseQuickCaptureRef.current = handleAttemptCloseQuickCapture;
+  const handleBackRef = useRef(handleBack);
+  handleBackRef.current = handleBack;
 
   // Hardware and browser popstate listener for Android back gesture & browser back button
   useEffect(() => {
@@ -803,10 +795,14 @@ export default function App() {
 
     const onPopState = (e: PopStateEvent) => {
       // Intercept if Quick Capture modal is open
-      if (isQuickCaptureOpen) {
-        handleAttemptCloseQuickCapture();
+      if (isQuickCaptureOpenRef.current) {
+        handleAttemptCloseQuickCaptureRef.current();
         try {
-          window.history.pushState({ screen: activeScreen }, '', `#${activeScreen}`);
+          window.history.pushState(
+            { screen: activeScreenRef.current },
+            '',
+            `#${activeScreenRef.current}`
+          );
         } catch {
           // ignore
         }
@@ -816,17 +812,10 @@ export default function App() {
       if (e.state && e.state.screen) {
         let target = e.state.screen as ScreenId;
         if (target === 'projects' || target === 'project_detail') {
-          setTasksSubTab('projects');
           setSelectedProjectId(null);
-          target = 'tasks';
+          target = 'projects_workspace';
         }
         setActiveScreen(target);
-        if (target === 'today') setCurrentTab('today');
-        else if (target === 'tasks') setCurrentTab('tasks');
-        else if (target === 'calendar') setCurrentTab('calendar');
-        else if (target === 'notes') setCurrentTab('notes');
-        else if (target === 'finance') setCurrentTab('finance');
-        else setCurrentTab('more');
 
         setScreenHistory((prev) => {
           if (prev.length > 1) {
@@ -837,13 +826,13 @@ export default function App() {
           return ['today'];
         });
       } else {
-        handleBack();
+        handleBackRef.current();
       }
     };
 
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
-  }, [isQuickCaptureOpen, activeScreen, quickCaptureInput]);
+  }, []);
 
   // Toggle Task Completion (Recurrence-aware + reconciles reminders & DailyPlanningEntries)
   const toggleTask = (id: string) => {
@@ -1067,7 +1056,7 @@ export default function App() {
               <select
                 value={
                   activeScreen === 'tasks' && tasksSubTab === 'projects'
-                    ? 'projects'
+                    ? 'projects_workspace'
                     : activeScreen
                 }
                 onChange={(e) => {
@@ -1075,25 +1064,22 @@ export default function App() {
                   if (next === 'tasks') {
                     setTasksSubTab('tasks');
                     setSelectedProjectId(null);
+                  } else if (next === 'projects_workspace') {
+                    setSelectedProjectId(null);
                   }
                   navigateTo(next);
                 }}
                 aria-label="Screen"
                 className="bg-transparent text-xs font-semibold py-1 px-2 rounded-[var(--dw-radius-sm)] text-[var(--dw-text-primary)] outline-none cursor-pointer"
               >
-                <option value="today">01 · Today Dashboard</option>
-                <option value="tasks">02 · Tasks (To-Do)</option>
-                <option value="calendar">03 · Calendar (Dual Engine)</option>
-                <option value="finance">04 · Finance (Balanced Ledger)</option>
-                <option value="notes">05 · Notes & Knowledge</option>
-                <option value="projects">06 · Projects (in Tasks)</option>
-                <option value="goals">08 · Goals (Deprecated Prototype)</option>
-                <option value="relationships">09 · Relationships (Deprecated Prototype)</option>
-                <option value="priorities">10 · Priorities (Deprecated Prototype)</option>
-                <option value="tools">11 · Calculations & Tools (Deprecated Prototype)</option>
-                <option value="history">12 · History & Progress (Deprecated Prototype)</option>
-                <option value="more">13 · More / All Areas</option>
-                <option value="sync_backup">14 · Sync & Local Export</option>
+                <option value="today">01 · Today</option>
+                <option value="tasks">02 · Tasks</option>
+                <option value="calendar">03 · Calendar</option>
+                <option value="notes">04 · Notes</option>
+                <option value="finance">05 · Finance</option>
+                <option value="projects_workspace">06 · Projects</option>
+                <option value="more">07 · More & Settings</option>
+                <option value="sync_backup">08 · Sync & Backup</option>
               </select>
             </div>
 
@@ -1222,7 +1208,8 @@ export default function App() {
                       ? effectiveDark
                         ? '/screens/today_dashboard___dark.png'
                         : '/screens/today_dashboard___light.png'
-                      : activeScreen === 'tasks' && tasksSubTab === 'projects'
+                      : activeScreen === 'projects_workspace' ||
+                        (activeScreen === 'tasks' && tasksSubTab === 'projects')
                       ? effectiveDark
                         ? '/screens/projects___dark.png'
                         : '/screens/projects___light.png'
@@ -1299,12 +1286,160 @@ export default function App() {
               </>
             )}
 
-            {/* Active Screen Scrollable Body Area */}
-            <div
-              className={`flex-1 overflow-y-auto pb-24 ${
-                viewMode === 'desktop' ? 'px-5 md:px-8 pt-5' : 'px-5 pt-2'
-              }`}
-            >
+            {/* Responsive Shell Body Container */}
+            <div className="flex-1 min-h-0 flex">
+              {/* Wide Desktop Left Navigation Rail */}
+              {viewMode === 'desktop' && (
+                <aside
+                  aria-label="Workspace Navigation Rail"
+                  className="hidden md:flex w-56 shrink-0 flex-col justify-between border-r border-[var(--dw-border)] bg-[var(--dw-card)] p-3 select-none"
+                >
+                  <div className="space-y-4">
+                    <DaywellButton
+                      label="Quick Capture"
+                      variant="primary"
+                      fullWidth
+                      leadingIcon={<Zap className="w-4 h-4" />}
+                      onClick={() => setIsQuickCaptureOpen(true)}
+                    />
+
+                    <nav aria-label="Primary Navigation" className="space-y-1">
+                      {[
+                        { id: 'today' as ScreenId, aria: 'Today Dashboard', label: 'Today', icon: Calendar },
+                        { id: 'tasks' as ScreenId, aria: 'Tasks', label: 'Tasks', icon: CheckCircle2 },
+                        { id: 'calendar' as ScreenId, aria: 'Calendar', label: 'Calendar', icon: CalendarDays },
+                        { id: 'notes' as ScreenId, aria: 'Notes & Knowledge', label: 'Notes', icon: NotebookPen },
+                        { id: 'finance' as ScreenId, aria: 'Finance Ledger', label: 'Finance', icon: Wallet },
+                      ].map((tab) => {
+                        const IconComp = tab.icon;
+                        const isSelected = activeScreen === tab.id;
+                        return (
+                          <button
+                            key={tab.id}
+                            type="button"
+                            onClick={() => {
+                              if (tab.id === 'tasks' && activeScreen === 'tasks' && selectedProjectId) {
+                                setSelectedProjectId(null);
+                              } else {
+                                navigateTo(tab.id);
+                              }
+                            }}
+                            aria-label={tab.aria}
+                            aria-current={isSelected ? 'page' : undefined}
+                            className={`w-full min-h-[44px] px-3 py-2 rounded-[var(--dw-radius-md)] flex items-center gap-3 text-xs font-semibold transition-colors cursor-pointer ${
+                              isSelected
+                                ? 'bg-[var(--dw-primary-container)] text-[var(--dw-on-primary-container)] font-bold'
+                                : 'text-[var(--dw-text-secondary)] hover:bg-[var(--dw-surface-subtle)] hover:text-[var(--dw-text-primary)]'
+                            }`}
+                          >
+                            <IconComp className="w-4 h-4 shrink-0" />
+                            <span>{tab.label}</span>
+                          </button>
+                        );
+                      })}
+                    </nav>
+
+                    <div className="pt-3 border-t border-[var(--dw-divider)] space-y-1">
+                      <div className="px-3 text-[10px] font-bold uppercase tracking-wider text-[var(--dw-text-muted)]">
+                        Workspace
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => openProjectsFromDashboard(null)}
+                        aria-label="Projects Workspace"
+                        aria-current={activeScreen === 'projects_workspace' ? 'page' : undefined}
+                        className={`w-full min-h-[44px] px-3 py-2 rounded-[var(--dw-radius-md)] flex items-center justify-between gap-2 text-xs font-semibold transition-colors cursor-pointer ${
+                          activeScreen === 'projects_workspace'
+                            ? 'bg-[var(--dw-secondary-container)] text-[var(--dw-on-secondary-container)] font-bold'
+                            : 'text-[var(--dw-text-secondary)] hover:bg-[var(--dw-surface-subtle)] hover:text-[var(--dw-text-primary)]'
+                        }`}
+                      >
+                        <span className="flex items-center gap-3">
+                          <Layers className="w-4 h-4 shrink-0" />
+                          <span>Projects</span>
+                        </span>
+                        {activeProjectsCount > 0 && (
+                          <span className="text-[10px] font-bold text-[var(--dw-text-muted)] dw-type-numeric-body">
+                            {activeProjectsCount}
+                          </span>
+                        )}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="pt-3 border-t border-[var(--dw-divider)]">
+                    <button
+                      type="button"
+                      onClick={() => navigateTo('more')}
+                      aria-label="More and Settings"
+                      aria-current={
+                        activeScreen === 'more' || activeScreen === 'sync_backup'
+                          ? 'page'
+                          : undefined
+                      }
+                      className={`w-full min-h-[44px] px-3 py-2 rounded-[var(--dw-radius-md)] flex items-center gap-3 text-xs font-semibold transition-colors cursor-pointer ${
+                        activeScreen === 'more' || activeScreen === 'sync_backup'
+                          ? 'bg-[var(--dw-secondary-container)] text-[var(--dw-on-secondary-container)] font-bold'
+                          : 'text-[var(--dw-text-secondary)] hover:bg-[var(--dw-surface-subtle)] hover:text-[var(--dw-text-primary)]'
+                      }`}
+                    >
+                      <SlidersHorizontal className="w-4 h-4 shrink-0" />
+                      <span>More &amp; Settings</span>
+                    </button>
+                  </div>
+                </aside>
+              )}
+
+              {/* Content Column (Compact Shell Actions + Scrollable Viewport + 5-Tab Bottom Bar) */}
+              <div className="flex-1 min-w-0 flex flex-col relative overflow-hidden">
+                {/* Compact Shell Bar: Global Quick Capture, Projects Workspace & More & Settings */}
+                <div
+                  className={`${
+                    viewMode === 'desktop' ? 'md:hidden ' : ''
+                  }px-4 py-2 border-b border-[var(--dw-divider)] bg-[var(--dw-card)]/90 flex items-center justify-between gap-2 shrink-0`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => openProjectsFromDashboard(null)}
+                    aria-label="Open Projects Workspace"
+                    className={`min-h-[36px] px-2.5 py-1 rounded-[var(--dw-radius-md)] flex items-center gap-1.5 text-xs font-semibold border transition-colors cursor-pointer ${
+                      activeScreen === 'projects_workspace'
+                        ? 'bg-[var(--dw-secondary-container)] text-[var(--dw-on-secondary-container)] border-[var(--dw-primary)]/30'
+                        : 'bg-[var(--dw-surface-subtle)] text-[var(--dw-text-secondary)] border-[var(--dw-border)] hover:text-[var(--dw-text-primary)]'
+                    }`}
+                  >
+                    <Layers className="w-3.5 h-3.5" />
+                    <span>Projects</span>
+                  </button>
+
+                  <div className="flex items-center gap-1.5">
+                    <DaywellButton
+                      label="Capture"
+                      variant="tonal"
+                      size="compact"
+                      leadingIcon={<Zap className="w-3.5 h-3.5" />}
+                      onClick={() => setIsQuickCaptureOpen(true)}
+                    />
+                    <DaywellIconButton
+                      label="More and Settings"
+                      size="compact"
+                      tone={
+                        activeScreen === 'more' || activeScreen === 'sync_backup'
+                          ? 'primary'
+                          : 'muted'
+                      }
+                      onClick={() => navigateTo('more')}
+                      icon={<SlidersHorizontal className="w-4 h-4" />}
+                    />
+                  </div>
+                </div>
+
+                {/* Active Screen Scrollable Body Area */}
+                <div
+                  className={`flex-1 overflow-y-auto ${
+                    viewMode === 'desktop' ? 'pb-24 md:pb-8 px-5 md:px-8 pt-5' : 'pb-24 px-5 pt-2'
+                  }`}
+                >
               {/* SCREEN 01: TODAY DASHBOARD */}
               {activeScreen === 'today' && (
                 <div className="space-y-4">
@@ -2027,6 +2162,7 @@ export default function App() {
                   onSubTabChange={setTasksSubTab}
                   selectedProjectId={selectedProjectId}
                   onSelectProjectId={setSelectedProjectId}
+                  onOpenProjectsWorkspace={() => openProjectsFromDashboard(null)}
                 />
               </div>
 
@@ -2156,6 +2292,7 @@ export default function App() {
                     projects={allProjects}
                     calendarEvents={calendarEvents}
                     requestedNoteFocus={requestedNoteFocus}
+                    requestedSectionFocus={requestedNotesSection}
                     layoutMode={viewMode === 'desktop' ? 'auto' : 'compact'}
                     isActive={activeScreen === 'notes'}
                     onNavigateToTask={(taskId) => {
@@ -2192,7 +2329,61 @@ export default function App() {
                 />
               </div>
 
-              {/* SCREEN 12: MORE / ALL AREAS */}
+              {/* WORKSPACE ROUTE: STANDALONE PROJECTS */}
+              {activeScreen === 'projects_workspace' && (
+                <div className="space-y-4">
+                  {!selectedProjectId && (
+                    <div className="flex items-start justify-between gap-2 pt-1">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <DaywellIconButton
+                          label="Go back"
+                          tone="muted"
+                          onClick={handleBack}
+                          icon={<ArrowLeft className="w-5 h-5" />}
+                        />
+                        <div className="min-w-0">
+                          <div className="dw-type-caption uppercase tracking-wider text-[var(--dw-text-muted)]">
+                            DAYWELL / WORKSPACE
+                          </div>
+                          <h1 className="dw-type-heading text-[var(--dw-text-primary)] truncate">
+                            Projects
+                          </h1>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <DaywellButton
+                          label="Tasks"
+                          variant="text"
+                          size="compact"
+                          leadingIcon={<CheckCircle2 className="w-3.5 h-3.5" />}
+                          onClick={() => openTasksFromDashboard('active')}
+                        />
+                        <DaywellButton
+                          label="New Project"
+                          variant="primary"
+                          size="compact"
+                          leadingIcon={<Plus className="w-3.5 h-3.5" />}
+                          onClick={() => setProjectsWorkspaceCreateTrigger((n) => n + 1)}
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  <ProjectsWorkspaceView
+                    selectedProjectId={selectedProjectId}
+                    onSelectProjectId={setSelectedProjectId}
+                    externalCreateTrigger={projectsWorkspaceCreateTrigger}
+                    notes={notes}
+                    onUpdateNotes={handleUpdateNotes}
+                    onNavigateToNote={(noteId) => {
+                      setRequestedNoteFocus({ noteId, nonce: Date.now() });
+                      navigateTo('notes');
+                    }}
+                  />
+                </div>
+              )}
+
+              {/* SECONDARY HUB: MORE & SETTINGS */}
               {activeScreen === 'more' && (
                 <div className="space-y-4">
                   {/* Header with Back Navigation */}
@@ -2206,10 +2397,10 @@ export default function App() {
                       />
                       <div>
                         <div className="dw-type-caption uppercase tracking-wider text-[var(--dw-text-muted)]">
-                          DAYWELL / ALL AREAS
+                          DAYWELL / MORE &amp; SETTINGS
                         </div>
                         <h1 className="dw-type-heading text-[var(--dw-text-primary)]">
-                          Your space
+                          More &amp; Settings
                         </h1>
                       </div>
                     </div>
@@ -2217,7 +2408,7 @@ export default function App() {
                       label="Quick capture"
                       tone="primary"
                       onClick={() => setIsQuickCaptureOpen(true)}
-                      icon={<Plus className="w-5 h-5 stroke-[2.5]" />}
+                      icon={<Zap className="w-4 h-4" />}
                     />
                   </div>
 
@@ -2233,7 +2424,7 @@ export default function App() {
                             {userProfile.name || 'Daywell User'}
                           </h3>
                           <p className="text-[11px] text-[var(--dw-text-muted)]">
-                            A little more intentional, every day.
+                            Offline personal life-management workspace
                           </p>
                         </div>
                       </div>
@@ -2291,6 +2482,32 @@ export default function App() {
                       </div>
                     )}
                   </DaywellCard>
+
+                  {/* Workspaces */}
+                  <div className="space-y-2 pt-1">
+                    <DaywellSectionHeader title="Workspaces" />
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <DaywellCard padding="compact" onClick={() => openProjectsFromDashboard(null)} className="space-y-1">
+                        <Layers className="w-4 h-4 text-[var(--dw-primary)]" />
+                        <h4 className="text-xs font-bold text-[var(--dw-text-primary)]">Projects</h4>
+                        <p className="text-[10px] text-[var(--dw-text-muted)] dw-type-numeric-body">
+                          {activeProjectsCount} active {activeProjectsCount === 1 ? 'project' : 'projects'}
+                        </p>
+                      </DaywellCard>
+
+                      <DaywellCard
+                        padding="compact"
+                        onClick={() => openTasksFromDashboard('inbox')}
+                        className="space-y-1"
+                      >
+                        <InboxIcon className="w-4 h-4 text-[var(--dw-primary)]" />
+                        <h4 className="text-xs font-bold text-[var(--dw-text-primary)]">Inbox triage</h4>
+                        <p className="text-[10px] text-[var(--dw-text-muted)] dw-type-numeric-body">
+                          {unprocessedInboxItems.length} waiting · {processedInboxCount} processed
+                        </p>
+                      </DaywellCard>
+                    </div>
+                  </div>
 
                   {/* Built-in Daily Faith Check-In (Bible study & Prayer) */}
                   {(() => {
@@ -2351,100 +2568,86 @@ export default function App() {
                     );
                   })()}
 
-                  {/* All Areas Grid */}
+                  {/* Recovery & Archive */}
                   <div className="space-y-2 pt-1">
-                    <DaywellSectionHeader title="All areas" />
-
-                    <div className="grid grid-cols-2 gap-2.5">
-                      <DaywellCard padding="compact" onClick={() => navigateTo('tasks')} className="space-y-1">
-                        <CheckCircle2 className="w-4 h-4 text-[var(--dw-primary)]" />
-                        <h4 className="text-xs font-bold text-[var(--dw-text-primary)]">Tasks</h4>
-                        <p className="text-[10px] text-[var(--dw-text-muted)]">
-                          {tasks.filter((t) => !t.isArchived && !t.completed && t.status !== 'cancelled').length} open tasks
-                        </p>
-                      </DaywellCard>
-
-                      <DaywellCard padding="compact" onClick={() => navigateTo('notes')} className="space-y-1">
-                        <NotebookPen className="w-4 h-4 text-[var(--dw-primary)]" />
-                        <h4 className="text-xs font-bold text-[var(--dw-text-primary)]">
-                          Notes & knowledge
-                        </h4>
-                        <p className="text-[10px] text-[var(--dw-text-muted)]">Local notebooks</p>
-                      </DaywellCard>
-
-                      <DaywellCard padding="compact" onClick={() => navigateTo('finance')} className="space-y-1">
-                        <Wallet className="w-4 h-4 text-[var(--dw-primary)]" />
-                        <h4 className="text-xs font-bold text-[var(--dw-text-primary)]">Finance</h4>
-                        <p className="text-[10px] text-[var(--dw-text-muted)]">Balanced ETB ledger</p>
-                      </DaywellCard>
-
-                      <DaywellCard padding="compact" onClick={() => navigateTo('calendar')} className="space-y-1">
-                        <CalendarDays className="w-4 h-4 text-[var(--dw-primary)]" />
-                        <h4 className="text-xs font-bold text-[var(--dw-text-primary)]">Calendar</h4>
-                        <p className="text-[10px] text-[var(--dw-text-muted)]">Dual Ethiopian & Gregorian</p>
-                      </DaywellCard>
-
-                      <DaywellCard padding="compact" onClick={() => navigateTo('projects')} className="space-y-1">
-                        <Layers className="w-4 h-4 text-[var(--dw-primary)]" />
-                        <h4 className="text-xs font-bold text-[var(--dw-text-primary)]">Projects</h4>
-                        <p className="text-[10px] text-[var(--dw-text-muted)] dw-type-numeric-body">
-                          {activeProjectsCount} active {activeProjectsCount === 1 ? 'project' : 'projects'}
-                        </p>
-                      </DaywellCard>
-
-                      <DaywellCard padding="compact" onClick={() => navigateTo('goals')} className="space-y-1">
-                        <Target className="w-4 h-4 text-[var(--dw-primary)]" />
-                        <h4 className="text-xs font-bold text-[var(--dw-text-primary)]">Goals</h4>
-                        <p className="text-[10px] text-[var(--dw-text-muted)]">Deprecated prototype</p>
-                      </DaywellCard>
-
-                      <DaywellCard padding="compact" onClick={() => navigateTo('priorities')} className="space-y-1">
-                        <ListOrdered className="w-4 h-4 text-[var(--dw-primary)]" />
-                        <h4 className="text-xs font-bold text-[var(--dw-text-primary)]">Priorities</h4>
-                        <p className="text-[10px] text-[var(--dw-text-muted)]">Deprecated prototype</p>
-                      </DaywellCard>
-
-                      <DaywellCard padding="compact" onClick={() => navigateTo('tools')} className="space-y-1">
-                        <Calculator className="w-4 h-4 text-[var(--dw-primary)]" />
-                        <h4 className="text-xs font-bold text-[var(--dw-text-primary)]">Tools</h4>
-                        <p className="text-[10px] text-[var(--dw-text-muted)]">Deprecated prototype</p>
-                      </DaywellCard>
-
-                      <DaywellCard padding="compact" onClick={() => navigateTo('history')} className="space-y-1">
-                        <ChartNoAxesColumn className="w-4 h-4 text-[var(--dw-primary)]" />
-                        <h4 className="text-xs font-bold text-[var(--dw-text-primary)]">History</h4>
-                        <p className="text-[10px] text-[var(--dw-text-muted)]">Deprecated prototype</p>
-                      </DaywellCard>
-
-                      <DaywellCard padding="compact" onClick={() => navigateTo('relationships')} className="space-y-1">
-                        <UsersRound className="w-4 h-4 text-[var(--dw-primary)]" />
-                        <h4 className="text-xs font-bold text-[var(--dw-text-primary)]">Relationships</h4>
-                        <p className="text-[10px] text-[var(--dw-text-muted)]">Deprecated prototype</p>
-                      </DaywellCard>
-                    </div>
-                  </div>
-
-                  {/* Make it yours */}
-                  <div className="space-y-2 pt-1">
-                    <DaywellSectionHeader title="Make it yours" />
+                    <DaywellSectionHeader title="Recovery & archive" />
                     <div className="space-y-1.5">
                       <DaywellCard
                         padding="compact"
-                        onClick={() => setThemeMode(effectiveDark ? 'light' : 'dark')}
+                        onClick={() => {
+                          setRequestedNotesSection({ section: 'trash', nonce: Date.now() });
+                          navigateTo('notes');
+                        }}
                         className="flex items-center justify-between"
                       >
                         <div className="flex items-center gap-2.5">
-                          <SunMoon className="w-4 h-4 text-[var(--dw-primary)]" />
+                          <Trash2 className="w-4 h-4 text-[var(--dw-primary)]" />
                           <div>
                             <p className="text-xs font-bold text-[var(--dw-text-primary)]">
-                              Appearance
+                              Notes Trash
                             </p>
                             <p className="text-[10px] text-[var(--dw-text-muted)]">
-                              System · Light / Dark ({effectiveDark ? 'Dark active' : 'Light active'})
+                              {notes.filter((n) => Boolean(n.isTrashed)).length === 0
+                                ? 'No trashed notes — restore or empty anytime'
+                                : `${notes.filter((n) => Boolean(n.isTrashed)).length} note(s) waiting in Trash`}
                             </p>
                           </div>
                         </div>
                         <ChevronRight className="w-4 h-4 text-[var(--dw-text-muted)]" />
+                      </DaywellCard>
+
+                      <DaywellCard padding="compact" className="flex items-start gap-2.5">
+                        <Archive className="w-4 h-4 text-[var(--dw-text-muted)] shrink-0 mt-0.5" />
+                        <p className="text-[11px] text-[var(--dw-text-muted)] leading-relaxed">
+                          Tasks and Projects use archive filters and instant Undo; Finance uses immutable void corrections and Undo instead of a unified Trash bin.
+                        </p>
+                      </DaywellCard>
+                    </div>
+                  </div>
+
+                  {/* Settings & Data */}
+                  <div className="space-y-2 pt-1">
+                    <DaywellSectionHeader title="Settings & data" />
+                    <div className="space-y-1.5">
+                      <DaywellCard padding="compact" className="space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2.5">
+                            <SunMoon className="w-4 h-4 text-[var(--dw-primary)]" />
+                            <div>
+                              <p className="text-xs font-bold text-[var(--dw-text-primary)]">
+                                Appearance
+                              </p>
+                              <p className="text-[10px] text-[var(--dw-text-muted)]">
+                                Current: {themeMode === 'system' ? 'Follow System' : themeMode === 'dark' ? 'Dark' : 'Light'}
+                              </p>
+                            </div>
+                          </div>
+                        </div>
+                        <div className="grid grid-cols-3 gap-1 p-1 bg-[var(--dw-surface-subtle)] rounded-[var(--dw-radius-md)] border border-[var(--dw-border)]">
+                          {(
+                            [
+                              { id: 'system', label: 'System' },
+                              { id: 'light', label: 'Light' },
+                              { id: 'dark', label: 'Dark' },
+                            ] as const
+                          ).map((modeOpt) => {
+                            const selected = themeMode === modeOpt.id;
+                            return (
+                              <button
+                                key={modeOpt.id}
+                                type="button"
+                                onClick={() => setThemeMode(modeOpt.id)}
+                                className={`min-h-[34px] text-[11px] font-semibold rounded-[var(--dw-radius-sm)] transition-colors cursor-pointer ${
+                                  selected
+                                    ? 'bg-[var(--dw-card)] text-[var(--dw-text-primary)] shadow-2xs border border-[var(--dw-border)]'
+                                    : 'text-[var(--dw-text-secondary)] hover:text-[var(--dw-text-primary)]'
+                                }`}
+                              >
+                                {modeOpt.label}
+                              </button>
+                            );
+                          })}
+                        </div>
                       </DaywellCard>
 
                       <DaywellCard
@@ -2476,13 +2679,7 @@ export default function App() {
                         </div>
                         <ChevronRight className="w-4 h-4 text-[var(--dw-text-muted)]" />
                       </DaywellCard>
-                    </div>
-                  </div>
 
-                  {/* Your Data */}
-                  <div className="space-y-2 pt-1">
-                    <DaywellSectionHeader title="Your data" />
-                    <div className="space-y-1.5">
                       <DaywellCard
                         padding="compact"
                         onClick={() => navigateTo('sync_backup')}
@@ -2495,26 +2692,7 @@ export default function App() {
                               Sync & backup
                             </p>
                             <p className="text-[10px] text-[var(--dw-text-muted)]">
-                              Local save, canonical export & restore
-                            </p>
-                          </div>
-                        </div>
-                        <ChevronRight className="w-4 h-4 text-[var(--dw-text-muted)]" />
-                      </DaywellCard>
-
-                      <DaywellCard
-                        padding="compact"
-                        onClick={() => navigateTo('sync_backup')}
-                        className="flex items-center justify-between"
-                      >
-                        <div className="flex items-center gap-2.5">
-                          <Database className="w-4 h-4 text-[var(--dw-primary)]" />
-                          <div>
-                            <p className="text-xs font-bold text-[var(--dw-text-primary)]">
-                              Data management
-                            </p>
-                            <p className="text-[10px] text-[var(--dw-text-muted)]">
-                              Export & import SharedStateBridge JSON
+                              Local save, canonical JSON export &amp; restore
                             </p>
                           </div>
                         </div>
@@ -2907,6 +3085,65 @@ export default function App() {
                   </div>
                 </div>
               )}
+                </div>
+
+                {/* Fixed Bottom Tab Bar (Exact 5 Primary Tabs: Today, Tasks, Calendar, Notes, Finance) */}
+                <nav
+                  role="navigation"
+                  aria-label="Main Navigation"
+                  className={`${
+                    viewMode === 'desktop' ? 'md:hidden ' : ''
+                  }absolute bottom-0 left-0 right-0 h-16 bg-[var(--dw-card)]/95 backdrop-blur-md border-t border-[var(--dw-border)] px-1 z-40 select-none flex items-center justify-center`}
+                >
+                  <div className="w-full grid grid-cols-5 items-center">
+                    {[
+                      { id: 'today' as ScreenId, aria: 'Today Dashboard', label: 'Today', icon: Calendar },
+                      { id: 'tasks' as ScreenId, aria: 'Tasks', label: 'Tasks', icon: CheckCircle2 },
+                      { id: 'calendar' as ScreenId, aria: 'Calendar', label: 'Calendar', icon: CalendarDays },
+                      { id: 'notes' as ScreenId, aria: 'Notes & Knowledge', label: 'Notes', icon: NotebookPen },
+                      { id: 'finance' as ScreenId, aria: 'Finance Ledger', label: 'Finance', icon: Wallet },
+                    ].map((tab) => {
+                      const IconComp = tab.icon;
+                      const isSelected = activeScreen === tab.id;
+                      return (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          onClick={() => {
+                            if (tab.id === 'tasks' && activeScreen === 'tasks' && selectedProjectId) {
+                              setSelectedProjectId(null);
+                            } else {
+                              navigateTo(tab.id);
+                            }
+                          }}
+                          aria-label={tab.aria}
+                          aria-current={isSelected ? 'page' : undefined}
+                          className="flex flex-col items-center justify-center min-h-[48px] py-1 group cursor-pointer active:scale-95 transition-transform"
+                        >
+                          <div
+                            className={`px-2 py-1 rounded-[var(--dw-radius-full)] transition-colors ${
+                              isSelected
+                                ? 'bg-[var(--dw-primary-container)] text-[var(--dw-on-primary-container)]'
+                                : 'text-[var(--dw-text-muted)] group-hover:text-[var(--dw-text-primary)]'
+                            }`}
+                          >
+                            <IconComp className="w-4 h-4" />
+                          </div>
+                          <span
+                            className={`text-[10px] tracking-tight ${
+                              isSelected
+                                ? 'font-bold text-[var(--dw-primary)]'
+                                : 'font-medium text-[var(--dw-text-muted)] group-hover:text-[var(--dw-text-primary)]'
+                            }`}
+                          >
+                            {tab.label}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </nav>
+              </div>
             </div>
 
             {/* SCREEN 14: QUICK CAPTURE OVERLAY */}
@@ -3336,77 +3573,6 @@ export default function App() {
                 {quickCaptureToast}
               </div>
             )}
-
-            {/* Fixed Bottom Tab Bar (6 Tabs: Today, To-Do, Calendar, Notes, Finance, More) */}
-            <nav
-              role="navigation"
-              aria-label="Main Navigation"
-              className="absolute bottom-0 left-0 right-0 h-16 bg-[var(--dw-card)]/95 backdrop-blur-md border-t border-[var(--dw-border)] px-1 z-40 select-none flex items-center justify-center"
-            >
-              <div
-                className={`w-full grid grid-cols-6 items-center ${
-                  viewMode === 'desktop' ? 'max-w-2xl mx-auto' : ''
-                }`}
-              >
-              {[
-                { id: 'today' as ScreenId, aria: 'Today Dashboard', label: 'Today', icon: Calendar },
-                { id: 'tasks' as ScreenId, aria: 'To-Do Tasks', label: 'To-Do', icon: CheckCircle2 },
-                { id: 'calendar' as ScreenId, aria: 'Calendar', label: 'Calendar', icon: CalendarDays },
-                { id: 'notes' as ScreenId, aria: 'Notes & Knowledge', label: 'Notes', icon: NotebookPen },
-                { id: 'finance' as ScreenId, aria: 'Finance Ledger', label: 'Finance', icon: Wallet },
-                { id: 'more' as ScreenId, aria: 'More Areas and Settings', label: 'More', icon: Grid2X2 },
-              ].map((tab) => {
-                const IconComp = tab.icon;
-                const isSelected =
-                  tab.id === 'more'
-                    ? [
-                        'more',
-                        'goals',
-                        'relationships',
-                        'priorities',
-                        'tools',
-                        'history',
-                        'sync_backup',
-                      ].includes(activeScreen)
-                    : activeScreen === tab.id;
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    onClick={() => {
-                      if (tab.id === 'tasks' && activeScreen === 'tasks' && selectedProjectId) {
-                        setSelectedProjectId(null);
-                      } else {
-                        navigateTo(tab.id);
-                      }
-                    }}
-                    aria-label={tab.aria}
-                    aria-current={isSelected ? 'page' : undefined}
-                    className="flex flex-col items-center justify-center min-h-[48px] py-1 group cursor-pointer active:scale-95 transition-transform"
-                  >
-                    <div
-                      className={`px-2 py-1 rounded-[var(--dw-radius-full)] transition-colors ${
-                        isSelected
-                          ? 'bg-[var(--dw-primary-container)] text-[var(--dw-on-primary-container)]'
-                          : 'text-[var(--dw-text-muted)] group-hover:text-[var(--dw-text-primary)]'
-                      }`}
-                    >
-                      <IconComp className="w-4 h-4" />
-                    </div>
-                    <span
-                      className={`text-[9.5px] tracking-tight ${
-                        isSelected
-                          ? 'font-bold text-[var(--dw-primary)]'
-                          : 'font-medium text-[var(--dw-text-muted)] group-hover:text-[var(--dw-text-primary)]'
-                      }`}
-                    >
-                      {tab.label}
-                    </span>
-                  </button>
-                );
-              })}
-              </div>
-            </nav>
           </div>
         </div>
       </main>

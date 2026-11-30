@@ -227,7 +227,10 @@ describe('STAGE 2 FINAL INTEGRATION & ARCHITECTURAL CONSOLIDATION AUDIT', () => 
     assert.strictEqual(dashboardView.includes('state.tasksController.state'), true);
     assert.strictEqual(dashboardView.includes('state.notesController.state'), true);
     assert.strictEqual(dashboardView.includes('state.tasksController.toggleTaskStatus'), true);
-    assert.strictEqual(moreView.includes('state.financeController.state.savingsGoals.length'), true);
+    assert.strictEqual(moreView.includes('state.projectsController.state'), true);
+    assert.strictEqual(moreView.includes('state.inboxController.state'), true);
+    assert.strictEqual(moreView.includes('state.notesController.state'), true);
+    assert.strictEqual(moreView.includes('state.dailyRhythmController'), true);
   });
 
   it('8. SQLite-Backed Backup, Restore, Bridge & Web SharedStateBridge Parity (Schema v5)', () => {
