@@ -5,7 +5,6 @@ import 'package:personal_management_app/application/calendar/calendar_controller
 import 'package:personal_management_app/core/interfaces/platform_service_interfaces.dart';
 import 'package:personal_management_app/data/database/app_database.dart';
 import 'package:personal_management_app/data/repositories/calendar_repository.dart';
-import 'package:personal_management_app/domain/calendar/calendar_models.dart';
 import 'package:personal_management_app/domain/calendar/calendar_reminder_engine.dart';
 import 'package:personal_management_app/services/notifications/local_notification_service.dart';
 import 'package:timezone/timezone.dart' as tz;

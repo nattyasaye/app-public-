@@ -8,7 +8,6 @@ import 'package:personal_management_app/core/theme/daywell_theme.dart';
 import 'package:personal_management_app/data/database/app_database.dart';
 import 'package:personal_management_app/data/repositories/calendar_repository.dart';
 import 'package:personal_management_app/data/repositories/tasks_repository.dart';
-import 'package:personal_management_app/domain/calendar/calendar_models.dart';
 import 'package:personal_management_app/domain/calendar/calendar_view_helpers.dart';
 import 'package:personal_management_app/ui/screens/calendar_view.dart';
 
@@ -158,14 +157,14 @@ void main() {
 
         final split = CalendarViewHelpers.groupEventsForDaySplit(
           [
-            const CalendarEventEntity(
+            CalendarEventEntity(
               id: 'all-1',
               title: 'All Day Event',
               dateIso: '2026-11-29',
               isAllDay: true,
               category: 'personal',
             ),
-            const CalendarEventEntity(
+            CalendarEventEntity(
               id: 'timed-1',
               title: 'Clinic Visit',
               dateIso: '2026-11-29',

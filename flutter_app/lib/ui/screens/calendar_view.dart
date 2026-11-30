@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../application/calendar/calendar_controller.dart';
+import '../../application/calendar/calendar_state.dart';
 import '../../application/daily_rhythm/daily_rhythm_controller.dart';
 import '../../application/notes/notes_controller.dart';
 import '../../application/projects/projects_controller.dart';
@@ -306,7 +307,7 @@ class _CalendarViewState extends State<CalendarView> {
                         ),
                         DaywellButton(
                           label: 'Today',
-                          variant: DaywellButtonVariant.tonal,
+                          variant: DaywellButtonVariant.secondary,
                           size: DaywellButtonSize.compact,
                           onPressed: () {
                             Navigator.pop(dialogContext);
@@ -1424,9 +1425,8 @@ class _CalendarViewState extends State<CalendarView> {
     return Padding(
       padding: const EdgeInsets.only(bottom: SharedDesignTokens.spacingSm),
       child: DaywellCard(
-        borderColor: multiDay.isMultiDay
-            ? colorScheme.primary.withValues(alpha: 0.45)
-            : null,
+        borderColor:
+            multiDay.isMultiDay ? colorScheme.primary.withOpacity(0.45) : null,
         onTap: () => unawaited(_showEventFormModal(existing: ev)),
         padding: const EdgeInsets.all(SharedDesignTokens.spacingCompact),
         child: Row(
@@ -2103,10 +2103,6 @@ class _CalendarViewState extends State<CalendarView> {
                                       timelineSummary: rhythmSummary,
                                     )
                                   : null;
-                              final showDayRhythm = dayRhythm != null &&
-                                  DailyRhythmCalendarCellMarker.shouldDisplay(
-                                    dayRhythm,
-                                  );
 
                               return Container(
                                 margin: EdgeInsets.only(
@@ -2164,9 +2160,13 @@ class _CalendarViewState extends State<CalendarView> {
                                                     fontWeight: FontWeight.w700,
                                                   ),
                                                 ),
-                                                if (showDayRhythm)
+                                                if (dayRhythm != null &&
+                                                    DailyRhythmCalendarCellMarker
+                                                        .shouldDisplay(
+                                                      dayRhythm,
+                                                    ))
                                                   DailyRhythmCalendarCellMarker(
-                                                    inspection: dayRhythm!,
+                                                    inspection: dayRhythm,
                                                     isSelected: false,
                                                   ),
                                               ],
@@ -3198,7 +3198,7 @@ class _CalendarViewState extends State<CalendarView> {
 
                                       return Semantics(
                                         label:
-                                            '${cellDate.toIsoString()} (${cell.ethiopian.toEnglishString(false)})',
+                                            '${cellDate.toIsoString()} (${cell.ethiopian.toEnglishString(includeEra: false)})',
                                         hint: cellRhythm?.accessibleLabel,
                                         child: InkWell(
                                           borderRadius: BorderRadius.circular(

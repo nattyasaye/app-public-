@@ -323,7 +323,7 @@ class LocalNotificationService implements ICalendarNotificationService {
 
   Future<void> _cancelByIntId(int notificationId) async {
     if (_cancelOverride != null) {
-      await _cancelOverride!(notificationId);
+      await _cancelOverride(notificationId);
       return;
     }
     await _notificationsPlugin.cancel(notificationId);
@@ -368,7 +368,7 @@ class LocalNotificationService implements ICalendarNotificationService {
     await _cancelByIntId(notificationId);
 
     if (_zonedScheduleOverride != null) {
-      await _zonedScheduleOverride!(
+      await _zonedScheduleOverride(
         id: notificationId,
         title: title,
         body: body,
@@ -398,7 +398,7 @@ class LocalNotificationService implements ICalendarNotificationService {
   @override
   Future<void> cancelStaleCalendarReminders(Set<String> activeEventIds) async {
     final pending = _pendingRequestsOverride != null
-        ? await _pendingRequestsOverride!()
+        ? await _pendingRequestsOverride()
         : await _notificationsPlugin.pendingNotificationRequests();
     for (final request in pending) {
       final payload = request.payload;

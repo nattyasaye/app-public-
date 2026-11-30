@@ -39,7 +39,6 @@ class CalendarController extends ChangeNotifier {
 
   CalendarModuleState get state => _state;
 
-  @visibleForTesting
   int get scheduledReminderCount => _scheduledReminders.length;
 
   @visibleForTesting

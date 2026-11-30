@@ -11,8 +11,6 @@ import 'package:personal_management_app/data/repositories/calendar_repository.da
 import 'package:personal_management_app/data/repositories/notes_repository.dart';
 import 'package:personal_management_app/data/repositories/tasks_repository.dart';
 import 'package:personal_management_app/domain/calendar/calendar_view_helpers.dart';
-import 'package:personal_management_app/domain/models/note.dart';
-import 'package:personal_management_app/domain/models/task.dart';
 import 'package:personal_management_app/ui/screens/calendar_view.dart';
 import 'package:personal_management_app/ui/widgets/shared_ui_widgets.dart';
 
@@ -56,7 +54,7 @@ void main() {
         await Future.wait([
           calCtrl.loadAll(),
           tasksCtrl.loadAll(),
-          notesCtrl.loadAll(),
+          notesCtrl.loadNotes(),
         ]);
 
         if (seed != null) {
@@ -192,7 +190,7 @@ void main() {
             await tasksCtrl.createTask(
               title: 'Weekly Checkup',
               scheduledDate: recurringSeedDay,
-              recurrenceRule: TaskRecurrenceRule.weekly,
+              recurrenceRule: 'weekly',
             );
             calCtrl.setSelectedCalendarDate(storedDay);
           },
@@ -249,7 +247,7 @@ void main() {
               startTime: '11:00',
               endTime: '12:00',
             );
-            eventId = ev.id;
+            eventId = ev!.id;
             await notesCtrl.createNote(
               title: 'Prep Checklist',
               content: 'Confirm metrics',

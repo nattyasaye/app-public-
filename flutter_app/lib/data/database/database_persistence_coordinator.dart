@@ -2357,7 +2357,7 @@ class DatabasePersistenceCoordinator {
       final recurrence = rawRecurrence != null
           ? (() {
               final normalized = rawRecurrence.toLowerCase();
-              final allowed = CalendarEventEntity.allowedRecurrences;
+              const allowed = CalendarEventEntity.allowedRecurrences;
               if (!allowed.contains(normalized)) {
                 throw BackupValidationException(
                   BackupFailureKind.invalidPayload,

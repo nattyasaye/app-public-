@@ -10,9 +10,7 @@ import 'package:personal_management_app/data/database/app_database.dart';
 import 'package:personal_management_app/data/repositories/calendar_repository.dart';
 import 'package:personal_management_app/data/repositories/projects_repository.dart';
 import 'package:personal_management_app/data/repositories/tasks_repository.dart';
-import 'package:personal_management_app/domain/calendar/calendar_models.dart';
 import 'package:personal_management_app/domain/calendar/calendar_view_helpers.dart';
-import 'package:personal_management_app/domain/tasks/task_models.dart';
 import 'package:personal_management_app/ui/screens/calendar_view.dart';
 import 'package:personal_management_app/ui/screens/tasks_view.dart';
 
@@ -336,14 +334,12 @@ void main() {
               dateIso: today.toIsoString(),
               category: 'finance',
             );
-            await tasksCtrl.addTask(
-              TaskEntity(
-                id: 'task-nav-1',
-                title: 'Prepare Budget Sheet',
-                scheduledDate: today,
-                dueDate: dueDay,
-                priority: 'high',
-              ),
+            await tasksCtrl.createTask(
+              id: 'task-nav-1',
+              title: 'Prepare Budget Sheet',
+              scheduledDate: today,
+              dueDate: dueDay,
+              priority: 'high',
             );
             calCtrl.setSelectedCalendarDate(today);
           },
@@ -372,7 +368,7 @@ void main() {
           MaterialApp(
             theme: DaywellTheme.light,
             home: TasksView(
-              tasksController: harness.tasksCtrl,
+              controller: harness.tasksCtrl,
               onOpenCalendarDate: (d) => openedCalendarDate = d,
             ),
           ),
