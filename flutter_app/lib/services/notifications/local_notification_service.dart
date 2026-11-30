@@ -237,7 +237,7 @@ class LocalNotificationService implements ICalendarNotificationService {
     String channelName = 'Task Reminders',
     String? payload,
   }) {
-    final remaining = targetUtc.difference(EthiopiaClock.nowUtc());
+    final remaining = targetUtc.difference(_nowUtcProvider().toUtc());
     if (remaining <= Duration.zero) {
       _scheduledTimers.remove(id);
       unawaited(
@@ -295,7 +295,7 @@ class LocalNotificationService implements ICalendarNotificationService {
     _scheduledTimers.remove(id)?.cancel();
     final notificationId = deterministicNotificationId(id);
     final targetUtc = scheduledDateUtc.toUtc();
-    final delay = targetUtc.difference(EthiopiaClock.nowUtc());
+    final delay = targetUtc.difference(_nowUtcProvider().toUtc());
 
     if (delay <= Duration.zero) {
       await _showNotification(

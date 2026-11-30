@@ -315,7 +315,16 @@ void main() {
         // openDateFromNavigation switches out of Agenda back to Month on target date
         harness.calendarCtrl.openDateFromNavigation(today);
         await tester.pumpAndSettle();
-        expect(find.text('Daily Rhythm'), findsAny);
+        expect(find.text('MON'), findsOneWidget);
+        expect(
+          find.text('Selected: ${SharedDateFormatter.formatDual(today)}'),
+          findsOneWidget,
+        );
+        expect(
+          find.text('Schedule for ${SharedDateFormatter.formatDual(today)}'),
+          findsOneWidget,
+        );
+        expect(find.text('Old Archived Meeting'), findsNothing);
       },
     );
 

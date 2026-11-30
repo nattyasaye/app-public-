@@ -312,7 +312,12 @@ void main() {
         expect(find.byType(DaywellUnsavedChangesDialog), findsOneWidget);
         expect(harness.notesCtrl.state.notes.length, 1);
 
-        await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
+        await tester.tap(
+          find.descendant(
+            of: find.byType(DaywellUnsavedChangesDialog),
+            matching: find.widgetWithText(TextButton, 'Cancel'),
+          ),
+        );
         await tester.pumpAndSettle();
         expect(harness.notesCtrl.state.notes.length, 1);
         expect(openedNoteId, isNull);
@@ -325,7 +330,12 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.byType(DaywellUnsavedChangesDialog), findsOneWidget);
-        await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+        await tester.tap(
+          find.descendant(
+            of: find.byType(DaywellUnsavedChangesDialog),
+            matching: find.widgetWithText(FilledButton, 'Save'),
+          ),
+        );
         const expectedReason =
             'Expected Save in unsaved dialog to persist event edits and '
             'open note';
@@ -434,6 +444,13 @@ void main() {
               calendarController: harness.calendarCtrl,
             ),
           ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.scrollUntilVisible(
+          find.text(longUrl),
+          150,
+          scrollable: find.byType(Scrollable).first,
         );
         await tester.pumpAndSettle();
 

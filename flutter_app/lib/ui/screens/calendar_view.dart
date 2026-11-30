@@ -338,26 +338,30 @@ class _CalendarViewState extends State<CalendarView> {
                             onPressed: () =>
                                 setDialogState(() => pickerYear -= 1),
                           ),
-                          Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                isEth ? '$pickerYear E.C.' : '$pickerYear',
-                                style: textTheme.titleMedium?.copyWith(
-                                  fontWeight: FontWeight.w700,
-                                  color: semantic.textPrimary,
-                                ),
-                              ),
-                              if (isEth)
+                          Expanded(
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
                                 Text(
-                                  isLeap
-                                      ? 'Leap year (Pagume 6d)'
-                                      : 'Ordinary year (Pagume 5d)',
-                                  style: textTheme.labelSmall?.copyWith(
-                                    color: semantic.textMuted,
+                                  isEth ? '$pickerYear E.C.' : '$pickerYear',
+                                  textAlign: TextAlign.center,
+                                  style: textTheme.titleMedium?.copyWith(
+                                    fontWeight: FontWeight.w700,
+                                    color: semantic.textPrimary,
                                   ),
                                 ),
-                            ],
+                                if (isEth)
+                                  Text(
+                                    isLeap
+                                        ? 'Leap year (Pagume 6d)'
+                                        : 'Ordinary year (Pagume 5d)',
+                                    textAlign: TextAlign.center,
+                                    style: textTheme.labelSmall?.copyWith(
+                                      color: semantic.textMuted,
+                                    ),
+                                  ),
+                              ],
+                            ),
                           ),
                           DaywellIconButton(
                             icon: Icons.chevron_right,
