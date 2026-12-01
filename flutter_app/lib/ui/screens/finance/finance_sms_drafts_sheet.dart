@@ -1075,7 +1075,8 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                     }
                   },
                 ),
-            ],
+              ],
+            ),
             ],
             const SizedBox(height: SharedDesignTokens.spacingSm),
             Wrap(

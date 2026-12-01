@@ -352,6 +352,7 @@ class ProjectMilestonesWidget extends StatelessWidget {
                   );
                 },
               ),
+            ],
           ],
         ],
       ),
