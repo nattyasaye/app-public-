@@ -1185,7 +1185,7 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
                       await widget.controller.reviseOpeningBalance(
                         accountId: account.id,
                         newOpeningBalanceCents: cents,
-                        newOpeningBalanceDate: openingDate.toIsoString(),
+                        effectiveDate: openingDate,
                         reason: reasonCtrl.text.trim(),
                       );
                       final err = widget.controller.state.errorMessage;
@@ -1209,7 +1209,7 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
                       Padding(
                         padding: const EdgeInsets.symmetric(vertical: 4),
                         child: Text(
-                          '${item.entry.occurrenceDate} · ${item.entry.description}${item.entry.voidReason != null ? ' (${item.entry.voidReason})' : ''}',
+                          '${item.occurrenceDate} · ${item.description}${item.voidReason != null ? ' (${item.voidReason})' : ''}',
                           style: textTheme.bodySmall?.copyWith(
                             color: semantic.textSecondary,
                           ),
