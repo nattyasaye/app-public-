@@ -608,7 +608,6 @@ void main() {
           currencyCode: 'ETB',
           transactionTimestampUtc: ts,
           transactionDateIso: '2026-11-25',
-          dateSource: SmsDateSource.smsBody,
           receivedAtUtc: ts,
           confidence: SmsParseConfidence.high,
           status: SmsDraftStatus.needsReview,
@@ -627,7 +626,6 @@ void main() {
           currencyCode: 'ETB',
           transactionTimestampUtc: ts.add(const Duration(minutes: 2)),
           transactionDateIso: '2026-11-25',
-          dateSource: SmsDateSource.smsBody,
           receivedAtUtc: ts.add(const Duration(minutes: 2)),
           confidence: SmsParseConfidence.high,
           status: SmsDraftStatus.needsReview,
@@ -649,11 +647,23 @@ void main() {
         expect(matched.possiblePairOrDuplicateTitle, isNull);
         expect(matched.warnings, isEmpty);
 
-        final sameProviderDuplicate = outTransfer.copyWith(
+        final sameProviderDuplicate = FinanceSmsDraftModel(
           id: 'sms-dup-out',
+          provider: outTransfer.provider,
           fingerprint: 'fp-dup-out',
-          receivedAtUtc: ts.add(const Duration(minutes: 3)),
+          suggestedType: outTransfer.suggestedType,
+          direction: outTransfer.direction,
+          principalCents: outTransfer.principalCents,
+          currencyCode: outTransfer.currencyCode,
           transactionTimestampUtc: ts.add(const Duration(minutes: 3)),
+          transactionDateIso: outTransfer.transactionDateIso,
+          receivedAtUtc: ts.add(const Duration(minutes: 3)),
+          confidence: outTransfer.confidence,
+          status: outTransfer.status,
+          suggestedAccountId: outTransfer.suggestedAccountId,
+          rawSmsText: outTransfer.rawSmsText,
+          createdAt: ts,
+          updatedAt: ts,
         );
         final dupIssues = FinanceReconciliationHelper.classifyDraftIssues(
           draft: outTransfer,

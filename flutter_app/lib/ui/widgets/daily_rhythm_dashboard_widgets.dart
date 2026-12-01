@@ -361,7 +361,7 @@ class _DailyRhythmDashboardCardState extends State<DailyRhythmDashboardCard> {
                         label: overview.faithActionLabel,
                         variant: overview.faithComplete
                             ? DaywellButtonVariant.text
-                            : DaywellButtonVariant.tonal,
+                            : DaywellButtonVariant.secondary,
                         size: DaywellButtonSize.compact,
                         onPressed: widget.isSaving
                             ? null
@@ -405,7 +405,7 @@ class _DailyRhythmDashboardCardState extends State<DailyRhythmDashboardCard> {
                     label: overview.tasksActionLabel,
                     variant: overview.tasksComplete
                         ? DaywellButtonVariant.text
-                        : DaywellButtonVariant.tonal,
+                        : DaywellButtonVariant.secondary,
                     size: DaywellButtonSize.compact,
                     onPressed: widget.onOpenTasksReview,
                   ),
@@ -454,7 +454,7 @@ class _DailyRhythmDashboardCardState extends State<DailyRhythmDashboardCard> {
                         ? DaywellButtonVariant.primary
                         : overview.financeComplete
                             ? DaywellButtonVariant.text
-                            : DaywellButtonVariant.tonal,
+                            : DaywellButtonVariant.secondary,
                     size: DaywellButtonSize.compact,
                     onPressed: widget.onOpenFinanceReview,
                   ),

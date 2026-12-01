@@ -3,12 +3,10 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../../application/finance/finance_controller.dart';
-import '../../../application/finance/finance_state.dart';
 import '../../../core/date/shared_date.dart';
 import '../../../core/shared_foundation.dart';
 import '../../../core/theme/daywell_theme.dart';
 import '../../../domain/finance/double_entry_engine.dart';
-import '../../../domain/finance/finance_models.dart';
 import '../../../domain/finance/finance_reconciliation.dart';
 import '../../widgets/shared_ui_widgets.dart';
 import 'finance_composer_sheet.dart';
@@ -955,8 +953,6 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
         );
       },
     );
-    // Keep unused local variable reference clean
-    entryById.length;
   }
 
   Future<void> _openOpeningBalanceRevisionSheet(

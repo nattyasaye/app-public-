@@ -6,6 +6,7 @@ import 'package:uuid/uuid.dart';
 import '../../../application/finance/finance_controller.dart';
 import '../../../core/shared_foundation.dart';
 import '../../../core/theme/daywell_theme.dart';
+import '../../../domain/finance/double_entry_engine.dart';
 import '../../../domain/finance/finance_models.dart';
 import '../../../domain/finance/finance_reconciliation.dart';
 import '../../widgets/shared_ui_widgets.dart';
@@ -64,13 +65,12 @@ class _FinanceMoreTabState extends State<FinanceMoreTab> {
         .where((g) => g.status == SavingsGoalStatus.active)
         .length;
     final unpaidCommitments = state.commitments
-        .where((c) => c.status != CommitmentStatus.settled)
+        .where((c) =>
+            c.status == CommitmentStatus.unpaid ||
+            c.status == CommitmentStatus.partial)
         .length;
-    final openDebts = state.debts
-        .where((d) =>
-            d.status == DebtStatus.open ||
-            d.status == DebtStatus.partiallySettled)
-        .length;
+    final openDebts =
+        state.debts.where((d) => d.status == DebtStatus.active).length;
     final audit = state.debtControlAudit;
 
     return ListView(

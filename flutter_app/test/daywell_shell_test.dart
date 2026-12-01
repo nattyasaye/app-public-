@@ -15,7 +15,6 @@ import 'package:personal_management_app/domain/calendar/calendar_models.dart';
 import 'package:personal_management_app/main.dart';
 import 'package:personal_management_app/ui/app_state.dart';
 import 'package:personal_management_app/ui/screens/backup_view.dart';
-import 'package:personal_management_app/ui/screens/calendar_view.dart';
 import 'package:personal_management_app/ui/screens/dashboard_view.dart';
 import 'package:personal_management_app/ui/screens/finance_view.dart';
 import 'package:personal_management_app/ui/screens/more_view.dart';
