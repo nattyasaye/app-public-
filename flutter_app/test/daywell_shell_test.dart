@@ -755,6 +755,8 @@ void main() {
             )
             .first,
       );
+      await tester.ensureVisible(moreProjectsCard);
+      await settleShell(tester);
       await tester.tap(moreProjectsCard);
       await settleShell(tester);
       expect(find.byType(ProjectsWorkspaceScreen), findsOneWidget);
@@ -788,6 +790,8 @@ void main() {
             )
             .first,
       );
+      await tester.ensureVisible(moreSyncBackupTile);
+      await settleShell(tester);
       await tester.tap(moreSyncBackupTile);
       await settleShell(tester);
       expect(find.byType(BackupView), findsOneWidget);
