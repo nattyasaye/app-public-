@@ -308,7 +308,9 @@ void main() {
         addTearDown(() => _disposeStageDWidgetHarness(tester, state, db));
 
         final today = CalendarDate.today();
-        final startOfMonth = today.startOfGregorianMonth;
+        final startOfMonth = today.day >= 4
+            ? today.startOfGregorianMonth
+            : today.startOfGregorianMonth.addDays(-1).startOfGregorianMonth;
         final qualifiedDay = startOfMonth.addDays(1);
         final missedDay = startOfMonth.addDays(2);
         final unrecordedDay = startOfMonth;

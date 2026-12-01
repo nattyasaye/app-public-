@@ -776,6 +776,7 @@ void main() {
           scrollable: txListScrollable,
         );
         await tester.ensureVisible(legacySection);
+        await tester.pumpAndSettle();
         await tester.tap(legacySection);
         await tester.pumpAndSettle();
 
@@ -787,6 +788,7 @@ void main() {
         );
         expect(usdEntryTile, findsOneWidget);
         await tester.ensureVisible(usdEntryTile);
+        await tester.pumpAndSettle();
         await tester.tap(usdEntryTile);
         await tester.pumpAndSettle();
 

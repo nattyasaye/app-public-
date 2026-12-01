@@ -68,6 +68,7 @@ class ProjectsController extends ChangeNotifier {
           nextSummaries,
         ),
         isLoading: false,
+        hasLoaded: true,
         clearError: true,
       );
     } catch (e) {

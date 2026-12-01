@@ -44,7 +44,10 @@ class _ProjectsWorkspaceTabState extends State<ProjectsWorkspaceTab> {
   void initState() {
     super.initState();
     final ctrl = widget.projectsController;
-    if (ctrl != null && !ctrl.state.isLoading && ctrl.state.projects.isEmpty) {
+    if (ctrl != null &&
+        !ctrl.state.isLoading &&
+        !ctrl.state.hasLoaded &&
+        ctrl.state.projects.isEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && widget.projectsController == ctrl) {
           unawaited(ctrl.loadAll());

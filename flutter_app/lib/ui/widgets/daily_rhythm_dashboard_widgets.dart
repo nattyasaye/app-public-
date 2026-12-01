@@ -233,7 +233,9 @@ class _DailyRhythmDashboardCardState extends State<DailyRhythmDashboardCard> {
             ),
             child: LayoutBuilder(
               builder: (BuildContext context, BoxConstraints constraints) {
-                final stackButton = constraints.maxWidth < 400;
+                final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+                final stackButton =
+                    constraints.maxWidth < 400 || textScale >= 1.35;
                 final details = Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -310,7 +312,12 @@ class _DailyRhythmDashboardCardState extends State<DailyRhythmDashboardCard> {
                   children: [
                     Expanded(child: details),
                     const SizedBox(width: SharedDesignTokens.spacingMd),
-                    actionBtn,
+                    ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxWidth: constraints.maxWidth * 0.52,
+                      ),
+                      child: actionBtn,
+                    ),
                   ],
                 );
               },
@@ -487,10 +494,12 @@ class _DailyRhythmDashboardCardState extends State<DailyRhythmDashboardCard> {
                         color: semantic.warning,
                       ),
                       const SizedBox(width: 4),
-                      Text(
-                        'Streak: ${overview.currentStreak}d',
-                        style: DaywellTypography.numericBody(
-                          color: semantic.textPrimary,
+                      Flexible(
+                        child: Text(
+                          'Streak: ${overview.currentStreak}d',
+                          style: DaywellTypography.numericBody(
+                            color: semantic.textPrimary,
+                          ),
                         ),
                       ),
                     ],
@@ -504,10 +513,12 @@ class _DailyRhythmDashboardCardState extends State<DailyRhythmDashboardCard> {
                         color: semantic.info,
                       ),
                       const SizedBox(width: 4),
-                      Text(
-                        'Freezes: ${overview.availableFreezes} / ${overview.maxFreezes}',
-                        style: DaywellTypography.numericBody(
-                          color: semantic.textSecondary,
+                      Flexible(
+                        child: Text(
+                          'Freezes: ${overview.availableFreezes} / ${overview.maxFreezes}',
+                          style: DaywellTypography.numericBody(
+                            color: semantic.textSecondary,
+                          ),
                         ),
                       ),
                     ],
@@ -576,12 +587,15 @@ class _DailyRhythmDashboardCardState extends State<DailyRhythmDashboardCard> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text(
-                        'Best streak',
-                        style: textTheme.bodySmall?.copyWith(
-                          color: semantic.textSecondary,
+                      Expanded(
+                        child: Text(
+                          'Best streak',
+                          style: textTheme.bodySmall?.copyWith(
+                            color: semantic.textSecondary,
+                          ),
                         ),
                       ),
+                      const SizedBox(width: SharedDesignTokens.spacingSm),
                       Text(
                         '${overview.bestStreak}d',
                         style: DaywellTypography.numericBody(
@@ -729,7 +743,12 @@ class _ResponsibilityRow extends StatelessWidget {
             children: [
               Expanded(child: infoColumn),
               const SizedBox(width: SharedDesignTokens.spacingSm),
-              actions,
+              ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: constraints.maxWidth * 0.52,
+                ),
+                child: actions,
+              ),
             ],
           );
         },
@@ -852,10 +871,12 @@ class DailyRhythmCalendarLegend extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 4),
-          Text(
-            label,
-            style: textTheme.labelSmall?.copyWith(
-              color: semantic.textMuted,
+          Flexible(
+            child: Text(
+              label,
+              style: textTheme.labelSmall?.copyWith(
+                color: semantic.textMuted,
+              ),
             ),
           ),
         ],

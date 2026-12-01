@@ -10,6 +10,7 @@ class ProjectsModuleState {
   final String? selectedProjectId;
   final bool includeArchived;
   final bool isLoading;
+  final bool hasLoaded;
   final String? errorMessage;
 
   const ProjectsModuleState({
@@ -20,6 +21,7 @@ class ProjectsModuleState {
     this.selectedProjectId,
     this.includeArchived = false,
     this.isLoading = false,
+    this.hasLoaded = false,
     this.errorMessage,
   });
 
@@ -142,6 +144,7 @@ class ProjectsModuleState {
     bool clearSelectedProject = false,
     bool? includeArchived,
     bool? isLoading,
+    bool? hasLoaded,
     String? errorMessage,
     bool clearError = false,
   }) {
@@ -155,6 +158,7 @@ class ProjectsModuleState {
           : (selectedProjectId ?? this.selectedProjectId),
       includeArchived: includeArchived ?? this.includeArchived,
       isLoading: isLoading ?? this.isLoading,
+      hasLoaded: hasLoaded ?? this.hasLoaded,
       errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
     );
   }

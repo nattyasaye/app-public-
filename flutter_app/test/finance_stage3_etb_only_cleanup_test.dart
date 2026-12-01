@@ -386,12 +386,20 @@ void main() {
         await tester.pumpAndSettle();
         final accountBalancesFinder = find.text('Account Balances (ETB)');
         expect(accountBalancesFinder, findsNothing);
-        final showStatementsFinder = find.text('Show').first;
+        final showStatementsFinder = find.descendant(
+          of: find.widgetWithText(
+            DaywellSectionHeader,
+            'Detailed Financial Statements',
+          ),
+          matching: find.text('Show'),
+        );
         await tester.scrollUntilVisible(
           showStatementsFinder,
           200,
           scrollable: find.byType(Scrollable).first,
         );
+        await tester.ensureVisible(showStatementsFinder);
+        await tester.pumpAndSettle();
         await tester.tap(showStatementsFinder);
         await tester.pumpAndSettle();
         await tester.scrollUntilVisible(
