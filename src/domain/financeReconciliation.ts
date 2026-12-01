@@ -157,6 +157,13 @@ export function classifySmsDraftReviewIssues(params: {
     warnings.push('Date was estimated from import time. Confirm the transaction date.');
   }
 
+  const isMatchedCompleteTransfer =
+    !nonLedgerNotice &&
+    effectiveType === 'transfer' &&
+    !missingAccount &&
+    !missingDestination &&
+    !uncertainTypeOrDirection;
+
   let possiblePairOrDuplicateTitle: string | undefined;
   if (!nonLedgerNotice && draft.principalCents > 0) {
     const draftTimeMs = getDraftSortTimestampMs(draft);
@@ -177,6 +184,18 @@ export function classifySmsDraftReviewIssues(params: {
         (draft.direction === 'outgoing' && other.direction === 'incoming') ||
         (draft.direction === 'incoming' && other.direction === 'outgoing');
       const sameProvider = draft.provider === other.provider;
+
+      if (oppositeDirection && isMatchedCompleteTransfer && other.status !== 'approved') {
+        const matchesCounterpartAccount = other.suggestedAccountId
+          ? draft.direction === 'outgoing'
+            ? other.suggestedAccountId === effectiveDestinationId
+            : other.suggestedAccountId === effectiveAccountId
+          : !sameProvider;
+        if (matchesCounterpartAccount) {
+          return false;
+        }
+      }
+
       return oppositeDirection || sameProvider;
     });
 
@@ -186,7 +205,10 @@ export function classifySmsDraftReviewIssues(params: {
         (draft.direction === 'outgoing' && candidate.direction === 'incoming') ||
         (draft.direction === 'incoming' && candidate.direction === 'outgoing')
       ) {
-        possiblePairOrDuplicateTitle = `Possible transfer pair with a ${otherLabel} draft (${candidate.status.replace('_', ' ')}). Verify to avoid double counting.`;
+        possiblePairOrDuplicateTitle =
+          candidate.status === 'approved'
+            ? `Possible transfer pair with an already-approved ${otherLabel} draft. Ignore this draft if the transfer is already recorded.`
+            : `Possible transfer pair with a ${otherLabel} draft (${candidate.status.replace('_', ' ')}). Verify to avoid double counting.`;
       } else {
         possiblePairOrDuplicateTitle = `Similar ${otherLabel} draft with the same amount exists nearby. Check for duplicates.`;
       }

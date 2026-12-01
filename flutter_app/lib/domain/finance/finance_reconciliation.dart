@@ -208,6 +208,12 @@ class FinanceReconciliationHelper {
       );
     }
 
+    final isMatchedCompleteTransfer = !nonLedgerNotice &&
+        effectiveType == SmsSuggestedTransactionType.transfer &&
+        !missingAccount &&
+        !missingDestination &&
+        !uncertainTypeOrDirection;
+
     String? possiblePair;
     if (!nonLedgerNotice && draft.principalCents > 0) {
       final draftTime = _draftSortTimestamp(draft);
@@ -228,10 +234,27 @@ class FinanceReconciliationHelper {
                 (draft.direction == SmsDirection.incoming &&
                     other.direction == SmsDirection.outgoing);
         final sameProvider = draft.provider == other.provider;
+
+        if (oppositeDir &&
+            isMatchedCompleteTransfer &&
+            other.status != SmsDraftStatus.approved) {
+          final otherAcc = other.suggestedAccountId;
+          final matchesCounterpartAccount =
+              (otherAcc != null && otherAcc.trim().isNotEmpty)
+                  ? (draft.direction == SmsDirection.outgoing
+                      ? otherAcc == effectiveDestId
+                      : otherAcc == effectiveAccountId)
+                  : !sameProvider;
+          if (matchesCounterpartAccount) {
+            continue;
+          }
+        }
+
         if (oppositeDir || sameProvider) {
           if (oppositeDir) {
-            possiblePair =
-                'Possible transfer pair with a ${other.provider.displayName} draft. Verify to avoid double counting.';
+            possiblePair = other.status == SmsDraftStatus.approved
+                ? 'Possible transfer pair with an already-approved ${other.provider.displayName} draft. Ignore this draft if the transfer is already recorded.'
+                : 'Possible transfer pair with a ${other.provider.displayName} draft (${other.status.dbValue.replaceAll('_', ' ')}). Verify to avoid double counting.';
           } else {
             possiblePair =
                 'Similar ${other.provider.displayName} draft with the same amount exists nearby. Check for duplicates.';

@@ -374,7 +374,7 @@ void main() {
         expect(find.textContaining('All Currencies'), findsNothing);
         expect(find.textContaining('Currency Review'), findsNothing);
 
-        // Reports tab: renders Account Balances (ETB) without ETB Currency Isolation Summary
+        // Reports tab: Detailed Financial Statements defaults to collapsed; expands to show Account Balances (ETB) without ETB Currency Isolation Summary
         await tester.pumpWidget(
           MaterialApp(
             theme: DaywellTheme.light,
@@ -385,6 +385,15 @@ void main() {
         );
         await tester.pumpAndSettle();
         final accountBalancesFinder = find.text('Account Balances (ETB)');
+        expect(accountBalancesFinder, findsNothing);
+        final showStatementsFinder = find.text('Show').first;
+        await tester.scrollUntilVisible(
+          showStatementsFinder,
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.tap(showStatementsFinder);
+        await tester.pumpAndSettle();
         await tester.scrollUntilVisible(
           accountBalancesFinder,
           200,

@@ -808,6 +808,8 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
                               _openOpeningBalanceRevisionSheet(
                                 context,
                                 account,
+                                summary: summary,
+                                fromReconciliation: true,
                               );
                             },
                           ),
@@ -931,7 +933,11 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
                         variant: DaywellButtonVariant.text,
                         onPressed: () {
                           Navigator.of(sheetCtx).pop();
-                          _openOpeningBalanceRevisionSheet(context, account);
+                          _openOpeningBalanceRevisionSheet(
+                            context,
+                            account,
+                            summary: summary,
+                          );
                         },
                       ),
                     ),
@@ -949,12 +955,25 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
 
   Future<void> _openOpeningBalanceRevisionSheet(
     BuildContext context,
-    AccountModel account,
-  ) async {
+    AccountModel account, {
+    AccountReconciliationSummary? summary,
+    bool fromReconciliation = false,
+  }) async {
+    final initialProposedOpening = (fromReconciliation &&
+            summary?.differenceCents != null &&
+            summary!.differenceCents != 0)
+        ? account.openingBalanceCents + summary.differenceCents!
+        : account.openingBalanceCents;
     final balCtrl = TextEditingController(
-      text: FinanceUiFormatters.formatCentsAsInput(account.openingBalanceCents),
+      text: FinanceUiFormatters.formatCentsAsInput(initialProposedOpening),
     );
-    final reasonCtrl = TextEditingController();
+    final reasonCtrl = TextEditingController(
+      text: (fromReconciliation &&
+              summary?.differenceCents != null &&
+              summary!.differenceCents != 0)
+          ? 'Reconcile starting balance with latest SMS balance'
+          : '',
+    );
     var openingDate = SharedDateFormatter.parseFlexibleToCalendarDate(
       account.openingBalanceDate,
     );
@@ -966,6 +985,9 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
       return;
     }
 
+    final currentRecordedCents = summary?.recordedBalanceCents ??
+        widget.controller.state.getAccountBalanceCents(account);
+
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -976,6 +998,14 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
               ? const DaywellSemanticColors.dark()
               : const DaywellSemanticColors.light();
           final textTheme = Theme.of(ctx).textTheme;
+          final parsedNewOpening =
+              FinanceUiFormatters.parseEtbToCents(balCtrl.text);
+          final adjustmentDelta = parsedNewOpening != null
+              ? parsedNewOpening - account.openingBalanceCents
+              : null;
+          final resultingBalance = adjustmentDelta != null
+              ? currentRecordedCents + adjustmentDelta
+              : null;
           return Padding(
             padding: EdgeInsets.only(
               left: SharedDesignTokens.spacingMd,
@@ -997,9 +1027,70 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    'Adjusting the starting balance posts an auditable opening revision rather than creating fake income or expenses.',
+                    'Adjusting the starting balance posts an auditable opening revision rather than altering historical transactions.',
                     style: textTheme.bodySmall?.copyWith(
                       color: semantic.textSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: SharedDesignTokens.spacingCompact),
+                  DaywellCard(
+                    color: semantic.surfaceSubtle,
+                    padding:
+                        const EdgeInsets.all(SharedDesignTokens.spacingCompact),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          'Adjustment Preview',
+                          style: textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        const SizedBox(height: SharedDesignTokens.spacingXs),
+                        _previewAmountRow(
+                          ctx,
+                          'Current Recorded Balance',
+                          FinanceUiFormatters.formatEtbCents(
+                            currentRecordedCents,
+                          ),
+                        ),
+                        if (summary?.reportedBalanceCents != null)
+                          _previewAmountRow(
+                            ctx,
+                            'Latest SMS Balance (${summary!.latestProviderLabel ?? 'SMS'})',
+                            FinanceUiFormatters.formatEtbCents(
+                              summary.reportedBalanceCents!,
+                            ),
+                          ),
+                        _previewAmountRow(
+                          ctx,
+                          'Current Starting Balance',
+                          FinanceUiFormatters.formatEtbCents(
+                            account.openingBalanceCents,
+                          ),
+                        ),
+                        if (adjustmentDelta != null &&
+                            resultingBalance != null) ...[
+                          _previewAmountRow(
+                            ctx,
+                            'Proposed Adjustment',
+                            FinanceUiFormatters.formatEtbCents(
+                              adjustmentDelta,
+                              includePlusSign: true,
+                            ),
+                            emphasize: true,
+                          ),
+                          const Divider(),
+                          _previewAmountRow(
+                            ctx,
+                            'Resulting Recorded Balance',
+                            FinanceUiFormatters.formatEtbCents(
+                              resultingBalance,
+                            ),
+                            emphasize: true,
+                          ),
+                        ],
+                      ],
                     ),
                   ),
                   if (error != null) ...[
@@ -1017,6 +1108,7 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
                         : 'Starting Balance (ETB)',
                     keyboardType:
                         const TextInputType.numberWithOptions(decimal: true),
+                    onChanged: (_) => setModalState(() {}),
                   ),
                   const SizedBox(height: SharedDesignTokens.spacingSm),
                   Wrap(
@@ -1053,7 +1145,7 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
                   ),
                   const SizedBox(height: SharedDesignTokens.spacingMd),
                   DaywellButton(
-                    label: 'Save Starting Balance',
+                    label: 'Review & Save Adjustment',
                     fullWidth: true,
                     onPressed: () async {
                       final cents =
@@ -1070,6 +1162,26 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
                         );
                         return;
                       }
+                      final delta = cents - account.openingBalanceCents;
+                      final nextRecorded = currentRecordedCents + delta;
+                      final smsInfo = summary?.reportedBalanceCents != null
+                          ? 'Latest SMS balance: ${FinanceUiFormatters.formatEtbCents(summary!.reportedBalanceCents!)}. '
+                          : '';
+                      final confirmed = await DaywellConfirmationDialog.show(
+                        ctx,
+                        title: 'Confirm Starting Balance Adjustment',
+                        message:
+                            'Recorded balance: ${FinanceUiFormatters.formatEtbCents(currentRecordedCents)}. '
+                            '$smsInfo'
+                            'Starting balance changes from ${FinanceUiFormatters.formatEtbCents(account.openingBalanceCents)} '
+                            'to ${FinanceUiFormatters.formatEtbCents(cents)} '
+                            '(adjustment ${FinanceUiFormatters.formatEtbCents(delta, includePlusSign: true)}), '
+                            'resulting in ${FinanceUiFormatters.formatEtbCents(nextRecorded)}. '
+                            'This posts an auditable opening-balance journal revision and leaves historical transactions unchanged.',
+                        confirmLabel: 'Confirm Adjustment',
+                        icon: Icons.balance_outlined,
+                      );
+                      if (!confirmed || !ctx.mounted) return;
                       await widget.controller.reviseOpeningBalance(
                         accountId: account.id,
                         newOpeningBalanceCents: cents,
@@ -1113,6 +1225,44 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
     );
     balCtrl.dispose();
     reasonCtrl.dispose();
+  }
+
+  Widget _previewAmountRow(
+    BuildContext context,
+    String label,
+    String value, {
+    bool emphasize = false,
+  }) {
+    final semantic = Theme.of(context).brightness == Brightness.dark
+        ? const DaywellSemanticColors.dark()
+        : const DaywellSemanticColors.light();
+    final textTheme = Theme.of(context).textTheme;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Flexible(
+            child: Text(
+              label,
+              style: textTheme.bodySmall?.copyWith(
+                color: emphasize ? semantic.textPrimary : semantic.textSecondary,
+                fontWeight: emphasize ? FontWeight.w600 : FontWeight.normal,
+              ),
+            ),
+          ),
+          const SizedBox(width: SharedDesignTokens.spacingSm),
+          Text(
+            value,
+            style: textTheme.bodySmall?.copyWith(
+              color: semantic.textPrimary,
+              fontWeight: emphasize ? FontWeight.bold : FontWeight.w600,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _openAccountEditorSheet(
@@ -1218,13 +1368,36 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
                 openingBalanceDate: openingDate.toIsoString(),
               );
             } else {
+              final nextDateIso = openingDate.toIsoString();
+              final openingChanged = existing.openingBalanceCents != cents ||
+                  existing.openingBalanceDate != nextDateIso;
+              if (openingChanged) {
+                final recordedNow =
+                    widget.controller.state.getAccountBalanceCents(existing);
+                final delta = cents - existing.openingBalanceCents;
+                final nextRecorded = recordedNow + delta;
+                final confirmed = await DaywellConfirmationDialog.show(
+                  ctx,
+                  title: 'Confirm Starting Balance Adjustment',
+                  message:
+                      'Recorded balance: ${FinanceUiFormatters.formatEtbCents(recordedNow)}. '
+                      'Starting balance changes from ${FinanceUiFormatters.formatEtbCents(existing.openingBalanceCents)} '
+                      'to ${FinanceUiFormatters.formatEtbCents(cents)} '
+                      '(adjustment ${FinanceUiFormatters.formatEtbCents(delta, includePlusSign: true)}), '
+                      'resulting in ${FinanceUiFormatters.formatEtbCents(nextRecorded)}. '
+                      'Historical transactions remain unchanged.',
+                  confirmLabel: 'Confirm Adjustment',
+                  icon: Icons.balance_outlined,
+                );
+                if (!confirmed || !ctx.mounted) return;
+              }
               await widget.controller.updateAccount(
                 existing.copyWith(
                   name: name,
                   type: type,
                   subType: subType,
                   openingBalanceCents: cents,
-                  openingBalanceDate: openingDate.toIsoString(),
+                  openingBalanceDate: nextDateIso,
                 ),
               );
             }

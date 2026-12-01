@@ -836,6 +836,14 @@ void main() {
         await settle();
 
         expect(find.text('Report Period'), findsOneWidget);
+        expect(find.text('Balance Sheet Snapshot (ETB)'), findsNothing);
+        final showStatementsFinder = find.text('Show').first;
+        await tester.scrollUntilVisible(
+          showStatementsFinder,
+          300,
+        );
+        await tester.tap(showStatementsFinder);
+        await settle();
         await tester.scrollUntilVisible(
           find.text('Balance Sheet Snapshot (ETB)'),
           300,

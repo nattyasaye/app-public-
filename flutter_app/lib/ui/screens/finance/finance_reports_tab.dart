@@ -41,7 +41,7 @@ class _FinanceReportsTabState extends State<FinanceReportsTab> {
   String? _portabilityStatusMessage;
   bool _portabilityStatusIsError = false;
 
-  bool _showDetailedStatements = true;
+  bool _showDetailedStatements = false;
   bool _showAuditAndExport = true;
 
   @override
@@ -337,7 +337,7 @@ class _FinanceReportsTabState extends State<FinanceReportsTab> {
         ),
         const SizedBox(height: SharedDesignTokens.spacingMd),
 
-        // 3. Detailed Financial Statements (toggleable, expanded by default)
+        // 3. Detailed Financial Statements (toggleable, collapsed by default)
         DaywellSectionHeader(
           title: 'Detailed Financial Statements',
           actionLabel: _showDetailedStatements ? 'Hide' : 'Show',

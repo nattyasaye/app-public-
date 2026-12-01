@@ -17,7 +17,7 @@ import {
   SharedSavingsGoal,
   verifyFinanceV7Integrity,
 } from './financeV7Engine';
-import { FinanceSmsDraft } from './financeSms';
+import { buildApprovedSmsLedgerEntry, FinanceSmsDraft } from './financeSms';
 import {
   buildAccountReconciliationSummaries,
   classifySmsDraftReviewIssues,
@@ -284,6 +284,83 @@ describe('UI Redesign Stage 4 — Finance Redesign (Web & Cross-Platform Parity)
     });
     assert.equal(noticeIssues.nonLedgerNotice, true);
     assert.equal(noticeIssues.canQuickApprove, false);
+
+    // Properly matched pending transfer pair is Ready (not flagged as suspicious duplicate)
+    const matchedTransferOut = makeDraft({
+      id: 'draft-matched-out',
+      provider: 'cbe',
+      suggestedType: 'transfer',
+      direction: 'outgoing',
+      principalCents: 60000,
+      suggestedAccountId: 'acc-cbe',
+      transactionTimestampIso: '2026-11-12T11:00:00Z',
+    });
+    const matchedTransferIn = makeDraft({
+      id: 'draft-matched-in',
+      provider: 'telebirr',
+      suggestedType: 'income',
+      direction: 'incoming',
+      principalCents: 60000,
+      suggestedAccountId: 'acc-telebirr',
+      transactionTimestampIso: '2026-11-12T11:02:00Z',
+    });
+    const matchedIssues = classifySmsDraftReviewIssues({
+      draft: matchedTransferOut,
+      allDrafts: [matchedTransferOut, matchedTransferIn],
+      selectedType: 'transfer',
+      selectedAccountId: 'acc-cbe',
+      selectedDestinationAccountId: 'acc-telebirr',
+    });
+    assert.equal(matchedIssues.isUncertain, false);
+    assert.equal(matchedIssues.canQuickApprove, true);
+    assert.equal(matchedIssues.possiblePairOrDuplicateTitle, undefined);
+    assert.deepEqual(matchedIssues.warnings, []);
+
+    // Approving one leg creates one transfer JournalEntry and alerts the remaining leg if reviewed
+    const sampleAccounts = makeSampleAccounts();
+    const allCats = [...DEFAULT_EXPENSE_CATEGORIES, ...FOUNDATION_DEFAULT_INCOME_CATEGORIES];
+    const approvedLeg = buildApprovedSmsLedgerEntry({
+      draft: matchedTransferOut,
+      finalType: 'transfer',
+      accountId: 'acc-cbe',
+      destinationAccountId: 'acc-telebirr',
+      occurrenceDate: '2026-11-12',
+      description: 'CBE to Telebirr transfer',
+      entryId: 'je-sms-transfer-1',
+      accounts: sampleAccounts,
+      categories: allCats,
+    });
+    assert.equal(approvedLeg.entry.entryType, 'transfer');
+    assert.equal(matchedTransferIn.status, 'needs_review');
+
+    const remainingLegIssues = classifySmsDraftReviewIssues({
+      draft: matchedTransferIn,
+      allDrafts: [approvedLeg.updatedDraft, matchedTransferIn],
+      selectedType: 'income',
+      selectedAccountId: 'acc-telebirr',
+    });
+    assert.equal(remainingLegIssues.isUncertain, true);
+    assert.ok(remainingLegIssues.possiblePairOrDuplicateTitle?.includes('already-approved'));
+
+    // Genuine same-direction same-provider duplicate is still flagged even on complete transfers
+    const duplicateTransferOut = makeDraft({
+      id: 'draft-dup-out',
+      provider: 'cbe',
+      suggestedType: 'transfer',
+      direction: 'outgoing',
+      principalCents: 60000,
+      suggestedAccountId: 'acc-cbe',
+      transactionTimestampIso: '2026-11-12T11:03:00Z',
+    });
+    const dupIssues = classifySmsDraftReviewIssues({
+      draft: matchedTransferOut,
+      allDrafts: [matchedTransferOut, duplicateTransferOut],
+      selectedType: 'transfer',
+      selectedAccountId: 'acc-cbe',
+      selectedDestinationAccountId: 'acc-telebirr',
+    });
+    assert.equal(dupIssues.isUncertain, true);
+    assert.ok(dupIssues.possiblePairOrDuplicateTitle?.includes('Check for duplicates'));
   });
 
   it('4. Stage 4 UI components render simplified hierarchy while preserving Safe Harbor, Prepaid Card Credit, Legacy isolation, and SMS review controls', () => {
@@ -451,6 +528,13 @@ describe('UI Redesign Stage 4 — Finance Redesign (Web & Cross-Platform Parity)
     assert.ok(incVsExpIdx > -1 && spendingIdx > -1 && statementsIdx > -1);
     assert.ok(incVsExpIdx < spendingIdx && spendingIdx < statementsIdx);
     assert.ok(reportsHtml.includes('Account Balances (ETB)'));
+    assert.equal(
+      /<details[^>]*\bopen\b[^>]*>[\s\S]{0,200}Detailed Statements &amp; Account Balances \(ETB\)/.test(
+        reportsHtml
+      ),
+      false,
+      'Detailed Statements disclosure must default to collapsed on Web'
+    );
 
     const moreHtml = renderToStaticMarkup(
       React.createElement(FinanceMoreTab, {

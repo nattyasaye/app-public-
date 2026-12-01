@@ -7,6 +7,7 @@ import 'package:personal_management_app/application/finance/finance_controller.d
 import 'package:personal_management_app/core/date/shared_date.dart';
 import 'package:personal_management_app/data/database/app_database.dart';
 import 'package:personal_management_app/data/repositories/finance_repository.dart';
+import 'package:personal_management_app/domain/finance/finance_reconciliation.dart';
 
 import 'support/sqlite_test_helper.dart';
 
@@ -589,6 +590,99 @@ void main() {
         expect(
           estBatch?.importedDrafts.single.dateSource,
           SmsDateSource.importFallback,
+        );
+      },
+    );
+
+    test(
+      'FinanceReconciliationHelper distinguishes matched transfer pairs from genuine duplicates and already-approved pairs',
+      () {
+        final ts = DateTime.utc(2026, 11, 25, 10, 0, 0);
+        final outTransfer = FinanceSmsDraftModel(
+          id: 'sms-pair-out',
+          provider: SmsProvider.cbe,
+          fingerprint: 'fp-out',
+          suggestedType: SmsSuggestedTransactionType.transfer,
+          direction: SmsDirection.outgoing,
+          principalCents: 60000,
+          currencyCode: 'ETB',
+          transactionTimestampUtc: ts,
+          transactionDateIso: '2026-11-25',
+          dateSource: SmsDateSource.smsBody,
+          receivedAtUtc: ts,
+          confidence: SmsParseConfidence.high,
+          status: SmsDraftStatus.needsReview,
+          suggestedAccountId: 'acc-cbe',
+          rawSmsText: 'Debited ETB 600.00',
+          createdAt: ts,
+          updatedAt: ts,
+        );
+        final inCounterpart = FinanceSmsDraftModel(
+          id: 'sms-pair-in',
+          provider: SmsProvider.telebirr,
+          fingerprint: 'fp-in',
+          suggestedType: SmsSuggestedTransactionType.income,
+          direction: SmsDirection.incoming,
+          principalCents: 60000,
+          currencyCode: 'ETB',
+          transactionTimestampUtc: ts.add(const Duration(minutes: 2)),
+          transactionDateIso: '2026-11-25',
+          dateSource: SmsDateSource.smsBody,
+          receivedAtUtc: ts.add(const Duration(minutes: 2)),
+          confidence: SmsParseConfidence.high,
+          status: SmsDraftStatus.needsReview,
+          suggestedAccountId: 'acc-telebirr',
+          rawSmsText: 'Received ETB 600.00',
+          createdAt: ts,
+          updatedAt: ts,
+        );
+
+        final matched = FinanceReconciliationHelper.classifyDraftIssues(
+          draft: outTransfer,
+          allDrafts: [outTransfer, inCounterpart],
+          selectedType: SmsSuggestedTransactionType.transfer,
+          selectedAccountId: 'acc-cbe',
+          selectedDestinationAccountId: 'acc-telebirr',
+        );
+        expect(matched.isUncertain, isFalse);
+        expect(matched.canQuickApprove, isTrue);
+        expect(matched.possiblePairOrDuplicateTitle, isNull);
+        expect(matched.warnings, isEmpty);
+
+        final sameProviderDuplicate = outTransfer.copyWith(
+          id: 'sms-dup-out',
+          fingerprint: 'fp-dup-out',
+          receivedAtUtc: ts.add(const Duration(minutes: 3)),
+          transactionTimestampUtc: ts.add(const Duration(minutes: 3)),
+        );
+        final dupIssues = FinanceReconciliationHelper.classifyDraftIssues(
+          draft: outTransfer,
+          allDrafts: [outTransfer, sameProviderDuplicate],
+          selectedType: SmsSuggestedTransactionType.transfer,
+          selectedAccountId: 'acc-cbe',
+          selectedDestinationAccountId: 'acc-telebirr',
+        );
+        expect(dupIssues.isUncertain, isTrue);
+        expect(
+          dupIssues.possiblePairOrDuplicateTitle,
+          contains('Check for duplicates'),
+        );
+
+        final approvedCounterpart = outTransfer.copyWith(
+          status: SmsDraftStatus.approved,
+          approvedEntryId: 'je-transfer-1',
+        );
+        final secondLegAfterApproval =
+            FinanceReconciliationHelper.classifyDraftIssues(
+          draft: inCounterpart,
+          allDrafts: [approvedCounterpart, inCounterpart],
+          selectedType: SmsSuggestedTransactionType.income,
+          selectedAccountId: 'acc-telebirr',
+        );
+        expect(secondLegAfterApproval.isUncertain, isTrue);
+        expect(
+          secondLegAfterApproval.possiblePairOrDuplicateTitle,
+          contains('already-approved'),
         );
       },
     );

@@ -918,11 +918,7 @@ export function FinanceSmsDraftsModal({
                               label="Approve"
                               variant="primary"
                               size="compact"
-                              disabled={
-                                !edit.finalType ||
-                                !edit.accountId ||
-                                (edit.finalType === 'transfer' && !edit.destinationAccountId)
-                              }
+                              disabled={hasBlockingIssue}
                               leadingIcon={<Check className="w-3.5 h-3.5" />}
                               onClick={() => {
                                 if (!edit.finalType) {

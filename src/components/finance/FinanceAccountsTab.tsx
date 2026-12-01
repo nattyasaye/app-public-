@@ -147,6 +147,7 @@ export function FinanceAccountsTab({
   // Account Create/Edit Modal
   const [accountModalOpen, setAccountModalOpen] = useState(false);
   const [editingAccount, setEditingAccount] = useState<Account | undefined>(undefined);
+  const [adjustFromReconciliation, setAdjustFromReconciliation] = useState(false);
   const [accName, setAccName] = useState('');
   const [accSubType, setAccSubType] = useState<AccountSubType>('bank');
   const [accOpeningStr, setAccOpeningStr] = useState('0');
@@ -278,6 +279,7 @@ export function FinanceAccountsTab({
 
   const openCreateAccount = () => {
     setEditingAccount(undefined);
+    setAdjustFromReconciliation(false);
     setAccName('');
     setAccSubType('bank');
     setAccOpeningStr('0');
@@ -286,11 +288,25 @@ export function FinanceAccountsTab({
     setAccountModalOpen(true);
   };
 
-  const openEditAccount = (acc: Account) => {
+  const openEditAccount = (
+    acc: Account,
+    options?: { fromReconciliation?: boolean }
+  ) => {
+    const rec = reconciliationByAccountId.get(acc.id);
+    const fromReconciliation = Boolean(options?.fromReconciliation);
+    setAdjustFromReconciliation(fromReconciliation);
     setEditingAccount(acc);
     setAccName(acc.name);
     setAccSubType(getAccountSubType(acc));
-    setAccOpeningStr(centsToInputText(acc.openingBalanceCents || 0));
+    const initialOpeningCents =
+      fromReconciliation &&
+      rec &&
+      typeof rec.reportedBalanceCents === 'number' &&
+      typeof rec.differenceCents === 'number' &&
+      rec.differenceCents !== 0
+        ? (acc.openingBalanceCents || 0) + rec.differenceCents
+        : acc.openingBalanceCents || 0;
+    setAccOpeningStr(centsToInputText(initialOpeningCents));
     setAccOpeningDate(acc.openingBalanceDate || new Date().toISOString().slice(0, 10));
     setAccError(null);
     setAccountModalOpen(true);
@@ -315,21 +331,58 @@ export function FinanceAccountsTab({
       }
       openingBalanceCents = parsedCents;
     }
-    const res = onSaveAccount({
-      editingAccount,
-      name: trimmed,
-      subType: accSubType,
-      currencyCode: editingAccount ? editingAccount.currencyCode ?? '' : 'ETB',
-      openingBalanceCents,
-      openingBalanceDate: isNonEtbEdit
-        ? editingAccount?.openingBalanceDate || new Date().toISOString().slice(0, 10)
-        : accOpeningDate || new Date().toISOString().slice(0, 10),
-    });
-    if (!res.ok) {
-      setAccError(res.error || 'Could not save account.');
+    const nextOpeningDate = isNonEtbEdit
+      ? editingAccount?.openingBalanceDate || new Date().toISOString().slice(0, 10)
+      : accOpeningDate || new Date().toISOString().slice(0, 10);
+
+    const commitSave = () => {
+      const res = onSaveAccount({
+        editingAccount,
+        name: trimmed,
+        subType: accSubType,
+        currencyCode: editingAccount ? editingAccount.currencyCode ?? '' : 'ETB',
+        openingBalanceCents,
+        openingBalanceDate: nextOpeningDate,
+      });
+      if (!res.ok) {
+        setAccError(res.error || 'Could not save account.');
+        return;
+      }
+      setAdjustFromReconciliation(false);
+      setAccountModalOpen(false);
+    };
+
+    const openingChanged = Boolean(
+      editingAccount &&
+        !isNonEtbEdit &&
+        ((editingAccount.openingBalanceCents || 0) !== openingBalanceCents ||
+          (editingAccount.openingBalanceDate || '') !== nextOpeningDate)
+    );
+
+    if (openingChanged && editingAccount) {
+      const oldOpeningCents = editingAccount.openingBalanceCents || 0;
+      const adjustmentDelta = openingBalanceCents - oldOpeningCents;
+      const rec = reconciliationByAccountId.get(editingAccount.id);
+      const currentRecordedCents =
+        rec?.recordedBalanceCents ?? calculateV7AccountBalance(editingAccount, postings, entries);
+      const resultingRecordedCents = currentRecordedCents + adjustmentDelta;
+      const deltaPrefix = adjustmentDelta > 0 ? '+' : '';
+      const smsSummary =
+        rec && typeof rec.reportedBalanceCents === 'number'
+          ? `Latest SMS balance: ${formatBirr(rec.reportedBalanceCents)}. `
+          : '';
+
+      onRequestConfirm(
+        'Confirm Starting Balance Adjustment',
+        `Recorded balance: ${formatBirr(currentRecordedCents)}. ${smsSummary}Starting balance changes from ${formatBirr(oldOpeningCents)} to ${formatBirr(openingBalanceCents)} (adjustment ${deltaPrefix}${formatBirr(adjustmentDelta)}), resulting in ${formatBirr(resultingRecordedCents)}. This posts an auditable opening-balance journal adjustment and leaves historical transactions unchanged.`,
+        'Confirm Adjustment',
+        'primary',
+        commitSave
+      );
       return;
     }
-    setAccountModalOpen(false);
+
+    commitSave();
   };
 
   const openRevisionHistory = (acc: Account) => {
@@ -815,7 +868,7 @@ export function FinanceAccountsTab({
                         label="Adjust Starting Balance"
                         size="compact"
                         variant="text"
-                        onClick={() => openEditAccount(selectedAccount)}
+                        onClick={() => openEditAccount(selectedAccount, { fromReconciliation: true })}
                       />
                     </div>
                   )}
@@ -895,13 +948,20 @@ export function FinanceAccountsTab({
           >
             <div className="flex items-center justify-between">
               <h3 className="dw-type-title text-[var(--dw-text-primary)]">
-                {editingAccount ? 'Edit Account' : 'Add Account'}
+                {editingAccount
+                  ? adjustFromReconciliation
+                    ? 'Adjust Starting Balance'
+                    : 'Edit Account'
+                  : 'Add Account'}
               </h3>
               <DaywellIconButton
                 label="Close account modal"
                 size="compact"
                 tone="muted"
-                onClick={() => setAccountModalOpen(false)}
+                onClick={() => {
+                  setAdjustFromReconciliation(false);
+                  setAccountModalOpen(false);
+                }}
                 icon={<X className="w-4 h-4" />}
               />
             </div>
@@ -940,30 +1000,97 @@ export function FinanceAccountsTab({
               </div>
 
               {!editingAccount || isEtbCurrency(editingAccount.currencyCode) ? (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  <div>
-                    <label className="block text-xs font-medium text-[var(--dw-text-secondary)] mb-1">
-                      {accSubType === 'credit_card' ? 'Starting Owed (ETB)' : 'Starting Balance (ETB)'}
-                    </label>
-                    <input
-                      type="text"
-                      inputMode="decimal"
-                      value={accOpeningStr}
-                      onChange={(e) => setAccOpeningStr(e.target.value)}
-                      className="w-full px-3 py-2 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-canvas)] text-[var(--dw-text-primary)] font-mono tabular-nums"
-                    />
+                <div className="space-y-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="block text-xs font-medium text-[var(--dw-text-secondary)] mb-1">
+                        {accSubType === 'credit_card' ? 'Starting Owed (ETB)' : 'Starting Balance (ETB)'}
+                      </label>
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        value={accOpeningStr}
+                        onChange={(e) => setAccOpeningStr(e.target.value)}
+                        className="w-full px-3 py-2 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-canvas)] text-[var(--dw-text-primary)] font-mono tabular-nums"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-[var(--dw-text-secondary)] mb-1">
+                        Starting Date
+                      </label>
+                      <input
+                        type="date"
+                        value={accOpeningDate}
+                        onChange={(e) => setAccOpeningDate(e.target.value)}
+                        className="w-full px-3 py-2 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-canvas)] text-[var(--dw-text-primary)]"
+                      />
+                    </div>
                   </div>
-                  <div>
-                    <label className="block text-xs font-medium text-[var(--dw-text-secondary)] mb-1">
-                      Starting Date
-                    </label>
-                    <input
-                      type="date"
-                      value={accOpeningDate}
-                      onChange={(e) => setAccOpeningDate(e.target.value)}
-                      className="w-full px-3 py-2 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-canvas)] text-[var(--dw-text-primary)]"
-                    />
-                  </div>
+                  {editingAccount && (() => {
+                    const rec = reconciliationByAccountId.get(editingAccount.id);
+                    const currentRecordedCents =
+                      rec?.recordedBalanceCents ??
+                      calculateV7AccountBalance(editingAccount, postings, entries);
+                    const oldOpeningCents = editingAccount.openingBalanceCents || 0;
+                    const parsedNewOpening = accOpeningStr.trim()
+                      ? tryParseStrictDecimalToCents(accOpeningStr, { allowNegative: true })
+                      : 0;
+                    const adjustmentDelta =
+                      parsedNewOpening !== null ? parsedNewOpening - oldOpeningCents : null;
+                    const resultingBalance =
+                      adjustmentDelta !== null ? currentRecordedCents + adjustmentDelta : null;
+                    return (
+                      <div className="p-3 rounded-[var(--dw-radius-md)] bg-[var(--dw-surface-subtle)] border border-[var(--dw-border)] space-y-1.5 text-xs">
+                        <div className="font-semibold text-[var(--dw-text-primary)]">
+                          Starting Balance Adjustment Preview
+                        </div>
+                        <div className="flex justify-between gap-2">
+                          <span className="text-[var(--dw-text-muted)]">Current Recorded Balance</span>
+                          <span className="font-mono tabular-nums text-[var(--dw-text-primary)]">
+                            {formatBirr(currentRecordedCents)}
+                          </span>
+                        </div>
+                        {rec && typeof rec.reportedBalanceCents === 'number' && (
+                          <div className="flex justify-between gap-2">
+                            <span className="text-[var(--dw-text-muted)]">
+                              Latest SMS Balance ({rec.latestProviderLabel || 'SMS'})
+                            </span>
+                            <span className="font-mono tabular-nums text-[var(--dw-text-primary)]">
+                              {formatBirr(rec.reportedBalanceCents)}
+                            </span>
+                          </div>
+                        )}
+                        <div className="flex justify-between gap-2">
+                          <span className="text-[var(--dw-text-muted)]">Current Starting Balance</span>
+                          <span className="font-mono tabular-nums text-[var(--dw-text-secondary)]">
+                            {formatBirr(oldOpeningCents)}
+                          </span>
+                        </div>
+                        {adjustmentDelta !== null && resultingBalance !== null && (
+                          <>
+                            <div className="flex justify-between gap-2">
+                              <span className="text-[var(--dw-text-muted)]">Proposed Adjustment</span>
+                              <span className="font-mono tabular-nums font-semibold text-[var(--dw-text-primary)]">
+                                {adjustmentDelta > 0 ? '+' : ''}
+                                {formatBirr(adjustmentDelta)}
+                              </span>
+                            </div>
+                            <div className="pt-1 border-t border-[var(--dw-divider)] flex justify-between gap-2 font-semibold">
+                              <span className="text-[var(--dw-text-primary)]">
+                                Resulting Recorded Balance
+                              </span>
+                              <span className="font-mono tabular-nums text-[var(--dw-text-primary)]">
+                                {formatBirr(resultingBalance)}
+                              </span>
+                            </div>
+                          </>
+                        )}
+                        <p className="text-[11px] text-[var(--dw-text-muted)] pt-0.5">
+                          Creates an auditable opening-balance journal entry on save without altering past transactions.
+                        </p>
+                      </div>
+                    );
+                  })()}
                 </div>
               ) : (
                 <DaywellStatusBanner
@@ -978,11 +1105,20 @@ export function FinanceAccountsTab({
                 label="Cancel"
                 variant="outlined"
                 size="compact"
-                onClick={() => setAccountModalOpen(false)}
+                onClick={() => {
+                  setAdjustFromReconciliation(false);
+                  setAccountModalOpen(false);
+                }}
               />
               <DaywellButton
                 type="submit"
-                label={editingAccount ? 'Save Changes' : 'Add Account'}
+                label={
+                  editingAccount
+                    ? adjustFromReconciliation
+                      ? 'Review & Adjust'
+                      : 'Save Changes'
+                    : 'Add Account'
+                }
                 variant="primary"
                 size="compact"
                 leadingIcon={<Plus className="w-4 h-4" />}

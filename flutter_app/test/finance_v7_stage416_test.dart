@@ -328,10 +328,18 @@ void main() {
           scrollable: reportsScrollable,
         );
         expect(auditTitle, findsOneWidget);
+        final showStatementsFinder = find.text('Show').first;
+        await tester.scrollUntilVisible(
+          showStatementsFinder,
+          -200,
+          scrollable: reportsScrollable,
+        );
+        await tester.tap(showStatementsFinder);
+        await settle();
         final prepaidText = find.textContaining('Prepaid Card Credit');
         await tester.scrollUntilVisible(
           prepaidText,
-          -200,
+          200,
           scrollable: reportsScrollable,
         );
         expect(prepaidText, findsOneWidget);
