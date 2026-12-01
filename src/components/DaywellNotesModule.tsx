@@ -27,7 +27,6 @@ import {
   Link2Off,
   FileText,
   Unlink,
-  Eye,
   Pencil,
   FolderPlus,
   LayoutGrid,
@@ -36,6 +35,9 @@ import {
   Calendar as CalendarIcon,
   Download,
   Share2,
+  SlidersHorizontal,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 import { CalendarDate, EthiopiaClock, SharedDateFormatter } from '../domain/date';
 import {
@@ -413,9 +415,12 @@ export function DaywellNotesModule({
   const [editProjectId, setEditProjectId] = useState<string | undefined>(undefined);
   const [tagInput, setTagInput] = useState('');
   const [saveStatus, setSaveStatus] = useState<'saved' | 'saving'>('saved');
-  const [editorMode, setEditorMode] = useState<'write' | 'preview'>('write');
+  const [isEditingBody, setIsEditingBody] = useState<boolean>(false);
+  const [showFilterDrawer, setShowFilterDrawer] = useState<boolean>(false);
+  const [showOrganizePanel, setShowOrganizePanel] = useState<boolean>(false);
 
   const contentTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const pendingFocusEditorRef = useRef<boolean>(false);
   const lastContentSelectionRef = useRef<{ start: number; end: number }>({
     start: 0,
     end: 0,
@@ -438,14 +443,14 @@ export function DaywellNotesModule({
 
   const activeWriteChecklist = useMemo(
     () =>
-      editorMode === 'write'
+      isEditingBody
         ? getNoteMarkdownChecklistAtSelection(
             editContent,
             contentSelection.start,
             contentSelection.end
           )
         : null,
-    [editorMode, editContent, contentSelection]
+    [isEditingBody, editContent, contentSelection]
   );
 
   const draftFieldsRef = useRef<{
@@ -658,7 +663,7 @@ export function DaywellNotesModule({
 
   const openEditor = (
     note: DaywellNote,
-    options?: { preserveMode?: boolean; skipFlush?: boolean }
+    options?: { preserveEditingState?: boolean; skipFlush?: boolean }
   ) => {
     if (isNoteTrashed(note)) {
       setActiveTab('trash');
@@ -688,8 +693,10 @@ export function DaywellNotesModule({
     setEditProjectId(normalizeNoteProjectId(freshNote.projectId));
     setTagInput('');
     setSaveStatus('saved');
-    if (!options?.preserveMode) {
-      setEditorMode('write');
+    setShowOrganizePanel(false);
+    pendingFocusEditorRef.current = false;
+    if (!options?.preserveEditingState) {
+      setIsEditingBody(freshNote.content.trim().length === 0);
     }
     updateTrackedSelection(freshNote.content.length, freshNote.content.length);
     pendingContentSelectionRef.current = null;
@@ -713,7 +720,6 @@ export function DaywellNotesModule({
       setActiveTab('all');
     }
     openEditor(freshTarget, {
-      preserveMode: isEditorOpen,
       skipFlush: true,
     });
   };
@@ -763,7 +769,9 @@ export function DaywellNotesModule({
     setEditProjectId(undefined);
     setTagInput('');
     setSaveStatus('saved');
-    setEditorMode('write');
+    setShowOrganizePanel(false);
+    pendingFocusEditorRef.current = false;
+    setIsEditingBody(true);
     updateTrackedSelection(0, 0);
     pendingContentSelectionRef.current = null;
     setIsEditorOpen(true);
@@ -1657,16 +1665,66 @@ export function DaywellNotesModule({
   };
 
   useLayoutEffect(() => {
-    const pending = pendingContentSelectionRef.current;
-    if (!pending || editorMode !== 'write') return;
-    pendingContentSelectionRef.current = null;
+    if (!isEditingBody) return;
     const textarea = contentTextareaRef.current;
     if (!textarea) return;
+
+    if (pendingFocusEditorRef.current) {
+      pendingFocusEditorRef.current = false;
+      textarea.focus({ preventScroll: true });
+    }
+
+    const pending = pendingContentSelectionRef.current;
+    if (!pending) return;
+    pendingContentSelectionRef.current = null;
     const maxLen = textarea.value.length;
     const start = Math.max(0, Math.min(maxLen, pending.start));
     const end = Math.max(0, Math.min(maxLen, pending.end));
     textarea.setSelectionRange(start, end);
-  }, [editContent, editorMode]);
+  }, [editContent, isEditingBody]);
+
+  const enterBodyEditing = () => {
+    pendingFocusEditorRef.current = true;
+    const clampedStart = Math.max(
+      0,
+      Math.min(editContent.length, lastContentSelectionRef.current.start)
+    );
+    const clampedEnd = Math.max(
+      0,
+      Math.min(editContent.length, lastContentSelectionRef.current.end)
+    );
+    pendingContentSelectionRef.current = {
+      start: clampedStart,
+      end: clampedEnd,
+    };
+    setIsEditingBody(true);
+  };
+
+  const exitBodyEditing = () => {
+    const textarea = contentTextareaRef.current;
+    if (textarea) {
+      updateTrackedSelection(
+        textarea.selectionStart ?? lastContentSelectionRef.current.start,
+        textarea.selectionEnd ?? lastContentSelectionRef.current.end
+      );
+    }
+    setIsEditingBody(false);
+  };
+
+  const handleReadingSurfaceClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    const targetEl = e.target as HTMLElement | null;
+    if (targetEl?.closest('button, a, input, select, textarea')) {
+      return;
+    }
+    if (
+      typeof window !== 'undefined' &&
+      window.getSelection &&
+      window.getSelection()?.toString()
+    ) {
+      return;
+    }
+    enterBodyEditing();
+  };
 
   const syncTextareaSelection = (textarea: HTMLTextAreaElement) => {
     updateTrackedSelection(
@@ -1682,7 +1740,7 @@ export function DaywellNotesModule({
 
     const textarea = contentTextareaRef.current;
     const hasTextareaSelection =
-      editorMode === 'write' &&
+      isEditingBody &&
       textarea !== null &&
       typeof document !== 'undefined' &&
       document.activeElement === textarea;
@@ -1699,7 +1757,7 @@ export function DaywellNotesModule({
 
     draftFieldsRef.current.content = toggled.text;
     updateTrackedSelection(nextStart, nextEnd);
-    if (editorMode === 'write') {
+    if (isEditingBody) {
       pendingContentSelectionRef.current = { start: nextStart, end: nextEnd };
     }
     setEditContent(toggled.text);
@@ -2047,18 +2105,20 @@ export function DaywellNotesModule({
       ).length
     : 0;
 
+  const secondaryFilterCount =
+    (tagFilter !== 'all' ? 1 : 0) +
+    (dateFilter !== 'all' ? 1 : 0) +
+    (sortBy !== 'recent' ? 1 : 0);
+  const isFilterDrawerOpen =
+    showFilterDrawer || tagFilter !== 'all' || dateFilter !== 'all';
+
   const masterListSection = (
-        <div className="space-y-4 min-w-0">
+        <div className="space-y-3 min-w-0">
           {/* Header */}
-          <div className="flex items-start justify-between pt-1">
-            <div>
-              <div className="dw-type-caption uppercase tracking-wider text-[var(--dw-text-muted)]">
-                A HOME FOR YOUR THINKING
-              </div>
-              <h1 className="dw-type-display text-[var(--dw-text-primary)]">
-                Notes & knowledge
-              </h1>
-            </div>
+          <div className="flex items-center justify-between gap-2 pt-1">
+            <h1 className="dw-type-display text-[var(--dw-text-primary)]">
+              Notes & knowledge
+            </h1>
             <DaywellIconButton
               label="New Note"
               tone="primary"
@@ -2092,7 +2152,7 @@ export function DaywellNotesModule({
               role="tab"
               aria-selected={activeTab === 'all'}
               onClick={() => setActiveTab('all')}
-              className={`min-h-[36px] text-xs px-3.5 py-1.5 rounded-[var(--dw-radius-full)] font-semibold transition-all shrink-0 cursor-pointer ${
+              className={`min-h-[36px] text-xs px-3 py-1.5 rounded-[var(--dw-radius-full)] font-semibold transition-all shrink-0 cursor-pointer ${
                 activeTab === 'all'
                   ? 'bg-[var(--dw-primary-container)] text-[var(--dw-on-primary-container)] border border-[var(--dw-primary)] font-bold'
                   : 'bg-[var(--dw-card)] text-[var(--dw-text-secondary)] border border-[var(--dw-border)]'
@@ -2105,7 +2165,7 @@ export function DaywellNotesModule({
               role="tab"
               aria-selected={activeTab === 'pinned'}
               onClick={() => setActiveTab('pinned')}
-              className={`min-h-[36px] text-xs px-3.5 py-1.5 rounded-[var(--dw-radius-full)] font-semibold transition-all shrink-0 flex items-center gap-1 cursor-pointer ${
+              className={`min-h-[36px] text-xs px-3 py-1.5 rounded-[var(--dw-radius-full)] font-semibold transition-all shrink-0 flex items-center gap-1 cursor-pointer ${
                 activeTab === 'pinned'
                   ? 'bg-[var(--dw-primary-container)] text-[var(--dw-on-primary-container)] border border-[var(--dw-primary)] font-bold'
                   : 'bg-[var(--dw-card)] text-[var(--dw-text-secondary)] border border-[var(--dw-border)]'
@@ -2119,7 +2179,7 @@ export function DaywellNotesModule({
               role="tab"
               aria-selected={activeTab === 'favorites'}
               onClick={() => setActiveTab('favorites')}
-              className={`min-h-[36px] text-xs px-3.5 py-1.5 rounded-[var(--dw-radius-full)] font-semibold transition-all shrink-0 flex items-center gap-1 cursor-pointer ${
+              className={`min-h-[36px] text-xs px-3 py-1.5 rounded-[var(--dw-radius-full)] font-semibold transition-all shrink-0 flex items-center gap-1 cursor-pointer ${
                 activeTab === 'favorites'
                   ? 'bg-[var(--dw-primary-container)] text-[var(--dw-on-primary-container)] border border-[var(--dw-primary)] font-bold'
                   : 'bg-[var(--dw-card)] text-[var(--dw-text-secondary)] border border-[var(--dw-border)]'
@@ -2133,7 +2193,7 @@ export function DaywellNotesModule({
               role="tab"
               aria-selected={activeTab === 'archived'}
               onClick={() => setActiveTab('archived')}
-              className={`min-h-[36px] text-xs px-3.5 py-1.5 rounded-[var(--dw-radius-full)] font-semibold transition-all shrink-0 flex items-center gap-1 cursor-pointer ${
+              className={`min-h-[36px] text-xs px-3 py-1.5 rounded-[var(--dw-radius-full)] font-semibold transition-all shrink-0 flex items-center gap-1 cursor-pointer ${
                 activeTab === 'archived'
                   ? 'bg-[var(--dw-primary-container)] text-[var(--dw-on-primary-container)] border border-[var(--dw-primary)] font-bold'
                   : 'bg-[var(--dw-card)] text-[var(--dw-text-secondary)] border border-[var(--dw-border)]'
@@ -2147,7 +2207,7 @@ export function DaywellNotesModule({
               role="tab"
               aria-selected={activeTab === 'trash'}
               onClick={() => setActiveTab('trash')}
-              className={`min-h-[36px] text-xs px-3.5 py-1.5 rounded-[var(--dw-radius-full)] font-semibold transition-all shrink-0 flex items-center gap-1 cursor-pointer ${
+              className={`min-h-[36px] text-xs px-3 py-1.5 rounded-[var(--dw-radius-full)] font-semibold transition-all shrink-0 flex items-center gap-1 cursor-pointer ${
                 activeTab === 'trash'
                   ? 'bg-[var(--dw-primary-container)] text-[var(--dw-on-primary-container)] border border-[var(--dw-primary)] font-bold'
                   : 'bg-[var(--dw-card)] text-[var(--dw-text-secondary)] border border-[var(--dw-border)]'
@@ -2158,175 +2218,163 @@ export function DaywellNotesModule({
             </button>
           </div>
 
-          {/* Folder Filter Strip + Management */}
-          <div className="space-y-1.5">
-            <div
-              className="flex items-center gap-1.5 overflow-x-auto pb-0.5"
-              role="group"
-              aria-label="Note folders"
-            >
-              <button
-                type="button"
-                aria-pressed={notebookFilter === 'all'}
-                onClick={() => setNotebookFilter('all')}
-                className={`min-h-[34px] text-xs px-3 py-1 rounded-[var(--dw-radius-full)] font-semibold transition-all shrink-0 flex items-center gap-1 cursor-pointer ${
-                  notebookFilter === 'all'
-                    ? 'bg-[var(--dw-primary-container)] text-[var(--dw-on-primary-container)] border border-[var(--dw-primary)] font-bold'
-                    : 'bg-[var(--dw-surface-subtle)] text-[var(--dw-text-secondary)] border border-[var(--dw-border)]'
-                }`}
-              >
-                <Folder className="w-3 h-3" />
-                All Folders
-              </button>
-              {notebooks.map((nb) => {
-                const isSelected =
-                  normalizeFolderComparisonKey(notebookFilter) ===
-                  normalizeFolderComparisonKey(nb);
-                return (
-                  <button
-                    key={nb}
-                    type="button"
-                    aria-pressed={isSelected}
-                    onClick={() => setNotebookFilter(isSelected ? 'all' : nb)}
-                    className={`min-h-[34px] text-xs px-3 py-1 rounded-[var(--dw-radius-full)] font-semibold transition-all shrink-0 cursor-pointer ${
-                      isSelected
-                        ? 'bg-[var(--dw-primary-container)] text-[var(--dw-on-primary-container)] border border-[var(--dw-primary)] font-bold'
-                        : 'bg-[var(--dw-card)] text-[var(--dw-text-secondary)] border border-[var(--dw-border)]'
-                    }`}
+          {/* Consolidated Folder, Filters & Layout Row */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <div className="inline-flex items-center gap-1.5 min-h-[36px] rounded-[var(--dw-radius-md)] bg-[var(--dw-card)] border border-[var(--dw-border)] px-2.5 py-1">
+                  <Folder className="w-3.5 h-3.5 text-[var(--dw-primary)] shrink-0" />
+                  <select
+                    aria-label="Filter by folder"
+                    value={notebookFilter}
+                    onChange={(e) => setNotebookFilter(e.target.value)}
+                    className="bg-transparent text-xs font-semibold text-[var(--dw-text-primary)] outline-none cursor-pointer max-w-[140px]"
                   >
-                    {nb}
-                  </button>
-                );
-              })}
-              <button
-                type="button"
-                onClick={() => openCreateFolderDialog('list')}
-                className="min-h-[34px] text-xs px-3 py-1 rounded-[var(--dw-radius-full)] font-semibold transition-all shrink-0 flex items-center gap-1 cursor-pointer bg-[var(--dw-surface-subtle)] text-[var(--dw-primary)] border border-dashed border-[var(--dw-border)] hover:border-[var(--dw-primary)]"
-              >
-                <FolderPlus className="w-3.5 h-3.5" />
-                New Folder
-              </button>
+                    <option value="all">All Folders</option>
+                    {notebooks.map((nb) => (
+                      <option key={nb} value={nb}>
+                        {nb}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <DaywellIconButton
+                  label="New Folder"
+                  size="compact"
+                  tone="muted"
+                  onClick={() => openCreateFolderDialog('list')}
+                  icon={<FolderPlus className="w-4 h-4" />}
+                />
+              </div>
+
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  aria-expanded={isFilterDrawerOpen}
+                  onClick={() => setShowFilterDrawer((prev) => !prev)}
+                  className={`min-h-[36px] inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[var(--dw-radius-md)] text-xs font-semibold border transition-colors cursor-pointer ${
+                    isFilterDrawerOpen || secondaryFilterCount > 0
+                      ? 'bg-[var(--dw-primary-container)] text-[var(--dw-on-primary-container)] border-[var(--dw-primary)]'
+                      : 'bg-[var(--dw-card)] text-[var(--dw-text-secondary)] border-[var(--dw-border)]'
+                  }`}
+                >
+                  <SlidersHorizontal className="w-3.5 h-3.5" />
+                  <span>
+                    Filters{secondaryFilterCount > 0 ? ` (${secondaryFilterCount})` : ''}
+                  </span>
+                </button>
+                <DaywellIconButton
+                  label={viewMode === 'grid' ? 'Switch to List view' : 'Switch to Grid view'}
+                  size="compact"
+                  tone="muted"
+                  onClick={() => setViewMode((m) => (m === 'grid' ? 'list' : 'grid'))}
+                  icon={
+                    viewMode === 'grid' ? (
+                      <List className="w-4 h-4" />
+                    ) : (
+                      <LayoutGrid className="w-4 h-4" />
+                    )
+                  }
+                />
+              </div>
             </div>
 
-            {notebookFilter !== 'all' && (
+            {notebookFilter !== 'all' && !isDefaultWebNotebook(notebookFilter) && (
               <div className="flex items-center justify-between gap-2 flex-wrap px-2.5 py-1.5 rounded-[var(--dw-radius-md)] bg-[var(--dw-surface-subtle)] border border-[var(--dw-border)] text-xs">
                 <div className="flex items-center gap-1.5 min-w-0">
                   <Folder className="w-3.5 h-3.5 text-[var(--dw-primary)] shrink-0" />
                   <span className="font-semibold text-[var(--dw-text-primary)] truncate">
-                    Folder: {notebookFilter}
+                    {notebookFilter}
                   </span>
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0">
-                  {!isDefaultWebNotebook(notebookFilter) && (
-                    <>
-                      <DaywellButton
-                        label="Rename"
-                        variant="outlined"
-                        size="compact"
-                        leadingIcon={<Pencil className="w-3 h-3" />}
-                        onClick={() => openRenameFolderDialog(notebookFilter)}
-                      />
-                      <DaywellButton
-                        label="Delete"
-                        variant="outlined"
-                        size="compact"
-                        leadingIcon={<Trash2 className="w-3 h-3" />}
-                        onClick={() => setConfirmDeleteFolder(notebookFilter)}
-                      />
-                    </>
-                  )}
                   <DaywellButton
-                    label="Show All"
-                    variant="text"
+                    label="Rename"
+                    variant="outlined"
                     size="compact"
-                    onClick={() => setNotebookFilter('all')}
+                    leadingIcon={<Pencil className="w-3 h-3" />}
+                    onClick={() => openRenameFolderDialog(notebookFilter)}
+                  />
+                  <DaywellButton
+                    label="Delete"
+                    variant="outlined"
+                    size="compact"
+                    leadingIcon={<Trash2 className="w-3 h-3" />}
+                    onClick={() => setConfirmDeleteFolder(notebookFilter)}
                   />
                 </div>
               </div>
             )}
-          </div>
 
-          {/* Tag Filter Strip */}
-          {(availableFilterTags.length > 0 || tagFilter !== 'all') && (
-            <div
-              className="flex items-center gap-1.5 overflow-x-auto pb-0.5"
-              role="group"
-              aria-label="Filter by tag"
-            >
-              <button
-                type="button"
-                aria-pressed={tagFilter === 'all'}
-                onClick={() => setTagFilter('all')}
-                className={`min-h-[32px] text-[11px] px-2.5 py-1 rounded-[var(--dw-radius-full)] font-semibold transition-all shrink-0 flex items-center gap-1 cursor-pointer ${
-                  tagFilter === 'all'
-                    ? 'bg-[var(--dw-primary-container)] text-[var(--dw-on-primary-container)] border border-[var(--dw-primary)] font-bold'
-                    : 'bg-[var(--dw-surface-subtle)] text-[var(--dw-text-secondary)] border border-[var(--dw-border)]'
-                }`}
-              >
-                <Tag className="w-3 h-3" />
-                All Tags
-              </button>
-              {availableFilterTags.map((tag) => {
-                const isSelected = tagFilter.toLowerCase() === tag.toLowerCase();
-                return (
-                  <button
-                    key={tag}
-                    type="button"
-                    aria-pressed={isSelected}
-                    onClick={() => setTagFilter(isSelected ? 'all' : tag)}
-                    className={`min-h-[32px] text-[11px] px-2.5 py-1 rounded-[var(--dw-radius-full)] font-semibold transition-all shrink-0 cursor-pointer ${
-                      isSelected
-                        ? 'bg-[var(--dw-primary-container)] text-[var(--dw-on-primary-container)] border border-[var(--dw-primary)] font-bold'
-                        : 'bg-[var(--dw-card)] text-[var(--dw-text-secondary)] border border-[var(--dw-border)]'
-                    }`}
+            {isFilterDrawerOpen && (
+              <div className="p-2.5 rounded-[var(--dw-radius-md)] bg-[var(--dw-surface-subtle)] border border-[var(--dw-border)] space-y-2">
+                {(availableFilterTags.length > 0 || tagFilter !== 'all') && (
+                  <div
+                    className="flex items-center gap-1.5 overflow-x-auto pb-0.5"
+                    role="group"
+                    aria-label="Filter by tag"
                   >
-                    #{tag}
-                  </button>
-                );
-              })}
-            </div>
-          )}
+                    <button
+                      type="button"
+                      aria-pressed={tagFilter === 'all'}
+                      onClick={() => setTagFilter('all')}
+                      className={`min-h-[30px] text-[11px] px-2.5 py-1 rounded-[var(--dw-radius-full)] font-semibold transition-all shrink-0 flex items-center gap-1 cursor-pointer ${
+                        tagFilter === 'all'
+                          ? 'bg-[var(--dw-primary-container)] text-[var(--dw-on-primary-container)] border border-[var(--dw-primary)] font-bold'
+                          : 'bg-[var(--dw-card)] text-[var(--dw-text-secondary)] border border-[var(--dw-border)]'
+                      }`}
+                    >
+                      <Tag className="w-3 h-3" />
+                      All Tags
+                    </button>
+                    {availableFilterTags.map((tag) => {
+                      const isSelected = tagFilter.toLowerCase() === tag.toLowerCase();
+                      return (
+                        <button
+                          key={tag}
+                          type="button"
+                          aria-pressed={isSelected}
+                          onClick={() => setTagFilter(isSelected ? 'all' : tag)}
+                          className={`min-h-[30px] text-[11px] px-2.5 py-1 rounded-[var(--dw-radius-full)] font-semibold transition-all shrink-0 cursor-pointer ${
+                            isSelected
+                              ? 'bg-[var(--dw-primary-container)] text-[var(--dw-on-primary-container)] border border-[var(--dw-primary)] font-bold'
+                              : 'bg-[var(--dw-card)] text-[var(--dw-text-secondary)] border border-[var(--dw-border)]'
+                          }`}
+                        >
+                          #{tag}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
 
-          {/* Date Filter, Sort & List/Grid View Controls */}
-          <div className="flex items-center justify-between gap-2 flex-wrap">
-            <div className="flex items-center gap-2 flex-wrap">
-              <select
-                aria-label="Filter by date"
-                value={dateFilter}
-                onChange={(e) => setDateFilter(e.target.value as NoteDateFilterMode)}
-                className="min-h-[36px] rounded-[var(--dw-radius-md)] bg-[var(--dw-card)] text-[var(--dw-text-primary)] border border-[var(--dw-border)] px-2.5 py-1 text-xs font-medium outline-none focus:border-[var(--dw-primary)]"
-              >
-                <option value="all">Any date</option>
-                <option value="updated_7d">Updated last 7 days</option>
-                <option value="updated_30d">Updated last 30 days</option>
-                <option value="created_7d">Created last 7 days</option>
-                <option value="created_30d">Created last 30 days</option>
-              </select>
-              <select
-                aria-label="Sort notes"
-                value={sortBy}
-                onChange={(e) => setSortBy(e.target.value as NoteSortMode)}
-                className="min-h-[36px] rounded-[var(--dw-radius-md)] bg-[var(--dw-card)] text-[var(--dw-text-primary)] border border-[var(--dw-border)] px-2.5 py-1 text-xs font-medium outline-none focus:border-[var(--dw-primary)]"
-              >
-                <option value="recent">Sort: Recently updated</option>
-                <option value="created">Sort: Recently created</option>
-                <option value="alpha">Sort: Alphabetical (A–Z)</option>
-                <option value="oldest">Sort: Oldest first</option>
-              </select>
-            </div>
-            <DaywellIconButton
-              label={viewMode === 'grid' ? 'Switch to List view' : 'Switch to Grid view'}
-              size="compact"
-              tone="muted"
-              onClick={() => setViewMode((m) => (m === 'grid' ? 'list' : 'grid'))}
-              icon={
-                viewMode === 'grid' ? (
-                  <List className="w-4 h-4" />
-                ) : (
-                  <LayoutGrid className="w-4 h-4" />
-                )
-              }
-            />
+                <div className="flex items-center gap-2 flex-wrap">
+                  <select
+                    aria-label="Filter by date"
+                    value={dateFilter}
+                    onChange={(e) => setDateFilter(e.target.value as NoteDateFilterMode)}
+                    className="min-h-[34px] rounded-[var(--dw-radius-md)] bg-[var(--dw-card)] text-[var(--dw-text-primary)] border border-[var(--dw-border)] px-2.5 py-1 text-xs font-medium outline-none focus:border-[var(--dw-primary)]"
+                  >
+                    <option value="all">Any date</option>
+                    <option value="updated_7d">Updated last 7 days</option>
+                    <option value="updated_30d">Updated last 30 days</option>
+                    <option value="created_7d">Created last 7 days</option>
+                    <option value="created_30d">Created last 30 days</option>
+                  </select>
+                  <select
+                    aria-label="Sort notes"
+                    value={sortBy}
+                    onChange={(e) => setSortBy(e.target.value as NoteSortMode)}
+                    className="min-h-[34px] rounded-[var(--dw-radius-md)] bg-[var(--dw-card)] text-[var(--dw-text-primary)] border border-[var(--dw-border)] px-2.5 py-1 text-xs font-medium outline-none focus:border-[var(--dw-primary)]"
+                  >
+                    <option value="recent">Sort: Recently updated</option>
+                    <option value="created">Sort: Recently created</option>
+                    <option value="alpha">Sort: Alphabetical (A–Z)</option>
+                    <option value="oldest">Sort: Oldest first</option>
+                  </select>
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Active Filter Summary */}
@@ -2510,7 +2558,7 @@ export function DaywellNotesModule({
                         />
                       </div>
                     ) : (
-                      <div className="flex items-center gap-1 shrink-0">
+                      <div className="flex items-center gap-0.5 shrink-0">
                         <DaywellIconButton
                           label={note.isFavorite ? 'Remove favorite' : 'Favorite note'}
                           aria-pressed={Boolean(note.isFavorite)}
@@ -2527,13 +2575,6 @@ export function DaywellNotesModule({
                           }
                         />
                         <DaywellIconButton
-                          label={`Export ${displayTitle} as Markdown (.md)`}
-                          size="compact"
-                          tone="muted"
-                          onClick={(e) => handleExportNoteMarkdown(note.id, e)}
-                          icon={<Download className="w-3.5 h-3.5" />}
-                        />
-                        <DaywellIconButton
                           label={note.isPinned ? 'Unpin note' : 'Pin note to top'}
                           aria-pressed={Boolean(note.isPinned)}
                           size="compact"
@@ -2541,7 +2582,6 @@ export function DaywellNotesModule({
                           onClick={(e) => togglePin(note.id, e)}
                           icon={<Pin className="w-3.5 h-3.5" />}
                         />
-                        <ArrowUpRight className="w-4 h-4 text-[var(--dw-text-muted)] group-hover:text-[var(--dw-primary)]" />
                       </div>
                     )}
                   </div>
@@ -2556,151 +2596,93 @@ export function DaywellNotesModule({
                     </p>
                   )}
 
-                  {note.linkedModule === 'tasks' && note.linkedId && (() => {
-                    const linkedTask = getLinkedTaskForNote(note, effectiveTasks);
-                    if (linkedTask) {
-                      return (
-                        <div className="flex items-center flex-wrap gap-1.5 pt-0.5">
-                          {onNavigateToTask ? (
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                onNavigateToTask(linkedTask.id);
-                              }}
-                              className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-[var(--dw-radius-sm)] bg-[var(--dw-primary-container)] text-[var(--dw-on-primary-container)] hover:opacity-90 cursor-pointer max-w-full"
-                              title={`Open linked task: ${linkedTask.title}`}
-                            >
-                              <CheckSquare className="w-3 h-3 shrink-0" />
-                              <span className="truncate">Task: {linkedTask.title}</span>
-                              <ArrowUpRight className="w-3 h-3 shrink-0" />
-                            </button>
-                          ) : (
-                            <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-[var(--dw-radius-sm)] bg-[var(--dw-surface-subtle)] border border-[var(--dw-border)] text-[var(--dw-text-secondary)] max-w-full">
-                              <CheckSquare className="w-3 h-3 shrink-0 text-[var(--dw-primary)]" />
-                              <span className="truncate">Task: {linkedTask.title}</span>
-                            </span>
-                          )}
-                          {linkedTask.isArchived && (
-                            <DaywellStatusBadge label="Archived" tone="neutral" showIcon={false} />
-                          )}
-                        </div>
-                      );
-                    }
-                    return (
-                      <div className="flex items-center gap-1.5 pt-0.5">
-                        <span className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-[var(--dw-radius-sm)] bg-[var(--dw-surface-subtle)] border border-[var(--dw-border)] text-[var(--dw-text-muted)]">
-                          <Link2 className="w-3 h-3 shrink-0" />
-                          <span>Linked task unavailable</span>
-                        </span>
-                      </div>
-                    );
-                  })()}
-
-                  {note.linkedModule === 'calendar' && note.linkedId && (() => {
-                    const linkedEvent = getLinkedCalendarEventForNote(
-                      note,
-                      effectiveCalendarEvents
-                    );
-                    if (linkedEvent) {
-                      return (
-                        <div className="flex items-center flex-wrap gap-1.5 pt-0.5">
-                          {onNavigateToCalendarEvent ? (
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                onNavigateToCalendarEvent(linkedEvent);
-                              }}
-                              className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-[var(--dw-radius-sm)] bg-[var(--dw-info-container)] text-[var(--dw-on-info-container)] hover:opacity-90 cursor-pointer max-w-full"
-                              title={`Open linked event: ${linkedEvent.title}`}
-                            >
-                              <CalendarIcon className="w-3 h-3 shrink-0" />
-                              <span className="truncate">
-                                Event: {linkedEvent.title}
-                              </span>
-                              <ArrowUpRight className="w-3 h-3 shrink-0" />
-                            </button>
-                          ) : (
-                            <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-[var(--dw-radius-sm)] bg-[var(--dw-surface-subtle)] border border-[var(--dw-border)] text-[var(--dw-text-secondary)] max-w-full">
-                              <CalendarIcon className="w-3 h-3 shrink-0 text-[var(--dw-primary)]" />
-                              <span className="truncate">
-                                Event: {linkedEvent.title}
-                              </span>
-                            </span>
-                          )}
-                          {linkedEvent.date && (
-                            <DaywellStatusBadge
-                              label={linkedEvent.date}
-                              tone="neutral"
-                              showIcon={false}
-                            />
-                          )}
-                        </div>
-                      );
-                    }
-                    return (
-                      <div className="flex items-center gap-1.5 pt-0.5">
-                        <span className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-[var(--dw-radius-sm)] bg-[var(--dw-surface-subtle)] border border-[var(--dw-border)] text-[var(--dw-text-muted)]">
-                          <CalendarIcon className="w-3 h-3 shrink-0" />
-                          <span>Linked event unavailable</span>
-                        </span>
-                      </div>
-                    );
-                  })()}
-
-                  {note.projectId && (() => {
-                    const linkedProject = getProjectForNote(
-                      note,
-                      effectiveProjects
-                    );
-                    if (linkedProject) {
-                      return (
-                        <div className="flex items-center flex-wrap gap-1.5 pt-0.5">
-                          <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-[var(--dw-radius-sm)] bg-[var(--dw-surface-subtle)] border border-[var(--dw-border)] text-[var(--dw-text-secondary)] max-w-full">
-                            <Layers className="w-3 h-3 shrink-0 text-[var(--dw-primary)]" />
+                  {(note.linkedModule === 'tasks' || note.linkedModule === 'calendar' || note.projectId) && (
+                    <div className="flex items-center flex-wrap gap-1.5 pt-0.5">
+                      {note.linkedModule === 'tasks' && note.linkedId && (() => {
+                        const linkedTask = getLinkedTaskForNote(note, effectiveTasks);
+                        return linkedTask && onNavigateToTask ? (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onNavigateToTask(linkedTask.id);
+                            }}
+                            className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-[var(--dw-radius-sm)] bg-[var(--dw-primary-container)] text-[var(--dw-on-primary-container)] hover:opacity-90 cursor-pointer max-w-full"
+                            title={`Open linked task: ${linkedTask.title}`}
+                          >
+                            <CheckSquare className="w-3 h-3 shrink-0" />
+                            <span className="truncate">Task: {linkedTask.title}</span>
+                          </button>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-[var(--dw-radius-sm)] bg-[var(--dw-surface-subtle)] border border-[var(--dw-border)] text-[var(--dw-text-secondary)] max-w-full">
+                            <CheckSquare className="w-3 h-3 shrink-0 text-[var(--dw-primary)]" />
                             <span className="truncate">
-                              Project: {linkedProject.title}
+                              {linkedTask ? `Task: ${linkedTask.title}` : 'Linked task unavailable'}
                             </span>
                           </span>
-                          {linkedProject.isArchived && (
-                            <DaywellStatusBadge
-                              label="Archived"
-                              tone="neutral"
-                              showIcon={false}
-                            />
-                          )}
-                        </div>
-                      );
-                    }
-                    return (
-                      <div className="flex items-center gap-1.5 pt-0.5">
-                        <span className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-[var(--dw-radius-sm)] bg-[var(--dw-surface-subtle)] border border-[var(--dw-border)] text-[var(--dw-text-muted)]">
-                          <Layers className="w-3 h-3 shrink-0" />
-                          <span>Project unavailable</span>
-                        </span>
-                      </div>
-                    );
-                  })()}
+                        );
+                      })()}
+
+                      {note.linkedModule === 'calendar' && note.linkedId && (() => {
+                        const linkedEvent = getLinkedCalendarEventForNote(
+                          note,
+                          effectiveCalendarEvents
+                        );
+                        return linkedEvent && onNavigateToCalendarEvent ? (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onNavigateToCalendarEvent(linkedEvent);
+                            }}
+                            className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-[var(--dw-radius-sm)] bg-[var(--dw-info-container)] text-[var(--dw-on-info-container)] hover:opacity-90 cursor-pointer max-w-full"
+                            title={`Open linked event: ${linkedEvent.title}`}
+                          >
+                            <CalendarIcon className="w-3 h-3 shrink-0" />
+                            <span className="truncate">Event: {linkedEvent.title}</span>
+                          </button>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-[var(--dw-radius-sm)] bg-[var(--dw-surface-subtle)] border border-[var(--dw-border)] text-[var(--dw-text-secondary)] max-w-full">
+                            <CalendarIcon className="w-3 h-3 shrink-0 text-[var(--dw-primary)]" />
+                            <span className="truncate">
+                              {linkedEvent ? `Event: ${linkedEvent.title}` : 'Linked event unavailable'}
+                            </span>
+                          </span>
+                        );
+                      })()}
+
+                      {note.projectId && (() => {
+                        const linkedProject = getProjectForNote(note, effectiveProjects);
+                        return (
+                          <span className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-[var(--dw-radius-sm)] bg-[var(--dw-surface-subtle)] border border-[var(--dw-border)] text-[var(--dw-text-secondary)] max-w-full">
+                            <Layers className="w-3 h-3 shrink-0 text-[var(--dw-primary)]" />
+                            <span className="truncate">
+                              {linkedProject ? linkedProject.title : 'Project unavailable'}
+                            </span>
+                          </span>
+                        );
+                      })()}
+                    </div>
+                  )}
                   </div>
 
-                  <div className="flex items-center justify-between gap-2 text-[10px] text-[var(--dw-text-muted)] pt-1.5 border-t border-[var(--dw-divider)]">
+                  <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--dw-text-muted)] pt-1.5 border-t border-[var(--dw-divider)]">
                     <div className="flex items-center gap-1.5 flex-wrap min-w-0">
                       {trashed ? (
                         <DaywellStatusBadge label={note.notebook} tone="neutral" showIcon={false} />
                       ) : (
                         <div
-                          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[var(--dw-radius-sm)] bg-[var(--dw-surface-subtle)] border border-[var(--dw-border)]"
+                          className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--dw-text-secondary)]"
                           onClick={(e) => e.stopPropagation()}
                         >
-                          <Folder className="w-2.5 h-2.5 text-[var(--dw-primary)] shrink-0" />
+                          <Folder className="w-3 h-3 text-[var(--dw-primary)] shrink-0" />
                           <select
                             aria-label={`Move ${displayTitle} to folder`}
                             value={note.notebook}
                             onChange={(e) =>
                               handleMoveCardNoteToFolder(note, e.target.value)
                             }
-                            className="bg-transparent text-[11px] font-semibold text-[var(--dw-text-primary)] outline-none cursor-pointer"
+                            className="bg-transparent text-[11px] font-medium text-[var(--dw-text-secondary)] outline-none cursor-pointer"
                           >
                             {cardNotebooks.map((nb) => (
                               <option key={nb} value={nb}>
@@ -2853,383 +2835,329 @@ export function DaywellNotesModule({
             </div>
           </div>
 
-          {/* Folder & Tags Bar */}
-          <div className="space-y-2">
-            <div className="flex items-center gap-2 flex-wrap text-xs">
-              <div className="flex items-center gap-1.5 bg-[var(--dw-surface-subtle)] px-2.5 py-1.5 rounded-[var(--dw-radius-md)] border border-[var(--dw-border)]">
-                <Folder className="w-3.5 h-3.5 text-[var(--dw-text-muted)]" />
-                <select
-                  aria-label="Note collection"
-                  value={editNotebook}
-                  onChange={(e) => setEditNotebook(e.target.value)}
-                  className="bg-transparent text-xs font-semibold text-[var(--dw-text-primary)] outline-none cursor-pointer"
-                >
-                  {editorNotebooks.map((nb) => (
-                    <option key={nb} value={nb}>
-                      {nb}
-                    </option>
-                  ))}
-                </select>
-                <button
-                  type="button"
-                  aria-label="New folder"
-                  title="New folder"
-                  onClick={() => openCreateFolderDialog('editor')}
-                  className="ml-1 p-0.5 rounded-[var(--dw-radius-sm)] text-[var(--dw-primary)] hover:bg-[var(--dw-card)] cursor-pointer"
-                >
-                  <FolderPlus className="w-3.5 h-3.5" />
-                </button>
-              </div>
+          {/* Title Input (always directly editable & prominent) */}
+          <input
+            type="text"
+            value={editTitle}
+            maxLength={MAX_NOTE_TITLE_LENGTH}
+            onChange={(e) => setEditTitle(e.target.value)}
+            placeholder="Note Title"
+            className="w-full dw-type-heading bg-transparent border-none outline-none text-[var(--dw-text-primary)] placeholder:text-[var(--dw-text-muted)]"
+          />
 
-              {editTags.map((t) => (
-                <span
-                  key={t}
-                  className="inline-flex items-center gap-1 bg-[var(--dw-primary-container)] text-[var(--dw-on-primary-container)] px-2 py-0.5 rounded-[var(--dw-radius-sm)] text-[11px] font-semibold"
-                >
-                  #{t}
-                  <button
-                    type="button"
-                    aria-label={`Remove tag ${t}`}
-                    onClick={() => handleRemoveTag(t)}
-                    className="hover:text-[var(--dw-error)] cursor-pointer"
+          {/* Compact Metadata, Active Links & Progressive "Organize & link" Strip */}
+          <div className="space-y-2 pb-1 border-b border-[var(--dw-divider)]">
+            <div className="flex items-center justify-between gap-2 flex-wrap text-xs">
+              <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+                <div className="inline-flex items-center gap-1 bg-[var(--dw-surface-subtle)] px-2 py-1 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)]">
+                  <Folder className="w-3.5 h-3.5 text-[var(--dw-text-muted)]" />
+                  <select
+                    aria-label="Note collection"
+                    value={editNotebook}
+                    onChange={(e) => setEditNotebook(e.target.value)}
+                    className="bg-transparent text-xs font-semibold text-[var(--dw-text-primary)] outline-none cursor-pointer"
                   >
-                    <X className="w-3 h-3" />
-                  </button>
-                </span>
-              ))}
+                    {editorNotebooks.map((nb) => (
+                      <option key={nb} value={nb}>
+                        {nb}
+                      </option>
+                    ))}
+                  </select>
+                </div>
 
-              <div className="inline-flex items-center gap-1">
-                <input
-                  type="text"
-                  placeholder="+ tag"
-                  aria-label="Add tag"
-                  value={tagInput}
-                  onChange={(e) => setTagInput(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      handleAddTag();
-                    }
-                  }}
-                  className="w-24 px-2 py-1 text-[11px] bg-transparent border-b border-[var(--dw-border)] outline-none text-[var(--dw-text-secondary)] focus:border-[var(--dw-primary)]"
-                />
-                {tagInput.trim().length > 0 && (
-                  <DaywellButton
-                    label="Add"
-                    variant="tonal"
-                    size="compact"
-                    onClick={() => handleAddTag()}
-                  />
-                )}
+                {editTags.map((t) => (
+                  <span
+                    key={t}
+                    className="inline-flex items-center gap-1 bg-[var(--dw-primary-container)] text-[var(--dw-on-primary-container)] px-2 py-0.5 rounded-[var(--dw-radius-sm)] text-[11px] font-semibold"
+                  >
+                    #{t}
+                    <button
+                      type="button"
+                      aria-label={`Remove tag ${t}`}
+                      onClick={() => handleRemoveTag(t)}
+                      className="hover:text-[var(--dw-error)] cursor-pointer"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </span>
+                ))}
+
+                {editProjectId && (() => {
+                  const activeProject =
+                    effectiveProjects.find((p) => p.id === editProjectId) ?? null;
+                  return (
+                    <span className="inline-flex items-center gap-1 bg-[var(--dw-surface-subtle)] border border-[var(--dw-border)] px-2 py-0.5 rounded-[var(--dw-radius-sm)] text-[11px] font-semibold text-[var(--dw-text-primary)]">
+                      <Layers className="w-3 h-3 text-[var(--dw-primary)] shrink-0" />
+                      <span>
+                        {activeProject ? activeProject.title : 'Project unavailable'}
+                      </span>
+                      <button
+                        type="button"
+                        aria-label="Remove project"
+                        onClick={() => handleChangeNoteProject(selectedNoteId, '')}
+                        className="hover:text-[var(--dw-error)] cursor-pointer"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </span>
+                  );
+                })()}
+
+                {!isCurrentNewDraftBlank &&
+                  currentEditorNote?.linkedModule === 'tasks' &&
+                  currentEditorNote.linkedId &&
+                  (() => {
+                    const linkedTask = getLinkedTaskForNote(
+                      currentEditorNote,
+                      effectiveTasks
+                    );
+                    return (
+                      <span className="inline-flex items-center gap-1 bg-[var(--dw-primary-container)] text-[var(--dw-on-primary-container)] px-2 py-0.5 rounded-[var(--dw-radius-sm)] text-[11px] font-semibold">
+                        <CheckSquare className="w-3 h-3 shrink-0" />
+                        <span>
+                          {linkedTask ? linkedTask.title : 'Linked task unavailable'}
+                        </span>
+                        {linkedTask && onNavigateToTask && (
+                          <button
+                            type="button"
+                            aria-label="Open Task"
+                            onClick={() => {
+                              commitEditorDraftToNote();
+                              onNavigateToTask(linkedTask.id);
+                            }}
+                            className="hover:opacity-80 cursor-pointer"
+                          >
+                            <ArrowUpRight className="w-3 h-3" />
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          aria-label="Unlink task"
+                          onClick={() => handleUnlinkTaskFromNote(currentEditorNote.id)}
+                          className="hover:text-[var(--dw-error)] cursor-pointer"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </span>
+                    );
+                  })()}
+
+                {!isCurrentNewDraftBlank &&
+                  currentEditorNote?.linkedModule === 'calendar' &&
+                  currentEditorNote.linkedId &&
+                  (() => {
+                    const linkedEvent = getLinkedCalendarEventForNote(
+                      currentEditorNote,
+                      effectiveCalendarEvents
+                    );
+                    return (
+                      <span
+                        title="Linked Event"
+                        className="inline-flex items-center gap-1 bg-[var(--dw-info-container)] text-[var(--dw-on-info-container)] px-2 py-0.5 rounded-[var(--dw-radius-sm)] text-[11px] font-semibold"
+                      >
+                        <CalendarIcon className="w-3 h-3 shrink-0" />
+                        <span>
+                          {linkedEvent
+                            ? `Linked Event: ${linkedEvent.title}`
+                            : 'Linked event unavailable'}
+                        </span>
+                        {linkedEvent && onNavigateToCalendarEvent && (
+                          <button
+                            type="button"
+                            aria-label="Open Event"
+                            onClick={() => {
+                              commitEditorDraftToNote();
+                              onNavigateToCalendarEvent(linkedEvent);
+                            }}
+                            className="hover:opacity-80 cursor-pointer"
+                          >
+                            <ArrowUpRight className="w-3 h-3" />
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          aria-label="Unlink event"
+                          onClick={() =>
+                            handleUnlinkCalendarEventFromNote(currentEditorNote.id)
+                          }
+                          className="hover:text-[var(--dw-error)] cursor-pointer"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </span>
+                    );
+                  })()}
               </div>
+
+              <button
+                type="button"
+                aria-expanded={showOrganizePanel}
+                onClick={() => setShowOrganizePanel((prev) => !prev)}
+                className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--dw-primary)] hover:opacity-80 cursor-pointer shrink-0 py-1"
+              >
+                <span>Organize &amp; link</span>
+                {showOrganizePanel ? (
+                  <ChevronUp className="w-3.5 h-3.5" />
+                ) : (
+                  <ChevronDown className="w-3.5 h-3.5" />
+                )}
+              </button>
             </div>
 
-            {reusableTagSuggestions.length > 0 && (
-              <div className="flex items-center gap-1.5 flex-wrap text-[11px]">
-                <span className="text-[var(--dw-text-muted)] font-medium">
-                  Reuse tag:
-                </span>
-                {reusableTagSuggestions.slice(0, 8).map((tag) => (
+            {showOrganizePanel && (
+              <div className="p-2.5 rounded-[var(--dw-radius-md)] bg-[var(--dw-surface-subtle)] border border-[var(--dw-border)] space-y-2.5 text-xs">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div className="inline-flex items-center gap-1.5">
+                    <input
+                      type="text"
+                      placeholder="+ Add tag"
+                      aria-label="Add tag"
+                      value={tagInput}
+                      onChange={(e) => setTagInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          handleAddTag();
+                        }
+                      }}
+                      className="w-28 px-2 py-1 text-xs bg-[var(--dw-card)] rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] outline-none text-[var(--dw-text-primary)] focus:border-[var(--dw-primary)]"
+                    />
+                    {tagInput.trim().length > 0 && (
+                      <DaywellButton
+                        label="Add"
+                        variant="tonal"
+                        size="compact"
+                        onClick={() => handleAddTag()}
+                      />
+                    )}
+                  </div>
                   <button
-                    key={tag}
                     type="button"
-                    onClick={() => handleAddTag(tag)}
-                    className="px-2 py-0.5 rounded-[var(--dw-radius-full)] bg-[var(--dw-surface-subtle)] border border-[var(--dw-border)] text-[var(--dw-text-secondary)] hover:border-[var(--dw-primary)] hover:text-[var(--dw-primary)] font-medium cursor-pointer"
+                    onClick={() => openCreateFolderDialog('editor')}
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--dw-primary)] hover:opacity-80 cursor-pointer"
                   >
-                    + #{tag}
+                    <FolderPlus className="w-3.5 h-3.5" />
+                    <span>New folder</span>
                   </button>
-                ))}
+                </div>
+
+                {reusableTagSuggestions.length > 0 && (
+                  <div className="flex items-center gap-1.5 flex-wrap text-[11px]">
+                    <span className="text-[var(--dw-text-muted)] font-medium">
+                      Reuse tag:
+                    </span>
+                    {reusableTagSuggestions.slice(0, 8).map((tag) => (
+                      <button
+                        key={tag}
+                        type="button"
+                        onClick={() => handleAddTag(tag)}
+                        className="px-2 py-0.5 rounded-[var(--dw-radius-full)] bg-[var(--dw-card)] border border-[var(--dw-border)] text-[var(--dw-text-secondary)] hover:border-[var(--dw-primary)] hover:text-[var(--dw-primary)] font-medium cursor-pointer"
+                      >
+                        + #{tag}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {(() => {
+                  const activeProject = editProjectId
+                    ? effectiveProjects.find((p) => p.id === editProjectId) ?? null
+                    : null;
+                  const selectOptions =
+                    activeProject && activeProject.isArchived
+                      ? [activeProject, ...selectableProjects]
+                      : selectableProjects;
+                  if (selectOptions.length === 0 && !editProjectId) return null;
+                  return (
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[var(--dw-text-secondary)] font-medium flex items-center gap-1.5">
+                        <Layers className="w-3.5 h-3.5 text-[var(--dw-text-muted)]" />
+                        Project
+                      </span>
+                      <select
+                        aria-label="Associate note with project"
+                        value={activeProject ? activeProject.id : ''}
+                        onChange={(e) =>
+                          handleChangeNoteProject(selectedNoteId, e.target.value)
+                        }
+                        className="bg-[var(--dw-card)] border border-[var(--dw-border)] rounded-[var(--dw-radius-sm)] px-2 py-1 text-xs font-semibold text-[var(--dw-text-primary)] outline-none max-w-[200px] cursor-pointer"
+                      >
+                        <option value="">No project</option>
+                        {selectOptions.map((proj) => (
+                          <option key={proj.id} value={proj.id}>
+                            {proj.isArchived ? `${proj.title} (Archived)` : proj.title}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  );
+                })()}
+
+                {!isCurrentNewDraftBlank &&
+                  !currentEditorNote?.linkedModule &&
+                  (selectableTasks.length > 0 || effectiveCalendarEvents.length > 0) && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {selectableTasks.length > 0 && (
+                        <label className="space-y-1">
+                          <span className="block text-[10px] font-semibold text-[var(--dw-text-muted)]">
+                            Task link
+                          </span>
+                          <select
+                            aria-label="Link note to task"
+                            value=""
+                            onChange={(e) => {
+                              if (e.target.value) {
+                                handleLinkTaskToNote(selectedNoteId, e.target.value);
+                              }
+                            }}
+                            className="w-full bg-[var(--dw-card)] border border-[var(--dw-border)] rounded-[var(--dw-radius-sm)] px-2 py-1 text-xs font-semibold text-[var(--dw-text-primary)] outline-none cursor-pointer"
+                          >
+                            <option value="">Link to a task...</option>
+                            {selectableTasks.map((t) => (
+                              <option key={t.id} value={t.id}>
+                                {t.title}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      )}
+                      {effectiveCalendarEvents.length > 0 && (
+                        <label className="space-y-1">
+                          <span className="block text-[10px] font-semibold text-[var(--dw-text-muted)]">
+                            Event link
+                          </span>
+                          <select
+                            aria-label="Link note to calendar event"
+                            value=""
+                            onChange={(e) => {
+                              if (e.target.value) {
+                                handleLinkCalendarEventToNote(
+                                  selectedNoteId,
+                                  e.target.value
+                                );
+                              }
+                            }}
+                            className="w-full bg-[var(--dw-card)] border border-[var(--dw-border)] rounded-[var(--dw-radius-sm)] px-2 py-1 text-xs font-semibold text-[var(--dw-text-primary)] outline-none cursor-pointer"
+                          >
+                            <option value="">Link to an event...</option>
+                            {effectiveCalendarEvents.map((ev) => (
+                              <option key={ev.id} value={ev.id}>
+                                {ev.title} ({ev.date})
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      )}
+                    </div>
+                  )}
               </div>
             )}
           </div>
 
-          {/* Project Bar */}
-          {(() => {
-            const activeProject = editProjectId
-              ? effectiveProjects.find((p) => p.id === editProjectId) ?? null
-              : null;
-            const isMissingProject = Boolean(editProjectId && !activeProject);
-            const hasProjectChoices =
-              selectableProjects.length > 0 || Boolean(editProjectId);
-            if (!hasProjectChoices) return null;
-            const selectOptions =
-              activeProject && activeProject.isArchived
-                ? [activeProject, ...selectableProjects]
-                : selectableProjects;
-            return (
-              <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-[var(--dw-surface-subtle)] rounded-[var(--dw-radius-md)] border border-[var(--dw-border)] text-xs">
-                <div className="flex items-center gap-2 min-w-0">
-                  <Layers
-                    className={`w-3.5 h-3.5 shrink-0 ${
-                      isMissingProject
-                        ? 'text-[var(--dw-text-muted)]'
-                        : 'text-[var(--dw-primary)]'
-                    }`}
-                  />
-                  <div className="min-w-0">
-                    <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--dw-text-muted)]">
-                      Project
-                    </div>
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <span
-                        className={`text-xs font-semibold truncate ${
-                          isMissingProject
-                            ? 'text-[var(--dw-text-muted)]'
-                            : 'text-[var(--dw-text-primary)]'
-                        }`}
-                      >
-                        {editProjectId
-                          ? activeProject
-                            ? activeProject.title
-                            : 'Project unavailable'
-                          : 'None'}
-                      </span>
-                      {activeProject?.isArchived && (
-                        <DaywellStatusBadge
-                          label="Archived"
-                          tone="neutral"
-                          showIcon={false}
-                        />
-                      )}
-                    </div>
-                  </div>
-                </div>
-                <div className="flex items-center gap-1.5 shrink-0">
-                  {selectOptions.length > 0 && (
-                    <select
-                      aria-label="Associate note with project"
-                      value={activeProject ? activeProject.id : ''}
-                      onChange={(e) =>
-                        handleChangeNoteProject(selectedNoteId, e.target.value)
-                      }
-                      className="bg-transparent text-xs font-semibold text-[var(--dw-text-primary)] outline-none max-w-[200px] cursor-pointer"
-                    >
-                      <option value="">No project</option>
-                      {selectOptions.map((proj) => (
-                        <option key={proj.id} value={proj.id}>
-                          {proj.isArchived
-                            ? `${proj.title} (Archived)`
-                            : proj.title}
-                        </option>
-                      ))}
-                    </select>
-                  )}
-                  {editProjectId && (
-                    <DaywellButton
-                      label="Remove"
-                      variant="outlined"
-                      size="compact"
-                      leadingIcon={<Unlink className="w-3 h-3" />}
-                      onClick={() => handleChangeNoteProject(selectedNoteId, '')}
-                    />
-                  )}
-                </div>
-              </div>
-            );
-          })()}
-
-          {/* Linked Task / Linked Calendar Event Bar */}
-          {!isCurrentNewDraftBlank && (
-            currentEditorNote?.linkedModule === 'tasks' && currentEditorNote.linkedId ? (() => {
-              const linkedTask = getLinkedTaskForNote(currentEditorNote, effectiveTasks);
-              return (
-                <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-[var(--dw-surface-subtle)] rounded-[var(--dw-radius-md)] border border-[var(--dw-border)]">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <CheckSquare className="w-4 h-4 text-[var(--dw-primary)] shrink-0" />
-                    <div className="min-w-0">
-                      <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--dw-text-muted)]">
-                        Linked Task
-                      </div>
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <span className="text-xs font-semibold text-[var(--dw-text-primary)] truncate">
-                          {linkedTask ? linkedTask.title : 'Linked task unavailable'}
-                        </span>
-                        {linkedTask?.isArchived && (
-                          <DaywellStatusBadge label="Archived" tone="neutral" showIcon={false} />
-                        )}
-                        {linkedTask && (linkedTask.completed || linkedTask.status === 'completed') && (
-                          <DaywellStatusBadge label="Done" tone="success" showIcon={false} />
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    {linkedTask && onNavigateToTask && (
-                      <DaywellButton
-                        label="Open Task"
-                        variant="tonal"
-                        size="compact"
-                        trailingIcon={<ArrowUpRight className="w-3.5 h-3.5" />}
-                        onClick={() => {
-                          commitEditorDraftToNote();
-                          onNavigateToTask(linkedTask.id);
-                        }}
-                      />
-                    )}
-                    <DaywellButton
-                      label="Unlink"
-                      variant="outlined"
-                      size="compact"
-                      leadingIcon={<Unlink className="w-3 h-3" />}
-                      onClick={() => handleUnlinkTaskFromNote(currentEditorNote.id)}
-                    />
-                  </div>
-                </div>
-              );
-            })() : currentEditorNote?.linkedModule === 'calendar' && currentEditorNote.linkedId ? (() => {
-              const linkedEvent = getLinkedCalendarEventForNote(
-                currentEditorNote,
-                effectiveCalendarEvents
-              );
-              return (
-                <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-[var(--dw-surface-subtle)] rounded-[var(--dw-radius-md)] border border-[var(--dw-border)]">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <CalendarIcon className="w-4 h-4 text-[var(--dw-primary)] shrink-0" />
-                    <div className="min-w-0">
-                      <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--dw-text-muted)]">
-                        Linked Event
-                      </div>
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <span className="text-xs font-semibold text-[var(--dw-text-primary)] truncate">
-                          {linkedEvent
-                            ? linkedEvent.title
-                            : 'Linked event unavailable'}
-                        </span>
-                        {linkedEvent?.date && (
-                          <DaywellStatusBadge
-                            label={linkedEvent.date}
-                            tone="neutral"
-                            showIcon={false}
-                          />
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    {linkedEvent && onNavigateToCalendarEvent && (
-                      <DaywellButton
-                        label="Open Event"
-                        variant="tonal"
-                        size="compact"
-                        trailingIcon={<ArrowUpRight className="w-3.5 h-3.5" />}
-                        onClick={() => {
-                          commitEditorDraftToNote();
-                          onNavigateToCalendarEvent(linkedEvent);
-                        }}
-                      />
-                    )}
-                    <DaywellButton
-                      label="Unlink"
-                      variant="outlined"
-                      size="compact"
-                      leadingIcon={<Unlink className="w-3 h-3" />}
-                      onClick={() =>
-                        handleUnlinkCalendarEventFromNote(currentEditorNote.id)
-                      }
-                    />
-                  </div>
-                </div>
-              );
-            })() : !currentEditorNote?.linkedModule && (selectableTasks.length > 0 || effectiveCalendarEvents.length > 0) ? (
-              <div className="space-y-2">
-                {selectableTasks.length > 0 && (
-                  <div className="flex items-center justify-between gap-2 px-3 py-2 bg-[var(--dw-surface-subtle)] rounded-[var(--dw-radius-md)] border border-[var(--dw-border)] text-xs">
-                    <div className="flex items-center gap-1.5 text-[var(--dw-text-secondary)] font-medium">
-                      <Link2 className="w-3.5 h-3.5 text-[var(--dw-text-muted)] shrink-0" />
-                      <span>Task link</span>
-                    </div>
-                    <select
-                      aria-label="Link note to task"
-                      value=""
-                      onChange={(e) => {
-                        if (e.target.value) {
-                          handleLinkTaskToNote(selectedNoteId, e.target.value);
-                        }
-                      }}
-                      className="bg-transparent text-xs font-semibold text-[var(--dw-text-primary)] outline-none max-w-[230px] cursor-pointer"
-                    >
-                      <option value="">Link to a task...</option>
-                      {selectableTasks.map((t) => (
-                        <option key={t.id} value={t.id}>
-                          {t.title}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                )}
-                {effectiveCalendarEvents.length > 0 && (
-                  <div className="flex items-center justify-between gap-2 px-3 py-2 bg-[var(--dw-surface-subtle)] rounded-[var(--dw-radius-md)] border border-[var(--dw-border)] text-xs">
-                    <div className="flex items-center gap-1.5 text-[var(--dw-text-secondary)] font-medium">
-                      <CalendarIcon className="w-3.5 h-3.5 text-[var(--dw-text-muted)] shrink-0" />
-                      <span>Event link</span>
-                    </div>
-                    <select
-                      aria-label="Link note to calendar event"
-                      value=""
-                      onChange={(e) => {
-                        if (e.target.value) {
-                          handleLinkCalendarEventToNote(
-                            selectedNoteId,
-                            e.target.value
-                          );
-                        }
-                      }}
-                      className="bg-transparent text-xs font-semibold text-[var(--dw-text-primary)] outline-none max-w-[230px] cursor-pointer"
-                    >
-                      <option value="">Link to an event...</option>
-                      {effectiveCalendarEvents.map((ev) => (
-                        <option key={ev.id} value={ev.id}>
-                          {ev.title} ({ev.date})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                )}
-              </div>
-            ) : null
-          )}
-
-          {/* Write / Preview Switcher */}
-          <div className="flex items-center justify-between gap-2 flex-wrap">
-            <div
-              role="tablist"
-              aria-label="Note editor mode"
-              className="inline-flex items-center p-1 rounded-[var(--dw-radius-md)] bg-[var(--dw-surface-subtle)] border border-[var(--dw-border)] gap-1"
-            >
-              <button
-                type="button"
-                role="tab"
-                aria-selected={editorMode === 'write'}
-                onClick={() => setEditorMode('write')}
-                className={`min-h-[36px] px-3 py-1.5 rounded-[var(--dw-radius-sm)] text-xs font-semibold inline-flex items-center gap-1.5 transition-all cursor-pointer ${
-                  editorMode === 'write'
-                    ? 'bg-[var(--dw-primary-container)] text-[var(--dw-on-primary-container)] font-bold'
-                    : 'text-[var(--dw-text-secondary)] hover:text-[var(--dw-text-primary)]'
-                }`}
-              >
-                <Pencil className="w-3.5 h-3.5" />
-                <span>Write</span>
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={editorMode === 'preview'}
-                onClick={() => setEditorMode('preview')}
-                className={`min-h-[36px] px-3 py-1.5 rounded-[var(--dw-radius-sm)] text-xs font-semibold inline-flex items-center gap-1.5 transition-all cursor-pointer ${
-                  editorMode === 'preview'
-                    ? 'bg-[var(--dw-primary-container)] text-[var(--dw-on-primary-container)] font-bold'
-                    : 'text-[var(--dw-text-secondary)] hover:text-[var(--dw-text-primary)]'
-                }`}
-              >
-                <Eye className="w-3.5 h-3.5" />
-                <span>Preview</span>
-              </button>
-            </div>
-          </div>
-
-          {editorMode === 'write' ? (
-            <>
-              {/* Formatting Toolbar */}
+          {/* Continuous Reading & Inline Editing Document Body (no Write/Preview mode tabs) */}
+          {isEditingBody ? (
+            <div className="space-y-3">
+              {/* Contextual Formatting Toolbar (shown only while editing text) */}
               <div
                 role="toolbar"
                 aria-label="Markdown formatting"
@@ -3241,7 +3169,7 @@ export function DaywellNotesModule({
                   onClick={() => applyToolbarFormatting('heading2')}
                   aria-label="Heading 2"
                   title="Heading 2"
-                  className="min-w-[36px] min-h-[36px] p-1.5 rounded-[var(--dw-radius-sm)] hover:bg-[var(--dw-card)] text-xs font-bold text-[var(--dw-text-secondary)] cursor-pointer inline-flex items-center justify-center shrink-0"
+                  className="min-w-[34px] min-h-[34px] p-1.5 rounded-[var(--dw-radius-sm)] hover:bg-[var(--dw-card)] text-xs font-bold text-[var(--dw-text-secondary)] cursor-pointer inline-flex items-center justify-center shrink-0"
                 >
                   H2
                 </button>
@@ -3251,7 +3179,7 @@ export function DaywellNotesModule({
                   onClick={() => applyToolbarFormatting('bold')}
                   aria-label="Bold"
                   title="Bold"
-                  className="min-w-[36px] min-h-[36px] p-1.5 rounded-[var(--dw-radius-sm)] hover:bg-[var(--dw-card)] text-[var(--dw-text-secondary)] cursor-pointer inline-flex items-center justify-center shrink-0"
+                  className="min-w-[34px] min-h-[34px] p-1.5 rounded-[var(--dw-radius-sm)] hover:bg-[var(--dw-card)] text-[var(--dw-text-secondary)] cursor-pointer inline-flex items-center justify-center shrink-0"
                 >
                   <Bold className="w-3.5 h-3.5" />
                 </button>
@@ -3261,7 +3189,7 @@ export function DaywellNotesModule({
                   onClick={() => applyToolbarFormatting('italic')}
                   aria-label="Italic"
                   title="Italic"
-                  className="min-w-[36px] min-h-[36px] p-1.5 rounded-[var(--dw-radius-sm)] hover:bg-[var(--dw-card)] text-[var(--dw-text-secondary)] cursor-pointer inline-flex items-center justify-center shrink-0"
+                  className="min-w-[34px] min-h-[34px] p-1.5 rounded-[var(--dw-radius-sm)] hover:bg-[var(--dw-card)] text-[var(--dw-text-secondary)] cursor-pointer inline-flex items-center justify-center shrink-0"
                 >
                   <Italic className="w-3.5 h-3.5" />
                 </button>
@@ -3271,7 +3199,7 @@ export function DaywellNotesModule({
                   onClick={() => applyToolbarFormatting('strikethrough')}
                   aria-label="Strikethrough"
                   title="Strikethrough"
-                  className="min-w-[36px] min-h-[36px] p-1.5 rounded-[var(--dw-radius-sm)] hover:bg-[var(--dw-card)] text-[var(--dw-text-secondary)] cursor-pointer inline-flex items-center justify-center shrink-0"
+                  className="min-w-[34px] min-h-[34px] p-1.5 rounded-[var(--dw-radius-sm)] hover:bg-[var(--dw-card)] text-[var(--dw-text-secondary)] cursor-pointer inline-flex items-center justify-center shrink-0"
                 >
                   <Strikethrough className="w-3.5 h-3.5" />
                 </button>
@@ -3285,7 +3213,7 @@ export function DaywellNotesModule({
                   onClick={() => applyToolbarFormatting('bulletList')}
                   aria-label="Bulleted list"
                   title="Bulleted list"
-                  className="min-w-[36px] min-h-[36px] p-1.5 rounded-[var(--dw-radius-sm)] hover:bg-[var(--dw-card)] text-[var(--dw-text-secondary)] cursor-pointer inline-flex items-center justify-center shrink-0"
+                  className="min-w-[34px] min-h-[34px] p-1.5 rounded-[var(--dw-radius-sm)] hover:bg-[var(--dw-card)] text-[var(--dw-text-secondary)] cursor-pointer inline-flex items-center justify-center shrink-0"
                 >
                   <List className="w-3.5 h-3.5" />
                 </button>
@@ -3295,7 +3223,7 @@ export function DaywellNotesModule({
                   onClick={() => applyToolbarFormatting('numberedList')}
                   aria-label="Numbered list"
                   title="Numbered list"
-                  className="min-w-[36px] min-h-[36px] p-1.5 rounded-[var(--dw-radius-sm)] hover:bg-[var(--dw-card)] text-[var(--dw-text-secondary)] cursor-pointer inline-flex items-center justify-center shrink-0"
+                  className="min-w-[34px] min-h-[34px] p-1.5 rounded-[var(--dw-radius-sm)] hover:bg-[var(--dw-card)] text-[var(--dw-text-secondary)] cursor-pointer inline-flex items-center justify-center shrink-0"
                 >
                   <ListOrdered className="w-3.5 h-3.5" />
                 </button>
@@ -3305,7 +3233,7 @@ export function DaywellNotesModule({
                   onClick={() => applyToolbarFormatting('checklist')}
                   aria-label="Checklist"
                   title="Checklist"
-                  className="min-w-[36px] min-h-[36px] p-1.5 rounded-[var(--dw-radius-sm)] hover:bg-[var(--dw-card)] text-[var(--dw-text-secondary)] cursor-pointer inline-flex items-center justify-center shrink-0"
+                  className="min-w-[34px] min-h-[34px] p-1.5 rounded-[var(--dw-radius-sm)] hover:bg-[var(--dw-card)] text-[var(--dw-text-secondary)] cursor-pointer inline-flex items-center justify-center shrink-0"
                 >
                   <CheckSquare className="w-3.5 h-3.5" />
                 </button>
@@ -3315,7 +3243,7 @@ export function DaywellNotesModule({
                   onClick={() => applyToolbarFormatting('blockquote')}
                   aria-label="Blockquote"
                   title="Blockquote"
-                  className="min-w-[36px] min-h-[36px] p-1.5 rounded-[var(--dw-radius-sm)] hover:bg-[var(--dw-card)] text-[var(--dw-text-secondary)] cursor-pointer inline-flex items-center justify-center shrink-0"
+                  className="min-w-[34px] min-h-[34px] p-1.5 rounded-[var(--dw-radius-sm)] hover:bg-[var(--dw-card)] text-[var(--dw-text-secondary)] cursor-pointer inline-flex items-center justify-center shrink-0"
                 >
                   <Quote className="w-3.5 h-3.5" />
                 </button>
@@ -3329,7 +3257,7 @@ export function DaywellNotesModule({
                   onClick={() => applyToolbarFormatting('inlineCode')}
                   aria-label="Inline code"
                   title="Inline code"
-                  className="min-w-[36px] min-h-[36px] p-1.5 rounded-[var(--dw-radius-sm)] hover:bg-[var(--dw-card)] text-[var(--dw-text-secondary)] cursor-pointer inline-flex items-center justify-center shrink-0"
+                  className="min-w-[34px] min-h-[34px] p-1.5 rounded-[var(--dw-radius-sm)] hover:bg-[var(--dw-card)] text-[var(--dw-text-secondary)] cursor-pointer inline-flex items-center justify-center shrink-0"
                 >
                   <Code className="w-3.5 h-3.5" />
                 </button>
@@ -3339,7 +3267,7 @@ export function DaywellNotesModule({
                   onClick={() => applyToolbarFormatting('codeBlock')}
                   aria-label="Code block"
                   title="Code block"
-                  className="min-w-[36px] min-h-[36px] p-1.5 rounded-[var(--dw-radius-sm)] hover:bg-[var(--dw-card)] text-[var(--dw-text-secondary)] cursor-pointer inline-flex items-center justify-center shrink-0"
+                  className="min-w-[34px] min-h-[34px] p-1.5 rounded-[var(--dw-radius-sm)] hover:bg-[var(--dw-card)] text-[var(--dw-text-secondary)] cursor-pointer inline-flex items-center justify-center shrink-0"
                 >
                   <SquareCode className="w-3.5 h-3.5" />
                 </button>
@@ -3349,7 +3277,7 @@ export function DaywellNotesModule({
                   onClick={() => applyToolbarFormatting('internalLink')}
                   aria-label="Internal note link"
                   title="Internal note link ([[Note Title]])"
-                  className="min-w-[36px] min-h-[36px] p-1.5 rounded-[var(--dw-radius-sm)] hover:bg-[var(--dw-card)] text-[var(--dw-text-secondary)] cursor-pointer inline-flex items-center justify-center shrink-0"
+                  className="min-w-[34px] min-h-[34px] p-1.5 rounded-[var(--dw-radius-sm)] hover:bg-[var(--dw-card)] text-[var(--dw-text-secondary)] cursor-pointer inline-flex items-center justify-center shrink-0"
                 >
                   <Link2 className="w-3.5 h-3.5" />
                 </button>
@@ -3375,7 +3303,7 @@ export function DaywellNotesModule({
                           ? 'Mark item incomplete'
                           : 'Mark item complete'
                       }
-                      className="min-h-[36px] px-2.5 py-1.5 rounded-[var(--dw-radius-sm)] bg-[var(--dw-primary-container)] text-[var(--dw-on-primary-container)] text-[11px] font-semibold cursor-pointer inline-flex items-center gap-1.5 shrink-0"
+                      className="min-h-[34px] px-2 py-1 rounded-[var(--dw-radius-sm)] bg-[var(--dw-primary-container)] text-[var(--dw-on-primary-container)] text-[11px] font-semibold cursor-pointer inline-flex items-center gap-1 shrink-0"
                     >
                       {activeWriteChecklist.checked ? (
                         <CheckSquare className="w-3.5 h-3.5" />
@@ -3388,17 +3316,18 @@ export function DaywellNotesModule({
                     </button>
                   </>
                 )}
+                <div className="ml-auto pl-1 shrink-0">
+                  <button
+                    type="button"
+                    aria-label="Finish editing"
+                    onClick={exitBodyEditing}
+                    className="min-h-[34px] px-2.5 py-1 rounded-[var(--dw-radius-sm)] bg-[var(--dw-primary-container)] text-[var(--dw-on-primary-container)] text-[11px] font-semibold cursor-pointer inline-flex items-center gap-1"
+                  >
+                    <Check className="w-3.5 h-3.5" />
+                    <span>Done editing</span>
+                  </button>
+                </div>
               </div>
-
-              {/* Title Input */}
-              <input
-                type="text"
-                value={editTitle}
-                maxLength={MAX_NOTE_TITLE_LENGTH}
-                onChange={(e) => setEditTitle(e.target.value)}
-                placeholder="Note Title"
-                className="w-full dw-type-heading bg-transparent border-none outline-none text-[var(--dw-text-primary)] placeholder:text-[var(--dw-text-muted)]"
-              />
 
               {/* Content Textarea */}
               <textarea
@@ -3416,15 +3345,29 @@ export function DaywellNotesModule({
                 onMouseUp={(e) => syncTextareaSelection(e.currentTarget)}
                 placeholder="Type your notes here... (Supports Markdown syntax, checklists, and Ethiopian Ge'ez script)"
                 rows={14}
-                className="w-full bg-transparent border-none outline-none text-xs text-[var(--dw-text-primary)] placeholder:text-[var(--dw-text-muted)] font-sans leading-relaxed resize-none"
+                className="w-full bg-transparent border-none outline-none text-sm text-[var(--dw-text-primary)] placeholder:text-[var(--dw-text-muted)] font-sans leading-relaxed resize-none"
               />
-            </>
+            </div>
           ) : (
-            <div className="space-y-4 pt-1">
-              <h2 className="dw-type-heading text-[var(--dw-text-primary)] break-words">
-                {getDisplayNoteTitle(editTitle)}
-              </h2>
-              <div className="min-h-[260px] pt-1">
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="dw-type-caption text-[var(--dw-text-muted)]">
+                  Tap text to edit
+                </span>
+                <button
+                  type="button"
+                  aria-label="Edit text"
+                  onClick={enterBodyEditing}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[var(--dw-radius-sm)] bg-[var(--dw-surface-subtle)] border border-[var(--dw-border)] text-[11px] font-semibold text-[var(--dw-text-primary)] hover:border-[var(--dw-primary)] cursor-pointer"
+                >
+                  <Pencil className="w-3 h-3 text-[var(--dw-primary)]" />
+                  <span>Edit text</span>
+                </button>
+              </div>
+              <div
+                onClick={handleReadingSurfaceClick}
+                className="min-h-[260px] pt-1 cursor-text rounded-[var(--dw-radius-md)]"
+              >
                 <NoteMarkdownPreview
                   content={editContent}
                   notes={liveNotesForInternalLinks}

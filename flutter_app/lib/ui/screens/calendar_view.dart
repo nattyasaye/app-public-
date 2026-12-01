@@ -671,6 +671,8 @@ class _CalendarViewState extends State<CalendarView> {
     var didCommitOrDelete = false;
     var isPromptingDiscard = false;
     var lastDirty = false;
+    var showMoreDetails =
+        isEditing && (endDate != null || notesCtrl.text.trim().isNotEmpty);
 
     bool hasUnsavedChanges() {
       if (didCommitOrDelete) return false;
@@ -869,84 +871,48 @@ class _CalendarViewState extends State<CalendarView> {
                         const SizedBox(
                           height: SharedDesignTokens.spacingCompact,
                         ),
-                        DaywellTextField(
-                          controller: notesCtrl,
-                          label: 'Notes (optional)',
-                          hintText: 'Location or details...',
-                          maxLines: 2,
-                          onChanged: (_) {
-                            final nowDirty = hasUnsavedChanges();
-                            if (nowDirty != lastDirty) {
-                              lastDirty = nowDirty;
-                              setModalState(() {});
-                            }
-                          },
-                        ),
-                        const SizedBox(
-                          height: SharedDesignTokens.spacingCompact,
-                        ),
-                        DaywellDropdownField<String>(
-                          label: 'Category',
-                          value: selectedCategory,
-                          items: [
-                            for (final opt in formCategoryOptions)
-                              DropdownMenuItem(
-                                value: opt.key,
-                                child: Text(opt.label),
-                              ),
-                          ],
-                          onChanged: (v) {
-                            if (v != null) setModalState(() => category = v);
-                          },
-                        ),
-                        const SizedBox(
-                          height: SharedDesignTokens.spacingCompact,
-                        ),
-                        Wrap(
-                          spacing: SharedDesignTokens.spacingSm,
-                          runSpacing: SharedDesignTokens.spacingSm,
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.end,
                           children: [
-                            DaywellButton(
-                              label: 'Date: ${eventDate.toIsoString()}',
-                              variant: DaywellButtonVariant.outlined,
-                              size: DaywellButtonSize.compact,
-                              leadingIcon: Icons.calendar_today_outlined,
-                              onPressed: () async {
-                                final picked = await _pickDate(eventDate);
-                                if (picked != null) {
-                                  setModalState(() {
-                                    eventDate = picked;
-                                    if (endDate != null &&
-                                        endDate!.isBefore(eventDate)) {
-                                      endDate = null;
-                                    }
-                                  });
-                                }
-                              },
-                            ),
-                            DaywellButton(
-                              label: endDate != null
-                                  ? 'End: ${endDate!.toIsoString()}'
-                                  : 'Multi-day End',
-                              variant: DaywellButtonVariant.outlined,
-                              size: DaywellButtonSize.compact,
-                              leadingIcon: Icons.event_outlined,
-                              onPressed: () async {
-                                final picked =
-                                    await _pickDate(endDate ?? eventDate);
-                                if (picked != null &&
-                                    !picked.isBefore(eventDate)) {
-                                  setModalState(() => endDate = picked);
-                                }
-                              },
-                            ),
-                            if (endDate != null)
-                              DaywellIconButton(
-                                icon: Icons.clear,
-                                tooltip: 'Clear end date',
-                                onPressed: () =>
-                                    setModalState(() => endDate = null),
+                            Expanded(
+                              child: DaywellButton(
+                                label: 'Date: ${eventDate.toIsoString()}',
+                                variant: DaywellButtonVariant.outlined,
+                                size: DaywellButtonSize.compact,
+                                leadingIcon: Icons.calendar_today_outlined,
+                                onPressed: () async {
+                                  final picked = await _pickDate(eventDate);
+                                  if (picked != null) {
+                                    setModalState(() {
+                                      eventDate = picked;
+                                      if (endDate != null &&
+                                          endDate!.isBefore(eventDate)) {
+                                        endDate = null;
+                                      }
+                                    });
+                                  }
+                                },
                               ),
+                            ),
+                            const SizedBox(width: SharedDesignTokens.spacingSm),
+                            Expanded(
+                              child: DaywellDropdownField<String>(
+                                label: 'Category',
+                                value: selectedCategory,
+                                items: [
+                                  for (final opt in formCategoryOptions)
+                                    DropdownMenuItem(
+                                      value: opt.key,
+                                      child: Text(opt.label),
+                                    ),
+                                ],
+                                onChanged: (v) {
+                                  if (v != null) {
+                                    setModalState(() => category = v);
+                                  }
+                                },
+                              ),
+                            ),
                           ],
                         ),
                         const SizedBox(height: SharedDesignTokens.spacingSm),
@@ -1046,6 +1012,95 @@ class _CalendarViewState extends State<CalendarView> {
                                   .bodySmall
                                   ?.copyWith(color: semantic.warning),
                             ),
+                          ),
+                        ],
+                        InkWell(
+                          borderRadius: BorderRadius.circular(
+                            SharedDesignTokens.radiusSm,
+                          ),
+                          onTap: () => setModalState(
+                            () => showMoreDetails = !showMoreDetails,
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              vertical: SharedDesignTokens.spacingXs,
+                            ),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Text(
+                                  showMoreDetails
+                                      ? 'Fewer details'
+                                      : 'More details (Multi-day, Notes)',
+                                  style: Theme.of(modalContext)
+                                      .textTheme
+                                      .labelLarge
+                                      ?.copyWith(
+                                        color: Theme.of(modalContext)
+                                            .colorScheme
+                                            .primary,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                ),
+                                Icon(
+                                  showMoreDetails
+                                      ? Icons.expand_less
+                                      : Icons.expand_more,
+                                  color: Theme.of(modalContext)
+                                      .colorScheme
+                                      .primary,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        if (showMoreDetails) ...[
+                          const SizedBox(height: SharedDesignTokens.spacingXs),
+                          Wrap(
+                            spacing: SharedDesignTokens.spacingSm,
+                            runSpacing: SharedDesignTokens.spacingSm,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              DaywellButton(
+                                label: endDate != null
+                                    ? 'End: ${endDate!.toIsoString()}'
+                                    : 'Multi-day End',
+                                variant: DaywellButtonVariant.outlined,
+                                size: DaywellButtonSize.compact,
+                                leadingIcon: Icons.event_outlined,
+                                onPressed: () async {
+                                  final picked =
+                                      await _pickDate(endDate ?? eventDate);
+                                  if (picked != null &&
+                                      !picked.isBefore(eventDate)) {
+                                    setModalState(() => endDate = picked);
+                                  }
+                                },
+                              ),
+                              if (endDate != null)
+                                DaywellIconButton(
+                                  icon: Icons.clear,
+                                  tooltip: 'Clear end date',
+                                  onPressed: () =>
+                                      setModalState(() => endDate = null),
+                                ),
+                            ],
+                          ),
+                          const SizedBox(
+                            height: SharedDesignTokens.spacingCompact,
+                          ),
+                          DaywellTextField(
+                            controller: notesCtrl,
+                            label: 'Notes (optional)',
+                            hintText: 'Location or details...',
+                            maxLines: 2,
+                            onChanged: (_) {
+                              final nowDirty = hasUnsavedChanges();
+                              if (nowDirty != lastDirty) {
+                                lastDirty = nowDirty;
+                                setModalState(() {});
+                              }
+                            },
                           ),
                         ],
                         if (isEditing && widget.notesController != null) ...[
@@ -2425,10 +2480,6 @@ class _CalendarViewState extends State<CalendarView> {
           },
         ),
         const SizedBox(height: SharedDesignTokens.spacingMd),
-        if (selectedRhythmInspection != null) ...[
-          DailyRhythmCalendarDetailCard(inspection: selectedRhythmInspection),
-          const SizedBox(height: SharedDesignTokens.spacingCompact),
-        ],
         DaywellSectionHeader(
           title:
               'Selected Day · ${SharedDateFormatter.formatDual(selectedDate)}',
@@ -2444,6 +2495,10 @@ class _CalendarViewState extends State<CalendarView> {
           dayTasks: selectedDayTasks,
           categoryFilter: effectiveCategoryFilter,
         ),
+        if (selectedRhythmInspection != null) ...[
+          const SizedBox(height: SharedDesignTokens.spacingCompact),
+          DailyRhythmCalendarDetailCard(inspection: selectedRhythmInspection),
+        ],
         const SizedBox(height: SharedDesignTokens.spacingMd),
         Text(
           'THIS WEEK (MON–SUN)',
@@ -2925,140 +2980,202 @@ class _CalendarViewState extends State<CalendarView> {
           return ListView(
             padding: const EdgeInsets.all(SharedDesignTokens.spacingMd),
             children: [
-              // Dual Month & Selected Date Header Card
-              DaywellCard(
-                color: semantic.surfaceSubtle,
-                padding:
-                    const EdgeInsets.all(SharedDesignTokens.spacingCompact),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
+              // Compact Month & Calendar System Header
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              InkWell(
-                                borderRadius: BorderRadius.circular(
-                                  SharedDesignTokens.radiusSm,
-                                ),
-                                onTap: () => unawaited(
-                                  _showMonthYearJumpDialog(),
-                                ),
-                                child: Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    vertical: 2,
-                                  ),
-                                  child: Wrap(
-                                    spacing: SharedDesignTokens.spacingSm,
-                                    runSpacing: SharedDesignTokens.spacingXs,
-                                    crossAxisAlignment:
-                                        WrapCrossAlignment.center,
-                                    children: [
-                                      Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          Flexible(
-                                            child: Text(
-                                              CalendarViewHelpers
-                                                  .formatMonthHeaderPrimary(
-                                                monthGrid,
-                                              ),
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: textTheme.titleLarge
-                                                  ?.copyWith(
-                                                fontWeight: FontWeight.w700,
-                                                color: semantic.textPrimary,
-                                              ),
-                                            ),
-                                          ),
-                                          const SizedBox(width: 2),
-                                          Icon(
-                                            Icons.arrow_drop_down,
-                                            color: colorScheme.primary,
-                                          ),
-                                        ],
-                                      ),
-                                      DaywellStatusBadge(
-                                        label: CalendarViewHelpers
-                                            .formatMonthHeaderSecondaryBadge(
+                        InkWell(
+                          borderRadius: BorderRadius.circular(
+                            SharedDesignTokens.radiusSm,
+                          ),
+                          onTap: () => unawaited(
+                            _showMonthYearJumpDialog(),
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 2),
+                            child: Wrap(
+                              spacing: SharedDesignTokens.spacingXs,
+                              runSpacing: SharedDesignTokens.spacingXs,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Flexible(
+                                      child: Text(
+                                        CalendarViewHelpers
+                                            .formatMonthHeaderPrimary(
                                           monthGrid,
                                         ),
-                                        tone: DaywellStatusTone.success,
-                                        showIcon: false,
-                                      ),
-                                      if (primarySystem ==
-                                          CalendarSystem.ethiopian)
-                                        DaywellStatusBadge(
-                                          label:
-                                              '${monthGrid.amharicMonthName} ${monthGrid.year} ዓ.ም',
-                                          tone: DaywellStatusTone.info,
-                                          showIcon: false,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: textTheme.titleLarge?.copyWith(
+                                          fontWeight: FontWeight.w700,
+                                          color: semantic.textPrimary,
                                         ),
-                                    ],
-                                  ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 2),
+                                    Icon(
+                                      Icons.arrow_drop_down,
+                                      color: colorScheme.primary,
+                                    ),
+                                  ],
                                 ),
+                                DaywellStatusBadge(
+                                  label: CalendarViewHelpers
+                                      .formatMonthHeaderSecondaryBadge(
+                                    monthGrid,
+                                  ),
+                                  tone: DaywellStatusTone.success,
+                                  showIcon: false,
+                                ),
+                                if (primarySystem == CalendarSystem.ethiopian)
+                                  DaywellStatusBadge(
+                                    label:
+                                        '${monthGrid.amharicMonthName} ${monthGrid.year} ዓ.ም',
+                                    tone: DaywellStatusTone.info,
+                                    showIcon: false,
+                                  ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          'Selected: ${SharedDateFormatter.formatDual(selectedDate)}',
+                          style: textTheme.bodySmall?.copyWith(
+                            color: colorScheme.primary,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  DaywellIconButton(
+                    icon: Icons.chevron_left,
+                    tooltip: 'Previous Month',
+                    onPressed: () => _navigateMonth(-1),
+                  ),
+                  DaywellIconButton(
+                    icon: Icons.chevron_right,
+                    tooltip: 'Next Month',
+                    onPressed: () => _navigateMonth(1),
+                  ),
+                ],
+              ),
+              const SizedBox(height: SharedDesignTokens.spacingSm),
+              Wrap(
+                spacing: SharedDesignTokens.spacingSm,
+                runSpacing: SharedDesignTokens.spacingSm,
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  SegmentedButton<CalendarSystem>(
+                    showSelectedIcon: false,
+                    style: SegmentedButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    segments: const <ButtonSegment<CalendarSystem>>[
+                      ButtonSegment<CalendarSystem>(
+                        value: CalendarSystem.gregorian,
+                        label: Text('Gregorian'),
+                      ),
+                      ButtonSegment<CalendarSystem>(
+                        value: CalendarSystem.ethiopian,
+                        label: Text('Ethiopian'),
+                      ),
+                    ],
+                    selected: <CalendarSystem>{primarySystem},
+                    onSelectionChanged: (Set<CalendarSystem> next) {
+                      if (next.isNotEmpty) {
+                        widget.calendarController
+                            .setPrimaryCalendarSystem(next.first);
+                      }
+                    },
+                  ),
+                  Builder(
+                    builder: (BuildContext context) {
+                      var selectedFilterLabel = 'All Categories';
+                      for (final opt in categoryOptions) {
+                        if (opt.key == effectiveCategoryFilter) {
+                          selectedFilterLabel = opt.label;
+                          break;
+                        }
+                      }
+                      return PopupMenuButton<String>(
+                        tooltip: 'Filter by category',
+                        initialValue: effectiveCategoryFilter,
+                        onSelected: (v) =>
+                            setState(() => _categoryFilter = v),
+                        itemBuilder: (_) => <PopupMenuEntry<String>>[
+                          const PopupMenuItem<String>(
+                            value: 'all',
+                            child: Text('All Categories'),
+                          ),
+                          for (final opt in categoryOptions)
+                            PopupMenuItem<String>(
+                              value: opt.key,
+                              child: Text(opt.label),
+                            ),
+                        ],
+                        child: Container(
+                          constraints: const BoxConstraints(minHeight: 36),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: SharedDesignTokens.spacingCompact,
+                            vertical: 6,
+                          ),
+                          decoration: BoxDecoration(
+                            color: semantic.card,
+                            borderRadius: BorderRadius.circular(
+                              SharedDesignTokens.radiusMd,
+                            ),
+                            border: Border.all(
+                              color: effectiveCategoryFilter == 'all'
+                                  ? semantic.border
+                                  : colorScheme.primary,
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.filter_list,
+                                size: DaywellIconSize.xs,
+                                color: effectiveCategoryFilter == 'all'
+                                    ? semantic.textMuted
+                                    : colorScheme.primary,
                               ),
-                              const SizedBox(
-                                  height: SharedDesignTokens.spacingXs),
+                              const SizedBox(width: 6),
                               Text(
-                                'Selected: ${SharedDateFormatter.formatDual(selectedDate)}',
-                                style: textTheme.bodySmall?.copyWith(
-                                  color: colorScheme.primary,
+                                selectedFilterLabel,
+                                style: textTheme.labelMedium?.copyWith(
+                                  color: effectiveCategoryFilter == 'all'
+                                      ? semantic.textSecondary
+                                      : colorScheme.primary,
                                   fontWeight: FontWeight.w600,
                                 ),
                               ),
+                              const SizedBox(width: 2),
+                              Icon(
+                                Icons.arrow_drop_down,
+                                size: DaywellIconSize.sm,
+                                color: semantic.textMuted,
+                              ),
                             ],
                           ),
                         ),
-                        DaywellIconButton(
-                          icon: Icons.chevron_left,
-                          tooltip: 'Previous Month',
-                          onPressed: () => _navigateMonth(-1),
-                        ),
-                        DaywellIconButton(
-                          icon: Icons.chevron_right,
-                          tooltip: 'Next Month',
-                          onPressed: () => _navigateMonth(1),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: SharedDesignTokens.spacingSm),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: SegmentedButton<CalendarSystem>(
-                            showSelectedIcon: false,
-                            style: SegmentedButton.styleFrom(
-                              visualDensity: VisualDensity.compact,
-                            ),
-                            segments: const <ButtonSegment<CalendarSystem>>[
-                              ButtonSegment<CalendarSystem>(
-                                value: CalendarSystem.gregorian,
-                                label: Text('Gregorian'),
-                              ),
-                              ButtonSegment<CalendarSystem>(
-                                value: CalendarSystem.ethiopian,
-                                label: Text('Ethiopian'),
-                              ),
-                            ],
-                            selected: <CalendarSystem>{primarySystem},
-                            onSelectionChanged: (Set<CalendarSystem> next) {
-                              if (next.isNotEmpty) {
-                                widget.calendarController
-                                    .setPrimaryCalendarSystem(next.first);
-                              }
-                            },
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
+                      );
+                    },
+                  ),
+                ],
               ),
-              const SizedBox(height: SharedDesignTokens.spacingCompact),
+              const SizedBox(height: SharedDesignTokens.spacingSm),
               if (calendarState.reminderNoticeMessage != null &&
                   calendarState.reminderNoticeMessage!.trim().isNotEmpty) ...[
                 DaywellStatusBanner(
@@ -3071,66 +3188,45 @@ class _CalendarViewState extends State<CalendarView> {
                   ),
                   onDismiss: widget.calendarController.clearReminderNotice,
                 ),
-                const SizedBox(height: SharedDesignTokens.spacingCompact),
+                const SizedBox(height: SharedDesignTokens.spacingSm),
               ],
 
-              // View Mode Switcher & Category Filter
-              Row(
-                children: [
-                  Expanded(
-                    child: SegmentedButton<String>(
-                      showSelectedIcon: false,
-                      segments: const <ButtonSegment<String>>[
-                        ButtonSegment<String>(
-                          value: 'month',
-                          label: Text('Month'),
-                        ),
-                        ButtonSegment<String>(
-                          value: 'week',
-                          label: Text('Week'),
-                        ),
-                        ButtonSegment<String>(
-                          value: 'day',
-                          label: Text('Day'),
-                        ),
-                        ButtonSegment<String>(
-                          value: 'agenda',
-                          label: Text('Agenda'),
-                        ),
-                      ],
-                      selected: <String>{_viewMode},
-                      onSelectionChanged: (Set<String> next) {
-                        if (next.isNotEmpty) {
-                          final nextMode = next.first;
-                          setState(() => _viewMode = nextMode);
-                          _recordNavState(
-                            viewMode: nextMode,
-                            selectedDate: widget
-                                .calendarController.state.selectedCalendarDate,
-                          );
-                        }
-                      },
-                    ),
+              // View Mode Switcher
+              SegmentedButton<String>(
+                showSelectedIcon: false,
+                style: SegmentedButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                segments: const <ButtonSegment<String>>[
+                  ButtonSegment<String>(
+                    value: 'month',
+                    label: Text('Month'),
+                  ),
+                  ButtonSegment<String>(
+                    value: 'week',
+                    label: Text('Week'),
+                  ),
+                  ButtonSegment<String>(
+                    value: 'day',
+                    label: Text('Day'),
+                  ),
+                  ButtonSegment<String>(
+                    value: 'agenda',
+                    label: Text('Agenda'),
                   ),
                 ],
-              ),
-              const SizedBox(height: SharedDesignTokens.spacingSm),
-              DaywellDropdownField<String>(
-                label: 'Category Filter',
-                value: effectiveCategoryFilter,
-                items: <DropdownMenuItem<String>>[
-                  const DropdownMenuItem<String>(
-                    value: 'all',
-                    child: Text('All Categories'),
-                  ),
-                  for (final opt in categoryOptions)
-                    DropdownMenuItem<String>(
-                      value: opt.key,
-                      child: Text(opt.label),
-                    ),
-                ],
-                onChanged: (v) {
-                  if (v != null) setState(() => _categoryFilter = v);
+                selected: <String>{_viewMode},
+                onSelectionChanged: (Set<String> next) {
+                  if (next.isNotEmpty) {
+                    final nextMode = next.first;
+                    setState(() => _viewMode = nextMode);
+                    _recordNavState(
+                      viewMode: nextMode,
+                      selectedDate: widget
+                          .calendarController.state.selectedCalendarDate,
+                    );
+                  }
                 },
               ),
               const SizedBox(height: SharedDesignTokens.spacingCompact),
@@ -3432,32 +3528,6 @@ class _CalendarViewState extends State<CalendarView> {
                   ),
                   const SizedBox(height: SharedDesignTokens.spacingCompact),
                 ],
-                if (rhythmState?.isLoading == true &&
-                    selectedRhythmInspection == null) ...[
-                  const DaywellCard(
-                    padding: EdgeInsets.all(SharedDesignTokens.spacingCompact),
-                    child: DaywellLoadingIndicator(
-                      label: 'Loading Daily Rhythm history...',
-                    ),
-                  ),
-                  const SizedBox(height: SharedDesignTokens.spacingCompact),
-                ] else if (rhythmState?.errorMessage != null &&
-                    rhythmState!.errorMessage!.trim().isNotEmpty) ...[
-                  DaywellStatusBanner(
-                    tone: DaywellStatusTone.error,
-                    title: 'Unable to load Daily Rhythm history',
-                    message: rhythmState.errorMessage!,
-                    actionLabel: 'Retry',
-                    onActionPressed: () =>
-                        unawaited(widget.dailyRhythmController!.loadAll()),
-                  ),
-                  const SizedBox(height: SharedDesignTokens.spacingCompact),
-                ] else if (selectedRhythmInspection != null) ...[
-                  DailyRhythmCalendarDetailCard(
-                    inspection: selectedRhythmInspection,
-                  ),
-                  const SizedBox(height: SharedDesignTokens.spacingCompact),
-                ],
                 DaywellSectionHeader(
                   title:
                       'Schedule for ${SharedDateFormatter.formatDual(selectedDate)}',
@@ -3490,6 +3560,32 @@ class _CalendarViewState extends State<CalendarView> {
                     ),
                   for (final occ in dayTasks)
                     _buildTaskOccurrenceCard(context, occ),
+                ],
+                if (rhythmState?.isLoading == true &&
+                    selectedRhythmInspection == null) ...[
+                  const SizedBox(height: SharedDesignTokens.spacingCompact),
+                  const DaywellCard(
+                    padding: EdgeInsets.all(SharedDesignTokens.spacingCompact),
+                    child: DaywellLoadingIndicator(
+                      label: 'Loading Daily Rhythm history...',
+                    ),
+                  ),
+                ] else if (rhythmState?.errorMessage != null &&
+                    rhythmState!.errorMessage!.trim().isNotEmpty) ...[
+                  const SizedBox(height: SharedDesignTokens.spacingCompact),
+                  DaywellStatusBanner(
+                    tone: DaywellStatusTone.error,
+                    title: 'Unable to load Daily Rhythm history',
+                    message: rhythmState.errorMessage!,
+                    actionLabel: 'Retry',
+                    onActionPressed: () =>
+                        unawaited(widget.dailyRhythmController!.loadAll()),
+                  ),
+                ] else if (selectedRhythmInspection != null) ...[
+                  const SizedBox(height: SharedDesignTokens.spacingCompact),
+                  DailyRhythmCalendarDetailCard(
+                    inspection: selectedRhythmInspection,
+                  ),
                 ],
               ] else ...[
                 DaywellSearchField(

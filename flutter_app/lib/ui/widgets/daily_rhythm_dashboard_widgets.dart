@@ -1015,6 +1015,7 @@ class DailyRhythmCalendarDetailCard extends StatelessWidget {
           ],
           if (inspection.hasRecordedHistory) ...[
             const SizedBox(height: SharedDesignTokens.spacingSm),
+            Divider(height: 1, color: semantic.divider),
             _HistoryRow(
               icon: Icons.menu_book_outlined,
               label: 'Faith',
@@ -1027,7 +1028,7 @@ class DailyRhythmCalendarDetailCard extends StatelessWidget {
                   'Bible study: ${inspection.bibleStudyDone ? (bibleTime != null ? 'Done ($bibleTime)' : 'Done') : 'Not done'} · '
                   'Prayer: ${inspection.prayerDone ? (prayerTime != null ? 'Done ($prayerTime)' : 'Done') : 'Not done'}',
             ),
-            const SizedBox(height: SharedDesignTokens.spacingXs),
+            Divider(height: 1, color: semantic.divider),
             _HistoryRow(
               icon: Icons.fact_check_outlined,
               label: 'Tasks',
@@ -1044,7 +1045,7 @@ class DailyRhythmCalendarDetailCard extends StatelessWidget {
                   'No daily task review recorded.',
               ].join(' · '),
             ),
-            const SizedBox(height: SharedDesignTokens.spacingXs),
+            Divider(height: 1, color: semantic.divider),
             _HistoryRow(
               icon: Icons.account_balance_wallet_outlined,
               label: 'Finance',
@@ -1107,12 +1108,9 @@ class _HistoryRow extends StatelessWidget {
     final semantic = context.daywellColors;
     final textTheme = Theme.of(context).textTheme;
 
-    return Container(
-      padding: const EdgeInsets.all(SharedDesignTokens.spacingSm),
-      decoration: BoxDecoration(
-        color: semantic.surfaceSubtle,
-        borderRadius: BorderRadius.circular(SharedDesignTokens.radiusMd),
-        border: Border.all(color: semantic.border),
+    return Padding(
+      padding: const EdgeInsets.symmetric(
+        vertical: SharedDesignTokens.spacingSm,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

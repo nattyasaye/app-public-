@@ -413,7 +413,7 @@ function renderBlock(
 
 export function NoteMarkdownPreview({
   content,
-  emptyMessage = 'Nothing to preview yet. Switch to Write to add note content.',
+  emptyMessage = 'Nothing written yet. Tap Edit text to start writing.',
   className = '',
   onToggleChecklistItem,
   notes = [],

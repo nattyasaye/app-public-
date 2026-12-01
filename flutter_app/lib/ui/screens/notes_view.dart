@@ -204,7 +204,7 @@ class _NotesViewState extends State<NotesView> {
   String? _selectedNoteId;
   bool _isNewDraftSelected = false;
   String _newDraftInitialCategory = 'reflection';
-  bool _detailPreviewMode = false;
+  bool _showSecondaryFilters = false;
   int _editorSessionToken = 0;
   int _selectionSwitchSeq = 0;
   Future<void> _selectionOperationQueue = Future<void>.value();
@@ -322,7 +322,6 @@ class _NotesViewState extends State<NotesView> {
               setState(() {
                 _selectedNoteId = null;
                 _isNewDraftSelected = false;
-                _detailPreviewMode = false;
                 _editorSessionToken++;
               });
               return true;
@@ -547,7 +546,6 @@ class _NotesViewState extends State<NotesView> {
   Future<void> _selectWideDetailTarget({
     NoteEntity? existingNote,
     bool createNew = false,
-    bool preservePreviewMode = false,
     bool clearSelection = false,
   }) {
     final seq = ++_selectionSwitchSeq;
@@ -603,7 +601,6 @@ class _NotesViewState extends State<NotesView> {
           setState(() {
             _selectedNoteId = null;
             _isNewDraftSelected = false;
-            _detailPreviewMode = false;
             _editorSessionToken++;
           });
           return;
@@ -619,7 +616,6 @@ class _NotesViewState extends State<NotesView> {
             _selectedNoteId = null;
             _isNewDraftSelected = true;
             _newDraftInitialCategory = defaultNewCategory;
-            _detailPreviewMode = false;
             _editorSessionToken++;
           });
           return;
@@ -629,7 +625,6 @@ class _NotesViewState extends State<NotesView> {
           setState(() {
             _selectedNoteId = null;
             _isNewDraftSelected = false;
-            _detailPreviewMode = false;
             _editorSessionToken++;
           });
           return;
@@ -646,9 +641,6 @@ class _NotesViewState extends State<NotesView> {
         setState(() {
           _selectedNoteId = fresh.id;
           _isNewDraftSelected = false;
-          _detailPreviewMode = preservePreviewMode
-              ? (currentSurface?.isPreviewMode ?? false)
-              : false;
           _editorSessionToken++;
         });
       } finally {
@@ -1399,6 +1391,34 @@ class _NotesViewState extends State<NotesView> {
                       ),
                       onPressed: () => _handleCreateFolderFromList(controller),
                     ),
+                    const SizedBox(width: SharedDesignTokens.spacingSm),
+                    FilterChip(
+                      avatar: Icon(
+                        Icons.tune_rounded,
+                        size: DaywellIconSize.xs,
+                        color: (_showSecondaryFilters ||
+                                moduleState.tagFilter != 'all' ||
+                                moduleState.dateFilter != 'all')
+                            ? colorScheme.onPrimaryContainer
+                            : semantic.textSecondary,
+                      ),
+                      label: Text(
+                        'Filters',
+                        style: DaywellTypography.caption(
+                          color: (_showSecondaryFilters ||
+                                  moduleState.tagFilter != 'all' ||
+                                  moduleState.dateFilter != 'all')
+                              ? colorScheme.onPrimaryContainer
+                              : semantic.textSecondary,
+                        ).copyWith(fontWeight: FontWeight.w600),
+                      ),
+                      selected: _showSecondaryFilters ||
+                          moduleState.tagFilter != 'all' ||
+                          moduleState.dateFilter != 'all',
+                      onSelected: (selected) => setState(
+                        () => _showSecondaryFilters = selected,
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -1469,91 +1489,95 @@ class _NotesViewState extends State<NotesView> {
                     ),
                   ),
                 ),
-              if (availableTags.isNotEmpty)
+              if (_showSecondaryFilters ||
+                  moduleState.tagFilter != 'all' ||
+                  moduleState.dateFilter != 'all') ...[
+                if (availableTags.isNotEmpty)
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.fromLTRB(
+                      SharedDesignTokens.spacingMd,
+                      0,
+                      SharedDesignTokens.spacingMd,
+                      SharedDesignTokens.spacingXs,
+                    ),
+                    child: Row(
+                      children: [
+                        FilterChip(
+                          label: Text(
+                            'All Tags',
+                            style: DaywellTypography.caption(
+                              color: moduleState.tagFilter == 'all'
+                                  ? colorScheme.onPrimaryContainer
+                                  : semantic.textSecondary,
+                            ),
+                          ),
+                          selected: moduleState.tagFilter == 'all',
+                          onSelected: (_) => controller.setTagFilter('all'),
+                        ),
+                        const SizedBox(width: SharedDesignTokens.spacingSm),
+                        for (final tag in availableTags) ...[
+                          FilterChip(
+                            label: Text(
+                              '#$tag',
+                              style: DaywellTypography.caption(
+                                color: moduleState.tagFilter.toLowerCase() ==
+                                        tag.toLowerCase()
+                                    ? colorScheme.onPrimaryContainer
+                                    : semantic.textSecondary,
+                              ),
+                            ),
+                            selected: moduleState.tagFilter.toLowerCase() ==
+                                tag.toLowerCase(),
+                            onSelected: (_) => controller.setTagFilter(
+                              moduleState.tagFilter.toLowerCase() ==
+                                      tag.toLowerCase()
+                                  ? 'all'
+                                  : tag,
+                            ),
+                          ),
+                          const SizedBox(
+                            width: SharedDesignTokens.spacingSm,
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
                 SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
                   padding: const EdgeInsets.fromLTRB(
                     SharedDesignTokens.spacingMd,
                     0,
                     SharedDesignTokens.spacingMd,
-                    SharedDesignTokens.spacingXs,
+                    SharedDesignTokens.spacingSm,
                   ),
                   child: Row(
                     children: [
-                      FilterChip(
-                        label: Text(
-                          'All Tags',
-                          style: DaywellTypography.caption(
-                            color: moduleState.tagFilter == 'all'
-                                ? colorScheme.onPrimaryContainer
-                                : semantic.textSecondary,
-                          ),
-                        ),
-                        selected: moduleState.tagFilter == 'all',
-                        onSelected: (_) => controller.setTagFilter('all'),
-                      ),
-                      const SizedBox(width: SharedDesignTokens.spacingSm),
-                      for (final tag in availableTags) ...[
-                        FilterChip(
+                      for (final opt in const [
+                        ('all', 'Any Date'),
+                        ('updated_7d', 'Updated 7d'),
+                        ('updated_30d', 'Updated 30d'),
+                        ('created_7d', 'Created 7d'),
+                        ('created_30d', 'Created 30d'),
+                      ]) ...[
+                        ChoiceChip(
                           label: Text(
-                            '#$tag',
+                            opt.$2,
                             style: DaywellTypography.caption(
-                              color: moduleState.tagFilter.toLowerCase() ==
-                                      tag.toLowerCase()
+                              color: moduleState.dateFilter == opt.$1
                                   ? colorScheme.onPrimaryContainer
                                   : semantic.textSecondary,
                             ),
                           ),
-                          selected: moduleState.tagFilter.toLowerCase() ==
-                              tag.toLowerCase(),
-                          onSelected: (_) => controller.setTagFilter(
-                            moduleState.tagFilter.toLowerCase() ==
-                                    tag.toLowerCase()
-                                ? 'all'
-                                : tag,
-                          ),
+                          selected: moduleState.dateFilter == opt.$1,
+                          onSelected: (_) => controller.setDateFilter(opt.$1),
                         ),
-                        const SizedBox(
-                          width: SharedDesignTokens.spacingSm,
-                        ),
+                        const SizedBox(width: SharedDesignTokens.spacingSm),
                       ],
                     ],
                   ),
                 ),
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.fromLTRB(
-                  SharedDesignTokens.spacingMd,
-                  0,
-                  SharedDesignTokens.spacingMd,
-                  SharedDesignTokens.spacingSm,
-                ),
-                child: Row(
-                  children: [
-                    for (final opt in const [
-                      ('all', 'Any Date'),
-                      ('updated_7d', 'Updated 7d'),
-                      ('updated_30d', 'Updated 30d'),
-                      ('created_7d', 'Created 7d'),
-                      ('created_30d', 'Created 30d'),
-                    ]) ...[
-                      ChoiceChip(
-                        label: Text(
-                          opt.$2,
-                          style: DaywellTypography.caption(
-                            color: moduleState.dateFilter == opt.$1
-                                ? colorScheme.onPrimaryContainer
-                                : semantic.textSecondary,
-                          ),
-                        ),
-                        selected: moduleState.dateFilter == opt.$1,
-                        onSelected: (_) => controller.setDateFilter(opt.$1),
-                      ),
-                      const SizedBox(width: SharedDesignTokens.spacingSm),
-                    ],
-                  ],
-                ),
-              ),
+              ],
               if (hasError)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(
@@ -1887,7 +1911,6 @@ class _NotesViewState extends State<NotesView> {
       onOpenTask: widget.onOpenTask,
       onOpenCalendarEvent: widget.onOpenCalendarEvent,
       existingNote: activeSelected,
-      initialPreviewMode: _detailPreviewMode,
       initialCategory: _newDraftInitialCategory,
       isEmbedded: true,
       editorSessionToken: _editorSessionToken,
@@ -1900,7 +1923,6 @@ class _NotesViewState extends State<NotesView> {
       },
       onSelectInternalNote: (NoteEntity targetNote) => _selectWideDetailTarget(
         existingNote: targetNote,
-        preservePreviewMode: true,
       ),
       onCloseEmbedded: () {
         unawaited(_selectWideDetailTarget(clearSelection: true));
@@ -2489,7 +2511,6 @@ class _NoteEditorScreen extends StatelessWidget {
   final void Function(String taskId)? onOpenTask;
   final void Function(CalendarEventEntity event)? onOpenCalendarEvent;
   final NoteEntity? existingNote;
-  final bool initialPreviewMode;
   final String initialCategory;
   final Key? editorSurfaceKey;
 
@@ -2501,7 +2522,6 @@ class _NoteEditorScreen extends StatelessWidget {
     this.onOpenTask,
     this.onOpenCalendarEvent,
     required this.existingNote,
-    this.initialPreviewMode = false,
     this.initialCategory = 'reflection',
     this.editorSurfaceKey,
   });
@@ -2517,7 +2537,6 @@ class _NoteEditorScreen extends StatelessWidget {
       onOpenTask: onOpenTask,
       onOpenCalendarEvent: onOpenCalendarEvent,
       existingNote: existingNote,
-      initialPreviewMode: initialPreviewMode,
       initialCategory: initialCategory,
       isEmbedded: false,
     );
@@ -2532,7 +2551,6 @@ class _NoteEditorSurface extends StatefulWidget {
   final void Function(String taskId)? onOpenTask;
   final void Function(CalendarEventEntity event)? onOpenCalendarEvent;
   final NoteEntity? existingNote;
-  final bool initialPreviewMode;
   final String initialCategory;
   final bool isEmbedded;
   final int editorSessionToken;
@@ -2551,7 +2569,6 @@ class _NoteEditorSurface extends StatefulWidget {
     this.onOpenTask,
     this.onOpenCalendarEvent,
     required this.existingNote,
-    this.initialPreviewMode = false,
     this.initialCategory = 'reflection',
     this.isEmbedded = false,
     this.editorSessionToken = 0,
@@ -2569,6 +2586,7 @@ class _NoteEditorSurface extends StatefulWidget {
 class _NoteEditorSurfaceState extends State<_NoteEditorSurface> {
   late TextEditingController _titleController;
   late TextEditingController _contentController;
+  final FocusNode _contentFocusNode = FocusNode();
   late TextEditingValue _previousContentValue;
   bool _isApplyingProgrammaticContentEdit = false;
   late String _category;
@@ -2587,13 +2605,12 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface> {
   bool _allowDiscardOnNextPop = false;
   bool _isHandlingPop = false;
   bool _hasPopped = false;
-  bool _isPreviewMode = false;
-  bool _isWriteBacklinksExpanded = false;
+  bool _isEditingBody = true;
   NoteChecklistLineStatus? _activeWriteChecklist;
 
   String? get noteId => _noteId;
 
-  bool get isPreviewMode => _isPreviewMode;
+  bool get isEditingBody => _isEditingBody;
 
   bool get isNewBlankDraft =>
       _noteId == null &&
@@ -2622,12 +2639,32 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface> {
     return NoteMarkdownParser.getChecklistAtSelection(value.text, start, end);
   }
 
+  void _enterBodyEditing() {
+    if (_isEditingBody) {
+      _contentFocusNode.requestFocus();
+      return;
+    }
+    setState(() => _isEditingBody = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && !_isDisposed && _isEditingBody) {
+        _contentFocusNode.requestFocus();
+      }
+    });
+  }
+
+  void _exitBodyEditing() {
+    if (!_isEditingBody) return;
+    _contentFocusNode.unfocus();
+    setState(() => _isEditingBody = false);
+  }
+
   void _loadFromWidget() {
     _autosaveTimer?.cancel();
-    _isPreviewMode = widget.initialPreviewMode;
     _noteId = widget.existingNote?.id;
     final nextTitle = widget.existingNote?.title ?? '';
     final nextContent = widget.existingNote?.content ?? '';
+    _isEditingBody =
+        widget.existingNote == null || nextContent.trim().isEmpty;
     _isApplyingProgrammaticContentEdit = true;
     _titleController.value = TextEditingValue(
       text: nextTitle,
@@ -2660,18 +2697,19 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface> {
     _editRevision = 0;
     _savedRevision = 0;
     _allowDiscardOnNextPop = false;
-    _isWriteBacklinksExpanded = false;
   }
 
   @override
   void initState() {
     super.initState();
-    _isPreviewMode = widget.initialPreviewMode;
     _noteId = widget.existingNote?.id;
+    final initialContent = widget.existingNote?.content ?? '';
+    _isEditingBody =
+        widget.existingNote == null || initialContent.trim().isEmpty;
     _titleController =
         TextEditingController(text: widget.existingNote?.title ?? '');
     _contentController =
-        TextEditingController(text: widget.existingNote?.content ?? '');
+        TextEditingController(text: initialContent);
     _previousContentValue = _contentController.value;
     _activeWriteChecklist =
         _resolveActiveWriteChecklist(_contentController.value);
@@ -2736,6 +2774,7 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface> {
     }
     _titleController.dispose();
     _contentController.dispose();
+    _contentFocusNode.dispose();
     super.dispose();
   }
 
@@ -3680,7 +3719,6 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface> {
           onOpenTask: widget.onOpenTask,
           onOpenCalendarEvent: widget.onOpenCalendarEvent,
           existingNote: freshTarget,
-          initialPreviewMode: _isPreviewMode,
         ),
       ),
     );
@@ -4012,74 +4050,61 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface> {
             ),
             child: Column(
               children: [
-                if (_saveErrorMessage != null)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(
-                      SharedDesignTokens.spacingMd,
-                      SharedDesignTokens.spacingXs,
-                      SharedDesignTokens.spacingMd,
-                      SharedDesignTokens.spacingXs,
+                Expanded(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.only(
+                      bottom: SharedDesignTokens.spacingLg,
                     ),
-                    child: DaywellStatusBanner(
-                      tone: DaywellStatusTone.error,
-                      title: 'Unable to save note',
-                      message: _saveErrorMessage!,
-                      actionLabel: 'Retry',
-                      onActionPressed: () => unawaited(_flushPendingSaves()),
-                    ),
-                  ),
-                if (!_isPreviewMode)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(
-                      SharedDesignTokens.spacingMd,
-                      SharedDesignTokens.spacingSm,
-                      SharedDesignTokens.spacingMd,
-                      0,
-                    ),
-                    child: TextField(
-                      controller: _titleController,
-                      style: DaywellTypography.fromToken(
-                        SharedDesignTokens.typeHeading,
-                        color: semantic.textPrimary,
-                      ),
-                      decoration: InputDecoration(
-                        hintText: 'Note title...',
-                        hintStyle: DaywellTypography.fromToken(
-                          SharedDesignTokens.typeHeading,
-                          color: semantic.textMuted,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (_saveErrorMessage != null)
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(
+                              SharedDesignTokens.spacingMd,
+                              SharedDesignTokens.spacingXs,
+                              SharedDesignTokens.spacingMd,
+                              SharedDesignTokens.spacingXs,
+                            ),
+                            child: DaywellStatusBanner(
+                              tone: DaywellStatusTone.error,
+                              title: 'Unable to save note',
+                              message: _saveErrorMessage!,
+                              actionLabel: 'Retry',
+                              onActionPressed: () =>
+                                  unawaited(_flushPendingSaves()),
+                            ),
+                          ),
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(
+                            SharedDesignTokens.spacingMd,
+                            SharedDesignTokens.spacingSm,
+                            SharedDesignTokens.spacingMd,
+                            0,
+                          ),
+                          child: TextField(
+                            controller: _titleController,
+                            style: DaywellTypography.fromToken(
+                              SharedDesignTokens.typeHeading,
+                              color: semantic.textPrimary,
+                            ),
+                            decoration: InputDecoration(
+                              hintText: 'Note title...',
+                              hintStyle: DaywellTypography.fromToken(
+                                SharedDesignTokens.typeHeading,
+                                color: semantic.textMuted,
+                              ),
+                              border: InputBorder.none,
+                              enabledBorder: InputBorder.none,
+                              focusedBorder: InputBorder.none,
+                              filled: false,
+                              contentPadding: const EdgeInsets.symmetric(
+                                vertical: SharedDesignTokens.spacingSm,
+                              ),
+                            ),
+                            onChanged: (_) => _markDirty(),
+                          ),
                         ),
-                        border: InputBorder.none,
-                        enabledBorder: InputBorder.none,
-                        focusedBorder: InputBorder.none,
-                        filled: false,
-                        contentPadding: const EdgeInsets.symmetric(
-                          vertical: SharedDesignTokens.spacingSm,
-                        ),
-                      ),
-                      onChanged: (_) => _markDirty(),
-                    ),
-                  )
-                else
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(
-                      SharedDesignTokens.spacingMd,
-                      SharedDesignTokens.spacingCompact,
-                      SharedDesignTokens.spacingMd,
-                      SharedDesignTokens.spacingSm,
-                    ),
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: SelectableText(
-                        NoteDomainHelpers.normalizeTitle(
-                          _titleController.text,
-                        ),
-                        style: DaywellTypography.fromToken(
-                          SharedDesignTokens.typeHeading,
-                          color: semantic.textPrimary,
-                        ),
-                      ),
-                    ),
-                  ),
                 Padding(
                   padding: const EdgeInsets.symmetric(
                     horizontal: SharedDesignTokens.spacingMd,
@@ -4479,95 +4504,140 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface> {
                       ),
                     ),
                   ),
+                const Divider(height: 1),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(
                     SharedDesignTokens.spacingMd,
-                    SharedDesignTokens.spacingSm,
+                    SharedDesignTokens.spacingXs,
                     SharedDesignTokens.spacingMd,
-                    SharedDesignTokens.spacingSm,
+                    0,
                   ),
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: Container(
-                      decoration: BoxDecoration(
-                        color: semantic.surfaceSubtle,
-                        borderRadius: BorderRadius.circular(
-                          SharedDesignTokens.radiusMd,
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          _isEditingBody
+                              ? 'Editing Markdown'
+                              : 'Tap text to edit',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: DaywellTypography.caption(
+                            color: semantic.textMuted,
+                          ),
                         ),
-                        border: Border.all(color: semantic.border),
                       ),
-                      padding: const EdgeInsets.all(
-                        SharedDesignTokens.spacingXs,
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          _buildModeSegment(
-                            label: 'Write',
-                            icon: Icons.edit_outlined,
-                            selected: !_isPreviewMode,
-                            onTap: () {
-                              if (_isPreviewMode) {
-                                setState(() => _isPreviewMode = false);
-                              }
-                            },
-                            semantic: semantic,
-                            colorScheme: colorScheme,
+                      if (_isEditingBody)
+                        Tooltip(
+                          message: 'Finish editing',
+                          child: TextButton.icon(
+                            onPressed: _exitBodyEditing,
+                            icon: Icon(
+                              Icons.check_rounded,
+                              size: DaywellIconSize.sm,
+                              color: colorScheme.primary,
+                            ),
+                            label: Text(
+                              'Finish editing',
+                              style: DaywellTypography.label(
+                                color: colorScheme.primary,
+                              ),
+                            ),
                           ),
-                          const SizedBox(width: SharedDesignTokens.spacingXs),
-                          _buildModeSegment(
-                            label: 'Preview',
-                            icon: Icons.visibility_outlined,
-                            selected: _isPreviewMode,
-                            onTap: () {
-                              if (!_isPreviewMode) {
-                                FocusScope.of(context).unfocus();
-                                setState(() => _isPreviewMode = true);
-                              }
-                            },
-                            semantic: semantic,
-                            colorScheme: colorScheme,
+                        )
+                      else
+                        Tooltip(
+                          message: 'Edit text',
+                          child: TextButton.icon(
+                            onPressed: _enterBodyEditing,
+                            icon: Icon(
+                              Icons.edit_outlined,
+                              size: DaywellIconSize.sm,
+                              color: colorScheme.primary,
+                            ),
+                            label: Text(
+                              'Edit text',
+                              style: DaywellTypography.label(
+                                color: colorScheme.primary,
+                              ),
+                            ),
                           ),
-                        ],
-                      ),
-                    ),
+                        ),
+                    ],
                   ),
                 ),
-                const Divider(height: 1),
-                if (!_isPreviewMode) ...[
-                  Expanded(
+                if (_isEditingBody)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: SharedDesignTokens.spacingMd,
+                    ),
+                    child: TextField(
+                      controller: _contentController,
+                      focusNode: _contentFocusNode,
+                      maxLines: null,
+                      minLines: 10,
+                      keyboardType: TextInputType.multiline,
+                      textAlignVertical: TextAlignVertical.top,
+                      style: DaywellTypography.fromToken(
+                        SharedDesignTokens.typeBody,
+                        color: semantic.textPrimary,
+                      ).copyWith(height: 1.55),
+                      decoration: InputDecoration(
+                        hintText:
+                            'Start writing (English & Amharic / ፊደል)...',
+                        hintStyle: DaywellTypography.fromToken(
+                          SharedDesignTokens.typeBody,
+                          color: semantic.textMuted,
+                        ),
+                        border: InputBorder.none,
+                        enabledBorder: InputBorder.none,
+                        focusedBorder: InputBorder.none,
+                        filled: false,
+                        contentPadding: const EdgeInsets.symmetric(
+                          vertical: SharedDesignTokens.spacingCompact,
+                        ),
+                      ),
+                      onChanged: _handleBodyTextChanged,
+                    ),
+                  )
+                else
+                  GestureDetector(
+                    behavior: HitTestBehavior.translucent,
+                    onTap: _enterBodyEditing,
                     child: Padding(
                       padding: const EdgeInsets.symmetric(
                         horizontal: SharedDesignTokens.spacingMd,
+                        vertical: SharedDesignTokens.spacingXs,
                       ),
-                      child: TextField(
-                        controller: _contentController,
-                        maxLines: null,
-                        expands: true,
-                        textAlignVertical: TextAlignVertical.top,
-                        style: DaywellTypography.fromToken(
-                          SharedDesignTokens.typeBody,
-                          color: semantic.textPrimary,
-                        ).copyWith(height: 1.55),
-                        decoration: InputDecoration(
-                          hintText:
-                              'Start writing (English & Amharic / ፊደል)...',
-                          hintStyle: DaywellTypography.fromToken(
-                            SharedDesignTokens.typeBody,
-                            color: semantic.textMuted,
-                          ),
-                          border: InputBorder.none,
-                          enabledBorder: InputBorder.none,
-                          focusedBorder: InputBorder.none,
-                          filled: false,
-                          contentPadding: const EdgeInsets.symmetric(
-                            vertical: SharedDesignTokens.spacingCompact,
-                          ),
-                        ),
-                        onChanged: _handleBodyTextChanged,
+                      child: NoteMarkdownPreview(
+                        content: _contentController.text,
+                        notes: liveNotesForInternalLinks,
+                        onToggleChecklistItem: _handleToggleChecklistLine,
+                        onOpenInternalNote: (note) =>
+                            unawaited(_openInternalNote(note)),
+                        onOpenAmbiguousInternalLink:
+                            _openAmbiguousInternalLinkChooser,
                       ),
                     ),
                   ),
+                if (!isNewBlankDraft)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                      SharedDesignTokens.spacingMd,
+                      SharedDesignTokens.spacingMd,
+                      SharedDesignTokens.spacingMd,
+                      0,
+                    ),
+                    child: _buildBacklinksSection(
+                      backlinks: backlinks,
+                      semantic: semantic,
+                      colorScheme: colorScheme,
+                    ),
+                  ),
+                      ],
+                    ),
+                  ),
+                ),
+                if (_isEditingBody)
                   Container(
                     decoration: BoxDecoration(
                       color: semantic.surfaceSubtle,
@@ -4741,45 +4811,6 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface> {
                       ),
                     ),
                   ),
-                  if (!isNewBlankDraft)
-                    _buildWriteModeBacklinksBar(
-                      backlinks: backlinks,
-                      semantic: semantic,
-                      colorScheme: colorScheme,
-                    ),
-                ] else
-                  Expanded(
-                    child: SingleChildScrollView(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: SharedDesignTokens.spacingMd,
-                        vertical: SharedDesignTokens.spacingCompact,
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          NoteMarkdownPreview(
-                            content: _contentController.text,
-                            notes: liveNotesForInternalLinks,
-                            onToggleChecklistItem: _handleToggleChecklistLine,
-                            onOpenInternalNote: (note) =>
-                                unawaited(_openInternalNote(note)),
-                            onOpenAmbiguousInternalLink:
-                                _openAmbiguousInternalLinkChooser,
-                          ),
-                          if (!isNewBlankDraft) ...[
-                            const SizedBox(
-                              height: SharedDesignTokens.spacingLg,
-                            ),
-                            _buildBacklinksSection(
-                              backlinks: backlinks,
-                              semantic: semantic,
-                              colorScheme: colorScheme,
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-                  ),
               ],
             ),
           ),
@@ -4894,78 +4925,6 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface> {
     );
   }
 
-  Widget _buildWriteModeBacklinksBar({
-    required List<NoteBacklinkEntry> backlinks,
-    required DaywellSemanticColors semantic,
-    required ColorScheme colorScheme,
-  }) {
-    return Container(
-      decoration: BoxDecoration(
-        color: semantic.card,
-        border: Border(top: BorderSide(color: semantic.divider)),
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          InkWell(
-            onTap: () => setState(
-              () => _isWriteBacklinksExpanded = !_isWriteBacklinksExpanded,
-            ),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: SharedDesignTokens.spacingMd,
-                vertical: SharedDesignTokens.spacingXs,
-              ),
-              child: Row(
-                children: [
-                  Icon(
-                    Icons.call_received_rounded,
-                    size: 14,
-                    color: backlinks.isNotEmpty
-                        ? colorScheme.primary
-                        : semantic.textMuted,
-                  ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      'Backlinks (${backlinks.length})',
-                      style: DaywellTypography.label(
-                        color: semantic.textSecondary,
-                      ),
-                    ),
-                  ),
-                  Icon(
-                    _isWriteBacklinksExpanded
-                        ? Icons.expand_more
-                        : Icons.expand_less,
-                    size: 18,
-                    color: semantic.textMuted,
-                  ),
-                ],
-              ),
-            ),
-          ),
-          if (_isWriteBacklinksExpanded)
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 160),
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(
-                  SharedDesignTokens.spacingMd,
-                  0,
-                  SharedDesignTokens.spacingMd,
-                  SharedDesignTokens.spacingSm,
-                ),
-                child: _buildBacklinksListBody(
-                  backlinks: backlinks,
-                  semantic: semantic,
-                  colorScheme: colorScheme,
-                ),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
 
   Widget _buildBacklinksSection({
     required List<NoteBacklinkEntry> backlinks,
@@ -5099,56 +5058,6 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface> {
     );
   }
 
-  Widget _buildModeSegment({
-    required String label,
-    required IconData icon,
-    required bool selected,
-    required VoidCallback onTap,
-    required DaywellSemanticColors semantic,
-    required ColorScheme colorScheme,
-  }) {
-    return Semantics(
-      button: true,
-      selected: selected,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(SharedDesignTokens.radiusSm),
-        onTap: onTap,
-        child: Container(
-          constraints: const BoxConstraints(minHeight: 36),
-          padding: const EdgeInsets.symmetric(
-            horizontal: SharedDesignTokens.spacingCompact,
-            vertical: 6,
-          ),
-          decoration: BoxDecoration(
-            color: selected ? colorScheme.primaryContainer : null,
-            borderRadius: BorderRadius.circular(SharedDesignTokens.radiusSm),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                icon,
-                size: DaywellIconSize.sm,
-                color: selected
-                    ? colorScheme.onPrimaryContainer
-                    : semantic.textSecondary,
-              ),
-              const SizedBox(width: 6),
-              Text(
-                label,
-                style: DaywellTypography.fromToken(
-                  SharedDesignTokens.typeLabel,
-                  color: selected
-                      ? colorScheme.onPrimaryContainer
-                      : semantic.textSecondary,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
 }
 
 class _NoteTaskPickerSheet extends StatefulWidget {

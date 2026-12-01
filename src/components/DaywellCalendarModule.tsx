@@ -14,7 +14,6 @@ import {
   Trash2,
   Repeat,
   CalendarDays,
-  Sun,
   Loader2,
   AlertTriangle,
   NotebookPen,
@@ -411,6 +410,7 @@ export function DaywellCalendarModule({
   const [formHasReminder, setFormHasReminder] = useState(true);
 
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
+  const [showEventMoreDetails, setShowEventMoreDetails] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showUnsavedPrompt, setShowUnsavedPrompt] = useState(false);
   const [initialEventValues, setInitialEventValues] = useState<Record<string, unknown> | null>(null);
@@ -737,6 +737,7 @@ export function DaywellCalendarModule({
     setFormRecurrence('none');
     setFormHasReminder(true);
     setFormErrors({});
+    setShowEventMoreDetails(false);
     setIsSubmitting(false);
 
     setInitialEventValues({
@@ -773,6 +774,14 @@ export function DaywellCalendarModule({
     setFormRecurrence(event.recurrence || 'none');
     setFormHasReminder(event.hasReminder);
     setFormErrors({});
+    setShowEventMoreDetails(
+      Boolean(
+        (event.notes && event.notes.trim()) ||
+          (event.endDate && event.endDate.trim()) ||
+          (event.location && event.location.trim()) ||
+          (event.recurrence && event.recurrence !== 'none')
+      )
+    );
     setIsSubmitting(false);
 
     setInitialEventValues({
@@ -811,6 +820,9 @@ export function DaywellCalendarModule({
 
     if (!validation.isValid) {
       setFormErrors(validation.errors);
+      if (validation.errors.endDate) {
+        setShowEventMoreDetails(true);
+      }
       if (validation.errors.title) {
         titleInputRef.current?.focus();
       }
@@ -1184,72 +1196,50 @@ export function DaywellCalendarModule({
         </div>
       )}
 
-      {/* Header & Primary Calendar System Switcher */}
-      <div className="flex items-start justify-between gap-2 pt-1">
-        <div className="min-w-0">
-          <div className="dw-type-caption uppercase tracking-wider text-[var(--dw-text-muted)] flex items-center gap-1.5">
-            <Sun className="w-3 h-3 text-[var(--dw-warning)]" />
-            <span>Dual Ethiopian-Gregorian Calendar</span>
-          </div>
-          <div className="flex items-center flex-wrap gap-2 mt-0.5">
-            <button
-              type="button"
-              onClick={openJumpPicker}
-              aria-expanded={isJumpPickerOpen}
-              aria-label="Jump to month and year"
-              className="dw-type-display text-[var(--dw-text-primary)] inline-flex items-center gap-1 rounded-[var(--dw-radius-md)] hover:text-[var(--dw-primary)] transition-colors cursor-pointer text-left"
-            >
-              <span>{formatMonthHeaderPrimary(monthGrid)}</span>
-              <ChevronDown className={`w-5 h-5 text-[var(--dw-primary)] transition-transform ${isJumpPickerOpen ? 'rotate-180' : ''}`} />
-            </button>
-            <DaywellStatusBadge
-              tone="info"
-              showIcon={false}
-              label={formatMonthHeaderSecondaryBadge(monthGrid)}
-              className="!bg-[var(--dw-primary-container)] !text-[var(--dw-on-primary-container)] !border-[var(--dw-primary)]/20"
-            />
-            {primarySystem === 'ethiopian' && (
+      {/* Compact Calendar Header */}
+      <div className="space-y-2.5 pt-1">
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            <div className="flex items-center flex-wrap gap-1.5">
+              <button
+                type="button"
+                onClick={openJumpPicker}
+                aria-expanded={isJumpPickerOpen}
+                aria-label="Jump to month and year"
+                className="dw-type-display text-[var(--dw-text-primary)] inline-flex items-center gap-1 rounded-[var(--dw-radius-md)] hover:text-[var(--dw-primary)] transition-colors cursor-pointer text-left"
+              >
+                <span>{formatMonthHeaderPrimary(monthGrid)}</span>
+                <ChevronDown
+                  className={`w-4 h-4 text-[var(--dw-primary)] transition-transform ${
+                    isJumpPickerOpen ? 'rotate-180' : ''
+                  }`}
+                />
+              </button>
               <DaywellStatusBadge
-                tone="success"
+                tone="info"
                 showIcon={false}
-                label={`${monthGrid.amharicMonthName} ${monthGrid.year} ዓ.ም`}
+                label={formatMonthHeaderSecondaryBadge(monthGrid)}
+                className="!bg-[var(--dw-primary-container)] !text-[var(--dw-on-primary-container)] !border-[var(--dw-primary)]/20"
               />
-            )}
-          </div>
-        </div>
-        <div className="flex items-center gap-1.5 shrink-0">
-          <DaywellButton
-            label="Today"
-            variant="tonal"
-            size="compact"
-            onClick={jumpToToday}
-          />
-          <DaywellIconButton
-            label="Create Event"
-            tone="primary"
-            onClick={() => handleOpenCreate()}
-            icon={<Plus className="w-5 h-5 stroke-[2.5]" />}
-            className="bg-[var(--dw-primary)] text-[var(--dw-on-primary)] hover:opacity-90"
-          />
-        </div>
-      </div>
-
-      {/* Dual Banner Info Pill & Primary Calendar Switcher */}
-      <DaywellCard
-        radius="lg"
-        padding="sm"
-        className="!bg-[var(--dw-primary-container-subtle)] !border-[var(--dw-primary)]/25 space-y-2"
-      >
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
-            <CalendarIcon className="w-4 h-4 text-[var(--dw-primary)] shrink-0" />
-            <div className="text-xs truncate">
-              <span className="font-bold text-[var(--dw-text-primary)]">Selected: </span>
-              <span className="text-[var(--dw-primary)] font-semibold">
-                {SharedDateFormatter.formatDual(selectedCalendarDate)}
+              {primarySystem === 'ethiopian' && (
+                <DaywellStatusBadge
+                  tone="success"
+                  showIcon={false}
+                  label={`${monthGrid.amharicMonthName} ${monthGrid.year} ዓ.ም`}
+                />
+              )}
+            </div>
+            <div className="mt-0.5 flex items-center gap-1.5 text-xs text-[var(--dw-text-muted)] truncate">
+              <CalendarIcon className="w-3.5 h-3.5 text-[var(--dw-primary)] shrink-0" />
+              <span className="truncate">
+                Selected:{' '}
+                <strong className="font-semibold text-[var(--dw-text-secondary)]">
+                  {SharedDateFormatter.formatDual(selectedCalendarDate)}
+                </strong>
               </span>
             </div>
           </div>
+
           <div className="flex items-center gap-1 shrink-0">
             <DaywellIconButton
               label="Previous Month"
@@ -1258,6 +1248,12 @@ export function DaywellCalendarModule({
               onClick={() => navigateMonth(-1)}
               icon={<ChevronLeft className="w-4 h-4" />}
             />
+            <DaywellButton
+              label="Today"
+              variant="tonal"
+              size="compact"
+              onClick={jumpToToday}
+            />
             <DaywellIconButton
               label="Next Month"
               size="compact"
@@ -1265,40 +1261,80 @@ export function DaywellCalendarModule({
               onClick={() => navigateMonth(1)}
               icon={<ChevronRight className="w-4 h-4" />}
             />
+            <DaywellIconButton
+              label="Create Event"
+              tone="primary"
+              onClick={() => handleOpenCreate()}
+              icon={<Plus className="w-5 h-5 stroke-[2.5]" />}
+              className="ml-0.5 bg-[var(--dw-primary)] text-[var(--dw-on-primary)] hover:opacity-90"
+            />
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-[var(--dw-primary)]/15">
+        {/* View Mode, Calendar System & Category Filter */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div
-            role="group"
-            aria-label="Primary calendar system"
-            className="inline-flex items-center gap-1 bg-[var(--dw-card)] p-0.5 rounded-[var(--dw-radius-md)] border border-[var(--dw-border)]"
+            className="flex items-center gap-1 bg-[var(--dw-surface-subtle)] p-1 rounded-[var(--dw-radius-lg)] border border-[var(--dw-border)]"
+            role="tablist"
+            aria-label="Calendar view mode"
           >
-            {(['gregorian', 'ethiopian'] as const).map((sys) => (
+            {(['month', 'week', 'day', 'agenda'] as const).map((mode) => (
               <button
-                key={sys}
+                key={mode}
                 type="button"
-                aria-pressed={primarySystem === sys}
-                onClick={() => handleChangePrimarySystem(sys)}
-                className={`min-h-[30px] px-2.5 py-1 text-[11px] font-bold rounded-[var(--dw-radius-sm)] transition-colors cursor-pointer ${
-                  primarySystem === sys
-                    ? 'bg-[var(--dw-primary)] text-[var(--dw-on-primary)]'
-                    : 'text-[var(--dw-text-secondary)] hover:text-[var(--dw-text-primary)]'
+                role="tab"
+                aria-selected={viewMode === mode}
+                onClick={() => setViewMode(mode)}
+                className={`min-h-[32px] px-2.5 py-1 text-xs font-bold rounded-[var(--dw-radius-md)] transition-all capitalize cursor-pointer ${
+                  viewMode === mode
+                    ? 'bg-[var(--dw-card)] text-[var(--dw-text-primary)] shadow-xs'
+                    : 'text-[var(--dw-text-muted)] hover:text-[var(--dw-text-primary)]'
                 }`}
               >
-                {sys === 'gregorian' ? 'Gregorian' : 'Ethiopian'}
+                {mode}
               </button>
             ))}
           </div>
 
-          <DaywellButton
-            label="Month & Year Jump"
-            variant="text"
-            size="compact"
-            onClick={openJumpPicker}
-          />
+          <div className="flex flex-wrap items-center gap-1.5">
+            <div
+              role="group"
+              aria-label="Primary calendar system"
+              className="inline-flex items-center gap-0.5 bg-[var(--dw-surface-subtle)] p-0.5 rounded-[var(--dw-radius-md)] border border-[var(--dw-border)]"
+            >
+              {(['gregorian', 'ethiopian'] as const).map((sys) => (
+                <button
+                  key={sys}
+                  type="button"
+                  aria-pressed={primarySystem === sys}
+                  onClick={() => handleChangePrimarySystem(sys)}
+                  className={`min-h-[30px] px-2.5 py-1 text-[11px] font-bold rounded-[var(--dw-radius-sm)] transition-colors cursor-pointer ${
+                    primarySystem === sys
+                      ? 'bg-[var(--dw-primary)] text-[var(--dw-on-primary)]'
+                      : 'text-[var(--dw-text-secondary)] hover:text-[var(--dw-text-primary)]'
+                  }`}
+                >
+                  {sys === 'gregorian' ? 'Gregorian' : 'Ethiopian'}
+                </button>
+              ))}
+            </div>
+
+            <select
+              aria-label="Filter calendar by category"
+              value={effectiveCategoryFilter}
+              onChange={(e) => setCategoryFilter(e.target.value)}
+              className="min-h-[34px] text-xs bg-[var(--dw-card)] border border-[var(--dw-border)] rounded-[var(--dw-radius-md)] px-2.5 py-1 text-[var(--dw-text-secondary)] outline-none focus:border-[var(--dw-primary)]"
+            >
+              <option value="all">All Categories</option>
+              {categoryFilterOptions.map((opt) => (
+                <option key={opt.key} value={opt.key}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
-      </DaywellCard>
+      </div>
 
       {/* MONTH & YEAR JUMP PICKER */}
       {isJumpPickerOpen && (
@@ -1410,45 +1446,7 @@ export function DaywellCalendarModule({
         </DaywellCard>
       )}
 
-      {/* View Switcher & Filter */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div
-          className="flex items-center gap-1 bg-[var(--dw-surface-subtle)] p-1 rounded-[var(--dw-radius-lg)] border border-[var(--dw-border)]"
-          role="tablist"
-          aria-label="Calendar view mode"
-        >
-          {(['month', 'week', 'day', 'agenda'] as const).map((mode) => (
-            <button
-              key={mode}
-              type="button"
-              role="tab"
-              aria-selected={viewMode === mode}
-              onClick={() => setViewMode(mode)}
-              className={`min-h-[34px] px-3 py-1 text-xs font-bold rounded-[var(--dw-radius-md)] transition-all capitalize cursor-pointer ${
-                viewMode === mode
-                  ? 'bg-[var(--dw-card)] text-[var(--dw-text-primary)] shadow-xs'
-                  : 'text-[var(--dw-text-muted)] hover:text-[var(--dw-text-primary)]'
-              }`}
-            >
-              {mode}
-            </button>
-          ))}
-        </div>
 
-        <select
-          aria-label="Filter calendar by category"
-          value={effectiveCategoryFilter}
-          onChange={(e) => setCategoryFilter(e.target.value)}
-          className="min-h-[38px] text-xs bg-[var(--dw-card)] border border-[var(--dw-border)] rounded-[var(--dw-radius-md)] px-2.5 py-1.5 text-[var(--dw-text-secondary)] outline-none focus:border-[var(--dw-primary)]"
-        >
-          <option value="all">All Categories</option>
-          {categoryFilterOptions.map((opt) => (
-            <option key={opt.key} value={opt.key}>
-              {opt.label}
-            </option>
-          ))}
-        </select>
-      </div>
 
       {/* MONTH VIEW */}
       {viewMode === 'month' && (
@@ -1886,8 +1884,6 @@ export function DaywellCalendarModule({
             </DaywellCard>
           )}
 
-          <DailyRhythmCalendarDetailCard inspection={selectedDailyRhythm} />
-
           <div className="flex items-center justify-between gap-2">
             <h3 className="dw-type-label text-[var(--dw-text-primary)] uppercase tracking-wider flex items-center gap-1.5">
               <CalendarDays className="w-3.5 h-3.5 text-[var(--dw-primary)]" />
@@ -1943,6 +1939,8 @@ export function DaywellCalendarModule({
               )}
             </div>
           )}
+
+          <DailyRhythmCalendarDetailCard inspection={selectedDailyRhythm} />
 
           {!isWideWeekLayout && (
             <div className="space-y-2 pt-1">
@@ -2165,8 +2163,6 @@ export function DaywellCalendarModule({
             );
           })()}
 
-          <DailyRhythmCalendarDetailCard inspection={selectedDailyRhythm} />
-
           <div className="flex items-center justify-between gap-2">
             <h3 className="dw-type-label text-[var(--dw-text-primary)] uppercase tracking-wider flex items-center gap-1.5">
               <CalendarDays className="w-3.5 h-3.5 text-[var(--dw-primary)]" />
@@ -2194,6 +2190,8 @@ export function DaywellCalendarModule({
               {selectedDayItems.tasks.map(renderSelectedDayTaskCard)}
             </div>
           )}
+
+          <DailyRhythmCalendarDetailCard inspection={selectedDailyRhythm} />
         </div>
       )}
 
@@ -2520,19 +2518,6 @@ export function DaywellCalendarModule({
                 )}
               </div>
 
-              <div>
-                <label className="block dw-type-caption uppercase tracking-wider text-[var(--dw-text-muted)] mb-1">
-                  Notes / Agenda (Optional)
-                </label>
-                <textarea
-                  rows={2}
-                  placeholder="Notes, link, or meeting details..."
-                  value={formNotes}
-                  onChange={(e) => setFormNotes(e.target.value)}
-                  className="w-full px-3.5 py-2 bg-[var(--dw-surface-subtle)] rounded-[var(--dw-radius-md)] border border-[var(--dw-border)] text-xs text-[var(--dw-text-primary)] outline-none focus:border-[var(--dw-primary)]"
-                />
-              </div>
-
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <div>
                   <label className="block dw-type-caption uppercase tracking-wider text-[var(--dw-text-secondary)] mb-1">
@@ -2558,49 +2543,27 @@ export function DaywellCalendarModule({
 
                 <div>
                   <label className="block dw-type-caption uppercase tracking-wider text-[var(--dw-text-muted)] mb-1">
-                    End Date (Optional)
+                    Category
                   </label>
-                  <input
-                    type="date"
-                    value={formEndDate}
-                    onChange={(e) => {
-                      setFormEndDate(e.target.value);
-                      if (formErrors.endDate) {
-                        setFormErrors((prev) => ({ ...prev, endDate: '' }));
-                      }
-                    }}
-                    className={`w-full min-h-[40px] px-3 py-2 bg-[var(--dw-surface-subtle)] rounded-[var(--dw-radius-md)] border text-xs text-[var(--dw-text-primary)] outline-none ${
-                      formErrors.endDate ? 'border-[var(--dw-error)]' : 'border-[var(--dw-border)]'
-                    }`}
-                  />
-                  {formErrors.endDate && (
-                    <p className="text-[11px] text-[var(--dw-error)] font-medium mt-1">{formErrors.endDate}</p>
-                  )}
+                  <select
+                    value={formCategory}
+                    onChange={(e) => setFormCategory(e.target.value)}
+                    className="w-full min-h-[40px] px-3 py-2 bg-[var(--dw-surface-subtle)] rounded-[var(--dw-radius-md)] border border-[var(--dw-border)] text-xs text-[var(--dw-text-primary)] outline-none focus:border-[var(--dw-primary)]"
+                  >
+                    {STANDARD_CALENDAR_CATEGORIES.map((opt) => (
+                      <option key={opt.key} value={opt.key}>
+                        {opt.label}
+                      </option>
+                    ))}
+                    {!STANDARD_CALENDAR_CATEGORIES.some(
+                      (opt) => opt.key === normalizeCalendarCategoryKey(formCategory)
+                    ) && (
+                      <option value={formCategory}>
+                        {formatCalendarCategoryLabel(formCategory)}
+                      </option>
+                    )}
+                  </select>
                 </div>
-              </div>
-
-              <div>
-                <label className="block dw-type-caption uppercase tracking-wider text-[var(--dw-text-muted)] mb-1">
-                  Category
-                </label>
-                <select
-                  value={formCategory}
-                  onChange={(e) => setFormCategory(e.target.value)}
-                  className="w-full min-h-[40px] px-3 py-2 bg-[var(--dw-surface-subtle)] rounded-[var(--dw-radius-md)] border border-[var(--dw-border)] text-xs text-[var(--dw-text-primary)] outline-none focus:border-[var(--dw-primary)]"
-                >
-                  {STANDARD_CALENDAR_CATEGORIES.map((opt) => (
-                    <option key={opt.key} value={opt.key}>
-                      {opt.label}
-                    </option>
-                  ))}
-                  {!STANDARD_CALENDAR_CATEGORIES.some(
-                    (opt) => opt.key === normalizeCalendarCategoryKey(formCategory)
-                  ) && (
-                    <option value={formCategory}>
-                      {formatCalendarCategoryLabel(formCategory)}
-                    </option>
-                  )}
-                </select>
               </div>
 
               {/* All-Day Switch */}
@@ -2694,36 +2657,96 @@ export function DaywellCalendarModule({
                 />
               </label>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                <div>
-                  <label className="block dw-type-caption uppercase text-[var(--dw-text-muted)] mb-1">
-                    Location / Link (Optional)
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="e.g. Bole Medhanialem / Zoom"
-                    value={formLocation}
-                    onChange={(e) => setFormLocation(e.target.value)}
-                    className="w-full min-h-[40px] px-3 py-2 bg-[var(--dw-surface-subtle)] rounded-[var(--dw-radius-md)] border border-[var(--dw-border)] text-xs text-[var(--dw-text-primary)] outline-none"
+              {/* Secondary Optional Details Toggle */}
+              <div className="pt-0.5">
+                <button
+                  type="button"
+                  aria-expanded={showEventMoreDetails}
+                  onClick={() => setShowEventMoreDetails((prev) => !prev)}
+                  className="w-full flex items-center justify-between px-3 py-2 rounded-[var(--dw-radius-md)] border border-[var(--dw-border)] bg-[var(--dw-surface-subtle)] text-xs font-semibold text-[var(--dw-text-secondary)] hover:text-[var(--dw-primary)] cursor-pointer transition-colors"
+                >
+                  <span>
+                    {showEventMoreDetails
+                      ? 'Fewer details'
+                      : 'More details (End date, Location, Repeat, Notes)'}
+                  </span>
+                  <ChevronDown
+                    className={`w-4 h-4 transition-transform ${
+                      showEventMoreDetails ? 'rotate-180' : ''
+                    }`}
                   />
-                </div>
-                <div>
-                  <label className="block dw-type-caption uppercase text-[var(--dw-text-muted)] mb-1">
-                    Repeat
-                  </label>
-                  <select
-                    value={formRecurrence}
-                    onChange={(e) => setFormRecurrence(e.target.value as SharedCalendarRecurrence)}
-                    className="w-full min-h-[40px] px-3 py-2 bg-[var(--dw-surface-subtle)] rounded-[var(--dw-radius-md)] border border-[var(--dw-border)] text-xs text-[var(--dw-text-primary)] outline-none"
-                  >
-                    <option value="none">Does not repeat</option>
-                    <option value="daily">Daily</option>
-                    <option value="weekly">Weekly</option>
-                    <option value="monthly">Monthly</option>
-                    <option value="yearly">Yearly</option>
-                  </select>
-                </div>
+                </button>
               </div>
+
+              {showEventMoreDetails && (
+                <div className="space-y-3 pt-1">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="block dw-type-caption uppercase tracking-wider text-[var(--dw-text-muted)] mb-1">
+                        End Date (Optional)
+                      </label>
+                      <input
+                        type="date"
+                        value={formEndDate}
+                        onChange={(e) => {
+                          setFormEndDate(e.target.value);
+                          if (formErrors.endDate) {
+                            setFormErrors((prev) => ({ ...prev, endDate: '' }));
+                          }
+                        }}
+                        className={`w-full min-h-[40px] px-3 py-2 bg-[var(--dw-surface-subtle)] rounded-[var(--dw-radius-md)] border text-xs text-[var(--dw-text-primary)] outline-none ${
+                          formErrors.endDate ? 'border-[var(--dw-error)]' : 'border-[var(--dw-border)]'
+                        }`}
+                      />
+                      {formErrors.endDate && (
+                        <p className="text-[11px] text-[var(--dw-error)] font-medium mt-1">{formErrors.endDate}</p>
+                      )}
+                    </div>
+                    <div>
+                      <label className="block dw-type-caption uppercase text-[var(--dw-text-muted)] mb-1">
+                        Repeat
+                      </label>
+                      <select
+                        value={formRecurrence}
+                        onChange={(e) => setFormRecurrence(e.target.value as SharedCalendarRecurrence)}
+                        className="w-full min-h-[40px] px-3 py-2 bg-[var(--dw-surface-subtle)] rounded-[var(--dw-radius-md)] border border-[var(--dw-border)] text-xs text-[var(--dw-text-primary)] outline-none"
+                      >
+                        <option value="none">Does not repeat</option>
+                        <option value="daily">Daily</option>
+                        <option value="weekly">Weekly</option>
+                        <option value="monthly">Monthly</option>
+                        <option value="yearly">Yearly</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block dw-type-caption uppercase text-[var(--dw-text-muted)] mb-1">
+                      Location / Link (Optional)
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="e.g. Bole Medhanialem / Zoom"
+                      value={formLocation}
+                      onChange={(e) => setFormLocation(e.target.value)}
+                      className="w-full min-h-[40px] px-3 py-2 bg-[var(--dw-surface-subtle)] rounded-[var(--dw-radius-md)] border border-[var(--dw-border)] text-xs text-[var(--dw-text-primary)] outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block dw-type-caption uppercase tracking-wider text-[var(--dw-text-muted)] mb-1">
+                      Notes / Agenda (Optional)
+                    </label>
+                    <textarea
+                      rows={2}
+                      placeholder="Notes, link, or meeting details..."
+                      value={formNotes}
+                      onChange={(e) => setFormNotes(e.target.value)}
+                      className="w-full px-3.5 py-2 bg-[var(--dw-surface-subtle)] rounded-[var(--dw-radius-md)] border border-[var(--dw-border)] text-xs text-[var(--dw-text-primary)] outline-none focus:border-[var(--dw-primary)]"
+                    />
+                  </div>
+                </div>
+              )}
 
               {/* Actions */}
               <div className="flex items-center justify-between pt-2">

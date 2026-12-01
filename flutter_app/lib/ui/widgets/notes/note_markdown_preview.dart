@@ -24,7 +24,7 @@ class NoteMarkdownPreview extends StatelessWidget {
     super.key,
     required this.content,
     this.emptyMessage =
-        'Nothing to preview yet. Switch to Write to add note content.',
+        'Nothing written yet. Tap Edit text to start writing.',
     this.padding = const EdgeInsets.symmetric(vertical: 8),
     this.onToggleChecklistItem,
     this.notes,
