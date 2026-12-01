@@ -815,7 +815,8 @@ class _ProjectFormSheetState extends State<ProjectFormSheet> {
                         items: [
                           const DropdownMenuItem<String?>(
                             value: null,
-                            child: Text('None (track each block independently)'),
+                            child:
+                                Text('None (track each block independently)'),
                           ),
                           for (final b in _blocks)
                             DropdownMenuItem<String?>(

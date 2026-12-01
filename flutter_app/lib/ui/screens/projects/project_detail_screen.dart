@@ -190,11 +190,10 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen> {
                       t.status != 'cancelled',
                 )
                 .toList(growable: false);
-        final projectMilestones =
-            (widget.tasksController?.state.milestones ??
-                    const <MilestoneEntity>[])
-                .where((m) => m.projectId == project.id)
-                .toList(growable: false);
+        final projectMilestones = (widget.tasksController?.state.milestones ??
+                const <MilestoneEntity>[])
+            .where((m) => m.projectId == project.id)
+            .toList(growable: false);
         final completedTasksCount =
             linkedTasks.where((t) => t.isCompleted).length;
         final completedMilestonesCount =

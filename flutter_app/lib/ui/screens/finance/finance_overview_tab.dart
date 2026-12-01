@@ -189,8 +189,7 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
               Align(
                 alignment: AlignmentDirectional.centerStart,
                 child: DaywellButton(
-                  label:
-                      _showHeroFormula ? 'Hide calculation' : 'How it works',
+                  label: _showHeroFormula ? 'Hide calculation' : 'How it works',
                   variant: DaywellButtonVariant.text,
                   size: DaywellButtonSize.compact,
                   onPressed: () =>
@@ -405,9 +404,8 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
             ),
             DaywellButton(
               label: _showMoreQuickActions ? 'Less' : 'More',
-              leadingIcon: _showMoreQuickActions
-                  ? Icons.expand_less
-                  : Icons.expand_more,
+              leadingIcon:
+                  _showMoreQuickActions ? Icons.expand_less : Icons.expand_more,
               variant: DaywellButtonVariant.text,
               size: DaywellButtonSize.compact,
               onPressed: () => setState(
@@ -523,10 +521,9 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
                   monthReport.currentOccurrence.netCashflowCents,
                   includePlusSign: true,
                 ),
-                valueColor:
-                    monthReport.currentOccurrence.netCashflowCents >= 0
-                        ? semantic.income
-                        : semantic.error,
+                valueColor: monthReport.currentOccurrence.netCashflowCents >= 0
+                    ? semantic.income
+                    : semantic.error,
               ),
               if (monthCategories.rows.isNotEmpty) ...[
                 const SizedBox(height: SharedDesignTokens.spacingCompact),
@@ -560,8 +557,7 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
         DaywellSectionHeader(
           title: 'Accounts',
           count: activeUserAccounts.length,
-          actionLabel:
-              widget.onOpenAccounts != null ? 'Manage Accounts' : null,
+          actionLabel: widget.onOpenAccounts != null ? 'Manage Accounts' : null,
           onActionPressed: widget.onOpenAccounts,
         ),
         const SizedBox(height: SharedDesignTokens.spacingCompact),
@@ -571,7 +567,8 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
             message: 'No active accounts yet',
             subtitle:
                 'Open Accounts to add a bank, cash wallet, mobile money, savings vault, or credit card.',
-            actionLabel: widget.onOpenAccounts != null ? 'Go to Accounts' : null,
+            actionLabel:
+                widget.onOpenAccounts != null ? 'Go to Accounts' : null,
             onActionPressed: widget.onOpenAccounts,
           )
         else
@@ -583,8 +580,7 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
                   Builder(
                     builder: (_) {
                       final bal = state.getAccountBalanceCents(account);
-                      final isLiability =
-                          account.type == AccountType.liability;
+                      final isLiability = account.type == AccountType.liability;
                       final summary = summaryById[account.id];
                       return InkWell(
                         onTap: widget.onOpenAccounts,
@@ -609,7 +605,8 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
                                         ? semantic.transfer
                                         : colorScheme.primary),
                               ),
-                              const SizedBox(width: SharedDesignTokens.spacingSm),
+                              const SizedBox(
+                                  width: SharedDesignTokens.spacingSm),
                               Expanded(
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,

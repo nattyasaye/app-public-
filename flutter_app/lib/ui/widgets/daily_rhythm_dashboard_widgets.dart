@@ -566,7 +566,8 @@ class _DailyRhythmDashboardCardState extends State<DailyRhythmDashboardCard> {
               padding: const EdgeInsets.all(SharedDesignTokens.spacingCompact),
               decoration: BoxDecoration(
                 color: semantic.surfaceSubtle,
-                borderRadius: BorderRadius.circular(SharedDesignTokens.radiusMd),
+                borderRadius:
+                    BorderRadius.circular(SharedDesignTokens.radiusMd),
                 border: Border.all(color: semantic.border),
               ),
               child: Column(

@@ -461,9 +461,10 @@ class ProjectTasksSectionsWidget extends StatelessWidget {
                       const SizedBox(height: SharedDesignTokens.spacingCompact),
                       DaywellDropdownField<String?>(
                         label: 'Milestone (optional)',
-                        value: milestones.any((m) => m.id == selectedMilestoneId)
-                            ? selectedMilestoneId
-                            : null,
+                        value:
+                            milestones.any((m) => m.id == selectedMilestoneId)
+                                ? selectedMilestoneId
+                                : null,
                         items: [
                           const DropdownMenuItem<String?>(
                             value: null,

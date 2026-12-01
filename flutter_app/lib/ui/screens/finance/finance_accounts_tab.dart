@@ -682,12 +682,15 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
                 const SizedBox(height: SharedDesignTokens.spacingCompact),
                 DaywellCard(
                   color: semantic.surfaceSubtle,
-                  padding: const EdgeInsets.all(SharedDesignTokens.spacingCompact),
+                  padding:
+                      const EdgeInsets.all(SharedDesignTokens.spacingCompact),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        isLiability ? 'Recorded Amount Owed' : 'Recorded Balance',
+                        isLiability
+                            ? 'Recorded Amount Owed'
+                            : 'Recorded Balance',
                         style: textTheme.labelSmall?.copyWith(
                           color: semantic.textSecondary,
                         ),
@@ -712,7 +715,8 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
                 ),
                 const SizedBox(height: SharedDesignTokens.spacingCompact),
                 DaywellCard(
-                  padding: const EdgeInsets.all(SharedDesignTokens.spacingCompact),
+                  padding:
+                      const EdgeInsets.all(SharedDesignTokens.spacingCompact),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -900,7 +904,9 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
                             ),
                             style: textTheme.bodyMedium?.copyWith(
                               fontWeight: FontWeight.bold,
-                              fontFeatures: const [FontFeature.tabularFigures()],
+                              fontFeatures: const [
+                                FontFeature.tabularFigures()
+                              ],
                               color: (isLiability
                                           ? -netForAccount
                                           : netForAccount) >=
@@ -978,7 +984,8 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
       account.openingBalanceDate,
     );
     String? error;
-    final history = await widget.controller.getOpeningBalanceHistory(account.id);
+    final history =
+        await widget.controller.getOpeningBalanceHistory(account.id);
     if (!context.mounted) {
       balCtrl.dispose();
       reasonCtrl.dispose();
@@ -1246,7 +1253,8 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
             child: Text(
               label,
               style: textTheme.bodySmall?.copyWith(
-                color: emphasize ? semantic.textPrimary : semantic.textSecondary,
+                color:
+                    emphasize ? semantic.textPrimary : semantic.textSecondary,
                 fontWeight: emphasize ? FontWeight.w600 : FontWeight.normal,
               ),
             ),

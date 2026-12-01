@@ -135,7 +135,8 @@ class _FinanceMoreTabState extends State<FinanceMoreTab> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               InkWell(
-                borderRadius: BorderRadius.circular(SharedDesignTokens.radiusSm),
+                borderRadius:
+                    BorderRadius.circular(SharedDesignTokens.radiusSm),
                 onTap: () =>
                     setState(() => _showReconciliation = !_showReconciliation),
                 child: Padding(
@@ -251,7 +252,9 @@ class _FinanceMoreTabState extends State<FinanceMoreTab> {
                             style: textTheme.bodySmall?.copyWith(
                               fontWeight: FontWeight.bold,
                               color: semantic.warning,
-                              fontFeatures: const [FontFeature.tabularFigures()],
+                              fontFeatures: const [
+                                FontFeature.tabularFigures()
+                              ],
                             ),
                           ),
                       ],
@@ -305,7 +308,8 @@ class _FinanceMoreTabState extends State<FinanceMoreTab> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               InkWell(
-                borderRadius: BorderRadius.circular(SharedDesignTokens.radiusSm),
+                borderRadius:
+                    BorderRadius.circular(SharedDesignTokens.radiusSm),
                 onTap: () => setState(() => _showCategories = !_showCategories),
                 child: Padding(
                   padding: const EdgeInsets.symmetric(vertical: 4),
@@ -331,9 +335,7 @@ class _FinanceMoreTabState extends State<FinanceMoreTab> {
                         ),
                       ),
                       Icon(
-                        _showCategories
-                            ? Icons.expand_less
-                            : Icons.expand_more,
+                        _showCategories ? Icons.expand_less : Icons.expand_more,
                         color: semantic.textMuted,
                       ),
                     ],

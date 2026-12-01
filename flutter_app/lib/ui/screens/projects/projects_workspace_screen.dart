@@ -79,7 +79,8 @@ class ProjectsWorkspaceScreen extends StatelessWidget {
         actions: [
           if (onOpenTasks != null)
             Padding(
-              padding: const EdgeInsets.only(right: SharedDesignTokens.spacingXs),
+              padding:
+                  const EdgeInsets.only(right: SharedDesignTokens.spacingXs),
               child: DaywellButton(
                 label: 'Tasks',
                 variant: DaywellButtonVariant.text,

@@ -1154,8 +1154,8 @@ class _TasksViewState extends State<TasksView>
                                     ),
                                   ),
                                 ],
-                                onChanged: (v) =>
-                                    setModalState(() => selectedMilestoneId = v),
+                                onChanged: (v) => setModalState(
+                                    () => selectedMilestoneId = v),
                               ),
                             );
                           },
@@ -1183,7 +1183,8 @@ class _TasksViewState extends State<TasksView>
                             ),
                           ),
                           ActionChip(
-                            avatar: const Icon(Icons.wb_sunny_outlined, size: 16),
+                            avatar:
+                                const Icon(Icons.wb_sunny_outlined, size: 16),
                             label: const Text('Tomorrow'),
                             onPressed: () => setModalState(
                               () => scheduledDate =
@@ -1391,7 +1392,8 @@ class _TasksViewState extends State<TasksView>
                                 ],
                               ),
                             ],
-                            const SizedBox(height: SharedDesignTokens.spacingSm),
+                            const SizedBox(
+                                height: SharedDesignTokens.spacingSm),
                             Row(
                               children: [
                                 Expanded(
@@ -1963,16 +1965,17 @@ class _TasksViewState extends State<TasksView>
                                                 Flexible(
                                                   child: Text(
                                                     'Project: ${targetProject.title}',
-                                                    style: Theme.of(
-                                                            modalContext)
-                                                        .textTheme
-                                                        .bodySmall
-                                                        ?.copyWith(
-                                                          color: colorScheme
-                                                              .primary,
-                                                          fontWeight:
-                                                              FontWeight.w600,
-                                                        ),
+                                                    style:
+                                                        Theme.of(modalContext)
+                                                            .textTheme
+                                                            .bodySmall
+                                                            ?.copyWith(
+                                                              color: colorScheme
+                                                                  .primary,
+                                                              fontWeight:
+                                                                  FontWeight
+                                                                      .w600,
+                                                            ),
                                                   ),
                                                 ),
                                                 const SizedBox(width: 4),

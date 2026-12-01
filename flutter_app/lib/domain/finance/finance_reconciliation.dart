@@ -100,8 +100,7 @@ class FinanceReconciliationHelper {
       final matchingDrafts = smsDrafts
           .where(
             (d) =>
-                d.status != SmsDraftStatus.dismissed &&
-                _matchesAccount(d, acc),
+                d.status != SmsDraftStatus.dismissed && _matchesAccount(d, acc),
           )
           .toList();
       final pendingCount = matchingDrafts
@@ -115,8 +114,7 @@ class FinanceReconciliationHelper {
           .where((d) => d.reportedBalanceCents != null)
           .toList()
         ..sort(
-          (a, b) =>
-              _draftSortTimestamp(b).compareTo(_draftSortTimestamp(a)),
+          (a, b) => _draftSortTimestamp(b).compareTo(_draftSortTimestamp(a)),
         );
 
       if (withBalance.isEmpty) {
@@ -228,11 +226,10 @@ class FinanceReconciliationHelper {
         if (draftTime.difference(otherTime).abs() > const Duration(hours: 48)) {
           continue;
         }
-        final oppositeDir =
-            (draft.direction == SmsDirection.outgoing &&
-                    other.direction == SmsDirection.incoming) ||
-                (draft.direction == SmsDirection.incoming &&
-                    other.direction == SmsDirection.outgoing);
+        final oppositeDir = (draft.direction == SmsDirection.outgoing &&
+                other.direction == SmsDirection.incoming) ||
+            (draft.direction == SmsDirection.incoming &&
+                other.direction == SmsDirection.outgoing);
         final sameProvider = draft.provider == other.provider;
 
         if (oppositeDir &&

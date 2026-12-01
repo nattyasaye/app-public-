@@ -901,182 +901,183 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
               const SizedBox(height: SharedDesignTokens.spacingSm),
             ],
             if (isEditExpanded) ...[
-            DaywellDropdownField<SmsSuggestedTransactionType>(
-              label: 'Post As',
-              value: edit.finalType,
-              hintText: 'Select Expense, Income, or Transfer',
-              items: const [
-                DropdownMenuItem(
-                  value: SmsSuggestedTransactionType.expense,
-                  child: Text('Expense'),
-                ),
-                DropdownMenuItem(
-                  value: SmsSuggestedTransactionType.income,
-                  child: Text('Income'),
-                ),
-                DropdownMenuItem(
-                  value: SmsSuggestedTransactionType.transfer,
-                  child: Text('Transfer'),
-                ),
-              ],
-              onChanged: (nextType) {
-                if (nextType == null) return;
-                final nextPool =
-                    nextType == SmsSuggestedTransactionType.transfer
-                        ? transferableAccounts
-                        : spendableAccounts;
-                final nextAccountId =
-                    nextPool.any((a) => a.id == edit.accountId)
-                        ? edit.accountId
-                        : nextPool.firstOrNull?.id;
-                final nextCatType =
-                    nextType == SmsSuggestedTransactionType.income
-                        ? 'income'
-                        : 'expense';
-                final nextCatPool = categories
-                    .where((c) => !c.isArchived && c.type == nextCatType)
-                    .toList(growable: false);
-                final nextCatId = nextCatPool.firstOrNull?.id ??
-                    (nextCatType == 'income'
-                        ? 'cat-other-inc'
-                        : 'cat-other-exp');
-                setState(() {
-                  edit.finalType = nextType;
-                  edit.accountId = nextAccountId;
-                  edit.categoryId = nextCatId;
-                  if (nextType == SmsSuggestedTransactionType.transfer) {
-                    edit.destinationAccountId =
-                        FinanceSmsParsers.suggestTransferDestinationAccount(
-                              draft.copyWith(suggestedAccountId: nextAccountId),
-                              allAccounts,
-                            ) ??
-                            transferableAccounts
-                                .where((a) => a.id != nextAccountId)
-                                .firstOrNull
-                                ?.id;
-                  }
-                });
-              },
-            ),
-            const SizedBox(height: SharedDesignTokens.spacingSm),
-            DaywellDropdownField<String>(
-              label: edit.finalType == SmsSuggestedTransactionType.transfer
-                  ? 'From ETB Account'
-                  : (edit.finalType == SmsSuggestedTransactionType.income
-                      ? 'Deposit ETB Account'
-                      : 'Paid ETB Account'),
-              value: pool.any((a) => a.id == edit.accountId)
-                  ? edit.accountId
-                  : null,
-              items: [
-                for (final acc in pool)
+              DaywellDropdownField<SmsSuggestedTransactionType>(
+                label: 'Post As',
+                value: edit.finalType,
+                hintText: 'Select Expense, Income, or Transfer',
+                items: const [
                   DropdownMenuItem(
-                    value: acc.id,
-                    child: Text(acc.name, overflow: TextOverflow.ellipsis),
+                    value: SmsSuggestedTransactionType.expense,
+                    child: Text('Expense'),
                   ),
-              ],
-              onChanged: (val) => setState(() => edit.accountId = val),
-            ),
-            const SizedBox(height: SharedDesignTokens.spacingSm),
-            if (edit.finalType == SmsSuggestedTransactionType.transfer) ...[
+                  DropdownMenuItem(
+                    value: SmsSuggestedTransactionType.income,
+                    child: Text('Income'),
+                  ),
+                  DropdownMenuItem(
+                    value: SmsSuggestedTransactionType.transfer,
+                    child: Text('Transfer'),
+                  ),
+                ],
+                onChanged: (nextType) {
+                  if (nextType == null) return;
+                  final nextPool =
+                      nextType == SmsSuggestedTransactionType.transfer
+                          ? transferableAccounts
+                          : spendableAccounts;
+                  final nextAccountId =
+                      nextPool.any((a) => a.id == edit.accountId)
+                          ? edit.accountId
+                          : nextPool.firstOrNull?.id;
+                  final nextCatType =
+                      nextType == SmsSuggestedTransactionType.income
+                          ? 'income'
+                          : 'expense';
+                  final nextCatPool = categories
+                      .where((c) => !c.isArchived && c.type == nextCatType)
+                      .toList(growable: false);
+                  final nextCatId = nextCatPool.firstOrNull?.id ??
+                      (nextCatType == 'income'
+                          ? 'cat-other-inc'
+                          : 'cat-other-exp');
+                  setState(() {
+                    edit.finalType = nextType;
+                    edit.accountId = nextAccountId;
+                    edit.categoryId = nextCatId;
+                    if (nextType == SmsSuggestedTransactionType.transfer) {
+                      edit.destinationAccountId =
+                          FinanceSmsParsers.suggestTransferDestinationAccount(
+                                draft.copyWith(
+                                    suggestedAccountId: nextAccountId),
+                                allAccounts,
+                              ) ??
+                              transferableAccounts
+                                  .where((a) => a.id != nextAccountId)
+                                  .firstOrNull
+                                  ?.id;
+                    }
+                  });
+                },
+              ),
+              const SizedBox(height: SharedDesignTokens.spacingSm),
               DaywellDropdownField<String>(
-                label: 'To ETB Account',
-                value: transferableAccounts
-                        .where((a) => a.id != edit.accountId)
-                        .any((a) => a.id == edit.destinationAccountId)
-                    ? edit.destinationAccountId
+                label: edit.finalType == SmsSuggestedTransactionType.transfer
+                    ? 'From ETB Account'
+                    : (edit.finalType == SmsSuggestedTransactionType.income
+                        ? 'Deposit ETB Account'
+                        : 'Paid ETB Account'),
+                value: pool.any((a) => a.id == edit.accountId)
+                    ? edit.accountId
                     : null,
                 items: [
-                  for (final acc in transferableAccounts
-                      .where((a) => a.id != edit.accountId))
+                  for (final acc in pool)
                     DropdownMenuItem(
                       value: acc.id,
                       child: Text(acc.name, overflow: TextOverflow.ellipsis),
                     ),
                 ],
-                onChanged: (val) =>
-                    setState(() => edit.destinationAccountId = val),
+                onChanged: (val) => setState(() => edit.accountId = val),
               ),
               const SizedBox(height: SharedDesignTokens.spacingSm),
-              if (feesCents > 0) ...[
-                DaywellStatusBanner(
-                  tone: DaywellStatusTone.info,
-                  title: 'Transfer Accounting Breakdown',
-                  message:
-                      'Destination receives ${FinanceUiFormatters.formatEtbCents(draft.principalCents)} · Transfer fees ${FinanceUiFormatters.formatEtbCents(feesCents)} · Source debited ${FinanceUiFormatters.formatEtbCents(draft.principalCents + feesCents)}.',
+              if (edit.finalType == SmsSuggestedTransactionType.transfer) ...[
+                DaywellDropdownField<String>(
+                  label: 'To ETB Account',
+                  value: transferableAccounts
+                          .where((a) => a.id != edit.accountId)
+                          .any((a) => a.id == edit.destinationAccountId)
+                      ? edit.destinationAccountId
+                      : null,
+                  items: [
+                    for (final acc in transferableAccounts
+                        .where((a) => a.id != edit.accountId))
+                      DropdownMenuItem(
+                        value: acc.id,
+                        child: Text(acc.name, overflow: TextOverflow.ellipsis),
+                      ),
+                  ],
+                  onChanged: (val) =>
+                      setState(() => edit.destinationAccountId = val),
+                ),
+                const SizedBox(height: SharedDesignTokens.spacingSm),
+                if (feesCents > 0) ...[
+                  DaywellStatusBanner(
+                    tone: DaywellStatusTone.info,
+                    title: 'Transfer Accounting Breakdown',
+                    message:
+                        'Destination receives ${FinanceUiFormatters.formatEtbCents(draft.principalCents)} · Transfer fees ${FinanceUiFormatters.formatEtbCents(feesCents)} · Source debited ${FinanceUiFormatters.formatEtbCents(draft.principalCents + feesCents)}.',
+                  ),
+                  const SizedBox(height: SharedDesignTokens.spacingSm),
+                ],
+              ] else ...[
+                DaywellDropdownField<String>(
+                  label: 'Category',
+                  value: categoryItems.any((i) => i.value == edit.categoryId)
+                      ? edit.categoryId
+                      : null,
+                  items: categoryItems,
+                  onChanged: (val) => setState(() => edit.categoryId = val),
                 ),
                 const SizedBox(height: SharedDesignTokens.spacingSm),
               ],
-            ] else ...[
-              DaywellDropdownField<String>(
-                label: 'Category',
-                value: categoryItems.any((i) => i.value == edit.categoryId)
-                    ? edit.categoryId
-                    : null,
-                items: categoryItems,
-                onChanged: (val) => setState(() => edit.categoryId = val),
-              ),
-              const SizedBox(height: SharedDesignTokens.spacingSm),
-            ],
-            if (feesCents > 0) ...[
-              DaywellDropdownField<String>(
-                label: 'Fee Category',
-                value:
-                    feeCategoryItems.any((i) => i.value == edit.feeCategoryId)
-                        ? edit.feeCategoryId
-                        : null,
-                items: feeCategoryItems,
-                onChanged: (val) {
-                  if (val != null) setState(() => edit.feeCategoryId = val);
-                },
-              ),
-              const SizedBox(height: SharedDesignTokens.spacingSm),
-            ],
-            DaywellTextField(
-              key: ValueKey(
-                '${draft.id}-${draft.updatedAt.toUtc().millisecondsSinceEpoch}-desc',
-              ),
-              initialValue: edit.description,
-              label: 'Description',
-              onChanged: (val) => edit.description = val,
-            ),
-            if (edit.finalType != SmsSuggestedTransactionType.transfer) ...[
-              const SizedBox(height: SharedDesignTokens.spacingSm),
-              DaywellTextField(
-                key: ValueKey(
-                  '${draft.id}-${draft.updatedAt.toUtc().millisecondsSinceEpoch}-payee',
-                ),
-                initialValue: edit.payee,
-                label: 'Payee / Counterparty (optional)',
-                onChanged: (val) => edit.payee = val,
-              ),
-            ],
-            const SizedBox(height: SharedDesignTokens.spacingSm),
-            Wrap(
-              spacing: SharedDesignTokens.spacingSm,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                Text(
-                  'Date: ${SharedDateFormatter.formatDual(edit.occurrenceDate, useAmharic: false)}',
-                  style: textTheme.bodySmall
-                      ?.copyWith(color: semantic.textSecondary),
-                ),
-                DaywellButton(
-                  label: 'Pick Date',
-                  variant: DaywellButtonVariant.text,
-                  size: DaywellButtonSize.compact,
-                  onPressed: () async {
-                    final picked = await FinanceUiFormatters.pickCalendarDate(
-                      context,
-                      initialDate: edit.occurrenceDate,
-                    );
-                    if (picked != null && mounted) {
-                      setState(() => edit.occurrenceDate = picked);
-                    }
+              if (feesCents > 0) ...[
+                DaywellDropdownField<String>(
+                  label: 'Fee Category',
+                  value:
+                      feeCategoryItems.any((i) => i.value == edit.feeCategoryId)
+                          ? edit.feeCategoryId
+                          : null,
+                  items: feeCategoryItems,
+                  onChanged: (val) {
+                    if (val != null) setState(() => edit.feeCategoryId = val);
                   },
                 ),
+                const SizedBox(height: SharedDesignTokens.spacingSm),
               ],
-            ),
+              DaywellTextField(
+                key: ValueKey(
+                  '${draft.id}-${draft.updatedAt.toUtc().millisecondsSinceEpoch}-desc',
+                ),
+                initialValue: edit.description,
+                label: 'Description',
+                onChanged: (val) => edit.description = val,
+              ),
+              if (edit.finalType != SmsSuggestedTransactionType.transfer) ...[
+                const SizedBox(height: SharedDesignTokens.spacingSm),
+                DaywellTextField(
+                  key: ValueKey(
+                    '${draft.id}-${draft.updatedAt.toUtc().millisecondsSinceEpoch}-payee',
+                  ),
+                  initialValue: edit.payee,
+                  label: 'Payee / Counterparty (optional)',
+                  onChanged: (val) => edit.payee = val,
+                ),
+              ],
+              const SizedBox(height: SharedDesignTokens.spacingSm),
+              Wrap(
+                spacing: SharedDesignTokens.spacingSm,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text(
+                    'Date: ${SharedDateFormatter.formatDual(edit.occurrenceDate, useAmharic: false)}',
+                    style: textTheme.bodySmall
+                        ?.copyWith(color: semantic.textSecondary),
+                  ),
+                  DaywellButton(
+                    label: 'Pick Date',
+                    variant: DaywellButtonVariant.text,
+                    size: DaywellButtonSize.compact,
+                    onPressed: () async {
+                      final picked = await FinanceUiFormatters.pickCalendarDate(
+                        context,
+                        initialDate: edit.occurrenceDate,
+                      );
+                      if (picked != null && mounted) {
+                        setState(() => edit.occurrenceDate = picked);
+                      }
+                    },
+                  ),
+                ],
+              ),
             ],
             const SizedBox(height: SharedDesignTokens.spacingSm),
             Wrap(
@@ -1113,8 +1114,7 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                             _isBusy = true;
                             _draftErrors.remove(draft.id);
                           });
-                          final entry =
-                              await widget.controller.approveSmsDraft(
+                          final entry = await widget.controller.approveSmsDraft(
                             draftId: draft.id,
                             finalType: selectedType,
                             accountId: edit.accountId!,
@@ -1171,8 +1171,8 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                       ? null
                       : () async {
                           setState(() => _isBusy = true);
-                          final dismissed = await widget.controller
-                              .dismissSmsDraft(draft.id);
+                          final dismissed =
+                              await widget.controller.dismissSmsDraft(draft.id);
                           if (!mounted) return;
                           setState(() {
                             _isBusy = false;
