@@ -2626,8 +2626,8 @@ void main() {
 
         for (final Type sectionType in const <Type>[
           DashboardCalendarSection,
-          DashboardNotesSection,
           DashboardInboxSection,
+          DashboardNotesSection,
         ]) {
           await tester.scrollUntilVisible(
             find.byType(sectionType),

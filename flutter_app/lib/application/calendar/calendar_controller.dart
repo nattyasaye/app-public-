@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:uuid/uuid.dart';
 
 import '../../core/date/shared_date.dart';
 import '../../core/interfaces/platform_service_interfaces.dart';
@@ -10,6 +11,8 @@ import 'calendar_state.dart';
 
 /// Module-scoped application controller for Daywell Calendar events.
 class CalendarController extends ChangeNotifier {
+  static const Uuid _uuid = Uuid();
+
   final ICalendarRepository _repository;
   final INotificationService? _notificationService;
   final DateTime Function() _nowUtcProvider;
@@ -275,7 +278,7 @@ class CalendarController extends ChangeNotifier {
     final now = _nowUtcProvider().toUtc();
     try {
       final event = CalendarEventEntity(
-        id: 'evt-${now.millisecondsSinceEpoch}',
+        id: 'evt-${now.millisecondsSinceEpoch}-${_uuid.v4().substring(0, 8)}',
         title: title.trim(),
         dateIso: dateIso,
         endDateIso: endDateIso,

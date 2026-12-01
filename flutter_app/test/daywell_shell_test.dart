@@ -763,7 +763,12 @@ void main() {
         DaywellSecondaryRoute.projects,
       );
 
-      await tester.tap(find.byType(BackButton));
+      await tester.tap(
+        find.descendant(
+          of: find.byType(ProjectsWorkspaceScreen),
+          matching: find.byTooltip('Back'),
+        ),
+      );
       await settleShell(tester);
       expect(find.byType(ProjectsWorkspaceScreen), findsNothing);
       expect(find.byType(MoreView), findsOneWidget);
@@ -817,12 +822,13 @@ void main() {
       expect(find.byType(NavigationRail), findsOneWidget);
       expect(tester.takeException(), isNull);
 
-      await tester.tap(
-        find.descendant(
-          of: find.byType(NavigationRail),
-          matching: find.text('More'),
-        ),
+      final Finder railMore = find.descendant(
+        of: find.byType(NavigationRail),
+        matching: find.text('More'),
       );
+      await tester.ensureVisible(railMore);
+      await settleShell(tester);
+      await tester.tap(railMore);
       await settleShell(tester);
       expect(
         find.descendant(
@@ -853,6 +859,8 @@ void main() {
         200.0,
         scrollable: moreScrollable,
       );
+      await tester.ensureVisible(find.text('Appearance'));
+      await settleShell(tester);
       await tester.tap(find.text('Appearance'));
       await settleShell(tester);
 

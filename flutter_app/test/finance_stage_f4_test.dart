@@ -12,6 +12,7 @@ import 'package:personal_management_app/data/database/database_persistence_coord
 import 'package:personal_management_app/data/repositories/finance_repository.dart';
 import 'package:personal_management_app/services/export/finance_export_service.dart';
 import 'package:personal_management_app/ui/screens/finance/finance_reports_tab.dart';
+import 'package:personal_management_app/ui/widgets/shared_ui_widgets.dart';
 
 import 'support/sqlite_test_helper.dart';
 
@@ -837,11 +838,19 @@ void main() {
 
         expect(find.text('Report Period'), findsOneWidget);
         expect(find.text('Balance Sheet Snapshot (ETB)'), findsNothing);
-        final showStatementsFinder = find.text('Show').first;
+        final showStatementsFinder = find.descendant(
+          of: find.widgetWithText(
+            DaywellSectionHeader,
+            'Detailed Financial Statements',
+          ),
+          matching: find.text('Show'),
+        );
         await tester.scrollUntilVisible(
           showStatementsFinder,
           300,
         );
+        await tester.ensureVisible(showStatementsFinder);
+        await settle();
         await tester.tap(showStatementsFinder);
         await settle();
         await tester.scrollUntilVisible(
