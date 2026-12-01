@@ -1033,13 +1033,26 @@ class _FinanceComposerSheetState extends State<FinanceComposerSheet> {
               Row(
                 children: [
                   Expanded(
-                    child: Text(
-                      _isEditing
-                          ? 'Correct Ledger Entry'
-                          : 'Record Ledger Entry',
-                      style: textTheme.titleLarge?.copyWith(
-                        fontWeight: FontWeight.bold,
-                      ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          _isEditing
+                              ? 'Edit Transaction'
+                              : 'Record Transaction',
+                          style: textTheme.titleLarge?.copyWith(
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        Text(
+                          _isEditing
+                              ? 'Saves a clear correction while keeping audit history.'
+                              : 'Choose a transaction type and enter the amount and account.',
+                          style: textTheme.bodySmall?.copyWith(
+                            color: semantic.textSecondary,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                   DaywellIconButton(
@@ -1053,6 +1066,14 @@ class _FinanceComposerSheetState extends State<FinanceComposerSheet> {
               ),
               if (!_isEditing) ...[
                 const SizedBox(height: SharedDesignTokens.spacingSm),
+                Text(
+                  'Everyday',
+                  style: textTheme.labelSmall?.copyWith(
+                    color: semantic.textSecondary,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: SharedDesignTokens.spacingXs),
                 Wrap(
                   spacing: SharedDesignTokens.spacingSm,
                   runSpacing: SharedDesignTokens.spacingSm,
@@ -1075,6 +1096,21 @@ class _FinanceComposerSheetState extends State<FinanceComposerSheet> {
                       onSelected: (_) =>
                           _switchMode(FinanceComposerMode.transfer),
                     ),
+                  ],
+                ),
+                const SizedBox(height: SharedDesignTokens.spacingSm),
+                Text(
+                  'Shared & Loans',
+                  style: textTheme.labelSmall?.copyWith(
+                    color: semantic.textSecondary,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: SharedDesignTokens.spacingXs),
+                Wrap(
+                  spacing: SharedDesignTokens.spacingSm,
+                  runSpacing: SharedDesignTokens.spacingSm,
+                  children: [
                     ChoiceChip(
                       label: const Text('Split Expense'),
                       selected: _mode == FinanceComposerMode.split,

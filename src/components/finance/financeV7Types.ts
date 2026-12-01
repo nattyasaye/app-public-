@@ -1,6 +1,15 @@
 import { CalendarDate } from '../../domain/date';
 
-export type FinanceV7Tab = 'overview' | 'transactions' | 'plan' | 'reports';
+export type FinanceV7Tab =
+  | 'overview'
+  | 'transactions'
+  | 'accounts'
+  | 'reports'
+  | 'more';
+
+export type FinanceV7TabRequest = FinanceV7Tab | 'plan' | 'advanced';
+
+export type FinanceMoreFocusSection = 'planning' | 'advanced';
 
 export type ComposerKind = 'expense' | 'income' | 'transfer' | 'split' | 'lend' | 'borrow' | 'third_party';
 
@@ -26,6 +35,19 @@ export interface ConfirmActionState {
   confirmLabel: string;
   tone: 'danger' | 'primary';
   onConfirm: () => void;
+}
+
+export function normalizeFinanceTabRequest(tab: FinanceV7TabRequest): {
+  tab: FinanceV7Tab;
+  moreFocus?: FinanceMoreFocusSection;
+} {
+  if (tab === 'plan') {
+    return { tab: 'more', moreFocus: 'planning' };
+  }
+  if (tab === 'advanced') {
+    return { tab: 'more', moreFocus: 'advanced' };
+  }
+  return { tab };
 }
 
 export function formatDualDateLabel(isoDate: string): string {

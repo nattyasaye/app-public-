@@ -41,6 +41,9 @@ class _FinanceReportsTabState extends State<FinanceReportsTab> {
   String? _portabilityStatusMessage;
   bool _portabilityStatusIsError = false;
 
+  bool _showDetailedStatements = true;
+  bool _showAuditAndExport = true;
+
   @override
   void initState() {
     super.initState();
@@ -247,51 +250,77 @@ class _FinanceReportsTabState extends State<FinanceReportsTab> {
         ),
         const SizedBox(height: SharedDesignTokens.spacingMd),
 
-        // 2. Liquid Cash Flow & Occurrence P&L with Preceding-Period Deltas
-        LayoutBuilder(
-          builder: (context, constraints) {
-            final isWide = constraints.maxWidth >= 640;
-            final cashCard = _buildCashFlowCard(context, period, comparison);
-            final pnlCard =
-                _buildOccurrencePnlCard(context, period, comparison);
-            if (isWide) {
-              return Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(child: cashCard),
-                  const SizedBox(width: SharedDesignTokens.spacingMd),
-                  Expanded(child: pnlCard),
-                ],
-              );
-            }
-            return Column(
-              children: [
-                cashCard,
-                const SizedBox(height: SharedDesignTokens.spacingMd),
-                pnlCard,
-              ],
-            );
-          },
+        // 2. Everyday Income vs Expenses & Category Spending Summary First
+        DaywellCard(
+          padding: const EdgeInsets.all(SharedDesignTokens.spacingMd),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Income vs. Expenses',
+                style: textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              Text(
+                '${period.label} compared with ${period.baselineLabel}',
+                style: textTheme.bodySmall?.copyWith(
+                  color: semantic.textSecondary,
+                ),
+              ),
+              const SizedBox(height: SharedDesignTokens.spacingCompact),
+              _reportMetricDeltaRow(
+                context,
+                label: 'Income Received',
+                value: FinanceUiFormatters.formatEtbCents(
+                  comparison.currentOccurrence.incomeCents,
+                  includePlusSign: true,
+                ),
+                valueColor: semantic.income,
+                delta: comparison.occurrenceIncome,
+              ),
+              _reportMetricDeltaRow(
+                context,
+                label: 'Total Expenses',
+                value: FinanceUiFormatters.formatEtbCents(
+                  -comparison.currentOccurrence.expenseCents,
+                ),
+                valueColor: semantic.expense,
+                delta: comparison.occurrenceExpense,
+              ),
+              const Divider(),
+              _reportMetricDeltaRow(
+                context,
+                label: 'Net Result',
+                value: FinanceUiFormatters.formatEtbCents(
+                  comparison.currentOccurrence.netCashflowCents,
+                  includePlusSign: true,
+                ),
+                valueColor: comparison.currentOccurrence.netCashflowCents >= 0
+                    ? semantic.income
+                    : semantic.error,
+                delta: comparison.occurrenceNet,
+              ),
+            ],
+          ),
         ),
         const SizedBox(height: SharedDesignTokens.spacingMd),
 
-        // 3. Aligned Balance Sheet Snapshot
-        _buildAlignedBalanceSheetCard(context, alignedBalanceSheet),
+        _buildCategorySpendCard(context, categorySpendReport),
         const SizedBox(height: SharedDesignTokens.spacingMd),
 
-        // 4. Account Balances (Verified ETB) & Savings Vaults / Goals
         LayoutBuilder(
           builder: (context, constraints) {
             final isWide = constraints.maxWidth >= 680;
-            final balancesCard =
-                _buildAccountBalancesCard(context, accountBalancesReport);
+            final budgetCard =
+                _buildMonthlyBudgetCard(context, budgetProgressReport);
             final savingsCard =
                 _buildSavingsVaultsCard(context, savingsVaultsReport);
             if (isWide) {
               return Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Expanded(child: balancesCard),
+                  Expanded(child: budgetCard),
                   const SizedBox(width: SharedDesignTokens.spacingMd),
                   Expanded(child: savingsCard),
                 ],
@@ -299,7 +328,7 @@ class _FinanceReportsTabState extends State<FinanceReportsTab> {
             }
             return Column(
               children: [
-                balancesCard,
+                budgetCard,
                 const SizedBox(height: SharedDesignTokens.spacingMd),
                 savingsCard,
               ],
@@ -308,41 +337,61 @@ class _FinanceReportsTabState extends State<FinanceReportsTab> {
         ),
         const SizedBox(height: SharedDesignTokens.spacingMd),
 
-        // 5. Monthly Budget Progress & Canonical Hierarchical Category Spend
-        LayoutBuilder(
-          builder: (context, constraints) {
-            final isWide = constraints.maxWidth >= 680;
-            final budgetCard =
-                _buildMonthlyBudgetCard(context, budgetProgressReport);
-            final catCard =
-                _buildCategorySpendCard(context, categorySpendReport);
-            if (isWide) {
-              return Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
+        // 3. Detailed Financial Statements (toggleable, expanded by default)
+        DaywellSectionHeader(
+          title: 'Detailed Financial Statements',
+          actionLabel: _showDetailedStatements ? 'Hide' : 'Show',
+          onActionPressed: () => setState(
+            () => _showDetailedStatements = !_showDetailedStatements,
+          ),
+        ),
+        if (_showDetailedStatements) ...[
+          const SizedBox(height: SharedDesignTokens.spacingSm),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final isWide = constraints.maxWidth >= 640;
+              final cashCard = _buildCashFlowCard(context, period, comparison);
+              final pnlCard =
+                  _buildOccurrencePnlCard(context, period, comparison);
+              if (isWide) {
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(child: cashCard),
+                    const SizedBox(width: SharedDesignTokens.spacingMd),
+                    Expanded(child: pnlCard),
+                  ],
+                );
+              }
+              return Column(
                 children: [
-                  Expanded(child: budgetCard),
-                  const SizedBox(width: SharedDesignTokens.spacingMd),
-                  Expanded(child: catCard),
+                  cashCard,
+                  const SizedBox(height: SharedDesignTokens.spacingMd),
+                  pnlCard,
                 ],
               );
-            }
-            return Column(
-              children: [
-                budgetCard,
-                const SizedBox(height: SharedDesignTokens.spacingMd),
-                catCard,
-              ],
-            );
-          },
+            },
+          ),
+          const SizedBox(height: SharedDesignTokens.spacingMd),
+          _buildAlignedBalanceSheetCard(context, alignedBalanceSheet),
+          const SizedBox(height: SharedDesignTokens.spacingMd),
+          _buildAccountBalancesCard(context, accountBalancesReport),
+        ],
+        const SizedBox(height: SharedDesignTokens.spacingMd),
+
+        // 4. Ledger Audit & Data Exports (toggleable, expanded by default)
+        DaywellSectionHeader(
+          title: 'Diagnostics & Data Exports',
+          actionLabel: _showAuditAndExport ? 'Hide' : 'Show',
+          onActionPressed: () =>
+              setState(() => _showAuditAndExport = !_showAuditAndExport),
         ),
-        const SizedBox(height: SharedDesignTokens.spacingMd),
-
-        // 6. Ledger Integrity & v7 Migration Diagnostic Audit
-        _buildAuditCard(context, state),
-        const SizedBox(height: SharedDesignTokens.spacingMd),
-
-        // 7. Export Hub & Finance-Only Portability
-        _buildExportAndPortabilityCard(context, state, todayIso),
+        if (_showAuditAndExport) ...[
+          const SizedBox(height: SharedDesignTokens.spacingSm),
+          _buildAuditCard(context, state),
+          const SizedBox(height: SharedDesignTokens.spacingMd),
+          _buildExportAndPortabilityCard(context, state, todayIso),
+        ],
         const SizedBox(height: SharedDesignTokens.spacingLg),
       ],
     );

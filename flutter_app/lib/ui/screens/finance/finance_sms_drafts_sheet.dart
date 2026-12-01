@@ -9,6 +9,7 @@ import '../../../core/interfaces/platform_service_interfaces.dart';
 import '../../../core/shared_foundation.dart';
 import '../../../core/theme/daywell_theme.dart';
 import '../../../domain/finance/finance_contracts.dart';
+import '../../../domain/finance/finance_reconciliation.dart';
 import '../../widgets/shared_ui_widgets.dart';
 import 'finance_formatters.dart';
 
@@ -85,6 +86,7 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
   String? _globalError;
   final Map<String, String> _draftErrors = {};
   final Set<String> _expandedRawIds = <String>{};
+  final Set<String> _expandedEditIds = <String>{};
   final Map<String, _DraftEditState> _editMap = {};
   bool _isBusy = false;
 
@@ -507,6 +509,7 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                             _buildDraftCard(
                               context,
                               draft: draft,
+                              allDrafts: drafts,
                               allAccounts: state.accounts,
                               spendableAccounts: spendableAccounts,
                               transferableAccounts: transferableAccounts,
@@ -531,6 +534,7 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
   Widget _buildDraftCard(
     BuildContext context, {
     required FinanceSmsDraftModel draft,
+    required List<FinanceSmsDraftModel> allDrafts,
     required List<AccountModel> allAccounts,
     required List<AccountModel> spendableAccounts,
     required List<AccountModel> transferableAccounts,
@@ -547,6 +551,17 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
       transferableAccounts: transferableAccounts,
       categories: categories,
     );
+    final issues = FinanceReconciliationHelper.classifyDraftIssues(
+      draft: draft,
+      allDrafts: allDrafts,
+      selectedType: edit.finalType,
+      selectedAccountId: edit.accountId,
+      selectedDestinationAccountId: edit.destinationAccountId,
+    );
+    final isEditExpanded = _expandedEditIds.contains(draft.id) ||
+        issues.isUncertain ||
+        edit.finalType == null ||
+        _draftErrors.containsKey(draft.id);
     final pool = edit.finalType == SmsSuggestedTransactionType.transfer
         ? transferableAccounts
         : spendableAccounts;
@@ -590,6 +605,15 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                 label: _statusLabel(draft.status),
                 tone: _statusTone(draft.status),
               ),
+              if (draft.status == SmsDraftStatus.needsReview &&
+                  !draft.isNonLedgerNotice)
+                DaywellStatusBadge(
+                  label: issues.isUncertain ? 'Needs attention' : 'Ready',
+                  tone: issues.isUncertain
+                      ? DaywellStatusTone.warning
+                      : DaywellStatusTone.success,
+                  showIcon: false,
+                ),
               DaywellStatusBadge(
                 label: switch (dateSource) {
                   SmsDateSource.smsBody => 'SMS Date',
@@ -793,24 +817,24 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                   : semantic.textSecondary,
             ),
           ),
-          if (draft.hasAmountMismatch) ...[
-            const SizedBox(height: SharedDesignTokens.spacingSm),
-            DaywellStatusBanner(
-              tone: DaywellStatusTone.warning,
-              title: 'Total Mismatch Detected',
-              message: draft.parseNotes ??
-                  'Principal + fees differs from the SMS reported total. Verify before approving.',
-            ),
-          ] else if ((draft.isNonLedgerNotice ||
-                  draft.status == SmsDraftStatus.unrecognized ||
-                  draft.confidence == SmsParseConfidence.low ||
-                  draft.direction == SmsDirection.uncertain) &&
-              draft.parseNotes != null) ...[
+          if (issues.warnings.isNotEmpty) ...[
             const SizedBox(height: SharedDesignTokens.spacingSm),
             DaywellStatusBanner(
               tone: draft.isNonLedgerNotice
                   ? DaywellStatusTone.info
                   : DaywellStatusTone.warning,
+              title: draft.hasAmountMismatch
+                  ? 'Total Mismatch Detected'
+                  : (issues.possiblePairOrDuplicateTitle != null
+                      ? 'Check Before Posting'
+                      : 'Review Details'),
+              message: issues.warnings.join(' '),
+            ),
+          ] else if (draft.parseNotes != null &&
+              draft.status == SmsDraftStatus.unrecognized) ...[
+            const SizedBox(height: SharedDesignTokens.spacingSm),
+            DaywellStatusBanner(
+              tone: DaywellStatusTone.info,
               message: draft.parseNotes!,
             ),
           ],
@@ -861,6 +885,22 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
               ),
               const SizedBox(height: SharedDesignTokens.spacingSm),
             ],
+            if (!isEditExpanded) ...[
+              Text(
+                '${switch (edit.finalType) {
+                  SmsSuggestedTransactionType.expense => 'Expense',
+                  SmsSuggestedTransactionType.income => 'Income',
+                  SmsSuggestedTransactionType.transfer => 'Transfer',
+                  _ => 'Transaction',
+                }} · ${allAccounts.where((a) => a.id == edit.accountId).firstOrNull?.name ?? 'Select account'}'
+                '${edit.finalType == SmsSuggestedTransactionType.transfer ? ' → ${allAccounts.where((a) => a.id == edit.destinationAccountId).firstOrNull?.name ?? 'Select destination'}' : ''}',
+                style: textTheme.bodySmall?.copyWith(
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: SharedDesignTokens.spacingSm),
+            ],
+            if (isEditExpanded) ...[
             DaywellDropdownField<SmsSuggestedTransactionType>(
               label: 'Post As',
               value: edit.finalType,
@@ -1035,101 +1075,113 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                     }
                   },
                 ),
-              ],
-            ),
+            ],
+            ],
             const SizedBox(height: SharedDesignTokens.spacingSm),
-            Row(
+            Wrap(
+              spacing: SharedDesignTokens.spacingSm,
+              runSpacing: SharedDesignTokens.spacingXs,
               children: [
-                Expanded(
-                  child: DaywellButton(
-                    label: 'Dismiss',
-                    variant: DaywellButtonVariant.outlined,
-                    size: DaywellButtonSize.compact,
-                    onPressed: _isBusy
-                        ? null
-                        : () async {
-                            setState(() => _isBusy = true);
-                            final dismissed = await widget.controller
-                                .dismissSmsDraft(draft.id);
-                            if (!mounted) return;
+                DaywellButton(
+                  label: 'Approve & Post',
+                  variant: DaywellButtonVariant.primary,
+                  size: DaywellButtonSize.compact,
+                  leadingIcon: Icons.check,
+                  onPressed: (_isBusy || !issues.canQuickApprove)
+                      ? null
+                      : () async {
+                          final selectedType = edit.finalType;
+                          if (selectedType == null ||
+                              selectedType ==
+                                  SmsSuggestedTransactionType.unknown) {
                             setState(() {
-                              _isBusy = false;
-                              if (dismissed == null) {
-                                _draftErrors[draft.id] =
-                                    widget.controller.state.errorMessage ??
-                                        'Could not dismiss draft.';
-                              }
+                              _draftErrors[draft.id] =
+                                  'Select Expense, Income, or Transfer after reviewing before approving.';
                             });
-                          },
-                  ),
+                            return;
+                          }
+                          if (edit.accountId == null ||
+                              edit.accountId!.trim().isEmpty) {
+                            setState(() {
+                              _draftErrors[draft.id] =
+                                  'Select an active ETB account before approving.';
+                            });
+                            return;
+                          }
+                          setState(() {
+                            _isBusy = true;
+                            _draftErrors.remove(draft.id);
+                          });
+                          final entry =
+                              await widget.controller.approveSmsDraft(
+                            draftId: draft.id,
+                            finalType: selectedType,
+                            accountId: edit.accountId!,
+                            destinationAccountId: selectedType ==
+                                    SmsSuggestedTransactionType.transfer
+                                ? edit.destinationAccountId
+                                : null,
+                            categoryId: selectedType ==
+                                    SmsSuggestedTransactionType.transfer
+                                ? null
+                                : edit.categoryId,
+                            feeCategoryId:
+                                feesCents > 0 ? edit.feeCategoryId : null,
+                            occurrenceDate: edit.occurrenceDate,
+                            description: edit.description,
+                            payee: selectedType !=
+                                        SmsSuggestedTransactionType.transfer &&
+                                    edit.payee.trim().isNotEmpty
+                                ? edit.payee.trim()
+                                : null,
+                          );
+                          if (!mounted) return;
+                          setState(() {
+                            _isBusy = false;
+                            if (entry == null) {
+                              _draftErrors[draft.id] =
+                                  widget.controller.state.errorMessage ??
+                                      'Failed to post SMS draft.';
+                            }
+                          });
+                        },
                 ),
-                const SizedBox(width: SharedDesignTokens.spacingSm),
-                Expanded(
-                  child: DaywellButton(
-                    label: 'Approve & Post',
-                    variant: DaywellButtonVariant.primary,
-                    size: DaywellButtonSize.compact,
-                    leadingIcon: Icons.check,
-                    onPressed: (_isBusy || edit.finalType == null)
-                        ? null
-                        : () async {
-                            final selectedType = edit.finalType;
-                            if (selectedType == null ||
-                                selectedType ==
-                                    SmsSuggestedTransactionType.unknown) {
-                              setState(() {
-                                _draftErrors[draft.id] =
-                                    'Select Expense, Income, or Transfer after reviewing before approving.';
-                              });
-                              return;
+                DaywellButton(
+                  label: isEditExpanded ? 'Hide details' : 'Edit details',
+                  variant: DaywellButtonVariant.outlined,
+                  size: DaywellButtonSize.compact,
+                  onPressed: _isBusy
+                      ? null
+                      : () {
+                          setState(() {
+                            if (_expandedEditIds.contains(draft.id)) {
+                              _expandedEditIds.remove(draft.id);
+                            } else {
+                              _expandedEditIds.add(draft.id);
                             }
-                            if (edit.accountId == null ||
-                                edit.accountId!.trim().isEmpty) {
-                              setState(() {
-                                _draftErrors[draft.id] =
-                                    'Select an active ETB account before approving.';
-                              });
-                              return;
+                          });
+                        },
+                ),
+                DaywellButton(
+                  label: 'Ignore',
+                  variant: DaywellButtonVariant.text,
+                  size: DaywellButtonSize.compact,
+                  onPressed: _isBusy
+                      ? null
+                      : () async {
+                          setState(() => _isBusy = true);
+                          final dismissed = await widget.controller
+                              .dismissSmsDraft(draft.id);
+                          if (!mounted) return;
+                          setState(() {
+                            _isBusy = false;
+                            if (dismissed == null) {
+                              _draftErrors[draft.id] =
+                                  widget.controller.state.errorMessage ??
+                                      'Could not ignore draft.';
                             }
-                            setState(() {
-                              _isBusy = true;
-                              _draftErrors.remove(draft.id);
-                            });
-                            final entry =
-                                await widget.controller.approveSmsDraft(
-                              draftId: draft.id,
-                              finalType: selectedType,
-                              accountId: edit.accountId!,
-                              destinationAccountId: selectedType ==
-                                      SmsSuggestedTransactionType.transfer
-                                  ? edit.destinationAccountId
-                                  : null,
-                              categoryId: selectedType ==
-                                      SmsSuggestedTransactionType.transfer
-                                  ? null
-                                  : edit.categoryId,
-                              feeCategoryId:
-                                  feesCents > 0 ? edit.feeCategoryId : null,
-                              occurrenceDate: edit.occurrenceDate,
-                              description: edit.description,
-                              payee: selectedType !=
-                                          SmsSuggestedTransactionType
-                                              .transfer &&
-                                      edit.payee.trim().isNotEmpty
-                                  ? edit.payee.trim()
-                                  : null,
-                            );
-                            if (!mounted) return;
-                            setState(() {
-                              _isBusy = false;
-                              if (entry == null) {
-                                _draftErrors[draft.id] =
-                                    widget.controller.state.errorMessage ??
-                                        'Failed to post SMS draft.';
-                              }
-                            });
-                          },
-                  ),
+                          });
+                        },
                 ),
               ],
             ),

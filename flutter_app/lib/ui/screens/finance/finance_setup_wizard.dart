@@ -227,7 +227,7 @@ class FinanceSetupWizardState extends State<FinanceSetupWizard> {
                 ),
                 const SizedBox(height: SharedDesignTokens.spacingSm),
                 Text(
-                  'Set up your personal ledger',
+                  'Set up your accounts',
                   style: textTheme.titleLarge?.copyWith(
                     fontWeight: FontWeight.bold,
                   ),
@@ -237,8 +237,8 @@ class FinanceSetupWizardState extends State<FinanceSetupWizard> {
                   _step == 1
                       ? 'Choose the bank, cash, mobile money, savings vault, or credit card accounts you track.'
                       : _step == 2
-                          ? 'Enter each account\'s opening balance and starting date. Opening balances post atomically to equity.'
-                          : 'Review your opening balances and ledger classification before starting.',
+                          ? 'Enter each account\'s starting balance and date so your Available to Spend starts accurately.'
+                          : 'Review your accounts and starting balances before opening Finance.',
                   style: textTheme.bodyMedium?.copyWith(
                     color: semantic.textSecondary,
                   ),
@@ -523,18 +523,18 @@ class FinanceSetupWizardState extends State<FinanceSetupWizard> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'Ledger Opening Summary',
+            'Starting Balance Summary',
             style: textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
           ),
           const SizedBox(height: SharedDesignTokens.spacingSm),
           _summaryRow(
             context,
-            'Liquid Cash',
+            'Everyday Cash',
             FinanceUiFormatters.formatEtbCents(totalLiquid),
           ),
           _summaryRow(
             context,
-            'Savings Vaults (Excluded from Safe-to-Spend)',
+            'Protected Vaults (Excluded from Available to Spend)',
             FinanceUiFormatters.formatEtbCents(totalVault),
           ),
           if (totalCredit > 0)

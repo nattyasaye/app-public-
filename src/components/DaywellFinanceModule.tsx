@@ -77,15 +77,20 @@ import { SharedStateBridge } from '../services/sharedStateBridge';
 import { FinanceSmsDraft, SmsImportBatchSummary, SmsProvider } from '../domain/financeSms';
 import { FinanceOverviewTab } from './finance/FinanceOverviewTab';
 import { FinanceTransactionsTab } from './finance/FinanceTransactionsTab';
-import { FinancePlanTab } from './finance/FinancePlanTab';
+import { FinanceAccountsTab } from './finance/FinanceAccountsTab';
 import { FinanceReportsTab } from './finance/FinanceReportsTab';
+import { FinanceMoreTab } from './finance/FinanceMoreTab';
 import { FinanceComposerModal } from './finance/FinanceComposerModal';
 import { FinanceSmsDraftsModal } from './finance/FinanceSmsDraftsModal';
+import { buildAccountReconciliationSummaries } from '../domain/financeReconciliation';
 import {
   ComposerKind,
   ConfirmActionState,
   FinanceComposerPrefill,
+  FinanceMoreFocusSection,
   FinanceV7Tab,
+  FinanceV7TabRequest,
+  normalizeFinanceTabRequest,
 } from './finance/financeV7Types';
 import {
   DaywellButton,
@@ -101,7 +106,7 @@ interface DaywellFinanceModuleProps {
   onOpenQuickCapture?: () => void;
   composerPrefill?: FinanceComposerPrefill | null;
   onClearComposerPrefill?: () => void;
-  requestedTab?: { tab: FinanceV7Tab; nonce: number } | null;
+  requestedTab?: { tab: FinanceV7TabRequest; nonce: number } | null;
 }
 
 function readStoredArray<T>(key: string, fallback: T[] = []): T[] {
@@ -126,12 +131,22 @@ export function DaywellFinanceModule({
   });
   const todayStr = useMemo(() => CalendarDate.today().toIsoString(), []);
   const [activeTab, setActiveTab] = useState<FinanceV7Tab>('overview');
+  const [moreFocusSection, setMoreFocusSection] =
+    useState<FinanceMoreFocusSection>('planning');
   const isApplyingExternalSyncRef = useRef(false);
+
+  const navigateFinanceTab = useCallback((req: FinanceV7TabRequest) => {
+    const normalized = normalizeFinanceTabRequest(req);
+    setActiveTab(normalized.tab);
+    if (normalized.moreFocus) {
+      setMoreFocusSection(normalized.moreFocus);
+    }
+  }, []);
 
   useEffect(() => {
     if (!requestedTab?.tab) return;
-    setActiveTab(requestedTab.tab);
-  }, [requestedTab?.nonce, requestedTab?.tab]);
+    navigateFinanceTab(requestedTab.tab);
+  }, [requestedTab?.nonce, requestedTab?.tab, navigateFinanceTab]);
 
   // 1. Setup State
   const [isSetupCompleted, setIsSetupCompleted] = useState<boolean>(() => {
@@ -607,6 +622,30 @@ export function DaywellFinanceModule({
     }
     setTimeout(notifyCanonicalSynced, 0);
   };
+
+  const handleSkipSetup = () => {
+    const nextAccounts = ensureSystemControlAccounts(accounts);
+    setAccounts(nextAccounts);
+    setIsSetupCompleted(true);
+    try {
+      localStorage.setItem('daywell_accounts', JSON.stringify(nextAccounts));
+      localStorage.setItem('daywell_finance_setup_completed', 'true');
+    } catch {
+      // ignore
+    }
+    setTimeout(notifyCanonicalSynced, 0);
+  };
+
+  const reconciliationSummaries = useMemo(
+    () =>
+      buildAccountReconciliationSummaries({
+        accounts,
+        entries,
+        postings,
+        smsDrafts,
+      }),
+    [accounts, entries, postings, smsDrafts]
+  );
 
   // -------------------------------------------------------------
   // Account & Category Handlers (with :rev:{n} & ON DELETE RESTRICT)
@@ -2228,13 +2267,22 @@ export function DaywellFinanceModule({
     return (
       <div className="space-y-4">
         <div className="bg-[var(--dw-primary-brand)] text-white p-6 rounded-[var(--dw-radius-lg)] shadow-xs">
-          <div className="flex items-center gap-2 text-xs uppercase tracking-wider font-semibold text-white/90 mb-2">
-            <Building2 className="w-4 h-4 text-white/90" />
-            <span>Finance v7 Setup</span>
+          <div className="flex items-center justify-between gap-2 mb-2">
+            <div className="flex items-center gap-2 text-xs uppercase tracking-wider font-semibold text-white/90">
+              <Building2 className="w-4 h-4 text-white/90" />
+              <span>Account Setup</span>
+            </div>
+            <button
+              type="button"
+              onClick={handleSkipSetup}
+              className="text-xs font-semibold text-white/90 hover:text-white underline cursor-pointer"
+            >
+              Skip for now
+            </button>
           </div>
-          <h1 className="dw-type-heading text-white">Set Up Your Starting Balances</h1>
+          <h1 className="dw-type-heading text-white">Set Up Your Accounts</h1>
           <p className="text-xs text-white/85 mt-1 leading-relaxed">
-            Configure the accounts you actually use and their opening balances. Opening balances are posted against Opening Equity (never counted as income).
+            Pick the accounts you use and enter their current balances. You can also skip this step and add accounts anytime in Accounts.
           </p>
         </div>
 
@@ -2244,7 +2292,7 @@ export function DaywellFinanceModule({
           <DaywellCard padding="lg" radius="lg" className="space-y-4 shadow-xs">
             <div className="flex items-center justify-between pb-2 border-b border-[var(--dw-divider)]">
               <span className="dw-type-label uppercase tracking-wider text-[var(--dw-text-muted)]">
-                Select Active Accounts & Balances
+                Choose Accounts &amp; Current Balances
               </span>
               <span className="text-xs text-[var(--dw-text-muted)]">Step 1 of 2</span>
             </div>
@@ -2291,7 +2339,7 @@ export function DaywellFinanceModule({
                       </div>
                       <div>
                         <label className="block text-[11px] font-medium text-[var(--dw-text-muted)] mb-1">
-                          Opening Balance Date
+                          As of Date
                         </label>
                         <div className="relative">
                           <input
@@ -2340,20 +2388,27 @@ export function DaywellFinanceModule({
               </div>
             </div>
 
-            <DaywellButton
-              label="Review Starting Balances"
-              variant="primary"
-              fullWidth
-              trailingIcon={<ChevronRight className="w-4 h-4" />}
-              disabled={!setupAccountsList.some((a) => a.isActive)}
-              onClick={handleProceedSetupToReview}
-            />
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <DaywellButton
+                label="Skip Setup"
+                variant="text"
+                size="compact"
+                onClick={handleSkipSetup}
+              />
+              <DaywellButton
+                label="Review Balances"
+                variant="primary"
+                trailingIcon={<ChevronRight className="w-4 h-4" />}
+                disabled={!setupAccountsList.some((a) => a.isActive)}
+                onClick={handleProceedSetupToReview}
+              />
+            </div>
           </DaywellCard>
         ) : (
           <DaywellCard padding="lg" radius="lg" className="space-y-4 shadow-xs">
             <div className="flex items-center justify-between pb-2 border-b border-[var(--dw-divider)]">
               <span className="dw-type-label uppercase tracking-wider text-[var(--dw-text-muted)]">
-                Review & Confirm Starting Position
+                Review &amp; Confirm Starting Balances
               </span>
               <span className="text-xs text-[var(--dw-text-muted)]">Step 2 of 2</span>
             </div>
@@ -2361,7 +2416,7 @@ export function DaywellFinanceModule({
             <div className="p-4 bg-[var(--dw-primary-brand)] text-white rounded-[var(--dw-radius-md)] flex items-center justify-between">
               <div>
                 <span className="text-[11px] uppercase tracking-wider text-white/85 block font-semibold">
-                  Total Starting Capital
+                  Total Starting Balance
                 </span>
                 <span className="dw-type-heading text-white tabular-nums">
                   {formatBirr(
@@ -2394,7 +2449,7 @@ export function DaywellFinanceModule({
                           {acc.name}
                         </span>
                         <span className="text-xs text-[var(--dw-text-muted)]">
-                          Opening Date: {acc.openingDate}
+                          As of {acc.openingDate}
                         </span>
                       </div>
                       <span className="font-mono font-medium text-[var(--dw-text-primary)] tabular-nums">
@@ -2413,7 +2468,7 @@ export function DaywellFinanceModule({
                 onClick={() => setSetupStep(1)}
               />
               <DaywellButton
-                label="Confirm & Launch Finance v7"
+                label="Finish Setup"
                 variant="primary"
                 size="compact"
                 fullWidth
@@ -2429,13 +2484,14 @@ export function DaywellFinanceModule({
   }
 
   // -------------------------------------------------------------
-  // RENDER: Stage 4 v7 Finance Dashboard
+  // RENDER: Stage 4 Redesigned Finance Shell (5 Primary Sections)
   // -------------------------------------------------------------
   const tabDefs: Array<{ id: FinanceV7Tab; label: string }> = [
     { id: 'overview', label: 'Overview' },
     { id: 'transactions', label: 'Transactions' },
-    { id: 'plan', label: 'Plan' },
+    { id: 'accounts', label: 'Accounts' },
     { id: 'reports', label: 'Reports' },
+    { id: 'more', label: 'More' },
   ];
 
   return (
@@ -2451,11 +2507,11 @@ export function DaywellFinanceModule({
         </div>
       )}
 
-      {/* 4-Tab Bar */}
+      {/* 5-Tab Bar */}
       <div
         role="tablist"
         aria-label="Finance sections"
-        className="grid grid-cols-4 gap-1 p-1 bg-[var(--dw-surface-subtle)] rounded-[var(--dw-radius-lg)] border border-[var(--dw-border)]"
+        className="grid grid-cols-5 gap-1 p-1 bg-[var(--dw-surface-subtle)] rounded-[var(--dw-radius-lg)] border border-[var(--dw-border)]"
       >
         {tabDefs.map((tab) => {
           const active = activeTab === tab.id;
@@ -2465,8 +2521,8 @@ export function DaywellFinanceModule({
               type="button"
               role="tab"
               aria-selected={active}
-              onClick={() => setActiveTab(tab.id)}
-              className={`py-2 px-2 rounded-[var(--dw-radius-md)] text-xs font-bold transition-all cursor-pointer ${
+              onClick={() => navigateFinanceTab(tab.id)}
+              className={`py-2 px-1.5 rounded-[var(--dw-radius-md)] text-xs font-bold transition-all cursor-pointer truncate ${
                 active
                   ? 'bg-[var(--dw-primary-brand)] text-white shadow-xs'
                   : 'text-[var(--dw-text-secondary)] hover:bg-[var(--dw-card)]/60'
@@ -2492,13 +2548,7 @@ export function DaywellFinanceModule({
             setTimeout(notifyCanonicalSynced, 0);
           }}
           onOpenComposer={(kind) => openComposer(kind)}
-          onSaveAccount={handleSaveAccount}
-          onToggleArchiveAccount={handleToggleArchiveAccount}
-          onDeleteAccount={handleDeleteAccount}
-          onSaveCategory={handleSaveCategory}
-          onToggleArchiveCategory={handleToggleArchiveCategory}
-          onDeleteCategory={handleDeleteCategory}
-          onNavigateTab={(tab) => setActiveTab(tab)}
+          onNavigateTab={navigateFinanceTab}
           onRequestConfirm={requestConfirm}
           hasIntegrityNotices={!integrityReport.isHealthy}
           legacyNoticeDismissed={legacyNoticeDismissed}
@@ -2510,6 +2560,9 @@ export function DaywellFinanceModule({
               // ignore storage errors in restricted environments
             }
           }}
+          pendingSmsDraftCount={pendingSmsDraftCount}
+          onOpenSmsDrafts={() => setSmsDraftsOpen(true)}
+          reconciliationSummaries={reconciliationSummaries}
         />
       )}
 
@@ -2547,40 +2600,20 @@ export function DaywellFinanceModule({
         />
       )}
 
-      {activeTab === 'plan' && (
-        <FinancePlanTab
+      {activeTab === 'accounts' && (
+        <FinanceAccountsTab
           accounts={accounts}
           categories={categories}
-          parties={parties}
           entries={entries}
           postings={postings}
-          debts={debts}
-          allocations={allocations}
-          commitments={commitments}
-          commitmentSettlements={commitmentSettlements}
-          savingsGoals={savingsGoals}
-          budgets={budgets}
-          recurringRules={recurringRules}
-          availableLiquidCashCents={breakdown.liquidCashCents}
-          onAddCommitment={handleAddCommitment}
-          onLinkCommitmentAccount={handleLinkCommitmentAccount}
-          onRecordCommitmentSettlement={handleRecordCommitmentSettlement}
-          onVoidCommitmentSettlement={handleVoidCommitmentSettlement}
-          onMarkLegacyUnpaid={handleMarkLegacyUnpaid}
-          onOpenComposer={(kind) => openComposer(kind)}
-          onSettleDebt={handleSettleDebt}
-          onWriteOffDebt={handleWriteOffDebt}
-          onVoidDebtWriteOff={handleVoidDebtWriteOff}
-          onVoidDebtOrigin={handleVoidDebtOrigin}
-          onAddSavingsGoal={handleAddSavingsGoal}
-          onFundSavingsGoal={handleFundSavingsGoal}
-          onReleaseAndArchiveGoal={handleReleaseAndArchiveGoal}
-          onUpsertBudget={handleUpsertBudget}
-          onAddRecurringRule={handleAddRecurringRule}
-          onToggleRecurringActive={handleToggleRecurringActive}
-          onToggleRecurringAutoPost={handleToggleRecurringAutoPost}
-          onSkipNextRecurring={handleSkipNextRecurring}
-          onProcessDueRules={handleProcessDueRules}
+          simpleTransactions={simpleTransactions}
+          reconciliationSummaries={reconciliationSummaries}
+          onSaveAccount={handleSaveAccount}
+          onToggleArchiveAccount={handleToggleArchiveAccount}
+          onDeleteAccount={handleDeleteAccount}
+          onOpenComposer={openComposer}
+          onOpenSmsDrafts={() => setSmsDraftsOpen(true)}
+          onNavigateTab={(tab) => navigateFinanceTab(tab)}
           onRequestConfirm={requestConfirm}
         />
       )}
@@ -2607,6 +2640,57 @@ export function DaywellFinanceModule({
             reloadFromStorage();
             setTimeout(notifyCanonicalSynced, 0);
           }}
+        />
+      )}
+
+      {activeTab === 'more' && (
+        <FinanceMoreTab
+          focusSection={moreFocusSection}
+          accounts={accounts}
+          categories={categories}
+          parties={parties}
+          entries={entries}
+          postings={postings}
+          debts={debts}
+          allocations={allocations}
+          commitments={commitments}
+          commitmentSettlements={commitmentSettlements}
+          savingsGoals={savingsGoals}
+          budgets={budgets}
+          recurringRules={recurringRules}
+          simpleTransactions={simpleTransactions}
+          availableLiquidCashCents={breakdown.liquidCashCents}
+          integrityReport={integrityReport}
+          reconciliationSummaries={reconciliationSummaries}
+          onAddCommitment={handleAddCommitment}
+          onLinkCommitmentAccount={handleLinkCommitmentAccount}
+          onRecordCommitmentSettlement={handleRecordCommitmentSettlement}
+          onVoidCommitmentSettlement={handleVoidCommitmentSettlement}
+          onMarkLegacyUnpaid={handleMarkLegacyUnpaid}
+          onOpenComposer={openComposer}
+          onSettleDebt={handleSettleDebt}
+          onWriteOffDebt={handleWriteOffDebt}
+          onVoidDebtWriteOff={handleVoidDebtWriteOff}
+          onVoidDebtOrigin={handleVoidDebtOrigin}
+          onAddSavingsGoal={handleAddSavingsGoal}
+          onFundSavingsGoal={handleFundSavingsGoal}
+          onReleaseAndArchiveGoal={handleReleaseAndArchiveGoal}
+          onUpsertBudget={handleUpsertBudget}
+          onAddRecurringRule={handleAddRecurringRule}
+          onToggleRecurringActive={handleToggleRecurringActive}
+          onToggleRecurringAutoPost={handleToggleRecurringAutoPost}
+          onSkipNextRecurring={handleSkipNextRecurring}
+          onProcessDueRules={handleProcessDueRules}
+          onSaveCategory={handleSaveCategory}
+          onToggleArchiveCategory={handleToggleArchiveCategory}
+          onDeleteCategory={handleDeleteCategory}
+          onOpenSmsDrafts={() => setSmsDraftsOpen(true)}
+          onNavigateTab={(tab) => navigateFinanceTab(tab)}
+          onReopenSetup={() => {
+            setSetupStep(1);
+            setIsSetupCompleted(false);
+          }}
+          onRequestConfirm={requestConfirm}
         />
       )}
 

@@ -10,6 +10,7 @@ import {
   ChevronDown,
   ChevronRight,
   MessageSquareText,
+  SlidersHorizontal,
 } from 'lucide-react';
 import {
   Account,
@@ -98,6 +99,8 @@ interface FinanceTransactionsTabProps {
   onOpenSmsDrafts?: () => void;
 }
 
+type EverydayFilter = 'all' | 'expense' | 'income' | 'transfer';
+
 export function FinanceTransactionsTab({
   entries,
   postings,
@@ -118,6 +121,8 @@ export function FinanceTransactionsTab({
   onOpenSmsDrafts,
 }: FinanceTransactionsTabProps) {
   const [query, setQuery] = useState('');
+  const [everydayFilter, setEverydayFilter] = useState<EverydayFilter>('all');
+  const [showMoreFilters, setShowMoreFilters] = useState(false);
   const [typeFilter, setTypeFilter] = useState<string>('all');
   const [accountFilter, setAccountFilter] = useState<string>('all');
   const [datePreset, setDatePreset] = useState<'all' | 'today' | 'week' | 'month' | 'custom'>('all');
@@ -181,6 +186,152 @@ export function FinanceTransactionsTab({
     [accounts, entries, postings, debts, allocations]
   );
 
+  const summarizeEntry = (entry: JournalEntry) => {
+    const list = postingsByEntry.get(entry.id) || [];
+    const transferEndpoints =
+      entry.entryType === 'transfer'
+        ? resolveTransferDisplayEndpoints(list, accountById)
+        : undefined;
+    const expenseSummary = summarizeDirectExpense({
+      entry,
+      postings: list,
+      accountById,
+    });
+    const transferSummary = summarizeTransferEntry({
+      entry,
+      postings: list,
+      accountById,
+    });
+    const maxAmount = expenseSummary.isDirectExpense
+      ? expenseSummary.totalOutflowCents
+      : transferSummary.isTransfer
+        ? transferSummary.principalCents
+        : list.reduce((m, p) => Math.max(m, p.amountCents), 0);
+    const hasExpenseDebit = list.some(
+      (p) =>
+        p.direction === 'debit' &&
+        (p.accountId === SYSTEM_CONTROL_ACCOUNT_IDS.expense ||
+          accountById.get(p.accountId)?.type === 'expense')
+    );
+    const hasExpenseCredit = list.some(
+      (p) =>
+        p.direction === 'credit' &&
+        (p.accountId === SYSTEM_CONTROL_ACCOUNT_IDS.expense ||
+          accountById.get(p.accountId)?.type === 'expense')
+    );
+    const hasIncome = list.some(
+      (p) =>
+        p.accountId === SYSTEM_CONTROL_ACCOUNT_IDS.income ||
+        accountById.get(p.accountId)?.type === 'income'
+    );
+    const isRefund = isRefundEntry(entry);
+    const catPosting = list.find((p) => p.categoryId);
+    const primaryCatId = expenseSummary.isDirectExpense
+      ? expenseSummary.primaryCategoryId
+      : catPosting?.categoryId;
+    const catName = primaryCatId
+      ? resolveCategoryDisplayName(categories, primaryCatId)
+      : undefined;
+    const primaryUserPosting = list.find((p) => {
+      const a = accountById.get(p.accountId);
+      return a && !a.isSystem;
+    });
+    const accName =
+      entry.entryType === 'transfer'
+        ? transferEndpoints?.displayLabel || undefined
+        : expenseSummary.isDirectExpense && expenseSummary.paidAccountId
+          ? accountById.get(expenseSummary.paidAccountId)?.name
+          : primaryUserPosting
+            ? accountById.get(primaryUserPosting.accountId)?.name
+            : undefined;
+
+    let polarity: 'expense' | 'income' | 'neutral' = 'neutral';
+    if (isRefund) {
+      polarity = 'income';
+    } else if (entry.entryType === 'standard' || entry.entryType === 'split_expense') {
+      if (hasExpenseDebit && !hasIncome) polarity = 'expense';
+      else if ((hasIncome || hasExpenseCredit) && !hasExpenseDebit) polarity = 'income';
+    }
+    const classification = classificationsByEntryId.get(entry.id);
+    const singleNonEtbTouched =
+      classification?.touchedCurrencies.length === 1 &&
+      classification.touchedCurrencies[0] !== 'ETB' &&
+      classification.touchedCurrencies[0] !== 'UNVERIFIED'
+        ? classification.touchedCurrencies[0]
+        : undefined;
+    const displayCurrency =
+      classification?.status === 'eligible_etb'
+        ? 'ETB'
+        : classification?.nativeCurrencyCode
+          ? classification.nativeCurrencyCode
+          : singleNonEtbTouched
+            ? singleNonEtbTouched
+            : !classification || classification.touchedCurrencies.length <= 1
+              ? ''
+              : 'MIXED';
+    const nonSystemPostings = list.filter((p) => !accountById.get(p.accountId)?.isSystem);
+    const isMixed = displayCurrency === 'MIXED';
+    const effectiveCurrency =
+      displayCurrency === 'UNVERIFIED'
+        ? ''
+        : displayCurrency ||
+          (classification?.status === 'mixed_or_ambiguous' ||
+          classification?.status === 'inactive_or_voided'
+            ? ''
+            : primaryUserPosting
+              ? accountById.get(primaryUserPosting.accountId)?.currencyCode
+              : '');
+    const formattedAmount = isMixed
+      ? nonSystemPostings.length > 0
+        ? nonSystemPostings
+            .map((p) =>
+              formatCurrencyCents(p.amountCents, accountById.get(p.accountId)?.currencyCode || '')
+            )
+            .join(' / ')
+        : `${centsToInputText(maxAmount)} (${classification!.touchedCurrencies.join('/')})`
+      : formatCurrencyCents(maxAmount, effectiveCurrency);
+    const feeCents = expenseSummary.isDirectExpense
+      ? expenseSummary.feeCents
+      : transferSummary.isTransfer
+        ? transferSummary.feeCents
+        : 0;
+    const principalCents = expenseSummary.isDirectExpense
+      ? expenseSummary.principalCents
+      : transferSummary.isTransfer
+        ? transferSummary.principalCents
+        : maxAmount;
+    const totalOutflowCents = transferSummary.isTransfer
+      ? transferSummary.totalOutflowCents
+      : maxAmount;
+    const formattedFee =
+      feeCents > 0 && !isMixed ? formatCurrencyCents(feeCents, effectiveCurrency) : undefined;
+    const formattedPrincipal =
+      feeCents > 0 && !isMixed ? formatCurrencyCents(principalCents, effectiveCurrency) : undefined;
+    const formattedTotalOutflow =
+      transferSummary.isTransfer && feeCents > 0 && !isMixed
+        ? formatCurrencyCents(totalOutflowCents, effectiveCurrency)
+        : undefined;
+    return {
+      amountCents: maxAmount,
+      principalCents,
+      feeCents,
+      formattedAmount,
+      formattedFee,
+      formattedPrincipal,
+      formattedTotalOutflow,
+      expenseSummary,
+      transferSummary,
+      transferEndpoints,
+      isMixed,
+      isRefund,
+      classification,
+      catName,
+      accName,
+      polarity,
+      postings: list,
+    };
+  };
+
   const filteredEntries = useMemo(() => {
     const today = CalendarDate.today();
     const todayIso = today.toIsoString();
@@ -200,6 +351,16 @@ export function FinanceTransactionsTab({
       .filter((entry) => {
         if (!showVoided && entry.isVoided) return false;
         if (typeFilter !== 'all' && entry.entryType !== typeFilter) return false;
+
+        if (everydayFilter !== 'all') {
+          if (everydayFilter === 'transfer') {
+            if (entry.entryType !== 'transfer') return false;
+          } else {
+            const info = summarizeEntry(entry);
+            if (everydayFilter === 'expense' && info.polarity !== 'expense') return false;
+            if (everydayFilter === 'income' && info.polarity !== 'income') return false;
+          }
+        }
 
         if (datePreset === 'today' && entry.occurrenceDate !== todayIso) return false;
         if (
@@ -240,7 +401,9 @@ export function FinanceTransactionsTab({
               .displayLabel.toLowerCase()
               .includes(q);
           const matchCat = entryPostings.some((p) =>
-            (p.categoryId ? resolveCategoryDisplayName(categories, p.categoryId) : '').toLowerCase().includes(q)
+            (p.categoryId ? resolveCategoryDisplayName(categories, p.categoryId) : '')
+              .toLowerCase()
+              .includes(q)
           );
           if (!matchDesc && !matchAcc && !matchTransferLabel && !matchCat) return false;
         }
@@ -250,6 +413,7 @@ export function FinanceTransactionsTab({
     entries,
     showVoided,
     typeFilter,
+    everydayFilter,
     datePreset,
     customStart,
     customEnd,
@@ -276,151 +440,11 @@ export function FinanceTransactionsTab({
     [filteredEntries, classificationsByEntryId]
   );
 
-  const summarizeEntry = (entry: JournalEntry) => {
-    const list = postingsByEntry.get(entry.id) || [];
-    const transferEndpoints =
-      entry.entryType === 'transfer'
-        ? resolveTransferDisplayEndpoints(list, accountById)
-        : undefined;
-    const expenseSummary = summarizeDirectExpense({
-      entry,
-      postings: list,
-      accountById,
-    });
-    const transferSummary = summarizeTransferEntry({
-      entry,
-      postings: list,
-      accountById,
-    });
-    const maxAmount = expenseSummary.isDirectExpense
-      ? expenseSummary.totalOutflowCents
-      : transferSummary.isTransfer
-      ? transferSummary.principalCents
-      : list.reduce((m, p) => Math.max(m, p.amountCents), 0);
-    const hasExpenseDebit = list.some(
-      (p) =>
-        p.direction === 'debit' &&
-        (p.accountId === SYSTEM_CONTROL_ACCOUNT_IDS.expense ||
-          accountById.get(p.accountId)?.type === 'expense')
-    );
-    const hasExpenseCredit = list.some(
-      (p) =>
-        p.direction === 'credit' &&
-        (p.accountId === SYSTEM_CONTROL_ACCOUNT_IDS.expense ||
-          accountById.get(p.accountId)?.type === 'expense')
-    );
-    const hasIncome = list.some(
-      (p) =>
-        p.accountId === SYSTEM_CONTROL_ACCOUNT_IDS.income ||
-        accountById.get(p.accountId)?.type === 'income'
-    );
-    const isRefund = isRefundEntry(entry);
-    const catPosting = list.find((p) => p.categoryId);
-    const primaryCatId = expenseSummary.isDirectExpense
-      ? expenseSummary.primaryCategoryId
-      : catPosting?.categoryId;
-    const catName = primaryCatId
-      ? resolveCategoryDisplayName(categories, primaryCatId)
-      : undefined;
-    const primaryUserPosting = list.find((p) => {
-      const a = accountById.get(p.accountId);
-      return a && !a.isSystem;
-    });
-    const accName =
-      entry.entryType === 'transfer'
-        ? transferEndpoints?.displayLabel || undefined
-        : expenseSummary.isDirectExpense && expenseSummary.paidAccountId
-        ? accountById.get(expenseSummary.paidAccountId)?.name
-        : primaryUserPosting
-        ? accountById.get(primaryUserPosting.accountId)?.name
-        : undefined;
-
-    let polarity: 'expense' | 'income' | 'neutral' = 'neutral';
-    if (isRefund) {
-      polarity = 'income';
-    } else if (entry.entryType === 'standard' || entry.entryType === 'split_expense') {
-      if (hasExpenseDebit && !hasIncome) polarity = 'expense';
-      else if ((hasIncome || hasExpenseCredit) && !hasExpenseDebit) polarity = 'income';
-    }
-    const classification = classificationsByEntryId.get(entry.id);
-    const singleNonEtbTouched =
-      classification?.touchedCurrencies.length === 1 &&
-      classification.touchedCurrencies[0] !== 'ETB' &&
-      classification.touchedCurrencies[0] !== 'UNVERIFIED'
-        ? classification.touchedCurrencies[0]
-        : undefined;
-    const displayCurrency =
-      classification?.status === 'eligible_etb'
-        ? 'ETB'
-        : classification?.nativeCurrencyCode
-        ? classification.nativeCurrencyCode
-        : singleNonEtbTouched
-        ? singleNonEtbTouched
-        : !classification || classification.touchedCurrencies.length <= 1
-        ? ''
-        : 'MIXED';
-    const nonSystemPostings = list.filter((p) => !accountById.get(p.accountId)?.isSystem);
-    const isMixed = displayCurrency === 'MIXED';
-    const effectiveCurrency =
-      displayCurrency === 'UNVERIFIED'
-        ? ''
-        : displayCurrency ||
-          (classification?.status === 'mixed_or_ambiguous' ||
-          classification?.status === 'inactive_or_voided'
-            ? ''
-            : primaryUserPosting
-            ? accountById.get(primaryUserPosting.accountId)?.currencyCode
-            : '');
-    const formattedAmount = isMixed
-      ? nonSystemPostings.length > 0
-        ? nonSystemPostings
-            .map((p) =>
-              formatCurrencyCents(p.amountCents, accountById.get(p.accountId)?.currencyCode || '')
-            )
-            .join(' / ')
-        : `${centsToInputText(maxAmount)} (${classification!.touchedCurrencies.join('/')})`
-      : formatCurrencyCents(maxAmount, effectiveCurrency);
-    const feeCents = expenseSummary.isDirectExpense
-      ? expenseSummary.feeCents
-      : transferSummary.isTransfer
-      ? transferSummary.feeCents
-      : 0;
-    const principalCents = expenseSummary.isDirectExpense
-      ? expenseSummary.principalCents
-      : transferSummary.isTransfer
-      ? transferSummary.principalCents
-      : maxAmount;
-    const totalOutflowCents = transferSummary.isTransfer
-      ? transferSummary.totalOutflowCents
-      : maxAmount;
-    const formattedFee =
-      feeCents > 0 && !isMixed ? formatCurrencyCents(feeCents, effectiveCurrency) : undefined;
-    const formattedPrincipal =
-      feeCents > 0 && !isMixed ? formatCurrencyCents(principalCents, effectiveCurrency) : undefined;
-    const formattedTotalOutflow =
-      transferSummary.isTransfer && feeCents > 0 && !isMixed
-        ? formatCurrencyCents(totalOutflowCents, effectiveCurrency)
-        : undefined;
-    return {
-      amountCents: maxAmount,
-      principalCents,
-      feeCents,
-      formattedAmount,
-      formattedFee,
-      formattedPrincipal,
-      formattedTotalOutflow,
-      expenseSummary,
-      transferSummary,
-      transferEndpoints,
-      isMixed,
-      isRefund,
-      classification,
-      catName,
-      accName,
-      polarity,
-      postings: list,
-    };
-  };
+  const activeAdvancedFilterCount =
+    (typeFilter !== 'all' ? 1 : 0) +
+    (accountFilter !== 'all' ? 1 : 0) +
+    (datePreset !== 'all' ? 1 : 0) +
+    (showVoided ? 1 : 0);
 
   const handleCorrectAndReplace = (entry: JournalEntry) => {
     const check = canCorrectJournalEntryV7({
@@ -609,14 +633,14 @@ export function FinanceTransactionsTab({
         />
       )}
 
-      {/* Search & Filter Toolbar */}
+      {/* Search, Everyday Quick Filters & Action Bar */}
       <DaywellCard padding="md" radius="lg" className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <DaywellSearchField
             value={query}
             onChange={setQuery}
             placeholder="Search description, account, category..."
-            ariaLabel="Search ledger entries"
+            ariaLabel="Search transactions"
             className="flex-1 min-w-[200px]"
           />
           <div className="flex flex-wrap items-center gap-2">
@@ -634,7 +658,7 @@ export function FinanceTransactionsTab({
               />
             )}
             <DaywellButton
-              label="Log Entry"
+              label="Record"
               variant="primary"
               size="compact"
               leadingIcon={<Plus className="w-3.5 h-3.5" />}
@@ -643,84 +667,129 @@ export function FinanceTransactionsTab({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 text-xs">
-          <select
-            value={typeFilter}
-            onChange={(e) => setTypeFilter(e.target.value)}
-            className="px-2.5 py-1.5 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-canvas)] text-[var(--dw-text-primary)]"
-          >
-            <option value="all">All Types</option>
-            <option value="standard">Standard</option>
-            <option value="transfer">Transfer</option>
-            <option value="split_expense">Split Expense</option>
-            <option value="debt_issuance">Debt Issuance</option>
-            <option value="settlement">Settlement</option>
-            <option value="write_off">Write-Off</option>
-            <option value="adjustment">Adjustment</option>
-          </select>
-
-          <select
-            value={accountFilter}
-            onChange={(e) => setAccountFilter(e.target.value)}
-            className="px-2.5 py-1.5 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-canvas)] text-[var(--dw-text-primary)]"
-          >
-            <option value="all">All Accounts</option>
-            {userEtbAccounts.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.name}
-              </option>
+        {/* 1-Tap Everyday Filter Strip + Expandable More Filters */}
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(
+              [
+                ['all', 'All'],
+                ['expense', 'Expenses'],
+                ['income', 'Income'],
+                ['transfer', 'Transfers'],
+              ] as const
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setEverydayFilter(id)}
+                className={`px-3 py-1.5 rounded-[var(--dw-radius-sm)] font-semibold whitespace-nowrap cursor-pointer transition-colors ${
+                  everydayFilter === id
+                    ? 'bg-[var(--dw-primary)] text-[var(--dw-on-primary)]'
+                    : 'bg-[var(--dw-surface-subtle)] text-[var(--dw-text-secondary)] hover:text-[var(--dw-text-primary)]'
+                }`}
+              >
+                {label}
+              </button>
             ))}
-          </select>
+          </div>
 
-          <select
-            value={datePreset}
-            onChange={(e) => setDatePreset(e.target.value as any)}
-            className="px-2.5 py-1.5 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-canvas)] text-[var(--dw-text-primary)]"
+          <button
+            type="button"
+            onClick={() => setShowMoreFilters((v) => !v)}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-canvas)] text-[var(--dw-text-secondary)] hover:text-[var(--dw-text-primary)] font-semibold cursor-pointer"
           >
-            <option value="all">All Dates</option>
-            <option value="today">Today</option>
-            <option value="week">This Week</option>
-            <option value="month">This Month</option>
-            <option value="custom">Custom Range</option>
-          </select>
-
-          <label className="flex items-center gap-1.5 text-[var(--dw-text-secondary)] cursor-pointer ml-auto">
-            <input
-              type="checkbox"
-              checked={showVoided}
-              onChange={(e) => setShowVoided(e.target.checked)}
-              className="rounded accent-[var(--dw-primary)]"
-            />
-            <span>Show Voided</span>
-          </label>
+            <SlidersHorizontal className="w-3.5 h-3.5" />
+            <span>
+              Filters{activeAdvancedFilterCount > 0 ? ` (${activeAdvancedFilterCount})` : ''}
+            </span>
+          </button>
         </div>
 
-        {datePreset === 'custom' && (
-          <div className="flex flex-wrap items-center gap-2 text-xs">
-            <input
-              type="date"
-              value={customStart}
-              onChange={(e) => setCustomStart(e.target.value)}
-              className="px-2.5 py-1.5 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-canvas)] text-[var(--dw-text-primary)] font-mono"
-            />
-            <span className="text-[var(--dw-text-muted)]">to</span>
-            <input
-              type="date"
-              value={customEnd}
-              onChange={(e) => setCustomEnd(e.target.value)}
-              className="px-2.5 py-1.5 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-canvas)] text-[var(--dw-text-primary)] font-mono"
-            />
+        {showMoreFilters && (
+          <div className="pt-2 border-t border-[var(--dw-divider)] space-y-2">
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <select
+                value={typeFilter}
+                onChange={(e) => setTypeFilter(e.target.value)}
+                aria-label="Filter by entry type"
+                className="px-2.5 py-1.5 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-canvas)] text-[var(--dw-text-primary)]"
+              >
+                <option value="all">All Entry Types</option>
+                <option value="standard">Standard</option>
+                <option value="transfer">Transfer</option>
+                <option value="split_expense">Split Expense</option>
+                <option value="debt_issuance">Loan / Debt</option>
+                <option value="settlement">Repayment / Settlement</option>
+                <option value="write_off">Write-Off</option>
+                <option value="adjustment">Adjustment</option>
+              </select>
+
+              <select
+                value={accountFilter}
+                onChange={(e) => setAccountFilter(e.target.value)}
+                aria-label="Filter by account"
+                className="px-2.5 py-1.5 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-canvas)] text-[var(--dw-text-primary)]"
+              >
+                <option value="all">All Accounts</option>
+                {userEtbAccounts.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.name}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                value={datePreset}
+                onChange={(e) => setDatePreset(e.target.value as any)}
+                aria-label="Filter by date range"
+                className="px-2.5 py-1.5 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-canvas)] text-[var(--dw-text-primary)]"
+              >
+                <option value="all">All Dates</option>
+                <option value="today">Today</option>
+                <option value="week">This Week</option>
+                <option value="month">This Month</option>
+                <option value="custom">Custom Range</option>
+              </select>
+
+              <label className="flex items-center gap-1.5 text-[var(--dw-text-secondary)] cursor-pointer ml-auto">
+                <input
+                  type="checkbox"
+                  checked={showVoided}
+                  onChange={(e) => setShowVoided(e.target.checked)}
+                  className="rounded accent-[var(--dw-primary)]"
+                />
+                <span>Show Voided</span>
+              </label>
+            </div>
+
+            {datePreset === 'custom' && (
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <input
+                  type="date"
+                  value={customStart}
+                  onChange={(e) => setCustomStart(e.target.value)}
+                  className="px-2.5 py-1.5 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-canvas)] text-[var(--dw-text-primary)] font-mono"
+                />
+                <span className="text-[var(--dw-text-muted)]">to</span>
+                <input
+                  type="date"
+                  value={customEnd}
+                  onChange={(e) => setCustomEnd(e.target.value)}
+                  className="px-2.5 py-1.5 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-canvas)] text-[var(--dw-text-primary)] font-mono"
+                />
+              </div>
+            )}
           </div>
         )}
       </DaywellCard>
 
-      {/* Entries List (ETB) */}
+      {/* Transactions List (ETB) */}
       <DaywellCard padding="none" radius="lg" className="divide-y divide-[var(--dw-divider)] overflow-hidden">
         {etbFilteredEntries.length === 0 ? (
           <DaywellEmptyState
             icon={<ReceiptText className="w-8 h-8" />}
-            message="No matching journal entries"
-            subtitle="Record an expense, income, transfer, or split to see balanced ledger entries here."
+            message="No matching transactions"
+            subtitle="Record an expense, income, or transfer to see it here."
           />
         ) : (
           etbFilteredEntries.map((entry) => {
@@ -746,7 +815,11 @@ export function FinanceTransactionsTab({
                 }`}
               >
                 <div className="min-w-0">
-                  <div className={`text-sm font-semibold text-[var(--dw-text-primary)] truncate ${entry.isVoided ? 'line-through' : ''}`}>
+                  <div
+                    className={`text-sm font-semibold text-[var(--dw-text-primary)] truncate ${
+                      entry.isVoided ? 'line-through' : ''
+                    }`}
+                  >
                     {resolveDescriptionWithHistoricalNote({
                       description: entry.description,
                       legacyNote: collectUnambiguousHistoricalPostingNote(info.postings),
@@ -785,7 +858,7 @@ export function FinanceTransactionsTab({
                     {entry.correctedFromEntryId && (
                       <>
                         <span aria-hidden="true">·</span>
-                        <span>Replacement</span>
+                        <span>Edited</span>
                       </>
                     )}
                   </div>
@@ -796,19 +869,19 @@ export function FinanceTransactionsTab({
                       entry.isVoided
                         ? 'text-[var(--dw-text-disabled)] line-through'
                         : info.polarity === 'income'
-                        ? 'text-[var(--dw-on-income-container)]'
-                        : info.polarity === 'expense'
-                        ? 'text-[var(--dw-on-expense-container)]'
-                        : 'text-[var(--dw-on-transfer-container)]'
+                          ? 'text-[var(--dw-on-income-container)]'
+                          : info.polarity === 'expense'
+                            ? 'text-[var(--dw-on-expense-container)]'
+                            : 'text-[var(--dw-on-transfer-container)]'
                     }`}
                   >
                     {info.isMixed
                       ? info.formattedAmount
                       : info.polarity === 'income'
-                      ? `+${info.formattedAmount}`
-                      : info.polarity === 'expense'
-                      ? `-${info.formattedAmount}`
-                      : info.formattedAmount}
+                        ? `+${info.formattedAmount}`
+                        : info.polarity === 'expense'
+                          ? `-${info.formattedAmount}`
+                          : info.formattedAmount}
                   </div>
                   {info.formattedFee && (
                     <div className="text-[11px] text-[var(--dw-text-muted)] font-mono tabular-nums">
@@ -839,7 +912,11 @@ export function FinanceTransactionsTab({
               </p>
             </div>
             <div className="flex items-center gap-2 shrink-0 text-[var(--dw-text-muted)]">
-              {showLegacyEntries ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
+              {showLegacyEntries ? (
+                <ChevronDown className="w-4 h-4" />
+              ) : (
+                <ChevronRight className="w-4 h-4" />
+              )}
             </div>
           </button>
 
@@ -877,7 +954,11 @@ export function FinanceTransactionsTab({
                     }`}
                   >
                     <div className="min-w-0">
-                      <div className={`text-sm font-semibold text-[var(--dw-text-primary)] truncate ${entry.isVoided ? 'line-through' : ''}`}>
+                      <div
+                        className={`text-sm font-semibold text-[var(--dw-text-primary)] truncate ${
+                          entry.isVoided ? 'line-through' : ''
+                        }`}
+                      >
                         {resolveDescriptionWithHistoricalNote({
                           description: entry.description,
                           legacyNote: collectUnambiguousHistoricalPostingNote(info.postings),
@@ -914,189 +995,191 @@ export function FinanceTransactionsTab({
         </DaywellCard>
       )}
 
-      {/* Inspect Postings Drawer / Modal */}
-      {inspectEntry && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label={inspectEntry.description}
-          className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
-        >
-          <div className="w-full max-w-lg rounded-[var(--dw-radius-lg)] bg-[var(--dw-card)] border border-[var(--dw-border)] p-5 space-y-4 shadow-xl">
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <h3 className="dw-type-title text-[var(--dw-text-primary)]">
-                  {resolveDescriptionWithHistoricalNote({
-                    description: inspectEntry.description,
-                    legacyNote: collectUnambiguousHistoricalPostingNote(
-                      postingsByEntry.get(inspectEntry.id) || []
-                    ),
-                  })}
-                </h3>
-                <p className="text-xs text-[var(--dw-text-muted)] mt-0.5">
-                  {formatDualDateLabel(inspectEntry.occurrenceDate)} · Type: {inspectEntry.entryType}
-                </p>
-              </div>
-              <DaywellIconButton
-                label="Close entry details"
-                size="compact"
-                tone="muted"
-                onClick={() => setInspectEntry(null)}
-                icon={<X className="w-4 h-4" />}
-              />
-            </div>
+      {/* Transaction Detail Modal */}
+      {inspectEntry && (() => {
+        const inspectInfo = summarizeEntry(inspectEntry);
+        const inspectPostings = inspectInfo.postings;
+        const inspectExpenseSummary = inspectInfo.expenseSummary;
+        const inspectTransferSummary = inspectInfo.transferSummary;
+        const refundSum = getExpenseRefundSummaryV7({
+          originalEntryId: inspectEntry.id,
+          entries,
+          postings,
+          accounts,
+          debts,
+          allocations,
+        });
+        const inspectCls = classificationsByEntryId.get(inspectEntry.id);
+        const isEligibleEtb = inspectCls?.status === 'eligible_etb';
+        const correctCheck = canCorrectJournalEntryV7({
+          entry: inspectEntry,
+          entries,
+          postings,
+          accounts,
+          debts,
+          allocations,
+          commitmentSettlements,
+        });
 
-            {inspectEntry.isVoided && (
-              <DaywellStatusBanner
-                tone="error"
-                message={`Voided: ${inspectEntry.voidReason || 'Marked void'}`}
-              />
-            )}
-
-            <div className="space-y-1.5">
-              <div className="text-xs font-semibold text-[var(--dw-text-secondary)]">
-                Balanced Double-Entry Postings
+        return (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={inspectEntry.description}
+            className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
+          >
+            <div className="w-full max-w-lg rounded-[var(--dw-radius-lg)] bg-[var(--dw-card)] border border-[var(--dw-border)] p-5 space-y-4 shadow-xl max-h-[90vh] overflow-y-auto">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <h3 className="dw-type-title text-[var(--dw-text-primary)]">
+                    {resolveDescriptionWithHistoricalNote({
+                      description: inspectEntry.description,
+                      legacyNote: collectUnambiguousHistoricalPostingNote(inspectPostings),
+                    })}
+                  </h3>
+                  <p className="text-xs text-[var(--dw-text-muted)] mt-0.5">
+                    {formatDualDateLabel(inspectEntry.occurrenceDate)}
+                  </p>
+                </div>
+                <DaywellIconButton
+                  label="Close transaction details"
+                  size="compact"
+                  tone="muted"
+                  onClick={() => setInspectEntry(null)}
+                  icon={<X className="w-4 h-4" />}
+                />
               </div>
-              <div className="rounded-[var(--dw-radius-md)] border border-[var(--dw-border)] divide-y divide-[var(--dw-divider)] text-xs">
-                {(postingsByEntry.get(inspectEntry.id) || []).map((p) => {
-                  const pAcc = accountById.get(p.accountId);
-                  const inspectCls = classificationsByEntryId.get(inspectEntry.id);
-                  const postingCur =
-                    !pAcc || pAcc.isSystem
-                      ? inspectCls?.status === 'eligible_etb'
-                        ? 'ETB'
-                        : inspectCls?.nativeCurrencyCode && inspectCls.nativeCurrencyCode !== 'ETB'
-                        ? inspectCls.nativeCurrencyCode
-                        : inspectCls &&
-                          inspectCls.touchedCurrencies.length === 1 &&
-                          inspectCls.touchedCurrencies[0] !== 'UNVERIFIED' &&
-                          inspectCls.touchedCurrencies[0] !== 'ETB'
-                        ? inspectCls.touchedCurrencies[0]
-                        : inspectEntry.isVoided && inspectCls?.nativeCurrencyCode === 'ETB'
-                        ? 'ETB'
-                        : ''
-                      : pAcc.currencyCode;
-                  return (
-                    <div key={p.id} className="p-2.5 flex items-center justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="font-medium text-[var(--dw-text-primary)] truncate">
-                          {pAcc?.name || p.accountId}
-                        </div>
-                        <div className="text-[11px] text-[var(--dw-text-muted)]">
-                          {p.direction.toUpperCase()} · Movement: {p.accountMovementDate}
-                          {p.categoryId
-                            ? ` · ${resolveCategoryDisplayName(categories, p.categoryId)}`
-                            : ''}
-                        </div>
-                        {p.note && p.note.trim().length > 0 && (
-                          <div className="text-[11px] text-[var(--dw-text-secondary)] mt-0.5 break-words">
-                            {p.note}
+
+              {inspectEntry.isVoided && (
+                <DaywellStatusBanner
+                  tone="error"
+                  message={`Voided: ${inspectEntry.voidReason || 'Marked void'}`}
+                />
+              )}
+
+              {/* Plain Summary Card */}
+              <div className="p-3.5 rounded-[var(--dw-radius-md)] bg-[var(--dw-surface-subtle)] border border-[var(--dw-border)] space-y-2 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[var(--dw-text-muted)]">Amount</span>
+                  <span className="text-base font-bold font-mono tabular-nums text-[var(--dw-text-primary)]">
+                    {inspectInfo.isMixed
+                      ? inspectInfo.formattedAmount
+                      : inspectInfo.polarity === 'income'
+                        ? `+${inspectInfo.formattedAmount}`
+                        : inspectInfo.polarity === 'expense'
+                          ? `-${inspectInfo.formattedAmount}`
+                          : inspectInfo.formattedAmount}
+                  </span>
+                </div>
+                {inspectInfo.accName && (
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[var(--dw-text-muted)]">Account</span>
+                    <span className="font-semibold text-[var(--dw-text-primary)]">
+                      {inspectInfo.accName}
+                    </span>
+                  </div>
+                )}
+                {inspectInfo.catName && (
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[var(--dw-text-muted)]">Category</span>
+                    <span className="font-semibold text-[var(--dw-text-primary)]">
+                      {inspectInfo.catName}
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              {inspectError && <DaywellStatusBanner tone="error" message={inspectError} />}
+
+              {!inspectEntry.isVoided && !isEligibleEtb && (
+                <DaywellStatusBanner
+                  tone="warning"
+                  message="Legacy non-ETB record preserved read-only with original amounts and excluded from ETB totals. Editing is disabled."
+                />
+              )}
+              {!inspectEntry.isVoided && isEligibleEtb && !correctCheck.ok && correctCheck.error && (
+                <DaywellStatusBanner tone="info" message={correctCheck.error} />
+              )}
+
+              {inspectExpenseSummary.isDirectExpense && inspectExpenseSummary.feeCents > 0 && (
+                <DaywellStatusBanner
+                  tone="info"
+                  message={`Principal ${formatCurrencyCents(inspectExpenseSummary.principalCents, 'ETB')} + Fee ${formatCurrencyCents(inspectExpenseSummary.feeCents, 'ETB')} = Total deduction ${formatCurrencyCents(inspectExpenseSummary.totalOutflowCents, 'ETB')}.`}
+                />
+              )}
+              {inspectTransferSummary.isTransfer && inspectTransferSummary.feeCents > 0 && (
+                <DaywellStatusBanner
+                  tone="info"
+                  title="Transfer Fee Breakdown"
+                  message={`Destination credited ${formatCurrencyCents(inspectTransferSummary.principalCents, 'ETB')} + Fees ${formatCurrencyCents(inspectTransferSummary.feeCents, 'ETB')} = Source debited ${formatCurrencyCents(inspectTransferSummary.totalOutflowCents, 'ETB')}.${inspectTransferSummary.feeNote ? ` ${inspectTransferSummary.feeNote}.` : ''}`}
+                />
+              )}
+              {refundSum.eligible && refundSum.refundedCents > 0 && (
+                <DaywellStatusBanner
+                  tone="info"
+                  message={`Refunded so far: ${formatCurrencyCents(refundSum.refundedCents, 'ETB')} of ${formatCurrencyCents(refundSum.originalAmountCents, 'ETB')} principal (${formatCurrencyCents(refundSum.remainingRefundableCents, 'ETB')} remaining refundable${(refundSum.originalFeeCents || 0) > 0 ? `; excludes ${formatCurrencyCents(refundSum.originalFeeCents || 0, 'ETB')} fee` : ''}).`}
+                />
+              )}
+
+              {/* Collapsible Accounting Postings Detail */}
+              <details className="rounded-[var(--dw-radius-md)] border border-[var(--dw-border)] bg-[var(--dw-surface-subtle)] p-3 text-xs space-y-2">
+                <summary className="cursor-pointer font-semibold text-[var(--dw-text-secondary)] hover:text-[var(--dw-text-primary)] select-none">
+                  Accounting details (Double-entry postings)
+                </summary>
+                <div className="pt-2 space-y-1.5">
+                  <div className="text-[11px] text-[var(--dw-text-muted)]">
+                    Type: {inspectEntry.entryType} · Balanced Double-Entry Postings
+                  </div>
+                  <div className="rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-card)] divide-y divide-[var(--dw-divider)]">
+                    {inspectPostings.map((p) => {
+                      const pAcc = accountById.get(p.accountId);
+                      const postingCur =
+                        !pAcc || pAcc.isSystem
+                          ? inspectCls?.status === 'eligible_etb'
+                            ? 'ETB'
+                            : inspectCls?.nativeCurrencyCode &&
+                                inspectCls.nativeCurrencyCode !== 'ETB'
+                              ? inspectCls.nativeCurrencyCode
+                              : inspectCls &&
+                                  inspectCls.touchedCurrencies.length === 1 &&
+                                  inspectCls.touchedCurrencies[0] !== 'UNVERIFIED' &&
+                                  inspectCls.touchedCurrencies[0] !== 'ETB'
+                                ? inspectCls.touchedCurrencies[0]
+                                : inspectEntry.isVoided &&
+                                    inspectCls?.nativeCurrencyCode === 'ETB'
+                                  ? 'ETB'
+                                  : ''
+                          : pAcc.currencyCode;
+                      return (
+                        <div key={p.id} className="p-2.5 flex items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="font-medium text-[var(--dw-text-primary)] truncate">
+                              {pAcc?.name || p.accountId}
+                            </div>
+                            <div className="text-[11px] text-[var(--dw-text-muted)]">
+                              {p.direction.toUpperCase()} · Movement: {p.accountMovementDate}
+                              {p.categoryId
+                                ? ` · ${resolveCategoryDisplayName(categories, p.categoryId)}`
+                                : ''}
+                            </div>
+                            {p.note && p.note.trim().length > 0 && (
+                              <div className="text-[11px] text-[var(--dw-text-secondary)] mt-0.5 break-words">
+                                {p.note}
+                              </div>
+                            )}
                           </div>
-                        )}
-                      </div>
-                      <span className="font-mono tabular-nums font-semibold text-[var(--dw-text-primary)]">
-                        {formatCurrencyCents(p.amountCents, postingCur)}
-                      </span>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
+                          <span className="font-mono tabular-nums font-semibold text-[var(--dw-text-primary)]">
+                            {formatCurrencyCents(p.amountCents, postingCur)}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </details>
 
-            {inspectError && <DaywellStatusBanner tone="error" message={inspectError} />}
-
-            {!inspectEntry.isVoided && (() => {
-              const cls = classificationsByEntryId.get(inspectEntry.id);
-              if (cls?.status !== 'eligible_etb') {
-                return (
-                  <DaywellStatusBanner
-                    tone="warning"
-                    message="Legacy non-ETB record preserved read-only with original amounts and excluded from ETB totals. Editing is disabled."
-                  />
-                );
-              }
-              const correctCheck = canCorrectJournalEntryV7({
-                entry: inspectEntry,
-                entries,
-                postings,
-                accounts,
-                debts,
-                allocations,
-                commitmentSettlements,
-              });
-              if (!correctCheck.ok && correctCheck.error) {
-                return <DaywellStatusBanner tone="info" message={correctCheck.error} />;
-              }
-              return null;
-            })()}
-
-            {(() => {
-              const inspectPostings = postingsByEntry.get(inspectEntry.id) || [];
-              const inspectExpenseSummary = summarizeDirectExpense({
-                entry: inspectEntry,
-                postings: inspectPostings,
-                accountById,
-              });
-              const inspectTransferSummary = summarizeTransferEntry({
-                entry: inspectEntry,
-                postings: inspectPostings,
-                accountById,
-              });
-              const refundSum = getExpenseRefundSummaryV7({
-                originalEntryId: inspectEntry.id,
-                entries,
-                postings,
-                accounts,
-                debts,
-                allocations,
-              });
-              return (
-                <>
-                  {inspectExpenseSummary.isDirectExpense && inspectExpenseSummary.feeCents > 0 && (
-                    <DaywellStatusBanner
-                      tone="info"
-                      message={`Principal ${formatCurrencyCents(inspectExpenseSummary.principalCents, 'ETB')} + Fee ${formatCurrencyCents(inspectExpenseSummary.feeCents, 'ETB')} = Total deduction ${formatCurrencyCents(inspectExpenseSummary.totalOutflowCents, 'ETB')}.`}
-                    />
-                  )}
-                  {inspectTransferSummary.isTransfer && inspectTransferSummary.feeCents > 0 && (
-                    <DaywellStatusBanner
-                      tone="info"
-                      title="Transfer Fee Breakdown"
-                      message={`Destination credited ${formatCurrencyCents(inspectTransferSummary.principalCents, 'ETB')} + Fees ${formatCurrencyCents(inspectTransferSummary.feeCents, 'ETB')} = Source debited ${formatCurrencyCents(inspectTransferSummary.totalOutflowCents, 'ETB')}.${inspectTransferSummary.feeNote ? ` ${inspectTransferSummary.feeNote}.` : ''}`}
-                    />
-                  )}
-                  {refundSum.eligible && refundSum.refundedCents > 0 && (
-                    <DaywellStatusBanner
-                      tone="info"
-                      message={`Refunded so far: ${formatCurrencyCents(refundSum.refundedCents, 'ETB')} of ${formatCurrencyCents(refundSum.originalAmountCents, 'ETB')} principal (${formatCurrencyCents(refundSum.remainingRefundableCents, 'ETB')} remaining refundable${(refundSum.originalFeeCents || 0) > 0 ? `; excludes ${formatCurrencyCents(refundSum.originalFeeCents || 0, 'ETB')} fee` : ''}).`}
-                    />
-                  )}
-                </>
-              );
-            })()}
-
-            <div className="flex flex-wrap items-center justify-end gap-2 pt-3 border-t border-[var(--dw-divider)]">
-              {!inspectEntry.isVoided ? (() => {
-                const correctCheck = canCorrectJournalEntryV7({
-                  entry: inspectEntry,
-                  entries,
-                  postings,
-                  accounts,
-                  debts,
-                  allocations,
-                  commitmentSettlements,
-                });
-                const refundSum = getExpenseRefundSummaryV7({
-                  originalEntryId: inspectEntry.id,
-                  entries,
-                  postings,
-                  accounts,
-                  debts,
-                  allocations,
-                });
-                const isEligibleEtb =
-                  classificationsByEntryId.get(inspectEntry.id)?.status === 'eligible_etb';
-                return (
+              <div className="flex flex-wrap items-center justify-end gap-2 pt-3 border-t border-[var(--dw-divider)]">
+                {!inspectEntry.isVoided ? (
                   <>
                     {refundSum.eligible && refundSum.remainingRefundableCents > 0 && onRefundExpense && (
                       <DaywellButton
@@ -1109,7 +1192,7 @@ export function FinanceTransactionsTab({
                     )}
                     {correctCheck.ok && (
                       <DaywellButton
-                        label="Correct / Replace"
+                        label="Edit / Replace"
                         variant="outlined"
                         size="compact"
                         leadingIcon={<Edit3 className="w-3.5 h-3.5" />}
@@ -1124,14 +1207,14 @@ export function FinanceTransactionsTab({
                         leadingIcon={<Ban className="w-3.5 h-3.5" />}
                         onClick={() =>
                           onRequestConfirm(
-                            'Void Journal Entry?',
+                            'Void Transaction?',
                             `Void "${inspectEntry.description}"? This reverses its cash and report impact without deleting audit history.`,
                             'Void Entry',
                             'danger',
                             () => {
                               const res = onVoidEntry(inspectEntry.id, 'Voided by user');
                               if (res && !res.ok) {
-                                setInspectError(res.error || 'Could not void journal entry.');
+                                setInspectError(res.error || 'Could not void transaction.');
                               } else {
                                 setInspectEntry(null);
                               }
@@ -1141,31 +1224,31 @@ export function FinanceTransactionsTab({
                       />
                     )}
                   </>
-                );
-              })() : classificationsByEntryId.get(inspectEntry.id)?.status === 'eligible_etb' ? (
-                <DaywellButton
-                  label="Restore Entry"
-                  variant="primary"
-                  size="compact"
-                  leadingIcon={<RotateCcw className="w-3.5 h-3.5" />}
-                  onClick={() => {
-                    const res = onRestoreEntry(inspectEntry.id);
-                    if (res && !res.ok) {
-                      setInspectError(res.error || 'Could not restore journal entry.');
-                    } else {
-                      setInspectEntry(null);
-                    }
-                  }}
-                />
-              ) : (
-                <span className="text-xs text-[var(--dw-text-muted)]">
-                  Legacy non-ETB entries cannot be restored.
-                </span>
-              )}
+                ) : isEligibleEtb ? (
+                  <DaywellButton
+                    label="Restore Entry"
+                    variant="primary"
+                    size="compact"
+                    leadingIcon={<RotateCcw className="w-3.5 h-3.5" />}
+                    onClick={() => {
+                      const res = onRestoreEntry(inspectEntry.id);
+                      if (res && !res.ok) {
+                        setInspectError(res.error || 'Could not restore transaction.');
+                      } else {
+                        setInspectEntry(null);
+                      }
+                    }}
+                  />
+                ) : (
+                  <span className="text-xs text-[var(--dw-text-muted)]">
+                    Legacy non-ETB entries cannot be restored.
+                  </span>
+                )}
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* Expense Refund Modal */}
       {refundTargetEntry && (

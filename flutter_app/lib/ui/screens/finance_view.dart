@@ -6,15 +6,17 @@ import '../../core/shared_foundation.dart';
 import '../app_state.dart';
 import '../shell/daywell_shell_routes.dart';
 import '../widgets/shared_ui_widgets.dart';
+import 'finance/finance_accounts_tab.dart';
 import 'finance/finance_composer_sheet.dart';
+import 'finance/finance_more_tab.dart';
 import 'finance/finance_overview_tab.dart';
 import 'finance/finance_plan_tab.dart';
 import 'finance/finance_reports_tab.dart';
 import 'finance/finance_setup_wizard.dart';
 import 'finance/finance_transactions_tab.dart';
 
-/// Stage 4 modular Finance shell built exclusively on Stage 3 design tokens,
-/// shared primitives, and the authoritative double-entry ledger controller.
+/// Stage 4 redesigned modular Finance shell with 5 clear destinations:
+/// Overview (0), Transactions (1), Accounts (2), Reports (3), More (4).
 class FinanceView extends StatefulWidget {
   final AppStateManager? state;
   final FinanceController? controller;
@@ -60,9 +62,9 @@ class _FinanceViewState extends State<FinanceView>
   @override
   void initState() {
     super.initState();
-    final initialIndex = (widget.requestedTab?.tabIndex ?? 0).clamp(0, 3);
+    final initialIndex = (widget.requestedTab?.tabIndex ?? 0).clamp(0, 4);
     _tabController = TabController(
-      length: 4,
+      length: 5,
       initialIndex: initialIndex,
       vsync: this,
     );
@@ -124,7 +126,7 @@ class _FinanceViewState extends State<FinanceView>
     }
     if (widget.requestedTab != null &&
         widget.requestedTab != oldWidget.requestedTab) {
-      final targetIndex = widget.requestedTab!.tabIndex.clamp(0, 3);
+      final targetIndex = widget.requestedTab!.tabIndex.clamp(0, 4);
       if (_tabController.index != targetIndex) {
         _tabController.animateTo(targetIndex);
       }
@@ -139,6 +141,17 @@ class _FinanceViewState extends State<FinanceView>
     _tabController.removeListener(_onTabChanged);
     _tabController.dispose();
     super.dispose();
+  }
+
+  void _openPlanningScreen(BuildContext context, FinanceController ctrl) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => Scaffold(
+          appBar: AppBar(title: const Text('Planning & Budgets')),
+          body: FinancePlanTab(controller: ctrl),
+        ),
+      ),
+    );
   }
 
   @override
@@ -198,12 +211,13 @@ class _FinanceViewState extends State<FinanceView>
             ? TabBar(
                 controller: _tabController,
                 isScrollable:
-                    MediaQuery.sizeOf(context).width < 420 || textScale > 1.25,
+                    MediaQuery.sizeOf(context).width < 460 || textScale > 1.2,
                 tabs: const [
                   Tab(text: 'Overview'),
                   Tab(text: 'Transactions'),
-                  Tab(text: 'Plan'),
+                  Tab(text: 'Accounts'),
                   Tab(text: 'Reports'),
+                  Tab(text: 'More'),
                 ],
               )
             : null,
@@ -244,16 +258,28 @@ class _FinanceViewState extends State<FinanceView>
                     FinanceOverviewTab(
                       controller: ctrl,
                       onOpenTransactions: () => _tabController.animateTo(1),
-                      onOpenPlan: () => _tabController.animateTo(2),
+                      onOpenAccounts: () => _tabController.animateTo(2),
                       onOpenReports: () => _tabController.animateTo(3),
+                      onOpenMoreTab: () => _tabController.animateTo(4),
+                      onOpenPlan: () => _openPlanningScreen(ctx, ctrl),
                     ),
                     FinanceTransactionsTab(
                       controller: ctrl,
                       dailyRhythmController:
                           widget.effectiveDailyRhythmController,
                     ),
-                    FinancePlanTab(controller: ctrl),
+                    FinanceAccountsTab(
+                      controller: ctrl,
+                      onOpenTransactions: () => _tabController.animateTo(1),
+                      onOpenMoreReconciliation: () =>
+                          _tabController.animateTo(4),
+                    ),
                     FinanceReportsTab(controller: ctrl),
+                    FinanceMoreTab(
+                      controller: ctrl,
+                      onOpenAccounts: () => _tabController.animateTo(2),
+                      onOpenReports: () => _tabController.animateTo(3),
+                    ),
                   ],
                 ),
               ),

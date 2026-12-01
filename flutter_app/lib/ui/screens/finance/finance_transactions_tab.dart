@@ -36,6 +36,7 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
   final TextEditingController _searchCtrl = TextEditingController();
   bool _showVoided = false;
   bool _showLegacyEntries = false;
+  bool _showMoreFilters = false;
 
   @override
   void initState() {
@@ -134,16 +135,37 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
             _compactTypeChip('expense', 'Expense'),
             _compactTypeChip('income', 'Income'),
             _compactTypeChip('transfer', 'Transfer'),
-            _compactTypeChip('split', 'Split'),
-            _compactTypeChip('debt', 'Debt'),
-            _compactTypeChip('settlement', 'Settlement'),
             FilterChip(
-              label: const Text('Show Voided'),
-              selected: _showVoided,
-              onSelected: (val) => setState(() => _showVoided = val),
+              label: Text(
+                _showMoreFilters ? 'Less Filters' : 'More Filters',
+              ),
+              selected: _showMoreFilters ||
+                  state.typeFilter == 'split' ||
+                  state.typeFilter == 'debt' ||
+                  state.typeFilter == 'settlement' ||
+                  state.accountFilter != 'all' ||
+                  state.datePresetFilter != 'all' ||
+                  _showVoided,
+              onSelected: (val) => setState(() => _showMoreFilters = val),
             ),
-            _buildAccountFilterDropdown(context),
-            _buildDateFilterDropdown(context),
+            if (_showMoreFilters ||
+                state.typeFilter == 'split' ||
+                state.typeFilter == 'debt' ||
+                state.typeFilter == 'settlement' ||
+                state.accountFilter != 'all' ||
+                state.datePresetFilter != 'all' ||
+                _showVoided) ...[
+              _compactTypeChip('split', 'Split'),
+              _compactTypeChip('debt', 'Debt'),
+              _compactTypeChip('settlement', 'Settlement'),
+              FilterChip(
+                label: const Text('Show Voided'),
+                selected: _showVoided,
+                onSelected: (val) => setState(() => _showVoided = val),
+              ),
+              _buildAccountFilterDropdown(context),
+              _buildDateFilterDropdown(context),
+            ],
           ],
         ),
         Expanded(
@@ -1131,94 +1153,112 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
                   },
                 ),
                 const SizedBox(height: SharedDesignTokens.spacingMd),
-                Text(
-                  'Balanced Ledger Postings',
-                  style: textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.bold,
+                ExpansionTile(
+                  tilePadding: EdgeInsets.zero,
+                  childrenPadding: const EdgeInsets.only(
+                    top: SharedDesignTokens.spacingXs,
                   ),
-                ),
-                const SizedBox(height: SharedDesignTokens.spacingSm),
-                for (final p in postings) ...[
-                  Builder(
-                    builder: (_) {
-                      final acc = accountById[p.accountId];
-                      final isSystemAcc =
-                          SystemControlAccounts.isSystemControlId(
-                                  p.accountId) ||
-                              (acc?.isSystem ?? false);
-                      final postingCurrency = isSystemAcc
-                          ? (classification.nativeCurrencyCode ??
-                              (classification.touchedCurrencies.length == 1 &&
-                                      classification.touchedCurrencies.first !=
-                                          'UNVERIFIED'
-                                  ? classification.touchedCurrencies.first
-                                  : null))
-                          : acc?.currencyCode;
+                  title: Text(
+                    'Accounting Details (Double-Entry Postings)',
+                    style: textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  subtitle: Text(
+                    '${postings.length} balanced debit/credit line(s)',
+                    style: textTheme.bodySmall?.copyWith(
+                      color: semantic.textSecondary,
+                    ),
+                  ),
+                  children: [
+                    for (final p in postings) ...[
+                      Builder(
+                        builder: (_) {
+                          final acc = accountById[p.accountId];
+                          final isSystemAcc =
+                              SystemControlAccounts.isSystemControlId(
+                                      p.accountId) ||
+                                  (acc?.isSystem ?? false);
+                          final postingCurrency = isSystemAcc
+                              ? (classification.nativeCurrencyCode ??
+                                  (classification.touchedCurrencies.length ==
+                                              1 &&
+                                          classification
+                                                  .touchedCurrencies.first !=
+                                              'UNVERIFIED'
+                                      ? classification.touchedCurrencies.first
+                                      : null))
+                              : acc?.currencyCode;
 
-                      return DaywellCard(
-                        padding: const EdgeInsets.all(
-                          SharedDesignTokens.spacingCompact,
-                        ),
-                        child: Row(
-                          children: [
-                            DaywellStatusBadge(
-                              label: p.direction == PostingDirection.debit
-                                  ? 'DR'
-                                  : 'CR',
-                              tone: p.direction == PostingDirection.debit
-                                  ? DaywellStatusTone.info
-                                  : DaywellStatusTone.success,
-                              showIcon: false,
+                          return DaywellCard(
+                            padding: const EdgeInsets.all(
+                              SharedDesignTokens.spacingCompact,
                             ),
-                            const SizedBox(width: SharedDesignTokens.spacingSm),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    acc?.name ?? p.accountId,
-                                    style: textTheme.bodyMedium?.copyWith(
-                                      fontWeight: FontWeight.w600,
-                                    ),
+                            child: Row(
+                              children: [
+                                DaywellStatusBadge(
+                                  label: p.direction == PostingDirection.debit
+                                      ? 'DR'
+                                      : 'CR',
+                                  tone: p.direction == PostingDirection.debit
+                                      ? DaywellStatusTone.info
+                                      : DaywellStatusTone.success,
+                                  showIcon: false,
+                                ),
+                                const SizedBox(
+                                  width: SharedDesignTokens.spacingSm,
+                                ),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        acc?.name ?? p.accountId,
+                                        style: textTheme.bodyMedium?.copyWith(
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                      if (p.categoryId != null)
+                                        Text(
+                                          FinanceUiFormatters
+                                              .formatCategoryBreadcrumb(
+                                            p.categoryId,
+                                            categoryById,
+                                          ),
+                                          style: textTheme.bodySmall?.copyWith(
+                                            color: semantic.textSecondary,
+                                          ),
+                                        ),
+                                      if (p.note != null &&
+                                          p.note!.trim().isNotEmpty)
+                                        Text(
+                                          p.note!.trim(),
+                                          style: textTheme.bodySmall?.copyWith(
+                                            color: semantic.textMuted,
+                                          ),
+                                        ),
+                                    ],
                                   ),
-                                  if (p.categoryId != null)
-                                    Text(
-                                      FinanceUiFormatters
-                                          .formatCategoryBreadcrumb(
-                                        p.categoryId,
-                                        categoryById,
-                                      ),
-                                      style: textTheme.bodySmall?.copyWith(
-                                        color: semantic.textSecondary,
-                                      ),
-                                    ),
-                                  if (p.note != null &&
-                                      p.note!.trim().isNotEmpty)
-                                    Text(
-                                      p.note!.trim(),
-                                      style: textTheme.bodySmall?.copyWith(
-                                        color: semantic.textMuted,
-                                      ),
-                                    ),
-                                ],
-                              ),
+                                ),
+                                Text(
+                                  FinanceUiFormatters.formatCurrencyCents(
+                                    p.amountCents,
+                                    currencyCode: postingCurrency,
+                                  ),
+                                  style: textTheme.bodyMedium?.copyWith(
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ],
                             ),
-                            Text(
-                              FinanceUiFormatters.formatCurrencyCents(
-                                p.amountCents,
-                                currencyCode: postingCurrency,
-                              ),
-                              style: textTheme.bodyMedium?.copyWith(
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ],
-                        ),
-                      );
-                    },
-                  ),
-                  const SizedBox(height: SharedDesignTokens.spacingXs),
-                ],
+                          );
+                        },
+                      ),
+                      const SizedBox(height: SharedDesignTokens.spacingXs),
+                    ],
+                  ],
+                ),
                 const SizedBox(height: SharedDesignTokens.spacingMd),
                 Wrap(
                   spacing: SharedDesignTokens.spacingSm,

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { X } from 'lucide-react';
+import { ChevronDown, ChevronRight, X } from 'lucide-react';
 import {
   Account,
   findCategoryByIdOrAlias,
@@ -45,6 +45,18 @@ interface FinanceComposerModalProps {
   }) => { ok: boolean; error?: string };
 }
 
+const PRIMARY_MODES: Array<[ComposerKind, string]> = [
+  ['expense', 'Expense'],
+  ['income', 'Income'],
+  ['transfer', 'Transfer'],
+];
+
+const SECONDARY_MODES: Array<[ComposerKind, string]> = [
+  ['split', 'Split Expense'],
+  ['lend', 'Lend'],
+  ['borrow', 'Borrow'],
+];
+
 export function FinanceComposerModal({
   isOpen,
   prefill,
@@ -57,9 +69,6 @@ export function FinanceComposerModal({
 }: FinanceComposerModalProps) {
   const todayIso = CalendarDate.today().toIsoString();
   const activeAccounts = accounts.filter((a) => isActiveVerifiedEtbAccount(a));
-  const hasNonEtbActiveAccounts = accounts.some(
-    (a) => !a.isSystem && !a.isArchived && !isActiveVerifiedEtbAccount(a)
-  );
   const liquidAccounts = activeAccounts.filter(
     (a) => a.type === 'asset' && a.subType !== 'savings_vault' && a.subType !== 'receivable'
   );
@@ -67,6 +76,12 @@ export function FinanceComposerModal({
   const incomeCategories = categories.filter((c) => c.type === 'income' && !c.isArchived);
 
   const [kind, setKind] = useState<ComposerKind>(() => prefill?.kind || 'expense');
+  const [showSecondaryModes, setShowSecondaryModes] = useState<boolean>(
+    () =>
+      prefill?.kind === 'split' ||
+      prefill?.kind === 'lend' ||
+      prefill?.kind === 'borrow'
+  );
   const [amountStr, setAmountStr] = useState(() => prefill?.amountText || '');
   const [theirShareStr, setTheirShareStr] = useState('');
   const [feeStr, setFeeStr] = useState(() => prefill?.feeText || '0');
@@ -105,6 +120,9 @@ export function FinanceComposerModal({
     if (!isOpen) return;
     const targetKind = prefill?.kind || 'expense';
     setKind(targetKind);
+    setShowSecondaryModes(
+      targetKind === 'split' || targetKind === 'lend' || targetKind === 'borrow'
+    );
     setAmountStr(prefill?.amountText || '');
     setTheirShareStr('');
     setFeeStr(prefill?.feeText || '0');
@@ -154,8 +172,26 @@ export function FinanceComposerModal({
 
   if (!isOpen) return null;
 
-  const needsParty =
-    kind === 'split' || kind === 'lend' || kind === 'borrow';
+  const needsParty = kind === 'split' || kind === 'lend' || kind === 'borrow';
+  const parsedFeeCents = tryParseStrictDecimalToCents(feeStr) ?? 0;
+  const hasOptionalDetailsPrefilled =
+    parsedFeeCents > 0 ||
+    Boolean(payee.trim()) ||
+    movementDate !== occurrenceDate ||
+    Boolean(correctedFromEntryId);
+
+  const handleSelectMode = (nextKind: ComposerKind) => {
+    if (correctedFromEntryId) return;
+    setKind(nextKind);
+    const nextCategories = nextKind === 'income' ? incomeCategories : expenseCategories;
+    if (!nextCategories.some((c) => c.id === categoryId)) {
+      setCategoryId(
+        nextCategories[0]?.id ||
+          (nextKind === 'income' ? 'cat-other-inc' : 'cat-other-exp')
+      );
+    }
+    setError(null);
+  };
 
   const handleFormSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -184,7 +220,7 @@ export function FinanceComposerModal({
     if (needsParty && !resolvedPartyId) {
       const trimmedParty = newPartyName.trim();
       if (!trimmedParty) {
-        setError('Select or enter a counterparty name.');
+        setError('Select or enter a person or organization name.');
         return;
       }
       const created = onCreateParty(trimmedParty);
@@ -193,8 +229,11 @@ export function FinanceComposerModal({
 
     const theirShareCents =
       kind === 'split' ? tryParseStrictDecimalToCents(theirShareStr) : undefined;
-    if (kind === 'split' && (theirShareCents === null || theirShareCents === undefined || theirShareCents <= 0)) {
-      setError('Enter a valid counterparty share amount (> 0) for Split Expense.');
+    if (
+      kind === 'split' &&
+      (theirShareCents === null || theirShareCents === undefined || theirShareCents <= 0)
+    ) {
+      setError('Enter a valid amount for their share (> 0).');
       return;
     }
 
@@ -233,17 +272,27 @@ export function FinanceComposerModal({
     });
 
     if (!res.ok) {
-      setError(res.error || 'Could not post journal entry.');
+      setError(res.error || 'Could not save transaction.');
       return;
     }
     onClose();
   };
 
+  const submitLabel = correctedFromEntryId
+    ? 'Save Changes'
+    : kind === 'expense'
+      ? 'Save Expense'
+      : kind === 'income'
+        ? 'Save Income'
+        : kind === 'transfer'
+          ? 'Save Transfer'
+          : 'Save Transaction';
+
   return (
     <div
       role="dialog"
       aria-modal="true"
-      aria-label={correctedFromEntryId ? 'Correct & Replace Entry' : 'Finance Ledger Composer'}
+      aria-label={correctedFromEntryId ? 'Edit Transaction' : 'Record Transaction'}
       className="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-4"
     >
       <form
@@ -253,11 +302,11 @@ export function FinanceComposerModal({
         <div className="flex items-center justify-between gap-3">
           <div>
             <h3 className="dw-type-title text-[var(--dw-text-primary)]">
-              {correctedFromEntryId ? 'Correct & Replace Entry' : 'Finance Ledger Composer'}
+              {correctedFromEntryId ? 'Edit Transaction' : 'Record Transaction'}
             </h3>
             {correctedFromEntryId && (
               <p className="text-[11px] text-[var(--dw-on-warning-container)] mt-0.5">
-                Submitting will void the prior entry and post this replacement.
+                Saving replaces the previous record while keeping its history.
               </p>
             )}
           </div>
@@ -270,55 +319,81 @@ export function FinanceComposerModal({
           />
         </div>
 
-        {/* Mode selector (locked when replacing an existing entry to prevent unsafe type/debt conversion) */}
-        <div className="flex flex-wrap gap-1.5">
-          {(
-            [
-              ['expense', 'Expense'],
-              ['income', 'Income'],
-              ['transfer', 'Transfer'],
-              ['split', 'Split Expense'],
-              ['lend', 'Lend'],
-              ['borrow', 'Borrow'],
-            ] as const
-          ).map(([k, label]) => {
-            const isLocked = Boolean(correctedFromEntryId) && k !== kind;
-            return (
+        {/* Everyday Type Switcher */}
+        <div className="space-y-2">
+          <div className="grid grid-cols-3 gap-1.5 p-1 rounded-[var(--dw-radius-md)] bg-[var(--dw-surface-subtle)] border border-[var(--dw-border)]">
+            {PRIMARY_MODES.map(([k, label]) => {
+              const isLocked = Boolean(correctedFromEntryId) && k !== kind;
+              const isSelected = kind === k;
+              return (
+                <button
+                  key={k}
+                  type="button"
+                  disabled={isLocked}
+                  onClick={() => handleSelectMode(k)}
+                  className={`py-2 px-2 rounded-[var(--dw-radius-sm)] font-semibold whitespace-nowrap transition-colors ${
+                    isSelected
+                      ? 'bg-[var(--dw-primary)] text-[var(--dw-on-primary)] cursor-pointer shadow-xs'
+                      : isLocked
+                        ? 'text-[var(--dw-text-disabled)] opacity-50 cursor-not-allowed'
+                        : 'text-[var(--dw-text-secondary)] hover:text-[var(--dw-text-primary)] cursor-pointer'
+                  }`}
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+
+          {!correctedFromEntryId && (
+            <div>
               <button
-                key={k}
                 type="button"
-                disabled={isLocked}
-                onClick={() => {
-                  if (correctedFromEntryId) return;
-                  setKind(k);
-                  setError(null);
-                }}
-                className={`px-2.5 py-1.5 rounded-[var(--dw-radius-sm)] font-semibold whitespace-nowrap shrink-0 transition-colors ${
-                  kind === k
-                    ? 'bg-[var(--dw-primary)] text-[var(--dw-on-primary)] cursor-pointer'
-                    : isLocked
-                    ? 'bg-[var(--dw-surface-subtle)] text-[var(--dw-text-disabled)] opacity-50 cursor-not-allowed'
-                    : 'bg-[var(--dw-surface-subtle)] text-[var(--dw-text-secondary)] hover:text-[var(--dw-text-primary)] cursor-pointer'
-                }`}
+                onClick={() => setShowSecondaryModes((v) => !v)}
+                className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--dw-primary)] hover:underline cursor-pointer"
               >
-                {label}
+                {showSecondaryModes ? (
+                  <ChevronDown className="w-3.5 h-3.5" />
+                ) : (
+                  <ChevronRight className="w-3.5 h-3.5" />
+                )}
+                Split &amp; Loans (Split Expense, Lend, Borrow)
               </button>
-            );
-          })}
+              {showSecondaryModes && (
+                <div className="flex flex-wrap gap-1.5 mt-2">
+                  {SECONDARY_MODES.map(([k, label]) => (
+                    <button
+                      key={k}
+                      type="button"
+                      onClick={() => handleSelectMode(k)}
+                      className={`px-2.5 py-1.5 rounded-[var(--dw-radius-sm)] font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+                        kind === k
+                          ? 'bg-[var(--dw-primary)] text-[var(--dw-on-primary)]'
+                          : 'bg-[var(--dw-surface-subtle)] text-[var(--dw-text-secondary)] hover:text-[var(--dw-text-primary)]'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
         {error && <DaywellStatusBanner tone="error" message={error} />}
         {activeAccounts.length === 0 && (
           <DaywellStatusBanner
             tone="error"
-            message="No active ETB accounts available. Add or restore an ETB account first."
+            message="No active ETB accounts available. Add or restore an account in Accounts first."
           />
         )}
 
+        {/* Primary Everyday Fields */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <label className="block font-medium text-[var(--dw-text-secondary)] mb-1">
-              {kind === 'split' ? 'My Share (ETB)' : 'Amount (ETB)'}
+              {kind === 'split' ? 'Your Share (ETB)' : 'Amount (ETB)'}
             </label>
             <input
               type="number"
@@ -334,7 +409,7 @@ export function FinanceComposerModal({
           {kind === 'split' && (
             <div>
               <label className="block font-medium text-[var(--dw-text-secondary)] mb-1">
-                Their Share / Receivable (ETB)
+                Their Share (ETB)
               </label>
               <input
                 type="number"
@@ -347,48 +422,13 @@ export function FinanceComposerModal({
             </div>
           )}
 
-          {(kind === 'expense' || kind === 'transfer') && (
-            <div>
-              <label className="block font-medium text-[var(--dw-text-secondary)] mb-1">
-                {kind === 'transfer'
-                  ? 'Bank / Transfer Fee (ETB)'
-                  : 'Bank / Service Fee (ETB, optional)'}
-              </label>
-              <input
-                type="number"
-                step="0.01"
-                min="0"
-                value={feeStr}
-                onChange={(e) => setFeeStr(e.target.value)}
-                placeholder="0.00"
-                className="w-full px-3 py-2 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-canvas)] text-[var(--dw-text-primary)] font-mono tabular-nums focus:outline-none focus:border-[var(--dw-primary)]"
-              />
-            </div>
-          )}
-
-          {(kind === 'expense' || kind === 'transfer') &&
-            (tryParseStrictDecimalToCents(feeStr) ?? 0) > 0 && (
-              <div>
-                <label className="block font-medium text-[var(--dw-text-secondary)] mb-1">
-                  Fee Category
-                </label>
-                <select
-                  value={feeCategoryId}
-                  onChange={(e) => setFeeCategoryId(e.target.value)}
-                  className="w-full px-3 py-2 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-canvas)] text-[var(--dw-text-primary)] focus:outline-none focus:border-[var(--dw-primary)]"
-                >
-                  {feeCategoryOptions.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-
           <div>
             <label className="block font-medium text-[var(--dw-text-secondary)] mb-1">
-              {kind === 'transfer' ? 'From Account' : kind === 'income' || kind === 'borrow' ? 'To Account' : 'Paid From Account'}
+              {kind === 'transfer'
+                ? 'From Account'
+                : kind === 'income' || kind === 'borrow'
+                  ? 'Deposit To Account'
+                  : 'Paid From Account'}
             </label>
             <select
               value={accountId}
@@ -405,7 +445,9 @@ export function FinanceComposerModal({
 
           {kind === 'transfer' && (
             <div>
-              <label className="block font-medium text-[var(--dw-text-secondary)] mb-1">To Account</label>
+              <label className="block font-medium text-[var(--dw-text-secondary)] mb-1">
+                To Account
+              </label>
               <select
                 value={destAccountId}
                 onChange={(e) => setDestAccountId(e.target.value)}
@@ -422,7 +464,9 @@ export function FinanceComposerModal({
 
           {(kind === 'expense' || kind === 'income' || kind === 'split') && (
             <div>
-              <label className="block font-medium text-[var(--dw-text-secondary)] mb-1">Category</label>
+              <label className="block font-medium text-[var(--dw-text-secondary)] mb-1">
+                Category
+              </label>
               <select
                 value={categoryId}
                 onChange={(e) => setCategoryId(e.target.value)}
@@ -436,37 +480,35 @@ export function FinanceComposerModal({
               </select>
             </div>
           )}
-        </div>
 
-        {kind === 'expense' &&
-          (() => {
-            const principalCents = tryParseStrictDecimalToCents(amountStr) ?? 0;
-            const parsedFeeCents = tryParseStrictDecimalToCents(feeStr) ?? 0;
-            if (principalCents <= 0 || parsedFeeCents <= 0) return null;
-            return (
-              <div className="px-3 py-2 rounded-[var(--dw-radius-sm)] bg-[var(--dw-surface-subtle)] border border-[var(--dw-border)] text-xs text-[var(--dw-text-secondary)] flex flex-wrap items-center justify-between gap-2">
-                <span>
-                  Principal {formatCurrencyCents(principalCents, 'ETB')} + Fee{' '}
-                  {formatCurrencyCents(parsedFeeCents, 'ETB')}
-                </span>
-                <span className="font-semibold font-mono tabular-nums text-[var(--dw-text-primary)]">
-                  Total deduction:{' '}
-                  {formatCurrencyCents(principalCents + parsedFeeCents, 'ETB')}
-                </span>
-              </div>
-            );
-          })()}
+          <div>
+            <label className="block font-medium text-[var(--dw-text-secondary)] mb-1">
+              Date
+            </label>
+            <input
+              type="date"
+              value={occurrenceDate}
+              onChange={(e) => {
+                setOccurrenceDate(e.target.value);
+                if (movementDate === occurrenceDate) setMovementDate(e.target.value);
+              }}
+              className="w-full px-3 py-2 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-canvas)] text-[var(--dw-text-primary)] font-mono"
+            />
+          </div>
+        </div>
 
         {needsParty && (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 rounded-[var(--dw-radius-md)] bg-[var(--dw-surface-subtle)] border border-[var(--dw-border)]">
             <div>
-              <label className="block font-medium text-[var(--dw-text-secondary)] mb-1">Counterparty</label>
+              <label className="block font-medium text-[var(--dw-text-secondary)] mb-1">
+                Person / Organization
+              </label>
               <select
                 value={partyId}
                 onChange={(e) => setPartyId(e.target.value)}
                 className="w-full px-3 py-2 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-card)] text-[var(--dw-text-primary)]"
               >
-                <option value="">+ Create new counterparty</option>
+                <option value="">+ Add new person</option>
                 {parties.map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.name}
@@ -477,7 +519,7 @@ export function FinanceComposerModal({
             {!partyId ? (
               <div>
                 <label className="block font-medium text-[var(--dw-text-secondary)] mb-1">
-                  New Person / Organization Name
+                  New Name
                 </label>
                 <input
                   type="text"
@@ -503,36 +545,10 @@ export function FinanceComposerModal({
           </div>
         )}
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div>
-            <label className="block font-medium text-[var(--dw-text-secondary)] mb-1">
-              Occurrence Date (Economic P&amp;L)
-            </label>
-            <input
-              type="date"
-              value={occurrenceDate}
-              onChange={(e) => {
-                setOccurrenceDate(e.target.value);
-                if (movementDate === occurrenceDate) setMovementDate(e.target.value);
-              }}
-              className="w-full px-3 py-2 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-canvas)] text-[var(--dw-text-primary)] font-mono"
-            />
-          </div>
-          <div>
-            <label className="block font-medium text-[var(--dw-text-secondary)] mb-1">
-              Cash Movement Date
-            </label>
-            <input
-              type="date"
-              value={movementDate}
-              onChange={(e) => setMovementDate(e.target.value)}
-              className="w-full px-3 py-2 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-canvas)] text-[var(--dw-text-primary)] font-mono"
-            />
-          </div>
-        </div>
-
         <div>
-          <label className="block font-medium text-[var(--dw-text-secondary)] mb-1">Description</label>
+          <label className="block font-medium text-[var(--dw-text-secondary)] mb-1">
+            Description
+          </label>
           <input
             type="text"
             value={description}
@@ -542,26 +558,106 @@ export function FinanceComposerModal({
           />
         </div>
 
-        {(kind === 'expense' || kind === 'income') && (
-          <div>
-            <label className="block font-medium text-[var(--dw-text-secondary)] mb-1">
-              Payee / Source (Optional)
-            </label>
-            <input
-              type="text"
-              value={payee}
-              onChange={(e) => setPayee(e.target.value)}
-              className="w-full px-3 py-2 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-canvas)] text-[var(--dw-text-primary)]"
-              placeholder="Merchant, employer, or person"
-            />
+        {kind === 'expense' &&
+          (() => {
+            const principalCents = tryParseStrictDecimalToCents(amountStr) ?? 0;
+            if (principalCents <= 0 || parsedFeeCents <= 0) return null;
+            return (
+              <div className="px-3 py-2 rounded-[var(--dw-radius-sm)] bg-[var(--dw-surface-subtle)] border border-[var(--dw-border)] text-xs text-[var(--dw-text-secondary)] flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  Principal {formatCurrencyCents(principalCents, 'ETB')} + Fee{' '}
+                  {formatCurrencyCents(parsedFeeCents, 'ETB')}
+                </span>
+                <span className="font-semibold font-mono tabular-nums text-[var(--dw-text-primary)]">
+                  Total deduction:{' '}
+                  {formatCurrencyCents(principalCents + parsedFeeCents, 'ETB')}
+                </span>
+              </div>
+            );
+          })()}
+
+        {/* Optional & Less-Frequent Fields */}
+        <details
+          open={hasOptionalDetailsPrefilled}
+          className="rounded-[var(--dw-radius-md)] border border-[var(--dw-border)] bg-[var(--dw-surface-subtle)] p-3 space-y-3"
+        >
+          <summary className="cursor-pointer font-semibold text-[var(--dw-text-secondary)] hover:text-[var(--dw-text-primary)] select-none">
+            Optional details (fee, payee &amp; bank settlement date)
+          </summary>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
+            {(kind === 'expense' || kind === 'transfer') && (
+              <div>
+                <label className="block font-medium text-[var(--dw-text-secondary)] mb-1">
+                  {kind === 'transfer'
+                    ? 'Bank / Transfer Fee (ETB)'
+                    : 'Bank / Service Fee (ETB, optional)'}
+                </label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  value={feeStr}
+                  onChange={(e) => setFeeStr(e.target.value)}
+                  placeholder="0.00"
+                  className="w-full px-3 py-2 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-canvas)] text-[var(--dw-text-primary)] font-mono tabular-nums focus:outline-none focus:border-[var(--dw-primary)]"
+                />
+              </div>
+            )}
+
+            {(kind === 'expense' || kind === 'transfer') && parsedFeeCents > 0 && (
+              <div>
+                <label className="block font-medium text-[var(--dw-text-secondary)] mb-1">
+                  Fee Category
+                </label>
+                <select
+                  value={feeCategoryId}
+                  onChange={(e) => setFeeCategoryId(e.target.value)}
+                  className="w-full px-3 py-2 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-canvas)] text-[var(--dw-text-primary)] focus:outline-none focus:border-[var(--dw-primary)]"
+                >
+                  {feeCategoryOptions.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            {(kind === 'expense' || kind === 'income') && (
+              <div>
+                <label className="block font-medium text-[var(--dw-text-secondary)] mb-1">
+                  Payee / Source (Optional)
+                </label>
+                <input
+                  type="text"
+                  value={payee}
+                  onChange={(e) => setPayee(e.target.value)}
+                  className="w-full px-3 py-2 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-canvas)] text-[var(--dw-text-primary)]"
+                  placeholder="Merchant, employer, or person"
+                />
+              </div>
+            )}
+
+            <div>
+              <label className="block font-medium text-[var(--dw-text-secondary)] mb-1">
+                Cash Movement Date
+              </label>
+              <input
+                type="date"
+                value={movementDate}
+                onChange={(e) => setMovementDate(e.target.value)}
+                className="w-full px-3 py-2 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-canvas)] text-[var(--dw-text-primary)] font-mono"
+              />
+            </div>
           </div>
-        )}
+        </details>
 
         <div className="flex justify-end gap-2 pt-3 border-t border-[var(--dw-divider)]">
           <DaywellButton label="Cancel" variant="text" size="compact" onClick={onClose} />
           <DaywellButton
             type="submit"
-            label={correctedFromEntryId ? 'Replace Entry' : 'Post Journal Entry'}
+            label={submitLabel}
             variant="primary"
             size="compact"
           />

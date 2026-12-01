@@ -23,7 +23,6 @@ import {
   CategorySpendRowV7,
   Debt,
   FinanceV7IntegrityReport,
-  formatCurrencyCents,
   JournalEntry,
   MetricDeltaV7,
   Party,
@@ -485,9 +484,16 @@ export function FinanceReportsTab({
     currentOccurrence: occurrenceReport,
   } = comparisonReport;
 
+  const totalFlowVolume =
+    occurrenceReport.totalIncomeCents + occurrenceReport.totalExpenseCents;
+  const incomeSharePercent =
+    totalFlowVolume > 0
+      ? Math.round((occurrenceReport.totalIncomeCents / totalFlowVolume) * 100)
+      : 0;
+
   return (
-    <div className="space-y-6">
-      {/* 1. Dual-Calendar Report Period Selector */}
+    <div className="space-y-5">
+      {/* 1. Period Selector */}
       <DaywellCard padding="md" radius="lg" className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
@@ -495,7 +501,7 @@ export function FinanceReportsTab({
               Report Period
             </h3>
             <p className="text-xs text-[var(--dw-text-muted)]">
-              {period.label} · vs. {period.baselineLabel}
+              {period.label} · compared to {period.baselineLabel}
             </p>
           </div>
           <span className="text-xs font-mono tabular-nums text-[var(--dw-text-muted)]">
@@ -566,300 +572,154 @@ export function FinanceReportsTab({
         )}
       </DaywellCard>
 
-      {/* 2. Cash Flow & Occurrence P&L with Preceding-Period Deltas */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <DaywellCard padding="lg" radius="lg" className="space-y-3">
-          <div>
-            <h3 className="text-sm font-semibold text-[var(--dw-text-primary)]">
-              Cash Flow (Liquid ETB Movement)
-            </h3>
-            <p className="text-[11px] text-[var(--dw-text-muted)]">
-              vs. {period.baselineLabel}
-            </p>
-          </div>
-          <div className="flex items-start justify-between gap-2 text-xs">
-            <span className="text-[var(--dw-text-secondary)]">Cash Inflow</span>
-            <div className="text-right">
-              <div className="font-mono tabular-nums font-semibold text-[var(--dw-on-income-container)]">
-                +{formatBirr(cashFlowReport.totalCashInflowCents)}
-              </div>
-              <div
-                className={`text-[11px] font-mono tabular-nums ${deltaToneClass(
-                  comparisonReport.cashInflow
-                )}`}
-              >
-                {formatDeltaBadgeText(comparisonReport.cashInflow)}
-              </div>
-            </div>
-          </div>
-          <div className="flex items-start justify-between gap-2 text-xs">
-            <span className="text-[var(--dw-text-secondary)]">Cash Outflow</span>
-            <div className="text-right">
-              <div className="font-mono tabular-nums font-semibold text-[var(--dw-on-expense-container)]">
-                -{formatBirr(cashFlowReport.totalCashOutflowCents)}
-              </div>
-              <div
-                className={`text-[11px] font-mono tabular-nums ${deltaToneClass(
-                  comparisonReport.cashOutflow
-                )}`}
-              >
-                {formatDeltaBadgeText(comparisonReport.cashOutflow)}
-              </div>
-            </div>
-          </div>
-          <div className="pt-2 border-t border-[var(--dw-divider)] flex items-start justify-between gap-2 text-sm font-bold text-[var(--dw-text-primary)]">
-            <span>Net Cash Flow</span>
-            <div className="text-right">
-              <div className="font-mono tabular-nums">
-                {formatBirr(cashFlowReport.netCashFlowCents)}
-              </div>
-              <div
-                className={`text-[11px] font-normal font-mono tabular-nums ${deltaToneClass(
-                  comparisonReport.cashNet
-                )}`}
-              >
-                {formatDeltaBadgeText(comparisonReport.cashNet)}
-              </div>
-            </div>
-          </div>
-        </DaywellCard>
-
-        <DaywellCard padding="lg" radius="lg" className="space-y-3">
-          <div>
-            <h3 className="text-sm font-semibold text-[var(--dw-text-primary)]">
-              Occurrence P&amp;L (Economic Date)
-            </h3>
-            <p className="text-[11px] text-[var(--dw-text-muted)]">
-              vs. {period.baselineLabel}
-            </p>
-          </div>
-          <div className="flex items-start justify-between gap-2 text-xs">
-            <span className="text-[var(--dw-text-secondary)]">Earned Income</span>
-            <div className="text-right">
-              <div className="font-mono tabular-nums font-semibold text-[var(--dw-on-income-container)]">
-                +{formatBirr(occurrenceReport.totalIncomeCents)}
-              </div>
-              <div
-                className={`text-[11px] font-mono tabular-nums ${deltaToneClass(
-                  comparisonReport.occurrenceIncome
-                )}`}
-              >
-                {formatDeltaBadgeText(comparisonReport.occurrenceIncome)}
-              </div>
-            </div>
-          </div>
-          <div className="flex items-start justify-between gap-2 text-xs">
-            <span className="text-[var(--dw-text-secondary)]">Incurred Expense</span>
-            <div className="text-right">
-              <div className="font-mono tabular-nums font-semibold text-[var(--dw-on-expense-container)]">
-                -{formatBirr(occurrenceReport.totalExpenseCents)}
-              </div>
-              <div
-                className={`text-[11px] font-mono tabular-nums ${deltaToneClass(
-                  comparisonReport.occurrenceExpense
-                )}`}
-              >
-                {formatDeltaBadgeText(comparisonReport.occurrenceExpense)}
-              </div>
-            </div>
-          </div>
-          <div className="pt-2 border-t border-[var(--dw-divider)] flex items-start justify-between gap-2 text-sm font-bold text-[var(--dw-text-primary)]">
-            <span>Net Savings</span>
-            <div className="text-right">
-              <div className="font-mono tabular-nums">
-                {formatBirr(occurrenceReport.netSavingsCents)}
-              </div>
-              <div
-                className={`text-[11px] font-normal font-mono tabular-nums ${deltaToneClass(
-                  comparisonReport.occurrenceNet
-                )}`}
-              >
-                {formatDeltaBadgeText(comparisonReport.occurrenceNet)}
-              </div>
-            </div>
-          </div>
-        </DaywellCard>
-      </div>
-
-      {/* 3. Aligned Balance Sheet Snapshot */}
-      <DaywellCard padding="lg" radius="lg" className="space-y-2.5 text-xs">
+      {/* 2. Primary Visual Summary: Income vs Expenses */}
+      <DaywellCard padding="lg" radius="lg" className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-sm font-semibold text-[var(--dw-text-primary)]">
-            Balance Sheet Snapshot (ETB)
-          </h3>
-          <span className="text-[11px] font-mono tabular-nums text-[var(--dw-text-muted)]">
-            Horizon ≤ {alignedBalanceSheet.planningPeriodEndIso}
-          </span>
-        </div>
-        <div className="flex justify-between">
-          <span className="text-[var(--dw-text-secondary)]">
-            Liquid Cash (Bank / Cash / Mobile Money)
-          </span>
-          <span className="font-mono tabular-nums font-semibold">
-            {formatBirr(alignedBalanceSheet.liquidCashCents)}
-          </span>
-        </div>
-        <div className="flex justify-between">
-          <span className="text-[var(--dw-text-secondary)]">
-            Dedicated Savings Vaults
-          </span>
-          <span className="font-mono tabular-nums font-semibold">
-            {formatBirr(alignedBalanceSheet.vaultSavingsCents)}
-          </span>
-        </div>
-        {alignedBalanceSheet.prepaidCardCreditCents > 0 && (
-          <div className="flex justify-between text-[var(--dw-on-income-container)]">
-            <span>+ Prepaid Card Credit (Included)</span>
-            <span className="font-mono tabular-nums font-semibold">
-              {formatBirr(alignedBalanceSheet.prepaidCardCreditCents)}
-            </span>
+          <div>
+            <h3 className="text-sm font-semibold text-[var(--dw-text-primary)]">
+              Income vs. Expenses
+            </h3>
+            <p className="text-[11px] text-[var(--dw-text-muted)]">
+              {period.label} vs. {period.baselineLabel}
+            </p>
           </div>
+          <span
+            className={`text-sm font-bold font-mono tabular-nums ${
+              occurrenceReport.netSavingsCents >= 0
+                ? 'text-[var(--dw-on-income-container)]'
+                : 'text-[var(--dw-on-expense-container)]'
+            }`}
+          >
+            Net {formatBirr(occurrenceReport.netSavingsCents)}
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+          <div className="p-3 rounded-[var(--dw-radius-md)] bg-[var(--dw-surface-subtle)] border border-[var(--dw-border)]">
+            <div className="text-[var(--dw-text-muted)]">Income</div>
+            <div className="text-base font-bold font-mono tabular-nums text-[var(--dw-on-income-container)] mt-0.5">
+              +{formatBirr(occurrenceReport.totalIncomeCents)}
+            </div>
+            <div
+              className={`text-[11px] font-mono tabular-nums mt-0.5 ${deltaToneClass(
+                comparisonReport.occurrenceIncome
+              )}`}
+            >
+              {formatDeltaBadgeText(comparisonReport.occurrenceIncome)}
+            </div>
+          </div>
+
+          <div className="p-3 rounded-[var(--dw-radius-md)] bg-[var(--dw-surface-subtle)] border border-[var(--dw-border)]">
+            <div className="text-[var(--dw-text-muted)]">Expenses</div>
+            <div className="text-base font-bold font-mono tabular-nums text-[var(--dw-on-expense-container)] mt-0.5">
+              -{formatBirr(occurrenceReport.totalExpenseCents)}
+            </div>
+            <div
+              className={`text-[11px] font-mono tabular-nums mt-0.5 ${deltaToneClass(
+                comparisonReport.occurrenceExpense
+              )}`}
+            >
+              {formatDeltaBadgeText(comparisonReport.occurrenceExpense)}
+            </div>
+          </div>
+
+          <div className="p-3 rounded-[var(--dw-radius-md)] bg-[var(--dw-surface-subtle)] border border-[var(--dw-border)]">
+            <div className="text-[var(--dw-text-muted)]">Actual Cash Moved</div>
+            <div className="text-base font-bold font-mono tabular-nums text-[var(--dw-text-primary)] mt-0.5">
+              {formatBirr(cashFlowReport.netCashFlowCents)}
+            </div>
+            <div className="text-[11px] text-[var(--dw-text-muted)] mt-0.5 font-mono tabular-nums">
+              +{formatBirr(cashFlowReport.totalCashInflowCents)} / -
+              {formatBirr(cashFlowReport.totalCashOutflowCents)}
+            </div>
+          </div>
+        </div>
+
+        {totalFlowVolume > 0 && (
+          <DaywellProgressBar
+            value={incomeSharePercent}
+            label="Income share vs expenses"
+          />
         )}
-        <div className="flex justify-between">
-          <span className="text-[var(--dw-text-secondary)]">Active Receivables</span>
-          <span className="font-mono tabular-nums font-semibold">
-            {formatBirr(alignedBalanceSheet.receivablesCents)}
-          </span>
-        </div>
-        <div className="flex justify-between text-[var(--dw-on-expense-container)]">
-          <span>- Short-Term Credit Card Owed</span>
-          <span className="font-mono tabular-nums font-semibold">
-            {formatBirr(-alignedBalanceSheet.shortTermCreditOwedCents)}
-          </span>
-        </div>
-        <div className="flex justify-between text-[var(--dw-on-expense-container)]">
-          <span>- Active Payables (Total Liabilities)</span>
-          <span className="font-mono tabular-nums font-semibold">
-            {formatBirr(-alignedBalanceSheet.activePayablesCents)}
-          </span>
-        </div>
-        <div className="flex justify-between text-[11px] text-[var(--dw-text-muted)] pl-3">
-          <span>Due in Horizon (≤ {alignedBalanceSheet.planningPeriodEndIso})</span>
-          <span className="font-mono tabular-nums">
-            {formatBirr(alignedBalanceSheet.duePayablesCents)}
-          </span>
-        </div>
-        <div className="pt-2 border-t border-[var(--dw-divider)] flex justify-between text-sm font-bold text-[var(--dw-text-primary)]">
-          <span>Net Financial Position</span>
-          <span className="font-mono tabular-nums">
-            {formatBirr(alignedBalanceSheet.netFinancialPositionCents)}
-          </span>
-        </div>
       </DaywellCard>
 
-      {/* 4. Account Balances & Savings Vaults/Goals */}
+      {/* 3. Where Your Money Goes (Spending Breakdown) */}
+      <DaywellCard padding="lg" radius="lg" className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-semibold text-[var(--dw-text-primary)]">
+              Where Your Money Goes
+            </h3>
+            <p className="text-[11px] text-[var(--dw-text-muted)]">
+              Category spending breakdown for {period.label}
+            </p>
+          </div>
+          <span className="text-xs font-mono tabular-nums font-semibold text-[var(--dw-text-primary)]">
+            Total {formatBirr(canonicalCategorySpend.totalExpenseCents)}
+          </span>
+        </div>
+        {canonicalCategorySpend.rows.length === 0 ? (
+          <p className="text-xs text-[var(--dw-text-muted)]">
+            No categorized expenses recorded in this period.
+          </p>
+        ) : (
+          <div className="space-y-3">
+            {canonicalCategorySpend.rows.map((row) => (
+              <CategoryHierarchyRow key={row.categoryId} row={row} />
+            ))}
+          </div>
+        )}
+      </DaywellCard>
+
+      {/* 4. Budgets & Savings Goals */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <DaywellCard padding="lg" radius="lg" className="space-y-3 text-xs">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-sm font-semibold text-[var(--dw-text-primary)]">
-              Account Balances (ETB)
-            </h3>
-            <div className="flex flex-wrap items-center gap-1.5">
-              {accountBalancesReport.archivedCount > 0 && (
-                <DaywellStatusBadge
-                  tone="neutral"
-                  showIcon={false}
-                  label={`${accountBalancesReport.archivedCount} Archived`}
-                />
-              )}
+            <div>
+              <h3 className="text-sm font-semibold text-[var(--dw-text-primary)]">
+                Monthly Budget Progress ({monthlyBudgetProgress.monthIso})
+              </h3>
+              <p className="text-[11px] text-[var(--dw-text-muted)]">
+                Subcategories roll up into parent budgets
+              </p>
             </div>
+            {monthlyBudgetProgress.items.length > 0 && (
+              <span className="font-mono tabular-nums font-semibold text-[var(--dw-text-secondary)]">
+                {formatBirr(monthlyBudgetProgress.totalSpentCents)} /{' '}
+                {formatBirr(monthlyBudgetProgress.totalLimitCents)}
+              </span>
+            )}
           </div>
 
-          {accountBalancesReport.liquidAccounts.length === 0 &&
-          accountBalancesReport.vaultAccounts.length === 0 &&
-          accountBalancesReport.creditCardAccounts.length === 0 ? (
+          {monthlyBudgetProgress.items.length === 0 ? (
             <p className="text-[var(--dw-text-muted)]">
-              No active ETB accounts configured.
+              No monthly budgets set for {monthlyBudgetProgress.monthIso}.
             </p>
           ) : (
-            <div className="space-y-3">
-              {accountBalancesReport.liquidAccounts.length > 0 && (
-                <div className="space-y-1.5">
-                  <div className="flex justify-between text-[11px] font-semibold text-[var(--dw-text-muted)]">
-                    <span>Liquid Accounts</span>
-                    <span className="font-mono tabular-nums">
-                      {formatBirr(accountBalancesReport.liquidTotalCents)}
+            <div className="space-y-2.5">
+              {monthlyBudgetProgress.items.map((b) => (
+                <div key={b.budgetId} className="space-y-1">
+                  <div className="flex justify-between gap-2">
+                    <span className="font-semibold text-[var(--dw-text-primary)]">
+                      {b.categoryName}
                     </span>
-                  </div>
-                  {accountBalancesReport.liquidAccounts.map((acc) => (
-                    <div key={acc.accountId} className="flex justify-between">
-                      <span className="text-[var(--dw-text-secondary)]">
-                        {acc.name} ({acc.subType.replace(/_/g, ' ')})
-                      </span>
-                      <span className="font-mono tabular-nums font-semibold text-[var(--dw-text-primary)]">
-                        {formatBirr(acc.balanceCents)}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              {accountBalancesReport.vaultAccounts.length > 0 && (
-                <div className="space-y-1.5 pt-2 border-t border-[var(--dw-divider)]">
-                  <div className="flex justify-between text-[11px] font-semibold text-[var(--dw-text-muted)]">
-                    <span>Savings Vaults</span>
-                    <span className="font-mono tabular-nums">
-                      {formatBirr(accountBalancesReport.vaultTotalCents)}
-                    </span>
-                  </div>
-                  {accountBalancesReport.vaultAccounts.map((acc) => (
-                    <div key={acc.accountId} className="flex justify-between">
-                      <span className="text-[var(--dw-text-secondary)]">{acc.name}</span>
-                      <span className="font-mono tabular-nums font-semibold text-[var(--dw-text-primary)]">
-                        {formatBirr(acc.balanceCents)}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              {accountBalancesReport.creditCardAccounts.length > 0 && (
-                <div className="space-y-1.5 pt-2 border-t border-[var(--dw-divider)]">
-                  <div className="flex justify-between text-[11px] font-semibold text-[var(--dw-text-muted)]">
-                    <span>Credit Cards</span>
-                    <span className="font-mono tabular-nums">
-                      Owed {formatBirr(accountBalancesReport.creditCardOwedTotalCents)}
-                    </span>
-                  </div>
-                  {accountBalancesReport.creditCardAccounts.map((acc) => (
-                    <div key={acc.accountId} className="flex justify-between">
-                      <span className="text-[var(--dw-text-secondary)]">{acc.name}</span>
-                      <span
-                        className={`font-mono tabular-nums font-semibold ${
-                          acc.owedCents > 0
-                            ? 'text-[var(--dw-on-expense-container)]'
-                            : 'text-[var(--dw-on-income-container)]'
-                        }`}
-                      >
-                        {acc.prepaidCents > 0
-                          ? `Prepaid +${formatBirr(acc.prepaidCents)}`
-                          : `Owed ${formatBirr(acc.owedCents)}`}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              {accountBalancesReport.nonEtbReviewAccounts.length > 0 && (
-                <div className="pt-2 border-t border-[var(--dw-divider)] space-y-1">
-                  <div className="text-[11px] font-semibold text-[var(--dw-text-muted)]">
-                    Legacy Non-ETB Accounts (Preserved Read-Only)
-                  </div>
-                  {accountBalancesReport.nonEtbReviewAccounts.map((acc) => (
-                    <div
-                      key={acc.accountId}
-                      className="flex justify-between text-[var(--dw-text-muted)]"
+                    <span
+                      className={`font-mono tabular-nums ${
+                        b.isOverBudget
+                          ? 'text-[var(--dw-on-expense-container)] font-semibold'
+                          : 'text-[var(--dw-text-secondary)]'
+                      }`}
                     >
-                      <span>
-                        {acc.name} ({acc.currencyCode || 'Unclassified'})
-                      </span>
-                      <span className="font-mono tabular-nums">
-                        {formatCurrencyCents(acc.balanceCents, acc.currencyCode)}
-                      </span>
-                    </div>
-                  ))}
+                      {formatBirr(b.spentCents)} / {formatBirr(b.limitCents)} ({b.percentUsed}%)
+                    </span>
+                  </div>
+                  <DaywellProgressBar
+                    value={b.percentUsed}
+                    tone={b.isOverBudget ? 'error' : 'primary'}
+                    label={`${b.categoryName} monthly budget usage`}
+                  />
                 </div>
-              )}
+              ))}
             </div>
           )}
         </DaywellCard>
@@ -871,7 +731,7 @@ export function FinanceReportsTab({
                 Savings Vaults &amp; Goals
               </h3>
               <p className="text-[11px] text-[var(--dw-text-muted)]">
-                Live vault ledger totals and allocated goal targets
+                Vault balances and allocated targets
               </p>
             </div>
             <span className="font-mono tabular-nums font-semibold text-[var(--dw-text-primary)]">
@@ -934,259 +794,413 @@ export function FinanceReportsTab({
         </DaywellCard>
       </div>
 
-      {/* 5. Monthly Budget Progress & Canonical Category Spend Hierarchy */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <DaywellCard padding="lg" radius="lg" className="space-y-3 text-xs">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h3 className="text-sm font-semibold text-[var(--dw-text-primary)]">
-                Monthly Budget Progress ({monthlyBudgetProgress.monthIso})
-              </h3>
-              <p className="text-[11px] text-[var(--dw-text-muted)]">
-                Subcategory expenses roll up into parent category budgets
-              </p>
-            </div>
-            {monthlyBudgetProgress.items.length > 0 && (
-              <span className="font-mono tabular-nums font-semibold text-[var(--dw-text-secondary)]">
-                {formatBirr(monthlyBudgetProgress.totalSpentCents)} /{' '}
-                {formatBirr(monthlyBudgetProgress.totalLimitCents)}
-              </span>
-            )}
+      {/* 5. Collapsible Detailed Statements & Account Balances */}
+      <details className="rounded-[var(--dw-radius-lg)] border border-[var(--dw-border)] bg-[var(--dw-card)] p-4 space-y-4">
+        <summary className="cursor-pointer text-sm font-semibold text-[var(--dw-text-primary)] select-none">
+          Detailed Statements &amp; Account Balances (ETB)
+        </summary>
+
+        <div className="space-y-4 pt-3 border-t border-[var(--dw-divider)]">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <DaywellCard variant="subtle" padding="md" radius="md" className="space-y-2.5 text-xs">
+              <div className="font-semibold text-[var(--dw-text-primary)]">
+                Cash Flow (Liquid ETB Movement)
+              </div>
+              <div className="flex justify-between">
+                <span className="text-[var(--dw-text-secondary)]">Cash Inflow</span>
+                <span className="font-mono tabular-nums font-semibold text-[var(--dw-on-income-container)]">
+                  +{formatBirr(cashFlowReport.totalCashInflowCents)}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-[var(--dw-text-secondary)]">Cash Outflow</span>
+                <span className="font-mono tabular-nums font-semibold text-[var(--dw-on-expense-container)]">
+                  -{formatBirr(cashFlowReport.totalCashOutflowCents)}
+                </span>
+              </div>
+              <div className="pt-1.5 border-t border-[var(--dw-divider)] flex justify-between font-bold text-[var(--dw-text-primary)]">
+                <span>Net Cash Flow</span>
+                <span className="font-mono tabular-nums">
+                  {formatBirr(cashFlowReport.netCashFlowCents)}
+                </span>
+              </div>
+            </DaywellCard>
+
+            <DaywellCard variant="subtle" padding="md" radius="md" className="space-y-2.5 text-xs">
+              <div className="font-semibold text-[var(--dw-text-primary)]">
+                Occurrence P&amp;L (Economic Date)
+              </div>
+              <div className="flex justify-between">
+                <span className="text-[var(--dw-text-secondary)]">Earned Income</span>
+                <span className="font-mono tabular-nums font-semibold text-[var(--dw-on-income-container)]">
+                  +{formatBirr(occurrenceReport.totalIncomeCents)}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-[var(--dw-text-secondary)]">Incurred Expense</span>
+                <span className="font-mono tabular-nums font-semibold text-[var(--dw-on-expense-container)]">
+                  -{formatBirr(occurrenceReport.totalExpenseCents)}
+                </span>
+              </div>
+              <div className="pt-1.5 border-t border-[var(--dw-divider)] flex justify-between font-bold text-[var(--dw-text-primary)]">
+                <span>Net Savings</span>
+                <span className="font-mono tabular-nums">
+                  {formatBirr(occurrenceReport.netSavingsCents)}
+                </span>
+              </div>
+            </DaywellCard>
           </div>
 
-          {monthlyBudgetProgress.items.length === 0 ? (
-            <p className="text-[var(--dw-text-muted)]">
-              No monthly budgets set for {monthlyBudgetProgress.monthIso}.
-            </p>
-          ) : (
-            <div className="space-y-2.5">
-              {monthlyBudgetProgress.items.map((b) => (
-                <div key={b.budgetId} className="space-y-1">
-                  <div className="flex justify-between gap-2">
-                    <span className="font-semibold text-[var(--dw-text-primary)]">
-                      {b.categoryName}
-                    </span>
-                    <span
-                      className={`font-mono tabular-nums ${
-                        b.isOverBudget
-                          ? 'text-[var(--dw-on-expense-container)] font-semibold'
-                          : 'text-[var(--dw-text-secondary)]'
-                      }`}
-                    >
-                      {formatBirr(b.spentCents)} / {formatBirr(b.limitCents)} ({b.percentUsed}%)
-                    </span>
-                  </div>
-                  <DaywellProgressBar
-                    value={b.percentUsed}
-                    tone={b.isOverBudget ? 'error' : 'primary'}
-                    label={`${b.categoryName} monthly budget usage`}
-                  />
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <DaywellCard variant="subtle" padding="md" radius="md" className="space-y-2.5 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-semibold text-[var(--dw-text-primary)]">
+                  Balance Sheet Snapshot (ETB)
+                </span>
+                <span className="text-[11px] font-mono tabular-nums text-[var(--dw-text-muted)]">
+                  Horizon ≤ {alignedBalanceSheet.planningPeriodEndIso}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-[var(--dw-text-secondary)]">
+                  Liquid Cash (Bank / Cash / Mobile Money)
+                </span>
+                <span className="font-mono tabular-nums font-semibold">
+                  {formatBirr(alignedBalanceSheet.liquidCashCents)}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-[var(--dw-text-secondary)]">Dedicated Savings Vaults</span>
+                <span className="font-mono tabular-nums font-semibold">
+                  {formatBirr(alignedBalanceSheet.vaultSavingsCents)}
+                </span>
+              </div>
+              {alignedBalanceSheet.prepaidCardCreditCents > 0 && (
+                <div className="flex justify-between text-[var(--dw-on-income-container)]">
+                  <span>+ Prepaid Card Credit (Included)</span>
+                  <span className="font-mono tabular-nums font-semibold">
+                    {formatBirr(alignedBalanceSheet.prepaidCardCreditCents)}
+                  </span>
                 </div>
-              ))}
-            </div>
-          )}
-        </DaywellCard>
+              )}
+              <div className="flex justify-between">
+                <span className="text-[var(--dw-text-secondary)]">Active Receivables</span>
+                <span className="font-mono tabular-nums font-semibold">
+                  {formatBirr(alignedBalanceSheet.receivablesCents)}
+                </span>
+              </div>
+              <div className="flex justify-between text-[var(--dw-on-expense-container)]">
+                <span>- Short-Term Credit Card Owed</span>
+                <span className="font-mono tabular-nums font-semibold">
+                  {formatBirr(-alignedBalanceSheet.shortTermCreditOwedCents)}
+                </span>
+              </div>
+              <div className="flex justify-between text-[var(--dw-on-expense-container)]">
+                <span>- Active Payables (Total Liabilities)</span>
+                <span className="font-mono tabular-nums font-semibold">
+                  {formatBirr(-alignedBalanceSheet.activePayablesCents)}
+                </span>
+              </div>
+              <div className="flex justify-between text-[11px] text-[var(--dw-text-muted)] pl-3">
+                <span>Due in Horizon (≤ {alignedBalanceSheet.planningPeriodEndIso})</span>
+                <span className="font-mono tabular-nums">
+                  {formatBirr(alignedBalanceSheet.duePayablesCents)}
+                </span>
+              </div>
+              <div className="pt-2 border-t border-[var(--dw-divider)] flex justify-between font-bold text-[var(--dw-text-primary)]">
+                <span>Net Financial Position</span>
+                <span className="font-mono tabular-nums">
+                  {formatBirr(alignedBalanceSheet.netFinancialPositionCents)}
+                </span>
+              </div>
+            </DaywellCard>
 
-        <DaywellCard padding="lg" radius="lg" className="space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h3 className="text-sm font-semibold text-[var(--dw-text-primary)]">
-                Category Spend Breakdown
-              </h3>
-              <p className="text-[11px] text-[var(--dw-text-muted)]">
-                Canonical aliases resolved · Subcategories roll up without double counting
-              </p>
-            </div>
-            <span className="text-xs font-mono tabular-nums font-semibold text-[var(--dw-text-primary)]">
-              Total {formatBirr(canonicalCategorySpend.totalExpenseCents)}
-            </span>
+            <DaywellCard variant="subtle" padding="md" radius="md" className="space-y-3 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-semibold text-[var(--dw-text-primary)]">
+                  Account Balances (ETB)
+                </span>
+                {accountBalancesReport.archivedCount > 0 && (
+                  <DaywellStatusBadge
+                    tone="neutral"
+                    showIcon={false}
+                    label={`${accountBalancesReport.archivedCount} Archived`}
+                  />
+                )}
+              </div>
+
+              {accountBalancesReport.liquidAccounts.length === 0 &&
+              accountBalancesReport.vaultAccounts.length === 0 &&
+              accountBalancesReport.creditCardAccounts.length === 0 ? (
+                <p className="text-[var(--dw-text-muted)]">
+                  No active ETB accounts configured.
+                </p>
+              ) : (
+                <div className="space-y-3">
+                  {accountBalancesReport.liquidAccounts.length > 0 && (
+                    <div className="space-y-1">
+                      <div className="flex justify-between text-[11px] font-semibold text-[var(--dw-text-muted)]">
+                        <span>Liquid Accounts</span>
+                        <span className="font-mono tabular-nums">
+                          {formatBirr(accountBalancesReport.liquidTotalCents)}
+                        </span>
+                      </div>
+                      {accountBalancesReport.liquidAccounts.map((acc) => (
+                        <div key={acc.accountId} className="flex justify-between">
+                          <span className="text-[var(--dw-text-secondary)]">
+                            {acc.name} ({acc.subType.replace(/_/g, ' ')})
+                          </span>
+                          <span className="font-mono tabular-nums font-semibold text-[var(--dw-text-primary)]">
+                            {formatBirr(acc.balanceCents)}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {accountBalancesReport.vaultAccounts.length > 0 && (
+                    <div className="space-y-1 pt-2 border-t border-[var(--dw-divider)]">
+                      <div className="flex justify-between text-[11px] font-semibold text-[var(--dw-text-muted)]">
+                        <span>Savings Vaults</span>
+                        <span className="font-mono tabular-nums">
+                          {formatBirr(accountBalancesReport.vaultTotalCents)}
+                        </span>
+                      </div>
+                      {accountBalancesReport.vaultAccounts.map((acc) => (
+                        <div key={acc.accountId} className="flex justify-between">
+                          <span className="text-[var(--dw-text-secondary)]">{acc.name}</span>
+                          <span className="font-mono tabular-nums font-semibold text-[var(--dw-text-primary)]">
+                            {formatBirr(acc.balanceCents)}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {accountBalancesReport.creditCardAccounts.length > 0 && (
+                    <div className="space-y-1 pt-2 border-t border-[var(--dw-divider)]">
+                      <div className="flex justify-between text-[11px] font-semibold text-[var(--dw-text-muted)]">
+                        <span>Credit Cards</span>
+                        <span className="font-mono tabular-nums">
+                          Owed {formatBirr(accountBalancesReport.creditCardOwedTotalCents)}
+                        </span>
+                      </div>
+                      {accountBalancesReport.creditCardAccounts.map((acc) => (
+                        <div key={acc.accountId} className="flex justify-between">
+                          <span className="text-[var(--dw-text-secondary)]">{acc.name}</span>
+                          <span
+                            className={`font-mono tabular-nums font-semibold ${
+                              acc.owedCents > 0
+                                ? 'text-[var(--dw-on-expense-container)]'
+                                : 'text-[var(--dw-on-income-container)]'
+                            }`}
+                          >
+                            {acc.prepaidCents > 0
+                              ? `Prepaid +${formatBirr(acc.prepaidCents)}`
+                              : `Owed ${formatBirr(acc.owedCents)}`}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {accountBalancesReport.nonEtbReviewAccounts.length > 0 && (
+                    <div className="pt-2 border-t border-[var(--dw-divider)] space-y-1">
+                      <div className="text-[11px] font-semibold text-[var(--dw-text-muted)]">
+                        Legacy Non-ETB Accounts (Preserved Read-Only)
+                      </div>
+                      {accountBalancesReport.nonEtbReviewAccounts.map((acc) => (
+                        <div
+                          key={acc.accountId}
+                          className="flex justify-between text-[var(--dw-text-muted)]"
+                        >
+                          <span>
+                            {acc.name} ({acc.currencyCode || 'Unclassified'})
+                          </span>
+                          <span className="font-mono tabular-nums">
+                            {acc.balanceCents} {acc.currencyCode}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </DaywellCard>
           </div>
-          {canonicalCategorySpend.rows.length === 0 ? (
-            <p className="text-xs text-[var(--dw-text-muted)]">
-              No categorized expenses recorded in this period.
-            </p>
-          ) : (
-            <div className="space-y-3">
-              {canonicalCategorySpend.rows.map((row) => (
-                <CategoryHierarchyRow key={row.categoryId} row={row} />
-              ))}
-            </div>
-          )}
-        </DaywellCard>
-      </div>
+        </div>
+      </details>
 
-      {/* 6. Ledger Integrity & v7 Audit */}
-      <DaywellCard padding="lg" radius="lg" className="space-y-3 text-xs">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            {integrityReport.isHealthy ? (
-              <ShieldCheck className="w-4 h-4 text-[var(--dw-on-success-container)]" />
-            ) : (
-              <AlertTriangle className="w-4 h-4 text-[var(--dw-error)]" />
+      {/* 6. Collapsible Ledger Integrity & Data Exports */}
+      <details className="rounded-[var(--dw-radius-lg)] border border-[var(--dw-border)] bg-[var(--dw-card)] p-4 space-y-4">
+        <summary className="cursor-pointer text-sm font-semibold text-[var(--dw-text-primary)] select-none">
+          Ledger Integrity &amp; Data Exports
+        </summary>
+
+        <div className="space-y-4 pt-3 border-t border-[var(--dw-divider)] text-xs">
+          <div className="p-3.5 rounded-[var(--dw-radius-md)] bg-[var(--dw-surface-subtle)] border border-[var(--dw-border)] space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                {integrityReport.isHealthy ? (
+                  <ShieldCheck className="w-4 h-4 text-[var(--dw-on-success-container)]" />
+                ) : (
+                  <AlertTriangle className="w-4 h-4 text-[var(--dw-error)]" />
+                )}
+                <span className="font-semibold text-[var(--dw-text-primary)]">
+                  Ledger Integrity &amp; v7 Audit
+                </span>
+              </div>
+              <DaywellStatusBadge
+                tone={integrityReport.isHealthy ? 'success' : 'error'}
+                showIcon={false}
+                label={
+                  integrityReport.isHealthy
+                    ? 'Healthy · Reconciled'
+                    : 'Discrepancy Detected'
+                }
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div className="p-2.5 rounded-[var(--dw-radius-sm)] bg-[var(--dw-card)] border border-[var(--dw-border)]">
+                <div className="text-[var(--dw-text-muted)]">
+                  Receivable Control vs Active Debts
+                </div>
+                <div className="font-mono tabular-nums font-semibold mt-0.5 text-[var(--dw-text-primary)]">
+                  {formatBirr(integrityReport.debtControlAudit.receivableControlBalanceCents)} vs{' '}
+                  {formatBirr(integrityReport.debtControlAudit.activeReceivableSumCents)}
+                </div>
+              </div>
+              <div className="p-2.5 rounded-[var(--dw-radius-sm)] bg-[var(--dw-card)] border border-[var(--dw-border)]">
+                <div className="text-[var(--dw-text-muted)]">
+                  Payable Control vs Active Debts
+                </div>
+                <div className="font-mono tabular-nums font-semibold mt-0.5 text-[var(--dw-text-primary)]">
+                  {formatBirr(integrityReport.debtControlAudit.payableControlBalanceCents)} vs{' '}
+                  {formatBirr(integrityReport.debtControlAudit.activePayableSumCents)}
+                </div>
+              </div>
+            </div>
+
+            <div className="text-[var(--dw-text-secondary)]">
+              Journal Entries Audited:{' '}
+              <span className="font-mono tabular-nums">
+                {integrityReport.totalEntriesCount}
+              </span>{' '}
+              · Unbalanced:{' '}
+              <span className="font-mono tabular-nums">
+                {integrityReport.unbalancedEntriesCount}
+              </span>
+            </div>
+
+            {breakdown.unverifiedLegacyPaidCount > 0 && (
+              <div className="text-[var(--dw-text-secondary)]">
+                Legacy paid unverified commitments:{' '}
+                <span className="font-mono tabular-nums font-semibold">
+                  {breakdown.unverifiedLegacyPaidCount}
+                </span>
+              </div>
             )}
-            <h3 className="text-sm font-semibold text-[var(--dw-text-primary)]">
-              Ledger Integrity &amp; v7 Audit
-            </h3>
-          </div>
-          <DaywellStatusBadge
-            tone={integrityReport.isHealthy ? 'success' : 'error'}
-            showIcon={false}
-            label={
-              integrityReport.isHealthy
-                ? 'Healthy · Tier A Reconciled'
-                : 'Discrepancy Detected'
-            }
-          />
-        </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-          <div className="p-3 rounded-[var(--dw-radius-md)] bg-[var(--dw-canvas)] border border-[var(--dw-border)]">
-            <div className="text-[var(--dw-text-muted)]">
-              Receivable Control vs Active Debts
-            </div>
-            <div className="font-mono tabular-nums font-semibold mt-0.5 text-[var(--dw-text-primary)]">
-              {formatBirr(integrityReport.debtControlAudit.receivableControlBalanceCents)} vs{' '}
-              {formatBirr(integrityReport.debtControlAudit.activeReceivableSumCents)}
-            </div>
-          </div>
-          <div className="p-3 rounded-[var(--dw-radius-md)] bg-[var(--dw-canvas)] border border-[var(--dw-border)]">
-            <div className="text-[var(--dw-text-muted)]">
-              Payable Control vs Active Debts
-            </div>
-            <div className="font-mono tabular-nums font-semibold mt-0.5 text-[var(--dw-text-primary)]">
-              {formatBirr(integrityReport.debtControlAudit.payableControlBalanceCents)} vs{' '}
-              {formatBirr(integrityReport.debtControlAudit.activePayableSumCents)}
-            </div>
-          </div>
-        </div>
-
-        <div className="text-[var(--dw-text-secondary)]">
-          Journal Entries Audited:{' '}
-          <span className="font-mono tabular-nums">
-            {integrityReport.totalEntriesCount}
-          </span>{' '}
-          · Unbalanced:{' '}
-          <span className="font-mono tabular-nums">
-            {integrityReport.unbalancedEntriesCount}
-          </span>
-        </div>
-
-        {breakdown.unverifiedLegacyPaidCount > 0 && (
-          <div className="text-[var(--dw-text-secondary)]">
-            Legacy paid unverified commitments:{' '}
-            <span className="font-mono tabular-nums font-semibold">
-              {breakdown.unverifiedLegacyPaidCount}
-            </span>
-          </div>
-        )}
-
-        {integrityReport.warnings.map((w, i) => (
-          <div key={i} className="text-[var(--dw-on-warning-container)]">
-            · {w}
-          </div>
-        ))}
-        {integrityReport.errors.map((err, i) => (
-          <div key={i} className="text-[var(--dw-on-error-container)]">
-            · {err}
-          </div>
-        ))}
-      </DaywellCard>
-
-      {/* 7. Organized Reports Export & Finance-Only Restore Hub */}
-      <DaywellCard padding="lg" radius="lg" className="space-y-4">
-        <div className="space-y-1">
-          <h3 className="text-sm font-semibold text-[var(--dw-text-primary)]">
-            Reports Export &amp; Finance-Only Portability Hub
-          </h3>
-          <p className="text-xs text-[var(--dw-text-muted)]">
-            Finance-only JSON export and restore operate strictly on Finance records and preserve Tasks, Notes, Projects, Calendar events, Reminders, and Inbox items untouched. Full cross-module device backups live in Settings.
-          </p>
-        </div>
-
-        {/* Finance-Only JSON Portability */}
-        <div className="p-3 rounded-[var(--dw-radius-md)] bg-[var(--dw-canvas)] border border-[var(--dw-border)] space-y-2.5">
-          <div className="text-xs font-semibold text-[var(--dw-text-primary)]">
-            Finance-Only Portability (JSON)
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <DaywellButton
-              label="Export Finance-Only JSON"
-              variant="primary"
-              size="compact"
-              leadingIcon={<Download className="w-3.5 h-3.5" />}
-              onClick={handleExportFinanceOnlyJson}
-            />
-            <label className="inline-flex items-center justify-center gap-2 min-h-[36px] px-3 py-1.5 text-xs font-semibold rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] text-[var(--dw-primary)] hover:bg-[var(--dw-surface-subtle)] cursor-pointer transition-colors">
-              <Upload className="w-3.5 h-3.5" />
-              Restore Finance-Only JSON
-              <input
-                type="file"
-                accept=".json,application/json"
-                onChange={handleImportFinanceOnlyFile}
-                className="hidden"
-              />
-            </label>
-          </div>
-        </div>
-
-        {/* Packaged Analytical Exports */}
-        <div className="space-y-2">
-          <div className="text-xs font-semibold text-[var(--dw-text-primary)]">
-            Spreadsheet &amp; Analytical Bundles
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <DaywellButton
-              label={exportBusy ? 'Building ZIP Bundle...' : 'Complete ZIP Bundle (SHA-256)'}
-              variant="secondary"
-              size="compact"
-              disabled={exportBusy}
-              leadingIcon={<Archive className="w-3.5 h-3.5" />}
-              onClick={handleExportZip}
-            />
-            <DaywellButton
-              label="Excel Workbook (.xlsx)"
-              variant="outlined"
-              size="compact"
-              leadingIcon={<FileSpreadsheet className="w-3.5 h-3.5" />}
-              onClick={handleExportExcel}
-            />
-            <DaywellButton
-              label="Analytical SQLite (.sql)"
-              variant="outlined"
-              size="compact"
-              leadingIcon={<Database className="w-3.5 h-3.5" />}
-              onClick={handleExportSqliteSql}
-            />
-          </div>
-        </div>
-
-        {/* Complete 13-Table UTF-8 BOM CSV Suite */}
-        <div className="space-y-2">
-          <div className="text-xs font-semibold text-[var(--dw-text-primary)]">
-            Individual Finance CSV Tables (UTF-8 BOM)
-          </div>
-          <div className="flex flex-wrap gap-1.5">
-            {csvExports.map((item) => (
-              <DaywellButton
-                key={item.label}
-                label={item.label}
-                variant="outlined"
-                size="compact"
-                leadingIcon={<Download className="w-3 h-3" />}
-                onClick={() => handleDownloadCsv(item.filename, item.build())}
-              />
+            {integrityReport.warnings.map((w, i) => (
+              <div key={i} className="text-[var(--dw-on-warning-container)]">
+                · {w}
+              </div>
+            ))}
+            {integrityReport.errors.map((err, i) => (
+              <div key={i} className="text-[var(--dw-on-error-container)]">
+                · {err}
+              </div>
             ))}
           </div>
-        </div>
 
-        {importStatus && (
-          <DaywellStatusBanner
-            tone={importStatus.ok ? 'success' : 'error'}
-            icon={importStatus.ok ? <CheckCircle2 className="w-4 h-4 shrink-0" /> : undefined}
-            message={importStatus.text}
-          />
-        )}
-      </DaywellCard>
+          <div className="space-y-3">
+            <div className="space-y-1">
+              <div className="text-xs font-semibold text-[var(--dw-text-primary)]">
+                Finance-Only Portability (JSON)
+              </div>
+              <p className="text-[11px] text-[var(--dw-text-muted)]">
+                Finance-only JSON export and restore operate strictly on Finance records and preserve Tasks, Notes, Projects, Calendar events, Reminders, and Inbox items untouched.
+              </p>
+              <div className="flex flex-wrap gap-2 pt-1">
+                <DaywellButton
+                  label="Export Finance-Only JSON"
+                  variant="primary"
+                  size="compact"
+                  leadingIcon={<Download className="w-3.5 h-3.5" />}
+                  onClick={handleExportFinanceOnlyJson}
+                />
+                <label className="inline-flex items-center justify-center gap-2 min-h-[36px] px-3 py-1.5 text-xs font-semibold rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] text-[var(--dw-primary)] hover:bg-[var(--dw-surface-subtle)] cursor-pointer transition-colors">
+                  <Upload className="w-3.5 h-3.5" />
+                  Restore Finance-Only JSON
+                  <input
+                    type="file"
+                    accept=".json,application/json"
+                    onChange={handleImportFinanceOnlyFile}
+                    className="hidden"
+                  />
+                </label>
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <div className="text-xs font-semibold text-[var(--dw-text-primary)]">
+                Spreadsheet &amp; Analytical Bundles
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <DaywellButton
+                  label={exportBusy ? 'Building ZIP Bundle...' : 'Complete ZIP Bundle (SHA-256)'}
+                  variant="secondary"
+                  size="compact"
+                  disabled={exportBusy}
+                  leadingIcon={<Archive className="w-3.5 h-3.5" />}
+                  onClick={handleExportZip}
+                />
+                <DaywellButton
+                  label="Excel Workbook (.xlsx)"
+                  variant="outlined"
+                  size="compact"
+                  leadingIcon={<FileSpreadsheet className="w-3.5 h-3.5" />}
+                  onClick={handleExportExcel}
+                />
+                <DaywellButton
+                  label="Analytical SQLite (.sql)"
+                  variant="outlined"
+                  size="compact"
+                  leadingIcon={<Database className="w-3.5 h-3.5" />}
+                  onClick={handleExportSqliteSql}
+                />
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <div className="text-xs font-semibold text-[var(--dw-text-primary)]">
+                Individual Finance CSV Tables (UTF-8 BOM)
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {csvExports.map((item) => (
+                  <DaywellButton
+                    key={item.label}
+                    label={item.label}
+                    variant="outlined"
+                    size="compact"
+                    leadingIcon={<Download className="w-3 h-3" />}
+                    onClick={() => handleDownloadCsv(item.filename, item.build())}
+                  />
+                ))}
+              </div>
+            </div>
+
+            {importStatus && (
+              <DaywellStatusBanner
+                tone={importStatus.ok ? 'success' : 'error'}
+                icon={importStatus.ok ? <CheckCircle2 className="w-4 h-4 shrink-0" /> : undefined}
+                message={importStatus.text}
+              />
+            )}
+          </div>
+        </div>
+      </details>
     </div>
   );
 }
