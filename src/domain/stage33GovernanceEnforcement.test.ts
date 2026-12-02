@@ -119,7 +119,7 @@ function createGitFoundationTestRepo(): string {
     'src/domain/stage4Contracts.test.ts',
     'src/domain/stage32FoundationGovernance.test.ts',
     'src/domain/stage33GovernanceEnforcement.test.ts',
-    'src/domain/financeV7WebParity.test.ts',
+    'src/domain/financeStageF2WebParity.test.ts',
     'docs/architecture/decisions/ADR-007-mandatory-backward-compatibility.md',
     'docs/architecture/decisions/ADR-008-retire-account-isactive-and-schema-v8.md',
   ]) {
