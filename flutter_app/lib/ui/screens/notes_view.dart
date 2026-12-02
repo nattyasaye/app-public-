@@ -2102,7 +2102,9 @@ class _NotesViewState extends State<NotesView> {
         ProjectNotesHelper.normalizeProjectId(note.projectId) != null;
     final linkedProject = hasProjectRef && projectsCtrl != null
         ? ProjectNotesHelper.findLinkedProject(
-            note, projectsCtrl.state.projects)
+            note,
+            projectsCtrl.state.projects,
+          )
         : null;
     final theme = Theme.of(context);
     final semantic = context.daywellColors;
@@ -3843,6 +3845,131 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface> {
     );
   }
 
+  Widget _buildEditorFolderChip(
+    List<String> dropdownCategories,
+    DaywellSemanticColors semantic,
+    ColorScheme colorScheme,
+  ) {
+    return Container(
+      padding: const EdgeInsets.symmetric(
+        horizontal: SharedDesignTokens.spacingSm,
+      ),
+      decoration: BoxDecoration(
+        color: semantic.surfaceSubtle,
+        borderRadius: BorderRadius.circular(
+          SharedDesignTokens.radiusSm,
+        ),
+        border: Border.all(color: semantic.border),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            Icons.folder_outlined,
+            size: DaywellIconSize.xs,
+            color: colorScheme.primary,
+          ),
+          const SizedBox(width: SharedDesignTokens.spacingXs),
+          DropdownButtonHideUnderline(
+            child: DropdownButton<String>(
+              value: _category,
+              isDense: true,
+              style: DaywellTypography.label(color: semantic.textPrimary),
+              items: [
+                for (final cat in dropdownCategories)
+                  DropdownMenuItem(
+                    value: cat,
+                    child: Text(_formatFolderLabel(cat)),
+                  ),
+              ],
+              onChanged: (val) {
+                if (val != null && val != _category) {
+                  setState(() => _category = val);
+                  _markDirty();
+                }
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildEditorTagChip(
+    String tag,
+    DaywellSemanticColors semantic,
+  ) {
+    return Chip(
+      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      visualDensity: VisualDensity.compact,
+      backgroundColor: semantic.transferContainer,
+      side: BorderSide(color: semantic.transfer.withOpacity(0.25)),
+      deleteIconColor: semantic.onTransferContainer,
+      label: Text(
+        '#$tag',
+        style: DaywellTypography.caption(
+          color: semantic.onTransferContainer,
+        ).copyWith(fontWeight: FontWeight.w600),
+      ),
+      onDeleted: () {
+        setState(() => _tags.remove(tag));
+        _markDirty(scheduleTimer: false);
+        if (_noteId != null) {
+          unawaited(_flushPendingSaves());
+        }
+      },
+    );
+  }
+
+  Widget _buildActiveChecklistToggleChip(
+    NoteChecklistLineStatus checklist,
+    ColorScheme colorScheme,
+  ) {
+    final statusLabel =
+        checklist.checked ? 'Mark item incomplete' : 'Mark item complete';
+    return Tooltip(
+      message: statusLabel,
+      child: Semantics(
+        button: true,
+        checked: checklist.checked,
+        label: statusLabel,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(SharedDesignTokens.radiusSm),
+          onTap: () => _handleToggleChecklistLine(checklist.lineIndex),
+          child: Container(
+            padding: const EdgeInsets.symmetric(
+              horizontal: SharedDesignTokens.spacingCompact,
+              vertical: SharedDesignTokens.spacingXs,
+            ),
+            decoration: BoxDecoration(
+              color: colorScheme.primaryContainer,
+              borderRadius: BorderRadius.circular(SharedDesignTokens.radiusSm),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  checklist.checked
+                      ? Icons.check_box_rounded
+                      : Icons.check_box_outline_blank_rounded,
+                  size: DaywellIconSize.sm,
+                  color: colorScheme.onPrimaryContainer,
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  checklist.checked ? 'Checked' : 'Check item',
+                  style: DaywellTypography.label(
+                    color: colorScheme.onPrimaryContainer,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final tasksCtrl = widget.tasksController;
@@ -4144,79 +4271,13 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface> {
                               runSpacing: SharedDesignTokens.spacingXs,
                               crossAxisAlignment: WrapCrossAlignment.center,
                               children: [
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: SharedDesignTokens.spacingSm,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: semantic.surfaceSubtle,
-                                    borderRadius: BorderRadius.circular(
-                                      SharedDesignTokens.radiusSm,
-                                    ),
-                                    border: Border.all(color: semantic.border),
-                                  ),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Icon(
-                                        Icons.folder_outlined,
-                                        size: DaywellIconSize.xs,
-                                        color: colorScheme.primary,
-                                      ),
-                                      const SizedBox(
-                                        width: SharedDesignTokens.spacingXs,
-                                      ),
-                                      DropdownButtonHideUnderline(
-                                        child: DropdownButton<String>(
-                                          value: _category,
-                                          isDense: true,
-                                          style: DaywellTypography.label(
-                                            color: semantic.textPrimary,
-                                          ),
-                                          items: [
-                                            for (final cat in dropdownCategories)
-                                              DropdownMenuItem(
-                                                value: cat,
-                                                child:
-                                                    Text(_formatFolderLabel(cat)),
-                                              ),
-                                          ],
-                                          onChanged: (val) {
-                                            if (val != null && val != _category) {
-                                              setState(() => _category = val);
-                                              _markDirty();
-                                            }
-                                          },
-                                        ),
-                                      ),
-                                    ],
-                                  ),
+                                _buildEditorFolderChip(
+                                  dropdownCategories,
+                                  semantic,
+                                  colorScheme,
                                 ),
                                 for (final t in _tags)
-                                  Chip(
-                                    materialTapTargetSize:
-                                        MaterialTapTargetSize.shrinkWrap,
-                                    visualDensity: VisualDensity.compact,
-                                    backgroundColor: semantic.transferContainer,
-                                    side: BorderSide(
-                                      color: semantic.transfer.withOpacity(0.25),
-                                    ),
-                                    deleteIconColor:
-                                        semantic.onTransferContainer,
-                                    label: Text(
-                                      '#$t',
-                                      style: DaywellTypography.caption(
-                                        color: semantic.onTransferContainer,
-                                      ).copyWith(fontWeight: FontWeight.w600),
-                                    ),
-                                    onDeleted: () {
-                                      setState(() => _tags.remove(t));
-                                      _markDirty(scheduleTimer: false);
-                                      if (_noteId != null) {
-                                        unawaited(_flushPendingSaves());
-                                      }
-                                    },
-                                  ),
+                                  _buildEditorTagChip(t, semantic),
                               ],
                             ),
                           ),
@@ -4841,62 +4902,9 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface> {
                             ),
                             if (_activeWriteChecklist != null) ...[
                               _buildToolbarDivider(semantic),
-                              Tooltip(
-                                message: _activeWriteChecklist!.checked
-                                    ? 'Mark item incomplete'
-                                    : 'Mark item complete',
-                                child: Semantics(
-                                  button: true,
-                                  checked: _activeWriteChecklist!.checked,
-                                  label: _activeWriteChecklist!.checked
-                                      ? 'Mark item incomplete'
-                                      : 'Mark item complete',
-                                  child: InkWell(
-                                    borderRadius: BorderRadius.circular(
-                                      SharedDesignTokens.radiusSm,
-                                    ),
-                                    onTap: () => _handleToggleChecklistLine(
-                                      _activeWriteChecklist!.lineIndex,
-                                    ),
-                                    child: Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal:
-                                            SharedDesignTokens.spacingCompact,
-                                        vertical: SharedDesignTokens.spacingXs,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: colorScheme.primaryContainer,
-                                        borderRadius: BorderRadius.circular(
-                                          SharedDesignTokens.radiusSm,
-                                        ),
-                                      ),
-                                      child: Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          Icon(
-                                            _activeWriteChecklist!.checked
-                                                ? Icons.check_box_rounded
-                                                : Icons
-                                                    .check_box_outline_blank_rounded,
-                                            size: DaywellIconSize.sm,
-                                            color:
-                                                colorScheme.onPrimaryContainer,
-                                          ),
-                                          const SizedBox(width: 6),
-                                          Text(
-                                            _activeWriteChecklist!.checked
-                                                ? 'Checked'
-                                                : 'Check item',
-                                            style: DaywellTypography.label(
-                                              color: colorScheme
-                                                  .onPrimaryContainer,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                ),
+                              _buildActiveChecklistToggleChip(
+                                _activeWriteChecklist!,
+                                colorScheme,
                               ),
                             ],
                           ],

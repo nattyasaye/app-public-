@@ -525,16 +525,16 @@ class NoteMarkdownPreview extends StatelessWidget {
 
     if (resolution.status == NoteInternalLinkResolutionStatus.ambiguous) {
       final count = resolution.matches.length;
+      final VoidCallback? onTapAmbiguous = onOpenAmbiguousInternalLink != null
+          ? () => onOpenAmbiguousInternalLink!(targetTitle, resolution.matches)
+          : null;
       final chip = ConstrainedBox(
         constraints: BoxConstraints(maxWidth: maxInlineChipWidth),
         child: Material(
           type: MaterialType.transparency,
           child: InkWell(
             borderRadius: BorderRadius.circular(SharedDesignTokens.radiusSm),
-            onTap: onOpenAmbiguousInternalLink != null
-                ? () => onOpenAmbiguousInternalLink!(
-                    targetTitle, resolution.matches)
-                : null,
+            onTap: onTapAmbiguous,
             child: Container(
               padding: const EdgeInsets.symmetric(
                 horizontal: 6,

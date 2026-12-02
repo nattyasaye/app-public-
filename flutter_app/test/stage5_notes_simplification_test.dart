@@ -85,7 +85,9 @@ class _Stage5NotesMemoryRepository implements INotesRepository {
 }
 
 void main() {
-  group('Stage 5B — Flutter Notes Continuous Reading/Editing & UI Simplification', () {
+  group(
+      'Stage 5B — Flutter Notes Continuous Reading/Editing & UI Simplification',
+      () {
     testWidgets(
       '1. Non-empty note opens directly in comfortable reading layout without manual Write/Preview tabs and supports interactive checklist toggle + inline edit + autosave',
       (WidgetTester tester) async {

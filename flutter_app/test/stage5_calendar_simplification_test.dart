@@ -189,9 +189,8 @@ void main() {
 
         final scheduleY =
             tester.getTopLeft(find.textContaining('Schedule for ')).dy;
-        final rhythmY = tester
-            .getTopLeft(find.byType(DailyRhythmCalendarDetailCard))
-            .dy;
+        final rhythmY =
+            tester.getTopLeft(find.byType(DailyRhythmCalendarDetailCard)).dy;
         expect(scheduleY, lessThan(rhythmY));
         expect(tester.takeException(), isNull);
       },

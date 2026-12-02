@@ -2197,6 +2197,10 @@ class _CalendarViewState extends State<CalendarView> {
                                       timelineSummary: rhythmSummary,
                                     )
                                   : null;
+                              final showDayRhythmMarker = dayRhythm != null &&
+                                  DailyRhythmCalendarCellMarker.shouldDisplay(
+                                    dayRhythm,
+                                  );
 
                               return Container(
                                 margin: EdgeInsets.only(
@@ -2254,11 +2258,7 @@ class _CalendarViewState extends State<CalendarView> {
                                                     fontWeight: FontWeight.w700,
                                                   ),
                                                 ),
-                                                if (dayRhythm != null &&
-                                                    DailyRhythmCalendarCellMarker
-                                                        .shouldDisplay(
-                                                      dayRhythm,
-                                                    ))
+                                                if (showDayRhythmMarker)
                                                   DailyRhythmCalendarCellMarker(
                                                     inspection: dayRhythm,
                                                     isSelected: false,
@@ -3179,8 +3179,7 @@ class _CalendarViewState extends State<CalendarView> {
                       return PopupMenuButton<String>(
                         tooltip: 'Filter by category',
                         initialValue: effectiveCategoryFilter,
-                        onSelected: (v) =>
-                            setState(() => _categoryFilter = v),
+                        onSelected: (v) => setState(() => _categoryFilter = v),
                         itemBuilder: (_) => <PopupMenuEntry<String>>[
                           const PopupMenuItem<String>(
                             value: 'all',
