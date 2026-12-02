@@ -4632,8 +4632,8 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface> {
                                         if (!widget.isEmbedded) {
                                           Navigator.pop(context);
                                         }
-                                        widget.onOpenCalendarEvent!(
-                                            linkedEvent);
+                                        widget
+                                            .onOpenCalendarEvent!(linkedEvent);
                                       },
                                     ),
                                   if (calendarCtrl != null)
