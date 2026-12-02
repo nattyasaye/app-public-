@@ -23,8 +23,7 @@ class NoteMarkdownPreview extends StatelessWidget {
   const NoteMarkdownPreview({
     super.key,
     required this.content,
-    this.emptyMessage =
-        'Nothing written yet. Tap Edit text to start writing.',
+    this.emptyMessage = 'Nothing written yet. Tap Edit text to start writing.',
     this.padding = const EdgeInsets.symmetric(vertical: 8),
     this.onToggleChecklistItem,
     this.notes,

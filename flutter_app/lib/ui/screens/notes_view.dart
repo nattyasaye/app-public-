@@ -2686,8 +2686,7 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface> {
     _noteId = widget.existingNote?.id;
     final nextTitle = widget.existingNote?.title ?? '';
     final nextContent = widget.existingNote?.content ?? '';
-    _isEditingBody =
-        widget.existingNote == null || nextContent.trim().isEmpty;
+    _isEditingBody = widget.existingNote == null || nextContent.trim().isEmpty;
     _isApplyingProgrammaticContentEdit = true;
     _titleController.value = TextEditingValue(
       text: nextTitle,
@@ -2731,8 +2730,7 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface> {
         widget.existingNote == null || initialContent.trim().isEmpty;
     _titleController =
         TextEditingController(text: widget.existingNote?.title ?? '');
-    _contentController =
-        TextEditingController(text: initialContent);
+    _contentController = TextEditingController(text: initialContent);
     _previousContentValue = _contentController.value;
     _activeWriteChecklist =
         _resolveActiveWriteChecklist(_contentController.value);
@@ -4736,8 +4734,7 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface> {
                         color: semantic.textPrimary,
                       ).copyWith(height: 1.55),
                       decoration: InputDecoration(
-                        hintText:
-                            'Start writing (English & Amharic / ፊደል)...',
+                        hintText: 'Start writing (English & Amharic / ፊደል)...',
                         hintStyle: DaywellTypography.fromToken(
                           SharedDesignTokens.typeBody,
                           color: semantic.textMuted,
@@ -5026,7 +5023,6 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface> {
     );
   }
 
-
   Widget _buildBacklinksSection({
     required List<NoteBacklinkEntry> backlinks,
     required DaywellSemanticColors semantic,
@@ -5158,7 +5154,6 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface> {
       ],
     );
   }
-
 }
 
 class _NoteTaskPickerSheet extends StatefulWidget {
