@@ -2319,5 +2319,43 @@ describe('Governance Stage 3.4.5: SharedStateBridge Compatibility & Round-Trip F
       );
     });
   });
+
+  it('8. saveCanonicalState persists cleanly when window lacks dispatchEvent or CustomEvent', () => {
+    const store = new Map<string, string>();
+    const prevWindow = (globalThis as any).window;
+    const prevLocalStorage = (globalThis as any).localStorage;
+    const prevConsoleError = console.error;
+    const consoleErrors: unknown[][] = [];
+
+    (globalThis as any).localStorage = {
+      getItem: (k: string) => (store.has(k) ? store.get(k)! : null),
+      setItem: (k: string, v: string) => void store.set(k, String(v)),
+      removeItem: (k: string) => void store.delete(k),
+      clear: () => void store.clear(),
+    };
+    (globalThis as any).window = {
+      dispatchEvent: undefined,
+    };
+    console.error = (...args: unknown[]) => {
+      consoleErrors.push(args);
+    };
+
+    try {
+      const state = SharedStateBridge.assembleLiveDatabaseState();
+      SharedStateBridge.saveCanonicalState({
+        ...state,
+        isFinanceSetupCompleted: true,
+      });
+
+      assert.strictEqual(consoleErrors.length, 0);
+      assert.strictEqual(store.get('daywell_finance_setup_completed'), 'true');
+      assert.ok(store.has(SharedStateBridge.STORAGE_KEY));
+    } finally {
+      console.error = prevConsoleError;
+      (globalThis as any).window = prevWindow;
+      (globalThis as any).localStorage = prevLocalStorage;
+    }
+  });
 });
+
 

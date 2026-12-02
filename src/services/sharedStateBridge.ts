@@ -1843,10 +1843,24 @@ export class SharedStateBridge {
       );
 
       // Dispatch event to inform any live React components of the update
-      window.dispatchEvent(new CustomEvent(this.SYNC_EVENT_NAME, { detail: normalizedState }));
+      this.dispatchSyncEvent(normalizedState);
     } catch (e) {
       console.error('[SharedStateBridge] Failed to persist canonical state:', e);
     }
+  }
+
+  private static dispatchSyncEvent(detail: SharedDatabaseStateV7): void {
+    if (typeof window === 'undefined' || typeof window.dispatchEvent !== 'function') {
+      return;
+    }
+    const EventCtor =
+      typeof CustomEvent === 'function'
+        ? CustomEvent
+        : (window as unknown as { CustomEvent?: typeof CustomEvent }).CustomEvent;
+    if (typeof EventCtor !== 'function') {
+      return;
+    }
+    window.dispatchEvent(new EventCtor(this.SYNC_EVENT_NAME, { detail }));
   }
 
   private static saveFinanceOnlyToStorage(params: {
@@ -1945,7 +1959,7 @@ export class SharedStateBridge {
         updatedState.isFinanceSetupCompleted ? 'true' : 'false'
       );
 
-      window.dispatchEvent(new CustomEvent(this.SYNC_EVENT_NAME, { detail: updatedState }));
+      this.dispatchSyncEvent(updatedState);
     } catch (e) {
       console.error('[SharedStateBridge] Failed to persist finance-only state:', e);
     }
