@@ -4060,11 +4060,11 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface> {
           'learning',
           'general',
         ];
-        final extraDropdownCategories = widget
-            .controller.state.availableCategories
-            .where((c) => !baseDropdownOrder.contains(c))
-            .toList()
-          ..sort();
+        final extraDropdownCategories =
+            widget.controller.state.availableCategories
+                .where((c) => !baseDropdownOrder.contains(c))
+                .toList()
+              ..sort();
         final dropdownCategories = <String>[
           ...baseDropdownOrder,
           ...extraDropdownCategories,
