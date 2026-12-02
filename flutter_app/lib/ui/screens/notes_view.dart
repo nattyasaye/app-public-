@@ -1739,7 +1739,9 @@ class _NotesViewState extends State<NotesView> {
                       style: DaywellTypography.caption(
                         color: semantic.textMuted,
                       ).copyWith(
-                          fontWeight: FontWeight.w700, letterSpacing: 1.2),
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 1.2,
+                      ),
                     ),
                     Text(
                       'Notes & Knowledge',
