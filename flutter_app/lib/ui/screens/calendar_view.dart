@@ -3371,10 +3371,11 @@ class _CalendarViewState extends State<CalendarView> {
                                       final isSelected =
                                           cellDate == selectedDate;
                                       final isToday = cellDate == today;
-                                      final secondaryLabel =
-                                          cell.secondaryDay == 1
-                                              ? '${cell.secondaryShortMonth} ${cell.secondaryDay}'
-                                              : '${cell.secondaryDay}';
+                                      final secondaryLabel = cell
+                                                  .secondaryDay ==
+                                              1
+                                          ? '${cell.secondaryShortMonth} ${cell.secondaryDay}'
+                                          : '${cell.secondaryDay}';
                                       final cellEventIndicators =
                                           CalendarViewHelpers
                                               .filterEventsForMonthCell(

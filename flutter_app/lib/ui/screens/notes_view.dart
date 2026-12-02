@@ -4253,537 +4253,555 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface> {
                             onChanged: (_) => _markDirty(),
                           ),
                         ),
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: SharedDesignTokens.spacingMd,
-                    vertical: SharedDesignTokens.spacingXs,
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Wrap(
-                              spacing: SharedDesignTokens.spacingXs,
-                              runSpacing: SharedDesignTokens.spacingXs,
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              children: [
-                                _buildEditorFolderChip(
-                                  dropdownCategories,
-                                  semantic,
-                                  colorScheme,
-                                ),
-                                for (final t in _tags)
-                                  _buildEditorTagChip(t, semantic),
-                              ],
-                            ),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: SharedDesignTokens.spacingMd,
+                            vertical: SharedDesignTokens.spacingXs,
                           ),
-                          const SizedBox(width: SharedDesignTokens.spacingXs),
-                          TextButton.icon(
-                            onPressed: () => setState(
-                              () => _showOrganizePanel = !_showOrganizePanel,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Wrap(
+                                      spacing: SharedDesignTokens.spacingXs,
+                                      runSpacing: SharedDesignTokens.spacingXs,
+                                      crossAxisAlignment:
+                                          WrapCrossAlignment.center,
+                                      children: [
+                                        _buildEditorFolderChip(
+                                          dropdownCategories,
+                                          semantic,
+                                          colorScheme,
+                                        ),
+                                        for (final t in _tags)
+                                          _buildEditorTagChip(t, semantic),
+                                      ],
+                                    ),
+                                  ),
+                                  const SizedBox(
+                                      width: SharedDesignTokens.spacingXs),
+                                  TextButton.icon(
+                                    onPressed: () => setState(
+                                      () => _showOrganizePanel =
+                                          !_showOrganizePanel,
+                                    ),
+                                    style: TextButton.styleFrom(
+                                      visualDensity: VisualDensity.compact,
+                                      tapTargetSize:
+                                          MaterialTapTargetSize.shrinkWrap,
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal:
+                                            SharedDesignTokens.spacingSm,
+                                        vertical: SharedDesignTokens.spacingXs,
+                                      ),
+                                    ),
+                                    icon: Icon(
+                                      _showOrganizePanel
+                                          ? Icons.expand_less
+                                          : Icons.expand_more,
+                                      size: DaywellIconSize.sm,
+                                      color: colorScheme.primary,
+                                    ),
+                                    label: Text(
+                                      'Organize & link',
+                                      style: DaywellTypography.label(
+                                        color: colorScheme.primary,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              if (_showOrganizePanel) ...[
+                                const SizedBox(
+                                    height: SharedDesignTokens.spacingXs),
+                                Container(
+                                  padding: const EdgeInsets.all(
+                                    SharedDesignTokens.spacingCompact,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: semantic.surfaceSubtle,
+                                    borderRadius: BorderRadius.circular(
+                                      SharedDesignTokens.radiusMd,
+                                    ),
+                                    border: Border.all(color: semantic.border),
+                                  ),
+                                  child: Wrap(
+                                    spacing: SharedDesignTokens.spacingSm,
+                                    runSpacing: SharedDesignTokens.spacingXs,
+                                    crossAxisAlignment:
+                                        WrapCrossAlignment.center,
+                                    children: [
+                                      ActionChip(
+                                        avatar: Icon(
+                                          Icons.create_new_folder_outlined,
+                                          size: DaywellIconSize.xs,
+                                          color: colorScheme.primary,
+                                        ),
+                                        label: Text(
+                                          'New folder',
+                                          style: DaywellTypography.label(
+                                            color: semantic.textPrimary,
+                                          ),
+                                        ),
+                                        onPressed: () => unawaited(
+                                          _handleCreateFolderFromEditor(),
+                                        ),
+                                      ),
+                                      ActionChip(
+                                        avatar: Icon(
+                                          Icons.tag,
+                                          size: DaywellIconSize.xs,
+                                          color: semantic.textSecondary,
+                                        ),
+                                        label: Text(
+                                          'Add Tag',
+                                          style: DaywellTypography.label(
+                                            color: semantic.textPrimary,
+                                          ),
+                                        ),
+                                        onPressed: _addTagDialog,
+                                      ),
+                                      if (tasksCtrl != null &&
+                                          !isTaskLinked &&
+                                          !isEventLinked &&
+                                          effectiveLinkedModule == null)
+                                        ActionChip(
+                                          avatar: Icon(
+                                            Icons.add_link,
+                                            size: DaywellIconSize.xs,
+                                            color: colorScheme.primary,
+                                          ),
+                                          label: Text(
+                                            'Link Task',
+                                            style: DaywellTypography.label(
+                                              color: semantic.textPrimary,
+                                            ),
+                                          ),
+                                          onPressed: _openTaskPicker,
+                                        ),
+                                      if (calendarCtrl != null &&
+                                          !isTaskLinked &&
+                                          !isEventLinked &&
+                                          effectiveLinkedModule == null)
+                                        ActionChip(
+                                          avatar: Icon(
+                                            Icons.event_note_outlined,
+                                            size: DaywellIconSize.xs,
+                                            color: semantic.transfer,
+                                          ),
+                                          label: Text(
+                                            'Link Event',
+                                            style: DaywellTypography.label(
+                                              color: semantic.textPrimary,
+                                            ),
+                                          ),
+                                          onPressed: _openCalendarEventPicker,
+                                        ),
+                                      if (projectsCtrl != null && !hasProject)
+                                        ActionChip(
+                                          avatar: Icon(
+                                            Icons.layers_outlined,
+                                            size: DaywellIconSize.xs,
+                                            color: colorScheme.primary,
+                                          ),
+                                          label: Text(
+                                            'Add Project',
+                                            style: DaywellTypography.label(
+                                              color: semantic.textPrimary,
+                                            ),
+                                          ),
+                                          onPressed: _openProjectPicker,
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                        if (hasProject)
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(
+                              SharedDesignTokens.spacingMd,
+                              SharedDesignTokens.spacingXs,
+                              SharedDesignTokens.spacingMd,
+                              SharedDesignTokens.spacingXs,
                             ),
-                            style: TextButton.styleFrom(
-                              visualDensity: VisualDensity.compact,
-                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            child: DaywellCard(
+                              color: semantic.surfaceSubtle,
+                              borderColor: semantic.border,
+                              borderRadius: SharedDesignTokens.radiusMd,
                               padding: const EdgeInsets.symmetric(
-                                horizontal: SharedDesignTokens.spacingSm,
+                                horizontal: SharedDesignTokens.spacingCompact,
                                 vertical: SharedDesignTokens.spacingXs,
                               ),
-                            ),
-                            icon: Icon(
-                              _showOrganizePanel
-                                  ? Icons.expand_less
-                                  : Icons.expand_more,
-                              size: DaywellIconSize.sm,
-                              color: colorScheme.primary,
-                            ),
-                            label: Text(
-                              'Organize & link',
-                              style: DaywellTypography.label(
-                                color: colorScheme.primary,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      if (_showOrganizePanel) ...[
-                        const SizedBox(height: SharedDesignTokens.spacingXs),
-                        Container(
-                          padding: const EdgeInsets.all(
-                            SharedDesignTokens.spacingCompact,
-                          ),
-                          decoration: BoxDecoration(
-                            color: semantic.surfaceSubtle,
-                            borderRadius: BorderRadius.circular(
-                              SharedDesignTokens.radiusMd,
-                            ),
-                            border: Border.all(color: semantic.border),
-                          ),
-                          child: Wrap(
-                            spacing: SharedDesignTokens.spacingSm,
-                            runSpacing: SharedDesignTokens.spacingXs,
-                            crossAxisAlignment: WrapCrossAlignment.center,
-                            children: [
-                              ActionChip(
-                                avatar: Icon(
-                                  Icons.create_new_folder_outlined,
-                                  size: DaywellIconSize.xs,
-                                  color: colorScheme.primary,
-                                ),
-                                label: Text(
-                                  'New folder',
-                                  style: DaywellTypography.label(
-                                    color: semantic.textPrimary,
-                                  ),
-                                ),
-                                onPressed: () => unawaited(
-                                  _handleCreateFolderFromEditor(),
-                                ),
-                              ),
-                              ActionChip(
-                                avatar: Icon(
-                                  Icons.tag,
-                                  size: DaywellIconSize.xs,
-                                  color: semantic.textSecondary,
-                                ),
-                                label: Text(
-                                  'Add Tag',
-                                  style: DaywellTypography.label(
-                                    color: semantic.textPrimary,
-                                  ),
-                                ),
-                                onPressed: _addTagDialog,
-                              ),
-                              if (tasksCtrl != null &&
-                                  !isTaskLinked &&
-                                  !isEventLinked &&
-                                  effectiveLinkedModule == null)
-                                ActionChip(
-                                  avatar: Icon(
-                                    Icons.add_link,
-                                    size: DaywellIconSize.xs,
-                                    color: colorScheme.primary,
-                                  ),
-                                  label: Text(
-                                    'Link Task',
-                                    style: DaywellTypography.label(
-                                      color: semantic.textPrimary,
-                                    ),
-                                  ),
-                                  onPressed: _openTaskPicker,
-                                ),
-                              if (calendarCtrl != null &&
-                                  !isTaskLinked &&
-                                  !isEventLinked &&
-                                  effectiveLinkedModule == null)
-                                ActionChip(
-                                  avatar: Icon(
-                                    Icons.event_note_outlined,
-                                    size: DaywellIconSize.xs,
-                                    color: semantic.transfer,
-                                  ),
-                                  label: Text(
-                                    'Link Event',
-                                    style: DaywellTypography.label(
-                                      color: semantic.textPrimary,
-                                    ),
-                                  ),
-                                  onPressed: _openCalendarEventPicker,
-                                ),
-                              if (projectsCtrl != null && !hasProject)
-                                ActionChip(
-                                  avatar: Icon(
+                              child: Row(
+                                children: [
+                                  Icon(
                                     Icons.layers_outlined,
-                                    size: DaywellIconSize.xs,
-                                    color: colorScheme.primary,
+                                    size: DaywellIconSize.sm,
+                                    color: linkedProject != null
+                                        ? colorScheme.primary
+                                        : semantic.textMuted,
                                   ),
-                                  label: Text(
-                                    'Add Project',
-                                    style: DaywellTypography.label(
-                                      color: semantic.textPrimary,
+                                  const SizedBox(
+                                    width: SharedDesignTokens.spacingSm,
+                                  ),
+                                  Expanded(
+                                    child: Wrap(
+                                      spacing: SharedDesignTokens.spacingXs,
+                                      runSpacing: SharedDesignTokens.spacingXs,
+                                      crossAxisAlignment:
+                                          WrapCrossAlignment.center,
+                                      children: [
+                                        Text(
+                                          linkedProject != null
+                                              ? 'Project: ${linkedProject.title}'
+                                              : 'Project unavailable',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: DaywellTypography.fromToken(
+                                            SharedDesignTokens.typeBodyCompact,
+                                            color: linkedProject != null
+                                                ? semantic.textPrimary
+                                                : semantic.textMuted,
+                                          ).copyWith(
+                                              fontWeight: FontWeight.w600),
+                                        ),
+                                        if (linkedProject?.isArchived == true)
+                                          const DaywellStatusBadge(
+                                            label: 'Archived',
+                                            tone: DaywellStatusTone.warning,
+                                            showIcon: false,
+                                          ),
+                                      ],
                                     ),
                                   ),
-                                  onPressed: _openProjectPicker,
+                                  if (projectsCtrl != null)
+                                    DaywellIconButton(
+                                      icon: Icons.swap_horiz,
+                                      iconSize: DaywellIconSize.md,
+                                      tooltip: 'Change Project',
+                                      onPressed: _openProjectPicker,
+                                    ),
+                                  DaywellIconButton(
+                                    icon: Icons.link_off_outlined,
+                                    iconSize: DaywellIconSize.md,
+                                    tooltip: 'Remove Project',
+                                    onPressed: () => unawaited(_clearProject()),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        if (isTaskLinked)
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(
+                              SharedDesignTokens.spacingMd,
+                              SharedDesignTokens.spacingXs,
+                              SharedDesignTokens.spacingMd,
+                              SharedDesignTokens.spacingXs,
+                            ),
+                            child: DaywellCard(
+                              color: linkedTask != null
+                                  ? colorScheme.primaryContainer
+                                  : semantic.surfaceSubtle,
+                              borderColor: semantic.border,
+                              borderRadius: SharedDesignTokens.radiusMd,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: SharedDesignTokens.spacingCompact,
+                                vertical: SharedDesignTokens.spacingXs,
+                              ),
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    Icons.check_circle_outline,
+                                    size: DaywellIconSize.sm,
+                                    color: linkedTask != null
+                                        ? colorScheme.primary
+                                        : semantic.textMuted,
+                                  ),
+                                  const SizedBox(
+                                    width: SharedDesignTokens.spacingSm,
+                                  ),
+                                  Expanded(
+                                    child: Text(
+                                      linkedTask != null
+                                          ? 'Linked Task: ${linkedTask.title}'
+                                          : 'Linked task unavailable',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: DaywellTypography.fromToken(
+                                        SharedDesignTokens.typeBodyCompact,
+                                        color: linkedTask != null
+                                            ? colorScheme.onPrimaryContainer
+                                            : semantic.textMuted,
+                                      ).copyWith(fontWeight: FontWeight.w600),
+                                    ),
+                                  ),
+                                  if (linkedTask != null &&
+                                      widget.onOpenTask != null)
+                                    DaywellButton(
+                                      label: 'Open',
+                                      variant: DaywellButtonVariant.text,
+                                      size: DaywellButtonSize.compact,
+                                      onPressed: () async {
+                                        final ok = await _flushPendingSaves();
+                                        if (!ok || !context.mounted) return;
+                                        if (!widget.isEmbedded) {
+                                          Navigator.pop(context);
+                                        }
+                                        widget.onOpenTask!(linkedTask.id);
+                                      },
+                                    ),
+                                  if (tasksCtrl != null)
+                                    DaywellIconButton(
+                                      icon: Icons.swap_horiz,
+                                      iconSize: DaywellIconSize.md,
+                                      tooltip: 'Change Linked Task',
+                                      onPressed: _openTaskPicker,
+                                    ),
+                                  DaywellIconButton(
+                                    icon: Icons.link_off_outlined,
+                                    iconSize: DaywellIconSize.md,
+                                    tooltip: 'Unlink Task',
+                                    onPressed: () => unawaited(_unlinkTask()),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        if (isEventLinked)
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(
+                              SharedDesignTokens.spacingMd,
+                              SharedDesignTokens.spacingXs,
+                              SharedDesignTokens.spacingMd,
+                              SharedDesignTokens.spacingXs,
+                            ),
+                            child: DaywellCard(
+                              color: linkedEvent != null
+                                  ? semantic.transferContainer
+                                  : semantic.surfaceSubtle,
+                              borderColor: semantic.border,
+                              borderRadius: SharedDesignTokens.radiusMd,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: SharedDesignTokens.spacingCompact,
+                                vertical: SharedDesignTokens.spacingXs,
+                              ),
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    Icons.event_note_outlined,
+                                    size: DaywellIconSize.sm,
+                                    color: linkedEvent != null
+                                        ? semantic.transfer
+                                        : semantic.textMuted,
+                                  ),
+                                  const SizedBox(
+                                    width: SharedDesignTokens.spacingSm,
+                                  ),
+                                  Expanded(
+                                    child: Text(
+                                      linkedEvent != null
+                                          ? 'Linked Event: ${linkedEvent.title}'
+                                          : 'Linked event unavailable',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: DaywellTypography.fromToken(
+                                        SharedDesignTokens.typeBodyCompact,
+                                        color: linkedEvent != null
+                                            ? semantic.onTransferContainer
+                                            : semantic.textMuted,
+                                      ).copyWith(fontWeight: FontWeight.w600),
+                                    ),
+                                  ),
+                                  if (linkedEvent != null &&
+                                      widget.onOpenCalendarEvent != null)
+                                    DaywellButton(
+                                      label: 'Open',
+                                      variant: DaywellButtonVariant.text,
+                                      size: DaywellButtonSize.compact,
+                                      onPressed: () async {
+                                        final ok = await _flushPendingSaves();
+                                        if (!ok || !context.mounted) return;
+                                        if (!widget.isEmbedded) {
+                                          Navigator.pop(context);
+                                        }
+                                        widget.onOpenCalendarEvent!(
+                                            linkedEvent);
+                                      },
+                                    ),
+                                  if (calendarCtrl != null)
+                                    DaywellIconButton(
+                                      icon: Icons.swap_horiz,
+                                      iconSize: DaywellIconSize.md,
+                                      tooltip: 'Change Linked Event',
+                                      onPressed: _openCalendarEventPicker,
+                                    ),
+                                  DaywellIconButton(
+                                    icon: Icons.link_off_outlined,
+                                    iconSize: DaywellIconSize.md,
+                                    tooltip: 'Unlink Event',
+                                    onPressed: () =>
+                                        unawaited(_unlinkCalendarEvent()),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        const Divider(height: 1),
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(
+                            SharedDesignTokens.spacingMd,
+                            2,
+                            SharedDesignTokens.spacingMd,
+                            0,
+                          ),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  _isEditingBody
+                                      ? 'Editing Markdown'
+                                      : 'Tap text to edit',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: DaywellTypography.caption(
+                                    color: semantic.textMuted,
+                                  ),
+                                ),
+                              ),
+                              if (_isEditingBody)
+                                Tooltip(
+                                  message: 'Finish editing',
+                                  child: TextButton.icon(
+                                    onPressed: _exitBodyEditing,
+                                    style: TextButton.styleFrom(
+                                      visualDensity: VisualDensity.compact,
+                                      tapTargetSize:
+                                          MaterialTapTargetSize.shrinkWrap,
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal:
+                                            SharedDesignTokens.spacingSm,
+                                        vertical: SharedDesignTokens.spacingXs,
+                                      ),
+                                    ),
+                                    icon: Icon(
+                                      Icons.check_rounded,
+                                      size: DaywellIconSize.xs,
+                                      color: colorScheme.primary,
+                                    ),
+                                    label: Text(
+                                      'Finish editing',
+                                      style: DaywellTypography.label(
+                                        color: colorScheme.primary,
+                                      ),
+                                    ),
+                                  ),
+                                )
+                              else
+                                Tooltip(
+                                  message: 'Edit text',
+                                  child: TextButton.icon(
+                                    onPressed: _enterBodyEditing,
+                                    style: TextButton.styleFrom(
+                                      visualDensity: VisualDensity.compact,
+                                      tapTargetSize:
+                                          MaterialTapTargetSize.shrinkWrap,
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal:
+                                            SharedDesignTokens.spacingSm,
+                                        vertical: SharedDesignTokens.spacingXs,
+                                      ),
+                                    ),
+                                    icon: Icon(
+                                      Icons.edit_outlined,
+                                      size: DaywellIconSize.xs,
+                                      color: colorScheme.primary,
+                                    ),
+                                    label: Text(
+                                      'Edit text',
+                                      style: DaywellTypography.label(
+                                        color: colorScheme.primary,
+                                      ),
+                                    ),
+                                  ),
                                 ),
                             ],
                           ),
                         ),
-                      ],
-                    ],
-                  ),
-                ),
-                if (hasProject)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(
-                      SharedDesignTokens.spacingMd,
-                      SharedDesignTokens.spacingXs,
-                      SharedDesignTokens.spacingMd,
-                      SharedDesignTokens.spacingXs,
-                    ),
-                    child: DaywellCard(
-                      color: semantic.surfaceSubtle,
-                      borderColor: semantic.border,
-                      borderRadius: SharedDesignTokens.radiusMd,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: SharedDesignTokens.spacingCompact,
-                        vertical: SharedDesignTokens.spacingXs,
-                      ),
-                      child: Row(
-                        children: [
-                          Icon(
-                            Icons.layers_outlined,
-                            size: DaywellIconSize.sm,
-                            color: linkedProject != null
-                                ? colorScheme.primary
-                                : semantic.textMuted,
-                          ),
-                          const SizedBox(
-                            width: SharedDesignTokens.spacingSm,
-                          ),
-                          Expanded(
-                            child: Wrap(
-                              spacing: SharedDesignTokens.spacingXs,
-                              runSpacing: SharedDesignTokens.spacingXs,
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              children: [
-                                Text(
-                                  linkedProject != null
-                                      ? 'Project: ${linkedProject.title}'
-                                      : 'Project unavailable',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: DaywellTypography.fromToken(
-                                    SharedDesignTokens.typeBodyCompact,
-                                    color: linkedProject != null
-                                        ? semantic.textPrimary
-                                        : semantic.textMuted,
-                                  ).copyWith(fontWeight: FontWeight.w600),
+                        if (_isEditingBody)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: SharedDesignTokens.spacingMd,
+                            ),
+                            child: TextField(
+                              controller: _contentController,
+                              focusNode: _contentFocusNode,
+                              maxLines: null,
+                              minLines: 10,
+                              keyboardType: TextInputType.multiline,
+                              textAlignVertical: TextAlignVertical.top,
+                              style: DaywellTypography.fromToken(
+                                SharedDesignTokens.typeBody,
+                                color: semantic.textPrimary,
+                              ).copyWith(height: 1.55),
+                              decoration: InputDecoration(
+                                hintText:
+                                    'Start writing (English & Amharic / ፊደል)...',
+                                hintStyle: DaywellTypography.fromToken(
+                                  SharedDesignTokens.typeBody,
+                                  color: semantic.textMuted,
                                 ),
-                                if (linkedProject?.isArchived == true)
-                                  const DaywellStatusBadge(
-                                    label: 'Archived',
-                                    tone: DaywellStatusTone.warning,
-                                    showIcon: false,
-                                  ),
-                              ],
+                                border: InputBorder.none,
+                                enabledBorder: InputBorder.none,
+                                focusedBorder: InputBorder.none,
+                                filled: false,
+                                contentPadding: const EdgeInsets.symmetric(
+                                  vertical: SharedDesignTokens.spacingCompact,
+                                ),
+                              ),
+                              onChanged: _handleBodyTextChanged,
                             ),
-                          ),
-                          if (projectsCtrl != null)
-                            DaywellIconButton(
-                              icon: Icons.swap_horiz,
-                              iconSize: DaywellIconSize.md,
-                              tooltip: 'Change Project',
-                              onPressed: _openProjectPicker,
-                            ),
-                          DaywellIconButton(
-                            icon: Icons.link_off_outlined,
-                            iconSize: DaywellIconSize.md,
-                            tooltip: 'Remove Project',
-                            onPressed: () => unawaited(_clearProject()),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                if (isTaskLinked)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(
-                      SharedDesignTokens.spacingMd,
-                      SharedDesignTokens.spacingXs,
-                      SharedDesignTokens.spacingMd,
-                      SharedDesignTokens.spacingXs,
-                    ),
-                    child: DaywellCard(
-                      color: linkedTask != null
-                          ? colorScheme.primaryContainer
-                          : semantic.surfaceSubtle,
-                      borderColor: semantic.border,
-                      borderRadius: SharedDesignTokens.radiusMd,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: SharedDesignTokens.spacingCompact,
-                        vertical: SharedDesignTokens.spacingXs,
-                      ),
-                      child: Row(
-                        children: [
-                          Icon(
-                            Icons.check_circle_outline,
-                            size: DaywellIconSize.sm,
-                            color: linkedTask != null
-                                ? colorScheme.primary
-                                : semantic.textMuted,
-                          ),
-                          const SizedBox(
-                            width: SharedDesignTokens.spacingSm,
-                          ),
-                          Expanded(
-                            child: Text(
-                              linkedTask != null
-                                  ? 'Linked Task: ${linkedTask.title}'
-                                  : 'Linked task unavailable',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: DaywellTypography.fromToken(
-                                SharedDesignTokens.typeBodyCompact,
-                                color: linkedTask != null
-                                    ? colorScheme.onPrimaryContainer
-                                    : semantic.textMuted,
-                              ).copyWith(fontWeight: FontWeight.w600),
-                            ),
-                          ),
-                          if (linkedTask != null && widget.onOpenTask != null)
-                            DaywellButton(
-                              label: 'Open',
-                              variant: DaywellButtonVariant.text,
-                              size: DaywellButtonSize.compact,
-                              onPressed: () async {
-                                final ok = await _flushPendingSaves();
-                                if (!ok || !context.mounted) return;
-                                if (!widget.isEmbedded) {
-                                  Navigator.pop(context);
-                                }
-                                widget.onOpenTask!(linkedTask.id);
-                              },
-                            ),
-                          if (tasksCtrl != null)
-                            DaywellIconButton(
-                              icon: Icons.swap_horiz,
-                              iconSize: DaywellIconSize.md,
-                              tooltip: 'Change Linked Task',
-                              onPressed: _openTaskPicker,
-                            ),
-                          DaywellIconButton(
-                            icon: Icons.link_off_outlined,
-                            iconSize: DaywellIconSize.md,
-                            tooltip: 'Unlink Task',
-                            onPressed: () => unawaited(_unlinkTask()),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                if (isEventLinked)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(
-                      SharedDesignTokens.spacingMd,
-                      SharedDesignTokens.spacingXs,
-                      SharedDesignTokens.spacingMd,
-                      SharedDesignTokens.spacingXs,
-                    ),
-                    child: DaywellCard(
-                      color: linkedEvent != null
-                          ? semantic.transferContainer
-                          : semantic.surfaceSubtle,
-                      borderColor: semantic.border,
-                      borderRadius: SharedDesignTokens.radiusMd,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: SharedDesignTokens.spacingCompact,
-                        vertical: SharedDesignTokens.spacingXs,
-                      ),
-                      child: Row(
-                        children: [
-                          Icon(
-                            Icons.event_note_outlined,
-                            size: DaywellIconSize.sm,
-                            color: linkedEvent != null
-                                ? semantic.transfer
-                                : semantic.textMuted,
-                          ),
-                          const SizedBox(
-                            width: SharedDesignTokens.spacingSm,
-                          ),
-                          Expanded(
-                            child: Text(
-                              linkedEvent != null
-                                  ? 'Linked Event: ${linkedEvent.title}'
-                                  : 'Linked event unavailable',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: DaywellTypography.fromToken(
-                                SharedDesignTokens.typeBodyCompact,
-                                color: linkedEvent != null
-                                    ? semantic.onTransferContainer
-                                    : semantic.textMuted,
-                              ).copyWith(fontWeight: FontWeight.w600),
-                            ),
-                          ),
-                          if (linkedEvent != null &&
-                              widget.onOpenCalendarEvent != null)
-                            DaywellButton(
-                              label: 'Open',
-                              variant: DaywellButtonVariant.text,
-                              size: DaywellButtonSize.compact,
-                              onPressed: () async {
-                                final ok = await _flushPendingSaves();
-                                if (!ok || !context.mounted) return;
-                                if (!widget.isEmbedded) {
-                                  Navigator.pop(context);
-                                }
-                                widget.onOpenCalendarEvent!(linkedEvent);
-                              },
-                            ),
-                          if (calendarCtrl != null)
-                            DaywellIconButton(
-                              icon: Icons.swap_horiz,
-                              iconSize: DaywellIconSize.md,
-                              tooltip: 'Change Linked Event',
-                              onPressed: _openCalendarEventPicker,
-                            ),
-                          DaywellIconButton(
-                            icon: Icons.link_off_outlined,
-                            iconSize: DaywellIconSize.md,
-                            tooltip: 'Unlink Event',
-                            onPressed: () => unawaited(_unlinkCalendarEvent()),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                const Divider(height: 1),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(
-                    SharedDesignTokens.spacingMd,
-                    2,
-                    SharedDesignTokens.spacingMd,
-                    0,
-                  ),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          _isEditingBody
-                              ? 'Editing Markdown'
-                              : 'Tap text to edit',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: DaywellTypography.caption(
-                            color: semantic.textMuted,
-                          ),
-                        ),
-                      ),
-                      if (_isEditingBody)
-                        Tooltip(
-                          message: 'Finish editing',
-                          child: TextButton.icon(
-                            onPressed: _exitBodyEditing,
-                            style: TextButton.styleFrom(
-                              visualDensity: VisualDensity.compact,
-                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          )
+                        else
+                          GestureDetector(
+                            behavior: HitTestBehavior.translucent,
+                            onTap: _enterBodyEditing,
+                            child: Padding(
                               padding: const EdgeInsets.symmetric(
-                                horizontal: SharedDesignTokens.spacingSm,
+                                horizontal: SharedDesignTokens.spacingMd,
                                 vertical: SharedDesignTokens.spacingXs,
                               ),
-                            ),
-                            icon: Icon(
-                              Icons.check_rounded,
-                              size: DaywellIconSize.xs,
-                              color: colorScheme.primary,
-                            ),
-                            label: Text(
-                              'Finish editing',
-                              style: DaywellTypography.label(
-                                color: colorScheme.primary,
+                              child: NoteMarkdownPreview(
+                                content: _contentController.text,
+                                notes: liveNotesForInternalLinks,
+                                onToggleChecklistItem:
+                                    _handleToggleChecklistLine,
+                                onOpenInternalNote: (note) =>
+                                    unawaited(_openInternalNote(note)),
+                                onOpenAmbiguousInternalLink:
+                                    _openAmbiguousInternalLinkChooser,
                               ),
                             ),
                           ),
-                        )
-                      else
-                        Tooltip(
-                          message: 'Edit text',
-                          child: TextButton.icon(
-                            onPressed: _enterBodyEditing,
-                            style: TextButton.styleFrom(
-                              visualDensity: VisualDensity.compact,
-                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: SharedDesignTokens.spacingSm,
-                                vertical: SharedDesignTokens.spacingXs,
-                              ),
+                        if (!isNewBlankDraft)
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(
+                              SharedDesignTokens.spacingMd,
+                              SharedDesignTokens.spacingMd,
+                              SharedDesignTokens.spacingMd,
+                              0,
                             ),
-                            icon: Icon(
-                              Icons.edit_outlined,
-                              size: DaywellIconSize.xs,
-                              color: colorScheme.primary,
-                            ),
-                            label: Text(
-                              'Edit text',
-                              style: DaywellTypography.label(
-                                color: colorScheme.primary,
-                              ),
+                            child: _buildBacklinksSection(
+                              backlinks: backlinks,
+                              semantic: semantic,
+                              colorScheme: colorScheme,
                             ),
                           ),
-                        ),
-                    ],
-                  ),
-                ),
-                if (_isEditingBody)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: SharedDesignTokens.spacingMd,
-                    ),
-                    child: TextField(
-                      controller: _contentController,
-                      focusNode: _contentFocusNode,
-                      maxLines: null,
-                      minLines: 10,
-                      keyboardType: TextInputType.multiline,
-                      textAlignVertical: TextAlignVertical.top,
-                      style: DaywellTypography.fromToken(
-                        SharedDesignTokens.typeBody,
-                        color: semantic.textPrimary,
-                      ).copyWith(height: 1.55),
-                      decoration: InputDecoration(
-                        hintText: 'Start writing (English & Amharic / ፊደል)...',
-                        hintStyle: DaywellTypography.fromToken(
-                          SharedDesignTokens.typeBody,
-                          color: semantic.textMuted,
-                        ),
-                        border: InputBorder.none,
-                        enabledBorder: InputBorder.none,
-                        focusedBorder: InputBorder.none,
-                        filled: false,
-                        contentPadding: const EdgeInsets.symmetric(
-                          vertical: SharedDesignTokens.spacingCompact,
-                        ),
-                      ),
-                      onChanged: _handleBodyTextChanged,
-                    ),
-                  )
-                else
-                  GestureDetector(
-                    behavior: HitTestBehavior.translucent,
-                    onTap: _enterBodyEditing,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: SharedDesignTokens.spacingMd,
-                        vertical: SharedDesignTokens.spacingXs,
-                      ),
-                      child: NoteMarkdownPreview(
-                        content: _contentController.text,
-                        notes: liveNotesForInternalLinks,
-                        onToggleChecklistItem: _handleToggleChecklistLine,
-                        onOpenInternalNote: (note) =>
-                            unawaited(_openInternalNote(note)),
-                        onOpenAmbiguousInternalLink:
-                            _openAmbiguousInternalLinkChooser,
-                      ),
-                    ),
-                  ),
-                if (!isNewBlankDraft)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(
-                      SharedDesignTokens.spacingMd,
-                      SharedDesignTokens.spacingMd,
-                      SharedDesignTokens.spacingMd,
-                      0,
-                    ),
-                    child: _buildBacklinksSection(
-                      backlinks: backlinks,
-                      semantic: semantic,
-                      colorScheme: colorScheme,
-                    ),
-                  ),
                       ],
                     ),
                   ),
