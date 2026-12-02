@@ -326,8 +326,10 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Open Daily Focus note
+        // Open Daily Focus note and tap Edit text to edit body Markdown
         await tester.tap(find.text('Daily Focus'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Edit text'));
         await tester.pumpAndSettle();
 
         // Edit Daily Focus content to include missing link + ambiguous link + resolved link
@@ -338,8 +340,8 @@ void main() {
         );
         await tester.pump();
 
-        // Switch to Preview — verify links render with zero overflow
-        await tester.tap(find.text('Preview'));
+        // Finish editing — verify links render in reading layout with zero overflow
+        await tester.tap(find.text('Finish editing'));
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
         expect(find.byType(NoteMarkdownPreview), findsOneWidget);
@@ -379,8 +381,8 @@ void main() {
         expect(
             find.text('Sprint Checklist', findRichText: true), findsOneWidget);
 
-        // Switch to Write mode and verify Internal note link toolbar button inserts [[]]
-        await tester.tap(find.text('Write'));
+        // Enter inline editing and verify Internal note link toolbar button inserts [[]]
+        await tester.tap(find.text('Edit text'));
         await tester.pumpAndSettle();
         await tester.tap(find.byTooltip('Internal note link'));
         await tester.pumpAndSettle();

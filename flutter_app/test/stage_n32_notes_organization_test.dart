@@ -515,11 +515,13 @@ void main() {
         await tester.pumpAndSettle();
         expect(controller.state.findById('n1')?.category, 'general');
 
-        // Open editor for Reading Highlights -> Add Tag shows Existing tags chips and reuses casing
+        // Open editor for Reading Highlights -> expand Organize & link -> Add Tag shows Existing tags chips and reuses casing
         final readingCard = find.text('Reading Highlights');
         await tester.ensureVisible(readingCard);
         await tester.pumpAndSettle();
         await tester.tap(readingCard);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Organize & link'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Add Tag'));
         await tester.pumpAndSettle();

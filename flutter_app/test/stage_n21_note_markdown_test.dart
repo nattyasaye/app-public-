@@ -327,7 +327,7 @@ void main() {
 
         expect(
           find.text(
-            'Nothing to preview yet. Switch to Write to add note content.',
+            'Nothing written yet. Tap Edit text to start writing.',
           ),
           findsOneWidget,
         );
@@ -335,7 +335,7 @@ void main() {
     );
 
     testWidgets(
-      'NotesView Write/Preview switch never mutates or trims original Markdown source',
+      'NotesView continuous reading and editing transition never mutates or trims original Markdown source',
       (WidgetTester tester) async {
         const rawMarkdown =
             '# Weekly Reflection\n\n  Indented line  \n- [x] Ship N2.1\n\n';
@@ -363,7 +363,7 @@ void main() {
         // List card snippet strips Markdown markers without modifying stored source
         expect(repo.store['note-md-1']?.content, rawMarkdown);
 
-        // Open existing note in Write mode
+        // Open existing non-empty note — opens directly in reading layout (title TextField + NoteMarkdownPreview)
         final noteCardTitle = find.descendant(
           of: find.byType(ListView),
           matching: find.text('Reflection'),
@@ -371,8 +371,16 @@ void main() {
         await tester.tap(noteCardTitle.first);
         await tester.pumpAndSettle();
 
-        expect(find.text('Write'), findsOneWidget);
-        expect(find.text('Preview'), findsOneWidget);
+        expect(find.text('Write'), findsNothing);
+        expect(find.text('Preview'), findsNothing);
+        expect(find.byType(NoteMarkdownPreview), findsOneWidget);
+        expect(find.byIcon(Icons.check_box_rounded), findsOneWidget);
+        expect(find.byType(TextField), findsOneWidget);
+
+        // Enter inline body editing via Edit text — exact raw Markdown intact
+        await tester.tap(find.text('Edit text'));
+        await tester.pumpAndSettle();
+
         expect(find.byType(TextField), findsNWidgets(2));
         expect(
           tester
@@ -382,25 +390,13 @@ void main() {
           rawMarkdown,
         );
 
-        // Switch to Preview mode
-        await tester.tap(find.text('Preview'));
+        // Return to reading layout via Finish editing — exact source intact
+        await tester.tap(find.text('Finish editing'));
         await tester.pumpAndSettle();
 
         expect(find.byType(NoteMarkdownPreview), findsOneWidget);
         expect(find.byIcon(Icons.check_box_rounded), findsOneWidget);
-        expect(find.byType(TextField), findsNothing);
-
-        // Switch back to Write mode — exact source and trailing newlines intact
-        await tester.tap(find.text('Write'));
-        await tester.pumpAndSettle();
-
-        expect(
-          tester
-              .widget<TextField>(find.byType(TextField).last)
-              .controller
-              ?.text,
-          rawMarkdown,
-        );
+        expect(find.byType(TextField), findsOneWidget);
 
         // Pop editor and verify persisted store never changed
         await tester.tap(find.byType(BackButton));

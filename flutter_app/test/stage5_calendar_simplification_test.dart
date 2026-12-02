@@ -1,78 +1,110 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:daywell/application/calendar/calendar_controller.dart';
-import 'package:daywell/application/daily_rhythm/daily_rhythm_controller.dart';
-import 'package:daywell/core/theme/daywell_theme.dart';
-import 'package:daywell/data/repositories/calendar_repository.dart';
-import 'package:daywell/data/repositories/daily_rhythm_repository.dart';
-import 'package:daywell/domain/calendar/calendar_models.dart';
-import 'package:daywell/domain/daily_rhythm/daily_rhythm_models.dart';
-import 'package:daywell/ui/screens/calendar_view.dart';
-import 'package:daywell/ui/widgets/daily_rhythm_dashboard_widgets.dart';
+import 'package:personal_management_app/application/calendar/calendar_controller.dart';
+import 'package:personal_management_app/application/calendar/calendar_state.dart';
+import 'package:personal_management_app/application/daily_rhythm/daily_rhythm_controller.dart';
+import 'package:personal_management_app/core/date/shared_date.dart';
+import 'package:personal_management_app/core/theme/daywell_theme.dart';
+import 'package:personal_management_app/domain/calendar/calendar_contracts.dart';
+import 'package:personal_management_app/domain/calendar/calendar_models.dart';
+import 'package:personal_management_app/domain/daily_rhythm/daily_rhythm_contracts.dart';
+import 'package:personal_management_app/domain/daily_rhythm/daily_rhythm_models.dart';
+import 'package:personal_management_app/ui/screens/calendar_view.dart';
+import 'package:personal_management_app/ui/widgets/daily_rhythm_dashboard_widgets.dart';
 
-class _InMemoryCalendarRepo implements CalendarRepository {
+class _InMemoryCalendarRepo implements ICalendarRepository {
   final List<CalendarEventEntity> events;
-  CalendarSettingsEntity settings;
 
-  _InMemoryCalendarRepo({
-    List<CalendarEventEntity>? initialEvents,
-    CalendarSettingsEntity? initialSettings,
-  })  : events = List<CalendarEventEntity>.from(initialEvents ?? const []),
-        settings = initialSettings ?? const CalendarSettingsEntity();
+  _InMemoryCalendarRepo([List<CalendarEventEntity>? initialEvents])
+      : events = List<CalendarEventEntity>.from(initialEvents ?? const []);
 
   @override
-  Future<void> clearAll() async {
-    events.clear();
+  Future<List<CalendarEventEntity>> getEvents({
+    String? dateIso,
+    String? category,
+  }) async {
+    return events.where((e) {
+      if (category != null && category != 'all' && e.category != category) {
+        return false;
+      }
+      if (dateIso != null) {
+        final day = CalendarDate.parse(dateIso);
+        return e.occursOn(day);
+      }
+      return true;
+    }).toList();
   }
 
   @override
-  Future<void> deleteEvent(String id) async {
-    events.removeWhere((e) => e.id == id);
+  Future<CalendarEventEntity?> getEventById(String id) async {
+    for (final ev in events) {
+      if (ev.id == id) return ev;
+    }
+    return null;
   }
 
   @override
-  Future<List<CalendarEventEntity>> loadEvents() async =>
-      List<CalendarEventEntity>.from(events);
-
-  @override
-  Future<CalendarSettingsEntity> loadSettings() async => settings;
-
-  @override
-  Future<void> saveSettings(CalendarSettingsEntity next) async {
-    settings = next;
+  Future<CalendarEventEntity> createEvent(CalendarEventEntity event) async {
+    events.add(event);
+    return event;
   }
 
   @override
-  Future<void> upsertEvent(CalendarEventEntity event) async {
+  Future<CalendarEventEntity> updateEvent(CalendarEventEntity event) async {
     final idx = events.indexWhere((e) => e.id == event.id);
     if (idx >= 0) {
       events[idx] = event;
     } else {
       events.add(event);
     }
+    return event;
+  }
+
+  @override
+  Future<void> deleteEvent(String id) async {
+    events.removeWhere((e) => e.id == id);
   }
 }
 
-class _InMemoryDailyRhythmRepo implements DailyRhythmRepository {
-  final Map<String, DailyRhythmRecordEntity> _store =
-      <String, DailyRhythmRecordEntity>{};
+class _InMemoryDailyRhythmRepo implements IDailyRhythmRepository {
+  final Map<String, DailyRhythmDayEntity> _store =
+      <String, DailyRhythmDayEntity>{};
 
-  _InMemoryDailyRhythmRepo([List<DailyRhythmRecordEntity> seed = const []]) {
+  _InMemoryDailyRhythmRepo([List<DailyRhythmDayEntity> seed = const []]) {
     for (final item in seed) {
       _store[item.dateIso] = item;
     }
   }
 
   @override
-  Future<void> clearAll() async => _store.clear();
+  Future<DailyRhythmDayEntity?> getByDate(String dateIso) async =>
+      _store[dateIso];
 
   @override
-  Future<List<DailyRhythmRecordEntity>> loadAllRecords() async =>
-      _store.values.toList(growable: false);
+  Future<List<DailyRhythmDayEntity>> listDays({
+    String? fromDateIso,
+    String? toDateIso,
+  }) async {
+    return _store.values.where((d) {
+      if (fromDateIso != null && d.dateIso.compareTo(fromDateIso) < 0) {
+        return false;
+      }
+      if (toDateIso != null && d.dateIso.compareTo(toDateIso) > 0) {
+        return false;
+      }
+      return true;
+    }).toList(growable: false);
+  }
 
   @override
-  Future<void> upsertRecord(DailyRhythmRecordEntity record) async {
-    _store[record.dateIso] = record;
+  Future<DailyRhythmDayEntity> upsertDay(DailyRhythmDayEntity day) async {
+    _store[day.dateIso] = day;
+    return day;
+  }
+
+  @override
+  Future<void> deleteByDate(String dateIso) async {
+    _store.remove(dateIso);
   }
 }
 
@@ -84,37 +116,39 @@ void main() {
         await tester.binding.setSurfaceSize(const Size(320, 720));
         addTearDown(() => tester.binding.setSurfaceSize(null));
 
-        final calendarRepo = _InMemoryCalendarRepo(
-          initialEvents: const [
-            CalendarEventEntity(
-              id: 'ev-1',
-              title: 'Sprint Sync',
-              dateIso: '2026-05-15',
-              startTime: '09:30',
-              endTime: '10:30',
-              category: 'work',
-              notes: 'Carryover from earlier draft',
-            ),
-          ],
-          initialSettings: const CalendarSettingsEntity(
-            selectedDateIso: '2026-05-15',
-            primarySystem: CalendarSystem.gregorian,
-          ),
-        );
-        final rhythmRepo = _InMemoryDailyRhythmRepo([
-          DailyRhythmRecordEntity(
+        final calendarRepo = _InMemoryCalendarRepo([
+          CalendarEventEntity(
+            id: 'ev-1',
+            title: 'Sprint Sync',
             dateIso: '2026-05-15',
-            moodId: 'calm',
-            morningGratitudeOrFocus: 'Clear roadmap review',
-            eveningWinOrLesson: 'Wrapped Stage 5A edits',
-            updatedAt: DateTime.utc(2026, 5, 15, 20),
+            startTime: '09:30',
+            endTime: '10:30',
+            category: 'work',
+            notes: 'Carryover from earlier draft',
+          ),
+        ]);
+        final rhythmRepo = _InMemoryDailyRhythmRepo(const [
+          DailyRhythmDayEntity(
+            dateIso: '2026-05-15',
+            bibleStudyDone: true,
+            prayerDone: true,
+            taskReviewConfirmed: true,
+            financeCloseStatus:
+                DailyRhythmFinanceCloseStatuses.closedNoTransactions,
+            updatedAt: '2026-05-15T20:00:00.000Z',
           ),
         ]);
 
-        final calendarCtrl = CalendarController(calendarRepo);
-        final rhythmCtrl = DailyRhythmController(rhythmRepo);
-        await calendarCtrl.loadCalendarData();
-        await rhythmCtrl.loadRecords();
+        final calendarCtrl = CalendarController(
+          repository: calendarRepo,
+          initialState: CalendarModuleState(
+            selectedCalendarDate: CalendarDate.parse('2026-05-15'),
+            primaryCalendarSystem: CalendarSystem.gregorian,
+          ),
+        );
+        final rhythmCtrl = DailyRhythmController(repository: rhythmRepo);
+        await calendarCtrl.loadAll();
+        await rhythmCtrl.loadAll(today: CalendarDate.parse('2026-05-15'));
         addTearDown(() {
           calendarCtrl.dispose();
           rhythmCtrl.dispose();
@@ -166,24 +200,24 @@ void main() {
     testWidgets(
       '2. Event modal progressively discloses Multi-day End and Notes under More details and auto-expands on populated edit',
       (WidgetTester tester) async {
-        final calendarRepo = _InMemoryCalendarRepo(
-          initialEvents: const [
-            CalendarEventEntity(
-              id: 'ev-edit',
-              title: 'Architecture Workshop',
-              dateIso: '2026-05-15',
-              startTime: '14:00',
-              endTime: '15:00',
-              category: 'work',
-              notes: 'Agenda attached',
-            ),
-          ],
-          initialSettings: const CalendarSettingsEntity(
-            selectedDateIso: '2026-05-15',
+        final calendarRepo = _InMemoryCalendarRepo([
+          CalendarEventEntity(
+            id: 'ev-edit',
+            title: 'Architecture Workshop',
+            dateIso: '2026-05-15',
+            startTime: '14:00',
+            endTime: '15:00',
+            category: 'work',
+            notes: 'Agenda attached',
+          ),
+        ]);
+        final calendarCtrl = CalendarController(
+          repository: calendarRepo,
+          initialState: CalendarModuleState(
+            selectedCalendarDate: CalendarDate.parse('2026-05-15'),
           ),
         );
-        final calendarCtrl = CalendarController(calendarRepo);
-        await calendarCtrl.loadCalendarData();
+        await calendarCtrl.loadAll();
         addTearDown(calendarCtrl.dispose);
 
         await tester.pumpWidget(
@@ -225,6 +259,52 @@ void main() {
         expect(find.text('Multi-day End'), findsOneWidget);
         expect(find.text('Notes (optional)'), findsOneWidget);
         expect(find.text('Agenda attached'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      '3. Compact Week view simplifies empty unselected days into hairline Free rows while keeping populated & selected days crisp',
+      (WidgetTester tester) async {
+        await tester.binding.setSurfaceSize(const Size(412, 900));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        final calendarRepo = _InMemoryCalendarRepo([
+          CalendarEventEntity(
+            id: 'ev-week',
+            title: 'Weekly Team Review',
+            dateIso: '2026-05-15',
+            startTime: '11:00',
+            endTime: '12:00',
+            category: 'work',
+          ),
+        ]);
+        final calendarCtrl = CalendarController(
+          repository: calendarRepo,
+          initialState: CalendarModuleState(
+            selectedCalendarDate: CalendarDate.parse('2026-05-15'),
+            primaryCalendarSystem: CalendarSystem.gregorian,
+          ),
+        );
+        await calendarCtrl.loadAll();
+        addTearDown(calendarCtrl.dispose);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: DaywellTheme.light,
+            home: Scaffold(
+              body: CalendarView(calendarController: calendarCtrl),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('Week'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('THIS WEEK (MON–SUN)'), findsOneWidget);
+        expect(find.text('Weekly Team Review'), findsOneWidget);
+        expect(find.text('Free'), findsWidgets);
         expect(tester.takeException(), isNull);
       },
     );

@@ -744,6 +744,9 @@ void main() {
         await tester.tap(find.text('Task Link Consistency'));
         await _settle(tester);
 
+        await tester.tap(find.text('Organize & link'));
+        await _settle(tester);
+
         // Fail task link persistence -> UI must NOT show linked task
         notesRepo.shouldThrowOnUpdate = true;
         await tester.tap(find.text('Link Task'));

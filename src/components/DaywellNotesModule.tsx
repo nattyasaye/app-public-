@@ -368,15 +368,25 @@ export function DaywellNotesModule({
   );
   calendarEventsRef.current = effectiveCalendarEvents;
 
+  const isMountedRef = useRef<boolean>(true);
+  const isEditorOpenRef = useRef<boolean>(false);
+
   const applyNotesUpdate = (
     updater: DaywellNote[] | ((prev: DaywellNote[]) => DaywellNote[])
   ) => {
     if (onUpdateNotes) {
       onUpdateNotes(updater);
+    } else if (!isMountedRef.current) {
+      const nextRaw =
+        typeof updater === 'function' ? updater(notesRef.current) : updater;
+      const saved = notesService.saveNotes(nextRaw, { emitSync: true });
+      notesRef.current = saved;
     } else {
       setInternalNotes((prev) => {
         const nextRaw = typeof updater === 'function' ? updater(prev) : updater;
-        return notesService.saveNotes(nextRaw, { emitSync: true });
+        const saved = notesService.saveNotes(nextRaw, { emitSync: true });
+        notesRef.current = saved;
+        return saved;
       });
     }
   };
@@ -419,8 +429,10 @@ export function DaywellNotesModule({
   const [showFilterDrawer, setShowFilterDrawer] = useState<boolean>(false);
   const [showOrganizePanel, setShowOrganizePanel] = useState<boolean>(false);
 
+  const editorPanelRef = useRef<HTMLDivElement | null>(null);
   const contentTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const pendingFocusEditorRef = useRef<boolean>(false);
+  const pendingScrollRestoreRef = useRef<number | null>(null);
   const lastContentSelectionRef = useRef<{ start: number; end: number }>({
     start: 0,
     end: 0,
@@ -646,6 +658,10 @@ export function DaywellNotesModule({
     });
 
   const autosaveTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const commitEditorDraftRef = useRef<
+    () => { noteId: string | null; status: string }
+  >(() => ({ noteId: null, status: 'unchanged' }));
+  isEditorOpenRef.current = isEditorOpen;
 
   const clearAutosaveTimer = () => {
     if (autosaveTimeoutRef.current) {
@@ -655,7 +671,37 @@ export function DaywellNotesModule({
   };
 
   useEffect(() => {
+    isMountedRef.current = true;
+    const flushPendingAutosave = () => {
+      if (isEditorOpenRef.current && autosaveTimeoutRef.current !== null) {
+        commitEditorDraftRef.current();
+      }
+    };
+    const handleVisibilityChange = () => {
+      if (
+        typeof document !== 'undefined' &&
+        document.visibilityState === 'hidden'
+      ) {
+        flushPendingAutosave();
+      }
+    };
+
+    if (typeof window !== 'undefined') {
+      window.addEventListener('pagehide', flushPendingAutosave);
+    }
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibilityChange);
+    }
+
     return () => {
+      isMountedRef.current = false;
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('pagehide', flushPendingAutosave);
+      }
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibilityChange);
+      }
+      flushPendingAutosave();
       clearAutosaveTimer();
       if (feedbackTimerRef.current) clearTimeout(feedbackTimerRef.current);
     };
@@ -797,12 +843,12 @@ export function DaywellNotesModule({
     });
 
     if (preview.status === 'discarded_empty') {
-      setSaveStatus('saved');
+      if (isMountedRef.current) setSaveStatus('saved');
       return { noteId: null, status: 'discarded_empty' };
     }
 
     if (preview.status === 'unchanged') {
-      setSaveStatus('saved');
+      if (isMountedRef.current) setSaveStatus('saved');
       return { noteId: startingNoteId, status: 'unchanged' };
     }
 
@@ -810,7 +856,7 @@ export function DaywellNotesModule({
       startingNoteId ?? preview.note?.id ?? undefined;
     if (assignedId && startingNoteId === null) {
       selectedNoteIdRef.current = assignedId;
-      setSelectedNoteId(assignedId);
+      if (isMountedRef.current) setSelectedNoteId(assignedId);
     }
 
     applyNotesUpdate((prevNotes) => {
@@ -828,12 +874,13 @@ export function DaywellNotesModule({
       return res.notes;
     });
 
-    setSaveStatus('saved');
+    if (isMountedRef.current) setSaveStatus('saved');
     return {
       noteId: assignedId ?? startingNoteId,
       status: preview.status,
     };
   };
+  commitEditorDraftRef.current = commitEditorDraftToNote;
 
   useEffect(() => {
     if (!isEditorOpen) return;
@@ -1665,9 +1712,18 @@ export function DaywellNotesModule({
   };
 
   useLayoutEffect(() => {
+    if (pendingScrollRestoreRef.current !== null && typeof window !== 'undefined') {
+      const targetScrollY = pendingScrollRestoreRef.current;
+      pendingScrollRestoreRef.current = null;
+      window.scrollTo({ top: targetScrollY });
+    }
+
     if (!isEditingBody) return;
     const textarea = contentTextareaRef.current;
     if (!textarea) return;
+
+    textarea.style.height = 'auto';
+    textarea.style.height = `${Math.max(220, textarea.scrollHeight)}px`;
 
     if (pendingFocusEditorRef.current) {
       pendingFocusEditorRef.current = false;
@@ -1684,6 +1740,9 @@ export function DaywellNotesModule({
   }, [editContent, isEditingBody]);
 
   const enterBodyEditing = () => {
+    if (typeof window !== 'undefined') {
+      pendingScrollRestoreRef.current = window.scrollY;
+    }
     pendingFocusEditorRef.current = true;
     const clampedStart = Math.max(
       0,
@@ -1701,6 +1760,9 @@ export function DaywellNotesModule({
   };
 
   const exitBodyEditing = () => {
+    if (typeof window !== 'undefined') {
+      pendingScrollRestoreRef.current = window.scrollY;
+    }
     const textarea = contentTextareaRef.current;
     if (textarea) {
       updateTrackedSelection(
@@ -1798,6 +1860,12 @@ export function DaywellNotesModule({
       e.metaKey ||
       e.altKey
     ) {
+      return;
+    }
+
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      exitBodyEditing();
       return;
     }
 
@@ -2726,7 +2794,8 @@ export function DaywellNotesModule({
 
   const editorPanelSection = (
         /* SHARED LIVE EDITOR PANEL (FULL-SCREEN ON NARROW, DETAIL PANE ON WIDE) */
-        <DaywellCard radius="xl" padding="lg" className="space-y-4 w-full max-w-[720px] mx-auto">
+        <div ref={editorPanelRef}>
+        <DaywellCard radius="xl" padding="lg" className="space-y-3.5 w-full max-w-[740px] mx-auto">
           {/* Editor Top Navigation */}
           <div className="flex items-center justify-between gap-2 flex-wrap border-b border-[var(--dw-divider)] pb-3">
             <div className="flex items-center gap-2">
@@ -3344,23 +3413,23 @@ export function DaywellNotesModule({
                 onKeyUp={(e) => syncTextareaSelection(e.currentTarget)}
                 onMouseUp={(e) => syncTextareaSelection(e.currentTarget)}
                 placeholder="Type your notes here... (Supports Markdown syntax, checklists, and Ethiopian Ge'ez script)"
-                rows={14}
-                className="w-full bg-transparent border-none outline-none text-sm text-[var(--dw-text-primary)] placeholder:text-[var(--dw-text-muted)] font-sans leading-relaxed resize-none"
+                rows={Math.max(8, editContent.split('\n').length + 1)}
+                className="w-full min-h-[220px] overflow-hidden bg-transparent border-none outline-none text-sm text-[var(--dw-text-primary)] placeholder:text-[var(--dw-text-muted)] font-sans leading-relaxed resize-none"
               />
             </div>
           ) : (
-            <div className="space-y-2">
+            <div className="space-y-1.5">
               <div className="flex items-center justify-between gap-2">
                 <span className="dw-type-caption text-[var(--dw-text-muted)]">
-                  Tap text to edit
+                  Click text to edit
                 </span>
                 <button
                   type="button"
                   aria-label="Edit text"
                   onClick={enterBodyEditing}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[var(--dw-radius-sm)] bg-[var(--dw-surface-subtle)] border border-[var(--dw-border)] text-[11px] font-semibold text-[var(--dw-text-primary)] hover:border-[var(--dw-primary)] cursor-pointer"
+                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[var(--dw-radius-sm)] text-[11px] font-semibold text-[var(--dw-primary)] hover:bg-[var(--dw-surface-subtle)] cursor-pointer transition-colors"
                 >
-                  <Pencil className="w-3 h-3 text-[var(--dw-primary)]" />
+                  <Pencil className="w-3 h-3" />
                   <span>Edit text</span>
                 </button>
               </div>
@@ -3440,6 +3509,7 @@ export function DaywellNotesModule({
             </section>
           )}
         </DaywellCard>
+        </div>
   );
 
   return (

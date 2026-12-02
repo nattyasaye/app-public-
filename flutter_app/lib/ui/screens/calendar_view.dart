@@ -2531,6 +2531,76 @@ class _CalendarViewState extends State<CalendarView> {
                   ? '${day.gregorianShortMonthName} ${day.day}'
                   : '${eth.englishMonthName.substring(0, 3)} ${eth.day}';
 
+              final bool hasItems = split.allDayEvents.isNotEmpty ||
+                  split.timedEvents.isNotEmpty ||
+                  dayTasks.isNotEmpty;
+
+              if (!hasItems && !isSelected) {
+                return Container(
+                  decoration: BoxDecoration(
+                    border: Border(
+                      bottom: BorderSide(color: semantic.divider),
+                    ),
+                  ),
+                  child: InkWell(
+                    onTap: () =>
+                        widget.calendarController.setSelectedCalendarDate(day),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: SharedDesignTokens.spacingXs,
+                        vertical: SharedDesignTokens.spacingXs,
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Wrap(
+                              spacing: SharedDesignTokens.spacingXs,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                Text(
+                                  dayHeading,
+                                  style: textTheme.bodyMedium?.copyWith(
+                                    fontWeight: FontWeight.w600,
+                                    color: semantic.textPrimary,
+                                  ),
+                                ),
+                                Text(
+                                  secondaryHeading,
+                                  style: textTheme.labelSmall?.copyWith(
+                                    color: semantic.textMuted,
+                                  ),
+                                ),
+                                if (isToday)
+                                  const DaywellStatusBadge(
+                                    label: 'Today',
+                                    tone: DaywellStatusTone.info,
+                                    showIcon: false,
+                                  ),
+                              ],
+                            ),
+                          ),
+                          Text(
+                            'Free',
+                            style: textTheme.labelSmall?.copyWith(
+                              color: semantic.textMuted,
+                            ),
+                          ),
+                          const SizedBox(width: SharedDesignTokens.spacingXs),
+                          DaywellIconButton(
+                            icon: Icons.add,
+                            iconSize: DaywellIconSize.sm,
+                            tooltip: 'Add event on ${day.toIsoString()}',
+                            onPressed: () => unawaited(
+                              _showEventFormModal(initialDate: day),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              }
+
               return Padding(
                 padding: const EdgeInsets.only(
                   bottom: SharedDesignTokens.spacingSm,
@@ -2587,9 +2657,7 @@ class _CalendarViewState extends State<CalendarView> {
                           ),
                         ],
                       ),
-                      if (split.allDayEvents.isEmpty &&
-                          split.timedEvents.isEmpty &&
-                          dayTasks.isEmpty)
+                      if (!hasItems)
                         Text(
                           'No events or tasks',
                           style: textTheme.bodySmall?.copyWith(
@@ -3665,11 +3733,14 @@ class _CalendarViewState extends State<CalendarView> {
                     return Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        DaywellCard(
-                          color: semantic.surfaceSubtle,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: SharedDesignTokens.spacingCompact,
-                            vertical: SharedDesignTokens.spacingSm,
+                        Container(
+                          padding: const EdgeInsets.only(
+                            bottom: SharedDesignTokens.spacingXs,
+                          ),
+                          decoration: BoxDecoration(
+                            border: Border(
+                              bottom: BorderSide(color: semantic.divider),
+                            ),
                           ),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,

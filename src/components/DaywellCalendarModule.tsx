@@ -1970,6 +1970,52 @@ export function DaywellCalendarModule({
                     ? `${day.gregorianShortMonthName} ${day.day}`
                     : `${eth.englishMonthName.slice(0, 3)} ${eth.day}`;
 
+                const hasItems =
+                  split.allDayEvents.length > 0 ||
+                  split.timedEvents.length > 0 ||
+                  dayTasks.length > 0;
+
+                if (!hasItems && !selectedRow) {
+                  return (
+                    <div
+                      key={dateStr}
+                      onClick={() => setSelectedDateStr(dateStr)}
+                      className="flex items-center justify-between gap-2 px-2 py-1.5 border-b border-[var(--dw-divider)] rounded-[var(--dw-radius-sm)] hover:bg-[var(--dw-surface-subtle)] cursor-pointer transition-colors"
+                    >
+                      <div className="flex items-center flex-wrap gap-1.5 min-w-0">
+                        <span className="text-xs font-semibold text-[var(--dw-text-primary)]">
+                          {primaryHeading}
+                        </span>
+                        <span className="text-[11px] text-[var(--dw-text-muted)]">
+                          {secondaryHeading}
+                        </span>
+                        {todayRow && (
+                          <DaywellStatusBadge
+                            tone="info"
+                            showIcon={false}
+                            label="Today"
+                          />
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="text-[11px] text-[var(--dw-text-muted)]">
+                          Free
+                        </span>
+                        <DaywellIconButton
+                          label={`Add event on ${dateStr}`}
+                          size="compact"
+                          tone="muted"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleOpenCreate(dateStr);
+                          }}
+                          icon={<Plus className="w-3.5 h-3.5" />}
+                        />
+                      </div>
+                    </div>
+                  );
+                }
+
                 return (
                   <DaywellCard
                     key={dateStr}
@@ -2015,9 +2061,7 @@ export function DaywellCalendarModule({
                         icon={<Plus className="w-3.5 h-3.5" />}
                       />
                     </div>
-                    {split.allDayEvents.length === 0 &&
-                    split.timedEvents.length === 0 &&
-                    dayTasks.length === 0 ? (
+                    {!hasItems ? (
                       <div className="text-[11px] text-[var(--dw-text-muted)]">
                         No events or tasks
                       </div>
@@ -2205,11 +2249,7 @@ export function DaywellCalendarModule({
             ariaLabel="Search events and tasks in agenda window"
           />
 
-          <DaywellCard
-            radius="lg"
-            padding="sm"
-            className="!bg-[var(--dw-surface-subtle)] flex flex-wrap items-center justify-between gap-2"
-          >
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--dw-divider)]">
             <div className="flex items-center gap-2 min-w-0">
               <CalendarDays className="w-3.5 h-3.5 text-[var(--dw-primary)] shrink-0" />
               <div className="text-xs min-w-0">
@@ -2281,7 +2321,7 @@ export function DaywellCalendarModule({
                 icon={<ChevronRight className="w-4 h-4" />}
               />
             </div>
-          </DaywellCard>
+          </div>
 
           {agendaTimeline.entries.length === 0 ? (
             <DaywellEmptyState

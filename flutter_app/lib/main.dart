@@ -216,6 +216,16 @@ class _MainDaywellScreenState extends State<MainDaywellScreen>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if ((state == AppLifecycleState.inactive ||
+            state == AppLifecycleState.paused) &&
+        mounted &&
+        _state.isInitialized &&
+        !_state.isDisposed) {
+      final flush = _flushNotesPendingEdits;
+      if (flush != null) {
+        unawaited(flush());
+      }
+    }
     if (state == AppLifecycleState.resumed &&
         mounted &&
         _state.isInitialized &&

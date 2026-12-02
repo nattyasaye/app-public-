@@ -269,6 +269,9 @@ void main() {
         await tester.tap(find.text('Formatting Check'));
         await tester.pumpAndSettle();
 
+        await tester.tap(find.text('Edit text'));
+        await tester.pumpAndSettle();
+
         const expectedTooltips = <String>[
           'Heading 2',
           'Bold',
@@ -322,11 +325,11 @@ void main() {
         await tester.pumpAndSettle();
         expect(repo.store['note-n22-1']?.content, 'Hello world\n1. First item');
 
-        // 5. Switch to Preview and back to Write without modifying raw Markdown
-        await tester.tap(find.text('Preview'));
+        // 5. Return to reading view and re-enter inline editing without modifying raw Markdown
+        await tester.tap(find.text('Finish editing'));
         await tester.pumpAndSettle();
         expect(find.byType(NoteMarkdownPreview), findsOneWidget);
-        await tester.tap(find.text('Write'));
+        await tester.tap(find.text('Edit text'));
         await tester.pumpAndSettle();
         expect(
           tester
@@ -363,6 +366,9 @@ void main() {
         await tester.pumpAndSettle();
 
         await tester.tap(find.text('Smart List Check'));
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('Edit text'));
         await tester.pumpAndSettle();
 
         final bodyFieldFinder = find.byType(TextField).last;

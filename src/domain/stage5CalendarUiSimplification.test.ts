@@ -147,4 +147,14 @@ describe('STAGE 5A — CALENDAR UI SIMPLIFICATION', () => {
     assert.equal(/\bColors\.[a-zA-Z0-9_]+/.test(flutterCalendarSrc), false);
     assert.equal(/\bColors\.[a-zA-Z0-9_]+/.test(flutterRhythmSrc), false);
   });
+
+  it('5. Compact Week empty days render streamlined Free hairline rows and Agenda window avoids heavy card chrome', () => {
+    const webSrc = readRepoFile('src/components/DaywellCalendarModule.tsx');
+    const flutterSrc = readRepoFile('flutter_app/lib/ui/screens/calendar_view.dart');
+
+    assert.ok(webSrc.includes('!hasItems && !selectedRow'));
+    assert.ok(webSrc.includes('>Free<') || webSrc.includes('Free\n'));
+    assert.ok(flutterSrc.includes('if (!hasItems && !isSelected)'));
+    assert.ok(flutterSrc.includes("'Free'"));
+  });
 });

@@ -235,9 +235,6 @@ void main() {
         await tester.tap(find.text('Checklist Note'));
         await tester.pumpAndSettle();
 
-        await tester.tap(find.text('Preview'));
-        await tester.pumpAndSettle();
-
         expect(find.byType(NoteMarkdownPreview), findsOneWidget);
         expect(find.byTooltip('Mark item complete'), findsOneWidget);
         expect(find.byTooltip('Mark item incomplete'), findsOneWidget);
@@ -273,8 +270,8 @@ void main() {
         ].join('\n');
         expect(repo.store['note-n23-1']?.content, expectedAfterPreview);
 
-        // Switch back to Write — exact source intact
-        await tester.tap(find.text('Write'));
+        // Tap Edit text — exact source intact
+        await tester.tap(find.text('Edit text'));
         await tester.pumpAndSettle();
         expect(
           tester
@@ -313,6 +310,9 @@ void main() {
         await tester.tap(find.text('Write Toggle Note'));
         await tester.pumpAndSettle();
 
+        await tester.tap(find.text('Edit text'));
+        await tester.pumpAndSettle();
+
         final bodyFieldFinder = find.byType(TextField).last;
         final bodyController =
             tester.widget<TextField>(bodyFieldFinder).controller!;
@@ -339,8 +339,8 @@ void main() {
             const TextSelection.collapsed(offset: 22));
         expect(find.text('Checked'), findsOneWidget);
 
-        // Immediately switch to Preview before debounce completes — unsaved edit & checked state preserved
-        await tester.tap(find.text('Preview'));
+        // Immediately finish editing before debounce completes — unsaved edit & checked state preserved
+        await tester.tap(find.text('Finish editing'));
         await tester.pumpAndSettle();
         expect(find.textContaining('Intro edited'), findsOneWidget);
         expect(find.byTooltip('Mark item incomplete'), findsOneWidget);

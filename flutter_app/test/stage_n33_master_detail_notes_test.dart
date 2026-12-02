@@ -196,6 +196,9 @@ void main() {
         // Full-screen route pushed with Back button
         expect(find.byType(BackButton), findsOneWidget);
 
+        await tester.tap(find.text('Edit text'));
+        await tester.pumpAndSettle();
+
         final bodyField = find.widgetWithText(
           TextField,
           'Initial architecture notes.\n\nSee [[Beta Roadmap]].',
@@ -244,7 +247,9 @@ void main() {
         expect(find.text('Select a note to read or edit'), findsNothing);
         expect(find.byIcon(Icons.arrow_right_rounded), findsOneWidget);
 
-        // Edit title & content without waiting 600ms debounce, then tap same card -> draft preserved
+        // Tap Edit text to edit body inline without waiting 600ms debounce, then tap same card -> draft preserved
+        await tester.tap(find.text('Edit text'));
+        await tester.pumpAndSettle();
         final bodyField = find.widgetWithText(
           TextField,
           'Initial architecture notes.\n\nSee [[Beta Roadmap]].',
@@ -297,6 +302,8 @@ void main() {
         await tester.pumpAndSettle();
 
         await tester.tap(find.text('Alpha Architecture'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Edit text'));
         await tester.pumpAndSettle();
 
         repo.failUpdates = true;
@@ -357,10 +364,8 @@ void main() {
         expect(find.text('Alpha Architecture'), findsOneWidget);
         expect(find.text('Beta Roadmap'), findsNothing);
 
-        // Select Alpha and switch to Preview to follow [[Beta Roadmap]] internal link
+        // Select Alpha (opens directly in reading view) and follow [[Beta Roadmap]] internal link
         await tester.tap(find.text('Alpha Architecture'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Preview'));
         await tester.pumpAndSettle();
 
         await tester.tap(find.text('Beta Roadmap', findRichText: true).first);

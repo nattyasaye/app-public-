@@ -427,7 +427,7 @@ void main() {
     );
 
     testWidgets(
-      'Note editor complies with Daywell typography, grouped formatting toolbar, DaywellTextField tag dialog, Preview & Backlinks',
+      'Note editor complies with Daywell typography, grouped formatting toolbar, DaywellTextField tag dialog, continuous Reading/Editing & Backlinks',
       (WidgetTester tester) async {
         final notesRepo = _InMemoryNotesRepository();
         for (final n in _sampleNotes()) {
@@ -447,15 +447,18 @@ void main() {
         await tester.tap(find.text('Project Roadmap'));
         await tester.pumpAndSettle();
 
-        // Write mode checks: save status pill, tooltips, 2 TextFields, VerticalDividers in grouped toolbar
+        // Continuous reading open checks: save status pill, tooltips, title TextField, NoteMarkdownPreview, Backlinks
         expect(find.text('Saved'), findsOneWidget);
-        expect(find.byType(TextField), findsNWidgets(2));
+        expect(find.byType(TextField), findsOneWidget);
+        expect(find.byType(NoteMarkdownPreview), findsOneWidget);
+        expect(find.text('BACKLINKS (1)'), findsOneWidget);
         expect(find.byTooltip('Pin note'), findsOneWidget);
         expect(find.byTooltip('Favorite note'), findsOneWidget);
         expect(find.byTooltip('Copy note'), findsOneWidget);
-        expect(find.byType(VerticalDivider), findsNWidgets(2));
 
-        // Add Tag dialog uses DaywellTextField and DaywellButton
+        // Expand Organize & link and verify Add Tag dialog uses DaywellTextField and DaywellButton
+        await tester.tap(find.text('Organize & link'));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Add Tag'));
         await tester.pumpAndSettle();
         expect(find.byType(DaywellTextField), findsOneWidget);
@@ -464,10 +467,16 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('#flutter_ui'), findsOneWidget);
 
-        // Switch to Preview: 0 TextFields, NoteMarkdownPreview, BACKLINKS (1)
-        await tester.tap(find.text('Preview'));
+        // Enter inline editing: 2 TextFields and grouped formatting toolbar VerticalDividers
+        await tester.tap(find.text('Edit text'));
         await tester.pumpAndSettle();
-        expect(find.byType(TextField), findsNothing);
+        expect(find.byType(TextField), findsNWidgets(2));
+        expect(find.byType(VerticalDivider), findsNWidgets(2));
+
+        // Finish editing back to reading layout: 1 title TextField, NoteMarkdownPreview, BACKLINKS (1)
+        await tester.tap(find.text('Finish editing'));
+        await tester.pumpAndSettle();
+        expect(find.byType(TextField), findsOneWidget);
         expect(find.byType(NoteMarkdownPreview), findsOneWidget);
         expect(find.text('BACKLINKS (1)'), findsOneWidget);
         expect(
