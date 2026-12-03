@@ -112,6 +112,11 @@ typedef SmsDraftEditOverride = ({
   String? destinationAccountId,
 });
 
+typedef MatchedPendingTransferPairsResult = ({
+  List<MatchedPendingTransferPair> pairs,
+  Set<String> pairedDraftIds,
+});
+
 class FinanceReconciliationHelper {
   static DateTime _draftSortTimestamp(FinanceSmsDraftModel draft) {
     return (draft.transactionTimestampUtc ?? draft.receivedAtUtc).toUtc();
@@ -280,10 +285,7 @@ class FinanceReconciliationHelper {
   /// Groups genuinely matched pending transfer pairs 1-to-1 within the existing
   /// 48h window without grouping unrelated equal-amount expenses/incomes or
   /// ambiguous multi-candidate matches.
-  static ({
-    List<MatchedPendingTransferPair> pairs,
-    Set<String> pairedDraftIds,
-  }) buildMatchedPendingTransferPairs({
+  static MatchedPendingTransferPairsResult buildMatchedPendingTransferPairs({
     required List<FinanceSmsDraftModel> drafts,
     required List<AccountModel> accounts,
     Map<String, SmsDraftEditOverride> editOverrides = const {},
@@ -518,11 +520,10 @@ class FinanceReconciliationHelper {
       if (other.principalCents != draft.principalCents) continue;
       if (!_areDraftsWithin48Hours(draft, other)) continue;
 
-      final oppositeDirection =
-          (other.direction == SmsDirection.outgoing &&
-                  draft.direction == SmsDirection.incoming) ||
-              (other.direction == SmsDirection.incoming &&
-                  draft.direction == SmsDirection.outgoing);
+      final oppositeDirection = (other.direction == SmsDirection.outgoing &&
+              draft.direction == SmsDirection.incoming) ||
+          (other.direction == SmsDirection.incoming &&
+              draft.direction == SmsDirection.outgoing);
       if (!oppositeDirection) continue;
 
       if (entries != null) {
@@ -705,8 +706,11 @@ class FinanceReconciliationHelper {
       isMatchedApprovedTransferCounterpart = true;
       linkedApprovedDraftId = matchedApprovedTransfer.approvedDraft.id;
       linkedApprovedEntryId = matchedApprovedTransfer.approvedEntryId;
+      final approvedProvider =
+          matchedApprovedTransfer.approvedDraft.provider.displayName;
+      final approvedId = matchedApprovedTransfer.approvedEntryId;
       possiblePair =
-          'Already recorded by an already-approved ${matchedApprovedTransfer.approvedDraft.provider.displayName} transfer (${matchedApprovedTransfer.approvedEntryId}). Ignore this alert to remove it from Inbox without posting a duplicate.';
+          'Already recorded by an already-approved $approvedProvider transfer ($approvedId). Ignore this alert to remove it from Inbox without posting a duplicate.';
       warnings.add(possiblePair);
     } else if (!nonLedgerNotice && draft.principalCents > 0) {
       for (final other in allDrafts) {
@@ -753,13 +757,15 @@ class FinanceReconciliationHelper {
         }
 
         if (oppositeDir || sameProvider) {
+          final otherProvider = other.provider.displayName;
+          final otherStatus = other.status.dbValue.replaceAll('_', ' ');
           if (oppositeDir) {
             possiblePair = other.status == SmsDraftStatus.approved
-                ? 'Possible transfer pair with an already-approved ${other.provider.displayName} draft. Ignore this draft if the transfer is already recorded.'
-                : 'Possible transfer pair with a ${other.provider.displayName} draft (${other.status.dbValue.replaceAll('_', ' ')}). Verify to avoid double counting.';
+                ? 'Possible transfer pair with an already-approved $otherProvider draft. Ignore this draft if the transfer is already recorded.'
+                : 'Possible transfer pair with a $otherProvider draft ($otherStatus). Verify to avoid double counting.';
           } else {
             possiblePair =
-                'Similar ${other.provider.displayName} draft with the same amount exists nearby. Check for duplicates.';
+                'Similar $otherProvider draft with the same amount exists nearby. Check for duplicates.';
           }
           warnings.add(possiblePair);
           break;
