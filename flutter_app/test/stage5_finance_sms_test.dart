@@ -67,7 +67,7 @@ void main() {
 
         // Conflicting trailing digits MUST NOT auto-match single BOA account,
         // while a digitless generic BOA account still matches.
-        final boaConflictingAccount = FinanceSmsParsers.parseFinancialSmsMessage(
+        final boaConflict = FinanceSmsParsers.parseFinancialSmsMessage(
           'Your account 1****4321 was debited with ETB 250.00 for Grocery. Available Balance: ETB 7,750.00.',
           receivedAtUtc: receivedAt,
           accounts: <AccountModel>[
@@ -80,7 +80,7 @@ void main() {
             ),
           ],
         );
-        expect(boaConflictingAccount.draft?.suggestedAccountId, isNull);
+        expect(boaConflict.draft?.suggestedAccountId, isNull);
 
         final boaGenericAccount = FinanceSmsParsers.parseFinancialSmsMessage(
           'Your account 1****4321 was debited with ETB 250.00 for Grocery. Available Balance: ETB 7,750.00.',
@@ -95,10 +95,7 @@ void main() {
             ),
           ],
         );
-        expect(
-          boaGenericAccount.draft?.suggestedAccountId,
-          'acc-boa-generic',
-        );
+        expect(boaGenericAccount.draft?.suggestedAccountId, 'acc-boa-generic');
 
         // BOA POS lock MUST NOT become an expense draft
         final boaPosLock = FinanceSmsParsers.parseFinancialSmsMessage(
