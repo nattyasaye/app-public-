@@ -534,8 +534,8 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
     setState(() {
       _isBusy = false;
       if (entry == null) {
-        _draftErrors[draft.id] = widget.controller.state.errorMessage ??
-            'Failed to save SMS draft.';
+        _draftErrors[draft.id] =
+            widget.controller.state.errorMessage ?? 'Failed to save SMS draft.';
         return;
       }
       _confirmDuplicateDraftId = null;
