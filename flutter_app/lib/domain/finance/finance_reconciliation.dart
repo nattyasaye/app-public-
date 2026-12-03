@@ -115,7 +115,8 @@ class FinanceReconciliationHelper {
     FinanceSmsDraftModel a,
     FinanceSmsDraftModel b,
   ) {
-    final diff = _draftSortTimestamp(a).difference(_draftSortTimestamp(b)).abs();
+    final diff =
+        _draftSortTimestamp(a).difference(_draftSortTimestamp(b)).abs();
     return diff <= const Duration(hours: 48);
   }
 
@@ -367,7 +368,8 @@ class FinanceReconciliationHelper {
       }
 
       final srcId = effectiveAccountOf(outDraft);
-      final rawDestId = effectiveDestOf(outDraft) ?? effectiveAccountOf(inDraft);
+      final rawDestId =
+          effectiveDestOf(outDraft) ?? effectiveAccountOf(inDraft);
       final destId =
           (rawDestId != null && rawDestId != srcId) ? rawDestId : null;
 

@@ -1982,7 +1982,9 @@ class FinanceSmsParsers {
       return 'Account transfer';
     }
     if (draft.direction == SmsDirection.incoming) return 'Incoming deposit';
-    if (draft.direction == SmsDirection.outgoing) return 'Payment or withdrawal';
+    if (draft.direction == SmsDirection.outgoing) {
+      return 'Payment or withdrawal';
+    }
     return '${draft.provider.displayName} message';
   }
 

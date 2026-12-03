@@ -187,7 +187,8 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
     final pool = finalType == SmsSuggestedTransactionType.transfer
         ? transferableAccounts
         : spendableAccounts;
-    final safeAcc = FinanceReconciliationHelper.resolveSafeDraftAccountSelection(
+    final safeAcc =
+        FinanceReconciliationHelper.resolveSafeDraftAccountSelection(
       draft,
       pool,
     );
@@ -339,8 +340,9 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
     final cleanPayee = values.payee.trim();
     final clearDest = values.destinationAccountId == null ||
         values.destinationAccountId!.trim().isEmpty;
-    final clearPayee = values.finalType != SmsSuggestedTransactionType.transfer &&
-        cleanPayee.isEmpty;
+    final clearPayee =
+        values.finalType != SmsSuggestedTransactionType.transfer &&
+            cleanPayee.isEmpty;
 
     final updated = await widget.controller.updateSmsDraftReview(
       draftId: draft.id,
@@ -526,7 +528,8 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
       }
       _actionBanner = _InSheetActionBanner(
         tone: DaywellStatusTone.info,
-        message: customMessage ?? 'Ignored ${draft.provider.displayName} alert.',
+        message:
+            customMessage ?? 'Ignored ${draft.provider.displayName} alert.',
         undoDraftId: draft.id,
       );
     });
@@ -1341,7 +1344,9 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
           const Divider(height: SharedDesignTokens.spacingMd),
           Text(
             'Transaction Type',
-            style: textTheme.labelMedium?.copyWith(color: semantic.textSecondary),
+            style: textTheme.labelMedium?.copyWith(
+              color: semantic.textSecondary,
+            ),
           ),
           const SizedBox(height: SharedDesignTokens.spacingXs),
           SegmentedButton<SmsSuggestedTransactionType>(
@@ -1418,7 +1423,8 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                 : (working.finalType == SmsSuggestedTransactionType.income
                     ? 'Deposit into account'
                     : 'Paid from account'),
-            hintText: pool.isEmpty ? 'No active ETB account' : 'Select account...',
+            hintText:
+                pool.isEmpty ? 'No active ETB account' : 'Select account...',
             value: pool.any((a) => a.id == working.accountId)
                 ? working.accountId
                 : null,
@@ -1481,7 +1487,9 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
             const SizedBox(height: SharedDesignTokens.spacingXs),
             Text(
               'Money moves out of $fromName and into $toName.',
-              style: textTheme.bodySmall?.copyWith(color: semantic.textSecondary),
+              style: textTheme.bodySmall?.copyWith(
+                color: semantic.textSecondary,
+              ),
             ),
             const SizedBox(height: SharedDesignTokens.spacingSm),
           ] else ...[
@@ -1521,8 +1529,9 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
             children: [
               Text(
                 'Date: ${SharedDateFormatter.formatDual(working.occurrenceDate, useAmharic: false)}',
-                style:
-                    textTheme.bodySmall?.copyWith(color: semantic.textSecondary),
+                style: textTheme.bodySmall?.copyWith(
+                  color: semantic.textSecondary,
+                ),
               ),
               DaywellButton(
                 label: 'Change Date',
@@ -1566,7 +1575,9 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
             const SizedBox(height: SharedDesignTokens.spacingSm),
             Text(
               'Linked to approved transfer (${matchedApprovedInEdit.approvedEntryId}). Save keeps local notes only; approval is disabled to prevent duplicate posting.',
-              style: textTheme.bodySmall?.copyWith(color: semantic.textSecondary),
+              style: textTheme.bodySmall?.copyWith(
+                color: semantic.textSecondary,
+              ),
             ),
           ],
           const SizedBox(height: SharedDesignTokens.spacingCompact),
@@ -2217,7 +2228,9 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
             const Divider(height: SharedDesignTokens.spacingMd),
             Text(
               'Saved ledger entry: ${draft.approvedEntryId}',
-              style: textTheme.bodySmall?.copyWith(color: semantic.textSecondary),
+              style: textTheme.bodySmall?.copyWith(
+                color: semantic.textSecondary,
+              ),
             ),
           ],
         ],

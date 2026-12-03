@@ -970,7 +970,8 @@ void main() {
         expect(ledgerEntriesAfterApprove.length, 1);
 
         // Counterpart is explicitly marked as already represented and cannot create a duplicate transfer
-        final counterpartIssues = FinanceReconciliationHelper.classifyDraftIssues(
+        final counterpartIssues =
+            FinanceReconciliationHelper.classifyDraftIssues(
           draft: pendingCounterpart,
           allDrafts: draftsAfterApprove,
           accounts: accountsAfterApprove,
@@ -1009,7 +1010,10 @@ void main() {
           entries: ledgerEntriesAfterApprove,
           postings: ledgerPostingsAfterApprove,
         );
-        expect(restoredCounterpartIssues.isMatchedApprovedTransferCounterpart, isTrue);
+        expect(
+          restoredCounterpartIssues.isMatchedApprovedTransferCounterpart,
+          isTrue,
+        );
         await expectLater(
           () => repo.approveSmsDraft(
             draftId: tbLeg.id,
@@ -1041,7 +1045,10 @@ void main() {
           entries: await repo.getJournalEntries(),
           postings: await repo.getAllPostings(),
         );
-        expect(issuesAfterSnapshotRestore.isMatchedApprovedTransferCounterpart, isFalse);
+        expect(
+          issuesAfterSnapshotRestore.isMatchedApprovedTransferCounterpart,
+          isFalse,
+        );
       },
     );
 
