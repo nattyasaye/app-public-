@@ -24,6 +24,7 @@ import 'ui/shell/daywell_app_shell.dart';
 import 'ui/shell/daywell_shell_routes.dart';
 import 'ui/shell/daywell_shell_status_view.dart';
 import 'ui/shell/daywell_theme_controller.dart';
+import 'ui/widgets/notes/appflowy_markdown_codec.dart';
 import 'ui/widgets/quick_capture_dialog.dart';
 import 'ui/widgets/shared_ui_widgets.dart';
 
@@ -120,6 +121,7 @@ class _DaywellAppState extends State<DaywellApp> {
             GlobalMaterialLocalizations.delegate,
             GlobalWidgetsLocalizations.delegate,
             GlobalCupertinoLocalizations.delegate,
+            DaywellAppFlowyEditorLocalizationsDelegate(),
           ],
           supportedLocales: const [
             Locale('en', 'US'),

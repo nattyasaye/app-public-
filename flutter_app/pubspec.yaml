@@ -4,8 +4,8 @@ publish_to: "none"
 version: 1.0.2+3
 
 environment:
-  sdk: ">=3.3.0 <4.0.0"
-  flutter: ">=3.19.0"
+  sdk: ">=3.6.0 <4.0.0"
+  flutter: ">=3.32.0"
 
 dependencies:
   flutter:
@@ -27,7 +27,9 @@ dependencies:
 
   # UI & Design System
   material_color_utilities: ^0.11.1
-  intl: ^0.19.0
+  intl: ^0.20.2
+  appflowy_editor: ^6.2.0
+  markdown: ^7.2.1
 
   # Security & Encryption (AES-GCM-256 + PBKDF2 for backups)
   cryptography: ^2.7.1
@@ -36,7 +38,7 @@ dependencies:
   # Platform Services (Local Notifications & Sharing)
   flutter_local_notifications: ^17.1.0
   timezone: ^0.9.2
-  share_plus: ^8.0.3
+  share_plus: ^10.1.4
 
 dev_dependencies:
   flutter_test:

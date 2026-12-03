@@ -49,10 +49,10 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Set up Flutter SDK (3.24.5)
+      - name: Set up Flutter SDK (3.32.8)
         uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.24.5'
+          flutter-version: '3.32.8'
           channel: 'stable'
           cache: true
 
@@ -112,10 +112,10 @@ jobs:
           }
           EOF
 
-      - name: Set up Flutter SDK (3.24.5)
+      - name: Set up Flutter SDK (3.32.8)
         uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.24.5'
+          flutter-version: '3.32.8'
           channel: 'stable'
           cache: true
 

@@ -1,0 +1,187 @@
+{
+  "version": "1.0.0",
+  "stage": "N6B",
+  "description": "Shared cross-platform Markdown interoperability fixtures for Daywell Notes Stage N6B (TipTap v3 on Web and AppFlowy Editor on Flutter).",
+  "fixtures": [
+    {
+      "id": "amharic_and_geez_prose",
+      "description": "UTF-8 Amharic and Ge'ez text with Ethiopic punctuation (። ፣ ፤) and inline styles",
+      "markdown": "# የሳምንቱ እቅድ\n\nዛሬ **አስፈላጊ** ስራዎችን እንጨርሳለን፤ *ትኩረት* እና ~~የቆየ እቅድ~~ ተለይተዋል።\n\nይህ <u>የተሰመረበት</u> ቃል ከ[[የቤተሰብ በጀት]] ጋር ይገናኛል።",
+      "expectedPlainTextSubstrings": [
+        "የሳምንቱ እቅድ",
+        "አስፈላጊ",
+        "ትኩረት",
+        "የቤተሰብ በጀት"
+      ],
+      "expectedInternalLinks": [
+        "የቤተሰብ በጀት"
+      ],
+      "expectedExternalLinks": [],
+      "expectedChecklistStates": [],
+      "expectedHeadingLevels": [1],
+      "requiresTable": false,
+      "requiresCodeBlock": false,
+      "requiresQuote": false,
+      "requiresDivider": false,
+      "requiresUnderline": true
+    },
+    {
+      "id": "headings_dividers_and_quotes",
+      "description": "Headings H1-H3, horizontal divider, and multi-line blockquote with inline formatting",
+      "markdown": "# Heading One\n\n## Heading Two\n\n### Heading Three\n\n> First quoted line with **bold** and *italic*.\n> Second quoted line linking [[Project Review]].\n\n---\n\nAfter divider paragraph.",
+      "expectedPlainTextSubstrings": [
+        "Heading One",
+        "Heading Two",
+        "Heading Three",
+        "First quoted line",
+        "Project Review",
+        "After divider paragraph."
+      ],
+      "expectedInternalLinks": [
+        "Project Review"
+      ],
+      "expectedExternalLinks": [],
+      "expectedChecklistStates": [],
+      "expectedHeadingLevels": [1, 2, 3],
+      "requiresTable": false,
+      "requiresCodeBlock": false,
+      "requiresQuote": true,
+      "requiresDivider": true,
+      "requiresUnderline": false
+    },
+    {
+      "id": "nested_lists_and_checklists",
+      "description": "Bulleted list, numbered list, nested items, and checked/unchecked checklists",
+      "markdown": "- Parent bullet\n  - Nested bullet\n\n1. First step\n   1. Sub step\n2. Second step\n\n- [ ] Pending item with [[Task Roadmap]]\n- [x] Completed item with ~~old draft~~",
+      "expectedPlainTextSubstrings": [
+        "Parent bullet",
+        "Nested bullet",
+        "First step",
+        "Sub step",
+        "Second step",
+        "Pending item with Task Roadmap",
+        "Completed item with old draft"
+      ],
+      "expectedInternalLinks": [
+        "Task Roadmap"
+      ],
+      "expectedExternalLinks": [],
+      "expectedChecklistStates": [false, true],
+      "expectedHeadingLevels": [],
+      "requiresTable": false,
+      "requiresCodeBlock": false,
+      "requiresQuote": false,
+      "requiresDivider": false,
+      "requiresUnderline": false
+    },
+    {
+      "id": "gfm_table_and_amharic_cells",
+      "description": "GFM table with header row, Amharic text, inline formatting, and internal/external links",
+      "markdown": "| Item | Status | Notes |\n| --- | --- | --- |\n| Budget | **Active** | See [[Monthly Ledger]] |\n| ሰነድ | *Ready* | [Daywell Guide](https://example.org/guide) |",
+      "expectedPlainTextSubstrings": [
+        "Item",
+        "Status",
+        "Notes",
+        "Budget",
+        "Monthly Ledger",
+        "ሰነድ",
+        "Daywell Guide"
+      ],
+      "expectedInternalLinks": [
+        "Monthly Ledger"
+      ],
+      "expectedExternalLinks": [
+        {
+          "label": "Daywell Guide",
+          "url": "https://example.org/guide"
+        }
+      ],
+      "expectedChecklistStates": [],
+      "expectedHeadingLevels": [],
+      "requiresTable": true,
+      "expectedTableHeaders": ["Item", "Status", "Notes"],
+      "expectedTableRows": [
+        ["Budget", "Active", "See Monthly Ledger"],
+        ["ሰነድ", "Ready", "Daywell Guide"]
+      ],
+      "requiresCodeBlock": false,
+      "requiresQuote": false,
+      "requiresDivider": false,
+      "requiresUnderline": false
+    },
+    {
+      "id": "internal_links_external_links_and_code",
+      "description": "Distinguishes Daywell [[Note Title]] links from external links and literal code tokens",
+      "markdown": "Read [[Architecture_Overview]] and **[[Q4 Goals]]**, or visit [Docs](https://daywell.example/docs) and `[[NotALink]]`.\n\n```dart\nfinal token = '[[FenceLiteral]]';\nfinal text = 'AT&T & Daywell';\n```",
+      "expectedPlainTextSubstrings": [
+        "Architecture_Overview",
+        "Q4 Goals",
+        "Docs",
+        "[[NotALink]]",
+        "[[FenceLiteral]]"
+      ],
+      "expectedInternalLinks": [
+        "Architecture_Overview",
+        "Q4 Goals"
+      ],
+      "expectedExternalLinks": [
+        {
+          "label": "Docs",
+          "url": "https://daywell.example/docs"
+        }
+      ],
+      "expectedChecklistStates": [],
+      "expectedHeadingLevels": [],
+      "requiresTable": false,
+      "requiresCodeBlock": true,
+      "expectedCodeBlocks": [
+        {
+          "language": "dart",
+          "code": "final token = '[[FenceLiteral]]';\nfinal text = 'AT&T & Daywell';"
+        }
+      ],
+      "requiresQuote": false,
+      "requiresDivider": false,
+      "requiresUnderline": false
+    },
+    {
+      "id": "comprehensive_daywell_note",
+      "description": "Realistic bilingual Daywell note combining headings, checklist, table, quote, divider, underline, external link, and [[Note Title]]",
+      "markdown": "# የሳምንቱ ማስታወሻ\n\nReview [[Sprint Checklist]] and <u>key highlights</u> with [Reference](https://example.org/ref).\n\n- [ ] Confirm ETB ledger balance\n- [x] Sync with [[Q3 Summary]]\n\n> Focus on offline reliability first.\n\n---\n\n| Area | Owner |\n| --- | --- |\n| Notes | **N6B** |\n| ፋይናንስ | *Ready* |",
+      "expectedPlainTextSubstrings": [
+        "የሳምንቱ ማስታወሻ",
+        "Sprint Checklist",
+        "key highlights",
+        "Reference",
+        "Confirm ETB ledger balance",
+        "Q3 Summary",
+        "Focus on offline reliability first.",
+        "Notes",
+        "N6B",
+        "ፋይናንስ"
+      ],
+      "expectedInternalLinks": [
+        "Sprint Checklist",
+        "Q3 Summary"
+      ],
+      "expectedExternalLinks": [
+        {
+          "label": "Reference",
+          "url": "https://example.org/ref"
+        }
+      ],
+      "expectedChecklistStates": [false, true],
+      "expectedHeadingLevels": [1],
+      "requiresTable": true,
+      "expectedTableHeaders": ["Area", "Owner"],
+      "expectedTableRows": [
+        ["Notes", "N6B"],
+        ["ፋይናንስ", "Ready"]
+      ],
+      "requiresCodeBlock": false,
+      "requiresQuote": true,
+      "requiresDivider": true,
+      "requiresUnderline": true
+    }
+  ]
+}
