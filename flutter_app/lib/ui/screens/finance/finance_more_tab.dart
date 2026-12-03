@@ -76,6 +76,57 @@ class _FinanceMoreTabState extends State<FinanceMoreTab> {
     return ListView(
       padding: const EdgeInsets.all(SharedDesignTokens.spacingMd),
       children: [
+        // 0. Top-level SMS Drafts Inbox entry point
+        DaywellCard(
+          padding: const EdgeInsets.all(SharedDesignTokens.spacingMd),
+          child: Row(
+            children: [
+              Icon(
+                Icons.sms_outlined,
+                color: semantic.primary,
+              ),
+              const SizedBox(width: SharedDesignTokens.spacingSm),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'SMS Drafts',
+                      style: textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      state.pendingSmsDraftCount > 0
+                          ? '${state.pendingSmsDraftCount} pending CBE, Telebirr, or BOA alert(s) to review'
+                          : 'Review and import bank or Telebirr SMS alerts safely',
+                      style: textTheme.bodySmall?.copyWith(
+                        color: semantic.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: SharedDesignTokens.spacingSm),
+              DaywellButton(
+                label: state.pendingSmsDraftCount > 0
+                    ? 'SMS Drafts (${state.pendingSmsDraftCount})'
+                    : 'Open SMS Drafts',
+                variant: state.pendingSmsDraftCount > 0
+                    ? DaywellButtonVariant.secondary
+                    : DaywellButtonVariant.outlined,
+                size: DaywellButtonSize.compact,
+                onPressed: () => FinanceSmsDraftsSheet.show(
+                  context,
+                  controller: widget.controller,
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: SharedDesignTokens.spacingMd),
+
         // 1. Planning: Budgets, Bills, Goals & People
         DaywellCard(
           padding: const EdgeInsets.all(SharedDesignTokens.spacingMd),
@@ -268,7 +319,7 @@ class _FinanceMoreTabState extends State<FinanceMoreTab> {
                   children: [
                     DaywellButton(
                       label: state.pendingSmsDraftCount > 0
-                          ? 'Review SMS Drafts (${state.pendingSmsDraftCount})'
+                          ? 'SMS Drafts (${state.pendingSmsDraftCount})'
                           : 'Open SMS Drafts',
                       variant: DaywellButtonVariant.outlined,
                       size: DaywellButtonSize.compact,
@@ -420,7 +471,7 @@ class _FinanceMoreTabState extends State<FinanceMoreTab> {
                       onPressed: widget.onOpenReports,
                     ),
                   DaywellButton(
-                    label: 'SMS Drafts & Scanning',
+                    label: 'SMS Drafts',
                     leadingIcon: Icons.sms_outlined,
                     variant: DaywellButtonVariant.outlined,
                     size: DaywellButtonSize.compact,

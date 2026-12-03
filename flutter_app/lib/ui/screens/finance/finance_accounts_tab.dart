@@ -164,7 +164,7 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
             title: '$discrepancyCount account(s) differ from latest SMS',
             message:
                 'Imported SMS balances never overwrite your recorded balances automatically. Open an account to compare details or add a missing entry.',
-            actionLabel: 'Review SMS',
+            actionLabel: 'SMS Drafts',
             onActionPressed: () => FinanceSmsDraftsSheet.show(
               context,
               controller: widget.controller,
@@ -778,7 +778,7 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
                         runSpacing: SharedDesignTokens.spacingXs,
                         children: [
                           DaywellButton(
-                            label: 'Review SMS Drafts',
+                            label: 'SMS Drafts',
                             variant: DaywellButtonVariant.outlined,
                             size: DaywellButtonSize.compact,
                             onPressed: () {

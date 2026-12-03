@@ -4711,6 +4711,7 @@ class DriftFinanceRepository implements IFinanceRepository {
   }) async {
     return _db.transaction(() async {
       final estimatedIds = await _readEstimatedDateDraftIds();
+      final reviewEdits = await _readDraftReviewEdits();
       final allRows = await (_db.select(_db.smsDraftsTable)
             ..orderBy([
               (tbl) => OrderingTerm.desc(tbl.receivedAtUtc),
@@ -4739,6 +4740,7 @@ class DriftFinanceRepository implements IFinanceRepository {
         final mapped = _mapSmsDraftRow(
           row,
           isDateEstimated: estimatedIds.contains(row.id),
+          reviewEdit: reviewEdits[row.id],
         );
         if (mapped.status == SmsDraftStatus.needsReview ||
             mapped.status == SmsDraftStatus.unrecognized) {
@@ -4799,6 +4801,7 @@ class DriftFinanceRepository implements IFinanceRepository {
           await getAccounts(includeArchived: true, includeSystem: true);
       final categories = await getCategories(includeArchived: true);
       final estimatedIds = await _readEstimatedDateDraftIds();
+      final reviewEdits = await _readDraftReviewEdits();
       var estimatedChanged = false;
       final existingRows = await _db.select(_db.smsDraftsTable).get();
       final knownDrafts = existingRows
@@ -4806,6 +4809,7 @@ class DriftFinanceRepository implements IFinanceRepository {
             (r) => _mapSmsDraftRow(
               r,
               isDateEstimated: estimatedIds.contains(r.id),
+              reviewEdit: reviewEdits[r.id],
             ),
           )
           .toList();
@@ -4947,6 +4951,16 @@ class DriftFinanceRepository implements IFinanceRepository {
     bool clearSuggestedAccountId = false,
     String? suggestedCategoryId,
     bool clearSuggestedCategoryId = false,
+    String? reviewedDestinationAccountId,
+    bool clearReviewedDestinationAccountId = false,
+    String? reviewedFeeCategoryId,
+    bool clearReviewedFeeCategoryId = false,
+    String? reviewedOccurrenceDateIso,
+    bool clearReviewedOccurrenceDateIso = false,
+    String? reviewedDescription,
+    bool clearReviewedDescription = false,
+    String? reviewedPayee,
+    bool clearReviewedPayee = false,
     String? parseNotes,
   }) async {
     final nowUtc = EthiopiaClock.nowUtc();
@@ -4986,6 +5000,60 @@ class DriftFinanceRepository implements IFinanceRepository {
         ),
       );
 
+      final reviewEdits = await _readDraftReviewEdits();
+      final nextEdit = Map<String, String>.from(
+        reviewEdits[draftId] ?? const <String, String>{},
+      );
+      var editsChanged = false;
+      void applyField(String key, String? value, bool clear) {
+        if (clear) {
+          if (nextEdit.remove(key) != null) editsChanged = true;
+        } else if (value != null) {
+          final trimmed = value.trim();
+          if (trimmed.isEmpty) {
+            if (nextEdit.remove(key) != null) editsChanged = true;
+          } else if (nextEdit[key] != trimmed) {
+            nextEdit[key] = trimmed;
+            editsChanged = true;
+          }
+        }
+      }
+
+      applyField(
+        'destinationAccountId',
+        reviewedDestinationAccountId,
+        clearReviewedDestinationAccountId,
+      );
+      applyField(
+        'feeCategoryId',
+        reviewedFeeCategoryId,
+        clearReviewedFeeCategoryId,
+      );
+      applyField(
+        'occurrenceDateIso',
+        reviewedOccurrenceDateIso,
+        clearReviewedOccurrenceDateIso,
+      );
+      applyField(
+        'description',
+        reviewedDescription,
+        clearReviewedDescription,
+      );
+      applyField(
+        'payee',
+        reviewedPayee,
+        clearReviewedPayee,
+      );
+
+      if (editsChanged) {
+        if (nextEdit.isEmpty) {
+          reviewEdits.remove(draftId);
+        } else {
+          reviewEdits[draftId] = nextEdit;
+        }
+        await _writeDraftReviewEdits(reviewEdits, now: nowUtc);
+      }
+
       final estimatedIds = await _readEstimatedDateDraftIds();
       final updated = await (_db.select(_db.smsDraftsTable)
             ..where((tbl) => tbl.id.equals(draftId)))
@@ -4993,6 +5061,7 @@ class DriftFinanceRepository implements IFinanceRepository {
       return _mapSmsDraftRow(
         updated,
         isDateEstimated: estimatedIds.contains(updated.id),
+        reviewEdit: reviewEdits[updated.id],
       );
     });
   }
@@ -5023,12 +5092,66 @@ class DriftFinanceRepository implements IFinanceRepository {
       );
 
       final estimatedIds = await _readEstimatedDateDraftIds();
+      final reviewEdits = await _readDraftReviewEdits();
       final updated = await (_db.select(_db.smsDraftsTable)
             ..where((tbl) => tbl.id.equals(draftId)))
           .getSingle();
       return _mapSmsDraftRow(
         updated,
         isDateEstimated: estimatedIds.contains(updated.id),
+        reviewEdit: reviewEdits[updated.id],
+      );
+    });
+  }
+
+  @override
+  Future<FinanceSmsDraftModel> restoreSmsDraft(String draftId) async {
+    final nowUtc = EthiopiaClock.nowUtc();
+    return _db.transaction(() async {
+      final existing = await (_db.select(_db.smsDraftsTable)
+            ..where((tbl) => tbl.id.equals(draftId)))
+          .getSingleOrNull();
+      if (existing == null) {
+        throw DoubleEntryValidationError('SMS draft "$draftId" not found.');
+      }
+      if (existing.status == SmsDraftStatus.approved.dbValue) {
+        throw DoubleEntryValidationError(
+          'Approved SMS drafts cannot be restored to review.',
+        );
+      }
+      final estimatedIds = await _readEstimatedDateDraftIds();
+      final reviewEdits = await _readDraftReviewEdits();
+      if (existing.status != SmsDraftStatus.dismissed.dbValue) {
+        return _mapSmsDraftRow(
+          existing,
+          isDateEstimated: estimatedIds.contains(existing.id),
+          reviewEdit: reviewEdits[existing.id],
+        );
+      }
+
+      final restoredStatus = (existing.isNonLedgerNotice ||
+              SmsParseConfidence.fromDbValue(existing.confidence) ==
+                  SmsParseConfidence.unrecognized ||
+              existing.principalCents <= 0)
+          ? SmsDraftStatus.unrecognized
+          : SmsDraftStatus.needsReview;
+
+      await (_db.update(_db.smsDraftsTable)
+            ..where((tbl) => tbl.id.equals(draftId)))
+          .write(
+        SmsDraftsTableCompanion(
+          status: Value(restoredStatus.dbValue),
+          updatedAt: Value(nowUtc),
+        ),
+      );
+
+      final updated = await (_db.select(_db.smsDraftsTable)
+            ..where((tbl) => tbl.id.equals(draftId)))
+          .getSingle();
+      return _mapSmsDraftRow(
+        updated,
+        isDateEstimated: estimatedIds.contains(updated.id),
+        reviewEdit: reviewEdits[updated.id],
       );
     });
   }
@@ -5056,9 +5179,11 @@ class DriftFinanceRepository implements IFinanceRepository {
         throw DoubleEntryValidationError('SMS draft "$draftId" not found.');
       }
       final estimatedIds = await _readEstimatedDateDraftIds();
+      final reviewEdits = await _readDraftReviewEdits();
       final draft = _mapSmsDraftRow(
         existingRow,
         isDateEstimated: estimatedIds.contains(existingRow.id),
+        reviewEdit: reviewEdits[existingRow.id],
       );
 
       final validationError = FinanceSmsParsers.validateDraftApproval(
@@ -5286,6 +5411,7 @@ class DriftFinanceRepository implements IFinanceRepository {
         draft: _mapSmsDraftRow(
           updatedRow,
           isDateEstimated: estimatedIds.contains(updatedRow.id),
+          reviewEdit: reviewEdits[updatedRow.id],
         ),
         entry: entry,
       );
@@ -5309,6 +5435,8 @@ class DriftFinanceRepository implements IFinanceRepository {
       'device_sms_sender_aliases_json';
   static const String deviceSmsEstimatedDateIdsKey =
       'device_sms_estimated_date_draft_ids_json';
+  static const String deviceSmsDraftReviewEditsKey =
+      'device_sms_draft_review_edits_json';
 
   Future<String?> _readDeviceSmsSetting(String key) async {
     final row = await (_db.select(_db.appSettings)
@@ -5357,6 +5485,54 @@ class DriftFinanceRepository implements IFinanceRepository {
     await _writeDeviceSmsSetting(
       deviceSmsEstimatedDateIdsKey,
       jsonEncode(sorted),
+      now: now,
+    );
+  }
+
+  Future<Map<String, Map<String, String>>> _readDraftReviewEdits() async {
+    final raw = await _readDeviceSmsSetting(deviceSmsDraftReviewEditsKey);
+    if (raw == null || raw.trim().isEmpty) {
+      return <String, Map<String, String>>{};
+    }
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map) {
+        final result = <String, Map<String, String>>{};
+        for (final entry in decoded.entries) {
+          final id = entry.key.toString().trim();
+          final val = entry.value;
+          if (id.isEmpty || val is! Map) continue;
+          final fields = <String, String>{};
+          for (final kv in val.entries) {
+            final k = kv.key.toString().trim();
+            final v = kv.value?.toString().trim() ?? '';
+            if (k.isNotEmpty && v.isNotEmpty) {
+              fields[k] = v;
+            }
+          }
+          if (fields.isNotEmpty) {
+            result[id] = fields;
+          }
+        }
+        return result;
+      }
+    } catch (_) {
+      // Ignore malformed local review metadata
+    }
+    return <String, Map<String, String>>{};
+  }
+
+  Future<void> _writeDraftReviewEdits(
+    Map<String, Map<String, String>> edits, {
+    DateTime? now,
+  }) async {
+    final sortedKeys = edits.keys.toList()..sort();
+    final canonical = <String, Map<String, String>>{
+      for (final k in sortedKeys) k: edits[k]!,
+    };
+    await _writeDeviceSmsSetting(
+      deviceSmsDraftReviewEditsKey,
+      jsonEncode(canonical),
       now: now,
     );
   }
@@ -5476,12 +5652,14 @@ class DriftFinanceRepository implements IFinanceRepository {
         await getAccounts(includeArchived: true, includeSystem: true);
     final categories = await getCategories(includeArchived: true);
     final knownEstimatedIds = await _readEstimatedDateDraftIds();
+    final reviewEdits = await _readDraftReviewEdits();
     final existingRows = await _db.select(_db.smsDraftsTable).get();
     final knownDrafts = existingRows
         .map(
           (r) => _mapSmsDraftRow(
             r,
             isDateEstimated: knownEstimatedIds.contains(r.id),
+            reviewEdit: reviewEdits[r.id],
           ),
         )
         .toList();
@@ -5812,6 +5990,7 @@ class DriftFinanceRepository implements IFinanceRepository {
   FinanceSmsDraftModel _mapSmsDraftRow(
     SmsDraftsTableData row, {
     bool isDateEstimated = false,
+    Map<String, String>? reviewEdit,
   }) {
     return FinanceSmsDraftModel(
       id: row.id,
@@ -5842,6 +6021,11 @@ class DriftFinanceRepository implements IFinanceRepository {
       parseNotes: row.parseNotes,
       suggestedAccountId: row.suggestedAccountId,
       suggestedCategoryId: row.suggestedCategoryId,
+      reviewedDestinationAccountId: reviewEdit?['destinationAccountId'],
+      reviewedFeeCategoryId: reviewEdit?['feeCategoryId'],
+      reviewedOccurrenceDateIso: reviewEdit?['occurrenceDateIso'],
+      reviewedDescription: reviewEdit?['description'],
+      reviewedPayee: reviewEdit?['payee'],
       approvedEntryId: row.approvedEntryId,
       rawSmsText: row.rawSmsText,
       createdAt: row.createdAt,

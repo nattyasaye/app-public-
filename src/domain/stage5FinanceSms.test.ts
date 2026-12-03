@@ -41,6 +41,13 @@ import {
   FinanceSmsService,
   splitSmsBatchInput,
 } from '../services/financeSmsService';
+import {
+  buildMatchedPendingTransferPairs,
+  classifySmsDraftReviewIssues,
+  resolveSafeDraftAccountSelection,
+  resolveSafeTransferDestinationSelection,
+  resolveTransferDestinationOnSourceChange,
+} from './financeReconciliation';
 import { SharedStateBridge } from '../services/sharedStateBridge';
 import { DataPortabilityService } from '../services/dataPortabilityService';
 
@@ -1353,6 +1360,245 @@ describe('STAGE 5 — FINANCE SMS DRAFT FOUNDATION & PROVIDER PARSERS', () => {
       const financeOnlyBackup = SharedStateBridge.exportFinanceOnlyJson();
       assert.ok(!fullBackup.includes('daywell_finance_sms_pending_approval'));
       assert.ok(!financeOnlyBackup.includes('daywell_finance_sms_pending_approval'));
+    });
+  });
+
+  it('9. Stage SMS-UX-B: safe account selection, 1-to-1 matched transfer grouping, local review edits, reversible ignore/restore, and fee accuracy', async () => {
+    await withMockBrowserStorage((store) => {
+      const accounts = makeTestAccounts();
+      const categories = makeTestCategories();
+      const spendable = accounts.filter((a) => !a.isSystem && !a.isArchived && a.currencyCode === 'ETB');
+
+      // 1) Never silently pick the first available account when suggestedAccountId is missing or unmatched
+      const baseMs = Date.UTC(2026, 11, 1, 9, 0, 0);
+      const makeDraft = (overrides: Partial<FinanceSmsDraft>): FinanceSmsDraft => ({
+        id: 'd-base',
+        provider: 'cbe',
+        fingerprint: 'fp-base',
+        suggestedType: 'expense',
+        direction: 'outgoing',
+        principalCents: 150000,
+        serviceFeeCents: 0,
+        vatCents: 0,
+        otherChargesCents: 0,
+        hasAmountMismatch: false,
+        currencyCode: 'ETB',
+        receivedAtUtc: new Date(baseMs).toISOString(),
+        confidence: 'high',
+        status: 'needs_review',
+        isNonLedgerNotice: false,
+        rawSmsText: 'Sample SMS',
+        createdAt: new Date(baseMs).toISOString(),
+        updatedAt: new Date(baseMs).toISOString(),
+        ...overrides,
+      });
+
+      assert.strictEqual(resolveSafeDraftAccountSelection(makeDraft({ suggestedAccountId: undefined }), spendable), '');
+      assert.strictEqual(resolveSafeDraftAccountSelection(makeDraft({ suggestedAccountId: 'acc-missing' }), spendable), '');
+      assert.strictEqual(resolveSafeDraftAccountSelection(makeDraft({ suggestedAccountId: 'acc-boa' }), spendable), 'acc-boa');
+
+      // Changing transfer source account must clear invalid or equal destination account
+      const transferStub = makeDraft({
+        id: 'd-xfer-stub',
+        provider: 'cbe',
+        suggestedType: 'transfer',
+        reviewedDestinationAccountId: 'acc-cbe',
+      });
+      assert.strictEqual(
+        resolveSafeTransferDestinationSelection({
+          draft: transferStub,
+          sourceAccountId: 'acc-cbe',
+          accounts,
+          transferableAccounts: spendable,
+        }),
+        ''
+      );
+      assert.strictEqual(
+        resolveTransferDestinationOnSourceChange({
+          draft: transferStub,
+          nextSourceAccountId: 'acc-telebirr',
+          currentDestinationAccountId: 'acc-telebirr',
+          accounts,
+          transferableAccounts: spendable,
+        }),
+        ''
+      );
+      assert.strictEqual(
+        resolveTransferDestinationOnSourceChange({
+          draft: transferStub,
+          nextSourceAccountId: 'acc-cbe',
+          currentDestinationAccountId: 'acc-telebirr',
+          accounts,
+          transferableAccounts: spendable,
+        }),
+        'acc-telebirr'
+      );
+
+      // 2) Matched 1-to-1 transfer grouping vs unrelated equal-amount alerts
+      const outCbeTransfer = makeDraft({
+        id: 'd-out-cbe',
+        provider: 'cbe',
+        suggestedType: 'transfer',
+        direction: 'outgoing',
+        suggestedAccountId: 'acc-cbe',
+        counterpartyName: 'Telebirr Wallet',
+        counterpartyHint: 'telebirr',
+      });
+      const inTelebirrTransfer = makeDraft({
+        id: 'd-in-tb',
+        provider: 'telebirr',
+        suggestedType: 'income',
+        direction: 'incoming',
+        suggestedAccountId: 'acc-telebirr',
+        receivedAtUtc: new Date(baseMs + 5 * 60 * 1000).toISOString(),
+        counterpartyHint: '1****5678',
+      });
+      // Equal-amount unrelated debit from BOA (same amount, should NEVER group into transfer pair)
+      const unrelatedEqualAmountBoa = makeDraft({
+        id: 'd-boa-same-amt',
+        provider: 'boa',
+        suggestedType: 'expense',
+        direction: 'outgoing',
+        suggestedAccountId: 'acc-boa',
+        receivedAtUtc: new Date(baseMs + 10 * 60 * 1000).toISOString(),
+      });
+
+      const paired = buildMatchedPendingTransferPairs({
+        drafts: [outCbeTransfer, inTelebirrTransfer, unrelatedEqualAmountBoa],
+        accounts,
+      });
+      assert.strictEqual(paired.pairs.length, 1);
+      assert.strictEqual(paired.pairs[0].primaryDraft.id, 'd-out-cbe');
+      assert.strictEqual(paired.pairs[0].counterpartDraft.id, 'd-in-tb');
+      assert.strictEqual(paired.pairs[0].sourceAccountId, 'acc-cbe');
+      assert.strictEqual(paired.pairs[0].destinationAccountId, 'acc-telebirr');
+      assert.strictEqual(paired.pairedDraftIds.has('d-boa-same-amt'), false);
+
+      // Equal-amount outgoing + incoming from unrelated provider/uncorresponded hint must NOT auto-group
+      const ambiguousInSameProvider = makeDraft({
+        id: 'd-in-tb-2',
+        provider: 'telebirr',
+        suggestedType: 'income',
+        direction: 'incoming',
+        suggestedAccountId: 'acc-telebirr',
+        receivedAtUtc: new Date(baseMs + 15 * 60 * 1000).toISOString(),
+      });
+      const ambiguousPairs = buildMatchedPendingTransferPairs({
+        drafts: [outCbeTransfer, inTelebirrTransfer, ambiguousInSameProvider],
+        accounts,
+      });
+      assert.strictEqual(ambiguousPairs.pairs.length, 0);
+
+      // 3) Issue classification: never auto-expand; estimated date alone is info and does not block approval
+      const estimatedDateDraft = makeDraft({
+        id: 'd-est-only',
+        suggestedAccountId: 'acc-cbe',
+        suggestedType: 'expense',
+        isDateEstimated: true,
+        confidence: 'medium',
+      });
+      const estIssues = classifySmsDraftReviewIssues({
+        draft: estimatedDateDraft,
+        allDrafts: [estimatedDateDraft],
+      });
+      assert.strictEqual(estIssues.severity, 'info');
+      assert.strictEqual(estIssues.shouldAutoExpandEdit, false);
+      assert.strictEqual(estIssues.canQuickApprove, true);
+      assert.strictEqual(canApproveSmsDraft(estimatedDateDraft).ok, true);
+
+      const missingAccDraft = makeDraft({
+        id: 'd-no-acc',
+        suggestedAccountId: undefined,
+      });
+      const missingIssues = classifySmsDraftReviewIssues({
+        draft: missingAccDraft,
+        allDrafts: [missingAccDraft],
+      });
+      assert.strictEqual(missingIssues.missingAccount, true);
+      assert.strictEqual(missingIssues.severity, 'action_required');
+      assert.strictEqual(missingIssues.canQuickApprove, false);
+      assert.strictEqual(missingIssues.shouldAutoExpandEdit, false);
+
+      // 4) Local-only Save persistence + accurate fees + reversible Ignore / Restore
+      store.set('daywell_accounts', JSON.stringify(accounts));
+      store.set('daywell_categories', JSON.stringify(categories));
+      store.set('daywell_journal_entries', '[]');
+      store.set('daywell_postings', '[]');
+      store.set('daywell_finance_transactions', '[]');
+      store.set('daywell_transactions', '[]');
+      store.set('daywell_savings_goals', '[]');
+
+      const imp = FinanceSmsService.importSmsMessages({
+        rawMessages: [
+          'You have successfully transferred ETB 1,000.00 from account 1****5678 to account 1****8888 (My Wallet). Service charge of ETB 0.50 and VAT(15%) of ETB 0.08 with total of ETB 1,000.58. Your current balance is ETB 18,999.42. https://apps.cbe.com.et:100/?id=FT26326UXB1',
+          'You have received ETB 1,000.00 from Wallet Transfer (1****5678) on 22/11/2026 12:02:00. Your transaction number is TB26326UXB2. Your current E-Money Account balance is ETB 6,000.00.',
+        ],
+        receivedAtUtc: '2026-11-22T09:05:00.000Z',
+        accounts,
+        categories,
+      });
+      assert.strictEqual(imp.summary.importedCount, 2);
+      const cbeLeg = imp.summary.importedDrafts.find((d) => d.provider === 'cbe')!;
+      const tbLeg = imp.summary.importedDrafts.find((d) => d.provider === 'telebirr')!;
+
+      // Save edits locally ONLY (no ledger posting!)
+      const { updatedDraft: editedCbe } = FinanceSmsService.updateDraftReview({
+        draftId: cbeLeg.id,
+        suggestedType: 'transfer',
+        suggestedAccountId: 'acc-cbe',
+        reviewedDestinationAccountId: 'acc-telebirr',
+        reviewedFeeCategoryId: 'cat-fees',
+        reviewedOccurrenceDate: '2026-11-22',
+        reviewedDescription: 'Top up Telebirr wallet',
+      });
+      assert.strictEqual(editedCbe.suggestedType, 'transfer');
+      assert.strictEqual(editedCbe.reviewedDestinationAccountId, 'acc-telebirr');
+      assert.strictEqual(editedCbe.reviewedDescription, 'Top up Telebirr wallet');
+      // Fees preserved identically without altering values
+      assert.strictEqual(editedCbe.principalCents, 100000);
+      assert.strictEqual(editedCbe.serviceFeeCents, 50);
+      assert.strictEqual(editedCbe.vatCents, 8);
+      assert.strictEqual(editedCbe.totalAmountCents, 100058);
+      assert.strictEqual((JSON.parse(store.get('daywell_journal_entries')!) as JournalEntry[]).length, 0);
+
+      // Ignore -> Restore preserves original SMS, fees, fingerprint, and saved edits without duplicates
+      const { updatedDraft: dismissed } = FinanceSmsService.dismissDraft({ draftId: cbeLeg.id });
+      assert.strictEqual(dismissed.status, 'dismissed');
+      const { updatedDraft: restored } = FinanceSmsService.restoreDraft({ draftId: cbeLeg.id });
+      assert.strictEqual(restored.status, 'needs_review');
+      assert.strictEqual(restored.rawSmsText, cbeLeg.rawSmsText);
+      assert.strictEqual(restored.fingerprint, cbeLeg.fingerprint);
+      assert.strictEqual(restored.serviceFeeCents, 50);
+      assert.strictEqual(restored.vatCents, 8);
+      assert.strictEqual(restored.reviewedDescription, 'Top up Telebirr wallet');
+      assert.strictEqual(FinanceSmsService.loadDrafts().length, 2);
+      assert.strictEqual((JSON.parse(store.get('daywell_journal_entries')!) as JournalEntry[]).length, 0);
+
+      // Approve only CBE transfer leg -> creates ONE balanced transfer; Telebirr counterpart MUST remain needs_review
+      const approval = FinanceSmsService.approveDraftAtomically({
+        draftId: restored.id,
+        finalType: 'transfer',
+        accountId: 'acc-cbe',
+        destinationAccountId: 'acc-telebirr',
+        feeCategoryId: 'cat-fees',
+        occurrenceDate: '2026-11-22',
+        description: restored.reviewedDescription!,
+        accounts,
+        categories,
+        entries: [],
+        postings: [],
+        simpleTransactions: [],
+        savingsGoals: [],
+      });
+      assert.strictEqual(approval.result.entry.entryType, 'transfer');
+      assert.strictEqual(approval.drafts.filter((d) => d.status === 'approved').length, 1);
+      const counterpartAfter = approval.drafts.find((d) => d.id === tbLeg.id)!;
+      assert.strictEqual(counterpartAfter.status, 'needs_review');
+
+      // Approved drafts cannot be restored
+      assert.throws(() => {
+        FinanceSmsService.restoreDraft({ draftId: restored.id });
+      }, /cannot be restored/i);
     });
   });
 });

@@ -1325,14 +1325,38 @@ export function DaywellFinanceModule({
     draftId: string;
     suggestedType?: 'expense' | 'income' | 'transfer' | 'unknown';
     suggestedAccountId?: string;
+    clearSuggestedAccountId?: boolean;
     suggestedCategoryId?: string;
+    clearSuggestedCategoryId?: boolean;
+    reviewedDestinationAccountId?: string;
+    clearReviewedDestinationAccountId?: boolean;
+    reviewedFeeCategoryId?: string;
+    clearReviewedFeeCategoryId?: boolean;
+    reviewedOccurrenceDate?: string;
+    clearReviewedOccurrenceDate?: boolean;
+    reviewedDescription?: string;
+    clearReviewedDescription?: boolean;
+    reviewedPayee?: string;
+    clearReviewedPayee?: boolean;
   }): { ok: boolean; error?: string } => {
     try {
       const res = FinanceSmsService.updateDraftReview({
         draftId: payload.draftId,
         suggestedType: payload.suggestedType,
         suggestedAccountId: payload.suggestedAccountId,
+        clearSuggestedAccountId: payload.clearSuggestedAccountId,
         suggestedCategoryId: payload.suggestedCategoryId,
+        clearSuggestedCategoryId: payload.clearSuggestedCategoryId,
+        reviewedDestinationAccountId: payload.reviewedDestinationAccountId,
+        clearReviewedDestinationAccountId: payload.clearReviewedDestinationAccountId,
+        reviewedFeeCategoryId: payload.reviewedFeeCategoryId,
+        clearReviewedFeeCategoryId: payload.clearReviewedFeeCategoryId,
+        reviewedOccurrenceDate: payload.reviewedOccurrenceDate,
+        clearReviewedOccurrenceDate: payload.clearReviewedOccurrenceDate,
+        reviewedDescription: payload.reviewedDescription,
+        clearReviewedDescription: payload.clearReviewedDescription,
+        reviewedPayee: payload.reviewedPayee,
+        clearReviewedPayee: payload.clearReviewedPayee,
       });
       setSmsDrafts(res.drafts);
       return { ok: true };
@@ -1348,12 +1372,26 @@ export function DaywellFinanceModule({
     try {
       const res = FinanceSmsService.dismissDraft({ draftId });
       setSmsDrafts(res.drafts);
-      showToast('SMS draft dismissed. It will not reappear on duplicate import.');
+      showToast('SMS draft ignored. Duplicate protection stays active.');
       return { ok: true };
     } catch (err: unknown) {
       return {
         ok: false,
         error: err instanceof Error ? err.message : 'Failed to dismiss SMS draft.',
+      };
+    }
+  };
+
+  const handleRestoreSmsDraft = (draftId: string): { ok: boolean; error?: string } => {
+    try {
+      const res = FinanceSmsService.restoreDraft({ draftId });
+      setSmsDrafts(res.drafts);
+      showToast('SMS draft moved back to Inbox for review.');
+      return { ok: true };
+    } catch (err: unknown) {
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : 'Failed to restore SMS draft.',
       };
     }
   };
@@ -2689,6 +2727,7 @@ export function DaywellFinanceModule({
           onSaveCategory={handleSaveCategory}
           onToggleArchiveCategory={handleToggleArchiveCategory}
           onDeleteCategory={handleDeleteCategory}
+          pendingSmsDraftCount={pendingSmsDraftCount}
           onOpenSmsDrafts={() => setSmsDraftsOpen(true)}
           onNavigateTab={(tab) => navigateFinanceTab(tab)}
           onReopenSetup={() => {
@@ -2724,6 +2763,7 @@ export function DaywellFinanceModule({
         onImportMessages={handleImportSmsMessages}
         onUpdateDraftReview={handleUpdateSmsDraftReview}
         onDismissDraft={handleDismissSmsDraft}
+        onRestoreDraft={handleRestoreSmsDraft}
         onApproveDraft={handleApproveSmsDraft}
       />
 

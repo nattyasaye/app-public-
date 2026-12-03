@@ -59,6 +59,12 @@ export interface FinanceSmsDraft {
   parseNotes?: string;
   suggestedAccountId?: string;
   suggestedCategoryId?: string;
+  /** Local-only saved review corrections prior to explicit approval (never posted until Approve). */
+  reviewedDestinationAccountId?: string;
+  reviewedFeeCategoryId?: string;
+  reviewedOccurrenceDate?: string;
+  reviewedDescription?: string;
+  reviewedPayee?: string;
   approvedEntryId?: string;
   /** Local-only raw SMS text for review/troubleshooting; excluded from portable backups & exports. */
   rawSmsText: string;
@@ -1987,6 +1993,22 @@ export function buildDefaultDraftDescription(draft: FinanceSmsDraft): string {
     return `${providerLabel} debit${refPart}`;
   }
   return `${providerLabel} SMS${refPart}`;
+}
+
+/**
+ * Concise human-friendly headline for SMS Inbox cards without technical reference IDs
+ * or duplicated provider prefixes.
+ */
+export function buildConciseDraftHeadline(draft: FinanceSmsDraft): string {
+  const customDesc = draft.reviewedDescription?.trim();
+  if (customDesc) return customDesc;
+  const counterparty = draft.counterpartyName?.trim();
+  if (counterparty) return counterparty;
+  if (draft.isNonLedgerNotice) return 'Card or account notice';
+  if (draft.suggestedType === 'transfer') return 'Account transfer';
+  if (draft.direction === 'incoming') return 'Incoming deposit';
+  if (draft.direction === 'outgoing') return 'Payment or withdrawal';
+  return `${SMS_PROVIDER_LABELS[draft.provider]} message`;
 }
 
 export const SMS_FEE_DEFAULT_CATEGORY_ID = 'cat-fees';

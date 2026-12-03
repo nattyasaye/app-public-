@@ -514,7 +514,7 @@ export function FinanceAccountsTab({
           tone="warning"
           title="Some Account Balances Differ from Recent SMS Alerts"
           message={`${discrepanciesCount} account(s) have a difference between your recorded balance and the latest bank/wallet SMS. Tap any highlighted account to review options.`}
-          actionLabel="Review SMS Drafts"
+          actionLabel="SMS Drafts"
           onActionPressed={onOpenSmsDrafts}
         />
       )}
@@ -841,7 +841,7 @@ export function FinanceAccountsTab({
                     <div className="flex flex-wrap gap-2 pt-1">
                       {rec.pendingDraftCountForAccount > 0 && (
                         <DaywellButton
-                          label={`Review SMS Drafts (${rec.pendingDraftCountForAccount})`}
+                          label={`SMS Drafts (${rec.pendingDraftCountForAccount})`}
                           size="compact"
                           variant="secondary"
                           onClick={() => {

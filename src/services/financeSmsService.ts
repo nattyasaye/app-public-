@@ -557,6 +557,16 @@ export class FinanceSmsService {
     clearSuggestedAccountId?: boolean;
     suggestedCategoryId?: string;
     clearSuggestedCategoryId?: boolean;
+    reviewedDestinationAccountId?: string;
+    clearReviewedDestinationAccountId?: boolean;
+    reviewedFeeCategoryId?: string;
+    clearReviewedFeeCategoryId?: boolean;
+    reviewedOccurrenceDate?: string;
+    clearReviewedOccurrenceDate?: boolean;
+    reviewedDescription?: string;
+    clearReviewedDescription?: boolean;
+    reviewedPayee?: string;
+    clearReviewedPayee?: boolean;
     parseNotes?: string;
     storage?: SmsDraftStorageLike;
   }): { drafts: FinanceSmsDraft[]; updatedDraft: FinanceSmsDraft } {
@@ -583,6 +593,31 @@ export class FinanceSmsService {
         : params.suggestedCategoryId !== undefined
           ? params.suggestedCategoryId
           : current.suggestedCategoryId,
+      reviewedDestinationAccountId: params.clearReviewedDestinationAccountId
+        ? undefined
+        : params.reviewedDestinationAccountId !== undefined
+          ? params.reviewedDestinationAccountId
+          : current.reviewedDestinationAccountId,
+      reviewedFeeCategoryId: params.clearReviewedFeeCategoryId
+        ? undefined
+        : params.reviewedFeeCategoryId !== undefined
+          ? params.reviewedFeeCategoryId
+          : current.reviewedFeeCategoryId,
+      reviewedOccurrenceDate: params.clearReviewedOccurrenceDate
+        ? undefined
+        : params.reviewedOccurrenceDate !== undefined
+          ? params.reviewedOccurrenceDate
+          : current.reviewedOccurrenceDate,
+      reviewedDescription: params.clearReviewedDescription
+        ? undefined
+        : params.reviewedDescription !== undefined
+          ? params.reviewedDescription
+          : current.reviewedDescription,
+      reviewedPayee: params.clearReviewedPayee
+        ? undefined
+        : params.reviewedPayee !== undefined
+          ? params.reviewedPayee
+          : current.reviewedPayee,
       ...(params.parseNotes !== undefined ? { parseNotes: params.parseNotes } : {}),
       updatedAt: EthiopiaClock.nowUtc().toISOString(),
     };
@@ -610,6 +645,43 @@ export class FinanceSmsService {
     const updatedDraft: FinanceSmsDraft = {
       ...current,
       status: 'dismissed',
+      updatedAt: EthiopiaClock.nowUtc().toISOString(),
+    };
+    const next = [...existing];
+    next[idx] = updatedDraft;
+    const saved = this.saveDrafts(next, params.storage);
+    return { drafts: saved, updatedDraft };
+  }
+
+  /**
+   * Restores a previously dismissed (`ignored`) SMS draft back into the active review queue
+   * (`needs_review` or `unrecognized`) while preserving raw SMS text, amounts, deduplication
+   * fingerprint, and any saved review edits. Never creates duplicate drafts or ledger entries.
+   */
+  public static restoreDraft(params: {
+    draftId: string;
+    storage?: SmsDraftStorageLike;
+  }): { drafts: FinanceSmsDraft[]; updatedDraft: FinanceSmsDraft } {
+    const existing = this.loadDrafts({ storage: params.storage, skipRepair: true });
+    const idx = existing.findIndex((d) => d.id === params.draftId);
+    if (idx === -1) {
+      throw new DoubleEntryValidationError(`SMS draft "${params.draftId}" not found.`);
+    }
+    const current = existing[idx];
+    if (current.status === 'approved') {
+      throw new DoubleEntryValidationError('Approved SMS drafts cannot be restored to review.');
+    }
+    if (current.status !== 'dismissed') {
+      return { drafts: existing, updatedDraft: current };
+    }
+
+    const restoredStatus: SmsDraftStatus =
+      current.isNonLedgerNotice || current.confidence === 'unrecognized' || current.principalCents <= 0
+        ? 'unrecognized'
+        : 'needs_review';
+    const updatedDraft: FinanceSmsDraft = {
+      ...current,
+      status: restoredStatus,
       updatedAt: EthiopiaClock.nowUtc().toISOString(),
     };
     const next = [...existing];

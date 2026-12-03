@@ -392,7 +392,7 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
             ),
             DaywellButton(
               label: state.pendingSmsDraftCount > 0
-                  ? 'SMS (${state.pendingSmsDraftCount})'
+                  ? 'SMS Drafts (${state.pendingSmsDraftCount})'
                   : 'SMS Drafts',
               leadingIcon: Icons.sms_outlined,
               variant: DaywellButtonVariant.outlined,

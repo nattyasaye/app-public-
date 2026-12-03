@@ -159,6 +159,11 @@ class FinanceSmsDraftModel {
   final String? parseNotes;
   final String? suggestedAccountId;
   final String? suggestedCategoryId;
+  final String? reviewedDestinationAccountId;
+  final String? reviewedFeeCategoryId;
+  final String? reviewedOccurrenceDateIso;
+  final String? reviewedDescription;
+  final String? reviewedPayee;
   final String? approvedEntryId;
   final String rawSmsText;
   final DateTime createdAt;
@@ -193,6 +198,11 @@ class FinanceSmsDraftModel {
     this.parseNotes,
     this.suggestedAccountId,
     this.suggestedCategoryId,
+    this.reviewedDestinationAccountId,
+    this.reviewedFeeCategoryId,
+    this.reviewedOccurrenceDateIso,
+    this.reviewedDescription,
+    this.reviewedPayee,
     this.approvedEntryId,
     required this.rawSmsText,
     DateTime? createdAt,
@@ -247,6 +257,16 @@ class FinanceSmsDraftModel {
     bool clearSuggestedAccountId = false,
     String? suggestedCategoryId,
     bool clearSuggestedCategoryId = false,
+    String? reviewedDestinationAccountId,
+    bool clearReviewedDestinationAccountId = false,
+    String? reviewedFeeCategoryId,
+    bool clearReviewedFeeCategoryId = false,
+    String? reviewedOccurrenceDateIso,
+    bool clearReviewedOccurrenceDateIso = false,
+    String? reviewedDescription,
+    bool clearReviewedDescription = false,
+    String? reviewedPayee,
+    bool clearReviewedPayee = false,
     String? approvedEntryId,
     String? parseNotes,
     bool clearParseNotes = false,
@@ -289,6 +309,20 @@ class FinanceSmsDraftModel {
       suggestedCategoryId: clearSuggestedCategoryId
           ? null
           : (suggestedCategoryId ?? this.suggestedCategoryId),
+      reviewedDestinationAccountId: clearReviewedDestinationAccountId
+          ? null
+          : (reviewedDestinationAccountId ?? this.reviewedDestinationAccountId),
+      reviewedFeeCategoryId: clearReviewedFeeCategoryId
+          ? null
+          : (reviewedFeeCategoryId ?? this.reviewedFeeCategoryId),
+      reviewedOccurrenceDateIso: clearReviewedOccurrenceDateIso
+          ? null
+          : (reviewedOccurrenceDateIso ?? this.reviewedOccurrenceDateIso),
+      reviewedDescription: clearReviewedDescription
+          ? null
+          : (reviewedDescription ?? this.reviewedDescription),
+      reviewedPayee:
+          clearReviewedPayee ? null : (reviewedPayee ?? this.reviewedPayee),
       approvedEntryId: approvedEntryId ?? this.approvedEntryId,
       rawSmsText: rawSmsText,
       createdAt: createdAt,

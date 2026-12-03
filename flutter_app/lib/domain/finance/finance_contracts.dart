@@ -337,10 +337,22 @@ abstract class ISmsDraftRepositoryContract {
     bool clearSuggestedAccountId = false,
     String? suggestedCategoryId,
     bool clearSuggestedCategoryId = false,
+    String? reviewedDestinationAccountId,
+    bool clearReviewedDestinationAccountId = false,
+    String? reviewedFeeCategoryId,
+    bool clearReviewedFeeCategoryId = false,
+    String? reviewedOccurrenceDateIso,
+    bool clearReviewedOccurrenceDateIso = false,
+    String? reviewedDescription,
+    bool clearReviewedDescription = false,
+    String? reviewedPayee,
+    bool clearReviewedPayee = false,
     String? parseNotes,
   });
 
   Future<FinanceSmsDraftModel> dismissSmsDraft(String draftId);
+
+  Future<FinanceSmsDraftModel> restoreSmsDraft(String draftId);
 
   Future<({FinanceSmsDraftModel draft, JournalEntryModel entry})>
       approveSmsDraft({

@@ -472,8 +472,8 @@ export function FinanceOverviewTab({
           />
           {onOpenSmsDrafts && (
             <DaywellButton
-              label={pendingSmsDraftCount > 0 ? `SMS (${pendingSmsDraftCount})` : 'SMS Import'}
-              variant="outlined"
+              label={pendingSmsDraftCount > 0 ? `SMS Drafts (${pendingSmsDraftCount})` : 'SMS Drafts'}
+              variant={pendingSmsDraftCount > 0 ? 'secondary' : 'outlined'}
               size="compact"
               leadingIcon={<MessageSquareText className="w-4 h-4" />}
               onClick={onOpenSmsDrafts}

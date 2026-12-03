@@ -1971,6 +1971,21 @@ class FinanceSmsParsers {
     return '$defaultLabel (${parts.join(', ')})';
   }
 
+  /// Concise human-friendly headline for SMS Inbox cards without reference clutter.
+  static String buildConciseDraftHeadline(FinanceSmsDraftModel draft) {
+    final customDesc = draft.reviewedDescription?.trim();
+    if (customDesc != null && customDesc.isNotEmpty) return customDesc;
+    final counterparty = draft.counterpartyName?.trim();
+    if (counterparty != null && counterparty.isNotEmpty) return counterparty;
+    if (draft.isNonLedgerNotice) return 'Card or account notice';
+    if (draft.suggestedType == SmsSuggestedTransactionType.transfer) {
+      return 'Account transfer';
+    }
+    if (draft.direction == SmsDirection.incoming) return 'Incoming deposit';
+    if (draft.direction == SmsDirection.outgoing) return 'Payment or withdrawal';
+    return '${draft.provider.displayName} message';
+  }
+
   static const String _unsafeRepairNote =
       'Automatic repair could not safely reconstruct this draft from stored raw SMS text; please verify amounts, accounts, and date manually before approving.';
 
@@ -2191,6 +2206,11 @@ class FinanceSmsParsers {
       parseNotes: reparsed.parseNotes,
       suggestedAccountId: resolvedSuggestedAccountId,
       suggestedCategoryId: resolvedSuggestedCategoryId,
+      reviewedDestinationAccountId: existing.reviewedDestinationAccountId,
+      reviewedFeeCategoryId: existing.reviewedFeeCategoryId,
+      reviewedOccurrenceDateIso: existing.reviewedOccurrenceDateIso,
+      reviewedDescription: existing.reviewedDescription,
+      reviewedPayee: existing.reviewedPayee,
       approvedEntryId: existing.approvedEntryId,
       rawSmsText: existing.rawSmsText,
       createdAt: existing.createdAt,

@@ -608,11 +608,17 @@ describe('UI Redesign Stage 4 — Finance Redesign (Web & Cross-Platform Parity)
         onApproveDraft: () => ({ ok: true }),
       })
     );
+    assert.ok(smsHtml.includes('Inbox ('));
+    assert.ok(smsHtml.includes('Notices ('));
+    assert.ok(smsHtml.includes('Approved ('));
+    assert.ok(smsHtml.includes('Ignored ('));
+    assert.ok(smsHtml.includes('Import SMS'));
     assert.ok(smsHtml.includes('Ready'));
     assert.ok(smsHtml.includes('Needs attention'));
     assert.ok(smsHtml.includes('Approve'));
-    assert.ok(smsHtml.includes('Edit details'));
+    assert.ok(smsHtml.includes('Edit'));
     assert.ok(smsHtml.includes('Ignore'));
+    assert.ok(smsHtml.includes('Details &amp; original SMS'));
 
     const composerHtml = renderToStaticMarkup(
       React.createElement(FinanceComposerModal, {

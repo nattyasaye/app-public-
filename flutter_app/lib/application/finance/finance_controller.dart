@@ -1729,6 +1729,16 @@ class FinanceController extends ChangeNotifier {
     bool clearSuggestedAccountId = false,
     String? suggestedCategoryId,
     bool clearSuggestedCategoryId = false,
+    String? reviewedDestinationAccountId,
+    bool clearReviewedDestinationAccountId = false,
+    String? reviewedFeeCategoryId,
+    bool clearReviewedFeeCategoryId = false,
+    String? reviewedOccurrenceDateIso,
+    bool clearReviewedOccurrenceDateIso = false,
+    String? reviewedDescription,
+    bool clearReviewedDescription = false,
+    String? reviewedPayee,
+    bool clearReviewedPayee = false,
     String? parseNotes,
   }) async {
     _state = _state.copyWith(clearError: true);
@@ -1740,6 +1750,16 @@ class FinanceController extends ChangeNotifier {
         clearSuggestedAccountId: clearSuggestedAccountId,
         suggestedCategoryId: suggestedCategoryId,
         clearSuggestedCategoryId: clearSuggestedCategoryId,
+        reviewedDestinationAccountId: reviewedDestinationAccountId,
+        clearReviewedDestinationAccountId: clearReviewedDestinationAccountId,
+        reviewedFeeCategoryId: reviewedFeeCategoryId,
+        clearReviewedFeeCategoryId: clearReviewedFeeCategoryId,
+        reviewedOccurrenceDateIso: reviewedOccurrenceDateIso,
+        clearReviewedOccurrenceDateIso: clearReviewedOccurrenceDateIso,
+        reviewedDescription: reviewedDescription,
+        clearReviewedDescription: clearReviewedDescription,
+        reviewedPayee: reviewedPayee,
+        clearReviewedPayee: clearReviewedPayee,
         parseNotes: parseNotes,
       );
       await _refreshAccountsAndLedger();
@@ -1755,6 +1775,19 @@ class FinanceController extends ChangeNotifier {
     _state = _state.copyWith(clearError: true);
     try {
       final updated = await _repository.dismissSmsDraft(draftId);
+      await _refreshAccountsAndLedger();
+      return updated;
+    } catch (e) {
+      _state = _state.copyWith(errorMessage: e.toString());
+      notifyListeners();
+      return null;
+    }
+  }
+
+  Future<FinanceSmsDraftModel?> restoreSmsDraft(String draftId) async {
+    _state = _state.copyWith(clearError: true);
+    try {
+      final updated = await _repository.restoreSmsDraft(draftId);
       await _refreshAccountsAndLedger();
       return updated;
     } catch (e) {

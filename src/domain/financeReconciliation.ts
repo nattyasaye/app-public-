@@ -7,7 +7,11 @@
 
 import { Account, JournalEntry, Posting } from './doubleEntryFinance';
 import { calculateV7AccountBalance, isEtbCurrency } from './financeV7Engine';
-import { FinanceSmsDraft, SMS_PROVIDER_LABELS } from './financeSms';
+import {
+  FinanceSmsDraft,
+  SMS_PROVIDER_LABELS,
+  suggestTransferDestinationAccount,
+} from './financeSms';
 
 export interface AccountReconciliationSummary {
   accountId: string;
@@ -23,6 +27,13 @@ export interface AccountReconciliationSummary {
   pendingDraftCountForAccount: number;
 }
 
+export type SmsDraftReviewSeverity =
+  | 'ready'
+  | 'info'
+  | 'action_required'
+  | 'warning'
+  | 'duplicate_or_pair';
+
 export interface SmsDraftReviewIssueSummary {
   isUncertain: boolean;
   canQuickApprove: boolean;
@@ -34,12 +45,34 @@ export interface SmsDraftReviewIssueSummary {
   nonLedgerNotice: boolean;
   possiblePairOrDuplicateTitle?: string;
   warnings: string[];
+  severity: SmsDraftReviewSeverity;
+  shouldAutoExpandEdit: boolean;
+}
+
+export interface MatchedPendingTransferPair {
+  primaryDraft: FinanceSmsDraft;
+  counterpartDraft: FinanceSmsDraft;
+  sourceAccountId?: string;
+  destinationAccountId?: string;
 }
 
 function getDraftSortTimestampMs(draft: FinanceSmsDraft): number {
   const candidate = draft.transactionTimestampIso || draft.receivedAtUtc || draft.createdAt;
   const parsed = Date.parse(candidate);
   return Number.isNaN(parsed) ? 0 : parsed;
+}
+
+function areDraftsWithin48Hours(a: FinanceSmsDraft, b: FinanceSmsDraft): boolean {
+  const timeA = getDraftSortTimestampMs(a);
+  const timeB = getDraftSortTimestampMs(b);
+  if (timeA > 0 && timeB > 0) {
+    return Math.abs(timeA - timeB) <= 48 * 3600 * 1000;
+  }
+  return Boolean(
+    a.transactionDateIso &&
+      b.transactionDateIso &&
+      a.transactionDateIso === b.transactionDateIso
+  );
 }
 
 function matchesAccountFallback(draft: FinanceSmsDraft, account: Account): boolean {
@@ -49,6 +82,252 @@ function matchesAccountFallback(draft: FinanceSmsDraft, account: Account): boole
   if (!hint) return false;
   const name = account.name.trim().toLowerCase();
   return name.includes(hint);
+}
+
+/**
+ * Resolves initial source/primary account strictly from unambiguous draft association.
+ * NEVER falls back silently to `accountPool[0]` when unmatched.
+ */
+export function resolveSafeDraftAccountSelection(
+  draft: FinanceSmsDraft,
+  eligibleAccounts: Account[]
+): string {
+  if (!draft.suggestedAccountId) return '';
+  return eligibleAccounts.some((a) => a.id === draft.suggestedAccountId)
+    ? draft.suggestedAccountId
+    : '';
+}
+
+/**
+ * Resolves initial transfer destination strictly from saved review edit or unambiguous
+ * provider/account cue, never picking an arbitrary fallback account and never matching source.
+ */
+export function resolveSafeTransferDestinationSelection(params: {
+  draft: FinanceSmsDraft;
+  sourceAccountId: string;
+  accounts: Account[];
+  transferableAccounts: Account[];
+}): string {
+  const { draft, sourceAccountId, accounts, transferableAccounts } = params;
+  const isValidDest = (id?: string): id is string =>
+    Boolean(
+      id &&
+        id !== sourceAccountId &&
+        transferableAccounts.some((a) => a.id === id)
+    );
+
+  if (isValidDest(draft.reviewedDestinationAccountId)) {
+    return draft.reviewedDestinationAccountId;
+  }
+  const suggested = suggestTransferDestinationAccount(
+    { ...draft, suggestedAccountId: sourceAccountId || undefined },
+    accounts
+  );
+  return isValidDest(suggested) ? suggested : '';
+}
+
+/**
+ * Updates transfer destination cleanly whenever source account changes, clearing any invalid
+ * self-transfer collision instead of leaving a stale or hidden invalid selection.
+ */
+export function resolveTransferDestinationOnSourceChange(params: {
+  draft: FinanceSmsDraft;
+  nextSourceAccountId: string;
+  currentDestinationAccountId: string;
+  accounts: Account[];
+  transferableAccounts: Account[];
+}): string {
+  const {
+    draft,
+    nextSourceAccountId,
+    currentDestinationAccountId,
+    accounts,
+    transferableAccounts,
+  } = params;
+  if (
+    currentDestinationAccountId &&
+    currentDestinationAccountId !== nextSourceAccountId &&
+    transferableAccounts.some((a) => a.id === currentDestinationAccountId)
+  ) {
+    return currentDestinationAccountId;
+  }
+  const suggested = suggestTransferDestinationAccount(
+    { ...draft, suggestedAccountId: nextSourceAccountId || undefined },
+    accounts
+  );
+  if (
+    suggested &&
+    suggested !== nextSourceAccountId &&
+    transferableAccounts.some((a) => a.id === suggested)
+  ) {
+    return suggested;
+  }
+  return '';
+}
+
+function hasExplicitProviderOrAccountCorrespondence(params: {
+  outDraft: FinanceSmsDraft;
+  inDraft: FinanceSmsDraft;
+  outEffectiveType: FinanceSmsDraft['suggestedType'];
+  outSrcId?: string;
+  outDstId?: string;
+  inAccId?: string;
+  accounts: Account[];
+}): boolean {
+  const {
+    outDraft,
+    inDraft,
+    outEffectiveType,
+    outSrcId,
+    outDstId,
+    inAccId,
+    accounts,
+  } = params;
+
+  // Same resolved account on both legs is never a transfer between two accounts.
+  if (outSrcId && inAccId && outSrcId === inAccId) {
+    return false;
+  }
+
+  // Case 1: Outgoing leg already identified/selected as a transfer targeting the incoming account.
+  if (outEffectiveType === 'transfer' && outDstId) {
+    if (inAccId) {
+      return outDstId === inAccId;
+    }
+    return outDraft.provider !== inDraft.provider;
+  }
+
+  // Case 2: Outgoing leg counterparty/hint unambiguously suggests incoming account (or vice versa).
+  const suggestedDestFromOut = suggestTransferDestinationAccount(
+    { ...outDraft, suggestedAccountId: outSrcId },
+    accounts
+  );
+  if (suggestedDestFromOut && inAccId && suggestedDestFromOut === inAccId) {
+    return true;
+  }
+
+  // Case 3: Cross-provider pending transfer cues with distinct owned accounts (e.g. CBE -> Telebirr)
+  // without grouping ordinary unrelated same-amount expenses/incomes.
+  if (outDraft.provider !== inDraft.provider && outSrcId && inAccId && outSrcId !== inAccId) {
+    if (outEffectiveType === 'transfer' || outDraft.suggestedType === 'transfer') {
+      return true;
+    }
+    const inProviderLabel = (SMS_PROVIDER_LABELS[inDraft.provider] || inDraft.provider).toLowerCase();
+    const outProviderLabel = (SMS_PROVIDER_LABELS[outDraft.provider] || outDraft.provider).toLowerCase();
+    const outCp = `${outDraft.counterpartyName ?? ''} ${outDraft.counterpartyHint ?? ''}`.toLowerCase();
+    const inCp = `${inDraft.counterpartyName ?? ''} ${inDraft.counterpartyHint ?? ''}`.toLowerCase();
+    if (
+      outCp.includes(inProviderLabel) ||
+      outCp.includes(inDraft.provider.toLowerCase()) ||
+      inCp.includes(outProviderLabel) ||
+      inCp.includes(outDraft.provider.toLowerCase())
+    ) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+/**
+ * Groups genuinely matched pending transfer pairs 1-to-1 within the existing 48h window.
+ * Never groups drafts merely because their amounts are equal, and never groups ambiguous
+ * multi-candidate matches so genuine duplicate alerts stay visible for manual review.
+ */
+export function buildMatchedPendingTransferPairs(params: {
+  drafts: FinanceSmsDraft[];
+  accounts: Account[];
+  editOverrides?: Record<
+    string,
+    {
+      finalType?: FinanceSmsDraft['suggestedType'];
+      accountId?: string;
+      destinationAccountId?: string;
+    }
+  >;
+}): {
+  pairs: MatchedPendingTransferPair[];
+  pairedDraftIds: Set<string>;
+} {
+  const { drafts, accounts, editOverrides } = params;
+  const pendingEligible = drafts.filter(
+    (d) =>
+      d.status === 'needs_review' &&
+      !d.isNonLedgerNotice &&
+      d.principalCents > 0
+  );
+  const outgoing = pendingEligible.filter((d) => d.direction === 'outgoing');
+  const incoming = pendingEligible.filter((d) => d.direction === 'incoming');
+
+  const effectiveTypeOf = (d: FinanceSmsDraft): FinanceSmsDraft['suggestedType'] =>
+    editOverrides?.[d.id]?.finalType ?? d.suggestedType;
+  const effectiveAccountOf = (d: FinanceSmsDraft): string | undefined => {
+    const ov = editOverrides?.[d.id]?.accountId;
+    return ov !== undefined ? (ov.trim() || undefined) : d.suggestedAccountId;
+  };
+  const effectiveDestOf = (d: FinanceSmsDraft): string | undefined => {
+    const ov = editOverrides?.[d.id]?.destinationAccountId;
+    return ov !== undefined
+      ? (ov.trim() || undefined)
+      : d.reviewedDestinationAccountId;
+  };
+
+  const candidatesForOut = new Map<string, FinanceSmsDraft[]>();
+  const candidatesForIn = new Map<string, FinanceSmsDraft[]>();
+
+  for (const outDraft of outgoing) {
+    const outType = effectiveTypeOf(outDraft);
+    const outSrcId = effectiveAccountOf(outDraft);
+    const outDstId = effectiveDestOf(outDraft);
+    for (const inDraft of incoming) {
+      if (outDraft.id === inDraft.id) continue;
+      if (outDraft.principalCents !== inDraft.principalCents) continue;
+      if (!areDraftsWithin48Hours(outDraft, inDraft)) continue;
+      const inAccId = effectiveAccountOf(inDraft);
+      if (
+        !hasExplicitProviderOrAccountCorrespondence({
+          outDraft,
+          inDraft,
+          outEffectiveType: outType,
+          outSrcId,
+          outDstId,
+          inAccId,
+          accounts,
+        })
+      ) {
+        continue;
+      }
+      candidatesForOut.set(outDraft.id, [...(candidatesForOut.get(outDraft.id) ?? []), inDraft]);
+      candidatesForIn.set(inDraft.id, [...(candidatesForIn.get(inDraft.id) ?? []), outDraft]);
+    }
+  }
+
+  const pairs: MatchedPendingTransferPair[] = [];
+  const pairedDraftIds = new Set<string>();
+
+  for (const outDraft of outgoing) {
+    const inMatches = candidatesForOut.get(outDraft.id) ?? [];
+    if (inMatches.length !== 1) continue;
+    const inDraft = inMatches[0];
+    const outMatches = candidatesForIn.get(inDraft.id) ?? [];
+    if (outMatches.length !== 1) continue;
+    if (pairedDraftIds.has(outDraft.id) || pairedDraftIds.has(inDraft.id)) continue;
+
+    const srcId = effectiveAccountOf(outDraft);
+    const rawDestId = effectiveDestOf(outDraft) ?? effectiveAccountOf(inDraft);
+    const destId = rawDestId && rawDestId !== srcId ? rawDestId : undefined;
+
+    pairedDraftIds.add(outDraft.id);
+    pairedDraftIds.add(inDraft.id);
+    pairs.push({
+      primaryDraft: outDraft,
+      counterpartDraft: inDraft,
+      sourceAccountId: srcId,
+      destinationAccountId: destId,
+    });
+  }
+
+  return { pairs, pairedDraftIds };
 }
 
 /**
@@ -166,20 +445,12 @@ export function classifySmsDraftReviewIssues(params: {
 
   let possiblePairOrDuplicateTitle: string | undefined;
   if (!nonLedgerNotice && draft.principalCents > 0) {
-    const draftTimeMs = getDraftSortTimestampMs(draft);
     const candidate = allDrafts.find((other) => {
       if (other.id === draft.id || other.status === 'dismissed' || other.isNonLedgerNotice) {
         return false;
       }
       if (other.principalCents !== draft.principalCents) return false;
-      const otherTimeMs = getDraftSortTimestampMs(other);
-      const within48h =
-        draftTimeMs > 0 && otherTimeMs > 0
-          ? Math.abs(draftTimeMs - otherTimeMs) <= 48 * 3600 * 1000
-          : other.transactionDateIso &&
-            draft.transactionDateIso &&
-            other.transactionDateIso === draft.transactionDateIso;
-      if (!within48h) return false;
+      if (!areDraftsWithin48Hours(draft, other)) return false;
       const oppositeDirection =
         (draft.direction === 'outgoing' && other.direction === 'incoming') ||
         (draft.direction === 'incoming' && other.direction === 'outgoing');
@@ -235,6 +506,16 @@ export function classifySmsDraftReviewIssues(params: {
     !missingAccount &&
     !missingDestination;
 
+  const severity: SmsDraftReviewSeverity = possiblePairOrDuplicateTitle
+    ? 'duplicate_or_pair'
+    : missingAccount || missingDestination || uncertainTypeOrDirection
+      ? 'action_required'
+      : amountMismatch || draft.confidence === 'low'
+        ? 'warning'
+        : nonLedgerNotice || estimatedDate
+          ? 'info'
+          : 'ready';
+
   return {
     isUncertain,
     canQuickApprove,
@@ -246,5 +527,7 @@ export function classifySmsDraftReviewIssues(params: {
     nonLedgerNotice,
     possiblePairOrDuplicateTitle,
     warnings,
+    severity,
+    shouldAutoExpandEdit: false,
   };
 }

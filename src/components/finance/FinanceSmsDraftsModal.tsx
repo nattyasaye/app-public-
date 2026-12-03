@@ -1,9 +1,14 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowRight,
   Check,
+  ChevronDown,
+  ChevronRight,
   Edit3,
+  Link2,
   MessageSquareText,
+  RotateCcw,
   Upload,
   X,
 } from 'lucide-react';
@@ -16,6 +21,7 @@ import {
 } from '../../domain/financeV7Engine';
 import { DEFAULT_EXPENSE_CATEGORIES } from '../../domain/doubleEntryFinance';
 import {
+  buildConciseDraftHeadline,
   buildDefaultDraftDescription,
   FinanceSmsDraft,
   resolveDefaultDraftOccurrenceDate,
@@ -25,10 +31,17 @@ import {
   SmsDraftStatus,
   SmsImportBatchSummary,
   SmsProvider,
-  suggestTransferDestinationAccount,
   totalDraftFeesCents,
 } from '../../domain/financeSms';
-import { classifySmsDraftReviewIssues } from '../../domain/financeReconciliation';
+import {
+  buildMatchedPendingTransferPairs,
+  classifySmsDraftReviewIssues,
+  MatchedPendingTransferPair,
+  resolveSafeDraftAccountSelection,
+  resolveSafeTransferDestinationSelection,
+  resolveTransferDestinationOnSourceChange,
+  SmsDraftReviewSeverity,
+} from '../../domain/financeReconciliation';
 import { SHARED_DESIGN_TOKENS } from '../../domain/sharedFoundation';
 import { splitSmsBatchInput } from '../../services/financeSmsService';
 import {
@@ -41,7 +54,7 @@ import {
   DaywellStatusTone,
 } from '../ui';
 
-type DraftFilterTab = SmsDraftStatus | 'all';
+type DraftFilterTab = 'needs_review' | 'unrecognized' | 'approved' | 'dismissed';
 
 interface DraftEditState {
   sourceUpdatedAt: string;
@@ -53,6 +66,14 @@ interface DraftEditState {
   occurrenceDate: string;
   description: string;
   payee: string;
+}
+
+interface InModalBannerState {
+  tone: 'success' | 'info' | 'warning';
+  message: string;
+  undoDraftId?: string;
+  counterpartIgnoreDraftId?: string;
+  counterpartIgnoreLabel?: string;
 }
 
 export interface FinanceSmsDraftsModalProps {
@@ -69,9 +90,22 @@ export interface FinanceSmsDraftsModalProps {
     draftId: string;
     suggestedType?: 'expense' | 'income' | 'transfer' | 'unknown';
     suggestedAccountId?: string;
+    clearSuggestedAccountId?: boolean;
     suggestedCategoryId?: string;
+    clearSuggestedCategoryId?: boolean;
+    reviewedDestinationAccountId?: string;
+    clearReviewedDestinationAccountId?: boolean;
+    reviewedFeeCategoryId?: string;
+    clearReviewedFeeCategoryId?: boolean;
+    reviewedOccurrenceDate?: string;
+    clearReviewedOccurrenceDate?: boolean;
+    reviewedDescription?: string;
+    clearReviewedDescription?: boolean;
+    reviewedPayee?: string;
+    clearReviewedPayee?: boolean;
   }) => { ok: boolean; error?: string };
   onDismissDraft: (draftId: string) => { ok: boolean; error?: string };
+  onRestoreDraft?: (draftId: string) => { ok: boolean; error?: string };
   onApproveDraft: (payload: {
     draftId: string;
     finalType: 'expense' | 'income' | 'transfer';
@@ -88,14 +122,33 @@ export interface FinanceSmsDraftsModalProps {
 function statusBadgeMeta(status: SmsDraftStatus): { label: string; tone: DaywellStatusTone } {
   switch (status) {
     case 'needs_review':
-      return { label: 'Needs Review', tone: 'warning' };
+      return { label: 'Needs review', tone: 'warning' };
     case 'approved':
       return { label: 'Approved', tone: 'success' };
     case 'dismissed':
       return { label: 'Ignored', tone: 'neutral' };
     case 'unrecognized':
     default:
-      return { label: 'Unrecognized / Notice', tone: 'info' };
+      return { label: 'Notice', tone: 'info' };
+  }
+}
+
+function severityBadgeMeta(severity: SmsDraftReviewSeverity): {
+  label: string;
+  tone: DaywellStatusTone;
+} {
+  switch (severity) {
+    case 'action_required':
+      return { label: 'Needs attention', tone: 'warning' };
+    case 'duplicate_or_pair':
+      return { label: 'Possible duplicate', tone: 'warning' };
+    case 'warning':
+      return { label: 'Check total', tone: 'warning' };
+    case 'info':
+      return { label: 'Est. date', tone: 'info' };
+    case 'ready':
+    default:
+      return { label: 'Ready', tone: 'success' };
   }
 }
 
@@ -108,16 +161,20 @@ export function FinanceSmsDraftsModal({
   onImportMessages,
   onUpdateDraftReview,
   onDismissDraft,
+  onRestoreDraft,
   onApproveDraft,
 }: FinanceSmsDraftsModalProps) {
   const [filterTab, setFilterTab] = useState<DraftFilterTab>('needs_review');
+  const [importOpen, setImportOpen] = useState(false);
   const [pasteInput, setPasteInput] = useState('');
   const [providerHint, setProviderHint] = useState<'auto' | SmsProvider>('auto');
   const [importSummary, setImportSummary] = useState<SmsImportBatchSummary | null>(null);
   const [errorByDraftId, setErrorByDraftId] = useState<Record<string, string>>({});
   const [globalError, setGlobalError] = useState<string | null>(null);
-  const [expandedEditIds, setExpandedEditIds] = useState<Record<string, boolean>>({});
-  const [editMap, setEditMap] = useState<Record<string, DraftEditState>>({});
+  const [actionBanner, setActionBanner] = useState<InModalBannerState | null>(null);
+  const [editingDraftId, setEditingDraftId] = useState<string | null>(null);
+  const [workingEdit, setWorkingEdit] = useState<DraftEditState | null>(null);
+  const [confirmDuplicateDraftId, setConfirmDuplicateDraftId] = useState<string | null>(null);
 
   const activeEtbAccounts = useMemo(
     () => accounts.filter((a) => isActiveVerifiedEtbAccount(a)),
@@ -179,79 +236,6 @@ export function FinanceSmsDraftsModal({
     ];
   }, [expenseCategories]);
 
-  useEffect(() => {
-    if (!isOpen) return;
-    setGlobalError(null);
-    setErrorByDraftId({});
-  }, [isOpen]);
-
-  const buildInitialEditState = (draft: FinanceSmsDraft): DraftEditState => {
-    const finalType: DraftEditState['finalType'] =
-      draft.suggestedType === 'expense' ||
-      draft.suggestedType === 'income' ||
-      draft.suggestedType === 'transfer'
-        ? draft.suggestedType
-        : '';
-    const accountPool = finalType === 'transfer' ? transferableAccounts : spendableAccounts;
-    const validSuggestedAcc =
-      draft.suggestedAccountId && accountPool.some((a) => a.id === draft.suggestedAccountId)
-        ? draft.suggestedAccountId
-        : accountPool[0]?.id || '';
-    const suggestedDest =
-      suggestTransferDestinationAccount(
-        { ...draft, suggestedAccountId: validSuggestedAcc },
-        accounts
-      ) ||
-      transferableAccounts.find((a) => a.id !== validSuggestedAcc)?.id ||
-      '';
-    const catPool = finalType === 'income' ? incomeCategories : expenseCategories;
-    const validCat =
-      draft.suggestedCategoryId && catPool.some((c) => c.id === draft.suggestedCategoryId)
-        ? draft.suggestedCategoryId
-        : catPool[0]?.id ||
-          (finalType === 'income' ? 'cat-other-inc' : 'cat-other-exp');
-
-    return {
-      sourceUpdatedAt: draft.updatedAt,
-      finalType,
-      accountId: validSuggestedAcc,
-      destinationAccountId: suggestedDest,
-      categoryId: validCat,
-      feeCategoryId: SMS_FEE_DEFAULT_CATEGORY_ID,
-      occurrenceDate: resolveDefaultDraftOccurrenceDate(draft),
-      description: buildDefaultDraftDescription(draft),
-      payee: draft.counterpartyName || '',
-    };
-  };
-
-  const getDraftEdit = (draft: FinanceSmsDraft): DraftEditState => {
-    const cached = editMap[draft.id];
-    if (cached && cached.sourceUpdatedAt === draft.updatedAt) {
-      return cached;
-    }
-    return buildInitialEditState(draft);
-  };
-
-  const updateDraftEdit = (
-    draft: FinanceSmsDraft,
-    updater: (prev: DraftEditState) => DraftEditState
-  ) => {
-    setEditMap((prev) => {
-      const existing = prev[draft.id];
-      const current =
-        existing && existing.sourceUpdatedAt === draft.updatedAt
-          ? existing
-          : buildInitialEditState(draft);
-      return {
-        ...prev,
-        [draft.id]: {
-          ...updater(current),
-          sourceUpdatedAt: draft.updatedAt,
-        },
-      };
-    });
-  };
-
   const counts = useMemo(() => {
     let needsReview = 0;
     let unrecognized = 0;
@@ -268,14 +252,181 @@ export function FinanceSmsDraftsModal({
       unrecognized,
       approved,
       dismissed,
-      all: drafts.length,
     };
   }, [drafts]);
 
-  const filteredDrafts = useMemo(() => {
-    if (filterTab === 'all') return drafts;
-    return drafts.filter((d) => d.status === filterTab);
-  }, [drafts, filterTab]);
+  useEffect(() => {
+    if (!isOpen) return;
+    setGlobalError(null);
+    setErrorByDraftId({});
+    setActionBanner(null);
+    setEditingDraftId(null);
+    setWorkingEdit(null);
+    setConfirmDuplicateDraftId(null);
+    const hasPending = drafts.some((d) => d.status === 'needs_review');
+    setImportOpen(!hasPending);
+    if (!hasPending && drafts.some((d) => d.status === 'unrecognized')) {
+      setFilterTab('unrecognized');
+    } else {
+      setFilterTab('needs_review');
+    }
+    // Initialize once per modal open so scanning/editing doesn't jump tabs unexpectedly.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen]);
+
+  useEffect(() => {
+    if (!isOpen || typeof window === 'undefined') return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
+
+  const buildEffectiveDraftValues = (draft: FinanceSmsDraft): DraftEditState => {
+    const finalType: DraftEditState['finalType'] =
+      draft.suggestedType === 'expense' ||
+      draft.suggestedType === 'income' ||
+      draft.suggestedType === 'transfer'
+        ? draft.suggestedType
+        : '';
+    const accountPool = finalType === 'transfer' ? transferableAccounts : spendableAccounts;
+    const validAccountId = resolveSafeDraftAccountSelection(draft, accountPool);
+    const validDestId =
+      finalType === 'transfer'
+        ? resolveSafeTransferDestinationSelection({
+            draft,
+            sourceAccountId: validAccountId,
+            accounts,
+            transferableAccounts,
+          })
+        : draft.reviewedDestinationAccountId &&
+            transferableAccounts.some((a) => a.id === draft.reviewedDestinationAccountId)
+          ? draft.reviewedDestinationAccountId
+          : '';
+    const catPool = finalType === 'income' ? incomeCategories : expenseCategories;
+    const validCatId =
+      draft.suggestedCategoryId && catPool.some((c) => c.id === draft.suggestedCategoryId)
+        ? draft.suggestedCategoryId
+        : catPool[0]?.id || (finalType === 'income' ? 'cat-other-inc' : 'cat-other-exp');
+    const validFeeCatId =
+      draft.reviewedFeeCategoryId &&
+      feeCategoryOptions.some((c) => c.id === draft.reviewedFeeCategoryId)
+        ? draft.reviewedFeeCategoryId
+        : SMS_FEE_DEFAULT_CATEGORY_ID;
+
+    return {
+      sourceUpdatedAt: draft.updatedAt,
+      finalType,
+      accountId: validAccountId,
+      destinationAccountId: validDestId,
+      categoryId: validCatId,
+      feeCategoryId: validFeeCatId,
+      occurrenceDate:
+        draft.reviewedOccurrenceDate?.trim() || resolveDefaultDraftOccurrenceDate(draft),
+      description:
+        draft.reviewedDescription !== undefined
+          ? draft.reviewedDescription
+          : buildDefaultDraftDescription(draft),
+      payee:
+        draft.reviewedPayee !== undefined
+          ? draft.reviewedPayee
+          : draft.counterpartyName || '',
+    };
+  };
+
+  const getEffectiveValuesForDraft = (draft: FinanceSmsDraft): DraftEditState => {
+    if (editingDraftId === draft.id && workingEdit) {
+      return workingEdit;
+    }
+    return buildEffectiveDraftValues(draft);
+  };
+
+  const openEditorForDraft = (draft: FinanceSmsDraft) => {
+    setConfirmDuplicateDraftId(null);
+    setErrorByDraftId((prev) => {
+      const next = { ...prev };
+      delete next[draft.id];
+      return next;
+    });
+    setEditingDraftId(draft.id);
+    setWorkingEdit(buildEffectiveDraftValues(draft));
+  };
+
+  const cancelEditor = () => {
+    setEditingDraftId(null);
+    setWorkingEdit(null);
+  };
+
+  const { matchedPairs, checkFirstDrafts, readyDrafts, otherTabDrafts } = useMemo(() => {
+    const pairOverrides: Record<
+      string,
+      {
+        finalType?: FinanceSmsDraft['suggestedType'];
+        accountId?: string;
+        destinationAccountId?: string;
+      }
+    > = {};
+    if (editingDraftId && workingEdit) {
+      pairOverrides[editingDraftId] = {
+        finalType: workingEdit.finalType || 'unknown',
+        accountId: workingEdit.accountId,
+        destinationAccountId: workingEdit.destinationAccountId,
+      };
+    }
+
+    const { pairs, pairedDraftIds } = buildMatchedPendingTransferPairs({
+      drafts,
+      accounts,
+      editOverrides: pairOverrides,
+    });
+
+    const pendingSingles = drafts.filter(
+      (d) =>
+        d.status === 'needs_review' &&
+        !d.isNonLedgerNotice &&
+        !pairedDraftIds.has(d.id)
+    );
+
+    const checkFirst: FinanceSmsDraft[] = [];
+    const ready: FinanceSmsDraft[] = [];
+    for (const d of pendingSingles) {
+      const vals =
+        editingDraftId === d.id && workingEdit
+          ? workingEdit
+          : buildEffectiveDraftValues(d);
+      const issue = classifySmsDraftReviewIssues({
+        draft: d,
+        allDrafts: drafts,
+        selectedType: vals.finalType || 'unknown',
+        selectedAccountId: vals.accountId,
+        selectedDestinationAccountId: vals.destinationAccountId,
+      });
+      if (
+        issue.severity === 'action_required' ||
+        issue.severity === 'duplicate_or_pair' ||
+        issue.severity === 'warning' ||
+        !issue.canQuickApprove
+      ) {
+        checkFirst.push(d);
+      } else {
+        ready.push(d);
+      }
+    }
+
+    return {
+      matchedPairs: pairs,
+      checkFirstDrafts: checkFirst,
+      readyDrafts: ready,
+      otherTabDrafts:
+        filterTab === 'needs_review'
+          ? []
+          : drafts.filter((d) => d.status === filterTab),
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [drafts, accounts, categories, filterTab, editingDraftId, workingEdit]);
 
   if (!isOpen) return null;
 
@@ -295,18 +446,1029 @@ export function FinanceSmsDraftsModal({
     setPasteInput('');
     if (summary.importedCount > 0) {
       setFilterTab('needs_review');
+      setImportOpen(false);
     } else if (summary.unrecognizedCount > 0) {
       setFilterTab('unrecognized');
     }
   };
 
+  const persistLocalDraftEdits = (draft: FinanceSmsDraft, state: DraftEditState) => {
+    return onUpdateDraftReview({
+      draftId: draft.id,
+      suggestedType: state.finalType || 'unknown',
+      ...(state.accountId
+        ? { suggestedAccountId: state.accountId }
+        : { clearSuggestedAccountId: true }),
+      ...(state.finalType !== 'transfer' && state.categoryId
+        ? { suggestedCategoryId: state.categoryId }
+        : state.finalType === 'transfer'
+          ? {}
+          : { clearSuggestedCategoryId: true }),
+      ...(state.destinationAccountId
+        ? { reviewedDestinationAccountId: state.destinationAccountId }
+        : { clearReviewedDestinationAccountId: true }),
+      ...(totalDraftFeesCents(draft) > 0 && state.feeCategoryId
+        ? { reviewedFeeCategoryId: state.feeCategoryId }
+        : { clearReviewedFeeCategoryId: true }),
+      reviewedOccurrenceDate: state.occurrenceDate.trim() || resolveDefaultDraftOccurrenceDate(draft),
+      reviewedDescription: state.description.trim() || buildDefaultDraftDescription(draft),
+      ...(state.finalType !== 'transfer'
+        ? state.payee.trim()
+          ? { reviewedPayee: state.payee.trim() }
+          : { clearReviewedPayee: true }
+        : {}),
+    });
+  };
+
+  const executeApprove = (
+    draft: FinanceSmsDraft,
+    values: DraftEditState,
+    options?: {
+      counterpart?: FinanceSmsDraft;
+      saveEditsFirst?: boolean;
+    }
+  ) => {
+    if (!values.finalType) {
+      setErrorByDraftId((prev) => ({
+        ...prev,
+        [draft.id]: 'Choose Expense, Income, or Transfer before approving.',
+      }));
+      return;
+    }
+    if (!values.accountId) {
+      setErrorByDraftId((prev) => ({
+        ...prev,
+        [draft.id]: 'Select an account before approving.',
+      }));
+      return;
+    }
+    if (
+      values.finalType === 'transfer' &&
+      (!values.destinationAccountId || values.destinationAccountId === values.accountId)
+    ) {
+      setErrorByDraftId((prev) => ({
+        ...prev,
+        [draft.id]: 'Select a different destination account for this transfer.',
+      }));
+      return;
+    }
+
+    if (options?.saveEditsFirst) {
+      const saveRes = persistLocalDraftEdits(draft, values);
+      if (!saveRes.ok) {
+        setErrorByDraftId((prev) => ({
+          ...prev,
+          [draft.id]: saveRes.error || 'Could not save draft edits.',
+        }));
+        return;
+      }
+    }
+
+    const feesCents = totalDraftFeesCents(draft);
+    const res = onApproveDraft({
+      draftId: draft.id,
+      finalType: values.finalType,
+      accountId: values.accountId,
+      destinationAccountId:
+        values.finalType === 'transfer' ? values.destinationAccountId : undefined,
+      categoryId: values.finalType === 'transfer' ? undefined : values.categoryId,
+      feeCategoryId: feesCents > 0 ? values.feeCategoryId : undefined,
+      occurrenceDate: values.occurrenceDate.trim() || resolveDefaultDraftOccurrenceDate(draft),
+      description: values.description.trim() || buildDefaultDraftDescription(draft),
+      payee: values.finalType !== 'transfer' ? values.payee.trim() || undefined : undefined,
+    });
+    if (!res.ok) {
+      setErrorByDraftId((prev) => ({
+        ...prev,
+        [draft.id]: res.error || 'Could not approve draft.',
+      }));
+      return;
+    }
+
+    setConfirmDuplicateDraftId(null);
+    if (editingDraftId === draft.id) {
+      setEditingDraftId(null);
+      setWorkingEdit(null);
+    }
+
+    const providerLabel = SMS_PROVIDER_LABELS[draft.provider];
+    const typeText =
+      values.finalType === 'transfer'
+        ? 'Transfer'
+        : values.finalType === 'income'
+          ? 'Income'
+          : 'Expense';
+    if (options?.counterpart) {
+      const otherLabel = SMS_PROVIDER_LABELS[options.counterpart.provider];
+      setActionBanner({
+        tone: 'success',
+        message: `Transfer saved (${formatCurrencyCents(draft.principalCents, draft.currencyCode)}). Matching ${otherLabel} alert is still in Inbox.`,
+        counterpartIgnoreDraftId: options.counterpart.id,
+        counterpartIgnoreLabel: `Ignore ${otherLabel} alert`,
+      });
+    } else {
+      setActionBanner({
+        tone: 'success',
+        message: `Saved ${providerLabel} ${typeText} (${formatCurrencyCents(draft.principalCents, draft.currencyCode)}).`,
+      });
+    }
+  };
+
+  const handleIgnoreDraft = (draft: FinanceSmsDraft, customMessage?: string) => {
+    const res = onDismissDraft(draft.id);
+    if (!res.ok) {
+      setErrorByDraftId((prev) => ({
+        ...prev,
+        [draft.id]: res.error || 'Could not ignore draft.',
+      }));
+      return;
+    }
+    if (editingDraftId === draft.id) {
+      setEditingDraftId(null);
+      setWorkingEdit(null);
+    }
+    setConfirmDuplicateDraftId(null);
+    setActionBanner({
+      tone: 'info',
+      message: customMessage || `Ignored ${SMS_PROVIDER_LABELS[draft.provider]} alert.`,
+      undoDraftId: onRestoreDraft ? draft.id : undefined,
+    });
+  };
+
+  const handleRestoreDraft = (draftId: string) => {
+    if (!onRestoreDraft) return;
+    const res = onRestoreDraft(draftId);
+    if (!res.ok) {
+      setGlobalError(res.error || 'Could not restore draft to Inbox.');
+      return;
+    }
+    setActionBanner({
+      tone: 'success',
+      message: 'Moved back to Inbox for review.',
+    });
+  };
+
+  const renderDetailsDrawer = (draft: FinanceSmsDraft) => {
+    const feesCents = totalDraftFeesCents(draft);
+    const hasExactBreakdown =
+      draft.serviceFeeCents > 0 || draft.vatCents > 0 || draft.otherChargesCents > 0;
+    return (
+      <details className="rounded-[var(--dw-radius-md)] border border-[var(--dw-border)] bg-[var(--dw-surface-subtle)] p-2.5 text-xs">
+        <summary className="cursor-pointer font-semibold text-[var(--dw-text-secondary)] hover:text-[var(--dw-text-primary)] select-none">
+          Details &amp; original SMS
+        </summary>
+        <div className="pt-2.5 space-y-2 text-[11px] text-[var(--dw-text-secondary)]">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+            <div>
+              Principal:{' '}
+              <span className="font-mono font-semibold tabular-nums text-[var(--dw-text-primary)]">
+                {formatCurrencyCents(draft.principalCents, draft.currencyCode)}
+              </span>
+            </div>
+            {feesCents > 0 && (
+              <div>
+                Reported fees:{' '}
+                <span className="font-mono font-semibold tabular-nums text-[var(--dw-text-primary)]">
+                  {formatCurrencyCents(feesCents, draft.currencyCode)}
+                </span>
+              </div>
+            )}
+            {hasExactBreakdown && (
+              <div className="sm:col-span-2">
+                Fee breakdown:{' '}
+                {[
+                  draft.serviceFeeCents > 0
+                    ? `Service ${formatCurrencyCents(draft.serviceFeeCents, draft.currencyCode)}`
+                    : null,
+                  draft.vatCents > 0
+                    ? `VAT ${formatCurrencyCents(draft.vatCents, draft.currencyCode)}`
+                    : null,
+                  draft.otherChargesCents > 0
+                    ? `Other ${formatCurrencyCents(draft.otherChargesCents, draft.currencyCode)}`
+                    : null,
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </div>
+            )}
+            {draft.totalAmountCents !== undefined && draft.totalAmountCents > 0 && (
+              <div>
+                SMS total:{' '}
+                <span className="font-mono font-semibold tabular-nums text-[var(--dw-text-primary)]">
+                  {formatCurrencyCents(draft.totalAmountCents, draft.currencyCode)}
+                </span>
+              </div>
+            )}
+            {draft.reportedBalanceCents !== undefined && (
+              <div>
+                SMS balance:{' '}
+                <span className="font-mono font-semibold tabular-nums text-[var(--dw-text-primary)]">
+                  {formatCurrencyCents(draft.reportedBalanceCents, draft.currencyCode)}
+                </span>
+              </div>
+            )}
+            {draft.accountHint && <div>Account hint: {draft.accountHint}</div>}
+            {draft.transactionReference && <div>Reference: {draft.transactionReference}</div>}
+            {draft.receiptUrl && (
+              <div className="sm:col-span-2 truncate">Receipt ref: {draft.receiptUrl}</div>
+            )}
+          </div>
+          <pre className="p-2.5 rounded-[var(--dw-radius-sm)] bg-[var(--dw-card)] border border-[var(--dw-border)] whitespace-pre-wrap break-words font-mono text-[var(--dw-text-primary)]">
+            {draft.rawSmsText}
+          </pre>
+        </div>
+      </details>
+    );
+  };
+
+  const renderInlineEditor = (draft: FinanceSmsDraft, counterpart?: FinanceSmsDraft) => {
+    if (editingDraftId !== draft.id || !workingEdit) return null;
+
+    const feesCents = totalDraftFeesCents(draft);
+    const totalReportedCents =
+      draft.totalAmountCents && draft.totalAmountCents > 0
+        ? draft.totalAmountCents
+        : draft.principalCents + feesCents;
+    const accountPool =
+      workingEdit.finalType === 'transfer' ? transferableAccounts : spendableAccounts;
+    const catPool = workingEdit.finalType === 'income' ? incomeCategories : expenseCategories;
+    const typeChoices: Array<{ id: 'expense' | 'income' | 'transfer'; label: string }> = [
+      { id: 'expense', label: 'Expense' },
+      { id: 'income', label: 'Income' },
+      { id: 'transfer', label: 'Transfer' },
+    ];
+
+    const fromName = workingEdit.accountId
+      ? accountNameById.get(workingEdit.accountId) || 'Source account'
+      : 'Source account';
+    const toName = workingEdit.destinationAccountId
+      ? accountNameById.get(workingEdit.destinationAccountId) || 'Destination account'
+      : 'Destination account';
+
+    return (
+      <div className="space-y-3 p-3.5 rounded-[var(--dw-radius-md)] bg-[var(--dw-surface-subtle)] border border-[var(--dw-border)]">
+        {/* Summary Bar */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--dw-divider)] text-xs">
+          <span className="font-semibold text-[var(--dw-text-primary)]">
+            Principal {formatCurrencyCents(draft.principalCents, draft.currencyCode)}
+            {feesCents > 0 && ` + ${formatCurrencyCents(feesCents, draft.currencyCode)} fees`}
+          </span>
+          {feesCents > 0 && (
+            <span className="font-mono tabular-nums text-[var(--dw-text-secondary)]">
+              Total {formatCurrencyCents(totalReportedCents, draft.currencyCode)}
+            </span>
+          )}
+        </div>
+
+        {/* 1-Tap Type Segmented Switcher */}
+        <div className="space-y-1.5">
+          <span className="block text-[11px] font-semibold text-[var(--dw-text-muted)]">
+            Transaction Type
+          </span>
+          <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="Transaction Type">
+            {typeChoices.map((choice) => {
+              const selected = workingEdit.finalType === choice.id;
+              return (
+                <button
+                  key={choice.id}
+                  type="button"
+                  aria-pressed={selected}
+                  onClick={() => {
+                    const nextType = choice.id;
+                    const nextPool =
+                      nextType === 'transfer' ? transferableAccounts : spendableAccounts;
+                    const keptAccountId = nextPool.some((a) => a.id === workingEdit.accountId)
+                      ? workingEdit.accountId
+                      : '';
+                    const nextCats =
+                      nextType === 'income' ? incomeCategories : expenseCategories;
+                    const keptCategoryId = nextCats.some((c) => c.id === workingEdit.categoryId)
+                      ? workingEdit.categoryId
+                      : nextCats[0]?.id ||
+                        (nextType === 'income' ? 'cat-other-inc' : 'cat-other-exp');
+                    const nextDestId =
+                      nextType === 'transfer'
+                        ? resolveTransferDestinationOnSourceChange({
+                            draft,
+                            nextSourceAccountId: keptAccountId,
+                            currentDestinationAccountId: workingEdit.destinationAccountId,
+                            accounts,
+                            transferableAccounts,
+                          })
+                        : workingEdit.destinationAccountId;
+                    setWorkingEdit({
+                      ...workingEdit,
+                      finalType: nextType,
+                      accountId: keptAccountId,
+                      destinationAccountId: nextDestId,
+                      categoryId: keptCategoryId,
+                    });
+                  }}
+                  className={`min-h-[44px] px-3 py-2 rounded-[var(--dw-radius-sm)] text-xs font-semibold border transition-colors cursor-pointer ${
+                    selected
+                      ? 'bg-[var(--dw-primary-container)] text-[var(--dw-on-primary-container)] border-[var(--dw-primary)]'
+                      : 'bg-[var(--dw-card)] text-[var(--dw-text-secondary)] border-[var(--dw-border)] hover:text-[var(--dw-text-primary)]'
+                  }`}
+                >
+                  {choice.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Relevant Account / Category Fields */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+          <div>
+            <label
+              htmlFor={`sms-acc-${draft.id}`}
+              className="block text-[11px] font-medium text-[var(--dw-text-muted)] mb-1"
+            >
+              {workingEdit.finalType === 'transfer'
+                ? 'From account'
+                : workingEdit.finalType === 'income'
+                  ? 'Deposit into account'
+                  : 'Paid from account'}
+            </label>
+            <select
+              id={`sms-acc-${draft.id}`}
+              value={workingEdit.accountId}
+              onChange={(e) => {
+                const nextAccId = e.target.value;
+                const nextDestId =
+                  workingEdit.finalType === 'transfer'
+                    ? resolveTransferDestinationOnSourceChange({
+                        draft,
+                        nextSourceAccountId: nextAccId,
+                        currentDestinationAccountId: workingEdit.destinationAccountId,
+                        accounts,
+                        transferableAccounts,
+                      })
+                    : workingEdit.destinationAccountId;
+                setWorkingEdit({
+                  ...workingEdit,
+                  accountId: nextAccId,
+                  destinationAccountId: nextDestId,
+                });
+              }}
+              className="w-full min-h-[44px] px-2.5 py-2 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-card)] text-[var(--dw-text-primary)]"
+            >
+              <option value="">
+                {accountPool.length === 0 ? 'No active ETB account' : 'Select account...'}
+              </option>
+              {accountPool.map((acc) => (
+                <option key={acc.id} value={acc.id}>
+                  {acc.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {workingEdit.finalType === 'transfer' ? (
+            <div>
+              <label
+                htmlFor={`sms-dest-${draft.id}`}
+                className="block text-[11px] font-medium text-[var(--dw-text-muted)] mb-1"
+              >
+                To account
+              </label>
+              <select
+                id={`sms-dest-${draft.id}`}
+                value={workingEdit.destinationAccountId}
+                onChange={(e) =>
+                  setWorkingEdit({
+                    ...workingEdit,
+                    destinationAccountId: e.target.value,
+                  })
+                }
+                className="w-full min-h-[44px] px-2.5 py-2 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-card)] text-[var(--dw-text-primary)]"
+              >
+                <option value="">Select destination...</option>
+                {transferableAccounts
+                  .filter((a) => a.id !== workingEdit.accountId)
+                  .map((acc) => (
+                    <option key={acc.id} value={acc.id}>
+                      {acc.name}
+                    </option>
+                  ))}
+              </select>
+            </div>
+          ) : (
+            <div>
+              <label
+                htmlFor={`sms-cat-${draft.id}`}
+                className="block text-[11px] font-medium text-[var(--dw-text-muted)] mb-1"
+              >
+                Category
+              </label>
+              <select
+                id={`sms-cat-${draft.id}`}
+                value={workingEdit.categoryId}
+                onChange={(e) =>
+                  setWorkingEdit({
+                    ...workingEdit,
+                    categoryId: e.target.value,
+                  })
+                }
+                className="w-full min-h-[44px] px-2.5 py-2 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-card)] text-[var(--dw-text-primary)]"
+              >
+                {catPool.map((cat) => (
+                  <option key={cat.id} value={cat.id}>
+                    {cat.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+        </div>
+
+        {workingEdit.finalType === 'transfer' && (
+          <div className="text-[11px] text-[var(--dw-text-secondary)]">
+            Money moves out of <span className="font-semibold text-[var(--dw-text-primary)]">{fromName}</span> and into{' '}
+            <span className="font-semibold text-[var(--dw-text-primary)]">{toName}</span>.
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+          <div>
+            <label
+              htmlFor={`sms-date-${draft.id}`}
+              className="block text-[11px] font-medium text-[var(--dw-text-muted)] mb-1"
+            >
+              Date
+            </label>
+            <input
+              id={`sms-date-${draft.id}`}
+              type="date"
+              value={workingEdit.occurrenceDate}
+              onChange={(e) =>
+                setWorkingEdit({
+                  ...workingEdit,
+                  occurrenceDate: e.target.value,
+                })
+              }
+              className="w-full min-h-[44px] px-2.5 py-2 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-card)] text-[var(--dw-text-primary)]"
+            />
+          </div>
+
+          {feesCents > 0 && (
+            <div>
+              <label
+                htmlFor={`sms-feecat-${draft.id}`}
+                className="block text-[11px] font-medium text-[var(--dw-text-muted)] mb-1"
+              >
+                Fee category
+              </label>
+              <select
+                id={`sms-feecat-${draft.id}`}
+                value={workingEdit.feeCategoryId}
+                onChange={(e) =>
+                  setWorkingEdit({
+                    ...workingEdit,
+                    feeCategoryId: e.target.value,
+                  })
+                }
+                className="w-full min-h-[44px] px-2.5 py-2 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-card)] text-[var(--dw-text-primary)]"
+              >
+                {feeCategoryOptions.map((cat) => (
+                  <option key={cat.id} value={cat.id}>
+                    {cat.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+          <div className={workingEdit.finalType === 'transfer' ? 'sm:col-span-2' : ''}>
+            <label
+              htmlFor={`sms-desc-${draft.id}`}
+              className="block text-[11px] font-medium text-[var(--dw-text-muted)] mb-1"
+            >
+              Description
+            </label>
+            <input
+              id={`sms-desc-${draft.id}`}
+              type="text"
+              value={workingEdit.description}
+              onChange={(e) =>
+                setWorkingEdit({
+                  ...workingEdit,
+                  description: e.target.value,
+                })
+              }
+              className="w-full min-h-[44px] px-2.5 py-2 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-card)] text-[var(--dw-text-primary)]"
+            />
+          </div>
+
+          {workingEdit.finalType !== 'transfer' && (
+            <div>
+              <label
+                htmlFor={`sms-payee-${draft.id}`}
+                className="block text-[11px] font-medium text-[var(--dw-text-muted)] mb-1"
+              >
+                Payee / Counterparty (optional)
+              </label>
+              <input
+                id={`sms-payee-${draft.id}`}
+                type="text"
+                value={workingEdit.payee}
+                placeholder="Merchant or sender"
+                onChange={(e) =>
+                  setWorkingEdit({
+                    ...workingEdit,
+                    payee: e.target.value,
+                  })
+                }
+                className="w-full min-h-[44px] px-2.5 py-2 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-card)] text-[var(--dw-text-primary)]"
+              />
+            </div>
+          )}
+        </div>
+
+        {/* Predictable Footer: Cancel / Save / Save & Approve */}
+        <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-[var(--dw-divider)]">
+          <DaywellButton
+            label="Cancel"
+            variant="text"
+            size="compact"
+            onClick={cancelEditor}
+          />
+          <DaywellButton
+            label="Save"
+            variant="outlined"
+            size="compact"
+            onClick={() => {
+              const res = persistLocalDraftEdits(draft, workingEdit);
+              if (!res.ok) {
+                setErrorByDraftId((prev) => ({
+                  ...prev,
+                  [draft.id]: res.error || 'Could not save draft edits.',
+                }));
+                return;
+              }
+              cancelEditor();
+              setActionBanner({
+                tone: 'success',
+                message: 'Changes saved to draft. Balances remain unchanged until approval.',
+              });
+            }}
+          />
+          <DaywellButton
+            label="Save & Approve"
+            variant="primary"
+            size="compact"
+            leadingIcon={<Check className="w-3.5 h-3.5" />}
+            onClick={() =>
+              executeApprove(draft, workingEdit, {
+                counterpart,
+                saveEditsFirst: true,
+              })
+            }
+          />
+        </div>
+      </div>
+    );
+  };
+
+  const renderMatchedPairCard = (pair: MatchedPendingTransferPair) => {
+    const primary = pair.primaryDraft;
+    const counterpart = pair.counterpartDraft;
+    const effective = getEffectiveValuesForDraft(primary);
+    const feesCents = totalDraftFeesCents(primary);
+    const totalDebitCents =
+      primary.totalAmountCents && primary.totalAmountCents > 0
+        ? primary.totalAmountCents
+        : primary.principalCents + feesCents;
+    const srcId = effective.accountId || pair.sourceAccountId || '';
+    const dstId = effective.destinationAccountId || pair.destinationAccountId || '';
+    const srcName = srcId ? accountNameById.get(srcId) || 'Source account' : 'Select source';
+    const dstName = dstId ? accountNameById.get(dstId) || 'Destination account' : 'Select destination';
+    const canApprovePair = Boolean(srcId && dstId && srcId !== dstId);
+    const pairErr = errorByDraftId[primary.id] || errorByDraftId[counterpart.id];
+    const isEditing = editingDraftId === primary.id;
+    const dateIso = effective.occurrenceDate || resolveDefaultDraftOccurrenceDate(primary);
+
+    return (
+      <DaywellCard
+        key={`pair-${primary.id}-${counterpart.id}`}
+        padding="md"
+        radius="lg"
+        className="space-y-3"
+      >
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0 space-y-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <DaywellStatusBadge
+                label={`${SMS_PROVIDER_LABELS[primary.provider]} → ${SMS_PROVIDER_LABELS[counterpart.provider]}`}
+                tone="transfer"
+                showIcon={false}
+              />
+              <DaywellStatusBadge
+                label={canApprovePair ? 'Matched Transfer' : 'Needs attention'}
+                tone={canApprovePair ? 'success' : 'warning'}
+                showIcon={false}
+              />
+            </div>
+            <div className="text-sm font-semibold text-[var(--dw-text-primary)] flex items-center gap-1.5 flex-wrap">
+              <span>{srcName}</span>
+              <ArrowRight className="w-3.5 h-3.5 text-[var(--dw-text-muted)] shrink-0" />
+              <span>{dstName}</span>
+            </div>
+            <div className="text-xs text-[var(--dw-text-muted)] flex flex-wrap items-center gap-1.5">
+              <span className="inline-flex items-center gap-1">
+                <Link2 className="w-3 h-3" />
+                Matched from 2 alerts within 48h
+              </span>
+              <span aria-hidden="true">·</span>
+              <span>{dateIso}</span>
+            </div>
+          </div>
+
+          <div className="text-right shrink-0">
+            <div className="text-base font-bold font-mono tabular-nums text-[var(--dw-text-primary)]">
+              {formatCurrencyCents(primary.principalCents, primary.currencyCode)}
+            </div>
+            {feesCents > 0 && (
+              <div className="text-[11px] font-mono tabular-nums text-[var(--dw-text-muted)]">
+                + {formatCurrencyCents(feesCents, primary.currencyCode)} fee · Total{' '}
+                {formatCurrencyCents(totalDebitCents, primary.currencyCode)}
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div className="text-xs text-[var(--dw-text-secondary)]">
+          Approving records <span className="font-semibold text-[var(--dw-text-primary)]">1 transfer</span> on your ledger. The matching incoming alert stays in Inbox until you confirm or ignore it.
+        </div>
+
+        <details className="rounded-[var(--dw-radius-md)] border border-[var(--dw-border)] bg-[var(--dw-surface-subtle)] p-2.5 text-xs">
+          <summary className="cursor-pointer font-semibold text-[var(--dw-text-secondary)] hover:text-[var(--dw-text-primary)] select-none">
+            Compare both SMS alerts
+          </summary>
+          <div className="pt-2.5 grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-[11px]">
+            <div className="p-2.5 rounded-[var(--dw-radius-sm)] bg-[var(--dw-card)] border border-[var(--dw-border)] space-y-1">
+              <div className="font-semibold text-[var(--dw-text-primary)]">
+                Outgoing · {SMS_PROVIDER_LABELS[primary.provider]}
+              </div>
+              <pre className="whitespace-pre-wrap break-words font-mono text-[var(--dw-text-secondary)]">
+                {primary.rawSmsText}
+              </pre>
+            </div>
+            <div className="p-2.5 rounded-[var(--dw-radius-sm)] bg-[var(--dw-card)] border border-[var(--dw-border)] space-y-1">
+              <div className="font-semibold text-[var(--dw-text-primary)]">
+                Incoming · {SMS_PROVIDER_LABELS[counterpart.provider]}
+              </div>
+              <pre className="whitespace-pre-wrap break-words font-mono text-[var(--dw-text-secondary)]">
+                {counterpart.rawSmsText}
+              </pre>
+            </div>
+          </div>
+        </details>
+
+        {pairErr && (
+          <DaywellStatusBanner
+            tone="error"
+            message={pairErr}
+            onDismiss={() =>
+              setErrorByDraftId((prev) => {
+                const next = { ...prev };
+                delete next[primary.id];
+                delete next[counterpart.id];
+                return next;
+              })
+            }
+          />
+        )}
+
+        {isEditing && renderInlineEditor(primary, counterpart)}
+
+        {!isEditing && (
+          <div className="pt-2 border-t border-[var(--dw-divider)] flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <DaywellButton
+                label="Edit"
+                variant="text"
+                size="compact"
+                leadingIcon={<Edit3 className="w-3.5 h-3.5" />}
+                onClick={() => openEditorForDraft(primary)}
+              />
+              <DaywellButton
+                label={`Ignore ${SMS_PROVIDER_LABELS[counterpart.provider]} alert`}
+                variant="text"
+                size="compact"
+                onClick={() =>
+                  handleIgnoreDraft(
+                    counterpart,
+                    `Ignored matching ${SMS_PROVIDER_LABELS[counterpart.provider]} alert.`
+                  )
+                }
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <DaywellButton
+                label="Ignore both"
+                variant="outlined"
+                size="compact"
+                onClick={() => {
+                  onDismissDraft(primary.id);
+                  handleIgnoreDraft(counterpart, 'Ignored both transfer alerts.');
+                }}
+              />
+              <DaywellButton
+                label="Approve Transfer"
+                variant="primary"
+                size="compact"
+                disabled={!canApprovePair}
+                leadingIcon={<Check className="w-3.5 h-3.5" />}
+                onClick={() =>
+                  executeApprove(
+                    primary,
+                    {
+                      ...effective,
+                      finalType: 'transfer',
+                      accountId: srcId,
+                      destinationAccountId: dstId,
+                    },
+                    { counterpart }
+                  )
+                }
+              />
+            </div>
+          </div>
+        )}
+      </DaywellCard>
+    );
+  };
+
+  const renderSingleDraftCard = (draft: FinanceSmsDraft) => {
+    const statusMeta = statusBadgeMeta(draft.status);
+    const feesCents = totalDraftFeesCents(draft);
+    const totalReportedCents =
+      draft.totalAmountCents && draft.totalAmountCents > 0
+        ? draft.totalAmountCents
+        : draft.principalCents + feesCents;
+    const dateSource = resolveDraftDateSource(draft);
+    const values = getEffectiveValuesForDraft(draft);
+    const issueSummary = classifySmsDraftReviewIssues({
+      draft,
+      allDrafts: drafts,
+      selectedType: values.finalType || 'unknown',
+      selectedAccountId: values.accountId,
+      selectedDestinationAccountId: values.destinationAccountId,
+    });
+    const hasBlockingIssue =
+      !issueSummary.canQuickApprove ||
+      !values.finalType ||
+      !values.accountId ||
+      (values.finalType === 'transfer' &&
+        (!values.destinationAccountId || values.destinationAccountId === values.accountId));
+    const isEditing = editingDraftId === draft.id;
+    const draftErr = errorByDraftId[draft.id];
+    const sevMeta = severityBadgeMeta(issueSummary.severity);
+
+    const resolvedAccountName = values.accountId
+      ? accountNameById.get(values.accountId) || 'Account'
+      : 'Select account';
+    const resolvedDestName = values.destinationAccountId
+      ? accountNameById.get(values.destinationAccountId) || 'Destination'
+      : 'Select destination';
+
+    const typeLabel =
+      values.finalType === 'income'
+        ? 'Income'
+        : values.finalType === 'transfer'
+          ? 'Transfer'
+          : values.finalType === 'expense'
+            ? 'Expense'
+            : 'Unclear';
+    const typeTone: DaywellStatusTone =
+      values.finalType === 'income'
+        ? 'income'
+        : values.finalType === 'expense'
+          ? 'expense'
+          : values.finalType === 'transfer'
+            ? 'transfer'
+            : 'warning';
+
+    const showConfirmDuplicate = confirmDuplicateDraftId === draft.id;
+
+    return (
+      <DaywellCard key={draft.id} padding="md" radius="lg" className="space-y-3">
+        {/* Zone 1: Scannable Amount, Provider/Type, Severity, Headline & Account */}
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0 space-y-1">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <DaywellStatusBadge
+                label={`${SMS_PROVIDER_LABELS[draft.provider]} · ${typeLabel}`}
+                tone={typeTone}
+                showIcon={false}
+              />
+              {draft.status === 'needs_review' ? (
+                <DaywellStatusBadge
+                  label={sevMeta.label}
+                  tone={sevMeta.tone}
+                  showIcon={false}
+                />
+              ) : (
+                <DaywellStatusBadge label={statusMeta.label} tone={statusMeta.tone} />
+              )}
+            </div>
+            <div className="text-sm font-semibold text-[var(--dw-text-primary)] truncate">
+              {values.description || buildConciseDraftHeadline(draft)}
+            </div>
+            <div className="text-xs text-[var(--dw-text-muted)] flex flex-wrap items-center gap-1.5">
+              <span>
+                {values.finalType === 'transfer'
+                  ? `${resolvedAccountName} → ${resolvedDestName}`
+                  : resolvedAccountName}
+              </span>
+              <span aria-hidden="true">·</span>
+              <span>{values.occurrenceDate}</span>
+              {dateSource === 'import_fallback' && (
+                <span className="text-[var(--dw-text-secondary)]">(Estimated)</span>
+              )}
+            </div>
+          </div>
+
+          <div className="text-right shrink-0">
+            <div className="text-base font-bold font-mono tabular-nums text-[var(--dw-text-primary)]">
+              {draft.principalCents > 0
+                ? formatCurrencyCents(draft.principalCents, draft.currencyCode)
+                : 'Notice'}
+            </div>
+            {feesCents > 0 && (
+              <div className="text-[11px] font-mono tabular-nums text-[var(--dw-text-muted)]">
+                + {formatCurrencyCents(feesCents, draft.currencyCode)} fee · Total{' '}
+                {formatCurrencyCents(totalReportedCents, draft.currencyCode)}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Zone 2: Clear Severity Guidance & Collapsed Technical Details */}
+        {issueSummary.warnings.length > 0 &&
+          (draft.status === 'needs_review' || draft.status === 'unrecognized') && (
+            <div
+              className={`p-2.5 rounded-[var(--dw-radius-md)] border space-y-1 text-xs ${
+                issueSummary.severity === 'info'
+                  ? 'bg-[var(--dw-surface-subtle)] border-[var(--dw-border)] text-[var(--dw-text-secondary)]'
+                  : 'bg-[var(--dw-warning-container)]/35 border-[var(--dw-warning)]/40 text-[var(--dw-on-warning-container)]'
+              }`}
+            >
+              <div className="font-semibold flex items-center gap-1.5">
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  {issueSummary.severity === 'duplicate_or_pair'
+                    ? 'Possible duplicate or matching alert'
+                    : issueSummary.severity === 'info'
+                      ? 'Note'
+                      : 'Needs your input before approving'}
+                </span>
+              </div>
+              <ul className="list-disc pl-4 space-y-0.5 text-[11px]">
+                {issueSummary.warnings.map((warning, idx) => (
+                  <li key={idx}>{warning}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+        {renderDetailsDrawer(draft)}
+
+        {draftErr && (
+          <DaywellStatusBanner
+            tone="error"
+            message={draftErr}
+            onDismiss={() =>
+              setErrorByDraftId((prev) => {
+                const next = { ...prev };
+                delete next[draft.id];
+                return next;
+              })
+            }
+          />
+        )}
+
+        {/* Duplicate Confirmation Guard before Posting */}
+        {showConfirmDuplicate && (
+          <div className="p-3 rounded-[var(--dw-radius-md)] bg-[var(--dw-warning-container)]/40 border border-[var(--dw-warning)] space-y-2 text-xs">
+            <div className="font-semibold text-[var(--dw-on-warning-container)]">
+              Confirm possible duplicate
+            </div>
+            <p className="text-[11px] text-[var(--dw-on-warning-container)]">
+              {issueSummary.possiblePairOrDuplicateTitle ||
+                'Another draft with the same amount exists nearby.'}
+            </p>
+            <div className="flex flex-wrap justify-end gap-2">
+              <DaywellButton
+                label="Cancel"
+                variant="text"
+                size="compact"
+                onClick={() => setConfirmDuplicateDraftId(null)}
+              />
+              <DaywellButton
+                label="Ignore Instead"
+                variant="outlined"
+                size="compact"
+                onClick={() => handleIgnoreDraft(draft)}
+              />
+              <DaywellButton
+                label="Confirm Approve"
+                variant="primary"
+                size="compact"
+                onClick={() => executeApprove(draft, values)}
+              />
+            </div>
+          </div>
+        )}
+
+        {/* Zone 3: Inline Buffered Editor OR Clean Action Row */}
+        {draft.status === 'needs_review' && !draft.isNonLedgerNotice && (
+          <>
+            {isEditing ? (
+              renderInlineEditor(draft)
+            ) : (
+              <div className="pt-2 border-t border-[var(--dw-divider)] flex flex-wrap items-center justify-between gap-2">
+                <DaywellButton
+                  label="Edit"
+                  variant="text"
+                  size="compact"
+                  leadingIcon={<Edit3 className="w-3.5 h-3.5" />}
+                  onClick={() => openEditorForDraft(draft)}
+                />
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <DaywellButton
+                    label="Ignore"
+                    variant="outlined"
+                    size="compact"
+                    onClick={() => handleIgnoreDraft(draft)}
+                  />
+                  <DaywellButton
+                    label="Approve"
+                    variant="primary"
+                    size="compact"
+                    disabled={hasBlockingIssue}
+                    leadingIcon={<Check className="w-3.5 h-3.5" />}
+                    onClick={() => {
+                      if (issueSummary.severity === 'duplicate_or_pair') {
+                        setConfirmDuplicateDraftId(draft.id);
+                        return;
+                      }
+                      executeApprove(draft, values);
+                    }}
+                  />
+                </div>
+              </div>
+            )}
+          </>
+        )}
+
+        {draft.status === 'unrecognized' && (
+          <div className="flex justify-end pt-2 border-t border-[var(--dw-divider)]">
+            <DaywellButton
+              label="Ignore Notice"
+              variant="outlined"
+              size="compact"
+              onClick={() => handleIgnoreDraft(draft)}
+            />
+          </div>
+        )}
+
+        {draft.status === 'dismissed' && onRestoreDraft && (
+          <div className="flex justify-end pt-2 border-t border-[var(--dw-divider)]">
+            <DaywellButton
+              label="Restore to Inbox"
+              variant="outlined"
+              size="compact"
+              leadingIcon={<RotateCcw className="w-3.5 h-3.5" />}
+              onClick={() => handleRestoreDraft(draft.id)}
+            />
+          </div>
+        )}
+
+        {draft.status === 'approved' && draft.approvedEntryId && (
+          <div className="text-[11px] text-[var(--dw-text-muted)] pt-2 border-t border-[var(--dw-divider)] flex flex-wrap items-center justify-between gap-2">
+            <span>Saved to ledger</span>
+            <span className="font-mono text-[var(--dw-text-primary)]">{draft.approvedEntryId}</span>
+          </div>
+        )}
+      </DaywellCard>
+    );
+  };
+
   const filterDefs: Array<{ id: DraftFilterTab; label: string; count: number }> = [
-    { id: 'needs_review', label: 'Pending Review', count: counts.needsReview },
-    { id: 'unrecognized', label: 'Notices / Unclear', count: counts.unrecognized },
+    { id: 'needs_review', label: 'Inbox', count: counts.needsReview },
+    { id: 'unrecognized', label: 'Notices', count: counts.unrecognized },
     { id: 'approved', label: 'Approved', count: counts.approved },
     { id: 'dismissed', label: 'Ignored', count: counts.dismissed },
-    { id: 'all', label: 'All', count: counts.all },
   ];
+
+  const inboxHasItems =
+    checkFirstDrafts.length > 0 || matchedPairs.length > 0 || readyDrafts.length > 0;
 
   return (
     <div
@@ -316,8 +1478,8 @@ export function FinanceSmsDraftsModal({
       className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
     >
       <div className="bg-[var(--dw-elevated)] border border-[var(--dw-border)] rounded-[var(--dw-radius-xl)] max-w-2xl w-full max-h-[90vh] flex flex-col shadow-2xl overflow-hidden">
-        {/* Header */}
-        <div className="flex items-center justify-between gap-3 px-4 py-3.5 border-b border-[var(--dw-divider)] bg-[var(--dw-card)]">
+        {/* Clean Header */}
+        <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-[var(--dw-divider)] bg-[var(--dw-card)]">
           <div className="flex items-center gap-2.5 min-w-0">
             <span
               className="w-9 h-9 rounded-[var(--dw-radius-md)] bg-[var(--dw-primary-container)] text-[var(--dw-on-primary-container)] inline-flex items-center justify-center shrink-0"
@@ -333,25 +1495,36 @@ export function FinanceSmsDraftsModal({
                 SMS Drafts
               </h2>
               <p className="text-[11px] text-[var(--dw-text-muted)] truncate">
-                CBE · Telebirr · BOA · Nothing posts until you approve
+                Balances update only after approval
               </p>
             </div>
           </div>
-          <DaywellIconButton
-            label="Close SMS drafts"
-            icon={<X className="w-4 h-4" />}
-            onClick={onClose}
-          />
+
+          <div className="flex items-center gap-2 shrink-0">
+            <DaywellButton
+              label="Import SMS"
+              variant={importOpen ? 'secondary' : 'outlined'}
+              size="compact"
+              leadingIcon={<Upload className="w-3.5 h-3.5" />}
+              trailingIcon={
+                importOpen ? (
+                  <ChevronDown className="w-3.5 h-3.5" />
+                ) : (
+                  <ChevronRight className="w-3.5 h-3.5" />
+                )
+              }
+              onClick={() => setImportOpen((prev) => !prev)}
+            />
+            <DaywellIconButton
+              label="Close SMS drafts"
+              icon={<X className="w-4 h-4" />}
+              onClick={onClose}
+            />
+          </div>
         </div>
 
         {/* Scrollable Content */}
         <div className="flex-1 overflow-y-auto p-4 space-y-4">
-          <DaywellStatusBanner
-            tone="info"
-            title="Review Required Before Saving"
-            message="Imported SMS messages stay in local drafts only. Balances and reports never change until you click Approve."
-          />
-
           {globalError && (
             <DaywellStatusBanner
               tone="error"
@@ -360,71 +1533,110 @@ export function FinanceSmsDraftsModal({
             />
           )}
 
-          {/* Paste / Import SMS Section */}
-          <details
-            open={counts.needsReview === 0}
-            className="rounded-[var(--dw-radius-lg)] border border-[var(--dw-border)] bg-[var(--dw-surface-subtle)] p-3.5 space-y-3"
-          >
-            <summary className="cursor-pointer text-xs font-bold text-[var(--dw-text-primary)] select-none">
-              Import SMS Message(s)
-            </summary>
-
-            <form onSubmit={handleImportSubmit} className="space-y-3 pt-2">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-[11px] text-[var(--dw-text-muted)]">
-                  Parsed 100% offline. Separate multiple messages with a blank line or ---
-                </span>
-                <div className="flex items-center gap-2">
-                  <label
-                    htmlFor="sms-provider-hint"
-                    className="text-[11px] text-[var(--dw-text-muted)] font-medium"
-                  >
-                    Provider:
-                  </label>
-                  <select
-                    id="sms-provider-hint"
-                    value={providerHint}
-                    onChange={(e) => setProviderHint(e.target.value as 'auto' | SmsProvider)}
-                    className="px-2.5 py-1.5 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-card)] text-xs text-[var(--dw-text-primary)]"
-                  >
-                    <option value="auto">Auto-detect</option>
-                    <option value="cbe">CBE</option>
-                    <option value="telebirr">Telebirr</option>
-                    <option value="boa">BOA</option>
-                  </select>
-                </div>
-              </div>
-
-              <textarea
-                value={pasteInput}
-                onChange={(e) => setPasteInput(e.target.value)}
-                rows={3}
-                aria-label="Paste CBE, Telebirr, or BOA SMS text"
-                placeholder="Paste CBE, Telebirr, or BOA SMS messages here..."
-                className="w-full rounded-[var(--dw-radius-md)] border border-[var(--dw-border)] bg-[var(--dw-card)] text-[var(--dw-text-primary)] placeholder:text-[var(--dw-text-muted)] p-3 text-xs leading-relaxed focus:outline-none focus:border-[var(--dw-primary)] focus:ring-2 focus:ring-[var(--dw-primary)]/20"
-              />
-
-              <div className="flex flex-wrap items-center justify-end gap-2">
-                <DaywellButton
-                  type="submit"
-                  label="Import as Drafts"
-                  variant="primary"
+          {actionBanner && (
+            <div className="p-3 rounded-[var(--dw-radius-md)] border border-[var(--dw-border)] bg-[var(--dw-card)] flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="font-medium text-[var(--dw-text-primary)]">
+                {actionBanner.message}
+              </span>
+              <div className="flex items-center gap-2 shrink-0">
+                {actionBanner.undoDraftId && onRestoreDraft && (
+                  <DaywellButton
+                    label="Undo"
+                    variant="secondary"
+                    size="compact"
+                    leadingIcon={<RotateCcw className="w-3.5 h-3.5" />}
+                    onClick={() => handleRestoreDraft(actionBanner.undoDraftId!)}
+                  />
+                )}
+                {actionBanner.counterpartIgnoreDraftId && (
+                  <DaywellButton
+                    label={actionBanner.counterpartIgnoreLabel || 'Ignore matching alert'}
+                    variant="outlined"
+                    size="compact"
+                    onClick={() => {
+                      const targetId = actionBanner.counterpartIgnoreDraftId!;
+                      const res = onDismissDraft(targetId);
+                      if (res.ok) {
+                        setActionBanner({
+                          tone: 'info',
+                          message: 'Matching incoming alert ignored.',
+                          undoDraftId: onRestoreDraft ? targetId : undefined,
+                        });
+                      }
+                    }}
+                  />
+                )}
+                <DaywellIconButton
+                  label="Dismiss message"
                   size="compact"
-                  leadingIcon={<Upload className="w-3.5 h-3.5" />}
+                  tone="muted"
+                  icon={<X className="w-3.5 h-3.5" />}
+                  onClick={() => setActionBanner(null)}
                 />
               </div>
-            </form>
+            </div>
+          )}
 
-            {importSummary && (
-              <DaywellStatusBanner
-                tone={importSummary.importedCount > 0 ? 'success' : 'info'}
-                message={`${importSummary.importedCount} ready for review · ${importSummary.unrecognizedCount} notices · ${importSummary.duplicateCount} duplicates skipped.`}
-                onDismiss={() => setImportSummary(null)}
-              />
-            )}
-          </details>
+          {/* Secondary Import / Paste Drawer (Collapsed when Inbox has pending drafts) */}
+          {importOpen && (
+            <div className="rounded-[var(--dw-radius-lg)] border border-[var(--dw-border)] bg-[var(--dw-surface-subtle)] p-3.5 space-y-3">
+              <form onSubmit={handleImportSubmit} className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] text-[var(--dw-text-muted)]">
+                    Paste CBE, Telebirr, or BOA SMS messages (separate multiple with --- or a blank line)
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <label
+                      htmlFor="sms-provider-hint"
+                      className="text-[11px] text-[var(--dw-text-muted)] font-medium"
+                    >
+                      Provider
+                    </label>
+                    <select
+                      id="sms-provider-hint"
+                      value={providerHint}
+                      onChange={(e) => setProviderHint(e.target.value as 'auto' | SmsProvider)}
+                      className="min-h-[44px] px-2.5 py-1.5 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-card)] text-xs text-[var(--dw-text-primary)]"
+                    >
+                      <option value="auto">Auto-detect</option>
+                      <option value="cbe">CBE</option>
+                      <option value="telebirr">Telebirr</option>
+                      <option value="boa">BOA</option>
+                    </select>
+                  </div>
+                </div>
 
-          {/* Status Filter Tabs */}
+                <textarea
+                  value={pasteInput}
+                  onChange={(e) => setPasteInput(e.target.value)}
+                  rows={3}
+                  aria-label="Paste CBE, Telebirr, or BOA SMS text"
+                  placeholder="Paste CBE, Telebirr, or BOA SMS messages here..."
+                  className="w-full rounded-[var(--dw-radius-md)] border border-[var(--dw-border)] bg-[var(--dw-card)] text-[var(--dw-text-primary)] placeholder:text-[var(--dw-text-muted)] p-3 text-xs leading-relaxed focus:outline-none focus:border-[var(--dw-primary)] focus:ring-2 focus:ring-[var(--dw-primary)]/20"
+                />
+
+                <div className="flex justify-end">
+                  <DaywellButton
+                    type="submit"
+                    label="Import as Drafts"
+                    variant="primary"
+                    size="compact"
+                    leadingIcon={<Upload className="w-3.5 h-3.5" />}
+                  />
+                </div>
+              </form>
+
+              {importSummary && (
+                <DaywellStatusBanner
+                  tone={importSummary.importedCount > 0 ? 'success' : 'info'}
+                  message={`${importSummary.importedCount} added to Inbox · ${importSummary.unrecognizedCount} notices · ${importSummary.duplicateCount} duplicates skipped.`}
+                  onDismiss={() => setImportSummary(null)}
+                />
+              )}
+            </div>
+          )}
+
+          {/* 4 Clean Tabs */}
           <div
             role="tablist"
             aria-label="SMS draft status filter"
@@ -439,7 +1651,7 @@ export function FinanceSmsDraftsModal({
                   role="tab"
                   aria-selected={active}
                   onClick={() => setFilterTab(tab.id)}
-                  className={`px-3 py-1.5 rounded-[var(--dw-radius-sm)] text-xs font-semibold border transition-colors cursor-pointer ${
+                  className={`min-h-[44px] px-3.5 py-2 rounded-[var(--dw-radius-sm)] text-xs font-semibold border transition-colors cursor-pointer ${
                     active
                       ? 'bg-[var(--dw-primary-container)] text-[var(--dw-on-primary-container)] border-[var(--dw-primary)]/40'
                       : 'bg-[var(--dw-card)] text-[var(--dw-text-secondary)] border-[var(--dw-border)] hover:bg-[var(--dw-surface-subtle)]'
@@ -451,542 +1663,70 @@ export function FinanceSmsDraftsModal({
             })}
           </div>
 
-          {/* Draft Inbox List */}
-          {filteredDrafts.length === 0 ? (
+          {/* Content by Selected Tab */}
+          {filterTab === 'needs_review' ? (
+            !inboxHasItems ? (
+              <DaywellEmptyState
+                icon={<MessageSquareText className="w-8 h-8" />}
+                message="You're all caught up"
+                subtitle="New CBE, Telebirr, and BOA alerts appear here for a quick check before saving."
+                actionLabel={importOpen ? undefined : 'Import SMS'}
+                onActionPressed={importOpen ? undefined : () => setImportOpen(true)}
+              />
+            ) : (
+              <div className="space-y-4">
+                {checkFirstDrafts.length > 0 && (
+                  <section className="space-y-2.5">
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--dw-text-muted)]">
+                      Check first ({checkFirstDrafts.length})
+                    </h3>
+                    <div className="space-y-2.5">
+                      {checkFirstDrafts.map(renderSingleDraftCard)}
+                    </div>
+                  </section>
+                )}
+
+                {matchedPairs.length > 0 && (
+                  <section className="space-y-2.5">
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--dw-text-muted)]">
+                      Matched transfers ({matchedPairs.length})
+                    </h3>
+                    <div className="space-y-2.5">
+                      {matchedPairs.map(renderMatchedPairCard)}
+                    </div>
+                  </section>
+                )}
+
+                {readyDrafts.length > 0 && (
+                  <section className="space-y-2.5">
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--dw-text-muted)]">
+                      Ready to approve ({readyDrafts.length})
+                    </h3>
+                    <div className="space-y-2.5">
+                      {readyDrafts.map(renderSingleDraftCard)}
+                    </div>
+                  </section>
+                )}
+              </div>
+            )
+          ) : otherTabDrafts.length === 0 ? (
             <DaywellEmptyState
               icon={<MessageSquareText className="w-8 h-8" />}
-              message="No SMS drafts in this view"
-              subtitle="Paste a CBE, Telebirr, or BOA message above to review it safely before saving."
+              message={
+                filterTab === 'unrecognized'
+                  ? 'No bank notices or card holds'
+                  : filterTab === 'approved'
+                    ? 'No approved SMS drafts yet'
+                    : 'No ignored SMS drafts'
+              }
+              subtitle={
+                filterTab === 'dismissed'
+                  ? 'Ignored alerts remain protected from duplicate re-import and can be restored anytime.'
+                  : 'Imported messages in this category will appear here.'
+              }
             />
           ) : (
-            <div className="space-y-3">
-              {filteredDrafts.map((draft) => {
-                const statusMeta = statusBadgeMeta(draft.status);
-                const feesCents = totalDraftFeesCents(draft);
-                const dateSource = resolveDraftDateSource(draft);
-                const resolvedDateIso = resolveDefaultDraftOccurrenceDate(draft);
-                const edit = getDraftEdit(draft);
-                const issueSummary = classifySmsDraftReviewIssues({
-                  draft,
-                  allDrafts: drafts,
-                  selectedType: edit.finalType || 'unknown',
-                  selectedAccountId: edit.accountId,
-                  selectedDestinationAccountId: edit.destinationAccountId,
-                });
-                const hasBlockingIssue =
-                  !issueSummary.canQuickApprove ||
-                  !edit.finalType ||
-                  !edit.accountId ||
-                  (edit.finalType === 'transfer' && !edit.destinationAccountId);
-                const needsAttention = issueSummary.isUncertain || hasBlockingIssue;
-                const isEditExpanded = Boolean(expandedEditIds[draft.id]) || needsAttention;
-
-                const accountPool =
-                  edit.finalType === 'transfer' ? transferableAccounts : spendableAccounts;
-                const catPool =
-                  edit.finalType === 'income' ? incomeCategories : expenseCategories;
-                const draftErr = errorByDraftId[draft.id];
-                const resolvedAccountName = edit.accountId
-                  ? accountNameById.get(edit.accountId) || 'Account'
-                  : 'Needs account';
-                const resolvedDestName = edit.destinationAccountId
-                  ? accountNameById.get(edit.destinationAccountId) || 'Destination'
-                  : 'Needs destination';
-
-                const typeLabel =
-                  edit.finalType === 'income'
-                    ? 'Income'
-                    : edit.finalType === 'transfer'
-                      ? 'Transfer'
-                      : edit.finalType === 'expense'
-                        ? 'Expense'
-                        : 'Unclear type';
-
-                return (
-                  <DaywellCard key={draft.id} padding="md" radius="lg" className="space-y-3">
-                    {/* Compact Card Header */}
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="min-w-0 space-y-1">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <DaywellStatusBadge
-                            label={SMS_PROVIDER_LABELS[draft.provider]}
-                            tone="info"
-                            showIcon={false}
-                          />
-                          <DaywellStatusBadge
-                            label={typeLabel}
-                            tone={
-                              edit.finalType === 'income'
-                                ? 'income'
-                                : edit.finalType === 'expense'
-                                  ? 'expense'
-                                  : edit.finalType === 'transfer'
-                                    ? 'transfer'
-                                    : 'warning'
-                            }
-                            showIcon={false}
-                          />
-                          {draft.status === 'needs_review' ? (
-                            <DaywellStatusBadge
-                              label={needsAttention ? 'Needs attention' : 'Ready'}
-                              tone={needsAttention ? 'warning' : 'success'}
-                              showIcon={false}
-                            />
-                          ) : (
-                            <DaywellStatusBadge
-                              label={statusMeta.label}
-                              tone={statusMeta.tone}
-                            />
-                          )}
-                        </div>
-                        <div className="text-sm font-semibold text-[var(--dw-text-primary)] truncate">
-                          {edit.description || draft.counterpartyName || 'SMS Transaction'}
-                        </div>
-                        <div className="text-xs text-[var(--dw-text-muted)] flex flex-wrap items-center gap-1.5">
-                          <span>
-                            {edit.finalType === 'transfer'
-                              ? `${resolvedAccountName} → ${resolvedDestName}`
-                              : resolvedAccountName}
-                          </span>
-                          <span aria-hidden="true">·</span>
-                          <span>{resolvedDateIso}</span>
-                          {dateSource === 'import_fallback' && (
-                            <span className="text-[var(--dw-on-warning-container)] font-semibold">
-                              (Estimated date)
-                            </span>
-                          )}
-                        </div>
-                      </div>
-
-                      <div className="text-right shrink-0">
-                        <div className="text-sm font-bold font-mono tabular-nums text-[var(--dw-text-primary)]">
-                          {formatCurrencyCents(draft.principalCents, draft.currencyCode)}
-                        </div>
-                        {feesCents > 0 && (
-                          <div className="text-[11px] font-mono tabular-nums text-[var(--dw-text-muted)]">
-                            + {formatCurrencyCents(feesCents, draft.currencyCode)} fee
-                          </div>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Explicit Uncertainty / Incomplete / Duplicate Warnings */}
-                    {issueSummary.warnings.length > 0 && (
-                      <div className="p-2.5 rounded-[var(--dw-radius-md)] bg-[var(--dw-warning-container)]/35 border border-[var(--dw-warning)]/40 space-y-1 text-xs text-[var(--dw-on-warning-container)]">
-                        <div className="font-semibold flex items-center gap-1.5">
-                          <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                          <span>Check before approving</span>
-                        </div>
-                        <ul className="list-disc pl-4 space-y-0.5 text-[11px]">
-                          {issueSummary.warnings.map((warning, idx) => (
-                            <li key={idx}>{warning}</li>
-                          ))}
-                        </ul>
-                      </div>
-                    )}
-
-                    {/* Collapsible Original SMS & Technical Details */}
-                    <details className="rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-surface-subtle)] p-2.5 text-xs">
-                      <summary className="cursor-pointer font-semibold text-[var(--dw-text-secondary)] hover:text-[var(--dw-text-primary)] select-none">
-                        Original SMS &amp; technical details
-                      </summary>
-                      <div className="pt-2 space-y-2 text-[11px] text-[var(--dw-text-secondary)]">
-                        <pre className="p-2 rounded-[var(--dw-radius-sm)] bg-[var(--dw-card)] border border-[var(--dw-border)] whitespace-pre-wrap break-words font-mono">
-                          {draft.rawSmsText}
-                        </pre>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                          {draft.reportedBalanceCents !== undefined && (
-                            <div>
-                              Reported SMS Balance:{' '}
-                              <span className="font-mono font-semibold">
-                                {formatCurrencyCents(draft.reportedBalanceCents, draft.currencyCode)}
-                              </span>
-                            </div>
-                          )}
-                          {feesCents > 0 && (
-                            <div>
-                              Fee breakdown: Service{' '}
-                              {formatCurrencyCents(draft.serviceFeeCents, draft.currencyCode)} · VAT{' '}
-                              {formatCurrencyCents(draft.vatCents, draft.currencyCode)} · Other{' '}
-                              {formatCurrencyCents(draft.otherChargesCents, draft.currencyCode)}
-                            </div>
-                          )}
-                          {draft.accountHint && <div>Account Hint: {draft.accountHint}</div>}
-                          {draft.transactionReference && (
-                            <div>Reference: {draft.transactionReference}</div>
-                          )}
-                          {draft.receiptUrl && (
-                            <div className="sm:col-span-2 truncate">
-                              Receipt URL (offline ref): {draft.receiptUrl}
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                    </details>
-
-                    {/* Review & Quick Action Bar for Pending Drafts */}
-                    {draft.status === 'needs_review' && !draft.isNonLedgerNotice && (
-                      <div className="pt-2 border-t border-[var(--dw-divider)] space-y-3">
-                        {draftErr && (
-                          <DaywellStatusBanner
-                            tone="error"
-                            message={draftErr}
-                            onDismiss={() =>
-                              setErrorByDraftId((prev) => {
-                                const next = { ...prev };
-                                delete next[draft.id];
-                                return next;
-                              })
-                            }
-                          />
-                        )}
-
-                        {isEditExpanded && (
-                          <div className="space-y-2.5 p-3 rounded-[var(--dw-radius-md)] bg-[var(--dw-surface-subtle)] border border-[var(--dw-border)]">
-                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
-                              <div>
-                                <label className="block text-[11px] font-medium text-[var(--dw-text-muted)] mb-1">
-                                  Transaction Type
-                                </label>
-                                <select
-                                  value={edit.finalType}
-                                  onChange={(e) => {
-                                    const rawVal = e.target.value;
-                                    if (!rawVal) {
-                                      updateDraftEdit(draft, (prev) => ({
-                                        ...prev,
-                                        finalType: '',
-                                      }));
-                                      return;
-                                    }
-                                    const nextType = rawVal as 'expense' | 'income' | 'transfer';
-                                    const nextPool =
-                                      nextType === 'transfer'
-                                        ? transferableAccounts
-                                        : spendableAccounts;
-                                    const nextAccountId = nextPool.some(
-                                      (a) => a.id === edit.accountId
-                                    )
-                                      ? edit.accountId
-                                      : nextPool[0]?.id || '';
-                                    const nextCats =
-                                      nextType === 'income'
-                                        ? incomeCategories
-                                        : expenseCategories;
-                                    const nextCatId =
-                                      nextCats[0]?.id ||
-                                      (nextType === 'income' ? 'cat-other-inc' : 'cat-other-exp');
-                                    const nextDest =
-                                      nextType === 'transfer'
-                                        ? suggestTransferDestinationAccount(
-                                            { ...draft, suggestedAccountId: nextAccountId },
-                                            accounts
-                                          ) ||
-                                          transferableAccounts.find(
-                                            (a) => a.id !== nextAccountId
-                                          )?.id ||
-                                          ''
-                                        : '';
-                                    updateDraftEdit(draft, (prev) => ({
-                                      ...prev,
-                                      finalType: nextType,
-                                      accountId: nextAccountId,
-                                      destinationAccountId: nextDest,
-                                      categoryId: nextCatId,
-                                    }));
-                                    onUpdateDraftReview({
-                                      draftId: draft.id,
-                                      suggestedType: nextType,
-                                      suggestedAccountId: nextAccountId || undefined,
-                                      suggestedCategoryId:
-                                        nextType === 'transfer' ? undefined : nextCatId,
-                                    });
-                                  }}
-                                  className="w-full px-2.5 py-2 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-card)] text-[var(--dw-text-primary)]"
-                                >
-                                  {edit.finalType === '' && (
-                                    <option value="">Select type (required)...</option>
-                                  )}
-                                  <option value="expense">Expense</option>
-                                  <option value="income">Income</option>
-                                  <option value="transfer">Transfer</option>
-                                </select>
-                              </div>
-
-                              <div>
-                                <label className="block text-[11px] font-medium text-[var(--dw-text-muted)] mb-1">
-                                  {edit.finalType === 'transfer'
-                                    ? 'From Account'
-                                    : edit.finalType === 'income'
-                                      ? 'To Account'
-                                      : 'Paid From Account'}
-                                </label>
-                                <select
-                                  value={edit.accountId}
-                                  onChange={(e) => {
-                                    const accId = e.target.value;
-                                    updateDraftEdit(draft, (prev) => ({
-                                      ...prev,
-                                      accountId: accId,
-                                    }));
-                                    onUpdateDraftReview({
-                                      draftId: draft.id,
-                                      suggestedAccountId: accId || undefined,
-                                    });
-                                  }}
-                                  className="w-full px-2.5 py-2 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-card)] text-[var(--dw-text-primary)]"
-                                >
-                                  {accountPool.length === 0 ? (
-                                    <option value="">No active ETB account</option>
-                                  ) : (
-                                    accountPool.map((acc) => (
-                                      <option key={acc.id} value={acc.id}>
-                                        {acc.name}
-                                      </option>
-                                    ))
-                                  )}
-                                </select>
-                              </div>
-
-                              {edit.finalType === 'transfer' ? (
-                                <div>
-                                  <label className="block text-[11px] font-medium text-[var(--dw-text-muted)] mb-1">
-                                    To Account
-                                  </label>
-                                  <select
-                                    value={edit.destinationAccountId}
-                                    onChange={(e) =>
-                                      updateDraftEdit(draft, (prev) => ({
-                                        ...prev,
-                                        destinationAccountId: e.target.value,
-                                      }))
-                                    }
-                                    className="w-full px-2.5 py-2 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-card)] text-[var(--dw-text-primary)]"
-                                  >
-                                    <option value="">Select destination...</option>
-                                    {transferableAccounts
-                                      .filter((a) => a.id !== edit.accountId)
-                                      .map((acc) => (
-                                        <option key={acc.id} value={acc.id}>
-                                          {acc.name}
-                                        </option>
-                                      ))}
-                                  </select>
-                                </div>
-                              ) : (
-                                <div>
-                                  <label className="block text-[11px] font-medium text-[var(--dw-text-muted)] mb-1">
-                                    Category
-                                  </label>
-                                  <select
-                                    value={edit.categoryId}
-                                    onChange={(e) => {
-                                      const catId = e.target.value;
-                                      updateDraftEdit(draft, (prev) => ({
-                                        ...prev,
-                                        categoryId: catId,
-                                      }));
-                                      onUpdateDraftReview({
-                                        draftId: draft.id,
-                                        suggestedCategoryId: catId || undefined,
-                                      });
-                                    }}
-                                    className="w-full px-2.5 py-2 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-card)] text-[var(--dw-text-primary)]"
-                                  >
-                                    {catPool.map((cat) => (
-                                      <option key={cat.id} value={cat.id}>
-                                        {cat.name}
-                                      </option>
-                                    ))}
-                                  </select>
-                                </div>
-                              )}
-                            </div>
-
-                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
-                              <div>
-                                <label className="block text-[11px] font-medium text-[var(--dw-text-muted)] mb-1">
-                                  Date
-                                </label>
-                                <input
-                                  type="date"
-                                  value={edit.occurrenceDate}
-                                  onChange={(e) =>
-                                    updateDraftEdit(draft, (prev) => ({
-                                      ...prev,
-                                      occurrenceDate: e.target.value,
-                                    }))
-                                  }
-                                  className="w-full px-2.5 py-2 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-card)] text-[var(--dw-text-primary)]"
-                                />
-                              </div>
-
-                              <div className={feesCents > 0 ? '' : 'sm:col-span-2'}>
-                                <label className="block text-[11px] font-medium text-[var(--dw-text-muted)] mb-1">
-                                  Description
-                                </label>
-                                <input
-                                  type="text"
-                                  value={edit.description}
-                                  onChange={(e) =>
-                                    updateDraftEdit(draft, (prev) => ({
-                                      ...prev,
-                                      description: e.target.value,
-                                    }))
-                                  }
-                                  className="w-full px-2.5 py-2 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-card)] text-[var(--dw-text-primary)]"
-                                />
-                              </div>
-
-                              {feesCents > 0 && (
-                                <div>
-                                  <label className="block text-[11px] font-medium text-[var(--dw-text-muted)] mb-1">
-                                    Fee Category
-                                  </label>
-                                  <select
-                                    value={edit.feeCategoryId}
-                                    onChange={(e) =>
-                                      updateDraftEdit(draft, (prev) => ({
-                                        ...prev,
-                                        feeCategoryId: e.target.value,
-                                      }))
-                                    }
-                                    className="w-full px-2.5 py-2 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-card)] text-[var(--dw-text-primary)]"
-                                  >
-                                    {feeCategoryOptions.map((cat) => (
-                                      <option key={cat.id} value={cat.id}>
-                                        {cat.name}
-                                      </option>
-                                    ))}
-                                  </select>
-                                </div>
-                              )}
-                            </div>
-
-                            {edit.finalType !== 'transfer' && (
-                              <div className="text-xs">
-                                <label className="block text-[11px] font-medium text-[var(--dw-text-muted)] mb-1">
-                                  Payee / Counterparty (optional)
-                                </label>
-                                <input
-                                  type="text"
-                                  value={edit.payee}
-                                  placeholder="Counterparty or merchant name"
-                                  onChange={(e) =>
-                                    updateDraftEdit(draft, (prev) => ({
-                                      ...prev,
-                                      payee: e.target.value,
-                                    }))
-                                  }
-                                  className="w-full px-2.5 py-2 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-card)] text-[var(--dw-text-primary)]"
-                                />
-                              </div>
-                            )}
-                          </div>
-                        )}
-
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <DaywellButton
-                            label={isEditExpanded ? 'Hide Edit' : 'Edit details'}
-                            variant="text"
-                            size="compact"
-                            leadingIcon={<Edit3 className="w-3.5 h-3.5" />}
-                            onClick={() =>
-                              setExpandedEditIds((prev) => ({
-                                ...prev,
-                                [draft.id]: !prev[draft.id],
-                              }))
-                            }
-                          />
-
-                          <div className="flex flex-wrap items-center gap-2">
-                            <DaywellButton
-                              label="Ignore"
-                              variant="outlined"
-                              size="compact"
-                              onClick={() => {
-                                const res = onDismissDraft(draft.id);
-                                if (!res.ok && res.error) {
-                                  setErrorByDraftId((prev) => ({
-                                    ...prev,
-                                    [draft.id]: res.error!,
-                                  }));
-                                }
-                              }}
-                            />
-                            <DaywellButton
-                              label="Approve"
-                              variant="primary"
-                              size="compact"
-                              disabled={hasBlockingIssue}
-                              leadingIcon={<Check className="w-3.5 h-3.5" />}
-                              onClick={() => {
-                                if (!edit.finalType) {
-                                  setErrorByDraftId((prev) => ({
-                                    ...prev,
-                                    [draft.id]:
-                                      'Select Expense, Income, or Transfer before approving.',
-                                  }));
-                                  return;
-                                }
-                                const res = onApproveDraft({
-                                  draftId: draft.id,
-                                  finalType: edit.finalType,
-                                  accountId: edit.accountId,
-                                  destinationAccountId:
-                                    edit.finalType === 'transfer'
-                                      ? edit.destinationAccountId
-                                      : undefined,
-                                  categoryId:
-                                    edit.finalType === 'transfer'
-                                      ? undefined
-                                      : edit.categoryId,
-                                  feeCategoryId:
-                                    feesCents > 0 ? edit.feeCategoryId : undefined,
-                                  occurrenceDate: edit.occurrenceDate,
-                                  description: edit.description,
-                                  payee:
-                                    edit.finalType !== 'transfer'
-                                      ? edit.payee || undefined
-                                      : undefined,
-                                });
-                                if (!res.ok && res.error) {
-                                  setErrorByDraftId((prev) => ({
-                                    ...prev,
-                                    [draft.id]: res.error!,
-                                  }));
-                                }
-                              }}
-                            />
-                          </div>
-                        </div>
-                      </div>
-                    )}
-
-                    {/* Actions for Unrecognized / Approved */}
-                    {draft.status === 'unrecognized' && (
-                      <div className="flex justify-end pt-1 border-t border-[var(--dw-divider)]">
-                        <DaywellButton
-                          label="Ignore Notice"
-                          variant="outlined"
-                          size="compact"
-                          onClick={() => onDismissDraft(draft.id)}
-                        />
-                      </div>
-                    )}
-
-                    {draft.status === 'approved' && draft.approvedEntryId && (
-                      <div className="text-[11px] text-[var(--dw-text-muted)] pt-1 border-t border-[var(--dw-divider)]">
-                        Saved Transaction ID:{' '}
-                        <span className="font-mono text-[var(--dw-text-primary)]">
-                          {draft.approvedEntryId}
-                        </span>
-                      </div>
-                    )}
-                  </DaywellCard>
-                );
-              })}
-            </div>
+            <div className="space-y-2.5">{otherTabDrafts.map(renderSingleDraftCard)}</div>
           )}
         </div>
       </div>

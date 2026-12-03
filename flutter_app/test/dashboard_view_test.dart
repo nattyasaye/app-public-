@@ -738,6 +738,16 @@ class _FakeFinanceRepository implements IFinanceRepository {
     bool clearSuggestedAccountId = false,
     String? suggestedCategoryId,
     bool clearSuggestedCategoryId = false,
+    String? reviewedDestinationAccountId,
+    bool clearReviewedDestinationAccountId = false,
+    String? reviewedFeeCategoryId,
+    bool clearReviewedFeeCategoryId = false,
+    String? reviewedOccurrenceDateIso,
+    bool clearReviewedOccurrenceDateIso = false,
+    String? reviewedDescription,
+    bool clearReviewedDescription = false,
+    String? reviewedPayee,
+    bool clearReviewedPayee = false,
     String? parseNotes,
   }) async {
     final idx = smsDrafts.indexWhere((d) => d.id == draftId);
@@ -748,6 +758,16 @@ class _FakeFinanceRepository implements IFinanceRepository {
       clearSuggestedAccountId: clearSuggestedAccountId,
       suggestedCategoryId: suggestedCategoryId,
       clearSuggestedCategoryId: clearSuggestedCategoryId,
+      reviewedDestinationAccountId: reviewedDestinationAccountId,
+      clearReviewedDestinationAccountId: clearReviewedDestinationAccountId,
+      reviewedFeeCategoryId: reviewedFeeCategoryId,
+      clearReviewedFeeCategoryId: clearReviewedFeeCategoryId,
+      reviewedOccurrenceDateIso: reviewedOccurrenceDateIso,
+      clearReviewedOccurrenceDateIso: clearReviewedOccurrenceDateIso,
+      reviewedDescription: reviewedDescription,
+      clearReviewedDescription: clearReviewedDescription,
+      reviewedPayee: reviewedPayee,
+      clearReviewedPayee: clearReviewedPayee,
       parseNotes: parseNotes,
     );
     smsDrafts = List<FinanceSmsDraftModel>.from(smsDrafts)..[idx] = updated;
@@ -759,6 +779,29 @@ class _FakeFinanceRepository implements IFinanceRepository {
     final idx = smsDrafts.indexWhere((d) => d.id == draftId);
     if (idx == -1) throw StateError('SMS draft not found: $draftId');
     final updated = smsDrafts[idx].copyWith(status: SmsDraftStatus.dismissed);
+    smsDrafts = List<FinanceSmsDraftModel>.from(smsDrafts)..[idx] = updated;
+    return updated;
+  }
+
+  @override
+  Future<FinanceSmsDraftModel> restoreSmsDraft(String draftId) async {
+    final idx = smsDrafts.indexWhere((d) => d.id == draftId);
+    if (idx == -1) throw StateError('SMS draft not found: $draftId');
+    final current = smsDrafts[idx];
+    if (current.status == SmsDraftStatus.approved) {
+      throw DoubleEntryValidationError(
+        'Approved SMS drafts cannot be restored to review.',
+      );
+    }
+    if (current.status != SmsDraftStatus.dismissed) {
+      return current;
+    }
+    final restoredStatus = (current.isNonLedgerNotice ||
+            current.confidence == SmsParseConfidence.unrecognized ||
+            current.principalCents <= 0)
+        ? SmsDraftStatus.unrecognized
+        : SmsDraftStatus.needsReview;
+    final updated = current.copyWith(status: restoredStatus);
     smsDrafts = List<FinanceSmsDraftModel>.from(smsDrafts)..[idx] = updated;
     return updated;
   }

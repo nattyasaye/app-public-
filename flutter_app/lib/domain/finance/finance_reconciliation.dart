@@ -1,5 +1,6 @@
 import 'double_entry_engine.dart';
 import 'finance_sms_models.dart';
+import 'finance_sms_parsers.dart';
 
 /// Pure domain Stage 4 reconciliation & SMS draft clarity helpers.
 ///
@@ -33,6 +34,14 @@ class AccountReconciliationSummary {
   });
 }
 
+enum SmsDraftReviewSeverity {
+  ready,
+  info,
+  actionRequired,
+  warning,
+  duplicateOrPair,
+}
+
 class SmsDraftReviewIssueSummary {
   final bool isUncertain;
   final bool canQuickApprove;
@@ -44,6 +53,8 @@ class SmsDraftReviewIssueSummary {
   final bool nonLedgerNotice;
   final String? possiblePairOrDuplicateTitle;
   final List<String> warnings;
+  final SmsDraftReviewSeverity severity;
+  final bool shouldAutoExpandEdit;
 
   const SmsDraftReviewIssueSummary({
     required this.isUncertain,
@@ -56,12 +67,36 @@ class SmsDraftReviewIssueSummary {
     required this.nonLedgerNotice,
     this.possiblePairOrDuplicateTitle,
     required this.warnings,
+    required this.severity,
+    this.shouldAutoExpandEdit = false,
+  });
+}
+
+class MatchedPendingTransferPair {
+  final FinanceSmsDraftModel primaryDraft;
+  final FinanceSmsDraftModel counterpartDraft;
+  final String? sourceAccountId;
+  final String? destinationAccountId;
+
+  const MatchedPendingTransferPair({
+    required this.primaryDraft,
+    required this.counterpartDraft,
+    this.sourceAccountId,
+    this.destinationAccountId,
   });
 }
 
 class FinanceReconciliationHelper {
   static DateTime _draftSortTimestamp(FinanceSmsDraftModel draft) {
     return (draft.transactionTimestampUtc ?? draft.receivedAtUtc).toUtc();
+  }
+
+  static bool _areDraftsWithin48Hours(
+    FinanceSmsDraftModel a,
+    FinanceSmsDraftModel b,
+  ) {
+    final diff = _draftSortTimestamp(a).difference(_draftSortTimestamp(b)).abs();
+    return diff <= const Duration(hours: 48);
   }
 
   static bool _matchesAccount(
@@ -76,6 +111,262 @@ class FinanceReconciliationHelper {
     final hint = draft.accountHint?.trim().toLowerCase();
     if (hint == null || hint.isEmpty) return false;
     return account.name.trim().toLowerCase().contains(hint);
+  }
+
+  /// Resolves initial primary/source account strictly from unambiguous draft
+  /// association. NEVER falls back silently to `eligibleAccounts.first`.
+  static String? resolveSafeDraftAccountSelection(
+    FinanceSmsDraftModel draft,
+    List<AccountModel> eligibleAccounts,
+  ) {
+    final suggested = draft.suggestedAccountId;
+    if (suggested == null || suggested.trim().isEmpty) return null;
+    return eligibleAccounts.any((a) => a.id == suggested) ? suggested : null;
+  }
+
+  /// Resolves initial transfer destination strictly from saved review edit or
+  /// unambiguous provider/account cue; never picks an arbitrary fallback account
+  /// and never matches source.
+  static String? resolveSafeTransferDestinationSelection({
+    required FinanceSmsDraftModel draft,
+    required String? sourceAccountId,
+    required List<AccountModel> accounts,
+    required List<AccountModel> transferableAccounts,
+  }) {
+    bool isValidDest(String? id) {
+      if (id == null || id.trim().isEmpty) return false;
+      if (id == sourceAccountId) return false;
+      return transferableAccounts.any((a) => a.id == id);
+    }
+
+    if (isValidDest(draft.reviewedDestinationAccountId)) {
+      return draft.reviewedDestinationAccountId;
+    }
+    final suggested = FinanceSmsParsers.suggestTransferDestinationAccount(
+      draft.copyWith(
+        suggestedAccountId: sourceAccountId,
+        clearSuggestedAccountId:
+            sourceAccountId == null || sourceAccountId.trim().isEmpty,
+      ),
+      accounts,
+    );
+    return isValidDest(suggested) ? suggested : null;
+  }
+
+  /// Updates transfer destination cleanly when source account changes, clearing
+  /// any invalid self-transfer collision instead of keeping a stale/hidden value.
+  static String? resolveTransferDestinationOnSourceChange({
+    required FinanceSmsDraftModel draft,
+    required String? nextSourceAccountId,
+    required String? currentDestinationAccountId,
+    required List<AccountModel> accounts,
+    required List<AccountModel> transferableAccounts,
+  }) {
+    bool isValidDest(String? id) {
+      if (id == null || id.trim().isEmpty) return false;
+      if (id == nextSourceAccountId) return false;
+      return transferableAccounts.any((a) => a.id == id);
+    }
+
+    if (isValidDest(currentDestinationAccountId)) {
+      return currentDestinationAccountId;
+    }
+    final suggested = FinanceSmsParsers.suggestTransferDestinationAccount(
+      draft.copyWith(
+        suggestedAccountId: nextSourceAccountId,
+        clearSuggestedAccountId:
+            nextSourceAccountId == null || nextSourceAccountId.trim().isEmpty,
+      ),
+      accounts,
+    );
+    return isValidDest(suggested) ? suggested : null;
+  }
+
+  static bool _hasExplicitProviderOrAccountCorrespondence({
+    required FinanceSmsDraftModel outDraft,
+    required FinanceSmsDraftModel inDraft,
+    required SmsSuggestedTransactionType outEffectiveType,
+    required String? outSrcId,
+    required String? outDstId,
+    required String? inAccId,
+    required List<AccountModel> accounts,
+  }) {
+    if (outSrcId != null &&
+        inAccId != null &&
+        outSrcId.isNotEmpty &&
+        outSrcId == inAccId) {
+      return false;
+    }
+
+    if (outEffectiveType == SmsSuggestedTransactionType.transfer &&
+        outDstId != null &&
+        outDstId.isNotEmpty) {
+      if (inAccId != null && inAccId.isNotEmpty) {
+        return outDstId == inAccId;
+      }
+      return outDraft.provider != inDraft.provider;
+    }
+
+    final suggestedDestFromOut =
+        FinanceSmsParsers.suggestTransferDestinationAccount(
+      outDraft.copyWith(
+        suggestedAccountId: outSrcId,
+        clearSuggestedAccountId: outSrcId == null || outSrcId.trim().isEmpty,
+      ),
+      accounts,
+    );
+    if (suggestedDestFromOut != null &&
+        inAccId != null &&
+        suggestedDestFromOut == inAccId) {
+      return true;
+    }
+
+    if (outDraft.provider != inDraft.provider &&
+        outSrcId != null &&
+        outSrcId.isNotEmpty &&
+        inAccId != null &&
+        inAccId.isNotEmpty &&
+        outSrcId != inAccId) {
+      if (outEffectiveType == SmsSuggestedTransactionType.transfer ||
+          outDraft.suggestedType == SmsSuggestedTransactionType.transfer) {
+        return true;
+      }
+      final inLabel = inDraft.provider.displayName.toLowerCase();
+      final outLabel = outDraft.provider.displayName.toLowerCase();
+      final outCp =
+          '${outDraft.counterpartyName ?? ''} ${outDraft.counterpartyHint ?? ''}'
+              .toLowerCase();
+      final inCp =
+          '${inDraft.counterpartyName ?? ''} ${inDraft.counterpartyHint ?? ''}'
+              .toLowerCase();
+      if (outCp.contains(inLabel) ||
+          outCp.contains(inDraft.provider.dbValue) ||
+          inCp.contains(outLabel) ||
+          inCp.contains(outDraft.provider.dbValue)) {
+        return true;
+      }
+    }
+
+    return false;
+  }
+
+  /// Groups genuinely matched pending transfer pairs 1-to-1 within the existing
+  /// 48h window without grouping unrelated equal-amount expenses/incomes or
+  /// ambiguous multi-candidate matches.
+  static ({
+    List<MatchedPendingTransferPair> pairs,
+    Set<String> pairedDraftIds,
+  }) buildMatchedPendingTransferPairs({
+    required List<FinanceSmsDraftModel> drafts,
+    required List<AccountModel> accounts,
+    Map<
+            String,
+            ({
+              SmsSuggestedTransactionType? finalType,
+              String? accountId,
+              String? destinationAccountId,
+            })>
+        editOverrides = const {},
+  }) {
+    final pendingEligible = drafts
+        .where(
+          (d) =>
+              d.status == SmsDraftStatus.needsReview &&
+              !d.isNonLedgerNotice &&
+              d.principalCents > 0,
+        )
+        .toList(growable: false);
+    final outgoing = pendingEligible
+        .where((d) => d.direction == SmsDirection.outgoing)
+        .toList(growable: false);
+    final incoming = pendingEligible
+        .where((d) => d.direction == SmsDirection.incoming)
+        .toList(growable: false);
+
+    SmsSuggestedTransactionType effectiveTypeOf(FinanceSmsDraftModel d) =>
+        editOverrides[d.id]?.finalType ?? d.suggestedType;
+
+    String? effectiveAccountOf(FinanceSmsDraftModel d) {
+      final ov = editOverrides[d.id];
+      if (ov != null && ov.accountId != null) {
+        final trimmed = ov.accountId!.trim();
+        return trimmed.isEmpty ? null : trimmed;
+      }
+      return d.suggestedAccountId;
+    }
+
+    String? effectiveDestOf(FinanceSmsDraftModel d) {
+      final ov = editOverrides[d.id];
+      if (ov != null && ov.destinationAccountId != null) {
+        final trimmed = ov.destinationAccountId!.trim();
+        return trimmed.isEmpty ? null : trimmed;
+      }
+      return d.reviewedDestinationAccountId;
+    }
+
+    final candidatesForOut = <String, List<FinanceSmsDraftModel>>{};
+    final candidatesForIn = <String, List<FinanceSmsDraftModel>>{};
+
+    for (final outDraft in outgoing) {
+      final outType = effectiveTypeOf(outDraft);
+      final outSrcId = effectiveAccountOf(outDraft);
+      final outDstId = effectiveDestOf(outDraft);
+      for (final inDraft in incoming) {
+        if (outDraft.id == inDraft.id) continue;
+        if (outDraft.principalCents != inDraft.principalCents) continue;
+        if (!_areDraftsWithin48Hours(outDraft, inDraft)) continue;
+        final inAccId = effectiveAccountOf(inDraft);
+        if (!_hasExplicitProviderOrAccountCorrespondence(
+          outDraft: outDraft,
+          inDraft: inDraft,
+          outEffectiveType: outType,
+          outSrcId: outSrcId,
+          outDstId: outDstId,
+          inAccId: inAccId,
+          accounts: accounts,
+        )) {
+          continue;
+        }
+        candidatesForOut.putIfAbsent(outDraft.id, () => []).add(inDraft);
+        candidatesForIn.putIfAbsent(inDraft.id, () => []).add(outDraft);
+      }
+    }
+
+    final pairs = <MatchedPendingTransferPair>[];
+    final pairedDraftIds = <String>{};
+
+    for (final outDraft in outgoing) {
+      final inMatches = candidatesForOut[outDraft.id] ?? const [];
+      if (inMatches.length != 1) continue;
+      final inDraft = inMatches.first;
+      final outMatches = candidatesForIn[inDraft.id] ?? const [];
+      if (outMatches.length != 1) continue;
+      if (pairedDraftIds.contains(outDraft.id) ||
+          pairedDraftIds.contains(inDraft.id)) {
+        continue;
+      }
+
+      final srcId = effectiveAccountOf(outDraft);
+      final rawDestId = effectiveDestOf(outDraft) ?? effectiveAccountOf(inDraft);
+      final destId =
+          (rawDestId != null && rawDestId != srcId) ? rawDestId : null;
+
+      pairedDraftIds.add(outDraft.id);
+      pairedDraftIds.add(inDraft.id);
+      pairs.add(
+        MatchedPendingTransferPair(
+          primaryDraft: outDraft,
+          counterpartDraft: inDraft,
+          sourceAccountId: srcId,
+          destinationAccountId: destId,
+        ),
+      );
+    }
+
+    return (
+      pairs: List<MatchedPendingTransferPair>.unmodifiable(pairs),
+      pairedDraftIds: Set<String>.unmodifiable(pairedDraftIds),
+    );
   }
 
   static List<AccountReconciliationSummary> buildAccountSummaries({
@@ -214,7 +505,6 @@ class FinanceReconciliationHelper {
 
     String? possiblePair;
     if (!nonLedgerNotice && draft.principalCents > 0) {
-      final draftTime = _draftSortTimestamp(draft);
       for (final other in allDrafts) {
         if (other.id == draft.id ||
             other.status == SmsDraftStatus.dismissed ||
@@ -222,8 +512,7 @@ class FinanceReconciliationHelper {
           continue;
         }
         if (other.principalCents != draft.principalCents) continue;
-        final otherTime = _draftSortTimestamp(other);
-        if (draftTime.difference(otherTime).abs() > const Duration(hours: 48)) {
+        if (!_areDraftsWithin48Hours(draft, other)) {
           continue;
         }
         final oppositeDir = (draft.direction == SmsDirection.outgoing &&
@@ -280,6 +569,16 @@ class FinanceReconciliationHelper {
         !missingAccount &&
         !missingDestination;
 
+    final SmsDraftReviewSeverity severity = possiblePair != null
+        ? SmsDraftReviewSeverity.duplicateOrPair
+        : (missingAccount || missingDestination || uncertainTypeOrDirection)
+            ? SmsDraftReviewSeverity.actionRequired
+            : (amountMismatch || draft.confidence == SmsParseConfidence.low)
+                ? SmsDraftReviewSeverity.warning
+                : (nonLedgerNotice || estimatedDate)
+                    ? SmsDraftReviewSeverity.info
+                    : SmsDraftReviewSeverity.ready;
+
     return SmsDraftReviewIssueSummary(
       isUncertain: isUncertain,
       canQuickApprove: canQuickApprove,
@@ -291,6 +590,8 @@ class FinanceReconciliationHelper {
       nonLedgerNotice: nonLedgerNotice,
       possiblePairOrDuplicateTitle: possiblePair,
       warnings: warnings,
+      severity: severity,
+      shouldAutoExpandEdit: false,
     );
   }
 }

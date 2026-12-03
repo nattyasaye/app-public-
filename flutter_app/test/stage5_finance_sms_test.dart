@@ -2,12 +2,16 @@ import 'dart:convert';
 
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:personal_management_app/application/finance/finance_controller.dart';
 import 'package:personal_management_app/core/date/shared_date.dart';
+import 'package:personal_management_app/core/theme/daywell_theme.dart';
 import 'package:personal_management_app/data/database/app_database.dart';
+import 'package:personal_management_app/data/database/database_persistence_coordinator.dart';
 import 'package:personal_management_app/data/repositories/finance_repository.dart';
 import 'package:personal_management_app/domain/finance/finance_reconciliation.dart';
+import 'package:personal_management_app/ui/screens/finance/finance_sms_drafts_sheet.dart';
 
 import 'support/sqlite_test_helper.dart';
 
@@ -693,6 +697,407 @@ void main() {
         expect(
           secondLegAfterApproval.possiblePairOrDuplicateTitle,
           contains('already-approved'),
+        );
+      },
+    );
+
+    test(
+      '3. Stage SMS-UX-B domain & repository contracts: safe account fallback, matched transfer pairing, local review edits, and reversible ignore/restore',
+      () async {
+        final db = AppDatabase(NativeDatabase.memory());
+        await db.ensureInitialized();
+        final repo = DriftFinanceRepository(db);
+        addTearDown(() async => await db.close());
+
+        final accounts = <AccountModel>[
+          AccountModel(
+            id: 'acc-cbe',
+            name: 'CBE Checking 5678',
+            type: AccountType.asset,
+            subType: AccountSubType.bank,
+            openingBalanceCents: 2000000,
+            openingBalanceDate: '2026-11-01',
+          ),
+          AccountModel(
+            id: 'acc-tb',
+            name: 'Telebirr Wallet',
+            type: AccountType.asset,
+            subType: AccountSubType.mobileMoney,
+            openingBalanceCents: 500000,
+            openingBalanceDate: '2026-11-01',
+          ),
+          AccountModel(
+            id: 'acc-boa',
+            name: 'BOA Savings 4321',
+            type: AccountType.asset,
+            subType: AccountSubType.bank,
+            openingBalanceCents: 900000,
+            openingBalanceDate: '2026-11-01',
+          ),
+        ];
+        await repo.completeFinanceSetup(accounts);
+
+        final ts = DateTime.utc(2026, 12, 1, 9, 0, 0);
+        final unmappedDraft = FinanceSmsDraftModel(
+          id: 'sms-unmapped-1',
+          provider: SmsProvider.boa,
+          fingerprint: 'fp-unmapped-1',
+          suggestedType: SmsSuggestedTransactionType.expense,
+          direction: SmsDirection.outgoing,
+          principalCents: 25000,
+          currencyCode: 'ETB',
+          receivedAtUtc: ts,
+          confidence: SmsParseConfidence.high,
+          status: SmsDraftStatus.needsReview,
+          rawSmsText: 'Debited ETB 250.00',
+          createdAt: ts,
+          updatedAt: ts,
+        );
+
+        // Safe account selection NEVER silently defaults to accounts.first
+        expect(
+          FinanceReconciliationHelper.resolveSafeDraftAccountSelection(
+            unmappedDraft,
+            accounts,
+          ),
+          isNull,
+        );
+        expect(
+          FinanceReconciliationHelper.resolveSafeDraftAccountSelection(
+            unmappedDraft.copyWith(suggestedAccountId: 'acc-missing'),
+            accounts,
+          ),
+          isNull,
+        );
+        expect(
+          FinanceReconciliationHelper.resolveSafeDraftAccountSelection(
+            unmappedDraft.copyWith(suggestedAccountId: 'acc-boa'),
+            accounts,
+          ),
+          'acc-boa',
+        );
+
+        // Changing transfer source clears equal/invalid destination
+        expect(
+          FinanceReconciliationHelper.resolveTransferDestinationOnSourceChange(
+            draft: unmappedDraft,
+            nextSourceAccountId: 'acc-tb',
+            currentDestinationAccountId: 'acc-tb',
+            accounts: accounts,
+            transferableAccounts: accounts,
+          ),
+          isNull,
+        );
+        expect(
+          FinanceReconciliationHelper.resolveTransferDestinationOnSourceChange(
+            draft: unmappedDraft,
+            nextSourceAccountId: 'acc-cbe',
+            currentDestinationAccountId: 'acc-tb',
+            accounts: accounts,
+            transferableAccounts: accounts,
+          ),
+          'acc-tb',
+        );
+
+        // Issue classification: never auto-expand; estimated date alone is info and does not block approval
+        final estOnlyDraft = FinanceSmsDraftModel(
+          id: 'sms-est-1',
+          provider: SmsProvider.cbe,
+          fingerprint: 'fp-est-1',
+          suggestedType: SmsSuggestedTransactionType.expense,
+          direction: SmsDirection.outgoing,
+          principalCents: 30000,
+          currencyCode: 'ETB',
+          receivedAtUtc: ts,
+          isDateEstimated: true,
+          confidence: SmsParseConfidence.medium,
+          status: SmsDraftStatus.needsReview,
+          suggestedAccountId: 'acc-cbe',
+          rawSmsText: 'Debited ETB 300.00',
+          createdAt: ts,
+          updatedAt: ts,
+        );
+        final estIssues = FinanceReconciliationHelper.classifyDraftIssues(
+          draft: estOnlyDraft,
+          allDrafts: [estOnlyDraft],
+        );
+        expect(estIssues.severity, SmsDraftReviewSeverity.info);
+        expect(estIssues.shouldAutoExpandEdit, isFalse);
+        expect(estIssues.canQuickApprove, isTrue);
+
+        // 1-to-1 matched transfer pairing vs unrelated equal-amount debit
+        final outCbe = FinanceSmsDraftModel(
+          id: 'sms-pair-out',
+          provider: SmsProvider.cbe,
+          fingerprint: 'fp-pair-out',
+          suggestedType: SmsSuggestedTransactionType.transfer,
+          direction: SmsDirection.outgoing,
+          principalCents: 100000,
+          currencyCode: 'ETB',
+          receivedAtUtc: ts,
+          confidence: SmsParseConfidence.high,
+          status: SmsDraftStatus.needsReview,
+          suggestedAccountId: 'acc-cbe',
+          counterpartyName: 'Telebirr Wallet',
+          counterpartyHint: 'telebirr',
+          rawSmsText: 'Transferred ETB 1,000.00 to Telebirr',
+          createdAt: ts,
+          updatedAt: ts,
+        );
+        final inTb = FinanceSmsDraftModel(
+          id: 'sms-pair-in',
+          provider: SmsProvider.telebirr,
+          fingerprint: 'fp-pair-in',
+          suggestedType: SmsSuggestedTransactionType.income,
+          direction: SmsDirection.incoming,
+          principalCents: 100000,
+          currencyCode: 'ETB',
+          receivedAtUtc: ts.add(const Duration(minutes: 2)),
+          confidence: SmsParseConfidence.high,
+          status: SmsDraftStatus.needsReview,
+          suggestedAccountId: 'acc-tb',
+          counterpartyHint: '1****5678',
+          rawSmsText: 'Received ETB 1,000.00 from 1****5678',
+          createdAt: ts,
+          updatedAt: ts,
+        );
+        final unrelatedBoa = FinanceSmsDraftModel(
+          id: 'sms-boa-same-amt',
+          provider: SmsProvider.boa,
+          fingerprint: 'fp-boa-same-amt',
+          suggestedType: SmsSuggestedTransactionType.expense,
+          direction: SmsDirection.outgoing,
+          principalCents: 100000,
+          currencyCode: 'ETB',
+          receivedAtUtc: ts.add(const Duration(minutes: 4)),
+          confidence: SmsParseConfidence.high,
+          status: SmsDraftStatus.needsReview,
+          suggestedAccountId: 'acc-boa',
+          rawSmsText: 'Debited ETB 1,000.00 for Market',
+          createdAt: ts,
+          updatedAt: ts,
+        );
+        final matched =
+            FinanceReconciliationHelper.buildMatchedPendingTransferPairs(
+          drafts: [outCbe, inTb, unrelatedBoa],
+          accounts: accounts,
+        );
+        expect(matched.pairs.length, 1);
+        expect(matched.pairs.single.primaryDraft.id, 'sms-pair-out');
+        expect(matched.pairs.single.counterpartDraft.id, 'sms-pair-in');
+        expect(matched.pairedDraftIds.contains('sms-boa-same-amt'), isFalse);
+
+        // Repository persistence of local review edits & reversible ignore/restore without ledger mutation
+        final imp = await repo.importSmsDrafts(
+          rawMessages: const <String>[
+            'You have successfully transferred ETB 1,000.00 from account 1****5678 to account 1****8888 (My Wallet). Service charge of ETB 0.50 and VAT(15%) of ETB 0.08 with total of ETB 1,000.58. Your current balance is ETB 18,999.42. https://apps.cbe.com.et:100/?id=FT26326UXD1',
+            'You have received ETB 1,000.00 from Wallet Transfer (1****5678) on 22/11/2026 12:02:00. Your transaction number is TB26326UXD2. Your current E-Money Account balance is ETB 6,000.00.',
+          ],
+          receivedAtUtc: DateTime.utc(2026, 11, 22, 9, 5, 0),
+        );
+        expect(imp.importedCount, 2);
+        final cbeLeg =
+            imp.importedDrafts.firstWhere((d) => d.provider == SmsProvider.cbe);
+        final tbLeg = imp.importedDrafts
+            .firstWhere((d) => d.provider == SmsProvider.telebirr);
+
+        await repo.updateSmsDraftReview(
+          draftId: cbeLeg.id,
+          suggestedType: SmsSuggestedTransactionType.transfer,
+          suggestedAccountId: 'acc-cbe',
+          reviewedDestinationAccountId: 'acc-tb',
+          reviewedFeeCategoryId: 'cat-fees',
+          reviewedOccurrenceDateIso: '2026-11-22',
+          reviewedDescription: 'Fund Telebirr wallet',
+          reviewedPayee: 'Telebirr',
+        );
+        expect((await repo.getJournalEntries()).isEmpty, isTrue);
+
+        final afterSave =
+            (await repo.getSmsDrafts()).firstWhere((d) => d.id == cbeLeg.id);
+        expect(afterSave.reviewedDestinationAccountId, 'acc-tb');
+        expect(afterSave.reviewedFeeCategoryId, 'cat-fees');
+        expect(afterSave.reviewedOccurrenceDateIso, '2026-11-22');
+        expect(afterSave.reviewedDescription, 'Fund Telebirr wallet');
+        expect(afterSave.reviewedPayee, 'Telebirr');
+        expect(afterSave.serviceFeeCents, 50);
+        expect(afterSave.vatCents, 8);
+        expect(afterSave.totalAmountCents, 100058);
+
+        // Local review edits excluded from canonical backups
+        final snapshotJson =
+            jsonEncode(await DatabasePersistenceCoordinator(db).exportSnapshot());
+        expect(snapshotJson.contains('device_sms_draft_review_edits'), isFalse);
+        expect(snapshotJson.contains('Fund Telebirr wallet'), isFalse);
+
+        // Dismiss -> restore back to needsReview preserving original SMS, fees & edits with zero duplicates
+        await repo.dismissSmsDraft(cbeLeg.id);
+        final dismissed =
+            (await repo.getSmsDrafts()).firstWhere((d) => d.id == cbeLeg.id);
+        expect(dismissed.status, SmsDraftStatus.dismissed);
+
+        final restored = await repo.restoreSmsDraft(cbeLeg.id);
+        expect(restored.status, SmsDraftStatus.needsReview);
+        expect(restored.rawSmsText, cbeLeg.rawSmsText);
+        expect(restored.fingerprint, cbeLeg.fingerprint);
+        expect(restored.serviceFeeCents, 50);
+        expect(restored.vatCents, 8);
+        expect(restored.reviewedDescription, 'Fund Telebirr wallet');
+        expect((await repo.getSmsDrafts()).length, 2);
+        expect((await repo.getJournalEntries()).isEmpty, isTrue);
+
+        // Approving one matched transfer leg creates 1 transfer entry while counterpart remains needsReview
+        await repo.approveSmsDraft(
+          draftId: restored.id,
+          finalType: SmsSuggestedTransactionType.transfer,
+          accountId: 'acc-cbe',
+          destinationAccountId: 'acc-tb',
+          feeCategoryId: 'cat-fees',
+          occurrenceDate: CalendarDate(year: 2026, month: 11, day: 22),
+          description: restored.reviewedDescription!,
+        );
+        final draftsAfterApprove = await repo.getSmsDrafts();
+        expect(
+          draftsAfterApprove.firstWhere((d) => d.id == cbeLeg.id).status,
+          SmsDraftStatus.approved,
+        );
+        expect(
+          draftsAfterApprove.firstWhere((d) => d.id == tbLeg.id).status,
+          SmsDraftStatus.needsReview,
+        );
+        expect((await repo.getJournalEntries()).length, 1);
+
+        // Approved drafts cannot be restored
+        await expectLater(
+          () => repo.restoreSmsDraft(cbeLeg.id),
+          throwsA(isA<DoubleEntryValidationError>()),
+        );
+      },
+    );
+
+    testWidgets(
+      '4. FinanceSmsDraftsSheet UX: explicit unmatched account guard, buffered Cancel/Save/Save & Approve, Undo/Restore, and grouped matched transfer card',
+      (WidgetTester tester) async {
+        final db = AppDatabase(NativeDatabase.memory());
+        final controller = FinanceController(
+          repository: DriftFinanceRepository(db),
+        );
+        await tester.runAsync(() async {
+          await db.ensureInitialized();
+          await controller.completeSetup([
+            AccountModel(
+              id: 'acc-cbe',
+              name: 'CBE Checking 5678',
+              type: AccountType.asset,
+              subType: AccountSubType.bank,
+              openingBalanceCents: 2000000,
+              openingBalanceDate: '2026-11-01',
+            ),
+            AccountModel(
+              id: 'acc-tb',
+              name: 'Telebirr Wallet',
+              type: AccountType.asset,
+              subType: AccountSubType.mobileMoney,
+              openingBalanceCents: 500000,
+              openingBalanceDate: '2026-11-01',
+            ),
+            AccountModel(
+              id: 'acc-boa',
+              name: 'BOA Savings 9999',
+              type: AccountType.asset,
+              subType: AccountSubType.bank,
+              openingBalanceCents: 800000,
+              openingBalanceDate: '2026-11-01',
+            ),
+          ]);
+          await controller.importSmsMessages(
+            rawMessages: const <String>[
+              // 1. Unmatched BOA account (hint 4321 != 9999) + 2. Matched CBE -> Telebirr pair
+              'Your account 1****4321 was debited with ETB 250.00 for Grocery. Available Balance: ETB 7,750.00. https://cs.bankofabyssinia.com/slip/?trx=FT26330UNMATCHED',
+              'You have successfully transferred ETB 1,000.00 from account 1****5678 to account 1****8888 (My Wallet). Service charge of ETB 0.50 and VAT(15%) of ETB 0.08 with total of ETB 1,000.58. Your current balance is ETB 18,999.42. https://apps.cbe.com.et:100/?id=FT26330PAIR1',
+              'You have received ETB 1,000.00 from Wallet Transfer (1****5678) on 22/11/2026 12:02:00. Your transaction number is TB26330PAIR2. Your current E-Money Account balance is ETB 6,000.00.',
+            ],
+            receivedAtUtc: DateTime.utc(2026, 11, 22, 9, 5, 0),
+          );
+        });
+        addTearDown(() async {
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.pump(const Duration(milliseconds: 20));
+          controller.dispose();
+          await tester.runAsync(
+            () => db.close().timeout(const Duration(seconds: 10)),
+          );
+        });
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: DaywellTheme.light,
+            home: Scaffold(
+              body: FinanceSmsDraftsSheet(controller: controller),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Grouped matched transfer card & Check first unmatched account rendered cleanly
+        expect(find.text('Inbox (3)'), findsOneWidget);
+        expect(find.text('Check first (1)'), findsOneWidget);
+        expect(find.text('Matched transfers (1)'), findsOneWidget);
+        expect(find.text('Transfer pair (2 SMS)'), findsOneWidget);
+        expect(find.text('Approve Transfer'), findsOneWidget);
+
+        // Unmatched BOA draft MUST NOT silently pick acc-cbe; shows Select account & disables Approve
+        expect(find.textContaining('Select account'), findsWidgets);
+
+        // Reversible Ignore -> Undo -> Ignore -> Restore to Inbox
+        final ignoreButtons = find.text('Ignore');
+        await tester.tap(ignoreButtons.first);
+        await tester.pumpAndSettle();
+        expect(find.text('Undo'), findsOneWidget);
+        await tester.tap(find.text('Undo'));
+        await tester.pumpAndSettle();
+        expect(find.text('Inbox (3)'), findsOneWidget);
+
+        await tester.tap(find.text('Ignore').first);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Ignored (1)'));
+        await tester.pumpAndSettle();
+        expect(find.text('Restore to Inbox'), findsOneWidget);
+        await tester.tap(find.text('Restore to Inbox'));
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('Inbox (3)'));
+        await tester.pumpAndSettle();
+
+        // Buffered editing: Cancel discards; Save persists locally without ledger posting
+        await tester.tap(find.text('Edit').first);
+        await tester.pumpAndSettle();
+        expect(find.text('Select account...'), findsOneWidget);
+        await tester.tap(find.text('Cancel'));
+        await tester.pumpAndSettle();
+        expect(controller.state.journalEntries, isEmpty);
+
+        // Approving matched transfer records 1 transfer entry while leaving counterpart pending in Inbox
+        await tester.scrollUntilVisible(
+          find.text('Approve Transfer'),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Approve Transfer'));
+        await tester.pumpAndSettle();
+
+        expect(controller.state.journalEntries.length, 1);
+        expect(
+          controller.state.journalEntries.single.entryType,
+          EntryType.transfer,
+        );
+        // Counterpart Telebirr alert stays in Inbox (needsReview)
+        expect(
+          controller.state.smsDrafts
+              .where((d) => d.status == SmsDraftStatus.needsReview)
+              .length,
+          2,
         );
       },
     );

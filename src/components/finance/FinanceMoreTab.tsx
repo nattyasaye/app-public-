@@ -7,6 +7,7 @@ import {
   Edit3,
   FileSpreadsheet,
   FolderCog,
+  MessageSquareText,
   Plus,
   RotateCcw,
   ShieldAlert,
@@ -129,6 +130,7 @@ export interface FinanceMoreTabProps {
   }) => { ok: boolean; error?: string };
   onToggleArchiveCategory: (categoryId: string) => void;
   onDeleteCategory: (categoryId: string) => { ok: boolean; error?: string };
+  pendingSmsDraftCount?: number;
   onOpenSmsDrafts: () => void;
   onNavigateTab: (tab: FinanceV7Tab) => void;
   onReopenSetup: () => void;
@@ -181,6 +183,7 @@ export function FinanceMoreTab({
   onSaveCategory,
   onToggleArchiveCategory,
   onDeleteCategory,
+  pendingSmsDraftCount = 0,
   onOpenSmsDrafts,
   onNavigateTab,
   onReopenSetup,
@@ -282,6 +285,31 @@ export function FinanceMoreTab({
         />
       )}
 
+      {/* 0. Financial SMS Drafts Top-Level Tool */}
+      <DaywellCard padding="md" radius="lg">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <MessageSquareText className="w-4 h-4 text-[var(--dw-primary)] shrink-0" />
+            <div className="min-w-0">
+              <div className="text-sm font-semibold text-[var(--dw-text-primary)]">
+                SMS Drafts
+              </div>
+              <div className="text-xs text-[var(--dw-text-muted)]">
+                {pendingSmsDraftCount > 0
+                  ? `${pendingSmsDraftCount} pending CBE, Telebirr, or BOA alert(s) to review`
+                  : 'Review and import bank or Telebirr SMS alerts safely'}
+              </div>
+            </div>
+          </div>
+          <DaywellButton
+            label={pendingSmsDraftCount > 0 ? `SMS Drafts (${pendingSmsDraftCount})` : 'Open SMS Drafts'}
+            variant={pendingSmsDraftCount > 0 ? 'secondary' : 'outlined'}
+            size="compact"
+            onClick={onOpenSmsDrafts}
+          />
+        </div>
+      </DaywellCard>
+
       {/* 1. Account Reconciliation & Balance Check */}
       <DaywellCard padding="md" radius="lg" className="space-y-3">
         <button
@@ -366,7 +394,7 @@ export function FinanceMoreTab({
                       <div className="flex flex-wrap gap-2 pt-1">
                         {s.pendingDraftCountForAccount > 0 && (
                           <DaywellButton
-                            label={`Review SMS Drafts (${s.pendingDraftCountForAccount})`}
+                            label={`SMS Drafts (${s.pendingDraftCountForAccount})`}
                             size="compact"
                             variant="secondary"
                             onClick={onOpenSmsDrafts}
@@ -656,7 +684,7 @@ export function FinanceMoreTab({
 
             <div className="flex flex-wrap gap-2">
               <DaywellButton
-                label="Review SMS Drafts"
+                label="SMS Drafts"
                 variant="secondary"
                 size="compact"
                 onClick={onOpenSmsDrafts}

@@ -14,18 +14,16 @@ import '../../widgets/shared_ui_widgets.dart';
 import 'finance_formatters.dart';
 
 enum _SmsDraftFilter {
-  needsReview('Needs Review'),
-  unrecognized('Unrecognized'),
+  needsReview('Inbox'),
+  unrecognized('Notices'),
   approved('Approved'),
-  dismissed('Dismissed'),
-  all('All');
+  dismissed('Ignored');
 
   final String label;
   const _SmsDraftFilter(this.label);
 }
 
 class _DraftEditState {
-  DateTime sourceUpdatedAt;
   SmsSuggestedTransactionType? finalType;
   String? accountId;
   String? destinationAccountId;
@@ -36,7 +34,6 @@ class _DraftEditState {
   String payee;
 
   _DraftEditState({
-    required this.sourceUpdatedAt,
     required this.finalType,
     required this.accountId,
     required this.destinationAccountId,
@@ -45,6 +42,48 @@ class _DraftEditState {
     required this.occurrenceDate,
     required this.description,
     required this.payee,
+  });
+
+  _DraftEditState copyWith({
+    SmsSuggestedTransactionType? finalType,
+    String? accountId,
+    bool clearAccountId = false,
+    String? destinationAccountId,
+    bool clearDestinationAccountId = false,
+    String? categoryId,
+    String? feeCategoryId,
+    CalendarDate? occurrenceDate,
+    String? description,
+    String? payee,
+  }) {
+    return _DraftEditState(
+      finalType: finalType ?? this.finalType,
+      accountId: clearAccountId ? null : (accountId ?? this.accountId),
+      destinationAccountId: clearDestinationAccountId
+          ? null
+          : (destinationAccountId ?? this.destinationAccountId),
+      categoryId: categoryId ?? this.categoryId,
+      feeCategoryId: feeCategoryId ?? this.feeCategoryId,
+      occurrenceDate: occurrenceDate ?? this.occurrenceDate,
+      description: description ?? this.description,
+      payee: payee ?? this.payee,
+    );
+  }
+}
+
+class _InSheetActionBanner {
+  final DaywellStatusTone tone;
+  final String message;
+  final String? undoDraftId;
+  final String? counterpartIgnoreDraftId;
+  final String? counterpartIgnoreLabel;
+
+  const _InSheetActionBanner({
+    required this.tone,
+    required this.message,
+    this.undoDraftId,
+    this.counterpartIgnoreDraftId,
+    this.counterpartIgnoreLabel,
   });
 }
 
@@ -78,21 +117,34 @@ class FinanceSmsDraftsSheet extends StatefulWidget {
 class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
   final TextEditingController _pasteCtrl = TextEditingController();
   final TextEditingController _aliasSenderCtrl = TextEditingController();
+
   _SmsDraftFilter _filter = _SmsDraftFilter.needsReview;
+  late bool _showSourcesPanel;
   SmsProvider? _providerHint;
   SmsProvider _aliasProvider = SmsProvider.cbe;
   bool _showAliasEditor = false;
   SmsImportBatchResult? _lastImportResult;
   String? _globalError;
+  _InSheetActionBanner? _actionBanner;
   final Map<String, String> _draftErrors = {};
-  final Set<String> _expandedRawIds = <String>{};
-  final Set<String> _expandedEditIds = <String>{};
-  final Map<String, _DraftEditState> _editMap = {};
+  final Set<String> _expandedDetailsIds = <String>{};
+  String? _editingDraftId;
+  _DraftEditState? _workingEdit;
+  int _editSessionNonce = 0;
+  String? _confirmDuplicateDraftId;
   bool _isBusy = false;
 
   @override
   void initState() {
     super.initState();
+    final drafts = widget.controller.state.smsDrafts;
+    final hasPendingInbox =
+        drafts.any((d) => d.status == SmsDraftStatus.needsReview);
+    _showSourcesPanel = !hasPendingInbox;
+    if (!hasPendingInbox &&
+        drafts.any((d) => d.status == SmsDraftStatus.unrecognized)) {
+      _filter = _SmsDraftFilter.unrecognized;
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         unawaited(widget.controller.refreshSmsInboxStatus());
@@ -118,19 +170,13 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
         .toList(growable: false);
   }
 
-  _DraftEditState _editStateFor(
+  _DraftEditState _buildEffectiveDraftValues(
     FinanceSmsDraftModel draft, {
     required List<AccountModel> allAccounts,
     required List<AccountModel> spendableAccounts,
     required List<AccountModel> transferableAccounts,
     required List<TransactionCategoryModel> categories,
   }) {
-    final existing = _editMap[draft.id];
-    final sourceUpdatedAt = draft.updatedAt.toUtc();
-    if (existing != null && existing.sourceUpdatedAt == sourceUpdatedAt) {
-      return existing;
-    }
-
     final SmsSuggestedTransactionType? finalType =
         (draft.suggestedType == SmsSuggestedTransactionType.expense ||
                 draft.suggestedType == SmsSuggestedTransactionType.income ||
@@ -141,92 +187,349 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
     final pool = finalType == SmsSuggestedTransactionType.transfer
         ? transferableAccounts
         : spendableAccounts;
+    final safeAcc = FinanceReconciliationHelper.resolveSafeDraftAccountSelection(
+      draft,
+      pool,
+    );
 
-    final suggestedAcc = draft.suggestedAccountId != null &&
-            pool.any((a) => a.id == draft.suggestedAccountId)
-        ? draft.suggestedAccountId
-        : (pool.isNotEmpty ? pool.first.id : null);
-
-    final destSuggestion = FinanceSmsParsers.suggestTransferDestinationAccount(
-          draft.copyWith(suggestedAccountId: suggestedAcc),
-          allAccounts,
-        ) ??
-        transferableAccounts.where((a) => a.id != suggestedAcc).firstOrNull?.id;
+    final String? safeDest;
+    if (finalType == SmsSuggestedTransactionType.transfer) {
+      safeDest =
+          FinanceReconciliationHelper.resolveSafeTransferDestinationSelection(
+        draft: draft,
+        sourceAccountId: safeAcc,
+        accounts: allAccounts,
+        transferableAccounts: transferableAccounts,
+      );
+    } else if (draft.reviewedDestinationAccountId != null &&
+        transferableAccounts
+            .any((a) => a.id == draft.reviewedDestinationAccountId)) {
+      safeDest = draft.reviewedDestinationAccountId;
+    } else {
+      safeDest = null;
+    }
 
     final catType =
         finalType == SmsSuggestedTransactionType.income ? 'income' : 'expense';
     final catPool = categories
         .where((c) => !c.isArchived && c.type == catType)
         .toList(growable: false);
-    final suggestedCat = draft.suggestedCategoryId != null &&
+    final safeCat = draft.suggestedCategoryId != null &&
             catPool.any((c) => c.id == draft.suggestedCategoryId)
         ? draft.suggestedCategoryId
         : (catPool.isNotEmpty
             ? catPool.first.id
             : (catType == 'income' ? 'cat-other-inc' : 'cat-other-exp'));
 
-    final state = _DraftEditState(
-      sourceUpdatedAt: sourceUpdatedAt,
-      finalType: finalType,
-      accountId: suggestedAcc,
-      destinationAccountId: destSuggestion,
-      categoryId: suggestedCat,
-      feeCategoryId: SystemControlAccounts.feeCategoryId,
-      occurrenceDate:
-          FinanceSmsParsers.resolveDefaultDraftOccurrenceDate(draft),
-      description: FinanceSmsParsers.buildDefaultDraftDescription(draft),
-      payee: draft.counterpartyName ?? '',
+    final feeCategoryItems = FinanceUiFormatters.buildFeeCategoryDropdownItems(
+      categories,
+      preserveCategoryId: draft.reviewedFeeCategoryId,
     );
-    _editMap[draft.id] = state;
-    return state;
+    final safeFeeCat = (draft.reviewedFeeCategoryId != null &&
+            feeCategoryItems.any((i) => i.value == draft.reviewedFeeCategoryId))
+        ? draft.reviewedFeeCategoryId!
+        : SystemControlAccounts.feeCategoryId;
+
+    final parsedSavedDate = draft.reviewedOccurrenceDateIso != null
+        ? SharedDateFormatter.tryParseFlexibleToCalendarDate(
+            draft.reviewedOccurrenceDateIso!,
+          )
+        : null;
+
+    return _DraftEditState(
+      finalType: finalType,
+      accountId: safeAcc,
+      destinationAccountId: safeDest,
+      categoryId: safeCat,
+      feeCategoryId: safeFeeCat,
+      occurrenceDate: parsedSavedDate ??
+          FinanceSmsParsers.resolveDefaultDraftOccurrenceDate(draft),
+      description: draft.reviewedDescription ??
+          FinanceSmsParsers.buildDefaultDraftDescription(draft),
+      payee: draft.reviewedPayee ?? (draft.counterpartyName ?? ''),
+    );
   }
 
-  DaywellStatusTone _statusTone(SmsDraftStatus status) {
-    switch (status) {
-      case SmsDraftStatus.needsReview:
-        return DaywellStatusTone.warning;
-      case SmsDraftStatus.approved:
-        return DaywellStatusTone.success;
-      case SmsDraftStatus.dismissed:
-        return DaywellStatusTone.info;
-      case SmsDraftStatus.unrecognized:
-        return DaywellStatusTone.info;
+  _DraftEditState _effectiveValuesFor(
+    FinanceSmsDraftModel draft, {
+    required List<AccountModel> allAccounts,
+    required List<AccountModel> spendableAccounts,
+    required List<AccountModel> transferableAccounts,
+    required List<TransactionCategoryModel> categories,
+  }) {
+    if (_editingDraftId == draft.id && _workingEdit != null) {
+      return _workingEdit!;
     }
+    return _buildEffectiveDraftValues(
+      draft,
+      allAccounts: allAccounts,
+      spendableAccounts: spendableAccounts,
+      transferableAccounts: transferableAccounts,
+      categories: categories,
+    );
   }
 
-  String _statusLabel(SmsDraftStatus status) {
-    switch (status) {
-      case SmsDraftStatus.needsReview:
-        return 'Needs Review';
-      case SmsDraftStatus.approved:
-        return 'Approved';
-      case SmsDraftStatus.dismissed:
-        return 'Dismissed';
-      case SmsDraftStatus.unrecognized:
-        return 'Unrecognized / Notice';
-    }
+  void _openEditor(
+    FinanceSmsDraftModel draft, {
+    required List<AccountModel> allAccounts,
+    required List<AccountModel> spendableAccounts,
+    required List<AccountModel> transferableAccounts,
+    required List<TransactionCategoryModel> categories,
+  }) {
+    setState(() {
+      _confirmDuplicateDraftId = null;
+      _draftErrors.remove(draft.id);
+      _editingDraftId = draft.id;
+      _editSessionNonce++;
+      _workingEdit = _buildEffectiveDraftValues(
+        draft,
+        allAccounts: allAccounts,
+        spendableAccounts: spendableAccounts,
+        transferableAccounts: transferableAccounts,
+        categories: categories,
+      );
+    });
   }
 
-  DaywellStatusTone _directionTone(SmsDirection dir) {
-    switch (dir) {
-      case SmsDirection.incoming:
-        return DaywellStatusTone.success;
-      case SmsDirection.outgoing:
-        return DaywellStatusTone.error;
-      case SmsDirection.uncertain:
-        return DaywellStatusTone.info;
-    }
+  void _cancelEditor() {
+    setState(() {
+      _editingDraftId = null;
+      _workingEdit = null;
+    });
   }
 
-  String _directionLabel(SmsDirection dir) {
-    switch (dir) {
-      case SmsDirection.incoming:
-        return 'Incoming';
-      case SmsDirection.outgoing:
-        return 'Outgoing';
-      case SmsDirection.uncertain:
-        return 'Uncertain';
+  (String, DaywellStatusTone) _statusBadgeMeta(SmsDraftStatus status) {
+    return switch (status) {
+      SmsDraftStatus.needsReview => ('Needs review', DaywellStatusTone.warning),
+      SmsDraftStatus.approved => ('Approved', DaywellStatusTone.success),
+      SmsDraftStatus.dismissed => ('Ignored', DaywellStatusTone.info),
+      SmsDraftStatus.unrecognized => ('Notice', DaywellStatusTone.info),
+    };
+  }
+
+  (String, DaywellStatusTone) _severityBadgeMeta(
+    SmsDraftReviewSeverity severity,
+  ) {
+    return switch (severity) {
+      SmsDraftReviewSeverity.actionRequired => (
+          'Needs attention',
+          DaywellStatusTone.warning,
+        ),
+      SmsDraftReviewSeverity.duplicateOrPair => (
+          'Possible duplicate',
+          DaywellStatusTone.warning,
+        ),
+      SmsDraftReviewSeverity.warning => (
+          'Check total',
+          DaywellStatusTone.warning,
+        ),
+      SmsDraftReviewSeverity.info => ('Est. date', DaywellStatusTone.info),
+      SmsDraftReviewSeverity.ready => ('Ready', DaywellStatusTone.success),
+    };
+  }
+
+  Future<bool> _persistLocalDraftEdits(
+    FinanceSmsDraftModel draft,
+    _DraftEditState values,
+  ) async {
+    final feesCents = draft.totalFeesCents;
+    final cleanDesc = values.description.trim().isEmpty
+        ? FinanceSmsParsers.buildDefaultDraftDescription(draft)
+        : values.description.trim();
+    final cleanPayee = values.payee.trim();
+    final clearDest = values.destinationAccountId == null ||
+        values.destinationAccountId!.trim().isEmpty;
+    final clearPayee = values.finalType != SmsSuggestedTransactionType.transfer &&
+        cleanPayee.isEmpty;
+
+    final updated = await widget.controller.updateSmsDraftReview(
+      draftId: draft.id,
+      suggestedType:
+          values.finalType ?? SmsSuggestedTransactionType.unknown,
+      suggestedAccountId: values.accountId,
+      clearSuggestedAccountId:
+          values.accountId == null || values.accountId!.trim().isEmpty,
+      suggestedCategoryId:
+          values.finalType == SmsSuggestedTransactionType.transfer
+              ? null
+              : values.categoryId,
+      clearSuggestedCategoryId:
+          values.finalType != SmsSuggestedTransactionType.transfer &&
+              (values.categoryId == null ||
+                  values.categoryId!.trim().isEmpty),
+      reviewedDestinationAccountId: values.destinationAccountId,
+      clearReviewedDestinationAccountId: clearDest,
+      reviewedFeeCategoryId: feesCents > 0 ? values.feeCategoryId : null,
+      clearReviewedFeeCategoryId: feesCents <= 0,
+      reviewedOccurrenceDateIso: values.occurrenceDate.toIsoString(),
+      reviewedDescription: cleanDesc,
+      reviewedPayee:
+          values.finalType != SmsSuggestedTransactionType.transfer &&
+                  cleanPayee.isNotEmpty
+              ? cleanPayee
+              : null,
+      clearReviewedPayee: clearPayee,
+    );
+    if (!mounted) return false;
+    if (updated == null) {
+      setState(() {
+        _draftErrors[draft.id] =
+            widget.controller.state.errorMessage ?? 'Could not save edits.';
+      });
+      return false;
     }
+    return true;
+  }
+
+  Future<void> _executeApprove(
+    FinanceSmsDraftModel draft,
+    _DraftEditState values, {
+    FinanceSmsDraftModel? counterpart,
+    bool saveEditsFirst = false,
+  }) async {
+    final selectedType = values.finalType;
+    if (selectedType == null ||
+        selectedType == SmsSuggestedTransactionType.unknown) {
+      setState(() {
+        _draftErrors[draft.id] =
+            'Choose Expense, Income, or Transfer before approving.';
+      });
+      return;
+    }
+    if (values.accountId == null || values.accountId!.trim().isEmpty) {
+      setState(() {
+        _draftErrors[draft.id] = 'Select an account before approving.';
+      });
+      return;
+    }
+    if (selectedType == SmsSuggestedTransactionType.transfer &&
+        (values.destinationAccountId == null ||
+            values.destinationAccountId!.trim().isEmpty ||
+            values.destinationAccountId == values.accountId)) {
+      setState(() {
+        _draftErrors[draft.id] =
+            'Select a different destination account for this transfer.';
+      });
+      return;
+    }
+
+    setState(() {
+      _isBusy = true;
+      _draftErrors.remove(draft.id);
+    });
+
+    if (saveEditsFirst) {
+      final savedOk = await _persistLocalDraftEdits(draft, values);
+      if (!savedOk) {
+        if (mounted) setState(() => _isBusy = false);
+        return;
+      }
+    }
+
+    final feesCents = draft.totalFeesCents;
+    final cleanDesc = values.description.trim().isEmpty
+        ? FinanceSmsParsers.buildDefaultDraftDescription(draft)
+        : values.description.trim();
+    final entry = await widget.controller.approveSmsDraft(
+      draftId: draft.id,
+      finalType: selectedType,
+      accountId: values.accountId!,
+      destinationAccountId: selectedType == SmsSuggestedTransactionType.transfer
+          ? values.destinationAccountId
+          : null,
+      categoryId: selectedType == SmsSuggestedTransactionType.transfer
+          ? null
+          : values.categoryId,
+      feeCategoryId: feesCents > 0 ? values.feeCategoryId : null,
+      occurrenceDate: values.occurrenceDate,
+      description: cleanDesc,
+      payee: selectedType != SmsSuggestedTransactionType.transfer &&
+              values.payee.trim().isNotEmpty
+          ? values.payee.trim()
+          : null,
+    );
+
+    if (!mounted) return;
+    setState(() {
+      _isBusy = false;
+      if (entry == null) {
+        _draftErrors[draft.id] = widget.controller.state.errorMessage ??
+            'Failed to save SMS draft.';
+        return;
+      }
+      _confirmDuplicateDraftId = null;
+      if (_editingDraftId == draft.id) {
+        _editingDraftId = null;
+        _workingEdit = null;
+      }
+      if (counterpart != null) {
+        final otherLabel = counterpart.provider.displayName;
+        _actionBanner = _InSheetActionBanner(
+          tone: DaywellStatusTone.success,
+          message:
+              'Transfer saved (${FinanceUiFormatters.formatEtbCents(draft.principalCents)}). Matching $otherLabel alert is still in Inbox.',
+          counterpartIgnoreDraftId: counterpart.id,
+          counterpartIgnoreLabel: 'Ignore $otherLabel alert',
+        );
+      } else {
+        final typeLabel = switch (selectedType) {
+          SmsSuggestedTransactionType.expense => 'Expense',
+          SmsSuggestedTransactionType.income => 'Income',
+          SmsSuggestedTransactionType.transfer => 'Transfer',
+          SmsSuggestedTransactionType.unknown => 'Transaction',
+        };
+        _actionBanner = _InSheetActionBanner(
+          tone: DaywellStatusTone.success,
+          message:
+              'Saved ${draft.provider.displayName} $typeLabel (${FinanceUiFormatters.formatEtbCents(draft.principalCents)}).',
+        );
+      }
+    });
+  }
+
+  Future<void> _ignoreDraft(
+    FinanceSmsDraftModel draft, {
+    String? customMessage,
+  }) async {
+    setState(() => _isBusy = true);
+    final dismissed = await widget.controller.dismissSmsDraft(draft.id);
+    if (!mounted) return;
+    setState(() {
+      _isBusy = false;
+      if (dismissed == null) {
+        _draftErrors[draft.id] =
+            widget.controller.state.errorMessage ?? 'Could not ignore draft.';
+        return;
+      }
+      _confirmDuplicateDraftId = null;
+      if (_editingDraftId == draft.id) {
+        _editingDraftId = null;
+        _workingEdit = null;
+      }
+      _actionBanner = _InSheetActionBanner(
+        tone: DaywellStatusTone.info,
+        message: customMessage ?? 'Ignored ${draft.provider.displayName} alert.',
+        undoDraftId: draft.id,
+      );
+    });
+  }
+
+  Future<void> _restoreDraft(String draftId) async {
+    setState(() => _isBusy = true);
+    final restored = await widget.controller.restoreSmsDraft(draftId);
+    if (!mounted) return;
+    setState(() {
+      _isBusy = false;
+      if (restored == null) {
+        _globalError =
+            widget.controller.state.errorMessage ?? 'Could not restore draft.';
+        return;
+      }
+      _actionBanner = const _InSheetActionBanner(
+        tone: DaywellStatusTone.success,
+        message: 'Moved back to Inbox for review.',
+      );
+    });
   }
 
   @override
@@ -271,10 +574,66 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
         final dismissedCount =
             drafts.where((d) => d.status == SmsDraftStatus.dismissed).length;
 
-        final filteredDrafts = switch (_filter) {
-          _SmsDraftFilter.needsReview => drafts
-              .where((d) => d.status == SmsDraftStatus.needsReview)
-              .toList(growable: false),
+        final editOverrides = <String,
+            ({
+              SmsSuggestedTransactionType? finalType,
+              String? accountId,
+              String? destinationAccountId,
+            })>{};
+        if (_editingDraftId != null && _workingEdit != null) {
+          editOverrides[_editingDraftId!] = (
+            finalType:
+                _workingEdit!.finalType ?? SmsSuggestedTransactionType.unknown,
+            accountId: _workingEdit!.accountId,
+            destinationAccountId: _workingEdit!.destinationAccountId,
+          );
+        }
+
+        final matchedRes =
+            FinanceReconciliationHelper.buildMatchedPendingTransferPairs(
+          drafts: drafts,
+          accounts: state.accounts,
+          editOverrides: editOverrides,
+        );
+
+        final pendingSingles = drafts
+            .where(
+              (d) =>
+                  d.status == SmsDraftStatus.needsReview &&
+                  !d.isNonLedgerNotice &&
+                  !matchedRes.pairedDraftIds.contains(d.id),
+            )
+            .toList(growable: false);
+
+        final checkFirstDrafts = <FinanceSmsDraftModel>[];
+        final readyDrafts = <FinanceSmsDraftModel>[];
+        for (final d in pendingSingles) {
+          final vals = _effectiveValuesFor(
+            d,
+            allAccounts: state.accounts,
+            spendableAccounts: spendableAccounts,
+            transferableAccounts: transferableAccounts,
+            categories: state.categories,
+          );
+          final issues = FinanceReconciliationHelper.classifyDraftIssues(
+            draft: d,
+            allDrafts: drafts,
+            selectedType: vals.finalType,
+            selectedAccountId: vals.accountId,
+            selectedDestinationAccountId: vals.destinationAccountId,
+          );
+          if (issues.severity == SmsDraftReviewSeverity.actionRequired ||
+              issues.severity == SmsDraftReviewSeverity.duplicateOrPair ||
+              issues.severity == SmsDraftReviewSeverity.warning ||
+              !issues.canQuickApprove) {
+            checkFirstDrafts.add(d);
+          } else {
+            readyDrafts.add(d);
+          }
+        }
+
+        final otherTabDrafts = switch (_filter) {
+          _SmsDraftFilter.needsReview => const <FinanceSmsDraftModel>[],
           _SmsDraftFilter.unrecognized => drafts
               .where((d) => d.status == SmsDraftStatus.unrecognized)
               .toList(growable: false),
@@ -284,8 +643,11 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
           _SmsDraftFilter.dismissed => drafts
               .where((d) => d.status == SmsDraftStatus.dismissed)
               .toList(growable: false),
-          _SmsDraftFilter.all => drafts,
         };
+
+        final inboxHasItems = checkFirstDrafts.isNotEmpty ||
+            matchedRes.pairs.isNotEmpty ||
+            readyDrafts.isNotEmpty;
 
         return DraggableScrollableSheet(
           expand: false,
@@ -311,13 +673,13 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              'Financial SMS Drafts',
+                              'SMS Drafts',
                               style: textTheme.titleLarge?.copyWith(
                                 fontWeight: FontWeight.bold,
                               ),
                             ),
                             Text(
-                              'CBE · Telebirr · Bank of Abyssinia (BOA)',
+                              'Balances update only after approval',
                               style: textTheme.bodySmall?.copyWith(
                                 color: semantic.textSecondary,
                               ),
@@ -325,6 +687,20 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                           ],
                         ),
                       ),
+                      DaywellButton(
+                        label: 'Scan & Paste',
+                        variant: _showSourcesPanel
+                            ? DaywellButtonVariant.secondary
+                            : DaywellButtonVariant.outlined,
+                        size: DaywellButtonSize.compact,
+                        trailingIcon: _showSourcesPanel
+                            ? Icons.expand_less
+                            : Icons.expand_more,
+                        onPressed: () => setState(
+                          () => _showSourcesPanel = !_showSourcesPanel,
+                        ),
+                      ),
+                      const SizedBox(width: SharedDesignTokens.spacingXs),
                       DaywellIconButton(
                         icon: Icons.close,
                         tooltip: 'Close SMS drafts',
@@ -337,139 +713,108 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                     child: ListView(
                       controller: scrollController,
                       children: [
-                        const DaywellStatusBanner(
-                          tone: DaywellStatusTone.info,
-                          title: 'Review Required Before Ledger Posting',
-                          message:
-                              'Imported SMS messages remain local drafts only. Balances, budgets, and reports are untouched until you explicitly tap Approve & Post.',
-                        ),
                         if (_globalError != null) ...[
-                          const SizedBox(height: SharedDesignTokens.spacingSm),
                           DaywellStatusBanner(
                             tone: DaywellStatusTone.error,
                             message: _globalError!,
                             onDismiss: () =>
                                 setState(() => _globalError = null),
                           ),
+                          const SizedBox(height: SharedDesignTokens.spacingSm),
                         ],
-                        const SizedBox(height: SharedDesignTokens.spacingSm),
-                        _buildAndroidInboxScanCard(context, state),
-                        const SizedBox(height: SharedDesignTokens.spacingSm),
-                        DaywellCard(
-                          color: semantic.surfaceSubtle,
-                          padding: const EdgeInsets.all(
-                            SharedDesignTokens.spacingCompact,
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              DaywellDropdownField<SmsProvider?>(
-                                label: 'Provider Hint',
-                                value: _providerHint,
-                                items: const [
-                                  DropdownMenuItem<SmsProvider?>(
-                                    value: null,
-                                    child: Text(
-                                      'Auto-detect (CBE / Telebirr / BOA)',
+                        if (_actionBanner != null) ...[
+                          DaywellCard(
+                            color: semantic.card,
+                            padding: const EdgeInsets.all(
+                              SharedDesignTokens.spacingCompact,
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        _actionBanner!.message,
+                                        style: textTheme.bodySmall?.copyWith(
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
                                     ),
+                                    DaywellIconButton(
+                                      icon: Icons.close,
+                                      tooltip: 'Dismiss message',
+                                      onPressed: () =>
+                                          setState(() => _actionBanner = null),
+                                    ),
+                                  ],
+                                ),
+                                if (_actionBanner!.undoDraftId != null ||
+                                    _actionBanner!.counterpartIgnoreDraftId !=
+                                        null) ...[
+                                  const SizedBox(
+                                    height: SharedDesignTokens.spacingXs,
                                   ),
-                                  DropdownMenuItem<SmsProvider?>(
-                                    value: SmsProvider.cbe,
-                                    child: Text('CBE'),
-                                  ),
-                                  DropdownMenuItem<SmsProvider?>(
-                                    value: SmsProvider.telebirr,
-                                    child: Text('Telebirr'),
-                                  ),
-                                  DropdownMenuItem<SmsProvider?>(
-                                    value: SmsProvider.boa,
-                                    child: Text('Bank of Abyssinia (BOA)'),
+                                  Wrap(
+                                    spacing: SharedDesignTokens.spacingSm,
+                                    children: [
+                                      if (_actionBanner!.undoDraftId != null)
+                                        DaywellButton(
+                                          label: 'Undo',
+                                          variant:
+                                              DaywellButtonVariant.secondary,
+                                          size: DaywellButtonSize.compact,
+                                          leadingIcon: Icons.undo,
+                                          onPressed: _isBusy
+                                              ? null
+                                              : () => _restoreDraft(
+                                                    _actionBanner!.undoDraftId!,
+                                                  ),
+                                        ),
+                                      if (_actionBanner!
+                                              .counterpartIgnoreDraftId !=
+                                          null)
+                                        DaywellButton(
+                                          label: _actionBanner!
+                                                  .counterpartIgnoreLabel ??
+                                              'Ignore matching alert',
+                                          variant:
+                                              DaywellButtonVariant.outlined,
+                                          size: DaywellButtonSize.compact,
+                                          onPressed: _isBusy
+                                              ? null
+                                              : () async {
+                                                  final targetId =
+                                                      _actionBanner!
+                                                          .counterpartIgnoreDraftId!;
+                                                  final target = drafts
+                                                      .where(
+                                                        (d) => d.id == targetId,
+                                                      )
+                                                      .firstOrNull;
+                                                  if (target != null) {
+                                                    await _ignoreDraft(
+                                                      target,
+                                                      customMessage:
+                                                          'Matching incoming alert ignored.',
+                                                    );
+                                                  }
+                                                },
+                                        ),
+                                    ],
                                   ),
                                 ],
-                                onChanged: (val) =>
-                                    setState(() => _providerHint = val),
-                              ),
-                              const SizedBox(
-                                height: SharedDesignTokens.spacingSm,
-                              ),
-                              DaywellTextField(
-                                controller: _pasteCtrl,
-                                label: 'Paste SMS Message(s)',
-                                hintText:
-                                    'Paste CBE, Telebirr, or BOA SMS text. Separate multiple messages with a blank line or ---',
-                                maxLines: 4,
-                                minLines: 3,
-                              ),
-                              const SizedBox(
-                                height: SharedDesignTokens.spacingSm,
-                              ),
-                              DaywellButton(
-                                label: 'Import as Drafts',
-                                leadingIcon: Icons.sms_outlined,
-                                fullWidth: true,
-                                isLoading: _isBusy,
-                                onPressed: _isBusy
-                                    ? null
-                                    : () async {
-                                        final msgs = _splitBatchMessages(
-                                          _pasteCtrl.text,
-                                        );
-                                        if (msgs.isEmpty) {
-                                          setState(() {
-                                            _globalError =
-                                                'Paste one or more CBE, Telebirr, or BOA SMS messages first.';
-                                          });
-                                          return;
-                                        }
-                                        setState(() {
-                                          _isBusy = true;
-                                          _globalError = null;
-                                        });
-                                        final res = await widget.controller
-                                            .importSmsMessages(
-                                          rawMessages: msgs,
-                                          providerHint: _providerHint,
-                                        );
-                                        if (!mounted) return;
-                                        setState(() {
-                                          _isBusy = false;
-                                          _lastImportResult = res;
-                                          if (res == null) {
-                                            _globalError = widget.controller
-                                                    .state.errorMessage ??
-                                                'Failed to import SMS messages.';
-                                          } else {
-                                            _pasteCtrl.clear();
-                                            if (res.importedCount > 0) {
-                                              _filter =
-                                                  _SmsDraftFilter.needsReview;
-                                            } else if (res.unrecognizedCount >
-                                                0) {
-                                              _filter =
-                                                  _SmsDraftFilter.unrecognized;
-                                            }
-                                          }
-                                        });
-                                      },
-                              ),
-                              if (_lastImportResult != null) ...[
-                                const SizedBox(
-                                  height: SharedDesignTokens.spacingSm,
-                                ),
-                                DaywellStatusBanner(
-                                  tone: _lastImportResult!.importedCount > 0
-                                      ? DaywellStatusTone.success
-                                      : DaywellStatusTone.info,
-                                  message:
-                                      '${_lastImportResult!.importedCount} ready for review · ${_lastImportResult!.unrecognizedCount} unrecognized/notices · ${_lastImportResult!.duplicateCount} duplicates skipped · ${_lastImportResult!.ignoredCount} non-transactional ignored.',
-                                  onDismiss: () =>
-                                      setState(() => _lastImportResult = null),
-                                ),
                               ],
-                            ],
+                            ),
                           ),
-                        ),
-                        const SizedBox(height: SharedDesignTokens.spacingSm),
+                          const SizedBox(height: SharedDesignTokens.spacingSm),
+                        ],
+                        if (_showSourcesPanel) ...[
+                          _buildAndroidInboxScanCard(context, state),
+                          const SizedBox(height: SharedDesignTokens.spacingSm),
+                          _buildPasteSmsCard(context),
+                          const SizedBox(height: SharedDesignTokens.spacingSm),
+                        ],
                         Wrap(
                           spacing: SharedDesignTokens.spacingSm,
                           runSpacing: SharedDesignTokens.spacingXs,
@@ -486,8 +831,6 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                                       '${tab.label} ($approvedCount)',
                                     _SmsDraftFilter.dismissed =>
                                       '${tab.label} ($dismissedCount)',
-                                    _SmsDraftFilter.all =>
-                                      '${tab.label} (${drafts.length})',
                                   },
                                 ),
                                 selected: _filter == tab,
@@ -497,16 +840,111 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                           ],
                         ),
                         const SizedBox(height: SharedDesignTokens.spacingSm),
-                        if (filteredDrafts.isEmpty)
-                          const DaywellEmptyState(
+                        if (_filter == _SmsDraftFilter.needsReview) ...[
+                          if (!inboxHasItems)
+                            DaywellEmptyState(
+                              icon: Icons.mark_email_read_outlined,
+                              message: "You're all caught up",
+                              subtitle:
+                                  'New CBE, Telebirr, and BOA alerts appear here for quick review before saving.',
+                              actionLabel:
+                                  _showSourcesPanel ? null : 'Scan & Paste',
+                              onActionPressed: _showSourcesPanel
+                                  ? null
+                                  : () => setState(
+                                        () => _showSourcesPanel = true,
+                                      ),
+                            )
+                          else ...[
+                            if (checkFirstDrafts.isNotEmpty) ...[
+                              _buildSectionLabel(
+                                context,
+                                'Check first (${checkFirstDrafts.length})',
+                              ),
+                              const SizedBox(
+                                height: SharedDesignTokens.spacingXs,
+                              ),
+                              for (final draft in checkFirstDrafts) ...[
+                                _buildSingleDraftCard(
+                                  context,
+                                  draft: draft,
+                                  allDrafts: drafts,
+                                  allAccounts: state.accounts,
+                                  spendableAccounts: spendableAccounts,
+                                  transferableAccounts: transferableAccounts,
+                                  categories: state.categories,
+                                ),
+                                const SizedBox(
+                                  height: SharedDesignTokens.spacingSm,
+                                ),
+                              ],
+                            ],
+                            if (matchedRes.pairs.isNotEmpty) ...[
+                              _buildSectionLabel(
+                                context,
+                                'Matched transfers (${matchedRes.pairs.length})',
+                              ),
+                              const SizedBox(
+                                height: SharedDesignTokens.spacingXs,
+                              ),
+                              for (final pair in matchedRes.pairs) ...[
+                                _buildMatchedPairCard(
+                                  context,
+                                  pair: pair,
+                                  allAccounts: state.accounts,
+                                  spendableAccounts: spendableAccounts,
+                                  transferableAccounts: transferableAccounts,
+                                  categories: state.categories,
+                                ),
+                                const SizedBox(
+                                  height: SharedDesignTokens.spacingSm,
+                                ),
+                              ],
+                            ],
+                            if (readyDrafts.isNotEmpty) ...[
+                              _buildSectionLabel(
+                                context,
+                                'Ready to approve (${readyDrafts.length})',
+                              ),
+                              const SizedBox(
+                                height: SharedDesignTokens.spacingXs,
+                              ),
+                              for (final draft in readyDrafts) ...[
+                                _buildSingleDraftCard(
+                                  context,
+                                  draft: draft,
+                                  allDrafts: drafts,
+                                  allAccounts: state.accounts,
+                                  spendableAccounts: spendableAccounts,
+                                  transferableAccounts: transferableAccounts,
+                                  categories: state.categories,
+                                ),
+                                const SizedBox(
+                                  height: SharedDesignTokens.spacingSm,
+                                ),
+                              ],
+                            ],
+                          ],
+                        ] else if (otherTabDrafts.isEmpty) ...[
+                          DaywellEmptyState(
                             icon: Icons.mark_email_read_outlined,
-                            message: 'No SMS drafts in this view',
-                            subtitle:
-                                'Paste a CBE, Telebirr, or BOA SMS above to parse and review before posting.',
-                          )
-                        else
-                          for (final draft in filteredDrafts) ...[
-                            _buildDraftCard(
+                            message: switch (_filter) {
+                              _SmsDraftFilter.unrecognized =>
+                                'No bank notices or card holds',
+                              _SmsDraftFilter.approved =>
+                                'No approved SMS drafts yet',
+                              _SmsDraftFilter.dismissed =>
+                                'No ignored SMS drafts',
+                              _SmsDraftFilter.needsReview =>
+                                "You're all caught up",
+                            },
+                            subtitle: _filter == _SmsDraftFilter.dismissed
+                                ? 'Ignored alerts stay protected from duplicate re-import and can be restored anytime.'
+                                : 'Messages in this view will appear here.',
+                          ),
+                        ] else ...[
+                          for (final draft in otherTabDrafts) ...[
+                            _buildSingleDraftCard(
                               context,
                               draft: draft,
                               allDrafts: drafts,
@@ -519,6 +957,7 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                               height: SharedDesignTokens.spacingSm,
                             ),
                           ],
+                        ],
                       ],
                     ),
                   ),
@@ -531,7 +970,901 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
     );
   }
 
-  Widget _buildDraftCard(
+  Widget _buildSectionLabel(BuildContext context, String text) {
+    final semantic = context.daywellColors;
+    final textTheme = Theme.of(context).textTheme;
+    return Text(
+      text.toUpperCase(),
+      style: textTheme.labelSmall?.copyWith(
+        color: semantic.textMuted,
+        fontWeight: FontWeight.bold,
+        letterSpacing: 0.6,
+      ),
+    );
+  }
+
+  Widget _buildPasteSmsCard(BuildContext context) {
+    final semantic = context.daywellColors;
+    return DaywellCard(
+      color: semantic.surfaceSubtle,
+      padding: const EdgeInsets.all(SharedDesignTokens.spacingCompact),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          DaywellDropdownField<SmsProvider?>(
+            label: 'Provider Hint',
+            value: _providerHint,
+            items: const [
+              DropdownMenuItem<SmsProvider?>(
+                value: null,
+                child: Text('Auto-detect (CBE / Telebirr / BOA)'),
+              ),
+              DropdownMenuItem<SmsProvider?>(
+                value: SmsProvider.cbe,
+                child: Text('CBE'),
+              ),
+              DropdownMenuItem<SmsProvider?>(
+                value: SmsProvider.telebirr,
+                child: Text('Telebirr'),
+              ),
+              DropdownMenuItem<SmsProvider?>(
+                value: SmsProvider.boa,
+                child: Text('Bank of Abyssinia (BOA)'),
+              ),
+            ],
+            onChanged: (val) => setState(() => _providerHint = val),
+          ),
+          const SizedBox(height: SharedDesignTokens.spacingSm),
+          DaywellTextField(
+            controller: _pasteCtrl,
+            label: 'Paste SMS Message(s)',
+            hintText:
+                'Paste CBE, Telebirr, or BOA SMS text. Separate multiple messages with a blank line or ---',
+            maxLines: 4,
+            minLines: 3,
+          ),
+          const SizedBox(height: SharedDesignTokens.spacingSm),
+          DaywellButton(
+            label: 'Import as Drafts',
+            leadingIcon: Icons.sms_outlined,
+            fullWidth: true,
+            isLoading: _isBusy,
+            onPressed: _isBusy
+                ? null
+                : () async {
+                    final msgs = _splitBatchMessages(_pasteCtrl.text);
+                    if (msgs.isEmpty) {
+                      setState(() {
+                        _globalError =
+                            'Paste one or more CBE, Telebirr, or BOA SMS messages first.';
+                      });
+                      return;
+                    }
+                    setState(() {
+                      _isBusy = true;
+                      _globalError = null;
+                    });
+                    final res = await widget.controller.importSmsMessages(
+                      rawMessages: msgs,
+                      providerHint: _providerHint,
+                    );
+                    if (!mounted) return;
+                    setState(() {
+                      _isBusy = false;
+                      _lastImportResult = res;
+                      if (res == null) {
+                        _globalError = widget.controller.state.errorMessage ??
+                            'Failed to import SMS messages.';
+                      } else {
+                        _pasteCtrl.clear();
+                        if (res.importedCount > 0) {
+                          _filter = _SmsDraftFilter.needsReview;
+                        } else if (res.unrecognizedCount > 0) {
+                          _filter = _SmsDraftFilter.unrecognized;
+                        }
+                      }
+                    });
+                  },
+          ),
+          if (_lastImportResult != null) ...[
+            const SizedBox(height: SharedDesignTokens.spacingSm),
+            DaywellStatusBanner(
+              tone: _lastImportResult!.importedCount > 0
+                  ? DaywellStatusTone.success
+                  : DaywellStatusTone.info,
+              message:
+                  '${_lastImportResult!.importedCount} added to Inbox · ${_lastImportResult!.unrecognizedCount} notices · ${_lastImportResult!.duplicateCount} duplicates skipped · ${_lastImportResult!.ignoredCount} ignored.',
+              onDismiss: () => setState(() => _lastImportResult = null),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDetailsDrawer(
+    BuildContext context,
+    FinanceSmsDraftModel draft,
+  ) {
+    final semantic = context.daywellColors;
+    final textTheme = Theme.of(context).textTheme;
+    final isExpanded = _expandedDetailsIds.contains(draft.id);
+    final feesCents = draft.totalFeesCents;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Align(
+          alignment: Alignment.centerLeft,
+          child: DaywellButton(
+            label: isExpanded
+                ? 'Hide details & original SMS'
+                : 'Details & original SMS',
+            variant: DaywellButtonVariant.text,
+            size: DaywellButtonSize.compact,
+            trailingIcon:
+                isExpanded ? Icons.expand_less : Icons.expand_more,
+            onPressed: () {
+              setState(() {
+                if (isExpanded) {
+                  _expandedDetailsIds.remove(draft.id);
+                } else {
+                  _expandedDetailsIds.add(draft.id);
+                }
+              });
+            },
+          ),
+        ),
+        if (isExpanded)
+          Container(
+            padding: const EdgeInsets.all(SharedDesignTokens.spacingCompact),
+            decoration: BoxDecoration(
+              color: semantic.surfaceSubtle,
+              borderRadius: BorderRadius.circular(SharedDesignTokens.radiusSm),
+              border: Border.all(color: semantic.border),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (draft.principalCents > 0)
+                  _detailRow(
+                    context,
+                    'Principal',
+                    FinanceUiFormatters.formatEtbCents(draft.principalCents),
+                  ),
+                if (feesCents > 0) ...[
+                  if (draft.serviceFeeCents > 0)
+                    _detailRow(
+                      context,
+                      'Service charge',
+                      FinanceUiFormatters.formatEtbCents(draft.serviceFeeCents),
+                    ),
+                  if (draft.vatCents > 0)
+                    _detailRow(
+                      context,
+                      'VAT (15%)',
+                      FinanceUiFormatters.formatEtbCents(draft.vatCents),
+                    ),
+                  if (draft.otherChargesCents > 0)
+                    _detailRow(
+                      context,
+                      'Other charges',
+                      FinanceUiFormatters.formatEtbCents(
+                        draft.otherChargesCents,
+                      ),
+                    ),
+                ],
+                if (draft.totalAmountCents != null)
+                  _detailRow(
+                    context,
+                    'SMS total',
+                    FinanceUiFormatters.formatEtbCents(draft.totalAmountCents!),
+                  ),
+                if (draft.reportedBalanceCents != null)
+                  _detailRow(
+                    context,
+                    'SMS balance',
+                    FinanceUiFormatters.formatEtbCents(
+                      draft.reportedBalanceCents!,
+                    ),
+                  ),
+                if (draft.accountHint != null)
+                  _detailRow(context, 'Account hint', draft.accountHint!),
+                if (draft.transactionReference != null)
+                  _detailRow(context, 'Reference', draft.transactionReference!),
+                if (draft.receiptUrl != null)
+                  _detailRow(context, 'Receipt ref', draft.receiptUrl!),
+                const SizedBox(height: SharedDesignTokens.spacingXs),
+                Container(
+                  padding: const EdgeInsets.all(SharedDesignTokens.spacingSm),
+                  decoration: BoxDecoration(
+                    color: semantic.card,
+                    borderRadius:
+                        BorderRadius.circular(SharedDesignTokens.radiusSm),
+                    border: Border.all(color: semantic.border),
+                  ),
+                  child: Text(
+                    draft.rawSmsText,
+                    style: textTheme.bodySmall?.copyWith(
+                      color: semantic.textSecondary,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _detailRow(BuildContext context, String label, String value) {
+    final semantic = context.daywellColors;
+    final textTheme = Theme.of(context).textTheme;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: SharedDesignTokens.spacingXs),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: Text(
+              label,
+              style: textTheme.bodySmall?.copyWith(color: semantic.textMuted),
+            ),
+          ),
+          const SizedBox(width: SharedDesignTokens.spacingSm),
+          Flexible(
+            child: Text(
+              value,
+              textAlign: TextAlign.right,
+              style: textTheme.bodySmall?.copyWith(
+                fontWeight: FontWeight.w600,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildInlineEditor(
+    BuildContext context, {
+    required FinanceSmsDraftModel draft,
+    required List<AccountModel> allAccounts,
+    required List<AccountModel> spendableAccounts,
+    required List<AccountModel> transferableAccounts,
+    required List<TransactionCategoryModel> categories,
+    FinanceSmsDraftModel? counterpart,
+  }) {
+    final working = _workingEdit;
+    if (_editingDraftId != draft.id || working == null) {
+      return const SizedBox.shrink();
+    }
+    final semantic = context.daywellColors;
+    final textTheme = Theme.of(context).textTheme;
+    final feesCents = draft.totalFeesCents;
+    final totalReportedCents =
+        (draft.totalAmountCents != null && draft.totalAmountCents! > 0)
+            ? draft.totalAmountCents!
+            : draft.principalCents + feesCents;
+
+    final pool = working.finalType == SmsSuggestedTransactionType.transfer
+        ? transferableAccounts
+        : spendableAccounts;
+    final catType = working.finalType == SmsSuggestedTransactionType.income
+        ? 'income'
+        : 'expense';
+    final categoryItems =
+        FinanceUiFormatters.buildCategoryDropdownItemsWithPreserved(
+      categories,
+      type: catType,
+      preserveCategoryId: working.categoryId,
+    );
+    final feeCategoryItems = FinanceUiFormatters.buildFeeCategoryDropdownItems(
+      categories,
+      preserveCategoryId: working.feeCategoryId,
+    );
+
+    final fromName = allAccounts
+            .where((a) => a.id == working.accountId)
+            .firstOrNull
+            ?.name ??
+        'Source account';
+    final toName = allAccounts
+            .where((a) => a.id == working.destinationAccountId)
+            .firstOrNull
+            ?.name ??
+        'Destination account';
+
+    return Container(
+      padding: const EdgeInsets.all(SharedDesignTokens.spacingCompact),
+      decoration: BoxDecoration(
+        color: semantic.surfaceSubtle,
+        borderRadius: BorderRadius.circular(SharedDesignTokens.radiusMd),
+        border: Border.all(color: semantic.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                'Principal ${FinanceUiFormatters.formatEtbCents(draft.principalCents)}'
+                '${feesCents > 0 ? ' + ${FinanceUiFormatters.formatEtbCents(feesCents)} fee' : ''}',
+                style: textTheme.bodySmall?.copyWith(
+                  fontWeight: FontWeight.w600,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+              if (feesCents > 0)
+                Text(
+                  'Total ${FinanceUiFormatters.formatEtbCents(totalReportedCents)}',
+                  style: textTheme.bodySmall?.copyWith(
+                    color: semantic.textSecondary,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+            ],
+          ),
+          const Divider(height: SharedDesignTokens.spacingMd),
+          Text(
+            'Transaction Type',
+            style: textTheme.labelMedium?.copyWith(color: semantic.textSecondary),
+          ),
+          const SizedBox(height: SharedDesignTokens.spacingXs),
+          SegmentedButton<SmsSuggestedTransactionType>(
+            emptySelectionAllowed: true,
+            selected: working.finalType == null ||
+                    working.finalType == SmsSuggestedTransactionType.unknown
+                ? <SmsSuggestedTransactionType>{}
+                : <SmsSuggestedTransactionType>{working.finalType!},
+            segments: const [
+              ButtonSegment<SmsSuggestedTransactionType>(
+                value: SmsSuggestedTransactionType.expense,
+                label: Text('Expense'),
+              ),
+              ButtonSegment<SmsSuggestedTransactionType>(
+                value: SmsSuggestedTransactionType.income,
+                label: Text('Income'),
+              ),
+              ButtonSegment<SmsSuggestedTransactionType>(
+                value: SmsSuggestedTransactionType.transfer,
+                label: Text('Transfer'),
+              ),
+            ],
+            onSelectionChanged: (selection) {
+              if (selection.isEmpty) return;
+              final nextType = selection.first;
+              final nextPool =
+                  nextType == SmsSuggestedTransactionType.transfer
+                      ? transferableAccounts
+                      : spendableAccounts;
+              final keptAcc = nextPool.any((a) => a.id == working.accountId)
+                  ? working.accountId
+                  : null;
+              final nextCatType =
+                  nextType == SmsSuggestedTransactionType.income
+                      ? 'income'
+                      : 'expense';
+              final nextCatPool = categories
+                  .where((c) => !c.isArchived && c.type == nextCatType)
+                  .toList(growable: false);
+              final keptCat =
+                  nextCatPool.any((c) => c.id == working.categoryId)
+                      ? working.categoryId
+                      : (nextCatPool.isNotEmpty
+                          ? nextCatPool.first.id
+                          : (nextCatType == 'income'
+                              ? 'cat-other-inc'
+                              : 'cat-other-exp'));
+              final nextDest = nextType == SmsSuggestedTransactionType.transfer
+                  ? FinanceReconciliationHelper
+                      .resolveTransferDestinationOnSourceChange(
+                      draft: draft,
+                      nextSourceAccountId: keptAcc,
+                      currentDestinationAccountId: working.destinationAccountId,
+                      accounts: allAccounts,
+                      transferableAccounts: transferableAccounts,
+                    )
+                  : working.destinationAccountId;
+              setState(() {
+                _workingEdit = working.copyWith(
+                  finalType: nextType,
+                  accountId: keptAcc,
+                  clearAccountId: keptAcc == null,
+                  destinationAccountId: nextDest,
+                  clearDestinationAccountId: nextDest == null,
+                  categoryId: keptCat,
+                );
+              });
+            },
+          ),
+          const SizedBox(height: SharedDesignTokens.spacingSm),
+          DaywellDropdownField<String>(
+            label: working.finalType == SmsSuggestedTransactionType.transfer
+                ? 'From account'
+                : (working.finalType == SmsSuggestedTransactionType.income
+                    ? 'Deposit into account'
+                    : 'Paid from account'),
+            hintText: pool.isEmpty ? 'No active ETB account' : 'Select account...',
+            value: pool.any((a) => a.id == working.accountId)
+                ? working.accountId
+                : null,
+            items: [
+              for (final acc in pool)
+                DropdownMenuItem(
+                  value: acc.id,
+                  child: Text(acc.name, overflow: TextOverflow.ellipsis),
+                ),
+            ],
+            onChanged: (val) {
+              setState(() {
+                final nextDest = working.finalType ==
+                        SmsSuggestedTransactionType.transfer
+                    ? FinanceReconciliationHelper
+                        .resolveTransferDestinationOnSourceChange(
+                        draft: draft,
+                        nextSourceAccountId: val,
+                        currentDestinationAccountId:
+                            working.destinationAccountId,
+                        accounts: allAccounts,
+                        transferableAccounts: transferableAccounts,
+                      )
+                    : working.destinationAccountId;
+                _workingEdit = working.copyWith(
+                  accountId: val,
+                  clearAccountId: val == null || val.trim().isEmpty,
+                  destinationAccountId: nextDest,
+                  clearDestinationAccountId: nextDest == null,
+                );
+              });
+            },
+          ),
+          const SizedBox(height: SharedDesignTokens.spacingSm),
+          if (working.finalType == SmsSuggestedTransactionType.transfer) ...[
+            DaywellDropdownField<String>(
+              label: 'To account',
+              hintText: 'Select destination...',
+              value: transferableAccounts
+                      .where((a) => a.id != working.accountId)
+                      .any((a) => a.id == working.destinationAccountId)
+                  ? working.destinationAccountId
+                  : null,
+              items: [
+                for (final acc in transferableAccounts
+                    .where((a) => a.id != working.accountId))
+                  DropdownMenuItem(
+                    value: acc.id,
+                    child: Text(acc.name, overflow: TextOverflow.ellipsis),
+                  ),
+              ],
+              onChanged: (val) => setState(() {
+                _workingEdit = working.copyWith(
+                  destinationAccountId: val,
+                  clearDestinationAccountId:
+                      val == null || val.trim().isEmpty,
+                );
+              }),
+            ),
+            const SizedBox(height: SharedDesignTokens.spacingXs),
+            Text(
+              'Money moves out of $fromName and into $toName.',
+              style: textTheme.bodySmall?.copyWith(color: semantic.textSecondary),
+            ),
+            const SizedBox(height: SharedDesignTokens.spacingSm),
+          ] else ...[
+            DaywellDropdownField<String>(
+              label: 'Category',
+              value: categoryItems.any((i) => i.value == working.categoryId)
+                  ? working.categoryId
+                  : null,
+              items: categoryItems,
+              onChanged: (val) => setState(() {
+                _workingEdit = working.copyWith(categoryId: val);
+              }),
+            ),
+            const SizedBox(height: SharedDesignTokens.spacingSm),
+          ],
+          if (feesCents > 0) ...[
+            DaywellDropdownField<String>(
+              label: 'Fee category',
+              value:
+                  feeCategoryItems.any((i) => i.value == working.feeCategoryId)
+                      ? working.feeCategoryId
+                      : null,
+              items: feeCategoryItems,
+              onChanged: (val) {
+                if (val != null) {
+                  setState(() {
+                    _workingEdit = working.copyWith(feeCategoryId: val);
+                  });
+                }
+              },
+            ),
+            const SizedBox(height: SharedDesignTokens.spacingSm),
+          ],
+          Wrap(
+            spacing: SharedDesignTokens.spacingSm,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text(
+                'Date: ${SharedDateFormatter.formatDual(working.occurrenceDate, useAmharic: false)}',
+                style:
+                    textTheme.bodySmall?.copyWith(color: semantic.textSecondary),
+              ),
+              DaywellButton(
+                label: 'Change Date',
+                variant: DaywellButtonVariant.text,
+                size: DaywellButtonSize.compact,
+                onPressed: () async {
+                  final picked = await FinanceUiFormatters.pickCalendarDate(
+                    context,
+                    initialDate: working.occurrenceDate,
+                  );
+                  if (picked != null && mounted) {
+                    setState(() {
+                      _workingEdit = working.copyWith(occurrenceDate: picked);
+                    });
+                  }
+                },
+              ),
+            ],
+          ),
+          const SizedBox(height: SharedDesignTokens.spacingSm),
+          DaywellTextField(
+            key: ValueKey('${draft.id}-desc-$_editSessionNonce'),
+            initialValue: working.description,
+            label: 'Description',
+            onChanged: (val) {
+              _workingEdit = working.copyWith(description: val);
+            },
+          ),
+          if (working.finalType != SmsSuggestedTransactionType.transfer) ...[
+            const SizedBox(height: SharedDesignTokens.spacingSm),
+            DaywellTextField(
+              key: ValueKey('${draft.id}-payee-$_editSessionNonce'),
+              initialValue: working.payee,
+              label: 'Payee / Counterparty (optional)',
+              onChanged: (val) {
+                _workingEdit = working.copyWith(payee: val);
+              },
+            ),
+          ],
+          const SizedBox(height: SharedDesignTokens.spacingCompact),
+          Wrap(
+            alignment: WrapAlignment.end,
+            spacing: SharedDesignTokens.spacingSm,
+            runSpacing: SharedDesignTokens.spacingXs,
+            children: [
+              DaywellButton(
+                label: 'Cancel',
+                variant: DaywellButtonVariant.text,
+                size: DaywellButtonSize.compact,
+                onPressed: _isBusy ? null : _cancelEditor,
+              ),
+              DaywellButton(
+                label: 'Save',
+                variant: DaywellButtonVariant.outlined,
+                size: DaywellButtonSize.compact,
+                onPressed: _isBusy
+                    ? null
+                    : () async {
+                        setState(() => _isBusy = true);
+                        final savedOk =
+                            await _persistLocalDraftEdits(draft, _workingEdit!);
+                        if (!mounted) return;
+                        setState(() {
+                          _isBusy = false;
+                          if (savedOk) {
+                            _editingDraftId = null;
+                            _workingEdit = null;
+                            _actionBanner = const _InSheetActionBanner(
+                              tone: DaywellStatusTone.success,
+                              message:
+                                  'Changes saved to draft. Balances remain unchanged until approval.',
+                            );
+                          }
+                        });
+                      },
+              ),
+              DaywellButton(
+                label: 'Save & Approve',
+                variant: DaywellButtonVariant.primary,
+                size: DaywellButtonSize.compact,
+                leadingIcon: Icons.check,
+                onPressed: _isBusy
+                    ? null
+                    : () => _executeApprove(
+                          draft,
+                          _workingEdit!,
+                          counterpart: counterpart,
+                          saveEditsFirst: true,
+                        ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildMatchedPairCard(
+    BuildContext context, {
+    required MatchedPendingTransferPair pair,
+    required List<AccountModel> allAccounts,
+    required List<AccountModel> spendableAccounts,
+    required List<AccountModel> transferableAccounts,
+    required List<TransactionCategoryModel> categories,
+  }) {
+    final semantic = context.daywellColors;
+    final textTheme = Theme.of(context).textTheme;
+    final primary = pair.primaryDraft;
+    final counterpart = pair.counterpartDraft;
+    final values = _effectiveValuesFor(
+      primary,
+      allAccounts: allAccounts,
+      spendableAccounts: spendableAccounts,
+      transferableAccounts: transferableAccounts,
+      categories: categories,
+    );
+    final srcId = values.accountId ?? pair.sourceAccountId;
+    final dstId = values.destinationAccountId ?? pair.destinationAccountId;
+    final srcName = allAccounts.where((a) => a.id == srcId).firstOrNull?.name ??
+        'Select source';
+    final dstName = allAccounts.where((a) => a.id == dstId).firstOrNull?.name ??
+        'Select destination';
+    final canApprovePair = srcId != null &&
+        srcId.trim().isNotEmpty &&
+        dstId != null &&
+        dstId.trim().isNotEmpty &&
+        srcId != dstId;
+    final feesCents = primary.totalFeesCents;
+    final totalDebitCents =
+        (primary.totalAmountCents != null && primary.totalAmountCents! > 0)
+            ? primary.totalAmountCents!
+            : primary.principalCents + feesCents;
+    final isEditing = _editingDraftId == primary.id;
+    final pairError = _draftErrors[primary.id] ?? _draftErrors[counterpart.id];
+    final pairKey = 'pair-${primary.id}-${counterpart.id}';
+    final isCompareExpanded = _expandedDetailsIds.contains(pairKey);
+
+    return DaywellCard(
+      padding: const EdgeInsets.all(SharedDesignTokens.spacingCompact),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Wrap(
+                      spacing: SharedDesignTokens.spacingXs,
+                      runSpacing: SharedDesignTokens.spacingXs,
+                      children: [
+                        DaywellStatusBadge(
+                          label:
+                              '${primary.provider.displayName} → ${counterpart.provider.displayName}',
+                          tone: DaywellStatusTone.info,
+                          showIcon: false,
+                        ),
+                        DaywellStatusBadge(
+                          label: canApprovePair
+                              ? 'Matched Transfer'
+                              : 'Needs attention',
+                          tone: canApprovePair
+                              ? DaywellStatusTone.success
+                              : DaywellStatusTone.warning,
+                          showIcon: false,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: SharedDesignTokens.spacingXs),
+                    Text(
+                      '$srcName → $dstName',
+                      style: textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    Text(
+                      'Matched from 2 alerts within 48h · ${SharedDateFormatter.formatDual(values.occurrenceDate, useAmharic: false)}',
+                      style: textTheme.bodySmall?.copyWith(
+                        color: semantic.textMuted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: SharedDesignTokens.spacingSm),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Text(
+                    FinanceUiFormatters.formatEtbCents(primary.principalCents),
+                    style: textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.bold,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                  if (feesCents > 0)
+                    Text(
+                      '+ ${FinanceUiFormatters.formatEtbCents(feesCents)} fee · Total ${FinanceUiFormatters.formatEtbCents(totalDebitCents)}',
+                      style: textTheme.bodySmall?.copyWith(
+                        color: semantic.textMuted,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                ],
+              ),
+            ],
+          ),
+          const SizedBox(height: SharedDesignTokens.spacingXs),
+          Text(
+            'Approving records 1 transfer on your ledger. The matching incoming alert stays in Inbox until you confirm or ignore it.',
+            style: textTheme.bodySmall?.copyWith(color: semantic.textSecondary),
+          ),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: DaywellButton(
+              label: isCompareExpanded
+                  ? 'Hide compared alerts'
+                  : 'Compare both SMS alerts',
+              variant: DaywellButtonVariant.text,
+              size: DaywellButtonSize.compact,
+              trailingIcon:
+                  isCompareExpanded ? Icons.expand_less : Icons.expand_more,
+              onPressed: () {
+                setState(() {
+                  if (isCompareExpanded) {
+                    _expandedDetailsIds.remove(pairKey);
+                  } else {
+                    _expandedDetailsIds.add(pairKey);
+                  }
+                });
+              },
+            ),
+          ),
+          if (isCompareExpanded) ...[
+            Container(
+              padding: const EdgeInsets.all(SharedDesignTokens.spacingSm),
+              decoration: BoxDecoration(
+                color: semantic.surfaceSubtle,
+                borderRadius:
+                    BorderRadius.circular(SharedDesignTokens.radiusSm),
+                border: Border.all(color: semantic.border),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    'Outgoing · ${primary.provider.displayName}',
+                    style: textTheme.labelSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    primary.rawSmsText,
+                    style: textTheme.bodySmall?.copyWith(
+                      color: semantic.textSecondary,
+                    ),
+                  ),
+                  const Divider(height: SharedDesignTokens.spacingCompact),
+                  Text(
+                    'Incoming · ${counterpart.provider.displayName}',
+                    style: textTheme.labelSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    counterpart.rawSmsText,
+                    style: textTheme.bodySmall?.copyWith(
+                      color: semantic.textSecondary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+          if (pairError != null) ...[
+            const SizedBox(height: SharedDesignTokens.spacingSm),
+            DaywellStatusBanner(
+              tone: DaywellStatusTone.error,
+              message: pairError,
+              onDismiss: () => setState(() {
+                _draftErrors.remove(primary.id);
+                _draftErrors.remove(counterpart.id);
+              }),
+            ),
+          ],
+          if (isEditing) ...[
+            const SizedBox(height: SharedDesignTokens.spacingSm),
+            _buildInlineEditor(
+              context,
+              draft: primary,
+              allAccounts: allAccounts,
+              spendableAccounts: spendableAccounts,
+              transferableAccounts: transferableAccounts,
+              categories: categories,
+              counterpart: counterpart,
+            ),
+          ] else ...[
+            const Divider(height: SharedDesignTokens.spacingMd),
+            Wrap(
+              spacing: SharedDesignTokens.spacingSm,
+              runSpacing: SharedDesignTokens.spacingXs,
+              children: [
+                DaywellButton(
+                  label: 'Edit',
+                  variant: DaywellButtonVariant.text,
+                  size: DaywellButtonSize.compact,
+                  leadingIcon: Icons.edit_outlined,
+                  onPressed: _isBusy
+                      ? null
+                      : () => _openEditor(
+                            primary,
+                            allAccounts: allAccounts,
+                            spendableAccounts: spendableAccounts,
+                            transferableAccounts: transferableAccounts,
+                            categories: categories,
+                          ),
+                ),
+                DaywellButton(
+                  label: 'Ignore ${counterpart.provider.displayName} alert',
+                  variant: DaywellButtonVariant.text,
+                  size: DaywellButtonSize.compact,
+                  onPressed: _isBusy
+                      ? null
+                      : () => _ignoreDraft(
+                            counterpart,
+                            customMessage:
+                                'Ignored matching ${counterpart.provider.displayName} alert.',
+                          ),
+                ),
+                DaywellButton(
+                  label: 'Ignore both',
+                  variant: DaywellButtonVariant.outlined,
+                  size: DaywellButtonSize.compact,
+                  onPressed: _isBusy
+                      ? null
+                      : () async {
+                          await widget.controller.dismissSmsDraft(primary.id);
+                          await _ignoreDraft(
+                            counterpart,
+                            customMessage: 'Ignored both transfer alerts.',
+                          );
+                        },
+                ),
+                DaywellButton(
+                  label: 'Approve Transfer',
+                  variant: DaywellButtonVariant.primary,
+                  size: DaywellButtonSize.compact,
+                  leadingIcon: Icons.check,
+                  onPressed: (_isBusy || !canApprovePair)
+                      ? null
+                      : () => _executeApprove(
+                            primary,
+                            values.copyWith(
+                              finalType: SmsSuggestedTransactionType.transfer,
+                              accountId: srcId,
+                              destinationAccountId: dstId,
+                            ),
+                            counterpart: counterpart,
+                          ),
+                ),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSingleDraftCard(
     BuildContext context, {
     required FinanceSmsDraftModel draft,
     required List<FinanceSmsDraftModel> allDrafts,
@@ -543,8 +1876,12 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
     final semantic = context.daywellColors;
     final textTheme = Theme.of(context).textTheme;
     final feesCents = draft.totalFeesCents;
-    final isRawExpanded = _expandedRawIds.contains(draft.id);
-    final edit = _editStateFor(
+    final totalReportedCents =
+        (draft.totalAmountCents != null && draft.totalAmountCents! > 0)
+            ? draft.totalAmountCents!
+            : draft.principalCents + feesCents;
+
+    final values = _effectiveValuesFor(
       draft,
       allAccounts: allAccounts,
       spendableAccounts: spendableAccounts,
@@ -554,280 +1891,138 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
     final issues = FinanceReconciliationHelper.classifyDraftIssues(
       draft: draft,
       allDrafts: allDrafts,
-      selectedType: edit.finalType,
-      selectedAccountId: edit.accountId,
-      selectedDestinationAccountId: edit.destinationAccountId,
+      selectedType: values.finalType,
+      selectedAccountId: values.accountId,
+      selectedDestinationAccountId: values.destinationAccountId,
     );
-    final isEditExpanded = _expandedEditIds.contains(draft.id) ||
-        issues.isUncertain ||
-        edit.finalType == null ||
-        _draftErrors.containsKey(draft.id);
-    final pool = edit.finalType == SmsSuggestedTransactionType.transfer
-        ? transferableAccounts
-        : spendableAccounts;
-    final catType = edit.finalType == SmsSuggestedTransactionType.income
-        ? 'income'
-        : 'expense';
-    final categoryItems =
-        FinanceUiFormatters.buildCategoryDropdownItemsWithPreserved(
-      categories,
-      type: catType,
-      preserveCategoryId: edit.categoryId,
-    );
-    final feeCategoryItems = FinanceUiFormatters.buildFeeCategoryDropdownItems(
-      categories,
-      preserveCategoryId: edit.feeCategoryId,
-    );
-    final resolvedOccurrence =
-        FinanceSmsParsers.resolveDefaultDraftOccurrenceDate(draft);
-    final dateSource = draft.dateSource;
+    final hasBlockingIssue = !issues.canQuickApprove ||
+        values.finalType == null ||
+        values.finalType == SmsSuggestedTransactionType.unknown ||
+        values.accountId == null ||
+        values.accountId!.trim().isEmpty ||
+        (values.finalType == SmsSuggestedTransactionType.transfer &&
+            (values.destinationAccountId == null ||
+                values.destinationAccountId!.trim().isEmpty ||
+                values.destinationAccountId == values.accountId));
+    final isEditing = _editingDraftId == draft.id;
     final draftError = _draftErrors[draft.id];
+    final (statusLabel, statusTone) = _statusBadgeMeta(draft.status);
+    final (sevLabel, sevTone) = _severityBadgeMeta(issues.severity);
+
+    final typeText = switch (values.finalType) {
+      SmsSuggestedTransactionType.expense => 'Expense',
+      SmsSuggestedTransactionType.income => 'Income',
+      SmsSuggestedTransactionType.transfer => 'Transfer',
+      _ => 'Unclear',
+    };
+    final accountName = allAccounts
+            .where((a) => a.id == values.accountId)
+            .firstOrNull
+            ?.name ??
+        'Select account';
+    final destName = allAccounts
+            .where((a) => a.id == values.destinationAccountId)
+            .firstOrNull
+            ?.name ??
+        'Select destination';
 
     return DaywellCard(
       padding: const EdgeInsets.all(SharedDesignTokens.spacingCompact),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Wrap(
-            spacing: SharedDesignTokens.spacingXs,
-            runSpacing: SharedDesignTokens.spacingXs,
+          // Zone 1: Scannable Amount, Provider/Type, Severity, Headline & Account
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              DaywellStatusBadge(
-                label: draft.provider.displayName,
-                tone: DaywellStatusTone.info,
-                showIcon: false,
-              ),
-              DaywellStatusBadge(
-                label: _directionLabel(draft.direction),
-                tone: _directionTone(draft.direction),
-              ),
-              DaywellStatusBadge(
-                label: _statusLabel(draft.status),
-                tone: _statusTone(draft.status),
-              ),
-              if (draft.status == SmsDraftStatus.needsReview &&
-                  !draft.isNonLedgerNotice)
-                DaywellStatusBadge(
-                  label: issues.isUncertain ? 'Needs attention' : 'Ready',
-                  tone: issues.isUncertain
-                      ? DaywellStatusTone.warning
-                      : DaywellStatusTone.success,
-                  showIcon: false,
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Wrap(
+                      spacing: SharedDesignTokens.spacingXs,
+                      runSpacing: SharedDesignTokens.spacingXs,
+                      children: [
+                        DaywellStatusBadge(
+                          label: '${draft.provider.displayName} · $typeText',
+                          tone: DaywellStatusTone.info,
+                          showIcon: false,
+                        ),
+                        if (draft.status == SmsDraftStatus.needsReview)
+                          DaywellStatusBadge(
+                            label: sevLabel,
+                            tone: sevTone,
+                            showIcon: false,
+                          )
+                        else
+                          DaywellStatusBadge(
+                            label: statusLabel,
+                            tone: statusTone,
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: SharedDesignTokens.spacingXs),
+                    Text(
+                      values.description.trim().isNotEmpty
+                          ? values.description.trim()
+                          : FinanceSmsParsers.buildConciseDraftHeadline(draft),
+                      style: textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    Text(
+                      '${values.finalType == SmsSuggestedTransactionType.transfer ? '$accountName → $destName' : accountName}'
+                      ' · ${SharedDateFormatter.formatDual(values.occurrenceDate, useAmharic: false)}'
+                      '${draft.dateSource == SmsDateSource.importFallback ? ' (Estimated)' : ''}',
+                      style: textTheme.bodySmall?.copyWith(
+                        color: semantic.textMuted,
+                      ),
+                    ),
+                  ],
                 ),
-              DaywellStatusBadge(
-                label: switch (dateSource) {
-                  SmsDateSource.smsBody => 'SMS Date',
-                  SmsDateSource.smsTimestamp => 'SMS Timestamp',
-                  SmsDateSource.importFallback => 'Estimated Date',
-                },
-                tone: dateSource == SmsDateSource.importFallback
-                    ? DaywellStatusTone.warning
-                    : DaywellStatusTone.info,
-                showIcon: false,
+              ),
+              const SizedBox(width: SharedDesignTokens.spacingSm),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Text(
+                    draft.principalCents > 0
+                        ? FinanceUiFormatters.formatEtbCents(
+                            draft.principalCents,
+                          )
+                        : 'Notice',
+                    style: textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.bold,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                  if (feesCents > 0)
+                    Text(
+                      '+ ${FinanceUiFormatters.formatEtbCents(feesCents)} fee · Total ${FinanceUiFormatters.formatEtbCents(totalReportedCents)}',
+                      style: textTheme.bodySmall?.copyWith(
+                        color: semantic.textMuted,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                ],
               ),
             ],
           ),
-          const SizedBox(height: SharedDesignTokens.spacingSm),
-          Container(
-            padding: const EdgeInsets.all(SharedDesignTokens.spacingSm),
-            decoration: BoxDecoration(
-              color: semantic.surfaceSubtle,
-              borderRadius: BorderRadius.circular(SharedDesignTokens.radiusSm),
-              border: Border.all(color: semantic.border),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      'Principal',
-                      style: textTheme.bodySmall
-                          ?.copyWith(color: semantic.textSecondary),
-                    ),
-                    Text(
-                      FinanceUiFormatters.formatEtbCents(draft.principalCents),
-                      style: textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ],
-                ),
-                if (feesCents > 0) ...[
-                  const SizedBox(height: SharedDesignTokens.spacingXs),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        'Fees & Charges',
-                        style: textTheme.bodySmall
-                            ?.copyWith(color: semantic.textSecondary),
-                      ),
-                      Text(
-                        FinanceUiFormatters.formatEtbCents(feesCents),
-                        style: textTheme.bodySmall,
-                      ),
-                    ],
-                  ),
-                  if (draft.serviceFeeCents > 0) ...[
-                    const SizedBox(height: SharedDesignTokens.spacingXs),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          '  · Service charge',
-                          style: textTheme.labelSmall
-                              ?.copyWith(color: semantic.textMuted),
-                        ),
-                        Text(
-                          FinanceUiFormatters.formatEtbCents(
-                            draft.serviceFeeCents,
-                          ),
-                          style: textTheme.labelSmall
-                              ?.copyWith(color: semantic.textMuted),
-                        ),
-                      ],
-                    ),
-                  ],
-                  if (draft.vatCents > 0) ...[
-                    const SizedBox(height: SharedDesignTokens.spacingXs),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          '  · VAT (15%)',
-                          style: textTheme.labelSmall
-                              ?.copyWith(color: semantic.textMuted),
-                        ),
-                        Text(
-                          FinanceUiFormatters.formatEtbCents(draft.vatCents),
-                          style: textTheme.labelSmall
-                              ?.copyWith(color: semantic.textMuted),
-                        ),
-                      ],
-                    ),
-                  ],
-                  if (draft.otherChargesCents > 0) ...[
-                    const SizedBox(height: SharedDesignTokens.spacingXs),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          '  · Disaster Recovery / Other',
-                          style: textTheme.labelSmall
-                              ?.copyWith(color: semantic.textMuted),
-                        ),
-                        Text(
-                          FinanceUiFormatters.formatEtbCents(
-                            draft.otherChargesCents,
-                          ),
-                          style: textTheme.labelSmall
-                              ?.copyWith(color: semantic.textMuted),
-                        ),
-                      ],
-                    ),
-                  ],
-                ],
-                if (draft.totalAmountCents != null) ...[
-                  const SizedBox(height: SharedDesignTokens.spacingXs),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        'Total Reported',
-                        style: textTheme.bodySmall
-                            ?.copyWith(color: semantic.textSecondary),
-                      ),
-                      Text(
-                        FinanceUiFormatters.formatEtbCents(
-                          draft.totalAmountCents!,
-                        ),
-                        style: textTheme.bodySmall?.copyWith(
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-                if (draft.reportedBalanceCents != null) ...[
-                  const SizedBox(height: SharedDesignTokens.spacingXs),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        'Reported Balance',
-                        style: textTheme.bodySmall
-                            ?.copyWith(color: semantic.textSecondary),
-                      ),
-                      Text(
-                        FinanceUiFormatters.formatEtbCents(
-                          draft.reportedBalanceCents!,
-                        ),
-                        style: textTheme.bodySmall,
-                      ),
-                    ],
-                  ),
-                ],
-              ],
-            ),
-          ),
-          if (draft.counterpartyName != null ||
-              draft.accountHint != null ||
-              draft.transactionReference != null ||
-              draft.receiptUrl != null) ...[
-            const SizedBox(height: SharedDesignTokens.spacingSm),
-            if (draft.counterpartyName != null)
-              Text(
-                'Counterparty: ${draft.counterpartyName}${draft.counterpartyHint != null ? ' (${draft.counterpartyHint})' : ''}',
-                style: textTheme.bodySmall,
-              ),
-            if (draft.accountHint != null)
-              Text(
-                'Account hint: ${draft.accountHint}',
-                style: textTheme.bodySmall
-                    ?.copyWith(color: semantic.textSecondary),
-              ),
-            if (draft.transactionReference != null)
-              Text(
-                'Reference: ${draft.transactionReference}',
-                style: textTheme.bodySmall
-                    ?.copyWith(color: semantic.textSecondary),
-              ),
-            if (draft.receiptUrl != null)
-              Text(
-                'Receipt URL (offline ref): ${draft.receiptUrl}',
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: textTheme.bodySmall
-                    ?.copyWith(color: semantic.textSecondary),
-              ),
-          ],
-          const SizedBox(height: SharedDesignTokens.spacingXs),
-          Text(
-            'Transaction date: ${SharedDateFormatter.formatDual(resolvedOccurrence, useAmharic: false)}'
-            ' (${switch (dateSource) {
-              SmsDateSource.smsBody => 'from SMS body',
-              SmsDateSource.smsTimestamp => 'from SMS timestamp',
-              SmsDateSource.importFallback => 'estimated from import time',
-            }})',
-            style: textTheme.bodySmall?.copyWith(
-              color: dateSource == SmsDateSource.importFallback
-                  ? semantic.warning
-                  : semantic.textSecondary,
-            ),
-          ),
-          if (issues.warnings.isNotEmpty) ...[
+          // Zone 2: Clear Severity Guidance & Collapsed Details Drawer
+          if (issues.warnings.isNotEmpty &&
+              (draft.status == SmsDraftStatus.needsReview ||
+                  draft.status == SmsDraftStatus.unrecognized)) ...[
             const SizedBox(height: SharedDesignTokens.spacingSm),
             DaywellStatusBanner(
-              tone: draft.isNonLedgerNotice
+              tone: issues.severity == SmsDraftReviewSeverity.info
                   ? DaywellStatusTone.info
                   : DaywellStatusTone.warning,
-              title: draft.hasAmountMismatch
-                  ? 'Total Mismatch Detected'
-                  : (issues.possiblePairOrDuplicateTitle != null
-                      ? 'Check Before Posting'
-                      : 'Review Details'),
+              title: switch (issues.severity) {
+                SmsDraftReviewSeverity.duplicateOrPair =>
+                  'Possible duplicate or matching alert',
+                SmsDraftReviewSeverity.info => 'Note',
+                _ => 'Needs your input before approving',
+              },
               message: issues.warnings.join(' '),
             ),
           ] else if (draft.parseNotes != null &&
@@ -838,378 +2033,141 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
               message: draft.parseNotes!,
             ),
           ],
-          const SizedBox(height: SharedDesignTokens.spacingXs),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: DaywellButton(
-              label: isRawExpanded
-                  ? 'Hide local raw SMS text'
-                  : 'View local raw SMS text',
-              variant: DaywellButtonVariant.text,
-              size: DaywellButtonSize.compact,
-              onPressed: () {
-                setState(() {
-                  if (isRawExpanded) {
-                    _expandedRawIds.remove(draft.id);
-                  } else {
-                    _expandedRawIds.add(draft.id);
-                  }
-                });
-              },
-            ),
-          ),
-          if (isRawExpanded)
-            Container(
-              padding: const EdgeInsets.all(SharedDesignTokens.spacingSm),
-              decoration: BoxDecoration(
-                color: semantic.surfaceSubtle,
-                borderRadius:
-                    BorderRadius.circular(SharedDesignTokens.radiusSm),
-                border: Border.all(color: semantic.border),
-              ),
-              child: Text(
-                draft.rawSmsText,
-                style: textTheme.bodySmall?.copyWith(
-                  color: semantic.textSecondary,
-                ),
-              ),
-            ),
-          if (draft.status == SmsDraftStatus.needsReview &&
-              !draft.isNonLedgerNotice) ...[
-            const Divider(height: SharedDesignTokens.spacingMd),
-            if (draftError != null) ...[
-              DaywellStatusBanner(
-                tone: DaywellStatusTone.error,
-                message: draftError,
-                onDismiss: () => setState(() => _draftErrors.remove(draft.id)),
-              ),
-              const SizedBox(height: SharedDesignTokens.spacingSm),
-            ],
-            if (!isEditExpanded) ...[
-              Text(
-                '${switch (edit.finalType) {
-                  SmsSuggestedTransactionType.expense => 'Expense',
-                  SmsSuggestedTransactionType.income => 'Income',
-                  SmsSuggestedTransactionType.transfer => 'Transfer',
-                  _ => 'Transaction',
-                }} · ${allAccounts.where((a) => a.id == edit.accountId).firstOrNull?.name ?? 'Select account'}'
-                '${edit.finalType == SmsSuggestedTransactionType.transfer ? ' → ${allAccounts.where((a) => a.id == edit.destinationAccountId).firstOrNull?.name ?? 'Select destination'}' : ''}',
-                style: textTheme.bodySmall?.copyWith(
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              const SizedBox(height: SharedDesignTokens.spacingSm),
-            ],
-            if (isEditExpanded) ...[
-              DaywellDropdownField<SmsSuggestedTransactionType>(
-                label: 'Post As',
-                value: edit.finalType,
-                hintText: 'Select Expense, Income, or Transfer',
-                items: const [
-                  DropdownMenuItem(
-                    value: SmsSuggestedTransactionType.expense,
-                    child: Text('Expense'),
-                  ),
-                  DropdownMenuItem(
-                    value: SmsSuggestedTransactionType.income,
-                    child: Text('Income'),
-                  ),
-                  DropdownMenuItem(
-                    value: SmsSuggestedTransactionType.transfer,
-                    child: Text('Transfer'),
-                  ),
-                ],
-                onChanged: (nextType) {
-                  if (nextType == null) return;
-                  final nextPool =
-                      nextType == SmsSuggestedTransactionType.transfer
-                          ? transferableAccounts
-                          : spendableAccounts;
-                  final nextAccountId =
-                      nextPool.any((a) => a.id == edit.accountId)
-                          ? edit.accountId
-                          : nextPool.firstOrNull?.id;
-                  final nextCatType =
-                      nextType == SmsSuggestedTransactionType.income
-                          ? 'income'
-                          : 'expense';
-                  final nextCatPool = categories
-                      .where((c) => !c.isArchived && c.type == nextCatType)
-                      .toList(growable: false);
-                  final nextCatId = nextCatPool.firstOrNull?.id ??
-                      (nextCatType == 'income'
-                          ? 'cat-other-inc'
-                          : 'cat-other-exp');
-                  setState(() {
-                    edit.finalType = nextType;
-                    edit.accountId = nextAccountId;
-                    edit.categoryId = nextCatId;
-                    if (nextType == SmsSuggestedTransactionType.transfer) {
-                      edit.destinationAccountId =
-                          FinanceSmsParsers.suggestTransferDestinationAccount(
-                                draft.copyWith(
-                                    suggestedAccountId: nextAccountId),
-                                allAccounts,
-                              ) ??
-                              transferableAccounts
-                                  .where((a) => a.id != nextAccountId)
-                                  .firstOrNull
-                                  ?.id;
-                    }
-                  });
-                },
-              ),
-              const SizedBox(height: SharedDesignTokens.spacingSm),
-              DaywellDropdownField<String>(
-                label: edit.finalType == SmsSuggestedTransactionType.transfer
-                    ? 'From ETB Account'
-                    : (edit.finalType == SmsSuggestedTransactionType.income
-                        ? 'Deposit ETB Account'
-                        : 'Paid ETB Account'),
-                value: pool.any((a) => a.id == edit.accountId)
-                    ? edit.accountId
-                    : null,
-                items: [
-                  for (final acc in pool)
-                    DropdownMenuItem(
-                      value: acc.id,
-                      child: Text(acc.name, overflow: TextOverflow.ellipsis),
-                    ),
-                ],
-                onChanged: (val) => setState(() => edit.accountId = val),
-              ),
-              const SizedBox(height: SharedDesignTokens.spacingSm),
-              if (edit.finalType == SmsSuggestedTransactionType.transfer) ...[
-                DaywellDropdownField<String>(
-                  label: 'To ETB Account',
-                  value: transferableAccounts
-                          .where((a) => a.id != edit.accountId)
-                          .any((a) => a.id == edit.destinationAccountId)
-                      ? edit.destinationAccountId
-                      : null,
-                  items: [
-                    for (final acc in transferableAccounts
-                        .where((a) => a.id != edit.accountId))
-                      DropdownMenuItem(
-                        value: acc.id,
-                        child: Text(acc.name, overflow: TextOverflow.ellipsis),
-                      ),
-                  ],
-                  onChanged: (val) =>
-                      setState(() => edit.destinationAccountId = val),
-                ),
-                const SizedBox(height: SharedDesignTokens.spacingSm),
-                if (feesCents > 0) ...[
-                  DaywellStatusBanner(
-                    tone: DaywellStatusTone.info,
-                    title: 'Transfer Accounting Breakdown',
-                    message:
-                        'Destination receives ${FinanceUiFormatters.formatEtbCents(draft.principalCents)} · Transfer fees ${FinanceUiFormatters.formatEtbCents(feesCents)} · Source debited ${FinanceUiFormatters.formatEtbCents(draft.principalCents + feesCents)}.',
-                  ),
-                  const SizedBox(height: SharedDesignTokens.spacingSm),
-                ],
-              ] else ...[
-                DaywellDropdownField<String>(
-                  label: 'Category',
-                  value: categoryItems.any((i) => i.value == edit.categoryId)
-                      ? edit.categoryId
-                      : null,
-                  items: categoryItems,
-                  onChanged: (val) => setState(() => edit.categoryId = val),
-                ),
-                const SizedBox(height: SharedDesignTokens.spacingSm),
-              ],
-              if (feesCents > 0) ...[
-                DaywellDropdownField<String>(
-                  label: 'Fee Category',
-                  value:
-                      feeCategoryItems.any((i) => i.value == edit.feeCategoryId)
-                          ? edit.feeCategoryId
-                          : null,
-                  items: feeCategoryItems,
-                  onChanged: (val) {
-                    if (val != null) setState(() => edit.feeCategoryId = val);
-                  },
-                ),
-                const SizedBox(height: SharedDesignTokens.spacingSm),
-              ],
-              DaywellTextField(
-                key: ValueKey(
-                  '${draft.id}-${draft.updatedAt.toUtc().millisecondsSinceEpoch}-desc',
-                ),
-                initialValue: edit.description,
-                label: 'Description',
-                onChanged: (val) => edit.description = val,
-              ),
-              if (edit.finalType != SmsSuggestedTransactionType.transfer) ...[
-                const SizedBox(height: SharedDesignTokens.spacingSm),
-                DaywellTextField(
-                  key: ValueKey(
-                    '${draft.id}-${draft.updatedAt.toUtc().millisecondsSinceEpoch}-payee',
-                  ),
-                  initialValue: edit.payee,
-                  label: 'Payee / Counterparty (optional)',
-                  onChanged: (val) => edit.payee = val,
-                ),
-              ],
-              const SizedBox(height: SharedDesignTokens.spacingSm),
-              Wrap(
-                spacing: SharedDesignTokens.spacingSm,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  Text(
-                    'Date: ${SharedDateFormatter.formatDual(edit.occurrenceDate, useAmharic: false)}',
-                    style: textTheme.bodySmall
-                        ?.copyWith(color: semantic.textSecondary),
-                  ),
-                  DaywellButton(
-                    label: 'Pick Date',
-                    variant: DaywellButtonVariant.text,
-                    size: DaywellButtonSize.compact,
-                    onPressed: () async {
-                      final picked = await FinanceUiFormatters.pickCalendarDate(
-                        context,
-                        initialDate: edit.occurrenceDate,
-                      );
-                      if (picked != null && mounted) {
-                        setState(() => edit.occurrenceDate = picked);
-                      }
-                    },
-                  ),
-                ],
-              ),
-            ],
+          _buildDetailsDrawer(context, draft),
+          if (draftError != null) ...[
             const SizedBox(height: SharedDesignTokens.spacingSm),
+            DaywellStatusBanner(
+              tone: DaywellStatusTone.error,
+              message: draftError,
+              onDismiss: () => setState(() => _draftErrors.remove(draft.id)),
+            ),
+          ],
+          if (_confirmDuplicateDraftId == draft.id) ...[
+            const SizedBox(height: SharedDesignTokens.spacingSm),
+            DaywellStatusBanner(
+              tone: DaywellStatusTone.warning,
+              title: 'Confirm possible duplicate',
+              message: issues.possiblePairOrDuplicateTitle ??
+                  'Another draft with the same amount exists nearby.',
+            ),
+            const SizedBox(height: SharedDesignTokens.spacingXs),
             Wrap(
+              alignment: WrapAlignment.end,
               spacing: SharedDesignTokens.spacingSm,
-              runSpacing: SharedDesignTokens.spacingXs,
               children: [
                 DaywellButton(
-                  label: 'Approve & Post',
-                  variant: DaywellButtonVariant.primary,
-                  size: DaywellButtonSize.compact,
-                  leadingIcon: Icons.check,
-                  onPressed: (_isBusy || !issues.canQuickApprove)
-                      ? null
-                      : () async {
-                          final selectedType = edit.finalType;
-                          if (selectedType == null ||
-                              selectedType ==
-                                  SmsSuggestedTransactionType.unknown) {
-                            setState(() {
-                              _draftErrors[draft.id] =
-                                  'Select Expense, Income, or Transfer after reviewing before approving.';
-                            });
-                            return;
-                          }
-                          if (edit.accountId == null ||
-                              edit.accountId!.trim().isEmpty) {
-                            setState(() {
-                              _draftErrors[draft.id] =
-                                  'Select an active ETB account before approving.';
-                            });
-                            return;
-                          }
-                          setState(() {
-                            _isBusy = true;
-                            _draftErrors.remove(draft.id);
-                          });
-                          final entry = await widget.controller.approveSmsDraft(
-                            draftId: draft.id,
-                            finalType: selectedType,
-                            accountId: edit.accountId!,
-                            destinationAccountId: selectedType ==
-                                    SmsSuggestedTransactionType.transfer
-                                ? edit.destinationAccountId
-                                : null,
-                            categoryId: selectedType ==
-                                    SmsSuggestedTransactionType.transfer
-                                ? null
-                                : edit.categoryId,
-                            feeCategoryId:
-                                feesCents > 0 ? edit.feeCategoryId : null,
-                            occurrenceDate: edit.occurrenceDate,
-                            description: edit.description,
-                            payee: selectedType !=
-                                        SmsSuggestedTransactionType.transfer &&
-                                    edit.payee.trim().isNotEmpty
-                                ? edit.payee.trim()
-                                : null,
-                          );
-                          if (!mounted) return;
-                          setState(() {
-                            _isBusy = false;
-                            if (entry == null) {
-                              _draftErrors[draft.id] =
-                                  widget.controller.state.errorMessage ??
-                                      'Failed to post SMS draft.';
-                            }
-                          });
-                        },
-                ),
-                DaywellButton(
-                  label: isEditExpanded ? 'Hide details' : 'Edit details',
-                  variant: DaywellButtonVariant.outlined,
-                  size: DaywellButtonSize.compact,
-                  onPressed: _isBusy
-                      ? null
-                      : () {
-                          setState(() {
-                            if (_expandedEditIds.contains(draft.id)) {
-                              _expandedEditIds.remove(draft.id);
-                            } else {
-                              _expandedEditIds.add(draft.id);
-                            }
-                          });
-                        },
-                ),
-                DaywellButton(
-                  label: 'Ignore',
+                  label: 'Cancel',
                   variant: DaywellButtonVariant.text,
                   size: DaywellButtonSize.compact,
-                  onPressed: _isBusy
-                      ? null
-                      : () async {
-                          setState(() => _isBusy = true);
-                          final dismissed =
-                              await widget.controller.dismissSmsDraft(draft.id);
-                          if (!mounted) return;
-                          setState(() {
-                            _isBusy = false;
-                            if (dismissed == null) {
-                              _draftErrors[draft.id] =
-                                  widget.controller.state.errorMessage ??
-                                      'Could not ignore draft.';
-                            }
-                          });
-                        },
+                  onPressed: () =>
+                      setState(() => _confirmDuplicateDraftId = null),
+                ),
+                DaywellButton(
+                  label: 'Ignore Instead',
+                  variant: DaywellButtonVariant.outlined,
+                  size: DaywellButtonSize.compact,
+                  onPressed: _isBusy ? null : () => _ignoreDraft(draft),
+                ),
+                DaywellButton(
+                  label: 'Confirm Approve',
+                  variant: DaywellButtonVariant.primary,
+                  size: DaywellButtonSize.compact,
+                  onPressed:
+                      _isBusy ? null : () => _executeApprove(draft, values),
                 ),
               ],
             ),
+          ],
+          // Zone 3: Inline Buffered Editor OR Clean Action Row
+          if (draft.status == SmsDraftStatus.needsReview &&
+              !draft.isNonLedgerNotice) ...[
+            if (isEditing) ...[
+              const SizedBox(height: SharedDesignTokens.spacingSm),
+              _buildInlineEditor(
+                context,
+                draft: draft,
+                allAccounts: allAccounts,
+                spendableAccounts: spendableAccounts,
+                transferableAccounts: transferableAccounts,
+                categories: categories,
+              ),
+            ] else ...[
+              const Divider(height: SharedDesignTokens.spacingMd),
+              Row(
+                children: [
+                  DaywellButton(
+                    label: 'Edit',
+                    variant: DaywellButtonVariant.text,
+                    size: DaywellButtonSize.compact,
+                    leadingIcon: Icons.edit_outlined,
+                    onPressed: _isBusy
+                        ? null
+                        : () => _openEditor(
+                              draft,
+                              allAccounts: allAccounts,
+                              spendableAccounts: spendableAccounts,
+                              transferableAccounts: transferableAccounts,
+                              categories: categories,
+                            ),
+                  ),
+                  const Spacer(),
+                  DaywellButton(
+                    label: 'Ignore',
+                    variant: DaywellButtonVariant.outlined,
+                    size: DaywellButtonSize.compact,
+                    onPressed: _isBusy ? null : () => _ignoreDraft(draft),
+                  ),
+                  const SizedBox(width: SharedDesignTokens.spacingSm),
+                  DaywellButton(
+                    label: 'Approve',
+                    variant: DaywellButtonVariant.primary,
+                    size: DaywellButtonSize.compact,
+                    leadingIcon: Icons.check,
+                    onPressed: (_isBusy || hasBlockingIssue)
+                        ? null
+                        : () {
+                            if (issues.severity ==
+                                SmsDraftReviewSeverity.duplicateOrPair) {
+                              setState(
+                                () => _confirmDuplicateDraftId = draft.id,
+                              );
+                              return;
+                            }
+                            _executeApprove(draft, values);
+                          },
+                  ),
+                ],
+              ),
+            ],
           ] else if (draft.status == SmsDraftStatus.unrecognized) ...[
             const Divider(height: SharedDesignTokens.spacingMd),
             Align(
               alignment: Alignment.centerRight,
               child: DaywellButton(
-                label: 'Dismiss Notice',
+                label: 'Ignore Notice',
                 variant: DaywellButtonVariant.outlined,
                 size: DaywellButtonSize.compact,
-                onPressed: _isBusy
-                    ? null
-                    : () async {
-                        setState(() => _isBusy = true);
-                        await widget.controller.dismissSmsDraft(draft.id);
-                        if (mounted) setState(() => _isBusy = false);
-                      },
+                onPressed: _isBusy ? null : () => _ignoreDraft(draft),
+              ),
+            ),
+          ] else if (draft.status == SmsDraftStatus.dismissed) ...[
+            const Divider(height: SharedDesignTokens.spacingMd),
+            Align(
+              alignment: Alignment.centerRight,
+              child: DaywellButton(
+                label: 'Restore to Inbox',
+                variant: DaywellButtonVariant.outlined,
+                size: DaywellButtonSize.compact,
+                leadingIcon: Icons.undo,
+                onPressed: _isBusy ? null : () => _restoreDraft(draft.id),
               ),
             ),
           ] else if (draft.status == SmsDraftStatus.approved &&
               draft.approvedEntryId != null) ...[
-            const SizedBox(height: SharedDesignTokens.spacingXs),
+            const Divider(height: SharedDesignTokens.spacingMd),
             Text(
-              'Posted Ledger Entry: ${draft.approvedEntryId}',
-              style:
-                  textTheme.bodySmall?.copyWith(color: semantic.textSecondary),
+              'Saved ledger entry: ${draft.approvedEntryId}',
+              style: textTheme.bodySmall?.copyWith(color: semantic.textSecondary),
             ),
           ],
         ],
