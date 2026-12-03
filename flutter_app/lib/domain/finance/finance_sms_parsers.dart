@@ -415,6 +415,21 @@ class FinanceSmsParsers {
     return null;
   }
 
+  static bool _hasConflictingAccountDigits(
+    String accountName,
+    String trailingDigits,
+  ) {
+    final tokens = RegExp(r'\d{3,}')
+        .allMatches(accountName)
+        .map((m) => m.group(0)!)
+        .toList(growable: false);
+    if (tokens.isEmpty) return false;
+    return !tokens.any(
+      (token) =>
+          token.endsWith(trailingDigits) || trailingDigits.endsWith(token),
+    );
+  }
+
   static String? suggestEtbAccountForProvider(
     SmsProvider provider,
     List<AccountModel> accounts, {
@@ -441,9 +456,16 @@ class FinanceSmsParsers {
       final lower = acc.name.toLowerCase();
       return keywords.any(lower.contains);
     }).toList(growable: false);
-    if (matches.length == 1) return matches.first.id;
-
     final trailingDigits = _extractTrailingDigitsHint(accountHint);
+    if (matches.length == 1 &&
+        (trailingDigits == null ||
+            !_hasConflictingAccountDigits(
+              matches.first.name,
+              trailingDigits,
+            ))) {
+      return matches.first.id;
+    }
+
     if (trailingDigits != null) {
       final pool = matches.isNotEmpty ? matches : spendable;
       final digitMatches = pool
@@ -673,8 +695,6 @@ class FinanceSmsParsers {
     final explicitDt = extractExplicitSmsBodyDateTime(trimmed);
     final isDateEstimated = explicitDt == null && isReceivedAtEstimated;
     final nowUtc = receivedAtUtc.toUtc();
-    final fallbackAccountId =
-        suggestEtbAccountForProvider(SmsProvider.boa, accounts);
 
     // POS Locked / Authorization notice — MUST NOT create a normal expense draft
     if (RegExp(r'is\s+locked\s+from\s+your\s+account', caseSensitive: false)
@@ -698,11 +718,10 @@ class FinanceSmsParsers {
           availRaw != null ? parseSmsAmountToCents(availRaw) : null;
       final accountHint = maskAccountOrPhoneHint(posMatch?.group(2));
       final matchedAccountId = suggestEtbAccountForProvider(
-            SmsProvider.boa,
-            accounts,
-            accountHint: accountHint,
-          ) ??
-          fallbackAccountId;
+        SmsProvider.boa,
+        accounts,
+        accountHint: accountHint,
+      );
 
       return SmsParseOutcome.draft(
         FinanceSmsDraftModel(
@@ -749,11 +768,10 @@ class FinanceSmsParsers {
     if (debitMatch != null) {
       final accountHint = maskAccountOrPhoneHint(debitMatch.group(1));
       final matchedAccountId = suggestEtbAccountForProvider(
-            SmsProvider.boa,
-            accounts,
-            accountHint: accountHint,
-          ) ??
-          fallbackAccountId;
+        SmsProvider.boa,
+        accounts,
+        accountHint: accountHint,
+      );
       final principalCents = parseSmsAmountToCents(debitMatch.group(2)!);
       final counterpartyName = _cleanCounterpartyName(debitMatch.group(3));
       final balanceRaw = RegExp(
@@ -846,11 +864,10 @@ class FinanceSmsParsers {
     if (creditMatch != null) {
       final accountHint = maskAccountOrPhoneHint(creditMatch.group(1));
       final matchedAccountId = suggestEtbAccountForProvider(
-            SmsProvider.boa,
-            accounts,
-            accountHint: accountHint,
-          ) ??
-          fallbackAccountId;
+        SmsProvider.boa,
+        accounts,
+        accountHint: accountHint,
+      );
       final principalCents = parseSmsAmountToCents(creditMatch.group(2)!);
       final counterpartyName = _cleanCounterpartyName(creditMatch.group(3));
       final balanceRaw = RegExp(
@@ -995,8 +1012,6 @@ class FinanceSmsParsers {
     ).firstMatch(trimmed);
     final txRef = receipt.queryRef ?? refTokenMatch?.group(1);
     final nowUtc = receivedAtUtc.toUtc();
-    final fallbackAccountId =
-        suggestEtbAccountForProvider(SmsProvider.cbe, accounts);
 
     // CBE Outgoing
     final outgoingMatch = RegExp(
@@ -1009,11 +1024,10 @@ class FinanceSmsParsers {
       final principalCents = parseSmsAmountToCents(outgoingMatch.group(1)!);
       final accountHint = maskAccountOrPhoneHint(outgoingMatch.group(2));
       final matchedAccountId = suggestEtbAccountForProvider(
-            SmsProvider.cbe,
-            accounts,
-            accountHint: accountHint,
-          ) ??
-          fallbackAccountId;
+        SmsProvider.cbe,
+        accounts,
+        accountHint: accountHint,
+      );
       final counterpartyHint = maskAccountOrPhoneHint(outgoingMatch.group(3));
       final counterpartyName = _cleanCounterpartyName(outgoingMatch.group(4));
 
@@ -1177,11 +1191,10 @@ class FinanceSmsParsers {
       final counterpartyName = _cleanCounterpartyName(incomingMatch.group(3));
       final accountHint = maskAccountOrPhoneHint(incomingMatch.group(4));
       final matchedAccountId = suggestEtbAccountForProvider(
-            SmsProvider.cbe,
-            accounts,
-            accountHint: accountHint,
-          ) ??
-          fallbackAccountId;
+        SmsProvider.cbe,
+        accounts,
+        accountHint: accountHint,
+      );
       final balanceRaw = RegExp(
         r'(?:your\s+current\s+balance|available\s+balance)\s*(?:is|:)\s*(?:ETB\s*)?([0-9,]+(?:\.[0-9]{1,2})?)',
         caseSensitive: false,
@@ -1263,11 +1276,10 @@ class FinanceSmsParsers {
     if (debitAccountMatch != null) {
       final accountHint = maskAccountOrPhoneHint(debitAccountMatch.group(1));
       final matchedAccountId = suggestEtbAccountForProvider(
-            SmsProvider.cbe,
-            accounts,
-            accountHint: accountHint,
-          ) ??
-          fallbackAccountId;
+        SmsProvider.cbe,
+        accounts,
+        accountHint: accountHint,
+      );
       final principalCents = parseSmsAmountToCents(debitAccountMatch.group(2)!);
       final counterpartyName =
           _cleanCounterpartyName(debitAccountMatch.group(3));
@@ -1353,11 +1365,10 @@ class FinanceSmsParsers {
     if (creditAccountMatch != null) {
       final accountHint = maskAccountOrPhoneHint(creditAccountMatch.group(1));
       final matchedAccountId = suggestEtbAccountForProvider(
-            SmsProvider.cbe,
-            accounts,
-            accountHint: accountHint,
-          ) ??
-          fallbackAccountId;
+        SmsProvider.cbe,
+        accounts,
+        accountHint: accountHint,
+      );
       final principalCents =
           parseSmsAmountToCents(creditAccountMatch.group(2)!);
       final counterpartyName =

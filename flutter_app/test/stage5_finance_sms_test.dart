@@ -65,6 +65,41 @@ void main() {
         expect(boaDebit.draft?.transactionReference, 'FT26326BOA01');
         expect(boaDebit.draft?.suggestedAccountId, 'acc-boa');
 
+        // Conflicting trailing digits MUST NOT auto-match single BOA account,
+        // while a digitless generic BOA account still matches.
+        final boaConflictingAccount = FinanceSmsParsers.parseFinancialSmsMessage(
+          'Your account 1****4321 was debited with ETB 250.00 for Grocery. Available Balance: ETB 7,750.00.',
+          receivedAtUtc: receivedAt,
+          accounts: <AccountModel>[
+            AccountModel(
+              id: 'acc-boa-9999',
+              name: 'BOA Savings 9999',
+              type: AccountType.asset,
+              subType: AccountSubType.bank,
+              openingBalanceCents: 800000,
+            ),
+          ],
+        );
+        expect(boaConflictingAccount.draft?.suggestedAccountId, isNull);
+
+        final boaGenericAccount = FinanceSmsParsers.parseFinancialSmsMessage(
+          'Your account 1****4321 was debited with ETB 250.00 for Grocery. Available Balance: ETB 7,750.00.',
+          receivedAtUtc: receivedAt,
+          accounts: <AccountModel>[
+            AccountModel(
+              id: 'acc-boa-generic',
+              name: 'BOA Savings',
+              type: AccountType.asset,
+              subType: AccountSubType.bank,
+              openingBalanceCents: 800000,
+            ),
+          ],
+        );
+        expect(
+          boaGenericAccount.draft?.suggestedAccountId,
+          'acc-boa-generic',
+        );
+
         // BOA POS lock MUST NOT become an expense draft
         final boaPosLock = FinanceSmsParsers.parseFinancialSmsMessage(
           'ETB 240.00 is Locked From Your Account 1****4321 Due to POS TRANSACTION at KALDIS COFFEE. Your Available Balance is ETB 14,309.50.',
@@ -1342,17 +1377,25 @@ void main() {
           -200,
           scrollable: find.byType(Scrollable).first,
         );
+        await tester.ensureVisible(find.text('CHECK FIRST (2)'));
+        await tester.pumpAndSettle();
         await tester.scrollUntilVisible(
           find.text('Already recorded'),
           200,
           scrollable: find.byType(Scrollable).first,
         );
+        await tester.ensureVisible(find.text('Already recorded'));
+        await tester.pumpAndSettle();
         expect(find.text('Already recorded'), findsOneWidget);
         await tester.scrollUntilVisible(
           find.text('Already recorded by an approved transfer'),
           200,
           scrollable: find.byType(Scrollable).first,
         );
+        await tester.ensureVisible(
+          find.text('Already recorded by an approved transfer'),
+        );
+        await tester.pumpAndSettle();
         expect(
           find.text('Already recorded by an approved transfer'),
           findsOneWidget,

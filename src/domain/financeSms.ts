@@ -462,6 +462,14 @@ function extractTrailingDigitsHint(rawHint: string | undefined): string | undefi
   return undefined;
 }
 
+function hasConflictingAccountDigits(accountName: string, trailingDigits: string): boolean {
+  const tokens = accountName.match(/\d{3,}/g);
+  if (!tokens || tokens.length === 0) return false;
+  return !tokens.some(
+    (token) => token.endsWith(trailingDigits) || trailingDigits.endsWith(token)
+  );
+}
+
 export function suggestEtbAccountForProvider(
   provider: SmsProvider,
   accounts: Account[],
@@ -488,9 +496,14 @@ export function suggestEtbAccountForProvider(
     const lower = acc.name.toLowerCase();
     return keywords[provider].some((kw) => lower.includes(kw));
   });
-  if (matches.length === 1) return matches[0].id;
-
   const trailingDigits = extractTrailingDigitsHint(accountHint);
+  if (
+    matches.length === 1 &&
+    (!trailingDigits || !hasConflictingAccountDigits(matches[0].name, trailingDigits))
+  ) {
+    return matches[0].id;
+  }
+
   if (trailingDigits) {
     const pool = matches.length > 0 ? matches : spendable;
     const digitMatches = pool.filter((acc) => acc.name.includes(trailingDigits));

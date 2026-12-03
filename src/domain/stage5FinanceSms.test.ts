@@ -252,6 +252,52 @@ describe('STAGE 5 — FINANCE SMS DRAFT FOUNDATION & PROVIDER PARSERS', () => {
       { receivedAtUtc, accounts, categories }
     );
     assert.strictEqual(promoOut.kind, 'ignored_non_transactional');
+
+    // Conflicting trailing digits MUST NOT auto-match single BOA account,
+    // while a digitless generic BOA account name still matches cleanly.
+    const conflictingBoaOut = parseFinancialSmsMessage(
+      'Your account 1****4321 was debited with ETB 250.00 for Grocery. Available Balance: ETB 7,750.00.',
+      {
+        receivedAtUtc,
+        accounts: ensureSystemControlAccounts([
+          {
+            id: 'acc-boa-9999',
+            name: 'BOA Savings 9999',
+            type: 'asset',
+            subType: 'bank',
+            currencyCode: 'ETB',
+            openingBalanceCents: 800000,
+            openingBalanceDate: '2026-01-01',
+            isArchived: false,
+            createdAt: '2026-01-01T00:00:00Z',
+          },
+        ]),
+        categories,
+      }
+    );
+    assert.strictEqual(conflictingBoaOut.draft?.suggestedAccountId, undefined);
+
+    const genericBoaOut = parseFinancialSmsMessage(
+      'Your account 1****4321 was debited with ETB 250.00 for Grocery. Available Balance: ETB 7,750.00.',
+      {
+        receivedAtUtc,
+        accounts: ensureSystemControlAccounts([
+          {
+            id: 'acc-boa-generic',
+            name: 'BOA Savings',
+            type: 'asset',
+            subType: 'bank',
+            currencyCode: 'ETB',
+            openingBalanceCents: 800000,
+            openingBalanceDate: '2026-01-01',
+            isArchived: false,
+            createdAt: '2026-01-01T00:00:00Z',
+          },
+        ]),
+        categories,
+      }
+    );
+    assert.strictEqual(genericBoaOut.draft?.suggestedAccountId, 'acc-boa-generic');
   });
 
   it('3. Commercial Bank of Ethiopia (CBE): outgoing fee breakdown preservation, mismatch flag, and incoming credit', () => {
