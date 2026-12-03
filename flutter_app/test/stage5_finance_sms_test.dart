@@ -736,6 +736,8 @@ void main() {
           ),
         ];
         await repo.completeFinanceSetup(accounts);
+        final baselineEntries = await repo.getJournalEntries();
+        final baselineEntryIds = baselineEntries.map((e) => e.id).toSet();
 
         final ts = DateTime.utc(2026, 12, 1, 9, 0, 0);
         final unmappedDraft = FinanceSmsDraftModel(
@@ -911,7 +913,12 @@ void main() {
           reviewedDescription: 'Fund Telebirr wallet',
           reviewedPayee: 'Telebirr',
         );
-        expect((await repo.getJournalEntries()).isEmpty, isTrue);
+        final entriesAfterReview = await repo.getJournalEntries();
+        expect(entriesAfterReview.length, baselineEntries.length);
+        expect(
+          entriesAfterReview.where((e) => !baselineEntryIds.contains(e.id)),
+          isEmpty,
+        );
 
         final afterSave =
             (await repo.getSmsDrafts()).firstWhere((d) => d.id == cbeLeg.id);
@@ -945,7 +952,12 @@ void main() {
         expect(restored.vatCents, 8);
         expect(restored.reviewedDescription, 'Fund Telebirr wallet');
         expect((await repo.getSmsDrafts()).length, 2);
-        expect((await repo.getJournalEntries()).isEmpty, isTrue);
+        final entriesAfterRestore = await repo.getJournalEntries();
+        expect(entriesAfterRestore.length, baselineEntries.length);
+        expect(
+          entriesAfterRestore.where((e) => !baselineEntryIds.contains(e.id)),
+          isEmpty,
+        );
 
         // Approving one matched transfer leg creates 1 transfer entry while counterpart remains needsReview
         await repo.approveSmsDraft(
@@ -967,7 +979,11 @@ void main() {
         final ledgerEntriesAfterApprove = await repo.getJournalEntries();
         final ledgerPostingsAfterApprove = await repo.getPostings();
         final accountsAfterApprove = await repo.getAccounts();
-        expect(ledgerEntriesAfterApprove.length, 1);
+        final newEntriesAfterApprove = ledgerEntriesAfterApprove
+            .where((e) => !baselineEntryIds.contains(e.id))
+            .toList(growable: false);
+        expect(newEntriesAfterApprove.length, 1);
+        expect(newEntriesAfterApprove.single.entryType, EntryType.transfer);
 
         // Counterpart is explicitly marked as already represented and cannot create a duplicate transfer
         final counterpartIssues =
@@ -981,7 +997,7 @@ void main() {
         expect(counterpartIssues.isMatchedApprovedTransferCounterpart, isTrue);
         expect(
           counterpartIssues.linkedApprovedEntryId,
-          ledgerEntriesAfterApprove.single.id,
+          newEntriesAfterApprove.single.id,
         );
         expect(counterpartIssues.canQuickApprove, isFalse);
 
@@ -996,7 +1012,13 @@ void main() {
           ),
           throwsA(isA<DoubleEntryValidationError>()),
         );
-        expect((await repo.getJournalEntries()).length, 1);
+        final entriesAfterDupAttempt = await repo.getJournalEntries();
+        expect(
+          entriesAfterDupAttempt
+              .where((e) => !baselineEntryIds.contains(e.id))
+              .length,
+          1,
+        );
 
         // Ignoring & restoring counterpart preserves duplicate protection against the approved transfer
         await repo.dismissSmsDraft(tbLeg.id);
@@ -1036,13 +1058,17 @@ void main() {
         await DatabasePersistenceCoordinator(db).importSnapshotDetailed(
           preApprovalSnapshot,
         );
-        expect((await repo.getJournalEntries()), isEmpty);
+        final entriesAfterSnapshotRestore = await repo.getJournalEntries();
+        expect(
+          entriesAfterSnapshotRestore.map((e) => e.id).toSet(),
+          baselineEntryIds,
+        );
         final issuesAfterSnapshotRestore =
             FinanceReconciliationHelper.classifyDraftIssues(
           draft: restoredCounterpart,
           allDrafts: await repo.getSmsDrafts(),
           accounts: await repo.getAccounts(),
-          entries: await repo.getJournalEntries(),
+          entries: entriesAfterSnapshotRestore,
           postings: await repo.getPostings(),
         );
         expect(
@@ -1097,6 +1123,41 @@ void main() {
             receivedAtUtc: DateTime.utc(2026, 11, 22, 9, 5, 0),
           );
         });
+        final baselineEntryIds =
+            controller.state.journalEntries.map((e) => e.id).toSet();
+        final expectedApprovedCount = baselineEntryIds.length + 1;
+
+        Future<void> pumpUntil(
+          bool Function() condition, {
+          required String reason,
+        }) async {
+          final watch = Stopwatch()..start();
+          while (!condition()) {
+            if (watch.elapsed > const Duration(seconds: 10)) {
+              fail(reason);
+            }
+            await tester.pump(const Duration(milliseconds: 20));
+            await tester.runAsync(
+              () => Future<void>.delayed(const Duration(milliseconds: 5)),
+            );
+          }
+          await tester.pumpAndSettle();
+        }
+
+        bool hasDismissedDraft() {
+          for (final d in controller.state.smsDrafts) {
+            if (d.status == SmsDraftStatus.dismissed) return true;
+          }
+          return false;
+        }
+
+        bool allNeedReview() {
+          for (final d in controller.state.smsDrafts) {
+            if (d.status != SmsDraftStatus.needsReview) return false;
+          }
+          return true;
+        }
+
         addTearDown(() async {
           await tester.pumpWidget(const SizedBox.shrink());
           await tester.pump(const Duration(milliseconds: 20));
@@ -1115,44 +1176,140 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pumpAndSettle();
 
         // Grouped matched transfer card & Check first unmatched account rendered cleanly
         expect(find.text('Inbox (3)'), findsOneWidget);
-        expect(find.text('Check first (1)'), findsOneWidget);
-        expect(find.text('Matched transfers (1)'), findsOneWidget);
-        expect(find.text('Transfer pair (2 SMS)'), findsOneWidget);
+        expect(find.text('CHECK FIRST (1)'), findsOneWidget);
+        await tester.scrollUntilVisible(
+          find.text('MATCHED TRANSFERS (1)'),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        expect(find.text('MATCHED TRANSFERS (1)'), findsOneWidget);
+        await tester.scrollUntilVisible(
+          find.text('Matched Transfer'),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        expect(find.text('Matched Transfer'), findsOneWidget);
+        await tester.scrollUntilVisible(
+          find.text('Approve Transfer'),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
         expect(find.text('Approve Transfer'), findsOneWidget);
 
         // Unmatched BOA draft MUST NOT silently pick acc-cbe; shows Select account & disables Approve
+        await tester.scrollUntilVisible(
+          find.text('CHECK FIRST (1)'),
+          -200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.pumpAndSettle();
         expect(find.textContaining('Select account'), findsWidgets);
 
         // Reversible Ignore -> Undo -> Ignore -> Restore to Inbox
-        final ignoreButtons = find.text('Ignore');
-        await tester.tap(ignoreButtons.first);
+        await tester.scrollUntilVisible(
+          find.text('Ignore').first,
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.ensureVisible(find.text('Ignore').first);
         await tester.pumpAndSettle();
+        await tester.tap(find.text('Ignore').first);
+        await pumpUntil(
+          hasDismissedDraft,
+          reason: 'Draft ignore did not persist.',
+        );
+        await tester.scrollUntilVisible(
+          find.text('Undo'),
+          -200,
+          scrollable: find.byType(Scrollable).first,
+        );
         expect(find.text('Undo'), findsOneWidget);
         await tester.tap(find.text('Undo'));
-        await tester.pumpAndSettle();
+        await pumpUntil(
+          allNeedReview,
+          reason: 'Draft undo restore did not persist.',
+        );
         expect(find.text('Inbox (3)'), findsOneWidget);
 
-        await tester.tap(find.text('Ignore').first);
+        await tester.scrollUntilVisible(
+          find.text('Ignore').first,
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.ensureVisible(find.text('Ignore').first);
         await tester.pumpAndSettle();
+        await tester.tap(find.text('Ignore').first);
+        await pumpUntil(
+          hasDismissedDraft,
+          reason: 'Second draft ignore did not persist.',
+        );
+        await tester.scrollUntilVisible(
+          find.text('Ignored (1)'),
+          -200,
+          scrollable: find.byType(Scrollable).first,
+        );
         await tester.tap(find.text('Ignored (1)'));
         await tester.pumpAndSettle();
+        await tester.scrollUntilVisible(
+          find.text('Restore to Inbox'),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
         expect(find.text('Restore to Inbox'), findsOneWidget);
-        await tester.tap(find.text('Restore to Inbox'));
+        await tester.ensureVisible(find.text('Restore to Inbox'));
         await tester.pumpAndSettle();
+        await tester.tap(find.text('Restore to Inbox'));
+        await pumpUntil(
+          allNeedReview,
+          reason: 'Restore to Inbox did not persist.',
+        );
 
+        await tester.scrollUntilVisible(
+          find.text('Inbox (3)'),
+          -200,
+          scrollable: find.byType(Scrollable).first,
+        );
         await tester.tap(find.text('Inbox (3)'));
         await tester.pumpAndSettle();
 
         // Buffered editing: Cancel discards; Save persists locally without ledger posting
+        await tester.scrollUntilVisible(
+          find.text('Edit').first,
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.ensureVisible(find.text('Edit').first);
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Edit').first);
         await tester.pumpAndSettle();
+        await tester.scrollUntilVisible(
+          find.text('Select account...'),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
         expect(find.text('Select account...'), findsOneWidget);
+        await tester.scrollUntilVisible(
+          find.text('Cancel'),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.ensureVisible(find.text('Cancel'));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Cancel'));
         await tester.pumpAndSettle();
-        expect(controller.state.journalEntries, isEmpty);
+        expect(controller.state.journalEntries.length, baselineEntryIds.length);
+        expect(
+          controller.state.journalEntries
+              .where((e) => !baselineEntryIds.contains(e.id)),
+          isEmpty,
+        );
 
         // Approving matched transfer records 1 transfer entry while leaving counterpart pending in Inbox
         await tester.scrollUntilVisible(
@@ -1160,15 +1317,19 @@ void main() {
           200,
           scrollable: find.byType(Scrollable).first,
         );
+        await tester.ensureVisible(find.text('Approve Transfer'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Approve Transfer'));
-        await tester.pumpAndSettle();
-
-        expect(controller.state.journalEntries.length, 1);
-        expect(
-          controller.state.journalEntries.single.entryType,
-          EntryType.transfer,
+        await pumpUntil(
+          () => controller.state.journalEntries.length == expectedApprovedCount,
+          reason: 'Approving matched transfer did not create ledger entry.',
         );
+
+        final newEntries = controller.state.journalEntries
+            .where((e) => !baselineEntryIds.contains(e.id))
+            .toList(growable: false);
+        expect(newEntries.length, 1);
+        expect(newEntries.single.entryType, EntryType.transfer);
         // Counterpart Telebirr alert stays in Inbox (needsReview), visibly linked & locked as Already recorded
         expect(
           controller.state.smsDrafts
@@ -1176,7 +1337,22 @@ void main() {
               .length,
           2,
         );
+        await tester.scrollUntilVisible(
+          find.text('CHECK FIRST (2)'),
+          -200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.scrollUntilVisible(
+          find.text('Already recorded'),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
         expect(find.text('Already recorded'), findsOneWidget);
+        await tester.scrollUntilVisible(
+          find.text('Already recorded by an approved transfer'),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
         expect(
           find.text('Already recorded by an approved transfer'),
           findsOneWidget,
