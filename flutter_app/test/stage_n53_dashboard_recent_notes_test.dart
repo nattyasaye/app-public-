@@ -477,7 +477,7 @@ void main() {
           () => find
               .widgetWithText(
                 TextField,
-                'Opened directly from Dashboard on phone width.',
+                'Mobile Focus Note',
               )
               .evaluate()
               .isNotEmpty,
@@ -490,6 +490,15 @@ void main() {
           find.widgetWithText(TextField, 'Mobile Focus Note'),
           findsOneWidget,
         );
+        expect(
+          find.text(
+            'Opened directly from Dashboard on phone width.',
+            findRichText: true,
+          ),
+          findsOneWidget,
+        );
+        await tester.tap(find.text('Edit text'));
+        await _settle(tester);
         expect(
           find.widgetWithText(
             TextField,
@@ -546,7 +555,7 @@ void main() {
           () => find
               .widgetWithText(
                 TextField,
-                'Detail pane body loaded from Dashboard.',
+                'Master Detail Note',
               )
               .evaluate()
               .isNotEmpty,
@@ -560,6 +569,15 @@ void main() {
           find.widgetWithText(TextField, 'Master Detail Note'),
           findsOneWidget,
         );
+        expect(
+          find.text(
+            'Detail pane body loaded from Dashboard.',
+            findRichText: true,
+          ),
+          findsWidgets,
+        );
+        await tester.tap(find.text('Edit text'));
+        await _settle(tester);
         expect(
           find.widgetWithText(
             TextField,

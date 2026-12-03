@@ -177,6 +177,24 @@ void main() {
         expect(find.text('Month & Year Jump'), findsNothing);
         expect(find.textContaining('Selected: '), findsOneWidget);
         expect(find.text('All Categories'), findsOneWidget);
+        await tester.scrollUntilVisible(
+          find.textContaining('Schedule for '),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.pumpAndSettle();
+        final scrollPos = tester
+            .state<ScrollableState>(find.byType(Scrollable).first)
+            .position;
+        final scheduleY = scrollPos.pixels +
+            tester.getTopLeft(find.textContaining('Schedule for ')).dy;
+
+        await tester.scrollUntilVisible(
+          find.text('Sprint Sync'),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.pumpAndSettle();
         expect(find.text('Sprint Sync'), findsOneWidget);
 
         // Scroll to verify Daily Rhythm card sits below Schedule for ...
@@ -187,9 +205,7 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        final scheduleY =
-            tester.getTopLeft(find.textContaining('Schedule for ')).dy;
-        final rhythmY =
+        final rhythmY = scrollPos.pixels +
             tester.getTopLeft(find.byType(DailyRhythmCalendarDetailCard)).dy;
         expect(scheduleY, lessThan(rhythmY));
         expect(tester.takeException(), isNull);
@@ -230,8 +246,7 @@ void main() {
         await tester.pumpAndSettle();
 
         // Create modal: optional Multi-day & Notes hidden until toggled
-        await tester.ensureVisible(find.text('Add Event').first);
-        await tester.tap(find.text('Add Event').first);
+        await tester.tap(find.byTooltip('Add Event'));
         await tester.pumpAndSettle();
 
         expect(find.text('More details (Multi-day, Notes)'), findsOneWidget);
@@ -247,17 +262,26 @@ void main() {
         expect(find.text('Multi-day End'), findsOneWidget);
         expect(find.text('Notes (optional)'), findsOneWidget);
 
+        await tester.ensureVisible(find.text('Cancel'));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Cancel'));
         await tester.pumpAndSettle();
 
         // Edit modal with existing notes auto-expands optional details
         await tester.ensureVisible(find.text('Architecture Workshop'));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Architecture Workshop'));
         await tester.pumpAndSettle();
 
         expect(find.text('Multi-day End'), findsOneWidget);
         expect(find.text('Notes (optional)'), findsOneWidget);
-        expect(find.text('Agenda attached'), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byType(BottomSheet),
+            matching: find.text('Agenda attached'),
+          ),
+          findsOneWidget,
+        );
         expect(tester.takeException(), isNull);
       },
     );
@@ -302,7 +326,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('THIS WEEK (MON–SUN)'), findsOneWidget);
-        expect(find.text('Weekly Team Review'), findsOneWidget);
+        expect(find.text('Weekly Team Review'), findsNWidgets(2));
         expect(find.text('Free'), findsWidgets);
         expect(tester.takeException(), isNull);
       },

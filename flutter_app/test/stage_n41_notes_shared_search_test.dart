@@ -392,8 +392,10 @@ void main() {
 
         expect(registeredFlush, isNotNull);
 
-        // Open Active Draft Note & type unsaved text without waiting 600ms debounce
+        // Open Active Draft Note & enter inline editing without waiting 600ms debounce
         await tester.tap(find.text('Active Draft Note'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Edit text'));
         await tester.pumpAndSettle();
 
         await tester.enterText(
@@ -482,6 +484,8 @@ void main() {
         );
 
         // Tab-leave flush handler immediately persists edits without waiting 600ms
+        await tester.tap(find.text('Edit text'));
+        await tester.pumpAndSettle();
         await tester.enterText(
           find.widgetWithText(
             TextField,
@@ -543,6 +547,8 @@ void main() {
         await tester.tap(find.text('First Mobile Note'));
         await tester.pumpAndSettle();
         expect(find.byType(BackButton), findsOneWidget);
+        await tester.tap(find.text('Edit text'));
+        await tester.pumpAndSettle();
 
         await tester.enterText(
           find.widgetWithText(TextField, 'First mobile content'),

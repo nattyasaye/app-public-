@@ -1028,19 +1028,21 @@ class _CalendarViewState extends State<CalendarView> {
                             child: Row(
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
-                                Text(
-                                  showMoreDetails
-                                      ? 'Fewer details'
-                                      : 'More details (Multi-day, Notes)',
-                                  style: Theme.of(modalContext)
-                                      .textTheme
-                                      .labelLarge
-                                      ?.copyWith(
-                                        color: Theme.of(modalContext)
-                                            .colorScheme
-                                            .primary,
-                                        fontWeight: FontWeight.w600,
-                                      ),
+                                Expanded(
+                                  child: Text(
+                                    showMoreDetails
+                                        ? 'Fewer details'
+                                        : 'More details (Multi-day, Notes)',
+                                    style: Theme.of(modalContext)
+                                        .textTheme
+                                        .labelLarge
+                                        ?.copyWith(
+                                          color: Theme.of(modalContext)
+                                              .colorScheme
+                                              .primary,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                  ),
                                 ),
                                 Icon(
                                   showMoreDetails
@@ -3219,13 +3221,17 @@ class _CalendarViewState extends State<CalendarView> {
                                     : colorScheme.primary,
                               ),
                               const SizedBox(width: 6),
-                              Text(
-                                selectedFilterLabel,
-                                style: textTheme.labelMedium?.copyWith(
-                                  color: effectiveCategoryFilter == 'all'
-                                      ? semantic.textSecondary
-                                      : colorScheme.primary,
-                                  fontWeight: FontWeight.w600,
+                              Flexible(
+                                child: Text(
+                                  selectedFilterLabel,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: textTheme.labelMedium?.copyWith(
+                                    color: effectiveCategoryFilter == 'all'
+                                        ? semantic.textSecondary
+                                        : colorScheme.primary,
+                                    fontWeight: FontWeight.w600,
+                                  ),
                                 ),
                               ),
                               const SizedBox(width: 2),

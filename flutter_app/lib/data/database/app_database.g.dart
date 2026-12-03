@@ -715,15 +715,56 @@ class $ProjectsTable extends Projects with TableInfo<$ProjectsTable, Project> {
   late final GeneratedColumn<String> targetDate = GeneratedColumn<String>(
       'target_date', aliasedName, true,
       type: DriftSqlType.string, requiredDuringInsert: false);
+  static const VerificationMeta _isArchivedMeta =
+      const VerificationMeta('isArchived');
+  @override
+  late final GeneratedColumn<bool> isArchived = GeneratedColumn<bool>(
+      'is_archived', aliasedName, false,
+      type: DriftSqlType.bool,
+      requiredDuringInsert: false,
+      defaultConstraints:
+          GeneratedColumn.constraintIsAlways('CHECK ("is_archived" IN (0, 1))'),
+      defaultValue: const Constant(false));
+  static const VerificationMeta _startDateMeta =
+      const VerificationMeta('startDate');
+  @override
+  late final GeneratedColumn<String> startDate = GeneratedColumn<String>(
+      'start_date', aliasedName, true,
+      type: DriftSqlType.string, requiredDuringInsert: false);
+  static const VerificationMeta _customFieldsJsonMeta =
+      const VerificationMeta('customFieldsJson');
+  @override
+  late final GeneratedColumn<String> customFieldsJson = GeneratedColumn<String>(
+      'custom_fields_json', aliasedName, false,
+      type: DriftSqlType.string,
+      requiredDuringInsert: false,
+      defaultValue: const Constant('{}'));
   static const VerificationMeta _createdAtMeta =
       const VerificationMeta('createdAt');
   @override
   late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
       'created_at', aliasedName, false,
       type: DriftSqlType.dateTime, requiredDuringInsert: true);
+  static const VerificationMeta _updatedAtMeta =
+      const VerificationMeta('updatedAt');
   @override
-  List<GeneratedColumn> get $columns =>
-      [id, goalId, title, description, status, targetDate, createdAt];
+  late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
+      'updated_at', aliasedName, true,
+      type: DriftSqlType.dateTime, requiredDuringInsert: false);
+  @override
+  List<GeneratedColumn> get $columns => [
+        id,
+        goalId,
+        title,
+        description,
+        status,
+        targetDate,
+        isArchived,
+        startDate,
+        customFieldsJson,
+        createdAt,
+        updatedAt
+      ];
   @override
   String get aliasedName => _alias ?? actualTableName;
   @override
@@ -765,11 +806,31 @@ class $ProjectsTable extends Projects with TableInfo<$ProjectsTable, Project> {
           targetDate.isAcceptableOrUnknown(
               data['target_date']!, _targetDateMeta));
     }
+    if (data.containsKey('is_archived')) {
+      context.handle(
+          _isArchivedMeta,
+          isArchived.isAcceptableOrUnknown(
+              data['is_archived']!, _isArchivedMeta));
+    }
+    if (data.containsKey('start_date')) {
+      context.handle(_startDateMeta,
+          startDate.isAcceptableOrUnknown(data['start_date']!, _startDateMeta));
+    }
+    if (data.containsKey('custom_fields_json')) {
+      context.handle(
+          _customFieldsJsonMeta,
+          customFieldsJson.isAcceptableOrUnknown(
+              data['custom_fields_json']!, _customFieldsJsonMeta));
+    }
     if (data.containsKey('created_at')) {
       context.handle(_createdAtMeta,
           createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta));
     } else if (isInserting) {
       context.missing(_createdAtMeta);
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(_updatedAtMeta,
+          updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta));
     }
     return context;
   }
@@ -792,8 +853,16 @@ class $ProjectsTable extends Projects with TableInfo<$ProjectsTable, Project> {
           .read(DriftSqlType.string, data['${effectivePrefix}status'])!,
       targetDate: attachedDatabase.typeMapping
           .read(DriftSqlType.string, data['${effectivePrefix}target_date']),
+      isArchived: attachedDatabase.typeMapping
+          .read(DriftSqlType.bool, data['${effectivePrefix}is_archived'])!,
+      startDate: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}start_date']),
+      customFieldsJson: attachedDatabase.typeMapping.read(
+          DriftSqlType.string, data['${effectivePrefix}custom_fields_json'])!,
       createdAt: attachedDatabase.typeMapping
           .read(DriftSqlType.dateTime, data['${effectivePrefix}created_at'])!,
+      updatedAt: attachedDatabase.typeMapping
+          .read(DriftSqlType.dateTime, data['${effectivePrefix}updated_at']),
     );
   }
 
@@ -810,7 +879,11 @@ class Project extends DataClass implements Insertable<Project> {
   final String? description;
   final String status;
   final String? targetDate;
+  final bool isArchived;
+  final String? startDate;
+  final String customFieldsJson;
   final DateTime createdAt;
+  final DateTime? updatedAt;
   const Project(
       {required this.id,
       this.goalId,
@@ -818,7 +891,11 @@ class Project extends DataClass implements Insertable<Project> {
       this.description,
       required this.status,
       this.targetDate,
-      required this.createdAt});
+      required this.isArchived,
+      this.startDate,
+      required this.customFieldsJson,
+      required this.createdAt,
+      this.updatedAt});
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
     final map = <String, Expression>{};
@@ -834,7 +911,15 @@ class Project extends DataClass implements Insertable<Project> {
     if (!nullToAbsent || targetDate != null) {
       map['target_date'] = Variable<String>(targetDate);
     }
+    map['is_archived'] = Variable<bool>(isArchived);
+    if (!nullToAbsent || startDate != null) {
+      map['start_date'] = Variable<String>(startDate);
+    }
+    map['custom_fields_json'] = Variable<String>(customFieldsJson);
     map['created_at'] = Variable<DateTime>(createdAt);
+    if (!nullToAbsent || updatedAt != null) {
+      map['updated_at'] = Variable<DateTime>(updatedAt);
+    }
     return map;
   }
 
@@ -851,7 +936,15 @@ class Project extends DataClass implements Insertable<Project> {
       targetDate: targetDate == null && nullToAbsent
           ? const Value.absent()
           : Value(targetDate),
+      isArchived: Value(isArchived),
+      startDate: startDate == null && nullToAbsent
+          ? const Value.absent()
+          : Value(startDate),
+      customFieldsJson: Value(customFieldsJson),
       createdAt: Value(createdAt),
+      updatedAt: updatedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(updatedAt),
     );
   }
 
@@ -865,7 +958,11 @@ class Project extends DataClass implements Insertable<Project> {
       description: serializer.fromJson<String?>(json['description']),
       status: serializer.fromJson<String>(json['status']),
       targetDate: serializer.fromJson<String?>(json['targetDate']),
+      isArchived: serializer.fromJson<bool>(json['isArchived']),
+      startDate: serializer.fromJson<String?>(json['startDate']),
+      customFieldsJson: serializer.fromJson<String>(json['customFieldsJson']),
       createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+      updatedAt: serializer.fromJson<DateTime?>(json['updatedAt']),
     );
   }
   @override
@@ -878,7 +975,11 @@ class Project extends DataClass implements Insertable<Project> {
       'description': serializer.toJson<String?>(description),
       'status': serializer.toJson<String>(status),
       'targetDate': serializer.toJson<String?>(targetDate),
+      'isArchived': serializer.toJson<bool>(isArchived),
+      'startDate': serializer.toJson<String?>(startDate),
+      'customFieldsJson': serializer.toJson<String>(customFieldsJson),
       'createdAt': serializer.toJson<DateTime>(createdAt),
+      'updatedAt': serializer.toJson<DateTime?>(updatedAt),
     };
   }
 
@@ -889,7 +990,11 @@ class Project extends DataClass implements Insertable<Project> {
           Value<String?> description = const Value.absent(),
           String? status,
           Value<String?> targetDate = const Value.absent(),
-          DateTime? createdAt}) =>
+          bool? isArchived,
+          Value<String?> startDate = const Value.absent(),
+          String? customFieldsJson,
+          DateTime? createdAt,
+          Value<DateTime?> updatedAt = const Value.absent()}) =>
       Project(
         id: id ?? this.id,
         goalId: goalId.present ? goalId.value : this.goalId,
@@ -897,7 +1002,11 @@ class Project extends DataClass implements Insertable<Project> {
         description: description.present ? description.value : this.description,
         status: status ?? this.status,
         targetDate: targetDate.present ? targetDate.value : this.targetDate,
+        isArchived: isArchived ?? this.isArchived,
+        startDate: startDate.present ? startDate.value : this.startDate,
+        customFieldsJson: customFieldsJson ?? this.customFieldsJson,
         createdAt: createdAt ?? this.createdAt,
+        updatedAt: updatedAt.present ? updatedAt.value : this.updatedAt,
       );
   Project copyWithCompanion(ProjectsCompanion data) {
     return Project(
@@ -909,7 +1018,14 @@ class Project extends DataClass implements Insertable<Project> {
       status: data.status.present ? data.status.value : this.status,
       targetDate:
           data.targetDate.present ? data.targetDate.value : this.targetDate,
+      isArchived:
+          data.isArchived.present ? data.isArchived.value : this.isArchived,
+      startDate: data.startDate.present ? data.startDate.value : this.startDate,
+      customFieldsJson: data.customFieldsJson.present
+          ? data.customFieldsJson.value
+          : this.customFieldsJson,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
     );
   }
 
@@ -922,14 +1038,28 @@ class Project extends DataClass implements Insertable<Project> {
           ..write('description: $description, ')
           ..write('status: $status, ')
           ..write('targetDate: $targetDate, ')
-          ..write('createdAt: $createdAt')
+          ..write('isArchived: $isArchived, ')
+          ..write('startDate: $startDate, ')
+          ..write('customFieldsJson: $customFieldsJson, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt')
           ..write(')'))
         .toString();
   }
 
   @override
   int get hashCode => Object.hash(
-      id, goalId, title, description, status, targetDate, createdAt);
+      id,
+      goalId,
+      title,
+      description,
+      status,
+      targetDate,
+      isArchived,
+      startDate,
+      customFieldsJson,
+      createdAt,
+      updatedAt);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -940,7 +1070,11 @@ class Project extends DataClass implements Insertable<Project> {
           other.description == this.description &&
           other.status == this.status &&
           other.targetDate == this.targetDate &&
-          other.createdAt == this.createdAt);
+          other.isArchived == this.isArchived &&
+          other.startDate == this.startDate &&
+          other.customFieldsJson == this.customFieldsJson &&
+          other.createdAt == this.createdAt &&
+          other.updatedAt == this.updatedAt);
 }
 
 class ProjectsCompanion extends UpdateCompanion<Project> {
@@ -950,7 +1084,11 @@ class ProjectsCompanion extends UpdateCompanion<Project> {
   final Value<String?> description;
   final Value<String> status;
   final Value<String?> targetDate;
+  final Value<bool> isArchived;
+  final Value<String?> startDate;
+  final Value<String> customFieldsJson;
   final Value<DateTime> createdAt;
+  final Value<DateTime?> updatedAt;
   final Value<int> rowid;
   const ProjectsCompanion({
     this.id = const Value.absent(),
@@ -959,7 +1097,11 @@ class ProjectsCompanion extends UpdateCompanion<Project> {
     this.description = const Value.absent(),
     this.status = const Value.absent(),
     this.targetDate = const Value.absent(),
+    this.isArchived = const Value.absent(),
+    this.startDate = const Value.absent(),
+    this.customFieldsJson = const Value.absent(),
     this.createdAt = const Value.absent(),
+    this.updatedAt = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   ProjectsCompanion.insert({
@@ -969,7 +1111,11 @@ class ProjectsCompanion extends UpdateCompanion<Project> {
     this.description = const Value.absent(),
     this.status = const Value.absent(),
     this.targetDate = const Value.absent(),
+    this.isArchived = const Value.absent(),
+    this.startDate = const Value.absent(),
+    this.customFieldsJson = const Value.absent(),
     required DateTime createdAt,
+    this.updatedAt = const Value.absent(),
     this.rowid = const Value.absent(),
   })  : id = Value(id),
         title = Value(title),
@@ -981,7 +1127,11 @@ class ProjectsCompanion extends UpdateCompanion<Project> {
     Expression<String>? description,
     Expression<String>? status,
     Expression<String>? targetDate,
+    Expression<bool>? isArchived,
+    Expression<String>? startDate,
+    Expression<String>? customFieldsJson,
     Expression<DateTime>? createdAt,
+    Expression<DateTime>? updatedAt,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -991,7 +1141,11 @@ class ProjectsCompanion extends UpdateCompanion<Project> {
       if (description != null) 'description': description,
       if (status != null) 'status': status,
       if (targetDate != null) 'target_date': targetDate,
+      if (isArchived != null) 'is_archived': isArchived,
+      if (startDate != null) 'start_date': startDate,
+      if (customFieldsJson != null) 'custom_fields_json': customFieldsJson,
       if (createdAt != null) 'created_at': createdAt,
+      if (updatedAt != null) 'updated_at': updatedAt,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -1003,7 +1157,11 @@ class ProjectsCompanion extends UpdateCompanion<Project> {
       Value<String?>? description,
       Value<String>? status,
       Value<String?>? targetDate,
+      Value<bool>? isArchived,
+      Value<String?>? startDate,
+      Value<String>? customFieldsJson,
       Value<DateTime>? createdAt,
+      Value<DateTime?>? updatedAt,
       Value<int>? rowid}) {
     return ProjectsCompanion(
       id: id ?? this.id,
@@ -1012,7 +1170,11 @@ class ProjectsCompanion extends UpdateCompanion<Project> {
       description: description ?? this.description,
       status: status ?? this.status,
       targetDate: targetDate ?? this.targetDate,
+      isArchived: isArchived ?? this.isArchived,
+      startDate: startDate ?? this.startDate,
+      customFieldsJson: customFieldsJson ?? this.customFieldsJson,
       createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -1038,8 +1200,20 @@ class ProjectsCompanion extends UpdateCompanion<Project> {
     if (targetDate.present) {
       map['target_date'] = Variable<String>(targetDate.value);
     }
+    if (isArchived.present) {
+      map['is_archived'] = Variable<bool>(isArchived.value);
+    }
+    if (startDate.present) {
+      map['start_date'] = Variable<String>(startDate.value);
+    }
+    if (customFieldsJson.present) {
+      map['custom_fields_json'] = Variable<String>(customFieldsJson.value);
+    }
     if (createdAt.present) {
       map['created_at'] = Variable<DateTime>(createdAt.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<DateTime>(updatedAt.value);
     }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
@@ -1056,7 +1230,11 @@ class ProjectsCompanion extends UpdateCompanion<Project> {
           ..write('description: $description, ')
           ..write('status: $status, ')
           ..write('targetDate: $targetDate, ')
+          ..write('isArchived: $isArchived, ')
+          ..write('startDate: $startDate, ')
+          ..write('customFieldsJson: $customFieldsJson, ')
           ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -1537,6 +1715,48 @@ class $TasksTable extends Tasks with TableInfo<$TasksTable, Task> {
   late final GeneratedColumn<String> recurrenceRule = GeneratedColumn<String>(
       'recurrence_rule', aliasedName, true,
       type: DriftSqlType.string, requiredDuringInsert: false);
+  static const VerificationMeta _completedAtMeta =
+      const VerificationMeta('completedAt');
+  @override
+  late final GeneratedColumn<DateTime> completedAt = GeneratedColumn<DateTime>(
+      'completed_at', aliasedName, true,
+      type: DriftSqlType.dateTime, requiredDuringInsert: false);
+  static const VerificationMeta _scheduledTimeMeta =
+      const VerificationMeta('scheduledTime');
+  @override
+  late final GeneratedColumn<String> scheduledTime = GeneratedColumn<String>(
+      'scheduled_time', aliasedName, true,
+      type: DriftSqlType.string, requiredDuringInsert: false);
+  static const VerificationMeta _myDayDateMeta =
+      const VerificationMeta('myDayDate');
+  @override
+  late final GeneratedColumn<String> myDayDate = GeneratedColumn<String>(
+      'my_day_date', aliasedName, true,
+      type: DriftSqlType.string, requiredDuringInsert: false);
+  static const VerificationMeta _recurrenceConfigJsonMeta =
+      const VerificationMeta('recurrenceConfigJson');
+  @override
+  late final GeneratedColumn<String> recurrenceConfigJson =
+      GeneratedColumn<String>('recurrence_config_json', aliasedName, true,
+          type: DriftSqlType.string, requiredDuringInsert: false);
+  static const VerificationMeta _isArchivedMeta =
+      const VerificationMeta('isArchived');
+  @override
+  late final GeneratedColumn<bool> isArchived = GeneratedColumn<bool>(
+      'is_archived', aliasedName, false,
+      type: DriftSqlType.bool,
+      requiredDuringInsert: false,
+      defaultConstraints:
+          GeneratedColumn.constraintIsAlways('CHECK ("is_archived" IN (0, 1))'),
+      defaultValue: const Constant(false));
+  static const VerificationMeta _sortOrderMeta =
+      const VerificationMeta('sortOrder');
+  @override
+  late final GeneratedColumn<int> sortOrder = GeneratedColumn<int>(
+      'sort_order', aliasedName, false,
+      type: DriftSqlType.int,
+      requiredDuringInsert: false,
+      defaultValue: const Constant(0));
   static const VerificationMeta _createdAtMeta =
       const VerificationMeta('createdAt');
   @override
@@ -1566,6 +1786,12 @@ class $TasksTable extends Tasks with TableInfo<$TasksTable, Task> {
         isPinned,
         isMyDay,
         recurrenceRule,
+        completedAt,
+        scheduledTime,
+        myDayDate,
+        recurrenceConfigJson,
+        isArchived,
+        sortOrder,
         createdAt,
         updatedAt
       ];
@@ -1657,6 +1883,40 @@ class $TasksTable extends Tasks with TableInfo<$TasksTable, Task> {
           recurrenceRule.isAcceptableOrUnknown(
               data['recurrence_rule']!, _recurrenceRuleMeta));
     }
+    if (data.containsKey('completed_at')) {
+      context.handle(
+          _completedAtMeta,
+          completedAt.isAcceptableOrUnknown(
+              data['completed_at']!, _completedAtMeta));
+    }
+    if (data.containsKey('scheduled_time')) {
+      context.handle(
+          _scheduledTimeMeta,
+          scheduledTime.isAcceptableOrUnknown(
+              data['scheduled_time']!, _scheduledTimeMeta));
+    }
+    if (data.containsKey('my_day_date')) {
+      context.handle(
+          _myDayDateMeta,
+          myDayDate.isAcceptableOrUnknown(
+              data['my_day_date']!, _myDayDateMeta));
+    }
+    if (data.containsKey('recurrence_config_json')) {
+      context.handle(
+          _recurrenceConfigJsonMeta,
+          recurrenceConfigJson.isAcceptableOrUnknown(
+              data['recurrence_config_json']!, _recurrenceConfigJsonMeta));
+    }
+    if (data.containsKey('is_archived')) {
+      context.handle(
+          _isArchivedMeta,
+          isArchived.isAcceptableOrUnknown(
+              data['is_archived']!, _isArchivedMeta));
+    }
+    if (data.containsKey('sort_order')) {
+      context.handle(_sortOrderMeta,
+          sortOrder.isAcceptableOrUnknown(data['sort_order']!, _sortOrderMeta));
+    }
     if (data.containsKey('created_at')) {
       context.handle(_createdAtMeta,
           createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta));
@@ -1709,6 +1969,19 @@ class $TasksTable extends Tasks with TableInfo<$TasksTable, Task> {
           .read(DriftSqlType.bool, data['${effectivePrefix}is_my_day'])!,
       recurrenceRule: attachedDatabase.typeMapping
           .read(DriftSqlType.string, data['${effectivePrefix}recurrence_rule']),
+      completedAt: attachedDatabase.typeMapping
+          .read(DriftSqlType.dateTime, data['${effectivePrefix}completed_at']),
+      scheduledTime: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}scheduled_time']),
+      myDayDate: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}my_day_date']),
+      recurrenceConfigJson: attachedDatabase.typeMapping.read(
+          DriftSqlType.string,
+          data['${effectivePrefix}recurrence_config_json']),
+      isArchived: attachedDatabase.typeMapping
+          .read(DriftSqlType.bool, data['${effectivePrefix}is_archived'])!,
+      sortOrder: attachedDatabase.typeMapping
+          .read(DriftSqlType.int, data['${effectivePrefix}sort_order'])!,
       createdAt: attachedDatabase.typeMapping
           .read(DriftSqlType.dateTime, data['${effectivePrefix}created_at'])!,
       updatedAt: attachedDatabase.typeMapping
@@ -1738,6 +2011,12 @@ class Task extends DataClass implements Insertable<Task> {
   final bool isPinned;
   final bool isMyDay;
   final String? recurrenceRule;
+  final DateTime? completedAt;
+  final String? scheduledTime;
+  final String? myDayDate;
+  final String? recurrenceConfigJson;
+  final bool isArchived;
+  final int sortOrder;
   final DateTime createdAt;
   final DateTime updatedAt;
   const Task(
@@ -1756,6 +2035,12 @@ class Task extends DataClass implements Insertable<Task> {
       required this.isPinned,
       required this.isMyDay,
       this.recurrenceRule,
+      this.completedAt,
+      this.scheduledTime,
+      this.myDayDate,
+      this.recurrenceConfigJson,
+      required this.isArchived,
+      required this.sortOrder,
       required this.createdAt,
       required this.updatedAt});
   @override
@@ -1791,6 +2076,20 @@ class Task extends DataClass implements Insertable<Task> {
     if (!nullToAbsent || recurrenceRule != null) {
       map['recurrence_rule'] = Variable<String>(recurrenceRule);
     }
+    if (!nullToAbsent || completedAt != null) {
+      map['completed_at'] = Variable<DateTime>(completedAt);
+    }
+    if (!nullToAbsent || scheduledTime != null) {
+      map['scheduled_time'] = Variable<String>(scheduledTime);
+    }
+    if (!nullToAbsent || myDayDate != null) {
+      map['my_day_date'] = Variable<String>(myDayDate);
+    }
+    if (!nullToAbsent || recurrenceConfigJson != null) {
+      map['recurrence_config_json'] = Variable<String>(recurrenceConfigJson);
+    }
+    map['is_archived'] = Variable<bool>(isArchived);
+    map['sort_order'] = Variable<int>(sortOrder);
     map['created_at'] = Variable<DateTime>(createdAt);
     map['updated_at'] = Variable<DateTime>(updatedAt);
     return map;
@@ -1827,6 +2126,20 @@ class Task extends DataClass implements Insertable<Task> {
       recurrenceRule: recurrenceRule == null && nullToAbsent
           ? const Value.absent()
           : Value(recurrenceRule),
+      completedAt: completedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(completedAt),
+      scheduledTime: scheduledTime == null && nullToAbsent
+          ? const Value.absent()
+          : Value(scheduledTime),
+      myDayDate: myDayDate == null && nullToAbsent
+          ? const Value.absent()
+          : Value(myDayDate),
+      recurrenceConfigJson: recurrenceConfigJson == null && nullToAbsent
+          ? const Value.absent()
+          : Value(recurrenceConfigJson),
+      isArchived: Value(isArchived),
+      sortOrder: Value(sortOrder),
       createdAt: Value(createdAt),
       updatedAt: Value(updatedAt),
     );
@@ -1852,6 +2165,13 @@ class Task extends DataClass implements Insertable<Task> {
       isPinned: serializer.fromJson<bool>(json['isPinned']),
       isMyDay: serializer.fromJson<bool>(json['isMyDay']),
       recurrenceRule: serializer.fromJson<String?>(json['recurrenceRule']),
+      completedAt: serializer.fromJson<DateTime?>(json['completedAt']),
+      scheduledTime: serializer.fromJson<String?>(json['scheduledTime']),
+      myDayDate: serializer.fromJson<String?>(json['myDayDate']),
+      recurrenceConfigJson:
+          serializer.fromJson<String?>(json['recurrenceConfigJson']),
+      isArchived: serializer.fromJson<bool>(json['isArchived']),
+      sortOrder: serializer.fromJson<int>(json['sortOrder']),
       createdAt: serializer.fromJson<DateTime>(json['createdAt']),
       updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
     );
@@ -1876,6 +2196,12 @@ class Task extends DataClass implements Insertable<Task> {
       'isPinned': serializer.toJson<bool>(isPinned),
       'isMyDay': serializer.toJson<bool>(isMyDay),
       'recurrenceRule': serializer.toJson<String?>(recurrenceRule),
+      'completedAt': serializer.toJson<DateTime?>(completedAt),
+      'scheduledTime': serializer.toJson<String?>(scheduledTime),
+      'myDayDate': serializer.toJson<String?>(myDayDate),
+      'recurrenceConfigJson': serializer.toJson<String?>(recurrenceConfigJson),
+      'isArchived': serializer.toJson<bool>(isArchived),
+      'sortOrder': serializer.toJson<int>(sortOrder),
       'createdAt': serializer.toJson<DateTime>(createdAt),
       'updatedAt': serializer.toJson<DateTime>(updatedAt),
     };
@@ -1897,6 +2223,12 @@ class Task extends DataClass implements Insertable<Task> {
           bool? isPinned,
           bool? isMyDay,
           Value<String?> recurrenceRule = const Value.absent(),
+          Value<DateTime?> completedAt = const Value.absent(),
+          Value<String?> scheduledTime = const Value.absent(),
+          Value<String?> myDayDate = const Value.absent(),
+          Value<String?> recurrenceConfigJson = const Value.absent(),
+          bool? isArchived,
+          int? sortOrder,
           DateTime? createdAt,
           DateTime? updatedAt}) =>
       Task(
@@ -1919,6 +2251,15 @@ class Task extends DataClass implements Insertable<Task> {
         isMyDay: isMyDay ?? this.isMyDay,
         recurrenceRule:
             recurrenceRule.present ? recurrenceRule.value : this.recurrenceRule,
+        completedAt: completedAt.present ? completedAt.value : this.completedAt,
+        scheduledTime:
+            scheduledTime.present ? scheduledTime.value : this.scheduledTime,
+        myDayDate: myDayDate.present ? myDayDate.value : this.myDayDate,
+        recurrenceConfigJson: recurrenceConfigJson.present
+            ? recurrenceConfigJson.value
+            : this.recurrenceConfigJson,
+        isArchived: isArchived ?? this.isArchived,
+        sortOrder: sortOrder ?? this.sortOrder,
         createdAt: createdAt ?? this.createdAt,
         updatedAt: updatedAt ?? this.updatedAt,
       );
@@ -1950,6 +2291,18 @@ class Task extends DataClass implements Insertable<Task> {
       recurrenceRule: data.recurrenceRule.present
           ? data.recurrenceRule.value
           : this.recurrenceRule,
+      completedAt:
+          data.completedAt.present ? data.completedAt.value : this.completedAt,
+      scheduledTime: data.scheduledTime.present
+          ? data.scheduledTime.value
+          : this.scheduledTime,
+      myDayDate: data.myDayDate.present ? data.myDayDate.value : this.myDayDate,
+      recurrenceConfigJson: data.recurrenceConfigJson.present
+          ? data.recurrenceConfigJson.value
+          : this.recurrenceConfigJson,
+      isArchived:
+          data.isArchived.present ? data.isArchived.value : this.isArchived,
+      sortOrder: data.sortOrder.present ? data.sortOrder.value : this.sortOrder,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
       updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
     );
@@ -1973,6 +2326,12 @@ class Task extends DataClass implements Insertable<Task> {
           ..write('isPinned: $isPinned, ')
           ..write('isMyDay: $isMyDay, ')
           ..write('recurrenceRule: $recurrenceRule, ')
+          ..write('completedAt: $completedAt, ')
+          ..write('scheduledTime: $scheduledTime, ')
+          ..write('myDayDate: $myDayDate, ')
+          ..write('recurrenceConfigJson: $recurrenceConfigJson, ')
+          ..write('isArchived: $isArchived, ')
+          ..write('sortOrder: $sortOrder, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt')
           ..write(')'))
@@ -1980,24 +2339,31 @@ class Task extends DataClass implements Insertable<Task> {
   }
 
   @override
-  int get hashCode => Object.hash(
-      id,
-      title,
-      description,
-      status,
-      priority,
-      dueDate,
-      scheduledDate,
-      estimatedDurationMinutes,
-      projectId,
-      milestoneId,
-      subtasksJson,
-      labelsJson,
-      isPinned,
-      isMyDay,
-      recurrenceRule,
-      createdAt,
-      updatedAt);
+  int get hashCode => Object.hashAll([
+        id,
+        title,
+        description,
+        status,
+        priority,
+        dueDate,
+        scheduledDate,
+        estimatedDurationMinutes,
+        projectId,
+        milestoneId,
+        subtasksJson,
+        labelsJson,
+        isPinned,
+        isMyDay,
+        recurrenceRule,
+        completedAt,
+        scheduledTime,
+        myDayDate,
+        recurrenceConfigJson,
+        isArchived,
+        sortOrder,
+        createdAt,
+        updatedAt
+      ]);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -2017,6 +2383,12 @@ class Task extends DataClass implements Insertable<Task> {
           other.isPinned == this.isPinned &&
           other.isMyDay == this.isMyDay &&
           other.recurrenceRule == this.recurrenceRule &&
+          other.completedAt == this.completedAt &&
+          other.scheduledTime == this.scheduledTime &&
+          other.myDayDate == this.myDayDate &&
+          other.recurrenceConfigJson == this.recurrenceConfigJson &&
+          other.isArchived == this.isArchived &&
+          other.sortOrder == this.sortOrder &&
           other.createdAt == this.createdAt &&
           other.updatedAt == this.updatedAt);
 }
@@ -2037,6 +2409,12 @@ class TasksCompanion extends UpdateCompanion<Task> {
   final Value<bool> isPinned;
   final Value<bool> isMyDay;
   final Value<String?> recurrenceRule;
+  final Value<DateTime?> completedAt;
+  final Value<String?> scheduledTime;
+  final Value<String?> myDayDate;
+  final Value<String?> recurrenceConfigJson;
+  final Value<bool> isArchived;
+  final Value<int> sortOrder;
   final Value<DateTime> createdAt;
   final Value<DateTime> updatedAt;
   final Value<int> rowid;
@@ -2056,6 +2434,12 @@ class TasksCompanion extends UpdateCompanion<Task> {
     this.isPinned = const Value.absent(),
     this.isMyDay = const Value.absent(),
     this.recurrenceRule = const Value.absent(),
+    this.completedAt = const Value.absent(),
+    this.scheduledTime = const Value.absent(),
+    this.myDayDate = const Value.absent(),
+    this.recurrenceConfigJson = const Value.absent(),
+    this.isArchived = const Value.absent(),
+    this.sortOrder = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.updatedAt = const Value.absent(),
     this.rowid = const Value.absent(),
@@ -2076,6 +2460,12 @@ class TasksCompanion extends UpdateCompanion<Task> {
     this.isPinned = const Value.absent(),
     this.isMyDay = const Value.absent(),
     this.recurrenceRule = const Value.absent(),
+    this.completedAt = const Value.absent(),
+    this.scheduledTime = const Value.absent(),
+    this.myDayDate = const Value.absent(),
+    this.recurrenceConfigJson = const Value.absent(),
+    this.isArchived = const Value.absent(),
+    this.sortOrder = const Value.absent(),
     required DateTime createdAt,
     required DateTime updatedAt,
     this.rowid = const Value.absent(),
@@ -2099,6 +2489,12 @@ class TasksCompanion extends UpdateCompanion<Task> {
     Expression<bool>? isPinned,
     Expression<bool>? isMyDay,
     Expression<String>? recurrenceRule,
+    Expression<DateTime>? completedAt,
+    Expression<String>? scheduledTime,
+    Expression<String>? myDayDate,
+    Expression<String>? recurrenceConfigJson,
+    Expression<bool>? isArchived,
+    Expression<int>? sortOrder,
     Expression<DateTime>? createdAt,
     Expression<DateTime>? updatedAt,
     Expression<int>? rowid,
@@ -2120,6 +2516,13 @@ class TasksCompanion extends UpdateCompanion<Task> {
       if (isPinned != null) 'is_pinned': isPinned,
       if (isMyDay != null) 'is_my_day': isMyDay,
       if (recurrenceRule != null) 'recurrence_rule': recurrenceRule,
+      if (completedAt != null) 'completed_at': completedAt,
+      if (scheduledTime != null) 'scheduled_time': scheduledTime,
+      if (myDayDate != null) 'my_day_date': myDayDate,
+      if (recurrenceConfigJson != null)
+        'recurrence_config_json': recurrenceConfigJson,
+      if (isArchived != null) 'is_archived': isArchived,
+      if (sortOrder != null) 'sort_order': sortOrder,
       if (createdAt != null) 'created_at': createdAt,
       if (updatedAt != null) 'updated_at': updatedAt,
       if (rowid != null) 'rowid': rowid,
@@ -2142,6 +2545,12 @@ class TasksCompanion extends UpdateCompanion<Task> {
       Value<bool>? isPinned,
       Value<bool>? isMyDay,
       Value<String?>? recurrenceRule,
+      Value<DateTime?>? completedAt,
+      Value<String?>? scheduledTime,
+      Value<String?>? myDayDate,
+      Value<String?>? recurrenceConfigJson,
+      Value<bool>? isArchived,
+      Value<int>? sortOrder,
       Value<DateTime>? createdAt,
       Value<DateTime>? updatedAt,
       Value<int>? rowid}) {
@@ -2162,6 +2571,12 @@ class TasksCompanion extends UpdateCompanion<Task> {
       isPinned: isPinned ?? this.isPinned,
       isMyDay: isMyDay ?? this.isMyDay,
       recurrenceRule: recurrenceRule ?? this.recurrenceRule,
+      completedAt: completedAt ?? this.completedAt,
+      scheduledTime: scheduledTime ?? this.scheduledTime,
+      myDayDate: myDayDate ?? this.myDayDate,
+      recurrenceConfigJson: recurrenceConfigJson ?? this.recurrenceConfigJson,
+      isArchived: isArchived ?? this.isArchived,
+      sortOrder: sortOrder ?? this.sortOrder,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
       rowid: rowid ?? this.rowid,
@@ -2217,6 +2632,25 @@ class TasksCompanion extends UpdateCompanion<Task> {
     if (recurrenceRule.present) {
       map['recurrence_rule'] = Variable<String>(recurrenceRule.value);
     }
+    if (completedAt.present) {
+      map['completed_at'] = Variable<DateTime>(completedAt.value);
+    }
+    if (scheduledTime.present) {
+      map['scheduled_time'] = Variable<String>(scheduledTime.value);
+    }
+    if (myDayDate.present) {
+      map['my_day_date'] = Variable<String>(myDayDate.value);
+    }
+    if (recurrenceConfigJson.present) {
+      map['recurrence_config_json'] =
+          Variable<String>(recurrenceConfigJson.value);
+    }
+    if (isArchived.present) {
+      map['is_archived'] = Variable<bool>(isArchived.value);
+    }
+    if (sortOrder.present) {
+      map['sort_order'] = Variable<int>(sortOrder.value);
+    }
     if (createdAt.present) {
       map['created_at'] = Variable<DateTime>(createdAt.value);
     }
@@ -2247,6 +2681,12 @@ class TasksCompanion extends UpdateCompanion<Task> {
           ..write('isPinned: $isPinned, ')
           ..write('isMyDay: $isMyDay, ')
           ..write('recurrenceRule: $recurrenceRule, ')
+          ..write('completedAt: $completedAt, ')
+          ..write('scheduledTime: $scheduledTime, ')
+          ..write('myDayDate: $myDayDate, ')
+          ..write('recurrenceConfigJson: $recurrenceConfigJson, ')
+          ..write('isArchived: $isArchived, ')
+          ..write('sortOrder: $sortOrder, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('rowid: $rowid')
@@ -2304,6 +2744,18 @@ class $NotesTable extends Notes with TableInfo<$NotesTable, Note> {
       requiredDuringInsert: false,
       defaultConstraints: GeneratedColumn.constraintIsAlways(
           'REFERENCES goals (id) ON DELETE SET NULL'));
+  static const VerificationMeta _linkedModuleMeta =
+      const VerificationMeta('linkedModule');
+  @override
+  late final GeneratedColumn<String> linkedModule = GeneratedColumn<String>(
+      'linked_module', aliasedName, true,
+      type: DriftSqlType.string, requiredDuringInsert: false);
+  static const VerificationMeta _linkedIdMeta =
+      const VerificationMeta('linkedId');
+  @override
+  late final GeneratedColumn<String> linkedId = GeneratedColumn<String>(
+      'linked_id', aliasedName, true,
+      type: DriftSqlType.string, requiredDuringInsert: false);
   static const VerificationMeta _tagsJsonMeta =
       const VerificationMeta('tagsJson');
   @override
@@ -2372,6 +2824,8 @@ class $NotesTable extends Notes with TableInfo<$NotesTable, Note> {
         category,
         projectId,
         goalId,
+        linkedModule,
+        linkedId,
         tagsJson,
         isPinned,
         isFavorite,
@@ -2418,6 +2872,16 @@ class $NotesTable extends Notes with TableInfo<$NotesTable, Note> {
     if (data.containsKey('goal_id')) {
       context.handle(_goalIdMeta,
           goalId.isAcceptableOrUnknown(data['goal_id']!, _goalIdMeta));
+    }
+    if (data.containsKey('linked_module')) {
+      context.handle(
+          _linkedModuleMeta,
+          linkedModule.isAcceptableOrUnknown(
+              data['linked_module']!, _linkedModuleMeta));
+    }
+    if (data.containsKey('linked_id')) {
+      context.handle(_linkedIdMeta,
+          linkedId.isAcceptableOrUnknown(data['linked_id']!, _linkedIdMeta));
     }
     if (data.containsKey('tags_json')) {
       context.handle(_tagsJsonMeta,
@@ -2476,6 +2940,10 @@ class $NotesTable extends Notes with TableInfo<$NotesTable, Note> {
           .read(DriftSqlType.string, data['${effectivePrefix}project_id']),
       goalId: attachedDatabase.typeMapping
           .read(DriftSqlType.string, data['${effectivePrefix}goal_id']),
+      linkedModule: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}linked_module']),
+      linkedId: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}linked_id']),
       tagsJson: attachedDatabase.typeMapping
           .read(DriftSqlType.string, data['${effectivePrefix}tags_json'])!,
       isPinned: attachedDatabase.typeMapping
@@ -2506,6 +2974,8 @@ class Note extends DataClass implements Insertable<Note> {
   final String category;
   final String? projectId;
   final String? goalId;
+  final String? linkedModule;
+  final String? linkedId;
   final String tagsJson;
   final bool isPinned;
   final bool isFavorite;
@@ -2520,6 +2990,8 @@ class Note extends DataClass implements Insertable<Note> {
       required this.category,
       this.projectId,
       this.goalId,
+      this.linkedModule,
+      this.linkedId,
       required this.tagsJson,
       required this.isPinned,
       required this.isFavorite,
@@ -2539,6 +3011,12 @@ class Note extends DataClass implements Insertable<Note> {
     }
     if (!nullToAbsent || goalId != null) {
       map['goal_id'] = Variable<String>(goalId);
+    }
+    if (!nullToAbsent || linkedModule != null) {
+      map['linked_module'] = Variable<String>(linkedModule);
+    }
+    if (!nullToAbsent || linkedId != null) {
+      map['linked_id'] = Variable<String>(linkedId);
     }
     map['tags_json'] = Variable<String>(tagsJson);
     map['is_pinned'] = Variable<bool>(isPinned);
@@ -2561,6 +3039,12 @@ class Note extends DataClass implements Insertable<Note> {
           : Value(projectId),
       goalId:
           goalId == null && nullToAbsent ? const Value.absent() : Value(goalId),
+      linkedModule: linkedModule == null && nullToAbsent
+          ? const Value.absent()
+          : Value(linkedModule),
+      linkedId: linkedId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(linkedId),
       tagsJson: Value(tagsJson),
       isPinned: Value(isPinned),
       isFavorite: Value(isFavorite),
@@ -2581,6 +3065,8 @@ class Note extends DataClass implements Insertable<Note> {
       category: serializer.fromJson<String>(json['category']),
       projectId: serializer.fromJson<String?>(json['projectId']),
       goalId: serializer.fromJson<String?>(json['goalId']),
+      linkedModule: serializer.fromJson<String?>(json['linkedModule']),
+      linkedId: serializer.fromJson<String?>(json['linkedId']),
       tagsJson: serializer.fromJson<String>(json['tagsJson']),
       isPinned: serializer.fromJson<bool>(json['isPinned']),
       isFavorite: serializer.fromJson<bool>(json['isFavorite']),
@@ -2600,6 +3086,8 @@ class Note extends DataClass implements Insertable<Note> {
       'category': serializer.toJson<String>(category),
       'projectId': serializer.toJson<String?>(projectId),
       'goalId': serializer.toJson<String?>(goalId),
+      'linkedModule': serializer.toJson<String?>(linkedModule),
+      'linkedId': serializer.toJson<String?>(linkedId),
       'tagsJson': serializer.toJson<String>(tagsJson),
       'isPinned': serializer.toJson<bool>(isPinned),
       'isFavorite': serializer.toJson<bool>(isFavorite),
@@ -2617,6 +3105,8 @@ class Note extends DataClass implements Insertable<Note> {
           String? category,
           Value<String?> projectId = const Value.absent(),
           Value<String?> goalId = const Value.absent(),
+          Value<String?> linkedModule = const Value.absent(),
+          Value<String?> linkedId = const Value.absent(),
           String? tagsJson,
           bool? isPinned,
           bool? isFavorite,
@@ -2631,6 +3121,9 @@ class Note extends DataClass implements Insertable<Note> {
         category: category ?? this.category,
         projectId: projectId.present ? projectId.value : this.projectId,
         goalId: goalId.present ? goalId.value : this.goalId,
+        linkedModule:
+            linkedModule.present ? linkedModule.value : this.linkedModule,
+        linkedId: linkedId.present ? linkedId.value : this.linkedId,
         tagsJson: tagsJson ?? this.tagsJson,
         isPinned: isPinned ?? this.isPinned,
         isFavorite: isFavorite ?? this.isFavorite,
@@ -2647,6 +3140,10 @@ class Note extends DataClass implements Insertable<Note> {
       category: data.category.present ? data.category.value : this.category,
       projectId: data.projectId.present ? data.projectId.value : this.projectId,
       goalId: data.goalId.present ? data.goalId.value : this.goalId,
+      linkedModule: data.linkedModule.present
+          ? data.linkedModule.value
+          : this.linkedModule,
+      linkedId: data.linkedId.present ? data.linkedId.value : this.linkedId,
       tagsJson: data.tagsJson.present ? data.tagsJson.value : this.tagsJson,
       isPinned: data.isPinned.present ? data.isPinned.value : this.isPinned,
       isFavorite:
@@ -2668,6 +3165,8 @@ class Note extends DataClass implements Insertable<Note> {
           ..write('category: $category, ')
           ..write('projectId: $projectId, ')
           ..write('goalId: $goalId, ')
+          ..write('linkedModule: $linkedModule, ')
+          ..write('linkedId: $linkedId, ')
           ..write('tagsJson: $tagsJson, ')
           ..write('isPinned: $isPinned, ')
           ..write('isFavorite: $isFavorite, ')
@@ -2687,6 +3186,8 @@ class Note extends DataClass implements Insertable<Note> {
       category,
       projectId,
       goalId,
+      linkedModule,
+      linkedId,
       tagsJson,
       isPinned,
       isFavorite,
@@ -2704,6 +3205,8 @@ class Note extends DataClass implements Insertable<Note> {
           other.category == this.category &&
           other.projectId == this.projectId &&
           other.goalId == this.goalId &&
+          other.linkedModule == this.linkedModule &&
+          other.linkedId == this.linkedId &&
           other.tagsJson == this.tagsJson &&
           other.isPinned == this.isPinned &&
           other.isFavorite == this.isFavorite &&
@@ -2720,6 +3223,8 @@ class NotesCompanion extends UpdateCompanion<Note> {
   final Value<String> category;
   final Value<String?> projectId;
   final Value<String?> goalId;
+  final Value<String?> linkedModule;
+  final Value<String?> linkedId;
   final Value<String> tagsJson;
   final Value<bool> isPinned;
   final Value<bool> isFavorite;
@@ -2735,6 +3240,8 @@ class NotesCompanion extends UpdateCompanion<Note> {
     this.category = const Value.absent(),
     this.projectId = const Value.absent(),
     this.goalId = const Value.absent(),
+    this.linkedModule = const Value.absent(),
+    this.linkedId = const Value.absent(),
     this.tagsJson = const Value.absent(),
     this.isPinned = const Value.absent(),
     this.isFavorite = const Value.absent(),
@@ -2751,6 +3258,8 @@ class NotesCompanion extends UpdateCompanion<Note> {
     this.category = const Value.absent(),
     this.projectId = const Value.absent(),
     this.goalId = const Value.absent(),
+    this.linkedModule = const Value.absent(),
+    this.linkedId = const Value.absent(),
     this.tagsJson = const Value.absent(),
     this.isPinned = const Value.absent(),
     this.isFavorite = const Value.absent(),
@@ -2771,6 +3280,8 @@ class NotesCompanion extends UpdateCompanion<Note> {
     Expression<String>? category,
     Expression<String>? projectId,
     Expression<String>? goalId,
+    Expression<String>? linkedModule,
+    Expression<String>? linkedId,
     Expression<String>? tagsJson,
     Expression<bool>? isPinned,
     Expression<bool>? isFavorite,
@@ -2787,6 +3298,8 @@ class NotesCompanion extends UpdateCompanion<Note> {
       if (category != null) 'category': category,
       if (projectId != null) 'project_id': projectId,
       if (goalId != null) 'goal_id': goalId,
+      if (linkedModule != null) 'linked_module': linkedModule,
+      if (linkedId != null) 'linked_id': linkedId,
       if (tagsJson != null) 'tags_json': tagsJson,
       if (isPinned != null) 'is_pinned': isPinned,
       if (isFavorite != null) 'is_favorite': isFavorite,
@@ -2805,6 +3318,8 @@ class NotesCompanion extends UpdateCompanion<Note> {
       Value<String>? category,
       Value<String?>? projectId,
       Value<String?>? goalId,
+      Value<String?>? linkedModule,
+      Value<String?>? linkedId,
       Value<String>? tagsJson,
       Value<bool>? isPinned,
       Value<bool>? isFavorite,
@@ -2820,6 +3335,8 @@ class NotesCompanion extends UpdateCompanion<Note> {
       category: category ?? this.category,
       projectId: projectId ?? this.projectId,
       goalId: goalId ?? this.goalId,
+      linkedModule: linkedModule ?? this.linkedModule,
+      linkedId: linkedId ?? this.linkedId,
       tagsJson: tagsJson ?? this.tagsJson,
       isPinned: isPinned ?? this.isPinned,
       isFavorite: isFavorite ?? this.isFavorite,
@@ -2851,6 +3368,12 @@ class NotesCompanion extends UpdateCompanion<Note> {
     }
     if (goalId.present) {
       map['goal_id'] = Variable<String>(goalId.value);
+    }
+    if (linkedModule.present) {
+      map['linked_module'] = Variable<String>(linkedModule.value);
+    }
+    if (linkedId.present) {
+      map['linked_id'] = Variable<String>(linkedId.value);
     }
     if (tagsJson.present) {
       map['tags_json'] = Variable<String>(tagsJson.value);
@@ -2888,6 +3411,8 @@ class NotesCompanion extends UpdateCompanion<Note> {
           ..write('category: $category, ')
           ..write('projectId: $projectId, ')
           ..write('goalId: $goalId, ')
+          ..write('linkedModule: $linkedModule, ')
+          ..write('linkedId: $linkedId, ')
           ..write('tagsJson: $tagsJson, ')
           ..write('isPinned: $isPinned, ')
           ..write('isFavorite: $isFavorite, ')
@@ -2985,6 +3510,18 @@ class $CalendarEventsTable extends CalendarEvents
   late final GeneratedColumn<String> notes = GeneratedColumn<String>(
       'notes', aliasedName, true,
       type: DriftSqlType.string, requiredDuringInsert: false);
+  static const VerificationMeta _locationMeta =
+      const VerificationMeta('location');
+  @override
+  late final GeneratedColumn<String> location = GeneratedColumn<String>(
+      'location', aliasedName, true,
+      type: DriftSqlType.string, requiredDuringInsert: false);
+  static const VerificationMeta _recurrenceMeta =
+      const VerificationMeta('recurrence');
+  @override
+  late final GeneratedColumn<String> recurrence = GeneratedColumn<String>(
+      'recurrence', aliasedName, true,
+      type: DriftSqlType.string, requiredDuringInsert: false);
   static const VerificationMeta _createdAtMeta =
       const VerificationMeta('createdAt');
   @override
@@ -3010,6 +3547,8 @@ class $CalendarEventsTable extends CalendarEvents
         colorHex,
         hasReminder,
         notes,
+        location,
+        recurrence,
         createdAt,
         updatedAt
       ];
@@ -3076,6 +3615,16 @@ class $CalendarEventsTable extends CalendarEvents
       context.handle(
           _notesMeta, notes.isAcceptableOrUnknown(data['notes']!, _notesMeta));
     }
+    if (data.containsKey('location')) {
+      context.handle(_locationMeta,
+          location.isAcceptableOrUnknown(data['location']!, _locationMeta));
+    }
+    if (data.containsKey('recurrence')) {
+      context.handle(
+          _recurrenceMeta,
+          recurrence.isAcceptableOrUnknown(
+              data['recurrence']!, _recurrenceMeta));
+    }
     if (data.containsKey('created_at')) {
       context.handle(_createdAtMeta,
           createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta));
@@ -3119,6 +3668,10 @@ class $CalendarEventsTable extends CalendarEvents
           .read(DriftSqlType.bool, data['${effectivePrefix}has_reminder'])!,
       notes: attachedDatabase.typeMapping
           .read(DriftSqlType.string, data['${effectivePrefix}notes']),
+      location: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}location']),
+      recurrence: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}recurrence']),
       createdAt: attachedDatabase.typeMapping
           .read(DriftSqlType.dateTime, data['${effectivePrefix}created_at'])!,
       updatedAt: attachedDatabase.typeMapping
@@ -3144,6 +3697,8 @@ class CalendarEvent extends DataClass implements Insertable<CalendarEvent> {
   final String colorHex;
   final bool hasReminder;
   final String? notes;
+  final String? location;
+  final String? recurrence;
   final DateTime createdAt;
   final DateTime updatedAt;
   const CalendarEvent(
@@ -3158,6 +3713,8 @@ class CalendarEvent extends DataClass implements Insertable<CalendarEvent> {
       required this.colorHex,
       required this.hasReminder,
       this.notes,
+      this.location,
+      this.recurrence,
       required this.createdAt,
       required this.updatedAt});
   @override
@@ -3181,6 +3738,12 @@ class CalendarEvent extends DataClass implements Insertable<CalendarEvent> {
     map['has_reminder'] = Variable<bool>(hasReminder);
     if (!nullToAbsent || notes != null) {
       map['notes'] = Variable<String>(notes);
+    }
+    if (!nullToAbsent || location != null) {
+      map['location'] = Variable<String>(location);
+    }
+    if (!nullToAbsent || recurrence != null) {
+      map['recurrence'] = Variable<String>(recurrence);
     }
     map['created_at'] = Variable<DateTime>(createdAt);
     map['updated_at'] = Variable<DateTime>(updatedAt);
@@ -3207,6 +3770,12 @@ class CalendarEvent extends DataClass implements Insertable<CalendarEvent> {
       hasReminder: Value(hasReminder),
       notes:
           notes == null && nullToAbsent ? const Value.absent() : Value(notes),
+      location: location == null && nullToAbsent
+          ? const Value.absent()
+          : Value(location),
+      recurrence: recurrence == null && nullToAbsent
+          ? const Value.absent()
+          : Value(recurrence),
       createdAt: Value(createdAt),
       updatedAt: Value(updatedAt),
     );
@@ -3227,6 +3796,8 @@ class CalendarEvent extends DataClass implements Insertable<CalendarEvent> {
       colorHex: serializer.fromJson<String>(json['colorHex']),
       hasReminder: serializer.fromJson<bool>(json['hasReminder']),
       notes: serializer.fromJson<String?>(json['notes']),
+      location: serializer.fromJson<String?>(json['location']),
+      recurrence: serializer.fromJson<String?>(json['recurrence']),
       createdAt: serializer.fromJson<DateTime>(json['createdAt']),
       updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
     );
@@ -3246,6 +3817,8 @@ class CalendarEvent extends DataClass implements Insertable<CalendarEvent> {
       'colorHex': serializer.toJson<String>(colorHex),
       'hasReminder': serializer.toJson<bool>(hasReminder),
       'notes': serializer.toJson<String?>(notes),
+      'location': serializer.toJson<String?>(location),
+      'recurrence': serializer.toJson<String?>(recurrence),
       'createdAt': serializer.toJson<DateTime>(createdAt),
       'updatedAt': serializer.toJson<DateTime>(updatedAt),
     };
@@ -3263,6 +3836,8 @@ class CalendarEvent extends DataClass implements Insertable<CalendarEvent> {
           String? colorHex,
           bool? hasReminder,
           Value<String?> notes = const Value.absent(),
+          Value<String?> location = const Value.absent(),
+          Value<String?> recurrence = const Value.absent(),
           DateTime? createdAt,
           DateTime? updatedAt}) =>
       CalendarEvent(
@@ -3277,6 +3852,8 @@ class CalendarEvent extends DataClass implements Insertable<CalendarEvent> {
         colorHex: colorHex ?? this.colorHex,
         hasReminder: hasReminder ?? this.hasReminder,
         notes: notes.present ? notes.value : this.notes,
+        location: location.present ? location.value : this.location,
+        recurrence: recurrence.present ? recurrence.value : this.recurrence,
         createdAt: createdAt ?? this.createdAt,
         updatedAt: updatedAt ?? this.updatedAt,
       );
@@ -3295,6 +3872,9 @@ class CalendarEvent extends DataClass implements Insertable<CalendarEvent> {
       hasReminder:
           data.hasReminder.present ? data.hasReminder.value : this.hasReminder,
       notes: data.notes.present ? data.notes.value : this.notes,
+      location: data.location.present ? data.location.value : this.location,
+      recurrence:
+          data.recurrence.present ? data.recurrence.value : this.recurrence,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
       updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
     );
@@ -3314,6 +3894,8 @@ class CalendarEvent extends DataClass implements Insertable<CalendarEvent> {
           ..write('colorHex: $colorHex, ')
           ..write('hasReminder: $hasReminder, ')
           ..write('notes: $notes, ')
+          ..write('location: $location, ')
+          ..write('recurrence: $recurrence, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt')
           ..write(')'))
@@ -3333,6 +3915,8 @@ class CalendarEvent extends DataClass implements Insertable<CalendarEvent> {
       colorHex,
       hasReminder,
       notes,
+      location,
+      recurrence,
       createdAt,
       updatedAt);
   @override
@@ -3350,6 +3934,8 @@ class CalendarEvent extends DataClass implements Insertable<CalendarEvent> {
           other.colorHex == this.colorHex &&
           other.hasReminder == this.hasReminder &&
           other.notes == this.notes &&
+          other.location == this.location &&
+          other.recurrence == this.recurrence &&
           other.createdAt == this.createdAt &&
           other.updatedAt == this.updatedAt);
 }
@@ -3366,6 +3952,8 @@ class CalendarEventsCompanion extends UpdateCompanion<CalendarEvent> {
   final Value<String> colorHex;
   final Value<bool> hasReminder;
   final Value<String?> notes;
+  final Value<String?> location;
+  final Value<String?> recurrence;
   final Value<DateTime> createdAt;
   final Value<DateTime> updatedAt;
   final Value<int> rowid;
@@ -3381,6 +3969,8 @@ class CalendarEventsCompanion extends UpdateCompanion<CalendarEvent> {
     this.colorHex = const Value.absent(),
     this.hasReminder = const Value.absent(),
     this.notes = const Value.absent(),
+    this.location = const Value.absent(),
+    this.recurrence = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.updatedAt = const Value.absent(),
     this.rowid = const Value.absent(),
@@ -3397,6 +3987,8 @@ class CalendarEventsCompanion extends UpdateCompanion<CalendarEvent> {
     this.colorHex = const Value.absent(),
     this.hasReminder = const Value.absent(),
     this.notes = const Value.absent(),
+    this.location = const Value.absent(),
+    this.recurrence = const Value.absent(),
     required DateTime createdAt,
     required DateTime updatedAt,
     this.rowid = const Value.absent(),
@@ -3417,6 +4009,8 @@ class CalendarEventsCompanion extends UpdateCompanion<CalendarEvent> {
     Expression<String>? colorHex,
     Expression<bool>? hasReminder,
     Expression<String>? notes,
+    Expression<String>? location,
+    Expression<String>? recurrence,
     Expression<DateTime>? createdAt,
     Expression<DateTime>? updatedAt,
     Expression<int>? rowid,
@@ -3433,6 +4027,8 @@ class CalendarEventsCompanion extends UpdateCompanion<CalendarEvent> {
       if (colorHex != null) 'color_hex': colorHex,
       if (hasReminder != null) 'has_reminder': hasReminder,
       if (notes != null) 'notes': notes,
+      if (location != null) 'location': location,
+      if (recurrence != null) 'recurrence': recurrence,
       if (createdAt != null) 'created_at': createdAt,
       if (updatedAt != null) 'updated_at': updatedAt,
       if (rowid != null) 'rowid': rowid,
@@ -3451,6 +4047,8 @@ class CalendarEventsCompanion extends UpdateCompanion<CalendarEvent> {
       Value<String>? colorHex,
       Value<bool>? hasReminder,
       Value<String?>? notes,
+      Value<String?>? location,
+      Value<String?>? recurrence,
       Value<DateTime>? createdAt,
       Value<DateTime>? updatedAt,
       Value<int>? rowid}) {
@@ -3466,6 +4064,8 @@ class CalendarEventsCompanion extends UpdateCompanion<CalendarEvent> {
       colorHex: colorHex ?? this.colorHex,
       hasReminder: hasReminder ?? this.hasReminder,
       notes: notes ?? this.notes,
+      location: location ?? this.location,
+      recurrence: recurrence ?? this.recurrence,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
       rowid: rowid ?? this.rowid,
@@ -3508,6 +4108,12 @@ class CalendarEventsCompanion extends UpdateCompanion<CalendarEvent> {
     if (notes.present) {
       map['notes'] = Variable<String>(notes.value);
     }
+    if (location.present) {
+      map['location'] = Variable<String>(location.value);
+    }
+    if (recurrence.present) {
+      map['recurrence'] = Variable<String>(recurrence.value);
+    }
     if (createdAt.present) {
       map['created_at'] = Variable<DateTime>(createdAt.value);
     }
@@ -3534,6 +4140,8 @@ class CalendarEventsCompanion extends UpdateCompanion<CalendarEvent> {
           ..write('colorHex: $colorHex, ')
           ..write('hasReminder: $hasReminder, ')
           ..write('notes: $notes, ')
+          ..write('location: $location, ')
+          ..write('recurrence: $recurrence, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('rowid: $rowid')
@@ -10801,6 +11409,3965 @@ class BudgetsTableCompanion extends UpdateCompanion<BudgetsTableData> {
   }
 }
 
+class $ProjectTrackingBlocksTable extends ProjectTrackingBlocks
+    with TableInfo<$ProjectTrackingBlocksTable, ProjectTrackingBlock> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $ProjectTrackingBlocksTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+      'id', aliasedName, false,
+      type: DriftSqlType.string, requiredDuringInsert: true);
+  static const VerificationMeta _projectIdMeta =
+      const VerificationMeta('projectId');
+  @override
+  late final GeneratedColumn<String> projectId = GeneratedColumn<String>(
+      'project_id', aliasedName, false,
+      type: DriftSqlType.string,
+      requiredDuringInsert: true,
+      defaultConstraints: GeneratedColumn.constraintIsAlways(
+          'REFERENCES projects (id) ON DELETE CASCADE'));
+  static const VerificationMeta _blockTypeMeta =
+      const VerificationMeta('blockType');
+  @override
+  late final GeneratedColumn<String> blockType = GeneratedColumn<String>(
+      'block_type', aliasedName, false,
+      type: DriftSqlType.string, requiredDuringInsert: true);
+  static const VerificationMeta _titleMeta = const VerificationMeta('title');
+  @override
+  late final GeneratedColumn<String> title = GeneratedColumn<String>(
+      'title', aliasedName, false,
+      additionalChecks:
+          GeneratedColumn.checkTextLength(minTextLength: 1, maxTextLength: 200),
+      type: DriftSqlType.string,
+      requiredDuringInsert: true);
+  static const VerificationMeta _sortOrderMeta =
+      const VerificationMeta('sortOrder');
+  @override
+  late final GeneratedColumn<int> sortOrder = GeneratedColumn<int>(
+      'sort_order', aliasedName, false,
+      type: DriftSqlType.int,
+      requiredDuringInsert: false,
+      defaultValue: const Constant(0));
+  static const VerificationMeta _unitLabelMeta =
+      const VerificationMeta('unitLabel');
+  @override
+  late final GeneratedColumn<String> unitLabel = GeneratedColumn<String>(
+      'unit_label', aliasedName, true,
+      type: DriftSqlType.string, requiredDuringInsert: false);
+  static const VerificationMeta _targetValueMeta =
+      const VerificationMeta('targetValue');
+  @override
+  late final GeneratedColumn<double> targetValue = GeneratedColumn<double>(
+      'target_value', aliasedName, true,
+      type: DriftSqlType.double, requiredDuringInsert: false);
+  static const VerificationMeta _dailyTargetValueMeta =
+      const VerificationMeta('dailyTargetValue');
+  @override
+  late final GeneratedColumn<double> dailyTargetValue = GeneratedColumn<double>(
+      'daily_target_value', aliasedName, true,
+      type: DriftSqlType.double, requiredDuringInsert: false);
+  static const VerificationMeta _configJsonMeta =
+      const VerificationMeta('configJson');
+  @override
+  late final GeneratedColumn<String> configJson = GeneratedColumn<String>(
+      'config_json', aliasedName, false,
+      type: DriftSqlType.string,
+      requiredDuringInsert: false,
+      defaultValue: const Constant('{}'));
+  static const VerificationMeta _isArchivedMeta =
+      const VerificationMeta('isArchived');
+  @override
+  late final GeneratedColumn<bool> isArchived = GeneratedColumn<bool>(
+      'is_archived', aliasedName, false,
+      type: DriftSqlType.bool,
+      requiredDuringInsert: false,
+      defaultConstraints:
+          GeneratedColumn.constraintIsAlways('CHECK ("is_archived" IN (0, 1))'),
+      defaultValue: const Constant(false));
+  static const VerificationMeta _createdAtMeta =
+      const VerificationMeta('createdAt');
+  @override
+  late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
+      'created_at', aliasedName, false,
+      type: DriftSqlType.dateTime, requiredDuringInsert: true);
+  static const VerificationMeta _updatedAtMeta =
+      const VerificationMeta('updatedAt');
+  @override
+  late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
+      'updated_at', aliasedName, false,
+      type: DriftSqlType.dateTime, requiredDuringInsert: true);
+  @override
+  List<GeneratedColumn> get $columns => [
+        id,
+        projectId,
+        blockType,
+        title,
+        sortOrder,
+        unitLabel,
+        targetValue,
+        dailyTargetValue,
+        configJson,
+        isArchived,
+        createdAt,
+        updatedAt
+      ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'project_tracking_blocks';
+  @override
+  VerificationContext validateIntegrity(
+      Insertable<ProjectTrackingBlock> instance,
+      {bool isInserting = false}) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('project_id')) {
+      context.handle(_projectIdMeta,
+          projectId.isAcceptableOrUnknown(data['project_id']!, _projectIdMeta));
+    } else if (isInserting) {
+      context.missing(_projectIdMeta);
+    }
+    if (data.containsKey('block_type')) {
+      context.handle(_blockTypeMeta,
+          blockType.isAcceptableOrUnknown(data['block_type']!, _blockTypeMeta));
+    } else if (isInserting) {
+      context.missing(_blockTypeMeta);
+    }
+    if (data.containsKey('title')) {
+      context.handle(
+          _titleMeta, title.isAcceptableOrUnknown(data['title']!, _titleMeta));
+    } else if (isInserting) {
+      context.missing(_titleMeta);
+    }
+    if (data.containsKey('sort_order')) {
+      context.handle(_sortOrderMeta,
+          sortOrder.isAcceptableOrUnknown(data['sort_order']!, _sortOrderMeta));
+    }
+    if (data.containsKey('unit_label')) {
+      context.handle(_unitLabelMeta,
+          unitLabel.isAcceptableOrUnknown(data['unit_label']!, _unitLabelMeta));
+    }
+    if (data.containsKey('target_value')) {
+      context.handle(
+          _targetValueMeta,
+          targetValue.isAcceptableOrUnknown(
+              data['target_value']!, _targetValueMeta));
+    }
+    if (data.containsKey('daily_target_value')) {
+      context.handle(
+          _dailyTargetValueMeta,
+          dailyTargetValue.isAcceptableOrUnknown(
+              data['daily_target_value']!, _dailyTargetValueMeta));
+    }
+    if (data.containsKey('config_json')) {
+      context.handle(
+          _configJsonMeta,
+          configJson.isAcceptableOrUnknown(
+              data['config_json']!, _configJsonMeta));
+    }
+    if (data.containsKey('is_archived')) {
+      context.handle(
+          _isArchivedMeta,
+          isArchived.isAcceptableOrUnknown(
+              data['is_archived']!, _isArchivedMeta));
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(_createdAtMeta,
+          createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta));
+    } else if (isInserting) {
+      context.missing(_createdAtMeta);
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(_updatedAtMeta,
+          updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta));
+    } else if (isInserting) {
+      context.missing(_updatedAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  ProjectTrackingBlock map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return ProjectTrackingBlock(
+      id: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}id'])!,
+      projectId: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}project_id'])!,
+      blockType: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}block_type'])!,
+      title: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}title'])!,
+      sortOrder: attachedDatabase.typeMapping
+          .read(DriftSqlType.int, data['${effectivePrefix}sort_order'])!,
+      unitLabel: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}unit_label']),
+      targetValue: attachedDatabase.typeMapping
+          .read(DriftSqlType.double, data['${effectivePrefix}target_value']),
+      dailyTargetValue: attachedDatabase.typeMapping.read(
+          DriftSqlType.double, data['${effectivePrefix}daily_target_value']),
+      configJson: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}config_json'])!,
+      isArchived: attachedDatabase.typeMapping
+          .read(DriftSqlType.bool, data['${effectivePrefix}is_archived'])!,
+      createdAt: attachedDatabase.typeMapping
+          .read(DriftSqlType.dateTime, data['${effectivePrefix}created_at'])!,
+      updatedAt: attachedDatabase.typeMapping
+          .read(DriftSqlType.dateTime, data['${effectivePrefix}updated_at'])!,
+    );
+  }
+
+  @override
+  $ProjectTrackingBlocksTable createAlias(String alias) {
+    return $ProjectTrackingBlocksTable(attachedDatabase, alias);
+  }
+}
+
+class ProjectTrackingBlock extends DataClass
+    implements Insertable<ProjectTrackingBlock> {
+  final String id;
+  final String projectId;
+  final String blockType;
+  final String title;
+  final int sortOrder;
+  final String? unitLabel;
+  final double? targetValue;
+  final double? dailyTargetValue;
+  final String configJson;
+  final bool isArchived;
+  final DateTime createdAt;
+  final DateTime updatedAt;
+  const ProjectTrackingBlock(
+      {required this.id,
+      required this.projectId,
+      required this.blockType,
+      required this.title,
+      required this.sortOrder,
+      this.unitLabel,
+      this.targetValue,
+      this.dailyTargetValue,
+      required this.configJson,
+      required this.isArchived,
+      required this.createdAt,
+      required this.updatedAt});
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['project_id'] = Variable<String>(projectId);
+    map['block_type'] = Variable<String>(blockType);
+    map['title'] = Variable<String>(title);
+    map['sort_order'] = Variable<int>(sortOrder);
+    if (!nullToAbsent || unitLabel != null) {
+      map['unit_label'] = Variable<String>(unitLabel);
+    }
+    if (!nullToAbsent || targetValue != null) {
+      map['target_value'] = Variable<double>(targetValue);
+    }
+    if (!nullToAbsent || dailyTargetValue != null) {
+      map['daily_target_value'] = Variable<double>(dailyTargetValue);
+    }
+    map['config_json'] = Variable<String>(configJson);
+    map['is_archived'] = Variable<bool>(isArchived);
+    map['created_at'] = Variable<DateTime>(createdAt);
+    map['updated_at'] = Variable<DateTime>(updatedAt);
+    return map;
+  }
+
+  ProjectTrackingBlocksCompanion toCompanion(bool nullToAbsent) {
+    return ProjectTrackingBlocksCompanion(
+      id: Value(id),
+      projectId: Value(projectId),
+      blockType: Value(blockType),
+      title: Value(title),
+      sortOrder: Value(sortOrder),
+      unitLabel: unitLabel == null && nullToAbsent
+          ? const Value.absent()
+          : Value(unitLabel),
+      targetValue: targetValue == null && nullToAbsent
+          ? const Value.absent()
+          : Value(targetValue),
+      dailyTargetValue: dailyTargetValue == null && nullToAbsent
+          ? const Value.absent()
+          : Value(dailyTargetValue),
+      configJson: Value(configJson),
+      isArchived: Value(isArchived),
+      createdAt: Value(createdAt),
+      updatedAt: Value(updatedAt),
+    );
+  }
+
+  factory ProjectTrackingBlock.fromJson(Map<String, dynamic> json,
+      {ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return ProjectTrackingBlock(
+      id: serializer.fromJson<String>(json['id']),
+      projectId: serializer.fromJson<String>(json['projectId']),
+      blockType: serializer.fromJson<String>(json['blockType']),
+      title: serializer.fromJson<String>(json['title']),
+      sortOrder: serializer.fromJson<int>(json['sortOrder']),
+      unitLabel: serializer.fromJson<String?>(json['unitLabel']),
+      targetValue: serializer.fromJson<double?>(json['targetValue']),
+      dailyTargetValue: serializer.fromJson<double?>(json['dailyTargetValue']),
+      configJson: serializer.fromJson<String>(json['configJson']),
+      isArchived: serializer.fromJson<bool>(json['isArchived']),
+      createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+      updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'projectId': serializer.toJson<String>(projectId),
+      'blockType': serializer.toJson<String>(blockType),
+      'title': serializer.toJson<String>(title),
+      'sortOrder': serializer.toJson<int>(sortOrder),
+      'unitLabel': serializer.toJson<String?>(unitLabel),
+      'targetValue': serializer.toJson<double?>(targetValue),
+      'dailyTargetValue': serializer.toJson<double?>(dailyTargetValue),
+      'configJson': serializer.toJson<String>(configJson),
+      'isArchived': serializer.toJson<bool>(isArchived),
+      'createdAt': serializer.toJson<DateTime>(createdAt),
+      'updatedAt': serializer.toJson<DateTime>(updatedAt),
+    };
+  }
+
+  ProjectTrackingBlock copyWith(
+          {String? id,
+          String? projectId,
+          String? blockType,
+          String? title,
+          int? sortOrder,
+          Value<String?> unitLabel = const Value.absent(),
+          Value<double?> targetValue = const Value.absent(),
+          Value<double?> dailyTargetValue = const Value.absent(),
+          String? configJson,
+          bool? isArchived,
+          DateTime? createdAt,
+          DateTime? updatedAt}) =>
+      ProjectTrackingBlock(
+        id: id ?? this.id,
+        projectId: projectId ?? this.projectId,
+        blockType: blockType ?? this.blockType,
+        title: title ?? this.title,
+        sortOrder: sortOrder ?? this.sortOrder,
+        unitLabel: unitLabel.present ? unitLabel.value : this.unitLabel,
+        targetValue: targetValue.present ? targetValue.value : this.targetValue,
+        dailyTargetValue: dailyTargetValue.present
+            ? dailyTargetValue.value
+            : this.dailyTargetValue,
+        configJson: configJson ?? this.configJson,
+        isArchived: isArchived ?? this.isArchived,
+        createdAt: createdAt ?? this.createdAt,
+        updatedAt: updatedAt ?? this.updatedAt,
+      );
+  ProjectTrackingBlock copyWithCompanion(ProjectTrackingBlocksCompanion data) {
+    return ProjectTrackingBlock(
+      id: data.id.present ? data.id.value : this.id,
+      projectId: data.projectId.present ? data.projectId.value : this.projectId,
+      blockType: data.blockType.present ? data.blockType.value : this.blockType,
+      title: data.title.present ? data.title.value : this.title,
+      sortOrder: data.sortOrder.present ? data.sortOrder.value : this.sortOrder,
+      unitLabel: data.unitLabel.present ? data.unitLabel.value : this.unitLabel,
+      targetValue:
+          data.targetValue.present ? data.targetValue.value : this.targetValue,
+      dailyTargetValue: data.dailyTargetValue.present
+          ? data.dailyTargetValue.value
+          : this.dailyTargetValue,
+      configJson:
+          data.configJson.present ? data.configJson.value : this.configJson,
+      isArchived:
+          data.isArchived.present ? data.isArchived.value : this.isArchived,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ProjectTrackingBlock(')
+          ..write('id: $id, ')
+          ..write('projectId: $projectId, ')
+          ..write('blockType: $blockType, ')
+          ..write('title: $title, ')
+          ..write('sortOrder: $sortOrder, ')
+          ..write('unitLabel: $unitLabel, ')
+          ..write('targetValue: $targetValue, ')
+          ..write('dailyTargetValue: $dailyTargetValue, ')
+          ..write('configJson: $configJson, ')
+          ..write('isArchived: $isArchived, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+      id,
+      projectId,
+      blockType,
+      title,
+      sortOrder,
+      unitLabel,
+      targetValue,
+      dailyTargetValue,
+      configJson,
+      isArchived,
+      createdAt,
+      updatedAt);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is ProjectTrackingBlock &&
+          other.id == this.id &&
+          other.projectId == this.projectId &&
+          other.blockType == this.blockType &&
+          other.title == this.title &&
+          other.sortOrder == this.sortOrder &&
+          other.unitLabel == this.unitLabel &&
+          other.targetValue == this.targetValue &&
+          other.dailyTargetValue == this.dailyTargetValue &&
+          other.configJson == this.configJson &&
+          other.isArchived == this.isArchived &&
+          other.createdAt == this.createdAt &&
+          other.updatedAt == this.updatedAt);
+}
+
+class ProjectTrackingBlocksCompanion
+    extends UpdateCompanion<ProjectTrackingBlock> {
+  final Value<String> id;
+  final Value<String> projectId;
+  final Value<String> blockType;
+  final Value<String> title;
+  final Value<int> sortOrder;
+  final Value<String?> unitLabel;
+  final Value<double?> targetValue;
+  final Value<double?> dailyTargetValue;
+  final Value<String> configJson;
+  final Value<bool> isArchived;
+  final Value<DateTime> createdAt;
+  final Value<DateTime> updatedAt;
+  final Value<int> rowid;
+  const ProjectTrackingBlocksCompanion({
+    this.id = const Value.absent(),
+    this.projectId = const Value.absent(),
+    this.blockType = const Value.absent(),
+    this.title = const Value.absent(),
+    this.sortOrder = const Value.absent(),
+    this.unitLabel = const Value.absent(),
+    this.targetValue = const Value.absent(),
+    this.dailyTargetValue = const Value.absent(),
+    this.configJson = const Value.absent(),
+    this.isArchived = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  ProjectTrackingBlocksCompanion.insert({
+    required String id,
+    required String projectId,
+    required String blockType,
+    required String title,
+    this.sortOrder = const Value.absent(),
+    this.unitLabel = const Value.absent(),
+    this.targetValue = const Value.absent(),
+    this.dailyTargetValue = const Value.absent(),
+    this.configJson = const Value.absent(),
+    this.isArchived = const Value.absent(),
+    required DateTime createdAt,
+    required DateTime updatedAt,
+    this.rowid = const Value.absent(),
+  })  : id = Value(id),
+        projectId = Value(projectId),
+        blockType = Value(blockType),
+        title = Value(title),
+        createdAt = Value(createdAt),
+        updatedAt = Value(updatedAt);
+  static Insertable<ProjectTrackingBlock> custom({
+    Expression<String>? id,
+    Expression<String>? projectId,
+    Expression<String>? blockType,
+    Expression<String>? title,
+    Expression<int>? sortOrder,
+    Expression<String>? unitLabel,
+    Expression<double>? targetValue,
+    Expression<double>? dailyTargetValue,
+    Expression<String>? configJson,
+    Expression<bool>? isArchived,
+    Expression<DateTime>? createdAt,
+    Expression<DateTime>? updatedAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (projectId != null) 'project_id': projectId,
+      if (blockType != null) 'block_type': blockType,
+      if (title != null) 'title': title,
+      if (sortOrder != null) 'sort_order': sortOrder,
+      if (unitLabel != null) 'unit_label': unitLabel,
+      if (targetValue != null) 'target_value': targetValue,
+      if (dailyTargetValue != null) 'daily_target_value': dailyTargetValue,
+      if (configJson != null) 'config_json': configJson,
+      if (isArchived != null) 'is_archived': isArchived,
+      if (createdAt != null) 'created_at': createdAt,
+      if (updatedAt != null) 'updated_at': updatedAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  ProjectTrackingBlocksCompanion copyWith(
+      {Value<String>? id,
+      Value<String>? projectId,
+      Value<String>? blockType,
+      Value<String>? title,
+      Value<int>? sortOrder,
+      Value<String?>? unitLabel,
+      Value<double?>? targetValue,
+      Value<double?>? dailyTargetValue,
+      Value<String>? configJson,
+      Value<bool>? isArchived,
+      Value<DateTime>? createdAt,
+      Value<DateTime>? updatedAt,
+      Value<int>? rowid}) {
+    return ProjectTrackingBlocksCompanion(
+      id: id ?? this.id,
+      projectId: projectId ?? this.projectId,
+      blockType: blockType ?? this.blockType,
+      title: title ?? this.title,
+      sortOrder: sortOrder ?? this.sortOrder,
+      unitLabel: unitLabel ?? this.unitLabel,
+      targetValue: targetValue ?? this.targetValue,
+      dailyTargetValue: dailyTargetValue ?? this.dailyTargetValue,
+      configJson: configJson ?? this.configJson,
+      isArchived: isArchived ?? this.isArchived,
+      createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (projectId.present) {
+      map['project_id'] = Variable<String>(projectId.value);
+    }
+    if (blockType.present) {
+      map['block_type'] = Variable<String>(blockType.value);
+    }
+    if (title.present) {
+      map['title'] = Variable<String>(title.value);
+    }
+    if (sortOrder.present) {
+      map['sort_order'] = Variable<int>(sortOrder.value);
+    }
+    if (unitLabel.present) {
+      map['unit_label'] = Variable<String>(unitLabel.value);
+    }
+    if (targetValue.present) {
+      map['target_value'] = Variable<double>(targetValue.value);
+    }
+    if (dailyTargetValue.present) {
+      map['daily_target_value'] = Variable<double>(dailyTargetValue.value);
+    }
+    if (configJson.present) {
+      map['config_json'] = Variable<String>(configJson.value);
+    }
+    if (isArchived.present) {
+      map['is_archived'] = Variable<bool>(isArchived.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<DateTime>(createdAt.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<DateTime>(updatedAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ProjectTrackingBlocksCompanion(')
+          ..write('id: $id, ')
+          ..write('projectId: $projectId, ')
+          ..write('blockType: $blockType, ')
+          ..write('title: $title, ')
+          ..write('sortOrder: $sortOrder, ')
+          ..write('unitLabel: $unitLabel, ')
+          ..write('targetValue: $targetValue, ')
+          ..write('dailyTargetValue: $dailyTargetValue, ')
+          ..write('configJson: $configJson, ')
+          ..write('isArchived: $isArchived, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $ProjectTrackingRecordsTable extends ProjectTrackingRecords
+    with TableInfo<$ProjectTrackingRecordsTable, ProjectTrackingRecord> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $ProjectTrackingRecordsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+      'id', aliasedName, false,
+      type: DriftSqlType.string, requiredDuringInsert: true);
+  static const VerificationMeta _projectIdMeta =
+      const VerificationMeta('projectId');
+  @override
+  late final GeneratedColumn<String> projectId = GeneratedColumn<String>(
+      'project_id', aliasedName, false,
+      type: DriftSqlType.string,
+      requiredDuringInsert: true,
+      defaultConstraints: GeneratedColumn.constraintIsAlways(
+          'REFERENCES projects (id) ON DELETE CASCADE'));
+  static const VerificationMeta _blockIdMeta =
+      const VerificationMeta('blockId');
+  @override
+  late final GeneratedColumn<String> blockId = GeneratedColumn<String>(
+      'block_id', aliasedName, false,
+      type: DriftSqlType.string,
+      requiredDuringInsert: true,
+      defaultConstraints: GeneratedColumn.constraintIsAlways(
+          'REFERENCES project_tracking_blocks (id) ON DELETE CASCADE'));
+  static const VerificationMeta _parentRecordIdMeta =
+      const VerificationMeta('parentRecordId');
+  @override
+  late final GeneratedColumn<String> parentRecordId = GeneratedColumn<String>(
+      'parent_record_id', aliasedName, true,
+      type: DriftSqlType.string,
+      requiredDuringInsert: false,
+      defaultConstraints: GeneratedColumn.constraintIsAlways(
+          'REFERENCES project_tracking_records (id) ON DELETE RESTRICT'));
+  static const VerificationMeta _recordTypeMeta =
+      const VerificationMeta('recordType');
+  @override
+  late final GeneratedColumn<String> recordType = GeneratedColumn<String>(
+      'record_type', aliasedName, false,
+      type: DriftSqlType.string, requiredDuringInsert: true);
+  static const VerificationMeta _titleMeta = const VerificationMeta('title');
+  @override
+  late final GeneratedColumn<String> title = GeneratedColumn<String>(
+      'title', aliasedName, true,
+      type: DriftSqlType.string, requiredDuringInsert: false);
+  static const VerificationMeta _sortOrderMeta =
+      const VerificationMeta('sortOrder');
+  @override
+  late final GeneratedColumn<int> sortOrder = GeneratedColumn<int>(
+      'sort_order', aliasedName, false,
+      type: DriftSqlType.int,
+      requiredDuringInsert: false,
+      defaultValue: const Constant(0));
+  static const VerificationMeta _targetValueMeta =
+      const VerificationMeta('targetValue');
+  @override
+  late final GeneratedColumn<double> targetValue = GeneratedColumn<double>(
+      'target_value', aliasedName, true,
+      type: DriftSqlType.double, requiredDuringInsert: false);
+  static const VerificationMeta _deltaValueMeta =
+      const VerificationMeta('deltaValue');
+  @override
+  late final GeneratedColumn<double> deltaValue = GeneratedColumn<double>(
+      'delta_value', aliasedName, true,
+      type: DriftSqlType.double, requiredDuringInsert: false);
+  static const VerificationMeta _durationMinutesMeta =
+      const VerificationMeta('durationMinutes');
+  @override
+  late final GeneratedColumn<int> durationMinutes = GeneratedColumn<int>(
+      'duration_minutes', aliasedName, true,
+      type: DriftSqlType.int, requiredDuringInsert: false);
+  static const VerificationMeta _isCompletedMeta =
+      const VerificationMeta('isCompleted');
+  @override
+  late final GeneratedColumn<bool> isCompleted = GeneratedColumn<bool>(
+      'is_completed', aliasedName, false,
+      type: DriftSqlType.bool,
+      requiredDuringInsert: false,
+      defaultConstraints: GeneratedColumn.constraintIsAlways(
+          'CHECK ("is_completed" IN (0, 1))'),
+      defaultValue: const Constant(false));
+  static const VerificationMeta _completedAtMeta =
+      const VerificationMeta('completedAt');
+  @override
+  late final GeneratedColumn<DateTime> completedAt = GeneratedColumn<DateTime>(
+      'completed_at', aliasedName, true,
+      type: DriftSqlType.dateTime, requiredDuringInsert: false);
+  static const VerificationMeta _recordedDateMeta =
+      const VerificationMeta('recordedDate');
+  @override
+  late final GeneratedColumn<String> recordedDate = GeneratedColumn<String>(
+      'recorded_date', aliasedName, true,
+      type: DriftSqlType.string, requiredDuringInsert: false);
+  static const VerificationMeta _scheduledDateMeta =
+      const VerificationMeta('scheduledDate');
+  @override
+  late final GeneratedColumn<String> scheduledDate = GeneratedColumn<String>(
+      'scheduled_date', aliasedName, true,
+      type: DriftSqlType.string, requiredDuringInsert: false);
+  static const VerificationMeta _linkedTaskIdMeta =
+      const VerificationMeta('linkedTaskId');
+  @override
+  late final GeneratedColumn<String> linkedTaskId = GeneratedColumn<String>(
+      'linked_task_id', aliasedName, true,
+      type: DriftSqlType.string,
+      requiredDuringInsert: false,
+      defaultConstraints: GeneratedColumn.constraintIsAlways(
+          'REFERENCES tasks (id) ON DELETE SET NULL'));
+  static const VerificationMeta _metadataJsonMeta =
+      const VerificationMeta('metadataJson');
+  @override
+  late final GeneratedColumn<String> metadataJson = GeneratedColumn<String>(
+      'metadata_json', aliasedName, false,
+      type: DriftSqlType.string,
+      requiredDuringInsert: false,
+      defaultValue: const Constant('{}'));
+  static const VerificationMeta _createdAtMeta =
+      const VerificationMeta('createdAt');
+  @override
+  late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
+      'created_at', aliasedName, false,
+      type: DriftSqlType.dateTime, requiredDuringInsert: true);
+  static const VerificationMeta _updatedAtMeta =
+      const VerificationMeta('updatedAt');
+  @override
+  late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
+      'updated_at', aliasedName, false,
+      type: DriftSqlType.dateTime, requiredDuringInsert: true);
+  @override
+  List<GeneratedColumn> get $columns => [
+        id,
+        projectId,
+        blockId,
+        parentRecordId,
+        recordType,
+        title,
+        sortOrder,
+        targetValue,
+        deltaValue,
+        durationMinutes,
+        isCompleted,
+        completedAt,
+        recordedDate,
+        scheduledDate,
+        linkedTaskId,
+        metadataJson,
+        createdAt,
+        updatedAt
+      ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'project_tracking_records';
+  @override
+  VerificationContext validateIntegrity(
+      Insertable<ProjectTrackingRecord> instance,
+      {bool isInserting = false}) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('project_id')) {
+      context.handle(_projectIdMeta,
+          projectId.isAcceptableOrUnknown(data['project_id']!, _projectIdMeta));
+    } else if (isInserting) {
+      context.missing(_projectIdMeta);
+    }
+    if (data.containsKey('block_id')) {
+      context.handle(_blockIdMeta,
+          blockId.isAcceptableOrUnknown(data['block_id']!, _blockIdMeta));
+    } else if (isInserting) {
+      context.missing(_blockIdMeta);
+    }
+    if (data.containsKey('parent_record_id')) {
+      context.handle(
+          _parentRecordIdMeta,
+          parentRecordId.isAcceptableOrUnknown(
+              data['parent_record_id']!, _parentRecordIdMeta));
+    }
+    if (data.containsKey('record_type')) {
+      context.handle(
+          _recordTypeMeta,
+          recordType.isAcceptableOrUnknown(
+              data['record_type']!, _recordTypeMeta));
+    } else if (isInserting) {
+      context.missing(_recordTypeMeta);
+    }
+    if (data.containsKey('title')) {
+      context.handle(
+          _titleMeta, title.isAcceptableOrUnknown(data['title']!, _titleMeta));
+    }
+    if (data.containsKey('sort_order')) {
+      context.handle(_sortOrderMeta,
+          sortOrder.isAcceptableOrUnknown(data['sort_order']!, _sortOrderMeta));
+    }
+    if (data.containsKey('target_value')) {
+      context.handle(
+          _targetValueMeta,
+          targetValue.isAcceptableOrUnknown(
+              data['target_value']!, _targetValueMeta));
+    }
+    if (data.containsKey('delta_value')) {
+      context.handle(
+          _deltaValueMeta,
+          deltaValue.isAcceptableOrUnknown(
+              data['delta_value']!, _deltaValueMeta));
+    }
+    if (data.containsKey('duration_minutes')) {
+      context.handle(
+          _durationMinutesMeta,
+          durationMinutes.isAcceptableOrUnknown(
+              data['duration_minutes']!, _durationMinutesMeta));
+    }
+    if (data.containsKey('is_completed')) {
+      context.handle(
+          _isCompletedMeta,
+          isCompleted.isAcceptableOrUnknown(
+              data['is_completed']!, _isCompletedMeta));
+    }
+    if (data.containsKey('completed_at')) {
+      context.handle(
+          _completedAtMeta,
+          completedAt.isAcceptableOrUnknown(
+              data['completed_at']!, _completedAtMeta));
+    }
+    if (data.containsKey('recorded_date')) {
+      context.handle(
+          _recordedDateMeta,
+          recordedDate.isAcceptableOrUnknown(
+              data['recorded_date']!, _recordedDateMeta));
+    }
+    if (data.containsKey('scheduled_date')) {
+      context.handle(
+          _scheduledDateMeta,
+          scheduledDate.isAcceptableOrUnknown(
+              data['scheduled_date']!, _scheduledDateMeta));
+    }
+    if (data.containsKey('linked_task_id')) {
+      context.handle(
+          _linkedTaskIdMeta,
+          linkedTaskId.isAcceptableOrUnknown(
+              data['linked_task_id']!, _linkedTaskIdMeta));
+    }
+    if (data.containsKey('metadata_json')) {
+      context.handle(
+          _metadataJsonMeta,
+          metadataJson.isAcceptableOrUnknown(
+              data['metadata_json']!, _metadataJsonMeta));
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(_createdAtMeta,
+          createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta));
+    } else if (isInserting) {
+      context.missing(_createdAtMeta);
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(_updatedAtMeta,
+          updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta));
+    } else if (isInserting) {
+      context.missing(_updatedAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  ProjectTrackingRecord map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return ProjectTrackingRecord(
+      id: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}id'])!,
+      projectId: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}project_id'])!,
+      blockId: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}block_id'])!,
+      parentRecordId: attachedDatabase.typeMapping.read(
+          DriftSqlType.string, data['${effectivePrefix}parent_record_id']),
+      recordType: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}record_type'])!,
+      title: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}title']),
+      sortOrder: attachedDatabase.typeMapping
+          .read(DriftSqlType.int, data['${effectivePrefix}sort_order'])!,
+      targetValue: attachedDatabase.typeMapping
+          .read(DriftSqlType.double, data['${effectivePrefix}target_value']),
+      deltaValue: attachedDatabase.typeMapping
+          .read(DriftSqlType.double, data['${effectivePrefix}delta_value']),
+      durationMinutes: attachedDatabase.typeMapping
+          .read(DriftSqlType.int, data['${effectivePrefix}duration_minutes']),
+      isCompleted: attachedDatabase.typeMapping
+          .read(DriftSqlType.bool, data['${effectivePrefix}is_completed'])!,
+      completedAt: attachedDatabase.typeMapping
+          .read(DriftSqlType.dateTime, data['${effectivePrefix}completed_at']),
+      recordedDate: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}recorded_date']),
+      scheduledDate: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}scheduled_date']),
+      linkedTaskId: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}linked_task_id']),
+      metadataJson: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}metadata_json'])!,
+      createdAt: attachedDatabase.typeMapping
+          .read(DriftSqlType.dateTime, data['${effectivePrefix}created_at'])!,
+      updatedAt: attachedDatabase.typeMapping
+          .read(DriftSqlType.dateTime, data['${effectivePrefix}updated_at'])!,
+    );
+  }
+
+  @override
+  $ProjectTrackingRecordsTable createAlias(String alias) {
+    return $ProjectTrackingRecordsTable(attachedDatabase, alias);
+  }
+}
+
+class ProjectTrackingRecord extends DataClass
+    implements Insertable<ProjectTrackingRecord> {
+  final String id;
+  final String projectId;
+  final String blockId;
+  final String? parentRecordId;
+  final String recordType;
+  final String? title;
+  final int sortOrder;
+  final double? targetValue;
+  final double? deltaValue;
+  final int? durationMinutes;
+  final bool isCompleted;
+  final DateTime? completedAt;
+  final String? recordedDate;
+  final String? scheduledDate;
+  final String? linkedTaskId;
+  final String metadataJson;
+  final DateTime createdAt;
+  final DateTime updatedAt;
+  const ProjectTrackingRecord(
+      {required this.id,
+      required this.projectId,
+      required this.blockId,
+      this.parentRecordId,
+      required this.recordType,
+      this.title,
+      required this.sortOrder,
+      this.targetValue,
+      this.deltaValue,
+      this.durationMinutes,
+      required this.isCompleted,
+      this.completedAt,
+      this.recordedDate,
+      this.scheduledDate,
+      this.linkedTaskId,
+      required this.metadataJson,
+      required this.createdAt,
+      required this.updatedAt});
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['project_id'] = Variable<String>(projectId);
+    map['block_id'] = Variable<String>(blockId);
+    if (!nullToAbsent || parentRecordId != null) {
+      map['parent_record_id'] = Variable<String>(parentRecordId);
+    }
+    map['record_type'] = Variable<String>(recordType);
+    if (!nullToAbsent || title != null) {
+      map['title'] = Variable<String>(title);
+    }
+    map['sort_order'] = Variable<int>(sortOrder);
+    if (!nullToAbsent || targetValue != null) {
+      map['target_value'] = Variable<double>(targetValue);
+    }
+    if (!nullToAbsent || deltaValue != null) {
+      map['delta_value'] = Variable<double>(deltaValue);
+    }
+    if (!nullToAbsent || durationMinutes != null) {
+      map['duration_minutes'] = Variable<int>(durationMinutes);
+    }
+    map['is_completed'] = Variable<bool>(isCompleted);
+    if (!nullToAbsent || completedAt != null) {
+      map['completed_at'] = Variable<DateTime>(completedAt);
+    }
+    if (!nullToAbsent || recordedDate != null) {
+      map['recorded_date'] = Variable<String>(recordedDate);
+    }
+    if (!nullToAbsent || scheduledDate != null) {
+      map['scheduled_date'] = Variable<String>(scheduledDate);
+    }
+    if (!nullToAbsent || linkedTaskId != null) {
+      map['linked_task_id'] = Variable<String>(linkedTaskId);
+    }
+    map['metadata_json'] = Variable<String>(metadataJson);
+    map['created_at'] = Variable<DateTime>(createdAt);
+    map['updated_at'] = Variable<DateTime>(updatedAt);
+    return map;
+  }
+
+  ProjectTrackingRecordsCompanion toCompanion(bool nullToAbsent) {
+    return ProjectTrackingRecordsCompanion(
+      id: Value(id),
+      projectId: Value(projectId),
+      blockId: Value(blockId),
+      parentRecordId: parentRecordId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(parentRecordId),
+      recordType: Value(recordType),
+      title:
+          title == null && nullToAbsent ? const Value.absent() : Value(title),
+      sortOrder: Value(sortOrder),
+      targetValue: targetValue == null && nullToAbsent
+          ? const Value.absent()
+          : Value(targetValue),
+      deltaValue: deltaValue == null && nullToAbsent
+          ? const Value.absent()
+          : Value(deltaValue),
+      durationMinutes: durationMinutes == null && nullToAbsent
+          ? const Value.absent()
+          : Value(durationMinutes),
+      isCompleted: Value(isCompleted),
+      completedAt: completedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(completedAt),
+      recordedDate: recordedDate == null && nullToAbsent
+          ? const Value.absent()
+          : Value(recordedDate),
+      scheduledDate: scheduledDate == null && nullToAbsent
+          ? const Value.absent()
+          : Value(scheduledDate),
+      linkedTaskId: linkedTaskId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(linkedTaskId),
+      metadataJson: Value(metadataJson),
+      createdAt: Value(createdAt),
+      updatedAt: Value(updatedAt),
+    );
+  }
+
+  factory ProjectTrackingRecord.fromJson(Map<String, dynamic> json,
+      {ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return ProjectTrackingRecord(
+      id: serializer.fromJson<String>(json['id']),
+      projectId: serializer.fromJson<String>(json['projectId']),
+      blockId: serializer.fromJson<String>(json['blockId']),
+      parentRecordId: serializer.fromJson<String?>(json['parentRecordId']),
+      recordType: serializer.fromJson<String>(json['recordType']),
+      title: serializer.fromJson<String?>(json['title']),
+      sortOrder: serializer.fromJson<int>(json['sortOrder']),
+      targetValue: serializer.fromJson<double?>(json['targetValue']),
+      deltaValue: serializer.fromJson<double?>(json['deltaValue']),
+      durationMinutes: serializer.fromJson<int?>(json['durationMinutes']),
+      isCompleted: serializer.fromJson<bool>(json['isCompleted']),
+      completedAt: serializer.fromJson<DateTime?>(json['completedAt']),
+      recordedDate: serializer.fromJson<String?>(json['recordedDate']),
+      scheduledDate: serializer.fromJson<String?>(json['scheduledDate']),
+      linkedTaskId: serializer.fromJson<String?>(json['linkedTaskId']),
+      metadataJson: serializer.fromJson<String>(json['metadataJson']),
+      createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+      updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'projectId': serializer.toJson<String>(projectId),
+      'blockId': serializer.toJson<String>(blockId),
+      'parentRecordId': serializer.toJson<String?>(parentRecordId),
+      'recordType': serializer.toJson<String>(recordType),
+      'title': serializer.toJson<String?>(title),
+      'sortOrder': serializer.toJson<int>(sortOrder),
+      'targetValue': serializer.toJson<double?>(targetValue),
+      'deltaValue': serializer.toJson<double?>(deltaValue),
+      'durationMinutes': serializer.toJson<int?>(durationMinutes),
+      'isCompleted': serializer.toJson<bool>(isCompleted),
+      'completedAt': serializer.toJson<DateTime?>(completedAt),
+      'recordedDate': serializer.toJson<String?>(recordedDate),
+      'scheduledDate': serializer.toJson<String?>(scheduledDate),
+      'linkedTaskId': serializer.toJson<String?>(linkedTaskId),
+      'metadataJson': serializer.toJson<String>(metadataJson),
+      'createdAt': serializer.toJson<DateTime>(createdAt),
+      'updatedAt': serializer.toJson<DateTime>(updatedAt),
+    };
+  }
+
+  ProjectTrackingRecord copyWith(
+          {String? id,
+          String? projectId,
+          String? blockId,
+          Value<String?> parentRecordId = const Value.absent(),
+          String? recordType,
+          Value<String?> title = const Value.absent(),
+          int? sortOrder,
+          Value<double?> targetValue = const Value.absent(),
+          Value<double?> deltaValue = const Value.absent(),
+          Value<int?> durationMinutes = const Value.absent(),
+          bool? isCompleted,
+          Value<DateTime?> completedAt = const Value.absent(),
+          Value<String?> recordedDate = const Value.absent(),
+          Value<String?> scheduledDate = const Value.absent(),
+          Value<String?> linkedTaskId = const Value.absent(),
+          String? metadataJson,
+          DateTime? createdAt,
+          DateTime? updatedAt}) =>
+      ProjectTrackingRecord(
+        id: id ?? this.id,
+        projectId: projectId ?? this.projectId,
+        blockId: blockId ?? this.blockId,
+        parentRecordId:
+            parentRecordId.present ? parentRecordId.value : this.parentRecordId,
+        recordType: recordType ?? this.recordType,
+        title: title.present ? title.value : this.title,
+        sortOrder: sortOrder ?? this.sortOrder,
+        targetValue: targetValue.present ? targetValue.value : this.targetValue,
+        deltaValue: deltaValue.present ? deltaValue.value : this.deltaValue,
+        durationMinutes: durationMinutes.present
+            ? durationMinutes.value
+            : this.durationMinutes,
+        isCompleted: isCompleted ?? this.isCompleted,
+        completedAt: completedAt.present ? completedAt.value : this.completedAt,
+        recordedDate:
+            recordedDate.present ? recordedDate.value : this.recordedDate,
+        scheduledDate:
+            scheduledDate.present ? scheduledDate.value : this.scheduledDate,
+        linkedTaskId:
+            linkedTaskId.present ? linkedTaskId.value : this.linkedTaskId,
+        metadataJson: metadataJson ?? this.metadataJson,
+        createdAt: createdAt ?? this.createdAt,
+        updatedAt: updatedAt ?? this.updatedAt,
+      );
+  ProjectTrackingRecord copyWithCompanion(
+      ProjectTrackingRecordsCompanion data) {
+    return ProjectTrackingRecord(
+      id: data.id.present ? data.id.value : this.id,
+      projectId: data.projectId.present ? data.projectId.value : this.projectId,
+      blockId: data.blockId.present ? data.blockId.value : this.blockId,
+      parentRecordId: data.parentRecordId.present
+          ? data.parentRecordId.value
+          : this.parentRecordId,
+      recordType:
+          data.recordType.present ? data.recordType.value : this.recordType,
+      title: data.title.present ? data.title.value : this.title,
+      sortOrder: data.sortOrder.present ? data.sortOrder.value : this.sortOrder,
+      targetValue:
+          data.targetValue.present ? data.targetValue.value : this.targetValue,
+      deltaValue:
+          data.deltaValue.present ? data.deltaValue.value : this.deltaValue,
+      durationMinutes: data.durationMinutes.present
+          ? data.durationMinutes.value
+          : this.durationMinutes,
+      isCompleted:
+          data.isCompleted.present ? data.isCompleted.value : this.isCompleted,
+      completedAt:
+          data.completedAt.present ? data.completedAt.value : this.completedAt,
+      recordedDate: data.recordedDate.present
+          ? data.recordedDate.value
+          : this.recordedDate,
+      scheduledDate: data.scheduledDate.present
+          ? data.scheduledDate.value
+          : this.scheduledDate,
+      linkedTaskId: data.linkedTaskId.present
+          ? data.linkedTaskId.value
+          : this.linkedTaskId,
+      metadataJson: data.metadataJson.present
+          ? data.metadataJson.value
+          : this.metadataJson,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ProjectTrackingRecord(')
+          ..write('id: $id, ')
+          ..write('projectId: $projectId, ')
+          ..write('blockId: $blockId, ')
+          ..write('parentRecordId: $parentRecordId, ')
+          ..write('recordType: $recordType, ')
+          ..write('title: $title, ')
+          ..write('sortOrder: $sortOrder, ')
+          ..write('targetValue: $targetValue, ')
+          ..write('deltaValue: $deltaValue, ')
+          ..write('durationMinutes: $durationMinutes, ')
+          ..write('isCompleted: $isCompleted, ')
+          ..write('completedAt: $completedAt, ')
+          ..write('recordedDate: $recordedDate, ')
+          ..write('scheduledDate: $scheduledDate, ')
+          ..write('linkedTaskId: $linkedTaskId, ')
+          ..write('metadataJson: $metadataJson, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+      id,
+      projectId,
+      blockId,
+      parentRecordId,
+      recordType,
+      title,
+      sortOrder,
+      targetValue,
+      deltaValue,
+      durationMinutes,
+      isCompleted,
+      completedAt,
+      recordedDate,
+      scheduledDate,
+      linkedTaskId,
+      metadataJson,
+      createdAt,
+      updatedAt);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is ProjectTrackingRecord &&
+          other.id == this.id &&
+          other.projectId == this.projectId &&
+          other.blockId == this.blockId &&
+          other.parentRecordId == this.parentRecordId &&
+          other.recordType == this.recordType &&
+          other.title == this.title &&
+          other.sortOrder == this.sortOrder &&
+          other.targetValue == this.targetValue &&
+          other.deltaValue == this.deltaValue &&
+          other.durationMinutes == this.durationMinutes &&
+          other.isCompleted == this.isCompleted &&
+          other.completedAt == this.completedAt &&
+          other.recordedDate == this.recordedDate &&
+          other.scheduledDate == this.scheduledDate &&
+          other.linkedTaskId == this.linkedTaskId &&
+          other.metadataJson == this.metadataJson &&
+          other.createdAt == this.createdAt &&
+          other.updatedAt == this.updatedAt);
+}
+
+class ProjectTrackingRecordsCompanion
+    extends UpdateCompanion<ProjectTrackingRecord> {
+  final Value<String> id;
+  final Value<String> projectId;
+  final Value<String> blockId;
+  final Value<String?> parentRecordId;
+  final Value<String> recordType;
+  final Value<String?> title;
+  final Value<int> sortOrder;
+  final Value<double?> targetValue;
+  final Value<double?> deltaValue;
+  final Value<int?> durationMinutes;
+  final Value<bool> isCompleted;
+  final Value<DateTime?> completedAt;
+  final Value<String?> recordedDate;
+  final Value<String?> scheduledDate;
+  final Value<String?> linkedTaskId;
+  final Value<String> metadataJson;
+  final Value<DateTime> createdAt;
+  final Value<DateTime> updatedAt;
+  final Value<int> rowid;
+  const ProjectTrackingRecordsCompanion({
+    this.id = const Value.absent(),
+    this.projectId = const Value.absent(),
+    this.blockId = const Value.absent(),
+    this.parentRecordId = const Value.absent(),
+    this.recordType = const Value.absent(),
+    this.title = const Value.absent(),
+    this.sortOrder = const Value.absent(),
+    this.targetValue = const Value.absent(),
+    this.deltaValue = const Value.absent(),
+    this.durationMinutes = const Value.absent(),
+    this.isCompleted = const Value.absent(),
+    this.completedAt = const Value.absent(),
+    this.recordedDate = const Value.absent(),
+    this.scheduledDate = const Value.absent(),
+    this.linkedTaskId = const Value.absent(),
+    this.metadataJson = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  ProjectTrackingRecordsCompanion.insert({
+    required String id,
+    required String projectId,
+    required String blockId,
+    this.parentRecordId = const Value.absent(),
+    required String recordType,
+    this.title = const Value.absent(),
+    this.sortOrder = const Value.absent(),
+    this.targetValue = const Value.absent(),
+    this.deltaValue = const Value.absent(),
+    this.durationMinutes = const Value.absent(),
+    this.isCompleted = const Value.absent(),
+    this.completedAt = const Value.absent(),
+    this.recordedDate = const Value.absent(),
+    this.scheduledDate = const Value.absent(),
+    this.linkedTaskId = const Value.absent(),
+    this.metadataJson = const Value.absent(),
+    required DateTime createdAt,
+    required DateTime updatedAt,
+    this.rowid = const Value.absent(),
+  })  : id = Value(id),
+        projectId = Value(projectId),
+        blockId = Value(blockId),
+        recordType = Value(recordType),
+        createdAt = Value(createdAt),
+        updatedAt = Value(updatedAt);
+  static Insertable<ProjectTrackingRecord> custom({
+    Expression<String>? id,
+    Expression<String>? projectId,
+    Expression<String>? blockId,
+    Expression<String>? parentRecordId,
+    Expression<String>? recordType,
+    Expression<String>? title,
+    Expression<int>? sortOrder,
+    Expression<double>? targetValue,
+    Expression<double>? deltaValue,
+    Expression<int>? durationMinutes,
+    Expression<bool>? isCompleted,
+    Expression<DateTime>? completedAt,
+    Expression<String>? recordedDate,
+    Expression<String>? scheduledDate,
+    Expression<String>? linkedTaskId,
+    Expression<String>? metadataJson,
+    Expression<DateTime>? createdAt,
+    Expression<DateTime>? updatedAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (projectId != null) 'project_id': projectId,
+      if (blockId != null) 'block_id': blockId,
+      if (parentRecordId != null) 'parent_record_id': parentRecordId,
+      if (recordType != null) 'record_type': recordType,
+      if (title != null) 'title': title,
+      if (sortOrder != null) 'sort_order': sortOrder,
+      if (targetValue != null) 'target_value': targetValue,
+      if (deltaValue != null) 'delta_value': deltaValue,
+      if (durationMinutes != null) 'duration_minutes': durationMinutes,
+      if (isCompleted != null) 'is_completed': isCompleted,
+      if (completedAt != null) 'completed_at': completedAt,
+      if (recordedDate != null) 'recorded_date': recordedDate,
+      if (scheduledDate != null) 'scheduled_date': scheduledDate,
+      if (linkedTaskId != null) 'linked_task_id': linkedTaskId,
+      if (metadataJson != null) 'metadata_json': metadataJson,
+      if (createdAt != null) 'created_at': createdAt,
+      if (updatedAt != null) 'updated_at': updatedAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  ProjectTrackingRecordsCompanion copyWith(
+      {Value<String>? id,
+      Value<String>? projectId,
+      Value<String>? blockId,
+      Value<String?>? parentRecordId,
+      Value<String>? recordType,
+      Value<String?>? title,
+      Value<int>? sortOrder,
+      Value<double?>? targetValue,
+      Value<double?>? deltaValue,
+      Value<int?>? durationMinutes,
+      Value<bool>? isCompleted,
+      Value<DateTime?>? completedAt,
+      Value<String?>? recordedDate,
+      Value<String?>? scheduledDate,
+      Value<String?>? linkedTaskId,
+      Value<String>? metadataJson,
+      Value<DateTime>? createdAt,
+      Value<DateTime>? updatedAt,
+      Value<int>? rowid}) {
+    return ProjectTrackingRecordsCompanion(
+      id: id ?? this.id,
+      projectId: projectId ?? this.projectId,
+      blockId: blockId ?? this.blockId,
+      parentRecordId: parentRecordId ?? this.parentRecordId,
+      recordType: recordType ?? this.recordType,
+      title: title ?? this.title,
+      sortOrder: sortOrder ?? this.sortOrder,
+      targetValue: targetValue ?? this.targetValue,
+      deltaValue: deltaValue ?? this.deltaValue,
+      durationMinutes: durationMinutes ?? this.durationMinutes,
+      isCompleted: isCompleted ?? this.isCompleted,
+      completedAt: completedAt ?? this.completedAt,
+      recordedDate: recordedDate ?? this.recordedDate,
+      scheduledDate: scheduledDate ?? this.scheduledDate,
+      linkedTaskId: linkedTaskId ?? this.linkedTaskId,
+      metadataJson: metadataJson ?? this.metadataJson,
+      createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (projectId.present) {
+      map['project_id'] = Variable<String>(projectId.value);
+    }
+    if (blockId.present) {
+      map['block_id'] = Variable<String>(blockId.value);
+    }
+    if (parentRecordId.present) {
+      map['parent_record_id'] = Variable<String>(parentRecordId.value);
+    }
+    if (recordType.present) {
+      map['record_type'] = Variable<String>(recordType.value);
+    }
+    if (title.present) {
+      map['title'] = Variable<String>(title.value);
+    }
+    if (sortOrder.present) {
+      map['sort_order'] = Variable<int>(sortOrder.value);
+    }
+    if (targetValue.present) {
+      map['target_value'] = Variable<double>(targetValue.value);
+    }
+    if (deltaValue.present) {
+      map['delta_value'] = Variable<double>(deltaValue.value);
+    }
+    if (durationMinutes.present) {
+      map['duration_minutes'] = Variable<int>(durationMinutes.value);
+    }
+    if (isCompleted.present) {
+      map['is_completed'] = Variable<bool>(isCompleted.value);
+    }
+    if (completedAt.present) {
+      map['completed_at'] = Variable<DateTime>(completedAt.value);
+    }
+    if (recordedDate.present) {
+      map['recorded_date'] = Variable<String>(recordedDate.value);
+    }
+    if (scheduledDate.present) {
+      map['scheduled_date'] = Variable<String>(scheduledDate.value);
+    }
+    if (linkedTaskId.present) {
+      map['linked_task_id'] = Variable<String>(linkedTaskId.value);
+    }
+    if (metadataJson.present) {
+      map['metadata_json'] = Variable<String>(metadataJson.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<DateTime>(createdAt.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<DateTime>(updatedAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ProjectTrackingRecordsCompanion(')
+          ..write('id: $id, ')
+          ..write('projectId: $projectId, ')
+          ..write('blockId: $blockId, ')
+          ..write('parentRecordId: $parentRecordId, ')
+          ..write('recordType: $recordType, ')
+          ..write('title: $title, ')
+          ..write('sortOrder: $sortOrder, ')
+          ..write('targetValue: $targetValue, ')
+          ..write('deltaValue: $deltaValue, ')
+          ..write('durationMinutes: $durationMinutes, ')
+          ..write('isCompleted: $isCompleted, ')
+          ..write('completedAt: $completedAt, ')
+          ..write('recordedDate: $recordedDate, ')
+          ..write('scheduledDate: $scheduledDate, ')
+          ..write('linkedTaskId: $linkedTaskId, ')
+          ..write('metadataJson: $metadataJson, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $DailyPlanningEntriesTable extends DailyPlanningEntries
+    with TableInfo<$DailyPlanningEntriesTable, DailyPlanningEntry> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $DailyPlanningEntriesTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+      'id', aliasedName, false,
+      type: DriftSqlType.string, requiredDuringInsert: true);
+  static const VerificationMeta _planDateMeta =
+      const VerificationMeta('planDate');
+  @override
+  late final GeneratedColumn<String> planDate = GeneratedColumn<String>(
+      'plan_date', aliasedName, false,
+      type: DriftSqlType.string, requiredDuringInsert: true);
+  static const VerificationMeta _taskIdMeta = const VerificationMeta('taskId');
+  @override
+  late final GeneratedColumn<String> taskId = GeneratedColumn<String>(
+      'task_id', aliasedName, false,
+      type: DriftSqlType.string,
+      requiredDuringInsert: true,
+      defaultConstraints: GeneratedColumn.constraintIsAlways(
+          'REFERENCES tasks (id) ON DELETE CASCADE'));
+  static const VerificationMeta _actionMeta = const VerificationMeta('action');
+  @override
+  late final GeneratedColumn<String> action = GeneratedColumn<String>(
+      'action', aliasedName, false,
+      type: DriftSqlType.string,
+      requiredDuringInsert: false,
+      defaultValue: const Constant('planned'));
+  static const VerificationMeta _createdAtMeta =
+      const VerificationMeta('createdAt');
+  @override
+  late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
+      'created_at', aliasedName, false,
+      type: DriftSqlType.dateTime, requiredDuringInsert: true);
+  static const VerificationMeta _updatedAtMeta =
+      const VerificationMeta('updatedAt');
+  @override
+  late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
+      'updated_at', aliasedName, true,
+      type: DriftSqlType.dateTime, requiredDuringInsert: false);
+  @override
+  List<GeneratedColumn> get $columns =>
+      [id, planDate, taskId, action, createdAt, updatedAt];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'daily_planning_entries';
+  @override
+  VerificationContext validateIntegrity(Insertable<DailyPlanningEntry> instance,
+      {bool isInserting = false}) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('plan_date')) {
+      context.handle(_planDateMeta,
+          planDate.isAcceptableOrUnknown(data['plan_date']!, _planDateMeta));
+    } else if (isInserting) {
+      context.missing(_planDateMeta);
+    }
+    if (data.containsKey('task_id')) {
+      context.handle(_taskIdMeta,
+          taskId.isAcceptableOrUnknown(data['task_id']!, _taskIdMeta));
+    } else if (isInserting) {
+      context.missing(_taskIdMeta);
+    }
+    if (data.containsKey('action')) {
+      context.handle(_actionMeta,
+          action.isAcceptableOrUnknown(data['action']!, _actionMeta));
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(_createdAtMeta,
+          createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta));
+    } else if (isInserting) {
+      context.missing(_createdAtMeta);
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(_updatedAtMeta,
+          updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta));
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  List<Set<GeneratedColumn>> get uniqueKeys => [
+        {taskId, planDate},
+      ];
+  @override
+  DailyPlanningEntry map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return DailyPlanningEntry(
+      id: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}id'])!,
+      planDate: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}plan_date'])!,
+      taskId: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}task_id'])!,
+      action: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}action'])!,
+      createdAt: attachedDatabase.typeMapping
+          .read(DriftSqlType.dateTime, data['${effectivePrefix}created_at'])!,
+      updatedAt: attachedDatabase.typeMapping
+          .read(DriftSqlType.dateTime, data['${effectivePrefix}updated_at']),
+    );
+  }
+
+  @override
+  $DailyPlanningEntriesTable createAlias(String alias) {
+    return $DailyPlanningEntriesTable(attachedDatabase, alias);
+  }
+}
+
+class DailyPlanningEntry extends DataClass
+    implements Insertable<DailyPlanningEntry> {
+  final String id;
+  final String planDate;
+  final String taskId;
+  final String action;
+  final DateTime createdAt;
+  final DateTime? updatedAt;
+  const DailyPlanningEntry(
+      {required this.id,
+      required this.planDate,
+      required this.taskId,
+      required this.action,
+      required this.createdAt,
+      this.updatedAt});
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['plan_date'] = Variable<String>(planDate);
+    map['task_id'] = Variable<String>(taskId);
+    map['action'] = Variable<String>(action);
+    map['created_at'] = Variable<DateTime>(createdAt);
+    if (!nullToAbsent || updatedAt != null) {
+      map['updated_at'] = Variable<DateTime>(updatedAt);
+    }
+    return map;
+  }
+
+  DailyPlanningEntriesCompanion toCompanion(bool nullToAbsent) {
+    return DailyPlanningEntriesCompanion(
+      id: Value(id),
+      planDate: Value(planDate),
+      taskId: Value(taskId),
+      action: Value(action),
+      createdAt: Value(createdAt),
+      updatedAt: updatedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(updatedAt),
+    );
+  }
+
+  factory DailyPlanningEntry.fromJson(Map<String, dynamic> json,
+      {ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return DailyPlanningEntry(
+      id: serializer.fromJson<String>(json['id']),
+      planDate: serializer.fromJson<String>(json['planDate']),
+      taskId: serializer.fromJson<String>(json['taskId']),
+      action: serializer.fromJson<String>(json['action']),
+      createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+      updatedAt: serializer.fromJson<DateTime?>(json['updatedAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'planDate': serializer.toJson<String>(planDate),
+      'taskId': serializer.toJson<String>(taskId),
+      'action': serializer.toJson<String>(action),
+      'createdAt': serializer.toJson<DateTime>(createdAt),
+      'updatedAt': serializer.toJson<DateTime?>(updatedAt),
+    };
+  }
+
+  DailyPlanningEntry copyWith(
+          {String? id,
+          String? planDate,
+          String? taskId,
+          String? action,
+          DateTime? createdAt,
+          Value<DateTime?> updatedAt = const Value.absent()}) =>
+      DailyPlanningEntry(
+        id: id ?? this.id,
+        planDate: planDate ?? this.planDate,
+        taskId: taskId ?? this.taskId,
+        action: action ?? this.action,
+        createdAt: createdAt ?? this.createdAt,
+        updatedAt: updatedAt.present ? updatedAt.value : this.updatedAt,
+      );
+  DailyPlanningEntry copyWithCompanion(DailyPlanningEntriesCompanion data) {
+    return DailyPlanningEntry(
+      id: data.id.present ? data.id.value : this.id,
+      planDate: data.planDate.present ? data.planDate.value : this.planDate,
+      taskId: data.taskId.present ? data.taskId.value : this.taskId,
+      action: data.action.present ? data.action.value : this.action,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('DailyPlanningEntry(')
+          ..write('id: $id, ')
+          ..write('planDate: $planDate, ')
+          ..write('taskId: $taskId, ')
+          ..write('action: $action, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode =>
+      Object.hash(id, planDate, taskId, action, createdAt, updatedAt);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is DailyPlanningEntry &&
+          other.id == this.id &&
+          other.planDate == this.planDate &&
+          other.taskId == this.taskId &&
+          other.action == this.action &&
+          other.createdAt == this.createdAt &&
+          other.updatedAt == this.updatedAt);
+}
+
+class DailyPlanningEntriesCompanion
+    extends UpdateCompanion<DailyPlanningEntry> {
+  final Value<String> id;
+  final Value<String> planDate;
+  final Value<String> taskId;
+  final Value<String> action;
+  final Value<DateTime> createdAt;
+  final Value<DateTime?> updatedAt;
+  final Value<int> rowid;
+  const DailyPlanningEntriesCompanion({
+    this.id = const Value.absent(),
+    this.planDate = const Value.absent(),
+    this.taskId = const Value.absent(),
+    this.action = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  DailyPlanningEntriesCompanion.insert({
+    required String id,
+    required String planDate,
+    required String taskId,
+    this.action = const Value.absent(),
+    required DateTime createdAt,
+    this.updatedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  })  : id = Value(id),
+        planDate = Value(planDate),
+        taskId = Value(taskId),
+        createdAt = Value(createdAt);
+  static Insertable<DailyPlanningEntry> custom({
+    Expression<String>? id,
+    Expression<String>? planDate,
+    Expression<String>? taskId,
+    Expression<String>? action,
+    Expression<DateTime>? createdAt,
+    Expression<DateTime>? updatedAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (planDate != null) 'plan_date': planDate,
+      if (taskId != null) 'task_id': taskId,
+      if (action != null) 'action': action,
+      if (createdAt != null) 'created_at': createdAt,
+      if (updatedAt != null) 'updated_at': updatedAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  DailyPlanningEntriesCompanion copyWith(
+      {Value<String>? id,
+      Value<String>? planDate,
+      Value<String>? taskId,
+      Value<String>? action,
+      Value<DateTime>? createdAt,
+      Value<DateTime?>? updatedAt,
+      Value<int>? rowid}) {
+    return DailyPlanningEntriesCompanion(
+      id: id ?? this.id,
+      planDate: planDate ?? this.planDate,
+      taskId: taskId ?? this.taskId,
+      action: action ?? this.action,
+      createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (planDate.present) {
+      map['plan_date'] = Variable<String>(planDate.value);
+    }
+    if (taskId.present) {
+      map['task_id'] = Variable<String>(taskId.value);
+    }
+    if (action.present) {
+      map['action'] = Variable<String>(action.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<DateTime>(createdAt.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<DateTime>(updatedAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('DailyPlanningEntriesCompanion(')
+          ..write('id: $id, ')
+          ..write('planDate: $planDate, ')
+          ..write('taskId: $taskId, ')
+          ..write('action: $action, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $DailyRhythmDaysTable extends DailyRhythmDays
+    with TableInfo<$DailyRhythmDaysTable, DailyRhythmDay> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $DailyRhythmDaysTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _dateIsoMeta =
+      const VerificationMeta('dateIso');
+  @override
+  late final GeneratedColumn<String> dateIso = GeneratedColumn<String>(
+      'date_iso', aliasedName, false,
+      type: DriftSqlType.string, requiredDuringInsert: true);
+  static const VerificationMeta _bibleStudyDoneMeta =
+      const VerificationMeta('bibleStudyDone');
+  @override
+  late final GeneratedColumn<bool> bibleStudyDone = GeneratedColumn<bool>(
+      'bible_study_done', aliasedName, false,
+      type: DriftSqlType.bool,
+      requiredDuringInsert: false,
+      defaultConstraints: GeneratedColumn.constraintIsAlways(
+          'CHECK ("bible_study_done" IN (0, 1))'),
+      defaultValue: const Constant(false));
+  static const VerificationMeta _bibleStudyCompletedAtMeta =
+      const VerificationMeta('bibleStudyCompletedAt');
+  @override
+  late final GeneratedColumn<DateTime> bibleStudyCompletedAt =
+      GeneratedColumn<DateTime>('bible_study_completed_at', aliasedName, true,
+          type: DriftSqlType.dateTime, requiredDuringInsert: false);
+  static const VerificationMeta _prayerDoneMeta =
+      const VerificationMeta('prayerDone');
+  @override
+  late final GeneratedColumn<bool> prayerDone = GeneratedColumn<bool>(
+      'prayer_done', aliasedName, false,
+      type: DriftSqlType.bool,
+      requiredDuringInsert: false,
+      defaultConstraints:
+          GeneratedColumn.constraintIsAlways('CHECK ("prayer_done" IN (0, 1))'),
+      defaultValue: const Constant(false));
+  static const VerificationMeta _prayerCompletedAtMeta =
+      const VerificationMeta('prayerCompletedAt');
+  @override
+  late final GeneratedColumn<DateTime> prayerCompletedAt =
+      GeneratedColumn<DateTime>('prayer_completed_at', aliasedName, true,
+          type: DriftSqlType.dateTime, requiredDuringInsert: false);
+  static const VerificationMeta _taskReviewConfirmedMeta =
+      const VerificationMeta('taskReviewConfirmed');
+  @override
+  late final GeneratedColumn<bool> taskReviewConfirmed = GeneratedColumn<bool>(
+      'task_review_confirmed', aliasedName, false,
+      type: DriftSqlType.bool,
+      requiredDuringInsert: false,
+      defaultConstraints: GeneratedColumn.constraintIsAlways(
+          'CHECK ("task_review_confirmed" IN (0, 1))'),
+      defaultValue: const Constant(false));
+  static const VerificationMeta _taskReviewedAtMeta =
+      const VerificationMeta('taskReviewedAt');
+  @override
+  late final GeneratedColumn<DateTime> taskReviewedAt =
+      GeneratedColumn<DateTime>('task_reviewed_at', aliasedName, true,
+          type: DriftSqlType.dateTime, requiredDuringInsert: false);
+  static const VerificationMeta _taskReviewEvidenceJsonMeta =
+      const VerificationMeta('taskReviewEvidenceJson');
+  @override
+  late final GeneratedColumn<String> taskReviewEvidenceJson =
+      GeneratedColumn<String>('task_review_evidence_json', aliasedName, true,
+          type: DriftSqlType.string, requiredDuringInsert: false);
+  static const VerificationMeta _financeCloseStatusMeta =
+      const VerificationMeta('financeCloseStatus');
+  @override
+  late final GeneratedColumn<String> financeCloseStatus =
+      GeneratedColumn<String>('finance_close_status', aliasedName, false,
+          type: DriftSqlType.string,
+          requiredDuringInsert: false,
+          defaultValue: const Constant('open'));
+  static const VerificationMeta _financeClosedAtMeta =
+      const VerificationMeta('financeClosedAt');
+  @override
+  late final GeneratedColumn<DateTime> financeClosedAt =
+      GeneratedColumn<DateTime>('finance_closed_at', aliasedName, true,
+          type: DriftSqlType.dateTime, requiredDuringInsert: false);
+  static const VerificationMeta _updatedAtMeta =
+      const VerificationMeta('updatedAt');
+  @override
+  late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
+      'updated_at', aliasedName, false,
+      type: DriftSqlType.dateTime, requiredDuringInsert: true);
+  @override
+  List<GeneratedColumn> get $columns => [
+        dateIso,
+        bibleStudyDone,
+        bibleStudyCompletedAt,
+        prayerDone,
+        prayerCompletedAt,
+        taskReviewConfirmed,
+        taskReviewedAt,
+        taskReviewEvidenceJson,
+        financeCloseStatus,
+        financeClosedAt,
+        updatedAt
+      ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'daily_rhythm_days';
+  @override
+  VerificationContext validateIntegrity(Insertable<DailyRhythmDay> instance,
+      {bool isInserting = false}) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('date_iso')) {
+      context.handle(_dateIsoMeta,
+          dateIso.isAcceptableOrUnknown(data['date_iso']!, _dateIsoMeta));
+    } else if (isInserting) {
+      context.missing(_dateIsoMeta);
+    }
+    if (data.containsKey('bible_study_done')) {
+      context.handle(
+          _bibleStudyDoneMeta,
+          bibleStudyDone.isAcceptableOrUnknown(
+              data['bible_study_done']!, _bibleStudyDoneMeta));
+    }
+    if (data.containsKey('bible_study_completed_at')) {
+      context.handle(
+          _bibleStudyCompletedAtMeta,
+          bibleStudyCompletedAt.isAcceptableOrUnknown(
+              data['bible_study_completed_at']!, _bibleStudyCompletedAtMeta));
+    }
+    if (data.containsKey('prayer_done')) {
+      context.handle(
+          _prayerDoneMeta,
+          prayerDone.isAcceptableOrUnknown(
+              data['prayer_done']!, _prayerDoneMeta));
+    }
+    if (data.containsKey('prayer_completed_at')) {
+      context.handle(
+          _prayerCompletedAtMeta,
+          prayerCompletedAt.isAcceptableOrUnknown(
+              data['prayer_completed_at']!, _prayerCompletedAtMeta));
+    }
+    if (data.containsKey('task_review_confirmed')) {
+      context.handle(
+          _taskReviewConfirmedMeta,
+          taskReviewConfirmed.isAcceptableOrUnknown(
+              data['task_review_confirmed']!, _taskReviewConfirmedMeta));
+    }
+    if (data.containsKey('task_reviewed_at')) {
+      context.handle(
+          _taskReviewedAtMeta,
+          taskReviewedAt.isAcceptableOrUnknown(
+              data['task_reviewed_at']!, _taskReviewedAtMeta));
+    }
+    if (data.containsKey('task_review_evidence_json')) {
+      context.handle(
+          _taskReviewEvidenceJsonMeta,
+          taskReviewEvidenceJson.isAcceptableOrUnknown(
+              data['task_review_evidence_json']!, _taskReviewEvidenceJsonMeta));
+    }
+    if (data.containsKey('finance_close_status')) {
+      context.handle(
+          _financeCloseStatusMeta,
+          financeCloseStatus.isAcceptableOrUnknown(
+              data['finance_close_status']!, _financeCloseStatusMeta));
+    }
+    if (data.containsKey('finance_closed_at')) {
+      context.handle(
+          _financeClosedAtMeta,
+          financeClosedAt.isAcceptableOrUnknown(
+              data['finance_closed_at']!, _financeClosedAtMeta));
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(_updatedAtMeta,
+          updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta));
+    } else if (isInserting) {
+      context.missing(_updatedAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {dateIso};
+  @override
+  DailyRhythmDay map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return DailyRhythmDay(
+      dateIso: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}date_iso'])!,
+      bibleStudyDone: attachedDatabase.typeMapping
+          .read(DriftSqlType.bool, data['${effectivePrefix}bible_study_done'])!,
+      bibleStudyCompletedAt: attachedDatabase.typeMapping.read(
+          DriftSqlType.dateTime,
+          data['${effectivePrefix}bible_study_completed_at']),
+      prayerDone: attachedDatabase.typeMapping
+          .read(DriftSqlType.bool, data['${effectivePrefix}prayer_done'])!,
+      prayerCompletedAt: attachedDatabase.typeMapping.read(
+          DriftSqlType.dateTime, data['${effectivePrefix}prayer_completed_at']),
+      taskReviewConfirmed: attachedDatabase.typeMapping.read(
+          DriftSqlType.bool, data['${effectivePrefix}task_review_confirmed'])!,
+      taskReviewedAt: attachedDatabase.typeMapping.read(
+          DriftSqlType.dateTime, data['${effectivePrefix}task_reviewed_at']),
+      taskReviewEvidenceJson: attachedDatabase.typeMapping.read(
+          DriftSqlType.string,
+          data['${effectivePrefix}task_review_evidence_json']),
+      financeCloseStatus: attachedDatabase.typeMapping.read(
+          DriftSqlType.string, data['${effectivePrefix}finance_close_status'])!,
+      financeClosedAt: attachedDatabase.typeMapping.read(
+          DriftSqlType.dateTime, data['${effectivePrefix}finance_closed_at']),
+      updatedAt: attachedDatabase.typeMapping
+          .read(DriftSqlType.dateTime, data['${effectivePrefix}updated_at'])!,
+    );
+  }
+
+  @override
+  $DailyRhythmDaysTable createAlias(String alias) {
+    return $DailyRhythmDaysTable(attachedDatabase, alias);
+  }
+}
+
+class DailyRhythmDay extends DataClass implements Insertable<DailyRhythmDay> {
+  final String dateIso;
+  final bool bibleStudyDone;
+  final DateTime? bibleStudyCompletedAt;
+  final bool prayerDone;
+  final DateTime? prayerCompletedAt;
+  final bool taskReviewConfirmed;
+  final DateTime? taskReviewedAt;
+  final String? taskReviewEvidenceJson;
+  final String financeCloseStatus;
+  final DateTime? financeClosedAt;
+  final DateTime updatedAt;
+  const DailyRhythmDay(
+      {required this.dateIso,
+      required this.bibleStudyDone,
+      this.bibleStudyCompletedAt,
+      required this.prayerDone,
+      this.prayerCompletedAt,
+      required this.taskReviewConfirmed,
+      this.taskReviewedAt,
+      this.taskReviewEvidenceJson,
+      required this.financeCloseStatus,
+      this.financeClosedAt,
+      required this.updatedAt});
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['date_iso'] = Variable<String>(dateIso);
+    map['bible_study_done'] = Variable<bool>(bibleStudyDone);
+    if (!nullToAbsent || bibleStudyCompletedAt != null) {
+      map['bible_study_completed_at'] =
+          Variable<DateTime>(bibleStudyCompletedAt);
+    }
+    map['prayer_done'] = Variable<bool>(prayerDone);
+    if (!nullToAbsent || prayerCompletedAt != null) {
+      map['prayer_completed_at'] = Variable<DateTime>(prayerCompletedAt);
+    }
+    map['task_review_confirmed'] = Variable<bool>(taskReviewConfirmed);
+    if (!nullToAbsent || taskReviewedAt != null) {
+      map['task_reviewed_at'] = Variable<DateTime>(taskReviewedAt);
+    }
+    if (!nullToAbsent || taskReviewEvidenceJson != null) {
+      map['task_review_evidence_json'] =
+          Variable<String>(taskReviewEvidenceJson);
+    }
+    map['finance_close_status'] = Variable<String>(financeCloseStatus);
+    if (!nullToAbsent || financeClosedAt != null) {
+      map['finance_closed_at'] = Variable<DateTime>(financeClosedAt);
+    }
+    map['updated_at'] = Variable<DateTime>(updatedAt);
+    return map;
+  }
+
+  DailyRhythmDaysCompanion toCompanion(bool nullToAbsent) {
+    return DailyRhythmDaysCompanion(
+      dateIso: Value(dateIso),
+      bibleStudyDone: Value(bibleStudyDone),
+      bibleStudyCompletedAt: bibleStudyCompletedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(bibleStudyCompletedAt),
+      prayerDone: Value(prayerDone),
+      prayerCompletedAt: prayerCompletedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(prayerCompletedAt),
+      taskReviewConfirmed: Value(taskReviewConfirmed),
+      taskReviewedAt: taskReviewedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(taskReviewedAt),
+      taskReviewEvidenceJson: taskReviewEvidenceJson == null && nullToAbsent
+          ? const Value.absent()
+          : Value(taskReviewEvidenceJson),
+      financeCloseStatus: Value(financeCloseStatus),
+      financeClosedAt: financeClosedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(financeClosedAt),
+      updatedAt: Value(updatedAt),
+    );
+  }
+
+  factory DailyRhythmDay.fromJson(Map<String, dynamic> json,
+      {ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return DailyRhythmDay(
+      dateIso: serializer.fromJson<String>(json['dateIso']),
+      bibleStudyDone: serializer.fromJson<bool>(json['bibleStudyDone']),
+      bibleStudyCompletedAt:
+          serializer.fromJson<DateTime?>(json['bibleStudyCompletedAt']),
+      prayerDone: serializer.fromJson<bool>(json['prayerDone']),
+      prayerCompletedAt:
+          serializer.fromJson<DateTime?>(json['prayerCompletedAt']),
+      taskReviewConfirmed:
+          serializer.fromJson<bool>(json['taskReviewConfirmed']),
+      taskReviewedAt: serializer.fromJson<DateTime?>(json['taskReviewedAt']),
+      taskReviewEvidenceJson:
+          serializer.fromJson<String?>(json['taskReviewEvidenceJson']),
+      financeCloseStatus:
+          serializer.fromJson<String>(json['financeCloseStatus']),
+      financeClosedAt: serializer.fromJson<DateTime?>(json['financeClosedAt']),
+      updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'dateIso': serializer.toJson<String>(dateIso),
+      'bibleStudyDone': serializer.toJson<bool>(bibleStudyDone),
+      'bibleStudyCompletedAt':
+          serializer.toJson<DateTime?>(bibleStudyCompletedAt),
+      'prayerDone': serializer.toJson<bool>(prayerDone),
+      'prayerCompletedAt': serializer.toJson<DateTime?>(prayerCompletedAt),
+      'taskReviewConfirmed': serializer.toJson<bool>(taskReviewConfirmed),
+      'taskReviewedAt': serializer.toJson<DateTime?>(taskReviewedAt),
+      'taskReviewEvidenceJson':
+          serializer.toJson<String?>(taskReviewEvidenceJson),
+      'financeCloseStatus': serializer.toJson<String>(financeCloseStatus),
+      'financeClosedAt': serializer.toJson<DateTime?>(financeClosedAt),
+      'updatedAt': serializer.toJson<DateTime>(updatedAt),
+    };
+  }
+
+  DailyRhythmDay copyWith(
+          {String? dateIso,
+          bool? bibleStudyDone,
+          Value<DateTime?> bibleStudyCompletedAt = const Value.absent(),
+          bool? prayerDone,
+          Value<DateTime?> prayerCompletedAt = const Value.absent(),
+          bool? taskReviewConfirmed,
+          Value<DateTime?> taskReviewedAt = const Value.absent(),
+          Value<String?> taskReviewEvidenceJson = const Value.absent(),
+          String? financeCloseStatus,
+          Value<DateTime?> financeClosedAt = const Value.absent(),
+          DateTime? updatedAt}) =>
+      DailyRhythmDay(
+        dateIso: dateIso ?? this.dateIso,
+        bibleStudyDone: bibleStudyDone ?? this.bibleStudyDone,
+        bibleStudyCompletedAt: bibleStudyCompletedAt.present
+            ? bibleStudyCompletedAt.value
+            : this.bibleStudyCompletedAt,
+        prayerDone: prayerDone ?? this.prayerDone,
+        prayerCompletedAt: prayerCompletedAt.present
+            ? prayerCompletedAt.value
+            : this.prayerCompletedAt,
+        taskReviewConfirmed: taskReviewConfirmed ?? this.taskReviewConfirmed,
+        taskReviewedAt:
+            taskReviewedAt.present ? taskReviewedAt.value : this.taskReviewedAt,
+        taskReviewEvidenceJson: taskReviewEvidenceJson.present
+            ? taskReviewEvidenceJson.value
+            : this.taskReviewEvidenceJson,
+        financeCloseStatus: financeCloseStatus ?? this.financeCloseStatus,
+        financeClosedAt: financeClosedAt.present
+            ? financeClosedAt.value
+            : this.financeClosedAt,
+        updatedAt: updatedAt ?? this.updatedAt,
+      );
+  DailyRhythmDay copyWithCompanion(DailyRhythmDaysCompanion data) {
+    return DailyRhythmDay(
+      dateIso: data.dateIso.present ? data.dateIso.value : this.dateIso,
+      bibleStudyDone: data.bibleStudyDone.present
+          ? data.bibleStudyDone.value
+          : this.bibleStudyDone,
+      bibleStudyCompletedAt: data.bibleStudyCompletedAt.present
+          ? data.bibleStudyCompletedAt.value
+          : this.bibleStudyCompletedAt,
+      prayerDone:
+          data.prayerDone.present ? data.prayerDone.value : this.prayerDone,
+      prayerCompletedAt: data.prayerCompletedAt.present
+          ? data.prayerCompletedAt.value
+          : this.prayerCompletedAt,
+      taskReviewConfirmed: data.taskReviewConfirmed.present
+          ? data.taskReviewConfirmed.value
+          : this.taskReviewConfirmed,
+      taskReviewedAt: data.taskReviewedAt.present
+          ? data.taskReviewedAt.value
+          : this.taskReviewedAt,
+      taskReviewEvidenceJson: data.taskReviewEvidenceJson.present
+          ? data.taskReviewEvidenceJson.value
+          : this.taskReviewEvidenceJson,
+      financeCloseStatus: data.financeCloseStatus.present
+          ? data.financeCloseStatus.value
+          : this.financeCloseStatus,
+      financeClosedAt: data.financeClosedAt.present
+          ? data.financeClosedAt.value
+          : this.financeClosedAt,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('DailyRhythmDay(')
+          ..write('dateIso: $dateIso, ')
+          ..write('bibleStudyDone: $bibleStudyDone, ')
+          ..write('bibleStudyCompletedAt: $bibleStudyCompletedAt, ')
+          ..write('prayerDone: $prayerDone, ')
+          ..write('prayerCompletedAt: $prayerCompletedAt, ')
+          ..write('taskReviewConfirmed: $taskReviewConfirmed, ')
+          ..write('taskReviewedAt: $taskReviewedAt, ')
+          ..write('taskReviewEvidenceJson: $taskReviewEvidenceJson, ')
+          ..write('financeCloseStatus: $financeCloseStatus, ')
+          ..write('financeClosedAt: $financeClosedAt, ')
+          ..write('updatedAt: $updatedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+      dateIso,
+      bibleStudyDone,
+      bibleStudyCompletedAt,
+      prayerDone,
+      prayerCompletedAt,
+      taskReviewConfirmed,
+      taskReviewedAt,
+      taskReviewEvidenceJson,
+      financeCloseStatus,
+      financeClosedAt,
+      updatedAt);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is DailyRhythmDay &&
+          other.dateIso == this.dateIso &&
+          other.bibleStudyDone == this.bibleStudyDone &&
+          other.bibleStudyCompletedAt == this.bibleStudyCompletedAt &&
+          other.prayerDone == this.prayerDone &&
+          other.prayerCompletedAt == this.prayerCompletedAt &&
+          other.taskReviewConfirmed == this.taskReviewConfirmed &&
+          other.taskReviewedAt == this.taskReviewedAt &&
+          other.taskReviewEvidenceJson == this.taskReviewEvidenceJson &&
+          other.financeCloseStatus == this.financeCloseStatus &&
+          other.financeClosedAt == this.financeClosedAt &&
+          other.updatedAt == this.updatedAt);
+}
+
+class DailyRhythmDaysCompanion extends UpdateCompanion<DailyRhythmDay> {
+  final Value<String> dateIso;
+  final Value<bool> bibleStudyDone;
+  final Value<DateTime?> bibleStudyCompletedAt;
+  final Value<bool> prayerDone;
+  final Value<DateTime?> prayerCompletedAt;
+  final Value<bool> taskReviewConfirmed;
+  final Value<DateTime?> taskReviewedAt;
+  final Value<String?> taskReviewEvidenceJson;
+  final Value<String> financeCloseStatus;
+  final Value<DateTime?> financeClosedAt;
+  final Value<DateTime> updatedAt;
+  final Value<int> rowid;
+  const DailyRhythmDaysCompanion({
+    this.dateIso = const Value.absent(),
+    this.bibleStudyDone = const Value.absent(),
+    this.bibleStudyCompletedAt = const Value.absent(),
+    this.prayerDone = const Value.absent(),
+    this.prayerCompletedAt = const Value.absent(),
+    this.taskReviewConfirmed = const Value.absent(),
+    this.taskReviewedAt = const Value.absent(),
+    this.taskReviewEvidenceJson = const Value.absent(),
+    this.financeCloseStatus = const Value.absent(),
+    this.financeClosedAt = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  DailyRhythmDaysCompanion.insert({
+    required String dateIso,
+    this.bibleStudyDone = const Value.absent(),
+    this.bibleStudyCompletedAt = const Value.absent(),
+    this.prayerDone = const Value.absent(),
+    this.prayerCompletedAt = const Value.absent(),
+    this.taskReviewConfirmed = const Value.absent(),
+    this.taskReviewedAt = const Value.absent(),
+    this.taskReviewEvidenceJson = const Value.absent(),
+    this.financeCloseStatus = const Value.absent(),
+    this.financeClosedAt = const Value.absent(),
+    required DateTime updatedAt,
+    this.rowid = const Value.absent(),
+  })  : dateIso = Value(dateIso),
+        updatedAt = Value(updatedAt);
+  static Insertable<DailyRhythmDay> custom({
+    Expression<String>? dateIso,
+    Expression<bool>? bibleStudyDone,
+    Expression<DateTime>? bibleStudyCompletedAt,
+    Expression<bool>? prayerDone,
+    Expression<DateTime>? prayerCompletedAt,
+    Expression<bool>? taskReviewConfirmed,
+    Expression<DateTime>? taskReviewedAt,
+    Expression<String>? taskReviewEvidenceJson,
+    Expression<String>? financeCloseStatus,
+    Expression<DateTime>? financeClosedAt,
+    Expression<DateTime>? updatedAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (dateIso != null) 'date_iso': dateIso,
+      if (bibleStudyDone != null) 'bible_study_done': bibleStudyDone,
+      if (bibleStudyCompletedAt != null)
+        'bible_study_completed_at': bibleStudyCompletedAt,
+      if (prayerDone != null) 'prayer_done': prayerDone,
+      if (prayerCompletedAt != null) 'prayer_completed_at': prayerCompletedAt,
+      if (taskReviewConfirmed != null)
+        'task_review_confirmed': taskReviewConfirmed,
+      if (taskReviewedAt != null) 'task_reviewed_at': taskReviewedAt,
+      if (taskReviewEvidenceJson != null)
+        'task_review_evidence_json': taskReviewEvidenceJson,
+      if (financeCloseStatus != null)
+        'finance_close_status': financeCloseStatus,
+      if (financeClosedAt != null) 'finance_closed_at': financeClosedAt,
+      if (updatedAt != null) 'updated_at': updatedAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  DailyRhythmDaysCompanion copyWith(
+      {Value<String>? dateIso,
+      Value<bool>? bibleStudyDone,
+      Value<DateTime?>? bibleStudyCompletedAt,
+      Value<bool>? prayerDone,
+      Value<DateTime?>? prayerCompletedAt,
+      Value<bool>? taskReviewConfirmed,
+      Value<DateTime?>? taskReviewedAt,
+      Value<String?>? taskReviewEvidenceJson,
+      Value<String>? financeCloseStatus,
+      Value<DateTime?>? financeClosedAt,
+      Value<DateTime>? updatedAt,
+      Value<int>? rowid}) {
+    return DailyRhythmDaysCompanion(
+      dateIso: dateIso ?? this.dateIso,
+      bibleStudyDone: bibleStudyDone ?? this.bibleStudyDone,
+      bibleStudyCompletedAt:
+          bibleStudyCompletedAt ?? this.bibleStudyCompletedAt,
+      prayerDone: prayerDone ?? this.prayerDone,
+      prayerCompletedAt: prayerCompletedAt ?? this.prayerCompletedAt,
+      taskReviewConfirmed: taskReviewConfirmed ?? this.taskReviewConfirmed,
+      taskReviewedAt: taskReviewedAt ?? this.taskReviewedAt,
+      taskReviewEvidenceJson:
+          taskReviewEvidenceJson ?? this.taskReviewEvidenceJson,
+      financeCloseStatus: financeCloseStatus ?? this.financeCloseStatus,
+      financeClosedAt: financeClosedAt ?? this.financeClosedAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (dateIso.present) {
+      map['date_iso'] = Variable<String>(dateIso.value);
+    }
+    if (bibleStudyDone.present) {
+      map['bible_study_done'] = Variable<bool>(bibleStudyDone.value);
+    }
+    if (bibleStudyCompletedAt.present) {
+      map['bible_study_completed_at'] =
+          Variable<DateTime>(bibleStudyCompletedAt.value);
+    }
+    if (prayerDone.present) {
+      map['prayer_done'] = Variable<bool>(prayerDone.value);
+    }
+    if (prayerCompletedAt.present) {
+      map['prayer_completed_at'] = Variable<DateTime>(prayerCompletedAt.value);
+    }
+    if (taskReviewConfirmed.present) {
+      map['task_review_confirmed'] = Variable<bool>(taskReviewConfirmed.value);
+    }
+    if (taskReviewedAt.present) {
+      map['task_reviewed_at'] = Variable<DateTime>(taskReviewedAt.value);
+    }
+    if (taskReviewEvidenceJson.present) {
+      map['task_review_evidence_json'] =
+          Variable<String>(taskReviewEvidenceJson.value);
+    }
+    if (financeCloseStatus.present) {
+      map['finance_close_status'] = Variable<String>(financeCloseStatus.value);
+    }
+    if (financeClosedAt.present) {
+      map['finance_closed_at'] = Variable<DateTime>(financeClosedAt.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<DateTime>(updatedAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('DailyRhythmDaysCompanion(')
+          ..write('dateIso: $dateIso, ')
+          ..write('bibleStudyDone: $bibleStudyDone, ')
+          ..write('bibleStudyCompletedAt: $bibleStudyCompletedAt, ')
+          ..write('prayerDone: $prayerDone, ')
+          ..write('prayerCompletedAt: $prayerCompletedAt, ')
+          ..write('taskReviewConfirmed: $taskReviewConfirmed, ')
+          ..write('taskReviewedAt: $taskReviewedAt, ')
+          ..write('taskReviewEvidenceJson: $taskReviewEvidenceJson, ')
+          ..write('financeCloseStatus: $financeCloseStatus, ')
+          ..write('financeClosedAt: $financeClosedAt, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $SmsDraftsTableTable extends SmsDraftsTable
+    with TableInfo<$SmsDraftsTableTable, SmsDraftsTableData> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $SmsDraftsTableTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+      'id', aliasedName, false,
+      type: DriftSqlType.string, requiredDuringInsert: true);
+  static const VerificationMeta _providerMeta =
+      const VerificationMeta('provider');
+  @override
+  late final GeneratedColumn<String> provider = GeneratedColumn<String>(
+      'provider', aliasedName, false,
+      type: DriftSqlType.string, requiredDuringInsert: true);
+  static const VerificationMeta _fingerprintMeta =
+      const VerificationMeta('fingerprint');
+  @override
+  late final GeneratedColumn<String> fingerprint = GeneratedColumn<String>(
+      'fingerprint', aliasedName, false,
+      type: DriftSqlType.string, requiredDuringInsert: true);
+  static const VerificationMeta _transactionReferenceMeta =
+      const VerificationMeta('transactionReference');
+  @override
+  late final GeneratedColumn<String> transactionReference =
+      GeneratedColumn<String>('transaction_reference', aliasedName, true,
+          type: DriftSqlType.string, requiredDuringInsert: false);
+  static const VerificationMeta _receiptUrlMeta =
+      const VerificationMeta('receiptUrl');
+  @override
+  late final GeneratedColumn<String> receiptUrl = GeneratedColumn<String>(
+      'receipt_url', aliasedName, true,
+      type: DriftSqlType.string, requiredDuringInsert: false);
+  static const VerificationMeta _suggestedTypeMeta =
+      const VerificationMeta('suggestedType');
+  @override
+  late final GeneratedColumn<String> suggestedType = GeneratedColumn<String>(
+      'suggested_type', aliasedName, false,
+      type: DriftSqlType.string,
+      requiredDuringInsert: false,
+      defaultValue: const Constant('unknown'));
+  static const VerificationMeta _directionMeta =
+      const VerificationMeta('direction');
+  @override
+  late final GeneratedColumn<String> direction = GeneratedColumn<String>(
+      'direction', aliasedName, false,
+      type: DriftSqlType.string,
+      requiredDuringInsert: false,
+      defaultValue: const Constant('uncertain'));
+  static const VerificationMeta _principalCentsMeta =
+      const VerificationMeta('principalCents');
+  @override
+  late final GeneratedColumn<int> principalCents = GeneratedColumn<int>(
+      'principal_cents', aliasedName, false,
+      type: DriftSqlType.int,
+      requiredDuringInsert: false,
+      defaultValue: const Constant(0));
+  static const VerificationMeta _serviceFeeCentsMeta =
+      const VerificationMeta('serviceFeeCents');
+  @override
+  late final GeneratedColumn<int> serviceFeeCents = GeneratedColumn<int>(
+      'service_fee_cents', aliasedName, false,
+      type: DriftSqlType.int,
+      requiredDuringInsert: false,
+      defaultValue: const Constant(0));
+  static const VerificationMeta _vatCentsMeta =
+      const VerificationMeta('vatCents');
+  @override
+  late final GeneratedColumn<int> vatCents = GeneratedColumn<int>(
+      'vat_cents', aliasedName, false,
+      type: DriftSqlType.int,
+      requiredDuringInsert: false,
+      defaultValue: const Constant(0));
+  static const VerificationMeta _otherChargesCentsMeta =
+      const VerificationMeta('otherChargesCents');
+  @override
+  late final GeneratedColumn<int> otherChargesCents = GeneratedColumn<int>(
+      'other_charges_cents', aliasedName, false,
+      type: DriftSqlType.int,
+      requiredDuringInsert: false,
+      defaultValue: const Constant(0));
+  static const VerificationMeta _totalAmountCentsMeta =
+      const VerificationMeta('totalAmountCents');
+  @override
+  late final GeneratedColumn<int> totalAmountCents = GeneratedColumn<int>(
+      'total_amount_cents', aliasedName, true,
+      type: DriftSqlType.int, requiredDuringInsert: false);
+  static const VerificationMeta _hasAmountMismatchMeta =
+      const VerificationMeta('hasAmountMismatch');
+  @override
+  late final GeneratedColumn<bool> hasAmountMismatch = GeneratedColumn<bool>(
+      'has_amount_mismatch', aliasedName, false,
+      type: DriftSqlType.bool,
+      requiredDuringInsert: false,
+      defaultConstraints: GeneratedColumn.constraintIsAlways(
+          'CHECK ("has_amount_mismatch" IN (0, 1))'),
+      defaultValue: const Constant(false));
+  static const VerificationMeta _currencyCodeMeta =
+      const VerificationMeta('currencyCode');
+  @override
+  late final GeneratedColumn<String> currencyCode = GeneratedColumn<String>(
+      'currency_code', aliasedName, false,
+      type: DriftSqlType.string,
+      requiredDuringInsert: false,
+      defaultValue: const Constant('ETB'));
+  static const VerificationMeta _accountHintMeta =
+      const VerificationMeta('accountHint');
+  @override
+  late final GeneratedColumn<String> accountHint = GeneratedColumn<String>(
+      'account_hint', aliasedName, true,
+      type: DriftSqlType.string, requiredDuringInsert: false);
+  static const VerificationMeta _counterpartyNameMeta =
+      const VerificationMeta('counterpartyName');
+  @override
+  late final GeneratedColumn<String> counterpartyName = GeneratedColumn<String>(
+      'counterparty_name', aliasedName, true,
+      type: DriftSqlType.string, requiredDuringInsert: false);
+  static const VerificationMeta _counterpartyHintMeta =
+      const VerificationMeta('counterpartyHint');
+  @override
+  late final GeneratedColumn<String> counterpartyHint = GeneratedColumn<String>(
+      'counterparty_hint', aliasedName, true,
+      type: DriftSqlType.string, requiredDuringInsert: false);
+  static const VerificationMeta _reportedBalanceCentsMeta =
+      const VerificationMeta('reportedBalanceCents');
+  @override
+  late final GeneratedColumn<int> reportedBalanceCents = GeneratedColumn<int>(
+      'reported_balance_cents', aliasedName, true,
+      type: DriftSqlType.int, requiredDuringInsert: false);
+  static const VerificationMeta _transactionTimestampUtcMeta =
+      const VerificationMeta('transactionTimestampUtc');
+  @override
+  late final GeneratedColumn<DateTime> transactionTimestampUtc =
+      GeneratedColumn<DateTime>('transaction_timestamp_utc', aliasedName, true,
+          type: DriftSqlType.dateTime, requiredDuringInsert: false);
+  static const VerificationMeta _transactionDateIsoMeta =
+      const VerificationMeta('transactionDateIso');
+  @override
+  late final GeneratedColumn<String> transactionDateIso =
+      GeneratedColumn<String>('transaction_date_iso', aliasedName, true,
+          type: DriftSqlType.string, requiredDuringInsert: false);
+  static const VerificationMeta _receivedAtUtcMeta =
+      const VerificationMeta('receivedAtUtc');
+  @override
+  late final GeneratedColumn<DateTime> receivedAtUtc =
+      GeneratedColumn<DateTime>('received_at_utc', aliasedName, false,
+          type: DriftSqlType.dateTime, requiredDuringInsert: true);
+  static const VerificationMeta _confidenceMeta =
+      const VerificationMeta('confidence');
+  @override
+  late final GeneratedColumn<String> confidence = GeneratedColumn<String>(
+      'confidence', aliasedName, false,
+      type: DriftSqlType.string,
+      requiredDuringInsert: false,
+      defaultValue: const Constant('unrecognized'));
+  static const VerificationMeta _statusMeta = const VerificationMeta('status');
+  @override
+  late final GeneratedColumn<String> status = GeneratedColumn<String>(
+      'status', aliasedName, false,
+      type: DriftSqlType.string,
+      requiredDuringInsert: false,
+      defaultValue: const Constant('needs_review'));
+  static const VerificationMeta _isNonLedgerNoticeMeta =
+      const VerificationMeta('isNonLedgerNotice');
+  @override
+  late final GeneratedColumn<bool> isNonLedgerNotice = GeneratedColumn<bool>(
+      'is_non_ledger_notice', aliasedName, false,
+      type: DriftSqlType.bool,
+      requiredDuringInsert: false,
+      defaultConstraints: GeneratedColumn.constraintIsAlways(
+          'CHECK ("is_non_ledger_notice" IN (0, 1))'),
+      defaultValue: const Constant(false));
+  static const VerificationMeta _parseNotesMeta =
+      const VerificationMeta('parseNotes');
+  @override
+  late final GeneratedColumn<String> parseNotes = GeneratedColumn<String>(
+      'parse_notes', aliasedName, true,
+      type: DriftSqlType.string, requiredDuringInsert: false);
+  static const VerificationMeta _suggestedAccountIdMeta =
+      const VerificationMeta('suggestedAccountId');
+  @override
+  late final GeneratedColumn<String> suggestedAccountId =
+      GeneratedColumn<String>('suggested_account_id', aliasedName, true,
+          type: DriftSqlType.string, requiredDuringInsert: false);
+  static const VerificationMeta _suggestedCategoryIdMeta =
+      const VerificationMeta('suggestedCategoryId');
+  @override
+  late final GeneratedColumn<String> suggestedCategoryId =
+      GeneratedColumn<String>('suggested_category_id', aliasedName, true,
+          type: DriftSqlType.string, requiredDuringInsert: false);
+  static const VerificationMeta _approvedEntryIdMeta =
+      const VerificationMeta('approvedEntryId');
+  @override
+  late final GeneratedColumn<String> approvedEntryId = GeneratedColumn<String>(
+      'approved_entry_id', aliasedName, true,
+      type: DriftSqlType.string, requiredDuringInsert: false);
+  static const VerificationMeta _rawSmsTextMeta =
+      const VerificationMeta('rawSmsText');
+  @override
+  late final GeneratedColumn<String> rawSmsText = GeneratedColumn<String>(
+      'raw_sms_text', aliasedName, false,
+      type: DriftSqlType.string, requiredDuringInsert: true);
+  static const VerificationMeta _createdAtMeta =
+      const VerificationMeta('createdAt');
+  @override
+  late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
+      'created_at', aliasedName, false,
+      type: DriftSqlType.dateTime, requiredDuringInsert: true);
+  static const VerificationMeta _updatedAtMeta =
+      const VerificationMeta('updatedAt');
+  @override
+  late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
+      'updated_at', aliasedName, false,
+      type: DriftSqlType.dateTime, requiredDuringInsert: true);
+  @override
+  List<GeneratedColumn> get $columns => [
+        id,
+        provider,
+        fingerprint,
+        transactionReference,
+        receiptUrl,
+        suggestedType,
+        direction,
+        principalCents,
+        serviceFeeCents,
+        vatCents,
+        otherChargesCents,
+        totalAmountCents,
+        hasAmountMismatch,
+        currencyCode,
+        accountHint,
+        counterpartyName,
+        counterpartyHint,
+        reportedBalanceCents,
+        transactionTimestampUtc,
+        transactionDateIso,
+        receivedAtUtc,
+        confidence,
+        status,
+        isNonLedgerNotice,
+        parseNotes,
+        suggestedAccountId,
+        suggestedCategoryId,
+        approvedEntryId,
+        rawSmsText,
+        createdAt,
+        updatedAt
+      ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'sms_drafts_table';
+  @override
+  VerificationContext validateIntegrity(Insertable<SmsDraftsTableData> instance,
+      {bool isInserting = false}) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('provider')) {
+      context.handle(_providerMeta,
+          provider.isAcceptableOrUnknown(data['provider']!, _providerMeta));
+    } else if (isInserting) {
+      context.missing(_providerMeta);
+    }
+    if (data.containsKey('fingerprint')) {
+      context.handle(
+          _fingerprintMeta,
+          fingerprint.isAcceptableOrUnknown(
+              data['fingerprint']!, _fingerprintMeta));
+    } else if (isInserting) {
+      context.missing(_fingerprintMeta);
+    }
+    if (data.containsKey('transaction_reference')) {
+      context.handle(
+          _transactionReferenceMeta,
+          transactionReference.isAcceptableOrUnknown(
+              data['transaction_reference']!, _transactionReferenceMeta));
+    }
+    if (data.containsKey('receipt_url')) {
+      context.handle(
+          _receiptUrlMeta,
+          receiptUrl.isAcceptableOrUnknown(
+              data['receipt_url']!, _receiptUrlMeta));
+    }
+    if (data.containsKey('suggested_type')) {
+      context.handle(
+          _suggestedTypeMeta,
+          suggestedType.isAcceptableOrUnknown(
+              data['suggested_type']!, _suggestedTypeMeta));
+    }
+    if (data.containsKey('direction')) {
+      context.handle(_directionMeta,
+          direction.isAcceptableOrUnknown(data['direction']!, _directionMeta));
+    }
+    if (data.containsKey('principal_cents')) {
+      context.handle(
+          _principalCentsMeta,
+          principalCents.isAcceptableOrUnknown(
+              data['principal_cents']!, _principalCentsMeta));
+    }
+    if (data.containsKey('service_fee_cents')) {
+      context.handle(
+          _serviceFeeCentsMeta,
+          serviceFeeCents.isAcceptableOrUnknown(
+              data['service_fee_cents']!, _serviceFeeCentsMeta));
+    }
+    if (data.containsKey('vat_cents')) {
+      context.handle(_vatCentsMeta,
+          vatCents.isAcceptableOrUnknown(data['vat_cents']!, _vatCentsMeta));
+    }
+    if (data.containsKey('other_charges_cents')) {
+      context.handle(
+          _otherChargesCentsMeta,
+          otherChargesCents.isAcceptableOrUnknown(
+              data['other_charges_cents']!, _otherChargesCentsMeta));
+    }
+    if (data.containsKey('total_amount_cents')) {
+      context.handle(
+          _totalAmountCentsMeta,
+          totalAmountCents.isAcceptableOrUnknown(
+              data['total_amount_cents']!, _totalAmountCentsMeta));
+    }
+    if (data.containsKey('has_amount_mismatch')) {
+      context.handle(
+          _hasAmountMismatchMeta,
+          hasAmountMismatch.isAcceptableOrUnknown(
+              data['has_amount_mismatch']!, _hasAmountMismatchMeta));
+    }
+    if (data.containsKey('currency_code')) {
+      context.handle(
+          _currencyCodeMeta,
+          currencyCode.isAcceptableOrUnknown(
+              data['currency_code']!, _currencyCodeMeta));
+    }
+    if (data.containsKey('account_hint')) {
+      context.handle(
+          _accountHintMeta,
+          accountHint.isAcceptableOrUnknown(
+              data['account_hint']!, _accountHintMeta));
+    }
+    if (data.containsKey('counterparty_name')) {
+      context.handle(
+          _counterpartyNameMeta,
+          counterpartyName.isAcceptableOrUnknown(
+              data['counterparty_name']!, _counterpartyNameMeta));
+    }
+    if (data.containsKey('counterparty_hint')) {
+      context.handle(
+          _counterpartyHintMeta,
+          counterpartyHint.isAcceptableOrUnknown(
+              data['counterparty_hint']!, _counterpartyHintMeta));
+    }
+    if (data.containsKey('reported_balance_cents')) {
+      context.handle(
+          _reportedBalanceCentsMeta,
+          reportedBalanceCents.isAcceptableOrUnknown(
+              data['reported_balance_cents']!, _reportedBalanceCentsMeta));
+    }
+    if (data.containsKey('transaction_timestamp_utc')) {
+      context.handle(
+          _transactionTimestampUtcMeta,
+          transactionTimestampUtc.isAcceptableOrUnknown(
+              data['transaction_timestamp_utc']!,
+              _transactionTimestampUtcMeta));
+    }
+    if (data.containsKey('transaction_date_iso')) {
+      context.handle(
+          _transactionDateIsoMeta,
+          transactionDateIso.isAcceptableOrUnknown(
+              data['transaction_date_iso']!, _transactionDateIsoMeta));
+    }
+    if (data.containsKey('received_at_utc')) {
+      context.handle(
+          _receivedAtUtcMeta,
+          receivedAtUtc.isAcceptableOrUnknown(
+              data['received_at_utc']!, _receivedAtUtcMeta));
+    } else if (isInserting) {
+      context.missing(_receivedAtUtcMeta);
+    }
+    if (data.containsKey('confidence')) {
+      context.handle(
+          _confidenceMeta,
+          confidence.isAcceptableOrUnknown(
+              data['confidence']!, _confidenceMeta));
+    }
+    if (data.containsKey('status')) {
+      context.handle(_statusMeta,
+          status.isAcceptableOrUnknown(data['status']!, _statusMeta));
+    }
+    if (data.containsKey('is_non_ledger_notice')) {
+      context.handle(
+          _isNonLedgerNoticeMeta,
+          isNonLedgerNotice.isAcceptableOrUnknown(
+              data['is_non_ledger_notice']!, _isNonLedgerNoticeMeta));
+    }
+    if (data.containsKey('parse_notes')) {
+      context.handle(
+          _parseNotesMeta,
+          parseNotes.isAcceptableOrUnknown(
+              data['parse_notes']!, _parseNotesMeta));
+    }
+    if (data.containsKey('suggested_account_id')) {
+      context.handle(
+          _suggestedAccountIdMeta,
+          suggestedAccountId.isAcceptableOrUnknown(
+              data['suggested_account_id']!, _suggestedAccountIdMeta));
+    }
+    if (data.containsKey('suggested_category_id')) {
+      context.handle(
+          _suggestedCategoryIdMeta,
+          suggestedCategoryId.isAcceptableOrUnknown(
+              data['suggested_category_id']!, _suggestedCategoryIdMeta));
+    }
+    if (data.containsKey('approved_entry_id')) {
+      context.handle(
+          _approvedEntryIdMeta,
+          approvedEntryId.isAcceptableOrUnknown(
+              data['approved_entry_id']!, _approvedEntryIdMeta));
+    }
+    if (data.containsKey('raw_sms_text')) {
+      context.handle(
+          _rawSmsTextMeta,
+          rawSmsText.isAcceptableOrUnknown(
+              data['raw_sms_text']!, _rawSmsTextMeta));
+    } else if (isInserting) {
+      context.missing(_rawSmsTextMeta);
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(_createdAtMeta,
+          createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta));
+    } else if (isInserting) {
+      context.missing(_createdAtMeta);
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(_updatedAtMeta,
+          updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta));
+    } else if (isInserting) {
+      context.missing(_updatedAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  SmsDraftsTableData map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return SmsDraftsTableData(
+      id: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}id'])!,
+      provider: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}provider'])!,
+      fingerprint: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}fingerprint'])!,
+      transactionReference: attachedDatabase.typeMapping.read(
+          DriftSqlType.string, data['${effectivePrefix}transaction_reference']),
+      receiptUrl: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}receipt_url']),
+      suggestedType: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}suggested_type'])!,
+      direction: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}direction'])!,
+      principalCents: attachedDatabase.typeMapping
+          .read(DriftSqlType.int, data['${effectivePrefix}principal_cents'])!,
+      serviceFeeCents: attachedDatabase.typeMapping
+          .read(DriftSqlType.int, data['${effectivePrefix}service_fee_cents'])!,
+      vatCents: attachedDatabase.typeMapping
+          .read(DriftSqlType.int, data['${effectivePrefix}vat_cents'])!,
+      otherChargesCents: attachedDatabase.typeMapping.read(
+          DriftSqlType.int, data['${effectivePrefix}other_charges_cents'])!,
+      totalAmountCents: attachedDatabase.typeMapping
+          .read(DriftSqlType.int, data['${effectivePrefix}total_amount_cents']),
+      hasAmountMismatch: attachedDatabase.typeMapping.read(
+          DriftSqlType.bool, data['${effectivePrefix}has_amount_mismatch'])!,
+      currencyCode: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}currency_code'])!,
+      accountHint: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}account_hint']),
+      counterpartyName: attachedDatabase.typeMapping.read(
+          DriftSqlType.string, data['${effectivePrefix}counterparty_name']),
+      counterpartyHint: attachedDatabase.typeMapping.read(
+          DriftSqlType.string, data['${effectivePrefix}counterparty_hint']),
+      reportedBalanceCents: attachedDatabase.typeMapping.read(
+          DriftSqlType.int, data['${effectivePrefix}reported_balance_cents']),
+      transactionTimestampUtc: attachedDatabase.typeMapping.read(
+          DriftSqlType.dateTime,
+          data['${effectivePrefix}transaction_timestamp_utc']),
+      transactionDateIso: attachedDatabase.typeMapping.read(
+          DriftSqlType.string, data['${effectivePrefix}transaction_date_iso']),
+      receivedAtUtc: attachedDatabase.typeMapping.read(
+          DriftSqlType.dateTime, data['${effectivePrefix}received_at_utc'])!,
+      confidence: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}confidence'])!,
+      status: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}status'])!,
+      isNonLedgerNotice: attachedDatabase.typeMapping.read(
+          DriftSqlType.bool, data['${effectivePrefix}is_non_ledger_notice'])!,
+      parseNotes: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}parse_notes']),
+      suggestedAccountId: attachedDatabase.typeMapping.read(
+          DriftSqlType.string, data['${effectivePrefix}suggested_account_id']),
+      suggestedCategoryId: attachedDatabase.typeMapping.read(
+          DriftSqlType.string, data['${effectivePrefix}suggested_category_id']),
+      approvedEntryId: attachedDatabase.typeMapping.read(
+          DriftSqlType.string, data['${effectivePrefix}approved_entry_id']),
+      rawSmsText: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}raw_sms_text'])!,
+      createdAt: attachedDatabase.typeMapping
+          .read(DriftSqlType.dateTime, data['${effectivePrefix}created_at'])!,
+      updatedAt: attachedDatabase.typeMapping
+          .read(DriftSqlType.dateTime, data['${effectivePrefix}updated_at'])!,
+    );
+  }
+
+  @override
+  $SmsDraftsTableTable createAlias(String alias) {
+    return $SmsDraftsTableTable(attachedDatabase, alias);
+  }
+}
+
+class SmsDraftsTableData extends DataClass
+    implements Insertable<SmsDraftsTableData> {
+  final String id;
+  final String provider;
+  final String fingerprint;
+  final String? transactionReference;
+  final String? receiptUrl;
+  final String suggestedType;
+  final String direction;
+  final int principalCents;
+  final int serviceFeeCents;
+  final int vatCents;
+  final int otherChargesCents;
+  final int? totalAmountCents;
+  final bool hasAmountMismatch;
+  final String currencyCode;
+  final String? accountHint;
+  final String? counterpartyName;
+  final String? counterpartyHint;
+  final int? reportedBalanceCents;
+  final DateTime? transactionTimestampUtc;
+  final String? transactionDateIso;
+  final DateTime receivedAtUtc;
+  final String confidence;
+  final String status;
+  final bool isNonLedgerNotice;
+  final String? parseNotes;
+  final String? suggestedAccountId;
+  final String? suggestedCategoryId;
+  final String? approvedEntryId;
+  final String rawSmsText;
+  final DateTime createdAt;
+  final DateTime updatedAt;
+  const SmsDraftsTableData(
+      {required this.id,
+      required this.provider,
+      required this.fingerprint,
+      this.transactionReference,
+      this.receiptUrl,
+      required this.suggestedType,
+      required this.direction,
+      required this.principalCents,
+      required this.serviceFeeCents,
+      required this.vatCents,
+      required this.otherChargesCents,
+      this.totalAmountCents,
+      required this.hasAmountMismatch,
+      required this.currencyCode,
+      this.accountHint,
+      this.counterpartyName,
+      this.counterpartyHint,
+      this.reportedBalanceCents,
+      this.transactionTimestampUtc,
+      this.transactionDateIso,
+      required this.receivedAtUtc,
+      required this.confidence,
+      required this.status,
+      required this.isNonLedgerNotice,
+      this.parseNotes,
+      this.suggestedAccountId,
+      this.suggestedCategoryId,
+      this.approvedEntryId,
+      required this.rawSmsText,
+      required this.createdAt,
+      required this.updatedAt});
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['provider'] = Variable<String>(provider);
+    map['fingerprint'] = Variable<String>(fingerprint);
+    if (!nullToAbsent || transactionReference != null) {
+      map['transaction_reference'] = Variable<String>(transactionReference);
+    }
+    if (!nullToAbsent || receiptUrl != null) {
+      map['receipt_url'] = Variable<String>(receiptUrl);
+    }
+    map['suggested_type'] = Variable<String>(suggestedType);
+    map['direction'] = Variable<String>(direction);
+    map['principal_cents'] = Variable<int>(principalCents);
+    map['service_fee_cents'] = Variable<int>(serviceFeeCents);
+    map['vat_cents'] = Variable<int>(vatCents);
+    map['other_charges_cents'] = Variable<int>(otherChargesCents);
+    if (!nullToAbsent || totalAmountCents != null) {
+      map['total_amount_cents'] = Variable<int>(totalAmountCents);
+    }
+    map['has_amount_mismatch'] = Variable<bool>(hasAmountMismatch);
+    map['currency_code'] = Variable<String>(currencyCode);
+    if (!nullToAbsent || accountHint != null) {
+      map['account_hint'] = Variable<String>(accountHint);
+    }
+    if (!nullToAbsent || counterpartyName != null) {
+      map['counterparty_name'] = Variable<String>(counterpartyName);
+    }
+    if (!nullToAbsent || counterpartyHint != null) {
+      map['counterparty_hint'] = Variable<String>(counterpartyHint);
+    }
+    if (!nullToAbsent || reportedBalanceCents != null) {
+      map['reported_balance_cents'] = Variable<int>(reportedBalanceCents);
+    }
+    if (!nullToAbsent || transactionTimestampUtc != null) {
+      map['transaction_timestamp_utc'] =
+          Variable<DateTime>(transactionTimestampUtc);
+    }
+    if (!nullToAbsent || transactionDateIso != null) {
+      map['transaction_date_iso'] = Variable<String>(transactionDateIso);
+    }
+    map['received_at_utc'] = Variable<DateTime>(receivedAtUtc);
+    map['confidence'] = Variable<String>(confidence);
+    map['status'] = Variable<String>(status);
+    map['is_non_ledger_notice'] = Variable<bool>(isNonLedgerNotice);
+    if (!nullToAbsent || parseNotes != null) {
+      map['parse_notes'] = Variable<String>(parseNotes);
+    }
+    if (!nullToAbsent || suggestedAccountId != null) {
+      map['suggested_account_id'] = Variable<String>(suggestedAccountId);
+    }
+    if (!nullToAbsent || suggestedCategoryId != null) {
+      map['suggested_category_id'] = Variable<String>(suggestedCategoryId);
+    }
+    if (!nullToAbsent || approvedEntryId != null) {
+      map['approved_entry_id'] = Variable<String>(approvedEntryId);
+    }
+    map['raw_sms_text'] = Variable<String>(rawSmsText);
+    map['created_at'] = Variable<DateTime>(createdAt);
+    map['updated_at'] = Variable<DateTime>(updatedAt);
+    return map;
+  }
+
+  SmsDraftsTableCompanion toCompanion(bool nullToAbsent) {
+    return SmsDraftsTableCompanion(
+      id: Value(id),
+      provider: Value(provider),
+      fingerprint: Value(fingerprint),
+      transactionReference: transactionReference == null && nullToAbsent
+          ? const Value.absent()
+          : Value(transactionReference),
+      receiptUrl: receiptUrl == null && nullToAbsent
+          ? const Value.absent()
+          : Value(receiptUrl),
+      suggestedType: Value(suggestedType),
+      direction: Value(direction),
+      principalCents: Value(principalCents),
+      serviceFeeCents: Value(serviceFeeCents),
+      vatCents: Value(vatCents),
+      otherChargesCents: Value(otherChargesCents),
+      totalAmountCents: totalAmountCents == null && nullToAbsent
+          ? const Value.absent()
+          : Value(totalAmountCents),
+      hasAmountMismatch: Value(hasAmountMismatch),
+      currencyCode: Value(currencyCode),
+      accountHint: accountHint == null && nullToAbsent
+          ? const Value.absent()
+          : Value(accountHint),
+      counterpartyName: counterpartyName == null && nullToAbsent
+          ? const Value.absent()
+          : Value(counterpartyName),
+      counterpartyHint: counterpartyHint == null && nullToAbsent
+          ? const Value.absent()
+          : Value(counterpartyHint),
+      reportedBalanceCents: reportedBalanceCents == null && nullToAbsent
+          ? const Value.absent()
+          : Value(reportedBalanceCents),
+      transactionTimestampUtc: transactionTimestampUtc == null && nullToAbsent
+          ? const Value.absent()
+          : Value(transactionTimestampUtc),
+      transactionDateIso: transactionDateIso == null && nullToAbsent
+          ? const Value.absent()
+          : Value(transactionDateIso),
+      receivedAtUtc: Value(receivedAtUtc),
+      confidence: Value(confidence),
+      status: Value(status),
+      isNonLedgerNotice: Value(isNonLedgerNotice),
+      parseNotes: parseNotes == null && nullToAbsent
+          ? const Value.absent()
+          : Value(parseNotes),
+      suggestedAccountId: suggestedAccountId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(suggestedAccountId),
+      suggestedCategoryId: suggestedCategoryId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(suggestedCategoryId),
+      approvedEntryId: approvedEntryId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(approvedEntryId),
+      rawSmsText: Value(rawSmsText),
+      createdAt: Value(createdAt),
+      updatedAt: Value(updatedAt),
+    );
+  }
+
+  factory SmsDraftsTableData.fromJson(Map<String, dynamic> json,
+      {ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return SmsDraftsTableData(
+      id: serializer.fromJson<String>(json['id']),
+      provider: serializer.fromJson<String>(json['provider']),
+      fingerprint: serializer.fromJson<String>(json['fingerprint']),
+      transactionReference:
+          serializer.fromJson<String?>(json['transactionReference']),
+      receiptUrl: serializer.fromJson<String?>(json['receiptUrl']),
+      suggestedType: serializer.fromJson<String>(json['suggestedType']),
+      direction: serializer.fromJson<String>(json['direction']),
+      principalCents: serializer.fromJson<int>(json['principalCents']),
+      serviceFeeCents: serializer.fromJson<int>(json['serviceFeeCents']),
+      vatCents: serializer.fromJson<int>(json['vatCents']),
+      otherChargesCents: serializer.fromJson<int>(json['otherChargesCents']),
+      totalAmountCents: serializer.fromJson<int?>(json['totalAmountCents']),
+      hasAmountMismatch: serializer.fromJson<bool>(json['hasAmountMismatch']),
+      currencyCode: serializer.fromJson<String>(json['currencyCode']),
+      accountHint: serializer.fromJson<String?>(json['accountHint']),
+      counterpartyName: serializer.fromJson<String?>(json['counterpartyName']),
+      counterpartyHint: serializer.fromJson<String?>(json['counterpartyHint']),
+      reportedBalanceCents:
+          serializer.fromJson<int?>(json['reportedBalanceCents']),
+      transactionTimestampUtc:
+          serializer.fromJson<DateTime?>(json['transactionTimestampUtc']),
+      transactionDateIso:
+          serializer.fromJson<String?>(json['transactionDateIso']),
+      receivedAtUtc: serializer.fromJson<DateTime>(json['receivedAtUtc']),
+      confidence: serializer.fromJson<String>(json['confidence']),
+      status: serializer.fromJson<String>(json['status']),
+      isNonLedgerNotice: serializer.fromJson<bool>(json['isNonLedgerNotice']),
+      parseNotes: serializer.fromJson<String?>(json['parseNotes']),
+      suggestedAccountId:
+          serializer.fromJson<String?>(json['suggestedAccountId']),
+      suggestedCategoryId:
+          serializer.fromJson<String?>(json['suggestedCategoryId']),
+      approvedEntryId: serializer.fromJson<String?>(json['approvedEntryId']),
+      rawSmsText: serializer.fromJson<String>(json['rawSmsText']),
+      createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+      updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'provider': serializer.toJson<String>(provider),
+      'fingerprint': serializer.toJson<String>(fingerprint),
+      'transactionReference': serializer.toJson<String?>(transactionReference),
+      'receiptUrl': serializer.toJson<String?>(receiptUrl),
+      'suggestedType': serializer.toJson<String>(suggestedType),
+      'direction': serializer.toJson<String>(direction),
+      'principalCents': serializer.toJson<int>(principalCents),
+      'serviceFeeCents': serializer.toJson<int>(serviceFeeCents),
+      'vatCents': serializer.toJson<int>(vatCents),
+      'otherChargesCents': serializer.toJson<int>(otherChargesCents),
+      'totalAmountCents': serializer.toJson<int?>(totalAmountCents),
+      'hasAmountMismatch': serializer.toJson<bool>(hasAmountMismatch),
+      'currencyCode': serializer.toJson<String>(currencyCode),
+      'accountHint': serializer.toJson<String?>(accountHint),
+      'counterpartyName': serializer.toJson<String?>(counterpartyName),
+      'counterpartyHint': serializer.toJson<String?>(counterpartyHint),
+      'reportedBalanceCents': serializer.toJson<int?>(reportedBalanceCents),
+      'transactionTimestampUtc':
+          serializer.toJson<DateTime?>(transactionTimestampUtc),
+      'transactionDateIso': serializer.toJson<String?>(transactionDateIso),
+      'receivedAtUtc': serializer.toJson<DateTime>(receivedAtUtc),
+      'confidence': serializer.toJson<String>(confidence),
+      'status': serializer.toJson<String>(status),
+      'isNonLedgerNotice': serializer.toJson<bool>(isNonLedgerNotice),
+      'parseNotes': serializer.toJson<String?>(parseNotes),
+      'suggestedAccountId': serializer.toJson<String?>(suggestedAccountId),
+      'suggestedCategoryId': serializer.toJson<String?>(suggestedCategoryId),
+      'approvedEntryId': serializer.toJson<String?>(approvedEntryId),
+      'rawSmsText': serializer.toJson<String>(rawSmsText),
+      'createdAt': serializer.toJson<DateTime>(createdAt),
+      'updatedAt': serializer.toJson<DateTime>(updatedAt),
+    };
+  }
+
+  SmsDraftsTableData copyWith(
+          {String? id,
+          String? provider,
+          String? fingerprint,
+          Value<String?> transactionReference = const Value.absent(),
+          Value<String?> receiptUrl = const Value.absent(),
+          String? suggestedType,
+          String? direction,
+          int? principalCents,
+          int? serviceFeeCents,
+          int? vatCents,
+          int? otherChargesCents,
+          Value<int?> totalAmountCents = const Value.absent(),
+          bool? hasAmountMismatch,
+          String? currencyCode,
+          Value<String?> accountHint = const Value.absent(),
+          Value<String?> counterpartyName = const Value.absent(),
+          Value<String?> counterpartyHint = const Value.absent(),
+          Value<int?> reportedBalanceCents = const Value.absent(),
+          Value<DateTime?> transactionTimestampUtc = const Value.absent(),
+          Value<String?> transactionDateIso = const Value.absent(),
+          DateTime? receivedAtUtc,
+          String? confidence,
+          String? status,
+          bool? isNonLedgerNotice,
+          Value<String?> parseNotes = const Value.absent(),
+          Value<String?> suggestedAccountId = const Value.absent(),
+          Value<String?> suggestedCategoryId = const Value.absent(),
+          Value<String?> approvedEntryId = const Value.absent(),
+          String? rawSmsText,
+          DateTime? createdAt,
+          DateTime? updatedAt}) =>
+      SmsDraftsTableData(
+        id: id ?? this.id,
+        provider: provider ?? this.provider,
+        fingerprint: fingerprint ?? this.fingerprint,
+        transactionReference: transactionReference.present
+            ? transactionReference.value
+            : this.transactionReference,
+        receiptUrl: receiptUrl.present ? receiptUrl.value : this.receiptUrl,
+        suggestedType: suggestedType ?? this.suggestedType,
+        direction: direction ?? this.direction,
+        principalCents: principalCents ?? this.principalCents,
+        serviceFeeCents: serviceFeeCents ?? this.serviceFeeCents,
+        vatCents: vatCents ?? this.vatCents,
+        otherChargesCents: otherChargesCents ?? this.otherChargesCents,
+        totalAmountCents: totalAmountCents.present
+            ? totalAmountCents.value
+            : this.totalAmountCents,
+        hasAmountMismatch: hasAmountMismatch ?? this.hasAmountMismatch,
+        currencyCode: currencyCode ?? this.currencyCode,
+        accountHint: accountHint.present ? accountHint.value : this.accountHint,
+        counterpartyName: counterpartyName.present
+            ? counterpartyName.value
+            : this.counterpartyName,
+        counterpartyHint: counterpartyHint.present
+            ? counterpartyHint.value
+            : this.counterpartyHint,
+        reportedBalanceCents: reportedBalanceCents.present
+            ? reportedBalanceCents.value
+            : this.reportedBalanceCents,
+        transactionTimestampUtc: transactionTimestampUtc.present
+            ? transactionTimestampUtc.value
+            : this.transactionTimestampUtc,
+        transactionDateIso: transactionDateIso.present
+            ? transactionDateIso.value
+            : this.transactionDateIso,
+        receivedAtUtc: receivedAtUtc ?? this.receivedAtUtc,
+        confidence: confidence ?? this.confidence,
+        status: status ?? this.status,
+        isNonLedgerNotice: isNonLedgerNotice ?? this.isNonLedgerNotice,
+        parseNotes: parseNotes.present ? parseNotes.value : this.parseNotes,
+        suggestedAccountId: suggestedAccountId.present
+            ? suggestedAccountId.value
+            : this.suggestedAccountId,
+        suggestedCategoryId: suggestedCategoryId.present
+            ? suggestedCategoryId.value
+            : this.suggestedCategoryId,
+        approvedEntryId: approvedEntryId.present
+            ? approvedEntryId.value
+            : this.approvedEntryId,
+        rawSmsText: rawSmsText ?? this.rawSmsText,
+        createdAt: createdAt ?? this.createdAt,
+        updatedAt: updatedAt ?? this.updatedAt,
+      );
+  SmsDraftsTableData copyWithCompanion(SmsDraftsTableCompanion data) {
+    return SmsDraftsTableData(
+      id: data.id.present ? data.id.value : this.id,
+      provider: data.provider.present ? data.provider.value : this.provider,
+      fingerprint:
+          data.fingerprint.present ? data.fingerprint.value : this.fingerprint,
+      transactionReference: data.transactionReference.present
+          ? data.transactionReference.value
+          : this.transactionReference,
+      receiptUrl:
+          data.receiptUrl.present ? data.receiptUrl.value : this.receiptUrl,
+      suggestedType: data.suggestedType.present
+          ? data.suggestedType.value
+          : this.suggestedType,
+      direction: data.direction.present ? data.direction.value : this.direction,
+      principalCents: data.principalCents.present
+          ? data.principalCents.value
+          : this.principalCents,
+      serviceFeeCents: data.serviceFeeCents.present
+          ? data.serviceFeeCents.value
+          : this.serviceFeeCents,
+      vatCents: data.vatCents.present ? data.vatCents.value : this.vatCents,
+      otherChargesCents: data.otherChargesCents.present
+          ? data.otherChargesCents.value
+          : this.otherChargesCents,
+      totalAmountCents: data.totalAmountCents.present
+          ? data.totalAmountCents.value
+          : this.totalAmountCents,
+      hasAmountMismatch: data.hasAmountMismatch.present
+          ? data.hasAmountMismatch.value
+          : this.hasAmountMismatch,
+      currencyCode: data.currencyCode.present
+          ? data.currencyCode.value
+          : this.currencyCode,
+      accountHint:
+          data.accountHint.present ? data.accountHint.value : this.accountHint,
+      counterpartyName: data.counterpartyName.present
+          ? data.counterpartyName.value
+          : this.counterpartyName,
+      counterpartyHint: data.counterpartyHint.present
+          ? data.counterpartyHint.value
+          : this.counterpartyHint,
+      reportedBalanceCents: data.reportedBalanceCents.present
+          ? data.reportedBalanceCents.value
+          : this.reportedBalanceCents,
+      transactionTimestampUtc: data.transactionTimestampUtc.present
+          ? data.transactionTimestampUtc.value
+          : this.transactionTimestampUtc,
+      transactionDateIso: data.transactionDateIso.present
+          ? data.transactionDateIso.value
+          : this.transactionDateIso,
+      receivedAtUtc: data.receivedAtUtc.present
+          ? data.receivedAtUtc.value
+          : this.receivedAtUtc,
+      confidence:
+          data.confidence.present ? data.confidence.value : this.confidence,
+      status: data.status.present ? data.status.value : this.status,
+      isNonLedgerNotice: data.isNonLedgerNotice.present
+          ? data.isNonLedgerNotice.value
+          : this.isNonLedgerNotice,
+      parseNotes:
+          data.parseNotes.present ? data.parseNotes.value : this.parseNotes,
+      suggestedAccountId: data.suggestedAccountId.present
+          ? data.suggestedAccountId.value
+          : this.suggestedAccountId,
+      suggestedCategoryId: data.suggestedCategoryId.present
+          ? data.suggestedCategoryId.value
+          : this.suggestedCategoryId,
+      approvedEntryId: data.approvedEntryId.present
+          ? data.approvedEntryId.value
+          : this.approvedEntryId,
+      rawSmsText:
+          data.rawSmsText.present ? data.rawSmsText.value : this.rawSmsText,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SmsDraftsTableData(')
+          ..write('id: $id, ')
+          ..write('provider: $provider, ')
+          ..write('fingerprint: $fingerprint, ')
+          ..write('transactionReference: $transactionReference, ')
+          ..write('receiptUrl: $receiptUrl, ')
+          ..write('suggestedType: $suggestedType, ')
+          ..write('direction: $direction, ')
+          ..write('principalCents: $principalCents, ')
+          ..write('serviceFeeCents: $serviceFeeCents, ')
+          ..write('vatCents: $vatCents, ')
+          ..write('otherChargesCents: $otherChargesCents, ')
+          ..write('totalAmountCents: $totalAmountCents, ')
+          ..write('hasAmountMismatch: $hasAmountMismatch, ')
+          ..write('currencyCode: $currencyCode, ')
+          ..write('accountHint: $accountHint, ')
+          ..write('counterpartyName: $counterpartyName, ')
+          ..write('counterpartyHint: $counterpartyHint, ')
+          ..write('reportedBalanceCents: $reportedBalanceCents, ')
+          ..write('transactionTimestampUtc: $transactionTimestampUtc, ')
+          ..write('transactionDateIso: $transactionDateIso, ')
+          ..write('receivedAtUtc: $receivedAtUtc, ')
+          ..write('confidence: $confidence, ')
+          ..write('status: $status, ')
+          ..write('isNonLedgerNotice: $isNonLedgerNotice, ')
+          ..write('parseNotes: $parseNotes, ')
+          ..write('suggestedAccountId: $suggestedAccountId, ')
+          ..write('suggestedCategoryId: $suggestedCategoryId, ')
+          ..write('approvedEntryId: $approvedEntryId, ')
+          ..write('rawSmsText: $rawSmsText, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hashAll([
+        id,
+        provider,
+        fingerprint,
+        transactionReference,
+        receiptUrl,
+        suggestedType,
+        direction,
+        principalCents,
+        serviceFeeCents,
+        vatCents,
+        otherChargesCents,
+        totalAmountCents,
+        hasAmountMismatch,
+        currencyCode,
+        accountHint,
+        counterpartyName,
+        counterpartyHint,
+        reportedBalanceCents,
+        transactionTimestampUtc,
+        transactionDateIso,
+        receivedAtUtc,
+        confidence,
+        status,
+        isNonLedgerNotice,
+        parseNotes,
+        suggestedAccountId,
+        suggestedCategoryId,
+        approvedEntryId,
+        rawSmsText,
+        createdAt,
+        updatedAt
+      ]);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is SmsDraftsTableData &&
+          other.id == this.id &&
+          other.provider == this.provider &&
+          other.fingerprint == this.fingerprint &&
+          other.transactionReference == this.transactionReference &&
+          other.receiptUrl == this.receiptUrl &&
+          other.suggestedType == this.suggestedType &&
+          other.direction == this.direction &&
+          other.principalCents == this.principalCents &&
+          other.serviceFeeCents == this.serviceFeeCents &&
+          other.vatCents == this.vatCents &&
+          other.otherChargesCents == this.otherChargesCents &&
+          other.totalAmountCents == this.totalAmountCents &&
+          other.hasAmountMismatch == this.hasAmountMismatch &&
+          other.currencyCode == this.currencyCode &&
+          other.accountHint == this.accountHint &&
+          other.counterpartyName == this.counterpartyName &&
+          other.counterpartyHint == this.counterpartyHint &&
+          other.reportedBalanceCents == this.reportedBalanceCents &&
+          other.transactionTimestampUtc == this.transactionTimestampUtc &&
+          other.transactionDateIso == this.transactionDateIso &&
+          other.receivedAtUtc == this.receivedAtUtc &&
+          other.confidence == this.confidence &&
+          other.status == this.status &&
+          other.isNonLedgerNotice == this.isNonLedgerNotice &&
+          other.parseNotes == this.parseNotes &&
+          other.suggestedAccountId == this.suggestedAccountId &&
+          other.suggestedCategoryId == this.suggestedCategoryId &&
+          other.approvedEntryId == this.approvedEntryId &&
+          other.rawSmsText == this.rawSmsText &&
+          other.createdAt == this.createdAt &&
+          other.updatedAt == this.updatedAt);
+}
+
+class SmsDraftsTableCompanion extends UpdateCompanion<SmsDraftsTableData> {
+  final Value<String> id;
+  final Value<String> provider;
+  final Value<String> fingerprint;
+  final Value<String?> transactionReference;
+  final Value<String?> receiptUrl;
+  final Value<String> suggestedType;
+  final Value<String> direction;
+  final Value<int> principalCents;
+  final Value<int> serviceFeeCents;
+  final Value<int> vatCents;
+  final Value<int> otherChargesCents;
+  final Value<int?> totalAmountCents;
+  final Value<bool> hasAmountMismatch;
+  final Value<String> currencyCode;
+  final Value<String?> accountHint;
+  final Value<String?> counterpartyName;
+  final Value<String?> counterpartyHint;
+  final Value<int?> reportedBalanceCents;
+  final Value<DateTime?> transactionTimestampUtc;
+  final Value<String?> transactionDateIso;
+  final Value<DateTime> receivedAtUtc;
+  final Value<String> confidence;
+  final Value<String> status;
+  final Value<bool> isNonLedgerNotice;
+  final Value<String?> parseNotes;
+  final Value<String?> suggestedAccountId;
+  final Value<String?> suggestedCategoryId;
+  final Value<String?> approvedEntryId;
+  final Value<String> rawSmsText;
+  final Value<DateTime> createdAt;
+  final Value<DateTime> updatedAt;
+  final Value<int> rowid;
+  const SmsDraftsTableCompanion({
+    this.id = const Value.absent(),
+    this.provider = const Value.absent(),
+    this.fingerprint = const Value.absent(),
+    this.transactionReference = const Value.absent(),
+    this.receiptUrl = const Value.absent(),
+    this.suggestedType = const Value.absent(),
+    this.direction = const Value.absent(),
+    this.principalCents = const Value.absent(),
+    this.serviceFeeCents = const Value.absent(),
+    this.vatCents = const Value.absent(),
+    this.otherChargesCents = const Value.absent(),
+    this.totalAmountCents = const Value.absent(),
+    this.hasAmountMismatch = const Value.absent(),
+    this.currencyCode = const Value.absent(),
+    this.accountHint = const Value.absent(),
+    this.counterpartyName = const Value.absent(),
+    this.counterpartyHint = const Value.absent(),
+    this.reportedBalanceCents = const Value.absent(),
+    this.transactionTimestampUtc = const Value.absent(),
+    this.transactionDateIso = const Value.absent(),
+    this.receivedAtUtc = const Value.absent(),
+    this.confidence = const Value.absent(),
+    this.status = const Value.absent(),
+    this.isNonLedgerNotice = const Value.absent(),
+    this.parseNotes = const Value.absent(),
+    this.suggestedAccountId = const Value.absent(),
+    this.suggestedCategoryId = const Value.absent(),
+    this.approvedEntryId = const Value.absent(),
+    this.rawSmsText = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  SmsDraftsTableCompanion.insert({
+    required String id,
+    required String provider,
+    required String fingerprint,
+    this.transactionReference = const Value.absent(),
+    this.receiptUrl = const Value.absent(),
+    this.suggestedType = const Value.absent(),
+    this.direction = const Value.absent(),
+    this.principalCents = const Value.absent(),
+    this.serviceFeeCents = const Value.absent(),
+    this.vatCents = const Value.absent(),
+    this.otherChargesCents = const Value.absent(),
+    this.totalAmountCents = const Value.absent(),
+    this.hasAmountMismatch = const Value.absent(),
+    this.currencyCode = const Value.absent(),
+    this.accountHint = const Value.absent(),
+    this.counterpartyName = const Value.absent(),
+    this.counterpartyHint = const Value.absent(),
+    this.reportedBalanceCents = const Value.absent(),
+    this.transactionTimestampUtc = const Value.absent(),
+    this.transactionDateIso = const Value.absent(),
+    required DateTime receivedAtUtc,
+    this.confidence = const Value.absent(),
+    this.status = const Value.absent(),
+    this.isNonLedgerNotice = const Value.absent(),
+    this.parseNotes = const Value.absent(),
+    this.suggestedAccountId = const Value.absent(),
+    this.suggestedCategoryId = const Value.absent(),
+    this.approvedEntryId = const Value.absent(),
+    required String rawSmsText,
+    required DateTime createdAt,
+    required DateTime updatedAt,
+    this.rowid = const Value.absent(),
+  })  : id = Value(id),
+        provider = Value(provider),
+        fingerprint = Value(fingerprint),
+        receivedAtUtc = Value(receivedAtUtc),
+        rawSmsText = Value(rawSmsText),
+        createdAt = Value(createdAt),
+        updatedAt = Value(updatedAt);
+  static Insertable<SmsDraftsTableData> custom({
+    Expression<String>? id,
+    Expression<String>? provider,
+    Expression<String>? fingerprint,
+    Expression<String>? transactionReference,
+    Expression<String>? receiptUrl,
+    Expression<String>? suggestedType,
+    Expression<String>? direction,
+    Expression<int>? principalCents,
+    Expression<int>? serviceFeeCents,
+    Expression<int>? vatCents,
+    Expression<int>? otherChargesCents,
+    Expression<int>? totalAmountCents,
+    Expression<bool>? hasAmountMismatch,
+    Expression<String>? currencyCode,
+    Expression<String>? accountHint,
+    Expression<String>? counterpartyName,
+    Expression<String>? counterpartyHint,
+    Expression<int>? reportedBalanceCents,
+    Expression<DateTime>? transactionTimestampUtc,
+    Expression<String>? transactionDateIso,
+    Expression<DateTime>? receivedAtUtc,
+    Expression<String>? confidence,
+    Expression<String>? status,
+    Expression<bool>? isNonLedgerNotice,
+    Expression<String>? parseNotes,
+    Expression<String>? suggestedAccountId,
+    Expression<String>? suggestedCategoryId,
+    Expression<String>? approvedEntryId,
+    Expression<String>? rawSmsText,
+    Expression<DateTime>? createdAt,
+    Expression<DateTime>? updatedAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (provider != null) 'provider': provider,
+      if (fingerprint != null) 'fingerprint': fingerprint,
+      if (transactionReference != null)
+        'transaction_reference': transactionReference,
+      if (receiptUrl != null) 'receipt_url': receiptUrl,
+      if (suggestedType != null) 'suggested_type': suggestedType,
+      if (direction != null) 'direction': direction,
+      if (principalCents != null) 'principal_cents': principalCents,
+      if (serviceFeeCents != null) 'service_fee_cents': serviceFeeCents,
+      if (vatCents != null) 'vat_cents': vatCents,
+      if (otherChargesCents != null) 'other_charges_cents': otherChargesCents,
+      if (totalAmountCents != null) 'total_amount_cents': totalAmountCents,
+      if (hasAmountMismatch != null) 'has_amount_mismatch': hasAmountMismatch,
+      if (currencyCode != null) 'currency_code': currencyCode,
+      if (accountHint != null) 'account_hint': accountHint,
+      if (counterpartyName != null) 'counterparty_name': counterpartyName,
+      if (counterpartyHint != null) 'counterparty_hint': counterpartyHint,
+      if (reportedBalanceCents != null)
+        'reported_balance_cents': reportedBalanceCents,
+      if (transactionTimestampUtc != null)
+        'transaction_timestamp_utc': transactionTimestampUtc,
+      if (transactionDateIso != null)
+        'transaction_date_iso': transactionDateIso,
+      if (receivedAtUtc != null) 'received_at_utc': receivedAtUtc,
+      if (confidence != null) 'confidence': confidence,
+      if (status != null) 'status': status,
+      if (isNonLedgerNotice != null) 'is_non_ledger_notice': isNonLedgerNotice,
+      if (parseNotes != null) 'parse_notes': parseNotes,
+      if (suggestedAccountId != null)
+        'suggested_account_id': suggestedAccountId,
+      if (suggestedCategoryId != null)
+        'suggested_category_id': suggestedCategoryId,
+      if (approvedEntryId != null) 'approved_entry_id': approvedEntryId,
+      if (rawSmsText != null) 'raw_sms_text': rawSmsText,
+      if (createdAt != null) 'created_at': createdAt,
+      if (updatedAt != null) 'updated_at': updatedAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  SmsDraftsTableCompanion copyWith(
+      {Value<String>? id,
+      Value<String>? provider,
+      Value<String>? fingerprint,
+      Value<String?>? transactionReference,
+      Value<String?>? receiptUrl,
+      Value<String>? suggestedType,
+      Value<String>? direction,
+      Value<int>? principalCents,
+      Value<int>? serviceFeeCents,
+      Value<int>? vatCents,
+      Value<int>? otherChargesCents,
+      Value<int?>? totalAmountCents,
+      Value<bool>? hasAmountMismatch,
+      Value<String>? currencyCode,
+      Value<String?>? accountHint,
+      Value<String?>? counterpartyName,
+      Value<String?>? counterpartyHint,
+      Value<int?>? reportedBalanceCents,
+      Value<DateTime?>? transactionTimestampUtc,
+      Value<String?>? transactionDateIso,
+      Value<DateTime>? receivedAtUtc,
+      Value<String>? confidence,
+      Value<String>? status,
+      Value<bool>? isNonLedgerNotice,
+      Value<String?>? parseNotes,
+      Value<String?>? suggestedAccountId,
+      Value<String?>? suggestedCategoryId,
+      Value<String?>? approvedEntryId,
+      Value<String>? rawSmsText,
+      Value<DateTime>? createdAt,
+      Value<DateTime>? updatedAt,
+      Value<int>? rowid}) {
+    return SmsDraftsTableCompanion(
+      id: id ?? this.id,
+      provider: provider ?? this.provider,
+      fingerprint: fingerprint ?? this.fingerprint,
+      transactionReference: transactionReference ?? this.transactionReference,
+      receiptUrl: receiptUrl ?? this.receiptUrl,
+      suggestedType: suggestedType ?? this.suggestedType,
+      direction: direction ?? this.direction,
+      principalCents: principalCents ?? this.principalCents,
+      serviceFeeCents: serviceFeeCents ?? this.serviceFeeCents,
+      vatCents: vatCents ?? this.vatCents,
+      otherChargesCents: otherChargesCents ?? this.otherChargesCents,
+      totalAmountCents: totalAmountCents ?? this.totalAmountCents,
+      hasAmountMismatch: hasAmountMismatch ?? this.hasAmountMismatch,
+      currencyCode: currencyCode ?? this.currencyCode,
+      accountHint: accountHint ?? this.accountHint,
+      counterpartyName: counterpartyName ?? this.counterpartyName,
+      counterpartyHint: counterpartyHint ?? this.counterpartyHint,
+      reportedBalanceCents: reportedBalanceCents ?? this.reportedBalanceCents,
+      transactionTimestampUtc:
+          transactionTimestampUtc ?? this.transactionTimestampUtc,
+      transactionDateIso: transactionDateIso ?? this.transactionDateIso,
+      receivedAtUtc: receivedAtUtc ?? this.receivedAtUtc,
+      confidence: confidence ?? this.confidence,
+      status: status ?? this.status,
+      isNonLedgerNotice: isNonLedgerNotice ?? this.isNonLedgerNotice,
+      parseNotes: parseNotes ?? this.parseNotes,
+      suggestedAccountId: suggestedAccountId ?? this.suggestedAccountId,
+      suggestedCategoryId: suggestedCategoryId ?? this.suggestedCategoryId,
+      approvedEntryId: approvedEntryId ?? this.approvedEntryId,
+      rawSmsText: rawSmsText ?? this.rawSmsText,
+      createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (provider.present) {
+      map['provider'] = Variable<String>(provider.value);
+    }
+    if (fingerprint.present) {
+      map['fingerprint'] = Variable<String>(fingerprint.value);
+    }
+    if (transactionReference.present) {
+      map['transaction_reference'] =
+          Variable<String>(transactionReference.value);
+    }
+    if (receiptUrl.present) {
+      map['receipt_url'] = Variable<String>(receiptUrl.value);
+    }
+    if (suggestedType.present) {
+      map['suggested_type'] = Variable<String>(suggestedType.value);
+    }
+    if (direction.present) {
+      map['direction'] = Variable<String>(direction.value);
+    }
+    if (principalCents.present) {
+      map['principal_cents'] = Variable<int>(principalCents.value);
+    }
+    if (serviceFeeCents.present) {
+      map['service_fee_cents'] = Variable<int>(serviceFeeCents.value);
+    }
+    if (vatCents.present) {
+      map['vat_cents'] = Variable<int>(vatCents.value);
+    }
+    if (otherChargesCents.present) {
+      map['other_charges_cents'] = Variable<int>(otherChargesCents.value);
+    }
+    if (totalAmountCents.present) {
+      map['total_amount_cents'] = Variable<int>(totalAmountCents.value);
+    }
+    if (hasAmountMismatch.present) {
+      map['has_amount_mismatch'] = Variable<bool>(hasAmountMismatch.value);
+    }
+    if (currencyCode.present) {
+      map['currency_code'] = Variable<String>(currencyCode.value);
+    }
+    if (accountHint.present) {
+      map['account_hint'] = Variable<String>(accountHint.value);
+    }
+    if (counterpartyName.present) {
+      map['counterparty_name'] = Variable<String>(counterpartyName.value);
+    }
+    if (counterpartyHint.present) {
+      map['counterparty_hint'] = Variable<String>(counterpartyHint.value);
+    }
+    if (reportedBalanceCents.present) {
+      map['reported_balance_cents'] = Variable<int>(reportedBalanceCents.value);
+    }
+    if (transactionTimestampUtc.present) {
+      map['transaction_timestamp_utc'] =
+          Variable<DateTime>(transactionTimestampUtc.value);
+    }
+    if (transactionDateIso.present) {
+      map['transaction_date_iso'] = Variable<String>(transactionDateIso.value);
+    }
+    if (receivedAtUtc.present) {
+      map['received_at_utc'] = Variable<DateTime>(receivedAtUtc.value);
+    }
+    if (confidence.present) {
+      map['confidence'] = Variable<String>(confidence.value);
+    }
+    if (status.present) {
+      map['status'] = Variable<String>(status.value);
+    }
+    if (isNonLedgerNotice.present) {
+      map['is_non_ledger_notice'] = Variable<bool>(isNonLedgerNotice.value);
+    }
+    if (parseNotes.present) {
+      map['parse_notes'] = Variable<String>(parseNotes.value);
+    }
+    if (suggestedAccountId.present) {
+      map['suggested_account_id'] = Variable<String>(suggestedAccountId.value);
+    }
+    if (suggestedCategoryId.present) {
+      map['suggested_category_id'] =
+          Variable<String>(suggestedCategoryId.value);
+    }
+    if (approvedEntryId.present) {
+      map['approved_entry_id'] = Variable<String>(approvedEntryId.value);
+    }
+    if (rawSmsText.present) {
+      map['raw_sms_text'] = Variable<String>(rawSmsText.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<DateTime>(createdAt.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<DateTime>(updatedAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SmsDraftsTableCompanion(')
+          ..write('id: $id, ')
+          ..write('provider: $provider, ')
+          ..write('fingerprint: $fingerprint, ')
+          ..write('transactionReference: $transactionReference, ')
+          ..write('receiptUrl: $receiptUrl, ')
+          ..write('suggestedType: $suggestedType, ')
+          ..write('direction: $direction, ')
+          ..write('principalCents: $principalCents, ')
+          ..write('serviceFeeCents: $serviceFeeCents, ')
+          ..write('vatCents: $vatCents, ')
+          ..write('otherChargesCents: $otherChargesCents, ')
+          ..write('totalAmountCents: $totalAmountCents, ')
+          ..write('hasAmountMismatch: $hasAmountMismatch, ')
+          ..write('currencyCode: $currencyCode, ')
+          ..write('accountHint: $accountHint, ')
+          ..write('counterpartyName: $counterpartyName, ')
+          ..write('counterpartyHint: $counterpartyHint, ')
+          ..write('reportedBalanceCents: $reportedBalanceCents, ')
+          ..write('transactionTimestampUtc: $transactionTimestampUtc, ')
+          ..write('transactionDateIso: $transactionDateIso, ')
+          ..write('receivedAtUtc: $receivedAtUtc, ')
+          ..write('confidence: $confidence, ')
+          ..write('status: $status, ')
+          ..write('isNonLedgerNotice: $isNonLedgerNotice, ')
+          ..write('parseNotes: $parseNotes, ')
+          ..write('suggestedAccountId: $suggestedAccountId, ')
+          ..write('suggestedCategoryId: $suggestedCategoryId, ')
+          ..write('approvedEntryId: $approvedEntryId, ')
+          ..write('rawSmsText: $rawSmsText, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
@@ -10833,6 +15400,15 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $SettlementAllocationsTableTable settlementAllocationsTable =
       $SettlementAllocationsTableTable(this);
   late final $BudgetsTableTable budgetsTable = $BudgetsTableTable(this);
+  late final $ProjectTrackingBlocksTable projectTrackingBlocks =
+      $ProjectTrackingBlocksTable(this);
+  late final $ProjectTrackingRecordsTable projectTrackingRecords =
+      $ProjectTrackingRecordsTable(this);
+  late final $DailyPlanningEntriesTable dailyPlanningEntries =
+      $DailyPlanningEntriesTable(this);
+  late final $DailyRhythmDaysTable dailyRhythmDays =
+      $DailyRhythmDaysTable(this);
+  late final $SmsDraftsTableTable smsDraftsTable = $SmsDraftsTableTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -10859,7 +15435,12 @@ abstract class _$AppDatabase extends GeneratedDatabase {
         appSettings,
         postingsTable,
         settlementAllocationsTable,
-        budgetsTable
+        budgetsTable,
+        projectTrackingBlocks,
+        projectTrackingRecords,
+        dailyPlanningEntries,
+        dailyRhythmDays,
+        smsDraftsTable
       ];
   @override
   StreamQueryUpdateRules get streamUpdateRules => const StreamQueryUpdateRules(
@@ -10904,6 +15485,41 @@ abstract class _$AppDatabase extends GeneratedDatabase {
                 limitUpdateKind: UpdateKind.delete),
             result: [
               TableUpdate('notes', kind: UpdateKind.update),
+            ],
+          ),
+          WritePropagation(
+            on: TableUpdateQuery.onTableName('projects',
+                limitUpdateKind: UpdateKind.delete),
+            result: [
+              TableUpdate('project_tracking_blocks', kind: UpdateKind.delete),
+            ],
+          ),
+          WritePropagation(
+            on: TableUpdateQuery.onTableName('projects',
+                limitUpdateKind: UpdateKind.delete),
+            result: [
+              TableUpdate('project_tracking_records', kind: UpdateKind.delete),
+            ],
+          ),
+          WritePropagation(
+            on: TableUpdateQuery.onTableName('project_tracking_blocks',
+                limitUpdateKind: UpdateKind.delete),
+            result: [
+              TableUpdate('project_tracking_records', kind: UpdateKind.delete),
+            ],
+          ),
+          WritePropagation(
+            on: TableUpdateQuery.onTableName('tasks',
+                limitUpdateKind: UpdateKind.delete),
+            result: [
+              TableUpdate('project_tracking_records', kind: UpdateKind.update),
+            ],
+          ),
+          WritePropagation(
+            on: TableUpdateQuery.onTableName('tasks',
+                limitUpdateKind: UpdateKind.delete),
+            result: [
+              TableUpdate('daily_planning_entries', kind: UpdateKind.delete),
             ],
           ),
         ],
@@ -11211,7 +15827,11 @@ typedef $$ProjectsTableCreateCompanionBuilder = ProjectsCompanion Function({
   Value<String?> description,
   Value<String> status,
   Value<String?> targetDate,
+  Value<bool> isArchived,
+  Value<String?> startDate,
+  Value<String> customFieldsJson,
   required DateTime createdAt,
+  Value<DateTime?> updatedAt,
   Value<int> rowid,
 });
 typedef $$ProjectsTableUpdateCompanionBuilder = ProjectsCompanion Function({
@@ -11221,7 +15841,11 @@ typedef $$ProjectsTableUpdateCompanionBuilder = ProjectsCompanion Function({
   Value<String?> description,
   Value<String> status,
   Value<String?> targetDate,
+  Value<bool> isArchived,
+  Value<String?> startDate,
+  Value<String> customFieldsJson,
   Value<DateTime> createdAt,
+  Value<DateTime?> updatedAt,
   Value<int> rowid,
 });
 
@@ -11248,7 +15872,11 @@ class $$ProjectsTableTableManager extends RootTableManager<
             Value<String?> description = const Value.absent(),
             Value<String> status = const Value.absent(),
             Value<String?> targetDate = const Value.absent(),
+            Value<bool> isArchived = const Value.absent(),
+            Value<String?> startDate = const Value.absent(),
+            Value<String> customFieldsJson = const Value.absent(),
             Value<DateTime> createdAt = const Value.absent(),
+            Value<DateTime?> updatedAt = const Value.absent(),
             Value<int> rowid = const Value.absent(),
           }) =>
               ProjectsCompanion(
@@ -11258,7 +15886,11 @@ class $$ProjectsTableTableManager extends RootTableManager<
             description: description,
             status: status,
             targetDate: targetDate,
+            isArchived: isArchived,
+            startDate: startDate,
+            customFieldsJson: customFieldsJson,
             createdAt: createdAt,
+            updatedAt: updatedAt,
             rowid: rowid,
           ),
           createCompanionCallback: ({
@@ -11268,7 +15900,11 @@ class $$ProjectsTableTableManager extends RootTableManager<
             Value<String?> description = const Value.absent(),
             Value<String> status = const Value.absent(),
             Value<String?> targetDate = const Value.absent(),
+            Value<bool> isArchived = const Value.absent(),
+            Value<String?> startDate = const Value.absent(),
+            Value<String> customFieldsJson = const Value.absent(),
             required DateTime createdAt,
+            Value<DateTime?> updatedAt = const Value.absent(),
             Value<int> rowid = const Value.absent(),
           }) =>
               ProjectsCompanion.insert(
@@ -11278,7 +15914,11 @@ class $$ProjectsTableTableManager extends RootTableManager<
             description: description,
             status: status,
             targetDate: targetDate,
+            isArchived: isArchived,
+            startDate: startDate,
+            customFieldsJson: customFieldsJson,
             createdAt: createdAt,
+            updatedAt: updatedAt,
             rowid: rowid,
           ),
         ));
@@ -11312,8 +15952,28 @@ class $$ProjectsTableFilterComposer
       builder: (column, joinBuilders) =>
           ColumnFilters(column, joinBuilders: joinBuilders));
 
+  ColumnFilters<bool> get isArchived => $state.composableBuilder(
+      column: $state.table.isArchived,
+      builder: (column, joinBuilders) =>
+          ColumnFilters(column, joinBuilders: joinBuilders));
+
+  ColumnFilters<String> get startDate => $state.composableBuilder(
+      column: $state.table.startDate,
+      builder: (column, joinBuilders) =>
+          ColumnFilters(column, joinBuilders: joinBuilders));
+
+  ColumnFilters<String> get customFieldsJson => $state.composableBuilder(
+      column: $state.table.customFieldsJson,
+      builder: (column, joinBuilders) =>
+          ColumnFilters(column, joinBuilders: joinBuilders));
+
   ColumnFilters<DateTime> get createdAt => $state.composableBuilder(
       column: $state.table.createdAt,
+      builder: (column, joinBuilders) =>
+          ColumnFilters(column, joinBuilders: joinBuilders));
+
+  ColumnFilters<DateTime> get updatedAt => $state.composableBuilder(
+      column: $state.table.updatedAt,
       builder: (column, joinBuilders) =>
           ColumnFilters(column, joinBuilders: joinBuilders));
 
@@ -11367,6 +16027,42 @@ class $$ProjectsTableFilterComposer
                 $state.db, $state.db.notes, joinBuilder, parentComposers)));
     return f(composer);
   }
+
+  ComposableFilter projectTrackingBlocksRefs(
+      ComposableFilter Function($$ProjectTrackingBlocksTableFilterComposer f)
+          f) {
+    final $$ProjectTrackingBlocksTableFilterComposer composer =
+        $state.composerBuilder(
+            composer: this,
+            getCurrentColumn: (t) => t.id,
+            referencedTable: $state.db.projectTrackingBlocks,
+            getReferencedColumn: (t) => t.projectId,
+            builder: (joinBuilder, parentComposers) =>
+                $$ProjectTrackingBlocksTableFilterComposer(ComposerState(
+                    $state.db,
+                    $state.db.projectTrackingBlocks,
+                    joinBuilder,
+                    parentComposers)));
+    return f(composer);
+  }
+
+  ComposableFilter projectTrackingRecordsRefs(
+      ComposableFilter Function($$ProjectTrackingRecordsTableFilterComposer f)
+          f) {
+    final $$ProjectTrackingRecordsTableFilterComposer composer =
+        $state.composerBuilder(
+            composer: this,
+            getCurrentColumn: (t) => t.id,
+            referencedTable: $state.db.projectTrackingRecords,
+            getReferencedColumn: (t) => t.projectId,
+            builder: (joinBuilder, parentComposers) =>
+                $$ProjectTrackingRecordsTableFilterComposer(ComposerState(
+                    $state.db,
+                    $state.db.projectTrackingRecords,
+                    joinBuilder,
+                    parentComposers)));
+    return f(composer);
+  }
 }
 
 class $$ProjectsTableOrderingComposer
@@ -11397,8 +16093,28 @@ class $$ProjectsTableOrderingComposer
       builder: (column, joinBuilders) =>
           ColumnOrderings(column, joinBuilders: joinBuilders));
 
+  ColumnOrderings<bool> get isArchived => $state.composableBuilder(
+      column: $state.table.isArchived,
+      builder: (column, joinBuilders) =>
+          ColumnOrderings(column, joinBuilders: joinBuilders));
+
+  ColumnOrderings<String> get startDate => $state.composableBuilder(
+      column: $state.table.startDate,
+      builder: (column, joinBuilders) =>
+          ColumnOrderings(column, joinBuilders: joinBuilders));
+
+  ColumnOrderings<String> get customFieldsJson => $state.composableBuilder(
+      column: $state.table.customFieldsJson,
+      builder: (column, joinBuilders) =>
+          ColumnOrderings(column, joinBuilders: joinBuilders));
+
   ColumnOrderings<DateTime> get createdAt => $state.composableBuilder(
       column: $state.table.createdAt,
+      builder: (column, joinBuilders) =>
+          ColumnOrderings(column, joinBuilders: joinBuilders));
+
+  ColumnOrderings<DateTime> get updatedAt => $state.composableBuilder(
+      column: $state.table.updatedAt,
       builder: (column, joinBuilders) =>
           ColumnOrderings(column, joinBuilders: joinBuilders));
 
@@ -11600,6 +16316,12 @@ typedef $$TasksTableCreateCompanionBuilder = TasksCompanion Function({
   Value<bool> isPinned,
   Value<bool> isMyDay,
   Value<String?> recurrenceRule,
+  Value<DateTime?> completedAt,
+  Value<String?> scheduledTime,
+  Value<String?> myDayDate,
+  Value<String?> recurrenceConfigJson,
+  Value<bool> isArchived,
+  Value<int> sortOrder,
   required DateTime createdAt,
   required DateTime updatedAt,
   Value<int> rowid,
@@ -11620,6 +16342,12 @@ typedef $$TasksTableUpdateCompanionBuilder = TasksCompanion Function({
   Value<bool> isPinned,
   Value<bool> isMyDay,
   Value<String?> recurrenceRule,
+  Value<DateTime?> completedAt,
+  Value<String?> scheduledTime,
+  Value<String?> myDayDate,
+  Value<String?> recurrenceConfigJson,
+  Value<bool> isArchived,
+  Value<int> sortOrder,
   Value<DateTime> createdAt,
   Value<DateTime> updatedAt,
   Value<int> rowid,
@@ -11657,6 +16385,12 @@ class $$TasksTableTableManager extends RootTableManager<
             Value<bool> isPinned = const Value.absent(),
             Value<bool> isMyDay = const Value.absent(),
             Value<String?> recurrenceRule = const Value.absent(),
+            Value<DateTime?> completedAt = const Value.absent(),
+            Value<String?> scheduledTime = const Value.absent(),
+            Value<String?> myDayDate = const Value.absent(),
+            Value<String?> recurrenceConfigJson = const Value.absent(),
+            Value<bool> isArchived = const Value.absent(),
+            Value<int> sortOrder = const Value.absent(),
             Value<DateTime> createdAt = const Value.absent(),
             Value<DateTime> updatedAt = const Value.absent(),
             Value<int> rowid = const Value.absent(),
@@ -11677,6 +16411,12 @@ class $$TasksTableTableManager extends RootTableManager<
             isPinned: isPinned,
             isMyDay: isMyDay,
             recurrenceRule: recurrenceRule,
+            completedAt: completedAt,
+            scheduledTime: scheduledTime,
+            myDayDate: myDayDate,
+            recurrenceConfigJson: recurrenceConfigJson,
+            isArchived: isArchived,
+            sortOrder: sortOrder,
             createdAt: createdAt,
             updatedAt: updatedAt,
             rowid: rowid,
@@ -11697,6 +16437,12 @@ class $$TasksTableTableManager extends RootTableManager<
             Value<bool> isPinned = const Value.absent(),
             Value<bool> isMyDay = const Value.absent(),
             Value<String?> recurrenceRule = const Value.absent(),
+            Value<DateTime?> completedAt = const Value.absent(),
+            Value<String?> scheduledTime = const Value.absent(),
+            Value<String?> myDayDate = const Value.absent(),
+            Value<String?> recurrenceConfigJson = const Value.absent(),
+            Value<bool> isArchived = const Value.absent(),
+            Value<int> sortOrder = const Value.absent(),
             required DateTime createdAt,
             required DateTime updatedAt,
             Value<int> rowid = const Value.absent(),
@@ -11717,6 +16463,12 @@ class $$TasksTableTableManager extends RootTableManager<
             isPinned: isPinned,
             isMyDay: isMyDay,
             recurrenceRule: recurrenceRule,
+            completedAt: completedAt,
+            scheduledTime: scheduledTime,
+            myDayDate: myDayDate,
+            recurrenceConfigJson: recurrenceConfigJson,
+            isArchived: isArchived,
+            sortOrder: sortOrder,
             createdAt: createdAt,
             updatedAt: updatedAt,
             rowid: rowid,
@@ -11792,6 +16544,36 @@ class $$TasksTableFilterComposer
       builder: (column, joinBuilders) =>
           ColumnFilters(column, joinBuilders: joinBuilders));
 
+  ColumnFilters<DateTime> get completedAt => $state.composableBuilder(
+      column: $state.table.completedAt,
+      builder: (column, joinBuilders) =>
+          ColumnFilters(column, joinBuilders: joinBuilders));
+
+  ColumnFilters<String> get scheduledTime => $state.composableBuilder(
+      column: $state.table.scheduledTime,
+      builder: (column, joinBuilders) =>
+          ColumnFilters(column, joinBuilders: joinBuilders));
+
+  ColumnFilters<String> get myDayDate => $state.composableBuilder(
+      column: $state.table.myDayDate,
+      builder: (column, joinBuilders) =>
+          ColumnFilters(column, joinBuilders: joinBuilders));
+
+  ColumnFilters<String> get recurrenceConfigJson => $state.composableBuilder(
+      column: $state.table.recurrenceConfigJson,
+      builder: (column, joinBuilders) =>
+          ColumnFilters(column, joinBuilders: joinBuilders));
+
+  ColumnFilters<bool> get isArchived => $state.composableBuilder(
+      column: $state.table.isArchived,
+      builder: (column, joinBuilders) =>
+          ColumnFilters(column, joinBuilders: joinBuilders));
+
+  ColumnFilters<int> get sortOrder => $state.composableBuilder(
+      column: $state.table.sortOrder,
+      builder: (column, joinBuilders) =>
+          ColumnFilters(column, joinBuilders: joinBuilders));
+
   ColumnFilters<DateTime> get createdAt => $state.composableBuilder(
       column: $state.table.createdAt,
       builder: (column, joinBuilders) =>
@@ -11824,6 +16606,42 @@ class $$TasksTableFilterComposer
             $$MilestonesTableFilterComposer(ComposerState($state.db,
                 $state.db.milestones, joinBuilder, parentComposers)));
     return composer;
+  }
+
+  ComposableFilter projectTrackingRecordsRefs(
+      ComposableFilter Function($$ProjectTrackingRecordsTableFilterComposer f)
+          f) {
+    final $$ProjectTrackingRecordsTableFilterComposer composer =
+        $state.composerBuilder(
+            composer: this,
+            getCurrentColumn: (t) => t.id,
+            referencedTable: $state.db.projectTrackingRecords,
+            getReferencedColumn: (t) => t.linkedTaskId,
+            builder: (joinBuilder, parentComposers) =>
+                $$ProjectTrackingRecordsTableFilterComposer(ComposerState(
+                    $state.db,
+                    $state.db.projectTrackingRecords,
+                    joinBuilder,
+                    parentComposers)));
+    return f(composer);
+  }
+
+  ComposableFilter dailyPlanningEntriesRefs(
+      ComposableFilter Function($$DailyPlanningEntriesTableFilterComposer f)
+          f) {
+    final $$DailyPlanningEntriesTableFilterComposer composer =
+        $state.composerBuilder(
+            composer: this,
+            getCurrentColumn: (t) => t.id,
+            referencedTable: $state.db.dailyPlanningEntries,
+            getReferencedColumn: (t) => t.taskId,
+            builder: (joinBuilder, parentComposers) =>
+                $$DailyPlanningEntriesTableFilterComposer(ComposerState(
+                    $state.db,
+                    $state.db.dailyPlanningEntries,
+                    joinBuilder,
+                    parentComposers)));
+    return f(composer);
   }
 }
 
@@ -11895,6 +16713,36 @@ class $$TasksTableOrderingComposer
       builder: (column, joinBuilders) =>
           ColumnOrderings(column, joinBuilders: joinBuilders));
 
+  ColumnOrderings<DateTime> get completedAt => $state.composableBuilder(
+      column: $state.table.completedAt,
+      builder: (column, joinBuilders) =>
+          ColumnOrderings(column, joinBuilders: joinBuilders));
+
+  ColumnOrderings<String> get scheduledTime => $state.composableBuilder(
+      column: $state.table.scheduledTime,
+      builder: (column, joinBuilders) =>
+          ColumnOrderings(column, joinBuilders: joinBuilders));
+
+  ColumnOrderings<String> get myDayDate => $state.composableBuilder(
+      column: $state.table.myDayDate,
+      builder: (column, joinBuilders) =>
+          ColumnOrderings(column, joinBuilders: joinBuilders));
+
+  ColumnOrderings<String> get recurrenceConfigJson => $state.composableBuilder(
+      column: $state.table.recurrenceConfigJson,
+      builder: (column, joinBuilders) =>
+          ColumnOrderings(column, joinBuilders: joinBuilders));
+
+  ColumnOrderings<bool> get isArchived => $state.composableBuilder(
+      column: $state.table.isArchived,
+      builder: (column, joinBuilders) =>
+          ColumnOrderings(column, joinBuilders: joinBuilders));
+
+  ColumnOrderings<int> get sortOrder => $state.composableBuilder(
+      column: $state.table.sortOrder,
+      builder: (column, joinBuilders) =>
+          ColumnOrderings(column, joinBuilders: joinBuilders));
+
   ColumnOrderings<DateTime> get createdAt => $state.composableBuilder(
       column: $state.table.createdAt,
       builder: (column, joinBuilders) =>
@@ -11937,6 +16785,8 @@ typedef $$NotesTableCreateCompanionBuilder = NotesCompanion Function({
   Value<String> category,
   Value<String?> projectId,
   Value<String?> goalId,
+  Value<String?> linkedModule,
+  Value<String?> linkedId,
   Value<String> tagsJson,
   Value<bool> isPinned,
   Value<bool> isFavorite,
@@ -11953,6 +16803,8 @@ typedef $$NotesTableUpdateCompanionBuilder = NotesCompanion Function({
   Value<String> category,
   Value<String?> projectId,
   Value<String?> goalId,
+  Value<String?> linkedModule,
+  Value<String?> linkedId,
   Value<String> tagsJson,
   Value<bool> isPinned,
   Value<bool> isFavorite,
@@ -11986,6 +16838,8 @@ class $$NotesTableTableManager extends RootTableManager<
             Value<String> category = const Value.absent(),
             Value<String?> projectId = const Value.absent(),
             Value<String?> goalId = const Value.absent(),
+            Value<String?> linkedModule = const Value.absent(),
+            Value<String?> linkedId = const Value.absent(),
             Value<String> tagsJson = const Value.absent(),
             Value<bool> isPinned = const Value.absent(),
             Value<bool> isFavorite = const Value.absent(),
@@ -12002,6 +16856,8 @@ class $$NotesTableTableManager extends RootTableManager<
             category: category,
             projectId: projectId,
             goalId: goalId,
+            linkedModule: linkedModule,
+            linkedId: linkedId,
             tagsJson: tagsJson,
             isPinned: isPinned,
             isFavorite: isFavorite,
@@ -12018,6 +16874,8 @@ class $$NotesTableTableManager extends RootTableManager<
             Value<String> category = const Value.absent(),
             Value<String?> projectId = const Value.absent(),
             Value<String?> goalId = const Value.absent(),
+            Value<String?> linkedModule = const Value.absent(),
+            Value<String?> linkedId = const Value.absent(),
             Value<String> tagsJson = const Value.absent(),
             Value<bool> isPinned = const Value.absent(),
             Value<bool> isFavorite = const Value.absent(),
@@ -12034,6 +16892,8 @@ class $$NotesTableTableManager extends RootTableManager<
             category: category,
             projectId: projectId,
             goalId: goalId,
+            linkedModule: linkedModule,
+            linkedId: linkedId,
             tagsJson: tagsJson,
             isPinned: isPinned,
             isFavorite: isFavorite,
@@ -12066,6 +16926,16 @@ class $$NotesTableFilterComposer
 
   ColumnFilters<String> get category => $state.composableBuilder(
       column: $state.table.category,
+      builder: (column, joinBuilders) =>
+          ColumnFilters(column, joinBuilders: joinBuilders));
+
+  ColumnFilters<String> get linkedModule => $state.composableBuilder(
+      column: $state.table.linkedModule,
+      builder: (column, joinBuilders) =>
+          ColumnFilters(column, joinBuilders: joinBuilders));
+
+  ColumnFilters<String> get linkedId => $state.composableBuilder(
+      column: $state.table.linkedId,
       builder: (column, joinBuilders) =>
           ColumnFilters(column, joinBuilders: joinBuilders));
 
@@ -12152,6 +17022,16 @@ class $$NotesTableOrderingComposer
       builder: (column, joinBuilders) =>
           ColumnOrderings(column, joinBuilders: joinBuilders));
 
+  ColumnOrderings<String> get linkedModule => $state.composableBuilder(
+      column: $state.table.linkedModule,
+      builder: (column, joinBuilders) =>
+          ColumnOrderings(column, joinBuilders: joinBuilders));
+
+  ColumnOrderings<String> get linkedId => $state.composableBuilder(
+      column: $state.table.linkedId,
+      builder: (column, joinBuilders) =>
+          ColumnOrderings(column, joinBuilders: joinBuilders));
+
   ColumnOrderings<String> get tagsJson => $state.composableBuilder(
       column: $state.table.tagsJson,
       builder: (column, joinBuilders) =>
@@ -12225,6 +17105,8 @@ typedef $$CalendarEventsTableCreateCompanionBuilder = CalendarEventsCompanion
   Value<String> colorHex,
   Value<bool> hasReminder,
   Value<String?> notes,
+  Value<String?> location,
+  Value<String?> recurrence,
   required DateTime createdAt,
   required DateTime updatedAt,
   Value<int> rowid,
@@ -12242,6 +17124,8 @@ typedef $$CalendarEventsTableUpdateCompanionBuilder = CalendarEventsCompanion
   Value<String> colorHex,
   Value<bool> hasReminder,
   Value<String?> notes,
+  Value<String?> location,
+  Value<String?> recurrence,
   Value<DateTime> createdAt,
   Value<DateTime> updatedAt,
   Value<int> rowid,
@@ -12276,6 +17160,8 @@ class $$CalendarEventsTableTableManager extends RootTableManager<
             Value<String> colorHex = const Value.absent(),
             Value<bool> hasReminder = const Value.absent(),
             Value<String?> notes = const Value.absent(),
+            Value<String?> location = const Value.absent(),
+            Value<String?> recurrence = const Value.absent(),
             Value<DateTime> createdAt = const Value.absent(),
             Value<DateTime> updatedAt = const Value.absent(),
             Value<int> rowid = const Value.absent(),
@@ -12292,6 +17178,8 @@ class $$CalendarEventsTableTableManager extends RootTableManager<
             colorHex: colorHex,
             hasReminder: hasReminder,
             notes: notes,
+            location: location,
+            recurrence: recurrence,
             createdAt: createdAt,
             updatedAt: updatedAt,
             rowid: rowid,
@@ -12308,6 +17196,8 @@ class $$CalendarEventsTableTableManager extends RootTableManager<
             Value<String> colorHex = const Value.absent(),
             Value<bool> hasReminder = const Value.absent(),
             Value<String?> notes = const Value.absent(),
+            Value<String?> location = const Value.absent(),
+            Value<String?> recurrence = const Value.absent(),
             required DateTime createdAt,
             required DateTime updatedAt,
             Value<int> rowid = const Value.absent(),
@@ -12324,6 +17214,8 @@ class $$CalendarEventsTableTableManager extends RootTableManager<
             colorHex: colorHex,
             hasReminder: hasReminder,
             notes: notes,
+            location: location,
+            recurrence: recurrence,
             createdAt: createdAt,
             updatedAt: updatedAt,
             rowid: rowid,
@@ -12386,6 +17278,16 @@ class $$CalendarEventsTableFilterComposer
 
   ColumnFilters<String> get notes => $state.composableBuilder(
       column: $state.table.notes,
+      builder: (column, joinBuilders) =>
+          ColumnFilters(column, joinBuilders: joinBuilders));
+
+  ColumnFilters<String> get location => $state.composableBuilder(
+      column: $state.table.location,
+      builder: (column, joinBuilders) =>
+          ColumnFilters(column, joinBuilders: joinBuilders));
+
+  ColumnFilters<String> get recurrence => $state.composableBuilder(
+      column: $state.table.recurrence,
       builder: (column, joinBuilders) =>
           ColumnFilters(column, joinBuilders: joinBuilders));
 
@@ -12455,6 +17357,16 @@ class $$CalendarEventsTableOrderingComposer
 
   ColumnOrderings<String> get notes => $state.composableBuilder(
       column: $state.table.notes,
+      builder: (column, joinBuilders) =>
+          ColumnOrderings(column, joinBuilders: joinBuilders));
+
+  ColumnOrderings<String> get location => $state.composableBuilder(
+      column: $state.table.location,
+      builder: (column, joinBuilders) =>
+          ColumnOrderings(column, joinBuilders: joinBuilders));
+
+  ColumnOrderings<String> get recurrence => $state.composableBuilder(
+      column: $state.table.recurrence,
       builder: (column, joinBuilders) =>
           ColumnOrderings(column, joinBuilders: joinBuilders));
 
@@ -13179,6 +18091,40 @@ class $$AccountsTableTableFilterComposer
       builder: (column, joinBuilders) =>
           ColumnFilters(column, joinBuilders: joinBuilders));
 
+  ComposableFilter recurringRulesTableRefs(
+      ComposableFilter Function($$RecurringRulesTableTableFilterComposer f) f) {
+    final $$RecurringRulesTableTableFilterComposer composer =
+        $state.composerBuilder(
+            composer: this,
+            getCurrentColumn: (t) => t.id,
+            referencedTable: $state.db.recurringRulesTable,
+            getReferencedColumn: (t) => t.accountId,
+            builder: (joinBuilder, parentComposers) =>
+                $$RecurringRulesTableTableFilterComposer(ComposerState(
+                    $state.db,
+                    $state.db.recurringRulesTable,
+                    joinBuilder,
+                    parentComposers)));
+    return f(composer);
+  }
+
+  ComposableFilter destinationRecurringRules(
+      ComposableFilter Function($$RecurringRulesTableTableFilterComposer f) f) {
+    final $$RecurringRulesTableTableFilterComposer composer =
+        $state.composerBuilder(
+            composer: this,
+            getCurrentColumn: (t) => t.id,
+            referencedTable: $state.db.recurringRulesTable,
+            getReferencedColumn: (t) => t.destinationAccountId,
+            builder: (joinBuilder, parentComposers) =>
+                $$RecurringRulesTableTableFilterComposer(ComposerState(
+                    $state.db,
+                    $state.db.recurringRulesTable,
+                    joinBuilder,
+                    parentComposers)));
+    return f(composer);
+  }
+
   ComposableFilter financialCommitmentsRefs(
       ComposableFilter Function($$FinancialCommitmentsTableFilterComposer f)
           f) {
@@ -13430,6 +18376,32 @@ class $$JournalEntriesTableTableFilterComposer
                     joinBuilder,
                     parentComposers)));
     return composer;
+  }
+
+  ComposableFilter debtsTableRefs(
+      ComposableFilter Function($$DebtsTableTableFilterComposer f) f) {
+    final $$DebtsTableTableFilterComposer composer = $state.composerBuilder(
+        composer: this,
+        getCurrentColumn: (t) => t.id,
+        referencedTable: $state.db.debtsTable,
+        getReferencedColumn: (t) => t.originEntryId,
+        builder: (joinBuilder, parentComposers) =>
+            $$DebtsTableTableFilterComposer(ComposerState($state.db,
+                $state.db.debtsTable, joinBuilder, parentComposers)));
+    return f(composer);
+  }
+
+  ComposableFilter writtenOffDebts(
+      ComposableFilter Function($$DebtsTableTableFilterComposer f) f) {
+    final $$DebtsTableTableFilterComposer composer = $state.composerBuilder(
+        composer: this,
+        getCurrentColumn: (t) => t.id,
+        referencedTable: $state.db.debtsTable,
+        getReferencedColumn: (t) => t.writeOffEntryId,
+        builder: (joinBuilder, parentComposers) =>
+            $$DebtsTableTableFilterComposer(ComposerState($state.db,
+                $state.db.debtsTable, joinBuilder, parentComposers)));
+    return f(composer);
   }
 
   ComposableFilter financialCommitmentsRefs(
@@ -16045,6 +21017,1621 @@ class $$BudgetsTableTableOrderingComposer
   }
 }
 
+typedef $$ProjectTrackingBlocksTableCreateCompanionBuilder
+    = ProjectTrackingBlocksCompanion Function({
+  required String id,
+  required String projectId,
+  required String blockType,
+  required String title,
+  Value<int> sortOrder,
+  Value<String?> unitLabel,
+  Value<double?> targetValue,
+  Value<double?> dailyTargetValue,
+  Value<String> configJson,
+  Value<bool> isArchived,
+  required DateTime createdAt,
+  required DateTime updatedAt,
+  Value<int> rowid,
+});
+typedef $$ProjectTrackingBlocksTableUpdateCompanionBuilder
+    = ProjectTrackingBlocksCompanion Function({
+  Value<String> id,
+  Value<String> projectId,
+  Value<String> blockType,
+  Value<String> title,
+  Value<int> sortOrder,
+  Value<String?> unitLabel,
+  Value<double?> targetValue,
+  Value<double?> dailyTargetValue,
+  Value<String> configJson,
+  Value<bool> isArchived,
+  Value<DateTime> createdAt,
+  Value<DateTime> updatedAt,
+  Value<int> rowid,
+});
+
+class $$ProjectTrackingBlocksTableTableManager extends RootTableManager<
+    _$AppDatabase,
+    $ProjectTrackingBlocksTable,
+    ProjectTrackingBlock,
+    $$ProjectTrackingBlocksTableFilterComposer,
+    $$ProjectTrackingBlocksTableOrderingComposer,
+    $$ProjectTrackingBlocksTableCreateCompanionBuilder,
+    $$ProjectTrackingBlocksTableUpdateCompanionBuilder> {
+  $$ProjectTrackingBlocksTableTableManager(
+      _$AppDatabase db, $ProjectTrackingBlocksTable table)
+      : super(TableManagerState(
+          db: db,
+          table: table,
+          filteringComposer: $$ProjectTrackingBlocksTableFilterComposer(
+              ComposerState(db, table)),
+          orderingComposer: $$ProjectTrackingBlocksTableOrderingComposer(
+              ComposerState(db, table)),
+          updateCompanionCallback: ({
+            Value<String> id = const Value.absent(),
+            Value<String> projectId = const Value.absent(),
+            Value<String> blockType = const Value.absent(),
+            Value<String> title = const Value.absent(),
+            Value<int> sortOrder = const Value.absent(),
+            Value<String?> unitLabel = const Value.absent(),
+            Value<double?> targetValue = const Value.absent(),
+            Value<double?> dailyTargetValue = const Value.absent(),
+            Value<String> configJson = const Value.absent(),
+            Value<bool> isArchived = const Value.absent(),
+            Value<DateTime> createdAt = const Value.absent(),
+            Value<DateTime> updatedAt = const Value.absent(),
+            Value<int> rowid = const Value.absent(),
+          }) =>
+              ProjectTrackingBlocksCompanion(
+            id: id,
+            projectId: projectId,
+            blockType: blockType,
+            title: title,
+            sortOrder: sortOrder,
+            unitLabel: unitLabel,
+            targetValue: targetValue,
+            dailyTargetValue: dailyTargetValue,
+            configJson: configJson,
+            isArchived: isArchived,
+            createdAt: createdAt,
+            updatedAt: updatedAt,
+            rowid: rowid,
+          ),
+          createCompanionCallback: ({
+            required String id,
+            required String projectId,
+            required String blockType,
+            required String title,
+            Value<int> sortOrder = const Value.absent(),
+            Value<String?> unitLabel = const Value.absent(),
+            Value<double?> targetValue = const Value.absent(),
+            Value<double?> dailyTargetValue = const Value.absent(),
+            Value<String> configJson = const Value.absent(),
+            Value<bool> isArchived = const Value.absent(),
+            required DateTime createdAt,
+            required DateTime updatedAt,
+            Value<int> rowid = const Value.absent(),
+          }) =>
+              ProjectTrackingBlocksCompanion.insert(
+            id: id,
+            projectId: projectId,
+            blockType: blockType,
+            title: title,
+            sortOrder: sortOrder,
+            unitLabel: unitLabel,
+            targetValue: targetValue,
+            dailyTargetValue: dailyTargetValue,
+            configJson: configJson,
+            isArchived: isArchived,
+            createdAt: createdAt,
+            updatedAt: updatedAt,
+            rowid: rowid,
+          ),
+        ));
+}
+
+class $$ProjectTrackingBlocksTableFilterComposer
+    extends FilterComposer<_$AppDatabase, $ProjectTrackingBlocksTable> {
+  $$ProjectTrackingBlocksTableFilterComposer(super.$state);
+  ColumnFilters<String> get id => $state.composableBuilder(
+      column: $state.table.id,
+      builder: (column, joinBuilders) =>
+          ColumnFilters(column, joinBuilders: joinBuilders));
+
+  ColumnFilters<String> get blockType => $state.composableBuilder(
+      column: $state.table.blockType,
+      builder: (column, joinBuilders) =>
+          ColumnFilters(column, joinBuilders: joinBuilders));
+
+  ColumnFilters<String> get title => $state.composableBuilder(
+      column: $state.table.title,
+      builder: (column, joinBuilders) =>
+          ColumnFilters(column, joinBuilders: joinBuilders));
+
+  ColumnFilters<int> get sortOrder => $state.composableBuilder(
+      column: $state.table.sortOrder,
+      builder: (column, joinBuilders) =>
+          ColumnFilters(column, joinBuilders: joinBuilders));
+
+  ColumnFilters<String> get unitLabel => $state.composableBuilder(
+      column: $state.table.unitLabel,
+      builder: (column, joinBuilders) =>
+          ColumnFilters(column, joinBuilders: joinBuilders));
+
+  ColumnFilters<double> get targetValue => $state.composableBuilder(
+      column: $state.table.targetValue,
+      builder: (column, joinBuilders) =>
+          ColumnFilters(column, joinBuilders: joinBuilders));
+
+  ColumnFilters<double> get dailyTargetValue => $state.composableBuilder(
+      column: $state.table.dailyTargetValue,
+      builder: (column, joinBuilders) =>
+          ColumnFilters(column, joinBuilders: joinBuilders));
+
+  ColumnFilters<String> get configJson => $state.composableBuilder(
+      column: $state.table.configJson,
+      builder: (column, joinBuilders) =>
+          ColumnFilters(column, joinBuilders: joinBuilders));
+
+  ColumnFilters<bool> get isArchived => $state.composableBuilder(
+      column: $state.table.isArchived,
+      builder: (column, joinBuilders) =>
+          ColumnFilters(column, joinBuilders: joinBuilders));
+
+  ColumnFilters<DateTime> get createdAt => $state.composableBuilder(
+      column: $state.table.createdAt,
+      builder: (column, joinBuilders) =>
+          ColumnFilters(column, joinBuilders: joinBuilders));
+
+  ColumnFilters<DateTime> get updatedAt => $state.composableBuilder(
+      column: $state.table.updatedAt,
+      builder: (column, joinBuilders) =>
+          ColumnFilters(column, joinBuilders: joinBuilders));
+
+  $$ProjectsTableFilterComposer get projectId {
+    final $$ProjectsTableFilterComposer composer = $state.composerBuilder(
+        composer: this,
+        getCurrentColumn: (t) => t.projectId,
+        referencedTable: $state.db.projects,
+        getReferencedColumn: (t) => t.id,
+        builder: (joinBuilder, parentComposers) =>
+            $$ProjectsTableFilterComposer(ComposerState(
+                $state.db, $state.db.projects, joinBuilder, parentComposers)));
+    return composer;
+  }
+
+  ComposableFilter projectTrackingRecordsRefs(
+      ComposableFilter Function($$ProjectTrackingRecordsTableFilterComposer f)
+          f) {
+    final $$ProjectTrackingRecordsTableFilterComposer composer =
+        $state.composerBuilder(
+            composer: this,
+            getCurrentColumn: (t) => t.id,
+            referencedTable: $state.db.projectTrackingRecords,
+            getReferencedColumn: (t) => t.blockId,
+            builder: (joinBuilder, parentComposers) =>
+                $$ProjectTrackingRecordsTableFilterComposer(ComposerState(
+                    $state.db,
+                    $state.db.projectTrackingRecords,
+                    joinBuilder,
+                    parentComposers)));
+    return f(composer);
+  }
+}
+
+class $$ProjectTrackingBlocksTableOrderingComposer
+    extends OrderingComposer<_$AppDatabase, $ProjectTrackingBlocksTable> {
+  $$ProjectTrackingBlocksTableOrderingComposer(super.$state);
+  ColumnOrderings<String> get id => $state.composableBuilder(
+      column: $state.table.id,
+      builder: (column, joinBuilders) =>
+          ColumnOrderings(column, joinBuilders: joinBuilders));
+
+  ColumnOrderings<String> get blockType => $state.composableBuilder(
+      column: $state.table.blockType,
+      builder: (column, joinBuilders) =>
+          ColumnOrderings(column, joinBuilders: joinBuilders));
+
+  ColumnOrderings<String> get title => $state.composableBuilder(
+      column: $state.table.title,
+      builder: (column, joinBuilders) =>
+          ColumnOrderings(column, joinBuilders: joinBuilders));
+
+  ColumnOrderings<int> get sortOrder => $state.composableBuilder(
+      column: $state.table.sortOrder,
+      builder: (column, joinBuilders) =>
+          ColumnOrderings(column, joinBuilders: joinBuilders));
+
+  ColumnOrderings<String> get unitLabel => $state.composableBuilder(
+      column: $state.table.unitLabel,
+      builder: (column, joinBuilders) =>
+          ColumnOrderings(column, joinBuilders: joinBuilders));
+
+  ColumnOrderings<double> get targetValue => $state.composableBuilder(
+      column: $state.table.targetValue,
+      builder: (column, joinBuilders) =>
+          ColumnOrderings(column, joinBuilders: joinBuilders));
+
+  ColumnOrderings<double> get dailyTargetValue => $state.composableBuilder(
+      column: $state.table.dailyTargetValue,
+      builder: (column, joinBuilders) =>
+          ColumnOrderings(column, joinBuilders: joinBuilders));
+
+  ColumnOrderings<String> get configJson => $state.composableBuilder(
+      column: $state.table.configJson,
+      builder: (column, joinBuilders) =>
+          ColumnOrderings(column, joinBuilders: joinBuilders));
+
+  ColumnOrderings<bool> get isArchived => $state.composableBuilder(
+      column: $state.table.isArchived,
+      builder: (column, joinBuilders) =>
+          ColumnOrderings(column, joinBuilders: joinBuilders));
+
+  ColumnOrderings<DateTime> get createdAt => $state.composableBuilder(
+      column: $state.table.createdAt,
+      builder: (column, joinBuilders) =>
+          ColumnOrderings(column, joinBuilders: joinBuilders));
+
+  ColumnOrderings<DateTime> get updatedAt => $state.composableBuilder(
+      column: $state.table.updatedAt,
+      builder: (column, joinBuilders) =>
+          ColumnOrderings(column, joinBuilders: joinBuilders));
+
+  $$ProjectsTableOrderingComposer get projectId {
+    final $$ProjectsTableOrderingComposer composer = $state.composerBuilder(
+        composer: this,
+        getCurrentColumn: (t) => t.projectId,
+        referencedTable: $state.db.projects,
+        getReferencedColumn: (t) => t.id,
+        builder: (joinBuilder, parentComposers) =>
+            $$ProjectsTableOrderingComposer(ComposerState(
+                $state.db, $state.db.projects, joinBuilder, parentComposers)));
+    return composer;
+  }
+}
+
+typedef $$ProjectTrackingRecordsTableCreateCompanionBuilder
+    = ProjectTrackingRecordsCompanion Function({
+  required String id,
+  required String projectId,
+  required String blockId,
+  Value<String?> parentRecordId,
+  required String recordType,
+  Value<String?> title,
+  Value<int> sortOrder,
+  Value<double?> targetValue,
+  Value<double?> deltaValue,
+  Value<int?> durationMinutes,
+  Value<bool> isCompleted,
+  Value<DateTime?> completedAt,
+  Value<String?> recordedDate,
+  Value<String?> scheduledDate,
+  Value<String?> linkedTaskId,
+  Value<String> metadataJson,
+  required DateTime createdAt,
+  required DateTime updatedAt,
+  Value<int> rowid,
+});
+typedef $$ProjectTrackingRecordsTableUpdateCompanionBuilder
+    = ProjectTrackingRecordsCompanion Function({
+  Value<String> id,
+  Value<String> projectId,
+  Value<String> blockId,
+  Value<String?> parentRecordId,
+  Value<String> recordType,
+  Value<String?> title,
+  Value<int> sortOrder,
+  Value<double?> targetValue,
+  Value<double?> deltaValue,
+  Value<int?> durationMinutes,
+  Value<bool> isCompleted,
+  Value<DateTime?> completedAt,
+  Value<String?> recordedDate,
+  Value<String?> scheduledDate,
+  Value<String?> linkedTaskId,
+  Value<String> metadataJson,
+  Value<DateTime> createdAt,
+  Value<DateTime> updatedAt,
+  Value<int> rowid,
+});
+
+class $$ProjectTrackingRecordsTableTableManager extends RootTableManager<
+    _$AppDatabase,
+    $ProjectTrackingRecordsTable,
+    ProjectTrackingRecord,
+    $$ProjectTrackingRecordsTableFilterComposer,
+    $$ProjectTrackingRecordsTableOrderingComposer,
+    $$ProjectTrackingRecordsTableCreateCompanionBuilder,
+    $$ProjectTrackingRecordsTableUpdateCompanionBuilder> {
+  $$ProjectTrackingRecordsTableTableManager(
+      _$AppDatabase db, $ProjectTrackingRecordsTable table)
+      : super(TableManagerState(
+          db: db,
+          table: table,
+          filteringComposer: $$ProjectTrackingRecordsTableFilterComposer(
+              ComposerState(db, table)),
+          orderingComposer: $$ProjectTrackingRecordsTableOrderingComposer(
+              ComposerState(db, table)),
+          updateCompanionCallback: ({
+            Value<String> id = const Value.absent(),
+            Value<String> projectId = const Value.absent(),
+            Value<String> blockId = const Value.absent(),
+            Value<String?> parentRecordId = const Value.absent(),
+            Value<String> recordType = const Value.absent(),
+            Value<String?> title = const Value.absent(),
+            Value<int> sortOrder = const Value.absent(),
+            Value<double?> targetValue = const Value.absent(),
+            Value<double?> deltaValue = const Value.absent(),
+            Value<int?> durationMinutes = const Value.absent(),
+            Value<bool> isCompleted = const Value.absent(),
+            Value<DateTime?> completedAt = const Value.absent(),
+            Value<String?> recordedDate = const Value.absent(),
+            Value<String?> scheduledDate = const Value.absent(),
+            Value<String?> linkedTaskId = const Value.absent(),
+            Value<String> metadataJson = const Value.absent(),
+            Value<DateTime> createdAt = const Value.absent(),
+            Value<DateTime> updatedAt = const Value.absent(),
+            Value<int> rowid = const Value.absent(),
+          }) =>
+              ProjectTrackingRecordsCompanion(
+            id: id,
+            projectId: projectId,
+            blockId: blockId,
+            parentRecordId: parentRecordId,
+            recordType: recordType,
+            title: title,
+            sortOrder: sortOrder,
+            targetValue: targetValue,
+            deltaValue: deltaValue,
+            durationMinutes: durationMinutes,
+            isCompleted: isCompleted,
+            completedAt: completedAt,
+            recordedDate: recordedDate,
+            scheduledDate: scheduledDate,
+            linkedTaskId: linkedTaskId,
+            metadataJson: metadataJson,
+            createdAt: createdAt,
+            updatedAt: updatedAt,
+            rowid: rowid,
+          ),
+          createCompanionCallback: ({
+            required String id,
+            required String projectId,
+            required String blockId,
+            Value<String?> parentRecordId = const Value.absent(),
+            required String recordType,
+            Value<String?> title = const Value.absent(),
+            Value<int> sortOrder = const Value.absent(),
+            Value<double?> targetValue = const Value.absent(),
+            Value<double?> deltaValue = const Value.absent(),
+            Value<int?> durationMinutes = const Value.absent(),
+            Value<bool> isCompleted = const Value.absent(),
+            Value<DateTime?> completedAt = const Value.absent(),
+            Value<String?> recordedDate = const Value.absent(),
+            Value<String?> scheduledDate = const Value.absent(),
+            Value<String?> linkedTaskId = const Value.absent(),
+            Value<String> metadataJson = const Value.absent(),
+            required DateTime createdAt,
+            required DateTime updatedAt,
+            Value<int> rowid = const Value.absent(),
+          }) =>
+              ProjectTrackingRecordsCompanion.insert(
+            id: id,
+            projectId: projectId,
+            blockId: blockId,
+            parentRecordId: parentRecordId,
+            recordType: recordType,
+            title: title,
+            sortOrder: sortOrder,
+            targetValue: targetValue,
+            deltaValue: deltaValue,
+            durationMinutes: durationMinutes,
+            isCompleted: isCompleted,
+            completedAt: completedAt,
+            recordedDate: recordedDate,
+            scheduledDate: scheduledDate,
+            linkedTaskId: linkedTaskId,
+            metadataJson: metadataJson,
+            createdAt: createdAt,
+            updatedAt: updatedAt,
+            rowid: rowid,
+          ),
+        ));
+}
+
+class $$ProjectTrackingRecordsTableFilterComposer
+    extends FilterComposer<_$AppDatabase, $ProjectTrackingRecordsTable> {
+  $$ProjectTrackingRecordsTableFilterComposer(super.$state);
+  ColumnFilters<String> get id => $state.composableBuilder(
+      column: $state.table.id,
+      builder: (column, joinBuilders) =>
+          ColumnFilters(column, joinBuilders: joinBuilders));
+
+  ColumnFilters<String> get recordType => $state.composableBuilder(
+      column: $state.table.recordType,
+      builder: (column, joinBuilders) =>
+          ColumnFilters(column, joinBuilders: joinBuilders));
+
+  ColumnFilters<String> get title => $state.composableBuilder(
+      column: $state.table.title,
+      builder: (column, joinBuilders) =>
+          ColumnFilters(column, joinBuilders: joinBuilders));
+
+  ColumnFilters<int> get sortOrder => $state.composableBuilder(
+      column: $state.table.sortOrder,
+      builder: (column, joinBuilders) =>
+          ColumnFilters(column, joinBuilders: joinBuilders));
+
+  ColumnFilters<double> get targetValue => $state.composableBuilder(
+      column: $state.table.targetValue,
+      builder: (column, joinBuilders) =>
+          ColumnFilters(column, joinBuilders: joinBuilders));
+
+  ColumnFilters<double> get deltaValue => $state.composableBuilder(
+      column: $state.table.deltaValue,
+      builder: (column, joinBuilders) =>
+          ColumnFilters(column, joinBuilders: joinBuilders));
+
+  ColumnFilters<int> get durationMinutes => $state.composableBuilder(
+      column: $state.table.durationMinutes,
+      builder: (column, joinBuilders) =>
+          ColumnFilters(column, joinBuilders: joinBuilders));
+
+  ColumnFilters<bool> get isCompleted => $state.composableBuilder(
+      column: $state.table.isCompleted,
+      builder: (column, joinBuilders) =>
+          ColumnFilters(column, joinBuilders: joinBuilders));
+
+  ColumnFilters<DateTime> get completedAt => $state.composableBuilder(
+      column: $state.table.completedAt,
+      builder: (column, joinBuilders) =>
+          ColumnFilters(column, joinBuilders: joinBuilders));
+
+  ColumnFilters<String> get recordedDate => $state.composableBuilder(
+      column: $state.table.recordedDate,
+      builder: (column, joinBuilders) =>
+          ColumnFilters(column, joinBuilders: joinBuilders));
+
+  ColumnFilters<String> get scheduledDate => $state.composableBuilder(
+      column: $state.table.scheduledDate,
+      builder: (column, joinBuilders) =>
+          ColumnFilters(column, joinBuilders: joinBuilders));
+
+  ColumnFilters<String> get metadataJson => $state.composableBuilder(
+      column: $state.table.metadataJson,
+      builder: (column, joinBuilders) =>
+          ColumnFilters(column, joinBuilders: joinBuilders));
+
+  ColumnFilters<DateTime> get createdAt => $state.composableBuilder(
+      column: $state.table.createdAt,
+      builder: (column, joinBuilders) =>
+          ColumnFilters(column, joinBuilders: joinBuilders));
+
+  ColumnFilters<DateTime> get updatedAt => $state.composableBuilder(
+      column: $state.table.updatedAt,
+      builder: (column, joinBuilders) =>
+          ColumnFilters(column, joinBuilders: joinBuilders));
+
+  $$ProjectsTableFilterComposer get projectId {
+    final $$ProjectsTableFilterComposer composer = $state.composerBuilder(
+        composer: this,
+        getCurrentColumn: (t) => t.projectId,
+        referencedTable: $state.db.projects,
+        getReferencedColumn: (t) => t.id,
+        builder: (joinBuilder, parentComposers) =>
+            $$ProjectsTableFilterComposer(ComposerState(
+                $state.db, $state.db.projects, joinBuilder, parentComposers)));
+    return composer;
+  }
+
+  $$ProjectTrackingBlocksTableFilterComposer get blockId {
+    final $$ProjectTrackingBlocksTableFilterComposer composer =
+        $state.composerBuilder(
+            composer: this,
+            getCurrentColumn: (t) => t.blockId,
+            referencedTable: $state.db.projectTrackingBlocks,
+            getReferencedColumn: (t) => t.id,
+            builder: (joinBuilder, parentComposers) =>
+                $$ProjectTrackingBlocksTableFilterComposer(ComposerState(
+                    $state.db,
+                    $state.db.projectTrackingBlocks,
+                    joinBuilder,
+                    parentComposers)));
+    return composer;
+  }
+
+  $$ProjectTrackingRecordsTableFilterComposer get parentRecordId {
+    final $$ProjectTrackingRecordsTableFilterComposer composer =
+        $state.composerBuilder(
+            composer: this,
+            getCurrentColumn: (t) => t.parentRecordId,
+            referencedTable: $state.db.projectTrackingRecords,
+            getReferencedColumn: (t) => t.id,
+            builder: (joinBuilder, parentComposers) =>
+                $$ProjectTrackingRecordsTableFilterComposer(ComposerState(
+                    $state.db,
+                    $state.db.projectTrackingRecords,
+                    joinBuilder,
+                    parentComposers)));
+    return composer;
+  }
+
+  $$TasksTableFilterComposer get linkedTaskId {
+    final $$TasksTableFilterComposer composer = $state.composerBuilder(
+        composer: this,
+        getCurrentColumn: (t) => t.linkedTaskId,
+        referencedTable: $state.db.tasks,
+        getReferencedColumn: (t) => t.id,
+        builder: (joinBuilder, parentComposers) => $$TasksTableFilterComposer(
+            ComposerState(
+                $state.db, $state.db.tasks, joinBuilder, parentComposers)));
+    return composer;
+  }
+}
+
+class $$ProjectTrackingRecordsTableOrderingComposer
+    extends OrderingComposer<_$AppDatabase, $ProjectTrackingRecordsTable> {
+  $$ProjectTrackingRecordsTableOrderingComposer(super.$state);
+  ColumnOrderings<String> get id => $state.composableBuilder(
+      column: $state.table.id,
+      builder: (column, joinBuilders) =>
+          ColumnOrderings(column, joinBuilders: joinBuilders));
+
+  ColumnOrderings<String> get recordType => $state.composableBuilder(
+      column: $state.table.recordType,
+      builder: (column, joinBuilders) =>
+          ColumnOrderings(column, joinBuilders: joinBuilders));
+
+  ColumnOrderings<String> get title => $state.composableBuilder(
+      column: $state.table.title,
+      builder: (column, joinBuilders) =>
+          ColumnOrderings(column, joinBuilders: joinBuilders));
+
+  ColumnOrderings<int> get sortOrder => $state.composableBuilder(
+      column: $state.table.sortOrder,
+      builder: (column, joinBuilders) =>
+          ColumnOrderings(column, joinBuilders: joinBuilders));
+
+  ColumnOrderings<double> get targetValue => $state.composableBuilder(
+      column: $state.table.targetValue,
+      builder: (column, joinBuilders) =>
+          ColumnOrderings(column, joinBuilders: joinBuilders));
+
+  ColumnOrderings<double> get deltaValue => $state.composableBuilder(
+      column: $state.table.deltaValue,
+      builder: (column, joinBuilders) =>
+          ColumnOrderings(column, joinBuilders: joinBuilders));
+
+  ColumnOrderings<int> get durationMinutes => $state.composableBuilder(
+      column: $state.table.durationMinutes,
+      builder: (column, joinBuilders) =>
+          ColumnOrderings(column, joinBuilders: joinBuilders));
+
+  ColumnOrderings<bool> get isCompleted => $state.composableBuilder(
+      column: $state.table.isCompleted,
+      builder: (column, joinBuilders) =>
+          ColumnOrderings(column, joinBuilders: joinBuilders));
+
+  ColumnOrderings<DateTime> get completedAt => $state.composableBuilder(
+      column: $state.table.completedAt,
+      builder: (column, joinBuilders) =>
+          ColumnOrderings(column, joinBuilders: joinBuilders));
+
+  ColumnOrderings<String> get recordedDate => $state.composableBuilder(
+      column: $state.table.recordedDate,
+      builder: (column, joinBuilders) =>
+          ColumnOrderings(column, joinBuilders: joinBuilders));
+
+  ColumnOrderings<String> get scheduledDate => $state.composableBuilder(
+      column: $state.table.scheduledDate,
+      builder: (column, joinBuilders) =>
+          ColumnOrderings(column, joinBuilders: joinBuilders));
+
+  ColumnOrderings<String> get metadataJson => $state.composableBuilder(
+      column: $state.table.metadataJson,
+      builder: (column, joinBuilders) =>
+          ColumnOrderings(column, joinBuilders: joinBuilders));
+
+  ColumnOrderings<DateTime> get createdAt => $state.composableBuilder(
+      column: $state.table.createdAt,
+      builder: (column, joinBuilders) =>
+          ColumnOrderings(column, joinBuilders: joinBuilders));
+
+  ColumnOrderings<DateTime> get updatedAt => $state.composableBuilder(
+      column: $state.table.updatedAt,
+      builder: (column, joinBuilders) =>
+          ColumnOrderings(column, joinBuilders: joinBuilders));
+
+  $$ProjectsTableOrderingComposer get projectId {
+    final $$ProjectsTableOrderingComposer composer = $state.composerBuilder(
+        composer: this,
+        getCurrentColumn: (t) => t.projectId,
+        referencedTable: $state.db.projects,
+        getReferencedColumn: (t) => t.id,
+        builder: (joinBuilder, parentComposers) =>
+            $$ProjectsTableOrderingComposer(ComposerState(
+                $state.db, $state.db.projects, joinBuilder, parentComposers)));
+    return composer;
+  }
+
+  $$ProjectTrackingBlocksTableOrderingComposer get blockId {
+    final $$ProjectTrackingBlocksTableOrderingComposer composer =
+        $state.composerBuilder(
+            composer: this,
+            getCurrentColumn: (t) => t.blockId,
+            referencedTable: $state.db.projectTrackingBlocks,
+            getReferencedColumn: (t) => t.id,
+            builder: (joinBuilder, parentComposers) =>
+                $$ProjectTrackingBlocksTableOrderingComposer(ComposerState(
+                    $state.db,
+                    $state.db.projectTrackingBlocks,
+                    joinBuilder,
+                    parentComposers)));
+    return composer;
+  }
+
+  $$ProjectTrackingRecordsTableOrderingComposer get parentRecordId {
+    final $$ProjectTrackingRecordsTableOrderingComposer composer =
+        $state.composerBuilder(
+            composer: this,
+            getCurrentColumn: (t) => t.parentRecordId,
+            referencedTable: $state.db.projectTrackingRecords,
+            getReferencedColumn: (t) => t.id,
+            builder: (joinBuilder, parentComposers) =>
+                $$ProjectTrackingRecordsTableOrderingComposer(ComposerState(
+                    $state.db,
+                    $state.db.projectTrackingRecords,
+                    joinBuilder,
+                    parentComposers)));
+    return composer;
+  }
+
+  $$TasksTableOrderingComposer get linkedTaskId {
+    final $$TasksTableOrderingComposer composer = $state.composerBuilder(
+        composer: this,
+        getCurrentColumn: (t) => t.linkedTaskId,
+        referencedTable: $state.db.tasks,
+        getReferencedColumn: (t) => t.id,
+        builder: (joinBuilder, parentComposers) => $$TasksTableOrderingComposer(
+            ComposerState(
+                $state.db, $state.db.tasks, joinBuilder, parentComposers)));
+    return composer;
+  }
+}
+
+typedef $$DailyPlanningEntriesTableCreateCompanionBuilder
+    = DailyPlanningEntriesCompanion Function({
+  required String id,
+  required String planDate,
+  required String taskId,
+  Value<String> action,
+  required DateTime createdAt,
+  Value<DateTime?> updatedAt,
+  Value<int> rowid,
+});
+typedef $$DailyPlanningEntriesTableUpdateCompanionBuilder
+    = DailyPlanningEntriesCompanion Function({
+  Value<String> id,
+  Value<String> planDate,
+  Value<String> taskId,
+  Value<String> action,
+  Value<DateTime> createdAt,
+  Value<DateTime?> updatedAt,
+  Value<int> rowid,
+});
+
+class $$DailyPlanningEntriesTableTableManager extends RootTableManager<
+    _$AppDatabase,
+    $DailyPlanningEntriesTable,
+    DailyPlanningEntry,
+    $$DailyPlanningEntriesTableFilterComposer,
+    $$DailyPlanningEntriesTableOrderingComposer,
+    $$DailyPlanningEntriesTableCreateCompanionBuilder,
+    $$DailyPlanningEntriesTableUpdateCompanionBuilder> {
+  $$DailyPlanningEntriesTableTableManager(
+      _$AppDatabase db, $DailyPlanningEntriesTable table)
+      : super(TableManagerState(
+          db: db,
+          table: table,
+          filteringComposer: $$DailyPlanningEntriesTableFilterComposer(
+              ComposerState(db, table)),
+          orderingComposer: $$DailyPlanningEntriesTableOrderingComposer(
+              ComposerState(db, table)),
+          updateCompanionCallback: ({
+            Value<String> id = const Value.absent(),
+            Value<String> planDate = const Value.absent(),
+            Value<String> taskId = const Value.absent(),
+            Value<String> action = const Value.absent(),
+            Value<DateTime> createdAt = const Value.absent(),
+            Value<DateTime?> updatedAt = const Value.absent(),
+            Value<int> rowid = const Value.absent(),
+          }) =>
+              DailyPlanningEntriesCompanion(
+            id: id,
+            planDate: planDate,
+            taskId: taskId,
+            action: action,
+            createdAt: createdAt,
+            updatedAt: updatedAt,
+            rowid: rowid,
+          ),
+          createCompanionCallback: ({
+            required String id,
+            required String planDate,
+            required String taskId,
+            Value<String> action = const Value.absent(),
+            required DateTime createdAt,
+            Value<DateTime?> updatedAt = const Value.absent(),
+            Value<int> rowid = const Value.absent(),
+          }) =>
+              DailyPlanningEntriesCompanion.insert(
+            id: id,
+            planDate: planDate,
+            taskId: taskId,
+            action: action,
+            createdAt: createdAt,
+            updatedAt: updatedAt,
+            rowid: rowid,
+          ),
+        ));
+}
+
+class $$DailyPlanningEntriesTableFilterComposer
+    extends FilterComposer<_$AppDatabase, $DailyPlanningEntriesTable> {
+  $$DailyPlanningEntriesTableFilterComposer(super.$state);
+  ColumnFilters<String> get id => $state.composableBuilder(
+      column: $state.table.id,
+      builder: (column, joinBuilders) =>
+          ColumnFilters(column, joinBuilders: joinBuilders));
+
+  ColumnFilters<String> get planDate => $state.composableBuilder(
+      column: $state.table.planDate,
+      builder: (column, joinBuilders) =>
+          ColumnFilters(column, joinBuilders: joinBuilders));
+
+  ColumnFilters<String> get action => $state.composableBuilder(
+      column: $state.table.action,
+      builder: (column, joinBuilders) =>
+          ColumnFilters(column, joinBuilders: joinBuilders));
+
+  ColumnFilters<DateTime> get createdAt => $state.composableBuilder(
+      column: $state.table.createdAt,
+      builder: (column, joinBuilders) =>
+          ColumnFilters(column, joinBuilders: joinBuilders));
+
+  ColumnFilters<DateTime> get updatedAt => $state.composableBuilder(
+      column: $state.table.updatedAt,
+      builder: (column, joinBuilders) =>
+          ColumnFilters(column, joinBuilders: joinBuilders));
+
+  $$TasksTableFilterComposer get taskId {
+    final $$TasksTableFilterComposer composer = $state.composerBuilder(
+        composer: this,
+        getCurrentColumn: (t) => t.taskId,
+        referencedTable: $state.db.tasks,
+        getReferencedColumn: (t) => t.id,
+        builder: (joinBuilder, parentComposers) => $$TasksTableFilterComposer(
+            ComposerState(
+                $state.db, $state.db.tasks, joinBuilder, parentComposers)));
+    return composer;
+  }
+}
+
+class $$DailyPlanningEntriesTableOrderingComposer
+    extends OrderingComposer<_$AppDatabase, $DailyPlanningEntriesTable> {
+  $$DailyPlanningEntriesTableOrderingComposer(super.$state);
+  ColumnOrderings<String> get id => $state.composableBuilder(
+      column: $state.table.id,
+      builder: (column, joinBuilders) =>
+          ColumnOrderings(column, joinBuilders: joinBuilders));
+
+  ColumnOrderings<String> get planDate => $state.composableBuilder(
+      column: $state.table.planDate,
+      builder: (column, joinBuilders) =>
+          ColumnOrderings(column, joinBuilders: joinBuilders));
+
+  ColumnOrderings<String> get action => $state.composableBuilder(
+      column: $state.table.action,
+      builder: (column, joinBuilders) =>
+          ColumnOrderings(column, joinBuilders: joinBuilders));
+
+  ColumnOrderings<DateTime> get createdAt => $state.composableBuilder(
+      column: $state.table.createdAt,
+      builder: (column, joinBuilders) =>
+          ColumnOrderings(column, joinBuilders: joinBuilders));
+
+  ColumnOrderings<DateTime> get updatedAt => $state.composableBuilder(
+      column: $state.table.updatedAt,
+      builder: (column, joinBuilders) =>
+          ColumnOrderings(column, joinBuilders: joinBuilders));
+
+  $$TasksTableOrderingComposer get taskId {
+    final $$TasksTableOrderingComposer composer = $state.composerBuilder(
+        composer: this,
+        getCurrentColumn: (t) => t.taskId,
+        referencedTable: $state.db.tasks,
+        getReferencedColumn: (t) => t.id,
+        builder: (joinBuilder, parentComposers) => $$TasksTableOrderingComposer(
+            ComposerState(
+                $state.db, $state.db.tasks, joinBuilder, parentComposers)));
+    return composer;
+  }
+}
+
+typedef $$DailyRhythmDaysTableCreateCompanionBuilder = DailyRhythmDaysCompanion
+    Function({
+  required String dateIso,
+  Value<bool> bibleStudyDone,
+  Value<DateTime?> bibleStudyCompletedAt,
+  Value<bool> prayerDone,
+  Value<DateTime?> prayerCompletedAt,
+  Value<bool> taskReviewConfirmed,
+  Value<DateTime?> taskReviewedAt,
+  Value<String?> taskReviewEvidenceJson,
+  Value<String> financeCloseStatus,
+  Value<DateTime?> financeClosedAt,
+  required DateTime updatedAt,
+  Value<int> rowid,
+});
+typedef $$DailyRhythmDaysTableUpdateCompanionBuilder = DailyRhythmDaysCompanion
+    Function({
+  Value<String> dateIso,
+  Value<bool> bibleStudyDone,
+  Value<DateTime?> bibleStudyCompletedAt,
+  Value<bool> prayerDone,
+  Value<DateTime?> prayerCompletedAt,
+  Value<bool> taskReviewConfirmed,
+  Value<DateTime?> taskReviewedAt,
+  Value<String?> taskReviewEvidenceJson,
+  Value<String> financeCloseStatus,
+  Value<DateTime?> financeClosedAt,
+  Value<DateTime> updatedAt,
+  Value<int> rowid,
+});
+
+class $$DailyRhythmDaysTableTableManager extends RootTableManager<
+    _$AppDatabase,
+    $DailyRhythmDaysTable,
+    DailyRhythmDay,
+    $$DailyRhythmDaysTableFilterComposer,
+    $$DailyRhythmDaysTableOrderingComposer,
+    $$DailyRhythmDaysTableCreateCompanionBuilder,
+    $$DailyRhythmDaysTableUpdateCompanionBuilder> {
+  $$DailyRhythmDaysTableTableManager(
+      _$AppDatabase db, $DailyRhythmDaysTable table)
+      : super(TableManagerState(
+          db: db,
+          table: table,
+          filteringComposer:
+              $$DailyRhythmDaysTableFilterComposer(ComposerState(db, table)),
+          orderingComposer:
+              $$DailyRhythmDaysTableOrderingComposer(ComposerState(db, table)),
+          updateCompanionCallback: ({
+            Value<String> dateIso = const Value.absent(),
+            Value<bool> bibleStudyDone = const Value.absent(),
+            Value<DateTime?> bibleStudyCompletedAt = const Value.absent(),
+            Value<bool> prayerDone = const Value.absent(),
+            Value<DateTime?> prayerCompletedAt = const Value.absent(),
+            Value<bool> taskReviewConfirmed = const Value.absent(),
+            Value<DateTime?> taskReviewedAt = const Value.absent(),
+            Value<String?> taskReviewEvidenceJson = const Value.absent(),
+            Value<String> financeCloseStatus = const Value.absent(),
+            Value<DateTime?> financeClosedAt = const Value.absent(),
+            Value<DateTime> updatedAt = const Value.absent(),
+            Value<int> rowid = const Value.absent(),
+          }) =>
+              DailyRhythmDaysCompanion(
+            dateIso: dateIso,
+            bibleStudyDone: bibleStudyDone,
+            bibleStudyCompletedAt: bibleStudyCompletedAt,
+            prayerDone: prayerDone,
+            prayerCompletedAt: prayerCompletedAt,
+            taskReviewConfirmed: taskReviewConfirmed,
+            taskReviewedAt: taskReviewedAt,
+            taskReviewEvidenceJson: taskReviewEvidenceJson,
+            financeCloseStatus: financeCloseStatus,
+            financeClosedAt: financeClosedAt,
+            updatedAt: updatedAt,
+            rowid: rowid,
+          ),
+          createCompanionCallback: ({
+            required String dateIso,
+            Value<bool> bibleStudyDone = const Value.absent(),
+            Value<DateTime?> bibleStudyCompletedAt = const Value.absent(),
+            Value<bool> prayerDone = const Value.absent(),
+            Value<DateTime?> prayerCompletedAt = const Value.absent(),
+            Value<bool> taskReviewConfirmed = const Value.absent(),
+            Value<DateTime?> taskReviewedAt = const Value.absent(),
+            Value<String?> taskReviewEvidenceJson = const Value.absent(),
+            Value<String> financeCloseStatus = const Value.absent(),
+            Value<DateTime?> financeClosedAt = const Value.absent(),
+            required DateTime updatedAt,
+            Value<int> rowid = const Value.absent(),
+          }) =>
+              DailyRhythmDaysCompanion.insert(
+            dateIso: dateIso,
+            bibleStudyDone: bibleStudyDone,
+            bibleStudyCompletedAt: bibleStudyCompletedAt,
+            prayerDone: prayerDone,
+            prayerCompletedAt: prayerCompletedAt,
+            taskReviewConfirmed: taskReviewConfirmed,
+            taskReviewedAt: taskReviewedAt,
+            taskReviewEvidenceJson: taskReviewEvidenceJson,
+            financeCloseStatus: financeCloseStatus,
+            financeClosedAt: financeClosedAt,
+            updatedAt: updatedAt,
+            rowid: rowid,
+          ),
+        ));
+}
+
+class $$DailyRhythmDaysTableFilterComposer
+    extends FilterComposer<_$AppDatabase, $DailyRhythmDaysTable> {
+  $$DailyRhythmDaysTableFilterComposer(super.$state);
+  ColumnFilters<String> get dateIso => $state.composableBuilder(
+      column: $state.table.dateIso,
+      builder: (column, joinBuilders) =>
+          ColumnFilters(column, joinBuilders: joinBuilders));
+
+  ColumnFilters<bool> get bibleStudyDone => $state.composableBuilder(
+      column: $state.table.bibleStudyDone,
+      builder: (column, joinBuilders) =>
+          ColumnFilters(column, joinBuilders: joinBuilders));
+
+  ColumnFilters<DateTime> get bibleStudyCompletedAt => $state.composableBuilder(
+      column: $state.table.bibleStudyCompletedAt,
+      builder: (column, joinBuilders) =>
+          ColumnFilters(column, joinBuilders: joinBuilders));
+
+  ColumnFilters<bool> get prayerDone => $state.composableBuilder(
+      column: $state.table.prayerDone,
+      builder: (column, joinBuilders) =>
+          ColumnFilters(column, joinBuilders: joinBuilders));
+
+  ColumnFilters<DateTime> get prayerCompletedAt => $state.composableBuilder(
+      column: $state.table.prayerCompletedAt,
+      builder: (column, joinBuilders) =>
+          ColumnFilters(column, joinBuilders: joinBuilders));
+
+  ColumnFilters<bool> get taskReviewConfirmed => $state.composableBuilder(
+      column: $state.table.taskReviewConfirmed,
+      builder: (column, joinBuilders) =>
+          ColumnFilters(column, joinBuilders: joinBuilders));
+
+  ColumnFilters<DateTime> get taskReviewedAt => $state.composableBuilder(
+      column: $state.table.taskReviewedAt,
+      builder: (column, joinBuilders) =>
+          ColumnFilters(column, joinBuilders: joinBuilders));
+
+  ColumnFilters<String> get taskReviewEvidenceJson => $state.composableBuilder(
+      column: $state.table.taskReviewEvidenceJson,
+      builder: (column, joinBuilders) =>
+          ColumnFilters(column, joinBuilders: joinBuilders));
+
+  ColumnFilters<String> get financeCloseStatus => $state.composableBuilder(
+      column: $state.table.financeCloseStatus,
+      builder: (column, joinBuilders) =>
+          ColumnFilters(column, joinBuilders: joinBuilders));
+
+  ColumnFilters<DateTime> get financeClosedAt => $state.composableBuilder(
+      column: $state.table.financeClosedAt,
+      builder: (column, joinBuilders) =>
+          ColumnFilters(column, joinBuilders: joinBuilders));
+
+  ColumnFilters<DateTime> get updatedAt => $state.composableBuilder(
+      column: $state.table.updatedAt,
+      builder: (column, joinBuilders) =>
+          ColumnFilters(column, joinBuilders: joinBuilders));
+}
+
+class $$DailyRhythmDaysTableOrderingComposer
+    extends OrderingComposer<_$AppDatabase, $DailyRhythmDaysTable> {
+  $$DailyRhythmDaysTableOrderingComposer(super.$state);
+  ColumnOrderings<String> get dateIso => $state.composableBuilder(
+      column: $state.table.dateIso,
+      builder: (column, joinBuilders) =>
+          ColumnOrderings(column, joinBuilders: joinBuilders));
+
+  ColumnOrderings<bool> get bibleStudyDone => $state.composableBuilder(
+      column: $state.table.bibleStudyDone,
+      builder: (column, joinBuilders) =>
+          ColumnOrderings(column, joinBuilders: joinBuilders));
+
+  ColumnOrderings<DateTime> get bibleStudyCompletedAt =>
+      $state.composableBuilder(
+          column: $state.table.bibleStudyCompletedAt,
+          builder: (column, joinBuilders) =>
+              ColumnOrderings(column, joinBuilders: joinBuilders));
+
+  ColumnOrderings<bool> get prayerDone => $state.composableBuilder(
+      column: $state.table.prayerDone,
+      builder: (column, joinBuilders) =>
+          ColumnOrderings(column, joinBuilders: joinBuilders));
+
+  ColumnOrderings<DateTime> get prayerCompletedAt => $state.composableBuilder(
+      column: $state.table.prayerCompletedAt,
+      builder: (column, joinBuilders) =>
+          ColumnOrderings(column, joinBuilders: joinBuilders));
+
+  ColumnOrderings<bool> get taskReviewConfirmed => $state.composableBuilder(
+      column: $state.table.taskReviewConfirmed,
+      builder: (column, joinBuilders) =>
+          ColumnOrderings(column, joinBuilders: joinBuilders));
+
+  ColumnOrderings<DateTime> get taskReviewedAt => $state.composableBuilder(
+      column: $state.table.taskReviewedAt,
+      builder: (column, joinBuilders) =>
+          ColumnOrderings(column, joinBuilders: joinBuilders));
+
+  ColumnOrderings<String> get taskReviewEvidenceJson =>
+      $state.composableBuilder(
+          column: $state.table.taskReviewEvidenceJson,
+          builder: (column, joinBuilders) =>
+              ColumnOrderings(column, joinBuilders: joinBuilders));
+
+  ColumnOrderings<String> get financeCloseStatus => $state.composableBuilder(
+      column: $state.table.financeCloseStatus,
+      builder: (column, joinBuilders) =>
+          ColumnOrderings(column, joinBuilders: joinBuilders));
+
+  ColumnOrderings<DateTime> get financeClosedAt => $state.composableBuilder(
+      column: $state.table.financeClosedAt,
+      builder: (column, joinBuilders) =>
+          ColumnOrderings(column, joinBuilders: joinBuilders));
+
+  ColumnOrderings<DateTime> get updatedAt => $state.composableBuilder(
+      column: $state.table.updatedAt,
+      builder: (column, joinBuilders) =>
+          ColumnOrderings(column, joinBuilders: joinBuilders));
+}
+
+typedef $$SmsDraftsTableTableCreateCompanionBuilder = SmsDraftsTableCompanion
+    Function({
+  required String id,
+  required String provider,
+  required String fingerprint,
+  Value<String?> transactionReference,
+  Value<String?> receiptUrl,
+  Value<String> suggestedType,
+  Value<String> direction,
+  Value<int> principalCents,
+  Value<int> serviceFeeCents,
+  Value<int> vatCents,
+  Value<int> otherChargesCents,
+  Value<int?> totalAmountCents,
+  Value<bool> hasAmountMismatch,
+  Value<String> currencyCode,
+  Value<String?> accountHint,
+  Value<String?> counterpartyName,
+  Value<String?> counterpartyHint,
+  Value<int?> reportedBalanceCents,
+  Value<DateTime?> transactionTimestampUtc,
+  Value<String?> transactionDateIso,
+  required DateTime receivedAtUtc,
+  Value<String> confidence,
+  Value<String> status,
+  Value<bool> isNonLedgerNotice,
+  Value<String?> parseNotes,
+  Value<String?> suggestedAccountId,
+  Value<String?> suggestedCategoryId,
+  Value<String?> approvedEntryId,
+  required String rawSmsText,
+  required DateTime createdAt,
+  required DateTime updatedAt,
+  Value<int> rowid,
+});
+typedef $$SmsDraftsTableTableUpdateCompanionBuilder = SmsDraftsTableCompanion
+    Function({
+  Value<String> id,
+  Value<String> provider,
+  Value<String> fingerprint,
+  Value<String?> transactionReference,
+  Value<String?> receiptUrl,
+  Value<String> suggestedType,
+  Value<String> direction,
+  Value<int> principalCents,
+  Value<int> serviceFeeCents,
+  Value<int> vatCents,
+  Value<int> otherChargesCents,
+  Value<int?> totalAmountCents,
+  Value<bool> hasAmountMismatch,
+  Value<String> currencyCode,
+  Value<String?> accountHint,
+  Value<String?> counterpartyName,
+  Value<String?> counterpartyHint,
+  Value<int?> reportedBalanceCents,
+  Value<DateTime?> transactionTimestampUtc,
+  Value<String?> transactionDateIso,
+  Value<DateTime> receivedAtUtc,
+  Value<String> confidence,
+  Value<String> status,
+  Value<bool> isNonLedgerNotice,
+  Value<String?> parseNotes,
+  Value<String?> suggestedAccountId,
+  Value<String?> suggestedCategoryId,
+  Value<String?> approvedEntryId,
+  Value<String> rawSmsText,
+  Value<DateTime> createdAt,
+  Value<DateTime> updatedAt,
+  Value<int> rowid,
+});
+
+class $$SmsDraftsTableTableTableManager extends RootTableManager<
+    _$AppDatabase,
+    $SmsDraftsTableTable,
+    SmsDraftsTableData,
+    $$SmsDraftsTableTableFilterComposer,
+    $$SmsDraftsTableTableOrderingComposer,
+    $$SmsDraftsTableTableCreateCompanionBuilder,
+    $$SmsDraftsTableTableUpdateCompanionBuilder> {
+  $$SmsDraftsTableTableTableManager(
+      _$AppDatabase db, $SmsDraftsTableTable table)
+      : super(TableManagerState(
+          db: db,
+          table: table,
+          filteringComposer:
+              $$SmsDraftsTableTableFilterComposer(ComposerState(db, table)),
+          orderingComposer:
+              $$SmsDraftsTableTableOrderingComposer(ComposerState(db, table)),
+          updateCompanionCallback: ({
+            Value<String> id = const Value.absent(),
+            Value<String> provider = const Value.absent(),
+            Value<String> fingerprint = const Value.absent(),
+            Value<String?> transactionReference = const Value.absent(),
+            Value<String?> receiptUrl = const Value.absent(),
+            Value<String> suggestedType = const Value.absent(),
+            Value<String> direction = const Value.absent(),
+            Value<int> principalCents = const Value.absent(),
+            Value<int> serviceFeeCents = const Value.absent(),
+            Value<int> vatCents = const Value.absent(),
+            Value<int> otherChargesCents = const Value.absent(),
+            Value<int?> totalAmountCents = const Value.absent(),
+            Value<bool> hasAmountMismatch = const Value.absent(),
+            Value<String> currencyCode = const Value.absent(),
+            Value<String?> accountHint = const Value.absent(),
+            Value<String?> counterpartyName = const Value.absent(),
+            Value<String?> counterpartyHint = const Value.absent(),
+            Value<int?> reportedBalanceCents = const Value.absent(),
+            Value<DateTime?> transactionTimestampUtc = const Value.absent(),
+            Value<String?> transactionDateIso = const Value.absent(),
+            Value<DateTime> receivedAtUtc = const Value.absent(),
+            Value<String> confidence = const Value.absent(),
+            Value<String> status = const Value.absent(),
+            Value<bool> isNonLedgerNotice = const Value.absent(),
+            Value<String?> parseNotes = const Value.absent(),
+            Value<String?> suggestedAccountId = const Value.absent(),
+            Value<String?> suggestedCategoryId = const Value.absent(),
+            Value<String?> approvedEntryId = const Value.absent(),
+            Value<String> rawSmsText = const Value.absent(),
+            Value<DateTime> createdAt = const Value.absent(),
+            Value<DateTime> updatedAt = const Value.absent(),
+            Value<int> rowid = const Value.absent(),
+          }) =>
+              SmsDraftsTableCompanion(
+            id: id,
+            provider: provider,
+            fingerprint: fingerprint,
+            transactionReference: transactionReference,
+            receiptUrl: receiptUrl,
+            suggestedType: suggestedType,
+            direction: direction,
+            principalCents: principalCents,
+            serviceFeeCents: serviceFeeCents,
+            vatCents: vatCents,
+            otherChargesCents: otherChargesCents,
+            totalAmountCents: totalAmountCents,
+            hasAmountMismatch: hasAmountMismatch,
+            currencyCode: currencyCode,
+            accountHint: accountHint,
+            counterpartyName: counterpartyName,
+            counterpartyHint: counterpartyHint,
+            reportedBalanceCents: reportedBalanceCents,
+            transactionTimestampUtc: transactionTimestampUtc,
+            transactionDateIso: transactionDateIso,
+            receivedAtUtc: receivedAtUtc,
+            confidence: confidence,
+            status: status,
+            isNonLedgerNotice: isNonLedgerNotice,
+            parseNotes: parseNotes,
+            suggestedAccountId: suggestedAccountId,
+            suggestedCategoryId: suggestedCategoryId,
+            approvedEntryId: approvedEntryId,
+            rawSmsText: rawSmsText,
+            createdAt: createdAt,
+            updatedAt: updatedAt,
+            rowid: rowid,
+          ),
+          createCompanionCallback: ({
+            required String id,
+            required String provider,
+            required String fingerprint,
+            Value<String?> transactionReference = const Value.absent(),
+            Value<String?> receiptUrl = const Value.absent(),
+            Value<String> suggestedType = const Value.absent(),
+            Value<String> direction = const Value.absent(),
+            Value<int> principalCents = const Value.absent(),
+            Value<int> serviceFeeCents = const Value.absent(),
+            Value<int> vatCents = const Value.absent(),
+            Value<int> otherChargesCents = const Value.absent(),
+            Value<int?> totalAmountCents = const Value.absent(),
+            Value<bool> hasAmountMismatch = const Value.absent(),
+            Value<String> currencyCode = const Value.absent(),
+            Value<String?> accountHint = const Value.absent(),
+            Value<String?> counterpartyName = const Value.absent(),
+            Value<String?> counterpartyHint = const Value.absent(),
+            Value<int?> reportedBalanceCents = const Value.absent(),
+            Value<DateTime?> transactionTimestampUtc = const Value.absent(),
+            Value<String?> transactionDateIso = const Value.absent(),
+            required DateTime receivedAtUtc,
+            Value<String> confidence = const Value.absent(),
+            Value<String> status = const Value.absent(),
+            Value<bool> isNonLedgerNotice = const Value.absent(),
+            Value<String?> parseNotes = const Value.absent(),
+            Value<String?> suggestedAccountId = const Value.absent(),
+            Value<String?> suggestedCategoryId = const Value.absent(),
+            Value<String?> approvedEntryId = const Value.absent(),
+            required String rawSmsText,
+            required DateTime createdAt,
+            required DateTime updatedAt,
+            Value<int> rowid = const Value.absent(),
+          }) =>
+              SmsDraftsTableCompanion.insert(
+            id: id,
+            provider: provider,
+            fingerprint: fingerprint,
+            transactionReference: transactionReference,
+            receiptUrl: receiptUrl,
+            suggestedType: suggestedType,
+            direction: direction,
+            principalCents: principalCents,
+            serviceFeeCents: serviceFeeCents,
+            vatCents: vatCents,
+            otherChargesCents: otherChargesCents,
+            totalAmountCents: totalAmountCents,
+            hasAmountMismatch: hasAmountMismatch,
+            currencyCode: currencyCode,
+            accountHint: accountHint,
+            counterpartyName: counterpartyName,
+            counterpartyHint: counterpartyHint,
+            reportedBalanceCents: reportedBalanceCents,
+            transactionTimestampUtc: transactionTimestampUtc,
+            transactionDateIso: transactionDateIso,
+            receivedAtUtc: receivedAtUtc,
+            confidence: confidence,
+            status: status,
+            isNonLedgerNotice: isNonLedgerNotice,
+            parseNotes: parseNotes,
+            suggestedAccountId: suggestedAccountId,
+            suggestedCategoryId: suggestedCategoryId,
+            approvedEntryId: approvedEntryId,
+            rawSmsText: rawSmsText,
+            createdAt: createdAt,
+            updatedAt: updatedAt,
+            rowid: rowid,
+          ),
+        ));
+}
+
+class $$SmsDraftsTableTableFilterComposer
+    extends FilterComposer<_$AppDatabase, $SmsDraftsTableTable> {
+  $$SmsDraftsTableTableFilterComposer(super.$state);
+  ColumnFilters<String> get id => $state.composableBuilder(
+      column: $state.table.id,
+      builder: (column, joinBuilders) =>
+          ColumnFilters(column, joinBuilders: joinBuilders));
+
+  ColumnFilters<String> get provider => $state.composableBuilder(
+      column: $state.table.provider,
+      builder: (column, joinBuilders) =>
+          ColumnFilters(column, joinBuilders: joinBuilders));
+
+  ColumnFilters<String> get fingerprint => $state.composableBuilder(
+      column: $state.table.fingerprint,
+      builder: (column, joinBuilders) =>
+          ColumnFilters(column, joinBuilders: joinBuilders));
+
+  ColumnFilters<String> get transactionReference => $state.composableBuilder(
+      column: $state.table.transactionReference,
+      builder: (column, joinBuilders) =>
+          ColumnFilters(column, joinBuilders: joinBuilders));
+
+  ColumnFilters<String> get receiptUrl => $state.composableBuilder(
+      column: $state.table.receiptUrl,
+      builder: (column, joinBuilders) =>
+          ColumnFilters(column, joinBuilders: joinBuilders));
+
+  ColumnFilters<String> get suggestedType => $state.composableBuilder(
+      column: $state.table.suggestedType,
+      builder: (column, joinBuilders) =>
+          ColumnFilters(column, joinBuilders: joinBuilders));
+
+  ColumnFilters<String> get direction => $state.composableBuilder(
+      column: $state.table.direction,
+      builder: (column, joinBuilders) =>
+          ColumnFilters(column, joinBuilders: joinBuilders));
+
+  ColumnFilters<int> get principalCents => $state.composableBuilder(
+      column: $state.table.principalCents,
+      builder: (column, joinBuilders) =>
+          ColumnFilters(column, joinBuilders: joinBuilders));
+
+  ColumnFilters<int> get serviceFeeCents => $state.composableBuilder(
+      column: $state.table.serviceFeeCents,
+      builder: (column, joinBuilders) =>
+          ColumnFilters(column, joinBuilders: joinBuilders));
+
+  ColumnFilters<int> get vatCents => $state.composableBuilder(
+      column: $state.table.vatCents,
+      builder: (column, joinBuilders) =>
+          ColumnFilters(column, joinBuilders: joinBuilders));
+
+  ColumnFilters<int> get otherChargesCents => $state.composableBuilder(
+      column: $state.table.otherChargesCents,
+      builder: (column, joinBuilders) =>
+          ColumnFilters(column, joinBuilders: joinBuilders));
+
+  ColumnFilters<int> get totalAmountCents => $state.composableBuilder(
+      column: $state.table.totalAmountCents,
+      builder: (column, joinBuilders) =>
+          ColumnFilters(column, joinBuilders: joinBuilders));
+
+  ColumnFilters<bool> get hasAmountMismatch => $state.composableBuilder(
+      column: $state.table.hasAmountMismatch,
+      builder: (column, joinBuilders) =>
+          ColumnFilters(column, joinBuilders: joinBuilders));
+
+  ColumnFilters<String> get currencyCode => $state.composableBuilder(
+      column: $state.table.currencyCode,
+      builder: (column, joinBuilders) =>
+          ColumnFilters(column, joinBuilders: joinBuilders));
+
+  ColumnFilters<String> get accountHint => $state.composableBuilder(
+      column: $state.table.accountHint,
+      builder: (column, joinBuilders) =>
+          ColumnFilters(column, joinBuilders: joinBuilders));
+
+  ColumnFilters<String> get counterpartyName => $state.composableBuilder(
+      column: $state.table.counterpartyName,
+      builder: (column, joinBuilders) =>
+          ColumnFilters(column, joinBuilders: joinBuilders));
+
+  ColumnFilters<String> get counterpartyHint => $state.composableBuilder(
+      column: $state.table.counterpartyHint,
+      builder: (column, joinBuilders) =>
+          ColumnFilters(column, joinBuilders: joinBuilders));
+
+  ColumnFilters<int> get reportedBalanceCents => $state.composableBuilder(
+      column: $state.table.reportedBalanceCents,
+      builder: (column, joinBuilders) =>
+          ColumnFilters(column, joinBuilders: joinBuilders));
+
+  ColumnFilters<DateTime> get transactionTimestampUtc =>
+      $state.composableBuilder(
+          column: $state.table.transactionTimestampUtc,
+          builder: (column, joinBuilders) =>
+              ColumnFilters(column, joinBuilders: joinBuilders));
+
+  ColumnFilters<String> get transactionDateIso => $state.composableBuilder(
+      column: $state.table.transactionDateIso,
+      builder: (column, joinBuilders) =>
+          ColumnFilters(column, joinBuilders: joinBuilders));
+
+  ColumnFilters<DateTime> get receivedAtUtc => $state.composableBuilder(
+      column: $state.table.receivedAtUtc,
+      builder: (column, joinBuilders) =>
+          ColumnFilters(column, joinBuilders: joinBuilders));
+
+  ColumnFilters<String> get confidence => $state.composableBuilder(
+      column: $state.table.confidence,
+      builder: (column, joinBuilders) =>
+          ColumnFilters(column, joinBuilders: joinBuilders));
+
+  ColumnFilters<String> get status => $state.composableBuilder(
+      column: $state.table.status,
+      builder: (column, joinBuilders) =>
+          ColumnFilters(column, joinBuilders: joinBuilders));
+
+  ColumnFilters<bool> get isNonLedgerNotice => $state.composableBuilder(
+      column: $state.table.isNonLedgerNotice,
+      builder: (column, joinBuilders) =>
+          ColumnFilters(column, joinBuilders: joinBuilders));
+
+  ColumnFilters<String> get parseNotes => $state.composableBuilder(
+      column: $state.table.parseNotes,
+      builder: (column, joinBuilders) =>
+          ColumnFilters(column, joinBuilders: joinBuilders));
+
+  ColumnFilters<String> get suggestedAccountId => $state.composableBuilder(
+      column: $state.table.suggestedAccountId,
+      builder: (column, joinBuilders) =>
+          ColumnFilters(column, joinBuilders: joinBuilders));
+
+  ColumnFilters<String> get suggestedCategoryId => $state.composableBuilder(
+      column: $state.table.suggestedCategoryId,
+      builder: (column, joinBuilders) =>
+          ColumnFilters(column, joinBuilders: joinBuilders));
+
+  ColumnFilters<String> get approvedEntryId => $state.composableBuilder(
+      column: $state.table.approvedEntryId,
+      builder: (column, joinBuilders) =>
+          ColumnFilters(column, joinBuilders: joinBuilders));
+
+  ColumnFilters<String> get rawSmsText => $state.composableBuilder(
+      column: $state.table.rawSmsText,
+      builder: (column, joinBuilders) =>
+          ColumnFilters(column, joinBuilders: joinBuilders));
+
+  ColumnFilters<DateTime> get createdAt => $state.composableBuilder(
+      column: $state.table.createdAt,
+      builder: (column, joinBuilders) =>
+          ColumnFilters(column, joinBuilders: joinBuilders));
+
+  ColumnFilters<DateTime> get updatedAt => $state.composableBuilder(
+      column: $state.table.updatedAt,
+      builder: (column, joinBuilders) =>
+          ColumnFilters(column, joinBuilders: joinBuilders));
+}
+
+class $$SmsDraftsTableTableOrderingComposer
+    extends OrderingComposer<_$AppDatabase, $SmsDraftsTableTable> {
+  $$SmsDraftsTableTableOrderingComposer(super.$state);
+  ColumnOrderings<String> get id => $state.composableBuilder(
+      column: $state.table.id,
+      builder: (column, joinBuilders) =>
+          ColumnOrderings(column, joinBuilders: joinBuilders));
+
+  ColumnOrderings<String> get provider => $state.composableBuilder(
+      column: $state.table.provider,
+      builder: (column, joinBuilders) =>
+          ColumnOrderings(column, joinBuilders: joinBuilders));
+
+  ColumnOrderings<String> get fingerprint => $state.composableBuilder(
+      column: $state.table.fingerprint,
+      builder: (column, joinBuilders) =>
+          ColumnOrderings(column, joinBuilders: joinBuilders));
+
+  ColumnOrderings<String> get transactionReference => $state.composableBuilder(
+      column: $state.table.transactionReference,
+      builder: (column, joinBuilders) =>
+          ColumnOrderings(column, joinBuilders: joinBuilders));
+
+  ColumnOrderings<String> get receiptUrl => $state.composableBuilder(
+      column: $state.table.receiptUrl,
+      builder: (column, joinBuilders) =>
+          ColumnOrderings(column, joinBuilders: joinBuilders));
+
+  ColumnOrderings<String> get suggestedType => $state.composableBuilder(
+      column: $state.table.suggestedType,
+      builder: (column, joinBuilders) =>
+          ColumnOrderings(column, joinBuilders: joinBuilders));
+
+  ColumnOrderings<String> get direction => $state.composableBuilder(
+      column: $state.table.direction,
+      builder: (column, joinBuilders) =>
+          ColumnOrderings(column, joinBuilders: joinBuilders));
+
+  ColumnOrderings<int> get principalCents => $state.composableBuilder(
+      column: $state.table.principalCents,
+      builder: (column, joinBuilders) =>
+          ColumnOrderings(column, joinBuilders: joinBuilders));
+
+  ColumnOrderings<int> get serviceFeeCents => $state.composableBuilder(
+      column: $state.table.serviceFeeCents,
+      builder: (column, joinBuilders) =>
+          ColumnOrderings(column, joinBuilders: joinBuilders));
+
+  ColumnOrderings<int> get vatCents => $state.composableBuilder(
+      column: $state.table.vatCents,
+      builder: (column, joinBuilders) =>
+          ColumnOrderings(column, joinBuilders: joinBuilders));
+
+  ColumnOrderings<int> get otherChargesCents => $state.composableBuilder(
+      column: $state.table.otherChargesCents,
+      builder: (column, joinBuilders) =>
+          ColumnOrderings(column, joinBuilders: joinBuilders));
+
+  ColumnOrderings<int> get totalAmountCents => $state.composableBuilder(
+      column: $state.table.totalAmountCents,
+      builder: (column, joinBuilders) =>
+          ColumnOrderings(column, joinBuilders: joinBuilders));
+
+  ColumnOrderings<bool> get hasAmountMismatch => $state.composableBuilder(
+      column: $state.table.hasAmountMismatch,
+      builder: (column, joinBuilders) =>
+          ColumnOrderings(column, joinBuilders: joinBuilders));
+
+  ColumnOrderings<String> get currencyCode => $state.composableBuilder(
+      column: $state.table.currencyCode,
+      builder: (column, joinBuilders) =>
+          ColumnOrderings(column, joinBuilders: joinBuilders));
+
+  ColumnOrderings<String> get accountHint => $state.composableBuilder(
+      column: $state.table.accountHint,
+      builder: (column, joinBuilders) =>
+          ColumnOrderings(column, joinBuilders: joinBuilders));
+
+  ColumnOrderings<String> get counterpartyName => $state.composableBuilder(
+      column: $state.table.counterpartyName,
+      builder: (column, joinBuilders) =>
+          ColumnOrderings(column, joinBuilders: joinBuilders));
+
+  ColumnOrderings<String> get counterpartyHint => $state.composableBuilder(
+      column: $state.table.counterpartyHint,
+      builder: (column, joinBuilders) =>
+          ColumnOrderings(column, joinBuilders: joinBuilders));
+
+  ColumnOrderings<int> get reportedBalanceCents => $state.composableBuilder(
+      column: $state.table.reportedBalanceCents,
+      builder: (column, joinBuilders) =>
+          ColumnOrderings(column, joinBuilders: joinBuilders));
+
+  ColumnOrderings<DateTime> get transactionTimestampUtc => $state
+      .composableBuilder(
+          column: $state.table.transactionTimestampUtc,
+          builder: (column, joinBuilders) =>
+              ColumnOrderings(column, joinBuilders: joinBuilders));
+
+  ColumnOrderings<String> get transactionDateIso => $state.composableBuilder(
+      column: $state.table.transactionDateIso,
+      builder: (column, joinBuilders) =>
+          ColumnOrderings(column, joinBuilders: joinBuilders));
+
+  ColumnOrderings<DateTime> get receivedAtUtc => $state.composableBuilder(
+      column: $state.table.receivedAtUtc,
+      builder: (column, joinBuilders) =>
+          ColumnOrderings(column, joinBuilders: joinBuilders));
+
+  ColumnOrderings<String> get confidence => $state.composableBuilder(
+      column: $state.table.confidence,
+      builder: (column, joinBuilders) =>
+          ColumnOrderings(column, joinBuilders: joinBuilders));
+
+  ColumnOrderings<String> get status => $state.composableBuilder(
+      column: $state.table.status,
+      builder: (column, joinBuilders) =>
+          ColumnOrderings(column, joinBuilders: joinBuilders));
+
+  ColumnOrderings<bool> get isNonLedgerNotice => $state.composableBuilder(
+      column: $state.table.isNonLedgerNotice,
+      builder: (column, joinBuilders) =>
+          ColumnOrderings(column, joinBuilders: joinBuilders));
+
+  ColumnOrderings<String> get parseNotes => $state.composableBuilder(
+      column: $state.table.parseNotes,
+      builder: (column, joinBuilders) =>
+          ColumnOrderings(column, joinBuilders: joinBuilders));
+
+  ColumnOrderings<String> get suggestedAccountId => $state.composableBuilder(
+      column: $state.table.suggestedAccountId,
+      builder: (column, joinBuilders) =>
+          ColumnOrderings(column, joinBuilders: joinBuilders));
+
+  ColumnOrderings<String> get suggestedCategoryId => $state.composableBuilder(
+      column: $state.table.suggestedCategoryId,
+      builder: (column, joinBuilders) =>
+          ColumnOrderings(column, joinBuilders: joinBuilders));
+
+  ColumnOrderings<String> get approvedEntryId => $state.composableBuilder(
+      column: $state.table.approvedEntryId,
+      builder: (column, joinBuilders) =>
+          ColumnOrderings(column, joinBuilders: joinBuilders));
+
+  ColumnOrderings<String> get rawSmsText => $state.composableBuilder(
+      column: $state.table.rawSmsText,
+      builder: (column, joinBuilders) =>
+          ColumnOrderings(column, joinBuilders: joinBuilders));
+
+  ColumnOrderings<DateTime> get createdAt => $state.composableBuilder(
+      column: $state.table.createdAt,
+      builder: (column, joinBuilders) =>
+          ColumnOrderings(column, joinBuilders: joinBuilders));
+
+  ColumnOrderings<DateTime> get updatedAt => $state.composableBuilder(
+      column: $state.table.updatedAt,
+      builder: (column, joinBuilders) =>
+          ColumnOrderings(column, joinBuilders: joinBuilders));
+}
+
 class $AppDatabaseManager {
   final _$AppDatabase _db;
   $AppDatabaseManager(this._db);
@@ -16096,4 +22683,15 @@ class $AppDatabaseManager {
               _db, _db.settlementAllocationsTable);
   $$BudgetsTableTableTableManager get budgetsTable =>
       $$BudgetsTableTableTableManager(_db, _db.budgetsTable);
+  $$ProjectTrackingBlocksTableTableManager get projectTrackingBlocks =>
+      $$ProjectTrackingBlocksTableTableManager(_db, _db.projectTrackingBlocks);
+  $$ProjectTrackingRecordsTableTableManager get projectTrackingRecords =>
+      $$ProjectTrackingRecordsTableTableManager(
+          _db, _db.projectTrackingRecords);
+  $$DailyPlanningEntriesTableTableManager get dailyPlanningEntries =>
+      $$DailyPlanningEntriesTableTableManager(_db, _db.dailyPlanningEntries);
+  $$DailyRhythmDaysTableTableManager get dailyRhythmDays =>
+      $$DailyRhythmDaysTableTableManager(_db, _db.dailyRhythmDays);
+  $$SmsDraftsTableTableTableManager get smsDraftsTable =>
+      $$SmsDraftsTableTableTableManager(_db, _db.smsDraftsTable);
 }

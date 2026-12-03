@@ -3870,24 +3870,30 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface> {
             color: colorScheme.primary,
           ),
           const SizedBox(width: SharedDesignTokens.spacingXs),
-          DropdownButtonHideUnderline(
-            child: DropdownButton<String>(
-              value: _category,
-              isDense: true,
-              style: DaywellTypography.label(color: semantic.textPrimary),
-              items: [
-                for (final cat in dropdownCategories)
-                  DropdownMenuItem(
-                    value: cat,
-                    child: Text(_formatFolderLabel(cat)),
-                  ),
-              ],
-              onChanged: (val) {
-                if (val != null && val != _category) {
-                  setState(() => _category = val);
-                  _markDirty();
-                }
-              },
+          Flexible(
+            child: DropdownButtonHideUnderline(
+              child: DropdownButton<String>(
+                value: _category,
+                isDense: true,
+                style: DaywellTypography.label(color: semantic.textPrimary),
+                items: [
+                  for (final cat in dropdownCategories)
+                    DropdownMenuItem(
+                      value: cat,
+                      child: Text(
+                        _formatFolderLabel(cat),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                ],
+                onChanged: (val) {
+                  if (val != null && val != _category) {
+                    setState(() => _category = val);
+                    _markDirty();
+                  }
+                },
+              ),
             ),
           ),
         ],
@@ -4062,11 +4068,11 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface> {
           'learning',
           'general',
         ];
-        final extraDropdownCategories =
-            widget.controller.state.availableCategories
-                .where((c) => !baseDropdownOrder.contains(c))
-                .toList()
-              ..sort();
+        final extraDropdownCategories = widget
+            .controller.state.availableCategories
+            .where((c) => !baseDropdownOrder.contains(c))
+            .toList()
+          ..sort();
         final dropdownCategories = <String>[
           ...baseDropdownOrder,
           ...extraDropdownCategories,
@@ -4263,27 +4269,27 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              Row(
+                              Wrap(
+                                alignment: WrapAlignment.spaceBetween,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                spacing: SharedDesignTokens.spacingXs,
+                                runSpacing: SharedDesignTokens.spacingXs,
                                 children: [
-                                  Expanded(
-                                    child: Wrap(
-                                      spacing: SharedDesignTokens.spacingXs,
-                                      runSpacing: SharedDesignTokens.spacingXs,
-                                      crossAxisAlignment:
-                                          WrapCrossAlignment.center,
-                                      children: [
-                                        _buildEditorFolderChip(
-                                          dropdownCategories,
-                                          semantic,
-                                          colorScheme,
-                                        ),
-                                        for (final t in _tags)
-                                          _buildEditorTagChip(t, semantic),
-                                      ],
-                                    ),
+                                  Wrap(
+                                    spacing: SharedDesignTokens.spacingXs,
+                                    runSpacing: SharedDesignTokens.spacingXs,
+                                    crossAxisAlignment:
+                                        WrapCrossAlignment.center,
+                                    children: [
+                                      _buildEditorFolderChip(
+                                        dropdownCategories,
+                                        semantic,
+                                        colorScheme,
+                                      ),
+                                      for (final t in _tags)
+                                        _buildEditorTagChip(t, semantic),
+                                    ],
                                   ),
-                                  const SizedBox(
-                                      width: SharedDesignTokens.spacingXs),
                                   TextButton.icon(
                                     onPressed: () => setState(
                                       () => _showOrganizePanel =

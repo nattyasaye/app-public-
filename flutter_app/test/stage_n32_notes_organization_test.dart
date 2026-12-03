@@ -435,8 +435,14 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Overflow tag badge (+1) and folder/tag chips are visible
+        // Overflow tag badge (+1) and secondary Filters chip are visible
         expect(find.text('+1'), findsOneWidget);
+        final filtersChip = find.text('Filters');
+        expect(filtersChip, findsOneWidget);
+        await tester.ensureVisible(filtersChip);
+        await tester.pumpAndSettle();
+        await tester.tap(filtersChip);
+        await tester.pumpAndSettle();
         expect(find.text('All Tags'), findsOneWidget);
         expect(find.text('Updated 7d'), findsOneWidget);
 

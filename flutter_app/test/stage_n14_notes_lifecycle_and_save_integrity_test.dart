@@ -402,6 +402,8 @@ void main() {
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
         expect(find.text('Work Projects'), findsWidgets);
+        await tester.tap(find.text('Edit text'));
+        await tester.pumpAndSettle();
 
         // Pause save #1 while editing save #2 -> save #1 completion must NOT show 'Saved' prematurely
         final firstSaveGate = Completer<void>();
@@ -572,6 +574,8 @@ void main() {
 
         await tester.tap(find.text('Pop Safety Note'));
         await tester.pumpAndSettle();
+        await tester.tap(find.text('Edit text'));
+        await tester.pumpAndSettle();
 
         final bodyField = find.byType(TextField).last;
         await tester.enterText(bodyField, 'Edit before Back');
@@ -626,6 +630,8 @@ void main() {
         await tester.pumpAndSettle();
 
         await tester.tap(find.text('External Lifecycle Note'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Edit text'));
         await tester.pumpAndSettle();
 
         final bodyField = find.byType(TextField).last;
