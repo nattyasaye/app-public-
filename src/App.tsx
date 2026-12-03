@@ -41,6 +41,7 @@ import {
   CheckSquare,
   Sparkles,
   Sun,
+  Ban,
 } from 'lucide-react';
 
 import { CalendarDate, EthiopiaClock, LocalDateTime, SharedDateFormatter } from './domain/date';
@@ -69,12 +70,12 @@ import {
   SharedSavingsGoal,
   TransactionCategory,
 } from './domain/financeV7Engine';
-import { FinanceComposerPrefill } from './components/finance/financeV7Types';
+import { FinanceComposerPrefill, FinanceV7TabRequest } from './components/finance/financeV7Types';
 import { DaywellFinanceModule } from './components/DaywellFinanceModule';
 import { DaywellCalendarModule, CalendarEvent } from './components/DaywellCalendarModule';
 import { DaywellTasksModule, DaywellTask, DEFAULT_SAMPLE_TASKS } from './components/DaywellTasksModule';
 import { DaywellNotesModule, DaywellNote } from './components/DaywellNotesModule';
-import { ProjectsWorkspaceView } from './components/projects';
+import { ProjectsWorkspaceView, ProjectWorkspaceFilter } from './components/projects';
 import { DashboardCalendarSection } from './components/calendar/DashboardCalendarSection';
 import { DashboardRecentNotesSection } from './components/notes/DashboardRecentNotesSection';
 import { FirstTimeSetupWizard, UserProfile } from './components/FirstTimeSetupWizard';
@@ -138,6 +139,7 @@ import {
 import {
   DaywellButton,
   DaywellCard,
+  DaywellConfirmationDialog,
   DaywellEmptyState,
   DaywellIconButton,
   DaywellProgressBar,
@@ -221,7 +223,6 @@ export default function App() {
   const [showUnsavedQuickCapture, setShowUnsavedQuickCapture] = useState(false);
   const [isSubmittingQuickCapture, setIsSubmittingQuickCapture] = useState(false);
   const [showTodayFinanceDetails, setShowTodayFinanceDetails] = useState(false);
-  const [sharedFoundationToast, setSharedFoundationToast] = useState<string | null>(null);
   const [financeComposerPrefill, setFinanceComposerPrefill] =
     useState<FinanceComposerPrefill | null>(null);
   const [financeSyncTick, setFinanceSyncTick] = useState(0);
@@ -249,10 +250,17 @@ export default function App() {
     section: 'all' | 'pinned' | 'favorites' | 'archived' | 'trash';
     nonce: number;
   } | null>(null);
-  const [requestedFinanceTab, setRequestedFinanceTab] = useState<{
-    tab: 'overview' | 'transactions' | 'plan' | 'reports';
+  const [requestedProjectsFilter, setRequestedProjectsFilter] = useState<{
+    filter: ProjectWorkspaceFilter;
     nonce: number;
   } | null>(null);
+  const [requestedFinanceTab, setRequestedFinanceTab] = useState<{
+    tab: FinanceV7TabRequest;
+    showVoidedNonce?: number;
+    nonce: number;
+  } | null>(null);
+  const [showWebAboutDetails, setShowWebAboutDetails] = useState(false);
+  const [isConfirmRerunSetupOpen, setIsConfirmRerunSetupOpen] = useState(false);
   const [dueReminderAlerts, setDueReminderAlerts] = useState<WebTaskReminderAlert[]>([]);
   const [isNotificationStatusModalOpen, setIsNotificationStatusModalOpen] = useState(false);
   const [notificationSupportStatus, setNotificationSupportStatus] =
@@ -263,43 +271,137 @@ export default function App() {
     taskRemindersService.loadTaskReminders().filter((r) => r.isActive).length
   );
 
+  const [backupBannerState, setBackupBannerState] = useState<{
+    tone: 'info' | 'success' | 'warning' | 'error';
+    title?: string;
+    message: string;
+  } | null>(null);
+  const [lastBackupExportStamp, setLastBackupExportStamp] = useState<string | null>(null);
+  const [showAllWebBackupCounts, setShowAllWebBackupCounts] = useState(false);
+  const [showWebPasteBackup, setShowWebPasteBackup] = useState(false);
+  const [pastedBackupJson, setPastedBackupJson] = useState('');
+  const [isBackupProcessing, setIsBackupProcessing] = useState(false);
+  const [showWebBackupTechnicalDetails, setShowWebBackupTechnicalDetails] = useState(false);
+  const [pendingBackupRestore, setPendingBackupRestore] = useState<{
+    sourceName: string;
+    rawJson: string;
+    summary: NonNullable<ReturnType<typeof SharedStateBridge.inspectSnapshotPreview>['summary']>;
+  } | null>(null);
+
   const handleExportSharedFoundation = () => {
-    const json = SharedStateBridge.exportToAndroidJson();
-    const blob = new Blob([json], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `daywell_canonical_backup_${CalendarDate.today().toIsoString()}.json`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-    setSharedFoundationToast('Shared database exported! Compatible with Android.');
-    setTimeout(() => setSharedFoundationToast(null), 4000);
+    setIsBackupProcessing(true);
+    try {
+      const json = SharedStateBridge.exportToAndroidJson();
+      const dateStr = CalendarDate.today().toIsoString();
+      const filename = `daywell_canonical_backup_${dateStr}.json`;
+      const blob = new Blob([json], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      setLastBackupExportStamp(dateStr);
+      setBackupBannerState({
+        tone: 'success',
+        title: 'Backup downloaded',
+        message: `Saved ${filename} to your Downloads folder. You can store it safely or open it in Android Daywell.`,
+      });
+    } catch (error) {
+      setBackupBannerState({
+        tone: 'error',
+        title: 'Backup export failed',
+        message: error instanceof Error ? error.message : 'Unable to export backup JSON.',
+      });
+    } finally {
+      setIsBackupProcessing(false);
+    }
+  };
+
+  const inspectBackupCandidate = (rawContent: string, sourceName: string) => {
+    const trimmed = rawContent.trim();
+    if (!trimmed) {
+      setBackupBannerState({
+        tone: 'warning',
+        title: 'Empty backup',
+        message: 'Select a Daywell .json backup file or paste backup JSON before restoring.',
+      });
+      return;
+    }
+    const preview = SharedStateBridge.inspectSnapshotPreview(trimmed);
+    if (!preview.valid || !preview.summary) {
+      setPendingBackupRestore(null);
+      setBackupBannerState({
+        tone: 'error',
+        title: 'Backup rejected — your current data is safe',
+        message: preview.error || 'This file is not a compatible Daywell JSON backup.',
+      });
+      return;
+    }
+    setBackupBannerState(null);
+    setPendingBackupRestore({
+      sourceName,
+      rawJson: trimmed,
+      summary: preview.summary,
+    });
   };
 
   const handleImportSharedFoundation = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
+    setIsBackupProcessing(true);
     const reader = new FileReader();
     reader.onload = (event) => {
+      setIsBackupProcessing(false);
       const content = event.target?.result as string;
-      if (!content) return;
-      const res = SharedStateBridge.importFromAndroidJson(content);
-      if (res.success && res.state) {
-        setSharedFoundationToast('Shared database restored! Synced with Android state.');
-        setTimeout(() => {
-          setSharedFoundationToast(null);
-          window.location.reload();
-        }, 1200);
-      } else {
-        setSharedFoundationToast(
-          `Import rejected (existing data preserved): ${res.error || 'Failed to parse JSON'}`
-        );
-        setTimeout(() => setSharedFoundationToast(null), 6000);
+      if (!content) {
+        setBackupBannerState({
+          tone: 'error',
+          title: 'Could not read file',
+          message: 'The selected file was empty. Existing browser data was not changed.',
+        });
+        return;
       }
+      inspectBackupCandidate(content, file.name);
+    };
+    reader.onerror = () => {
+      setIsBackupProcessing(false);
+      setBackupBannerState({
+        tone: 'error',
+        title: 'Could not read file',
+        message: 'Failed to read the selected file. Existing browser data was not changed.',
+      });
     };
     reader.readAsText(file);
+  };
+
+  const handleConfirmPendingBackupRestore = () => {
+    if (!pendingBackupRestore) return;
+    setIsBackupProcessing(true);
+    const res = SharedStateBridge.importFromAndroidJson(pendingBackupRestore.rawJson);
+    setIsBackupProcessing(false);
+    if (res.success && res.state) {
+      setPendingBackupRestore(null);
+      setPastedBackupJson('');
+      setBackupBannerState({
+        tone: 'success',
+        title: 'Backup restored',
+        message: 'Your browser workspace was updated cleanly. Refreshing views...',
+      });
+      setTimeout(() => {
+        window.location.reload();
+      }, 900);
+    } else {
+      setPendingBackupRestore(null);
+      setBackupBannerState({
+        tone: 'error',
+        title: 'Restore rejected — your current data is safe',
+        message: res.error || 'Validation failed while restoring this backup.',
+      });
+    }
   };
 
   // Filter & Search states
@@ -748,8 +850,16 @@ export default function App() {
     navigateTo('tasks');
   };
 
-  const openProjectsFromDashboard = (projectId: string | null = null) => {
+  const openProjectsFromDashboard = (
+    projectId: string | null = null,
+    filter?: ProjectWorkspaceFilter
+  ) => {
     setSelectedProjectId(projectId);
+    if (filter) {
+      setRequestedProjectsFilter({ filter, nonce: Date.now() });
+    } else {
+      setRequestedProjectsFilter({ filter: 'active', nonce: Date.now() });
+    }
     navigateTo('projects_workspace');
   };
 
@@ -1096,7 +1206,7 @@ export default function App() {
                 <option value="finance">05 · Finance</option>
                 <option value="projects_workspace">06 · Projects</option>
                 <option value="more">07 · More & Settings</option>
-                <option value="sync_backup">08 · Sync & Backup</option>
+                <option value="sync_backup">08 · Backup & Restore</option>
               </select>
             </div>
 
@@ -2377,6 +2487,7 @@ export default function App() {
                     selectedProjectId={selectedProjectId}
                     onSelectProjectId={setSelectedProjectId}
                     externalCreateTrigger={projectsWorkspaceCreateTrigger}
+                    requestedFilter={requestedProjectsFilter}
                     notes={notes}
                     onUpdateNotes={handleUpdateNotes}
                     onNavigateToNote={(noteId) => {
@@ -2443,15 +2554,6 @@ export default function App() {
                             setIsEditingProfileName(true);
                           }}
                         />
-                        <DaywellButton
-                          label="Setup"
-                          variant="outlined"
-                          size="compact"
-                          onClick={() => {
-                            setIsSetupWizardOpen(true);
-                          }}
-                          title="Rerun the first-time setup wizard"
-                        />
                       </div>
                     </div>
 
@@ -2495,7 +2597,7 @@ export default function App() {
                         <Layers className="w-4 h-4 text-[var(--dw-primary)]" />
                         <h4 className="text-xs font-bold text-[var(--dw-text-primary)]">Projects</h4>
                         <p className="text-[10px] text-[var(--dw-text-muted)] dw-type-numeric-body">
-                          {activeProjectsCount} active {activeProjectsCount === 1 ? 'project' : 'projects'}
+                          {activeProjectsCount} active · Plans &amp; milestones
                         </p>
                       </DaywellCard>
 
@@ -2507,207 +2609,402 @@ export default function App() {
                         <InboxIcon className="w-4 h-4 text-[var(--dw-primary)]" />
                         <h4 className="text-xs font-bold text-[var(--dw-text-primary)]">Inbox triage</h4>
                         <p className="text-[10px] text-[var(--dw-text-muted)] dw-type-numeric-body">
-                          {unprocessedInboxItems.length} waiting · {processedInboxCount} processed
+                          {unprocessedInboxItems.length} waiting · {processedInboxCount} sorted
                         </p>
                       </DaywellCard>
                     </div>
                   </div>
 
                   {/* Built-in Daily Faith Check-In (Bible study & Prayer) */}
-                  {(() => {
-                    const todayIso = CalendarDate.today().toIsoString();
-                    const todayFaithRecord =
-                      dailyRhythmDays.find((d) => d.dateIso === todayIso) ??
-                      createEmptyDailyRhythmDay(todayIso);
-                    return (
-                      <DailyFaithCheckInCard
-                        dateIso={todayIso}
-                        record={todayFaithRecord}
-                        isToday={true}
-                        statusFeedback={faithFeedback}
-                        errorMessage={faithError}
-                        onToggleBibleStudy={(nextValue) => {
-                          const res = dailyRhythmWorkflowService.updateFaith({
-                            dateIso: todayIso,
-                            bibleStudyDone: nextValue,
-                            todayIso,
-                          });
-                          setDailyRhythmDays(dailyRhythmService.loadDays());
-                          if (!res.applied && res.reason !== 'unchanged') {
-                            setFaithFeedback(null);
-                            setFaithError('Only today\'s Faith check-in can be updated.');
-                            return;
-                          }
-                          setFaithError(null);
-                          const msg = nextValue
-                            ? res.record.prayerDone
-                              ? 'Faith check-in complete for today (2/2).'
-                              : 'Bible study saved.'
-                            : 'Bible study unchecked.';
-                          setFaithFeedback(msg);
-                          setTimeout(() => setFaithFeedback((cur) => (cur === msg ? null : cur)), 3000);
-                        }}
-                        onTogglePrayer={(nextValue) => {
-                          const res = dailyRhythmWorkflowService.updateFaith({
-                            dateIso: todayIso,
-                            prayerDone: nextValue,
-                            todayIso,
-                          });
-                          setDailyRhythmDays(dailyRhythmService.loadDays());
-                          if (!res.applied && res.reason !== 'unchanged') {
-                            setFaithFeedback(null);
-                            setFaithError('Only today\'s Faith check-in can be updated.');
-                            return;
-                          }
-                          setFaithError(null);
-                          const msg = nextValue
-                            ? res.record.bibleStudyDone
-                              ? 'Faith check-in complete for today (2/2).'
-                              : 'Prayer saved.'
-                            : 'Prayer unchecked.';
-                          setFaithFeedback(msg);
-                          setTimeout(() => setFaithFeedback((cur) => (cur === msg ? null : cur)), 3000);
-                        }}
-                      />
-                    );
-                  })()}
+                  <div className="space-y-2 pt-1">
+                    <DaywellSectionHeader title="Daily rhythm" />
+                    {(() => {
+                      const todayIso = CalendarDate.today().toIsoString();
+                      const todayFaithRecord =
+                        dailyRhythmDays.find((d) => d.dateIso === todayIso) ??
+                        createEmptyDailyRhythmDay(todayIso);
+                      return (
+                        <DailyFaithCheckInCard
+                          dateIso={todayIso}
+                          record={todayFaithRecord}
+                          isToday={true}
+                          statusFeedback={faithFeedback}
+                          errorMessage={faithError}
+                          onToggleBibleStudy={(nextValue) => {
+                            const res = dailyRhythmWorkflowService.updateFaith({
+                              dateIso: todayIso,
+                              bibleStudyDone: nextValue,
+                              todayIso,
+                            });
+                            setDailyRhythmDays(dailyRhythmService.loadDays());
+                            if (!res.applied && res.reason !== 'unchanged') {
+                              setFaithFeedback(null);
+                              setFaithError('Only today\'s Faith check-in can be updated.');
+                              return;
+                            }
+                            setFaithError(null);
+                            const msg = nextValue
+                              ? res.record.prayerDone
+                                ? 'Faith check-in complete for today (2/2).'
+                                : 'Bible study saved.'
+                              : 'Bible study unchecked.';
+                            setFaithFeedback(msg);
+                            setTimeout(() => setFaithFeedback((cur) => (cur === msg ? null : cur)), 3000);
+                          }}
+                          onTogglePrayer={(nextValue) => {
+                            const res = dailyRhythmWorkflowService.updateFaith({
+                              dateIso: todayIso,
+                              prayerDone: nextValue,
+                              todayIso,
+                            });
+                            setDailyRhythmDays(dailyRhythmService.loadDays());
+                            if (!res.applied && res.reason !== 'unchanged') {
+                              setFaithFeedback(null);
+                              setFaithError('Only today\'s Faith check-in can be updated.');
+                              return;
+                            }
+                            setFaithError(null);
+                            const msg = nextValue
+                              ? res.record.bibleStudyDone
+                                ? 'Faith check-in complete for today (2/2).'
+                                : 'Prayer saved.'
+                              : 'Prayer unchecked.';
+                            setFaithFeedback(msg);
+                            setTimeout(() => setFaithFeedback((cur) => (cur === msg ? null : cur)), 3000);
+                          }}
+                        />
+                      );
+                    })()}
+                  </div>
+
+                  {/* Backup & Restore */}
+                  <div className="space-y-2 pt-1">
+                    <DaywellSectionHeader title="Backup & data" />
+                    <DaywellCard
+                      padding="compact"
+                      onClick={() => navigateTo('sync_backup')}
+                      className="flex items-center justify-between"
+                    >
+                      <div className="flex items-center gap-2.5">
+                        <ShieldCheck className="w-4 h-4 text-[var(--dw-primary)] shrink-0" />
+                        <div>
+                          <p className="text-xs font-bold text-[var(--dw-text-primary)]">
+                            Backup &amp; Restore
+                          </p>
+                          <p className="text-[10px] text-[var(--dw-text-muted)]">
+                            Save a backup file or restore from an earlier backup
+                          </p>
+                        </div>
+                      </div>
+                      <ChevronRight className="w-4 h-4 text-[var(--dw-text-muted)] shrink-0" />
+                    </DaywellCard>
+                  </div>
 
                   {/* Recovery & Archive */}
-                  <div className="space-y-2 pt-1">
-                    <DaywellSectionHeader title="Recovery & archive" />
-                    <div className="space-y-1.5">
-                      <DaywellCard
-                        padding="compact"
-                        onClick={() => {
-                          setRequestedNotesSection({ section: 'trash', nonce: Date.now() });
-                          navigateTo('notes');
-                        }}
-                        className="flex items-center justify-between"
-                      >
-                        <div className="flex items-center gap-2.5">
-                          <Trash2 className="w-4 h-4 text-[var(--dw-primary)]" />
-                          <div>
-                            <p className="text-xs font-bold text-[var(--dw-text-primary)]">
-                              Notes Trash
-                            </p>
-                            <p className="text-[10px] text-[var(--dw-text-muted)]">
-                              {notes.filter((n) => Boolean(n.isTrashed)).length === 0
-                                ? 'No trashed notes — restore or empty anytime'
-                                : `${notes.filter((n) => Boolean(n.isTrashed)).length} note(s) waiting in Trash`}
+                  {(() => {
+                    const trashedNotesCount = notes.filter((n) => Boolean(n.isTrashed)).length;
+                    const archivedTasksCount = tasks.filter((t) => Boolean(t.isArchived)).length;
+                    const archivedProjectsCount = projectsService
+                      .listProjects({ includeArchived: true })
+                      .filter((p) => Boolean(p.isArchived)).length;
+                    const canonicalSnapshot = SharedStateBridge.loadCanonicalState();
+                    const voidedFinanceEntriesCount = (
+                      (canonicalSnapshot.journalEntries || []) as JournalEntry[]
+                    ).filter((e) => Boolean(e.isVoided)).length;
+                    const userFinanceAccountsCount = (
+                      (canonicalSnapshot.accounts || []) as Account[]
+                    ).filter((a) => !a.isSystem).length;
+
+                    const handleRequestRerunFinanceSetup = () => {
+                      const hasExistingFinanceData =
+                        userFinanceAccountsCount > 0 ||
+                        (canonicalSnapshot.journalEntries || []).length > 0;
+                      if (hasExistingFinanceData) {
+                        setIsConfirmRerunSetupOpen(true);
+                      } else {
+                        setIsSetupWizardOpen(true);
+                      }
+                    };
+
+                    return (
+                      <>
+                        <div className="space-y-2 pt-1">
+                          <DaywellSectionHeader title="Recovery & archive" />
+                          <div className="space-y-1.5">
+                            <DaywellCard
+                              padding="compact"
+                              onClick={() => {
+                                setRequestedNotesSection({ section: 'trash', nonce: Date.now() });
+                                navigateTo('notes');
+                              }}
+                              className="flex items-center justify-between"
+                            >
+                              <div className="flex items-center gap-2.5">
+                                <Trash2 className="w-4 h-4 text-[var(--dw-primary)] shrink-0" />
+                                <div>
+                                  <p className="text-xs font-bold text-[var(--dw-text-primary)]">
+                                    Notes Trash
+                                  </p>
+                                  <p className="text-[10px] text-[var(--dw-text-muted)]">
+                                    {trashedNotesCount === 0
+                                      ? 'No trashed notes — restore or permanently remove anytime'
+                                      : `${trashedNotesCount} trashed note(s) waiting in Trash`}
+                                  </p>
+                                </div>
+                              </div>
+                              <ChevronRight className="w-4 h-4 text-[var(--dw-text-muted)] shrink-0" />
+                            </DaywellCard>
+
+                            <DaywellCard
+                              padding="compact"
+                              onClick={() => openTasksFromDashboard('archived')}
+                              className="flex items-center justify-between"
+                            >
+                              <div className="flex items-center gap-2.5">
+                                <Archive className="w-4 h-4 text-[var(--dw-primary)] shrink-0" />
+                                <div>
+                                  <p className="text-xs font-bold text-[var(--dw-text-primary)]">
+                                    Archived Tasks
+                                  </p>
+                                  <p className="text-[10px] text-[var(--dw-text-muted)]">
+                                    {archivedTasksCount === 0
+                                      ? 'No archived tasks — Tasks use Archive & Undo'
+                                      : `${archivedTasksCount} archived task(s) — restore anytime`}
+                                  </p>
+                                </div>
+                              </div>
+                              <ChevronRight className="w-4 h-4 text-[var(--dw-text-muted)] shrink-0" />
+                            </DaywellCard>
+
+                            <DaywellCard
+                              padding="compact"
+                              onClick={() => openProjectsFromDashboard(null, 'archived')}
+                              className="flex items-center justify-between"
+                            >
+                              <div className="flex items-center gap-2.5">
+                                <Layers className="w-4 h-4 text-[var(--dw-primary)] shrink-0" />
+                                <div>
+                                  <p className="text-xs font-bold text-[var(--dw-text-primary)]">
+                                    Archived Projects
+                                  </p>
+                                  <p className="text-[10px] text-[var(--dw-text-muted)]">
+                                    {archivedProjectsCount === 0
+                                      ? 'No archived projects — blocks and history stay preserved'
+                                      : `${archivedProjectsCount} archived project(s) — restore anytime`}
+                                  </p>
+                                </div>
+                              </div>
+                              <ChevronRight className="w-4 h-4 text-[var(--dw-text-muted)] shrink-0" />
+                            </DaywellCard>
+
+                            <DaywellCard
+                              padding="compact"
+                              onClick={() => {
+                                setRequestedFinanceTab({
+                                  tab: 'transactions',
+                                  showVoidedNonce: Date.now(),
+                                  nonce: Date.now(),
+                                });
+                                navigateTo('finance');
+                              }}
+                              className="flex items-center justify-between"
+                            >
+                              <div className="flex items-center gap-2.5">
+                                <Ban className="w-4 h-4 text-[var(--dw-primary)] shrink-0" />
+                                <div>
+                                  <p className="text-xs font-bold text-[var(--dw-text-primary)]">
+                                    Voided Finance Entries
+                                  </p>
+                                  <p className="text-[10px] text-[var(--dw-text-muted)]">
+                                    {voidedFinanceEntriesCount === 0
+                                      ? 'Finance keeps an immutable ledger — open with Show Voided ON'
+                                      : `${voidedFinanceEntriesCount} voided entry(ies) — inspect or unvoid in Ledger`}
+                                  </p>
+                                </div>
+                              </div>
+                              <ChevronRight className="w-4 h-4 text-[var(--dw-text-muted)] shrink-0" />
+                            </DaywellCard>
+
+                            <p className="px-1 text-[10px] text-[var(--dw-text-muted)] leading-relaxed">
+                              Each area keeps its own recovery model: Notes uses Trash, Tasks and Projects use Archive &amp; Undo, and Finance keeps voided entries immutable.
                             </p>
                           </div>
                         </div>
-                        <ChevronRight className="w-4 h-4 text-[var(--dw-text-muted)]" />
-                      </DaywellCard>
 
-                      <DaywellCard padding="compact" className="flex items-start gap-2.5">
-                        <Archive className="w-4 h-4 text-[var(--dw-text-muted)] shrink-0 mt-0.5" />
-                        <p className="text-[11px] text-[var(--dw-text-muted)] leading-relaxed">
-                          Tasks and Projects use archive filters and instant Undo; Finance uses immutable void corrections and Undo instead of a unified Trash bin.
-                        </p>
-                      </DaywellCard>
-                    </div>
-                  </div>
+                        {/* Settings */}
+                        <div className="space-y-2 pt-1">
+                          <DaywellSectionHeader title="Settings" />
+                          <div className="space-y-1.5">
+                            <DaywellCard padding="compact" className="space-y-2">
+                              <div className="flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-2.5">
+                                  <SunMoon className="w-4 h-4 text-[var(--dw-primary)]" />
+                                  <div>
+                                    <p className="text-xs font-bold text-[var(--dw-text-primary)]">
+                                      Appearance
+                                    </p>
+                                    <p className="text-[10px] text-[var(--dw-text-muted)]">
+                                      Current: {themeMode === 'system' ? 'Follow System' : themeMode === 'dark' ? 'Dark' : 'Light'}
+                                    </p>
+                                  </div>
+                                </div>
+                              </div>
+                              <div className="grid grid-cols-3 gap-1 p-1 bg-[var(--dw-surface-subtle)] rounded-[var(--dw-radius-md)] border border-[var(--dw-border)]">
+                                {(
+                                  [
+                                    { id: 'system', label: 'System' },
+                                    { id: 'light', label: 'Light' },
+                                    { id: 'dark', label: 'Dark' },
+                                  ] as const
+                                ).map((modeOpt) => {
+                                  const selected = themeMode === modeOpt.id;
+                                  return (
+                                    <button
+                                      key={modeOpt.id}
+                                      type="button"
+                                      onClick={() => setThemeMode(modeOpt.id)}
+                                      className={`min-h-[34px] text-[11px] font-semibold rounded-[var(--dw-radius-sm)] transition-colors cursor-pointer ${
+                                        selected
+                                          ? 'bg-[var(--dw-card)] text-[var(--dw-text-primary)] shadow-2xs border border-[var(--dw-border)]'
+                                          : 'text-[var(--dw-text-secondary)] hover:text-[var(--dw-text-primary)]'
+                                      }`}
+                                    >
+                                      {modeOpt.label}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </DaywellCard>
 
-                  {/* Settings & Data */}
-                  <div className="space-y-2 pt-1">
-                    <DaywellSectionHeader title="Settings & data" />
-                    <div className="space-y-1.5">
-                      <DaywellCard padding="compact" className="space-y-2">
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-2.5">
-                            <SunMoon className="w-4 h-4 text-[var(--dw-primary)]" />
-                            <div>
-                              <p className="text-xs font-bold text-[var(--dw-text-primary)]">
-                                Appearance
-                              </p>
-                              <p className="text-[10px] text-[var(--dw-text-muted)]">
-                                Current: {themeMode === 'system' ? 'Follow System' : themeMode === 'dark' ? 'Dark' : 'Light'}
-                              </p>
-                            </div>
-                          </div>
-                        </div>
-                        <div className="grid grid-cols-3 gap-1 p-1 bg-[var(--dw-surface-subtle)] rounded-[var(--dw-radius-md)] border border-[var(--dw-border)]">
-                          {(
-                            [
-                              { id: 'system', label: 'System' },
-                              { id: 'light', label: 'Light' },
-                              { id: 'dark', label: 'Dark' },
-                            ] as const
-                          ).map((modeOpt) => {
-                            const selected = themeMode === modeOpt.id;
-                            return (
+                            <DaywellCard
+                              padding="compact"
+                              onClick={() => {
+                                setNotificationSupportStatus(
+                                  taskRemindersService.getWebNotificationSupportStatus()
+                                );
+                                setActiveTaskReminderCount(
+                                  taskRemindersService
+                                    .loadTaskReminders()
+                                    .filter((r) => r.isActive).length
+                                );
+                                setIsNotificationStatusModalOpen(true);
+                              }}
+                              className="flex items-center justify-between"
+                            >
+                              <div className="flex items-center gap-2.5">
+                                <Bell className="w-4 h-4 text-[var(--dw-primary)]" />
+                                <div>
+                                  <p className="text-xs font-bold text-[var(--dw-text-primary)]">
+                                    Notifications & reminders
+                                  </p>
+                                  <p className="text-[10px] text-[var(--dw-text-muted)]">
+                                    {activeTaskReminderCount} active task reminder
+                                    {activeTaskReminderCount === 1 ? '' : 's'} · Browser tab alerts
+                                  </p>
+                                </div>
+                              </div>
+                              <ChevronRight className="w-4 h-4 text-[var(--dw-text-muted)]" />
+                            </DaywellCard>
+
+                            <DaywellCard
+                              padding="compact"
+                              onClick={() => {
+                                setRequestedFinanceTab({ tab: 'more', nonce: Date.now() });
+                                navigateTo('finance');
+                              }}
+                              className="flex items-center justify-between"
+                            >
+                              <div className="flex items-center gap-2.5">
+                                <Wallet className="w-4 h-4 text-[var(--dw-primary)] shrink-0" />
+                                <div>
+                                  <p className="text-xs font-bold text-[var(--dw-text-primary)]">
+                                    Finance &amp; SMS settings
+                                  </p>
+                                  <p className="text-[10px] text-[var(--dw-text-muted)]">
+                                    Budgets, categories, SMS import drafts &amp; ledger check
+                                  </p>
+                                </div>
+                              </div>
+                              <ChevronRight className="w-4 h-4 text-[var(--dw-text-muted)] shrink-0" />
+                            </DaywellCard>
+
+                            <DaywellCard padding="compact" className="space-y-2">
                               <button
-                                key={modeOpt.id}
                                 type="button"
-                                onClick={() => setThemeMode(modeOpt.id)}
-                                className={`min-h-[34px] text-[11px] font-semibold rounded-[var(--dw-radius-sm)] transition-colors cursor-pointer ${
-                                  selected
-                                    ? 'bg-[var(--dw-card)] text-[var(--dw-text-primary)] shadow-2xs border border-[var(--dw-border)]'
-                                    : 'text-[var(--dw-text-secondary)] hover:text-[var(--dw-text-primary)]'
-                                }`}
+                                onClick={() => setShowWebAboutDetails((v) => !v)}
+                                className="w-full flex items-center justify-between gap-2 text-left cursor-pointer"
                               >
-                                {modeOpt.label}
+                                <div className="flex items-center gap-2.5">
+                                  <Info className="w-4 h-4 text-[var(--dw-primary)] shrink-0" />
+                                  <div>
+                                    <p className="text-xs font-bold text-[var(--dw-text-primary)]">
+                                      About Daywell &amp; setup
+                                    </p>
+                                    <p className="text-[10px] text-[var(--dw-text-muted)]">
+                                      Offline storage, Ethiopian calendar (UTC+3), ETB currency &amp; setup
+                                    </p>
+                                  </div>
+                                </div>
+                                {showWebAboutDetails ? (
+                                  <ChevronUp className="w-4 h-4 text-[var(--dw-text-muted)] shrink-0" />
+                                ) : (
+                                  <ChevronDown className="w-4 h-4 text-[var(--dw-text-muted)] shrink-0" />
+                                )}
                               </button>
-                            );
-                          })}
-                        </div>
-                      </DaywellCard>
 
-                      <DaywellCard
-                        padding="compact"
-                        onClick={() => {
-                          setNotificationSupportStatus(
-                            taskRemindersService.getWebNotificationSupportStatus()
-                          );
-                          setActiveTaskReminderCount(
-                            taskRemindersService
-                              .loadTaskReminders()
-                              .filter((r) => r.isActive).length
-                          );
-                          setIsNotificationStatusModalOpen(true);
-                        }}
-                        className="flex items-center justify-between"
-                      >
-                        <div className="flex items-center gap-2.5">
-                          <Bell className="w-4 h-4 text-[var(--dw-primary)]" />
-                          <div>
-                            <p className="text-xs font-bold text-[var(--dw-text-primary)]">
-                              Notifications & reminders
-                            </p>
-                            <p className="text-[10px] text-[var(--dw-text-muted)]">
-                              {activeTaskReminderCount} active task reminder
-                              {activeTaskReminderCount === 1 ? '' : 's'} · Web Preview tab alerts
-                            </p>
+                              {showWebAboutDetails && (
+                                <div className="pt-2 border-t border-[var(--dw-divider)] space-y-2.5 text-[11px] text-[var(--dw-text-secondary)]">
+                                  <div className="grid grid-cols-2 gap-2">
+                                    <div>
+                                      Version: <strong className="text-[var(--dw-text-primary)]">1.0.2+3</strong>
+                                    </div>
+                                    <div>
+                                      Currency: <strong className="text-[var(--dw-text-primary)]">ETB only</strong>
+                                    </div>
+                                    <div>
+                                      Calendar: <strong className="text-[var(--dw-text-primary)]">Ethiopia (UTC+3)</strong>
+                                    </div>
+                                    <div>
+                                      Storage: <strong className="text-[var(--dw-text-primary)]">Local browser</strong>
+                                    </div>
+                                  </div>
+                                  <div className="pt-1 flex items-center justify-between gap-2 border-t border-[var(--dw-divider)]">
+                                    <span className="text-[10px] text-[var(--dw-text-muted)]">
+                                      Need starter Finance accounts?
+                                    </span>
+                                    <DaywellButton
+                                      label="Run Starter Setup"
+                                      variant="outlined"
+                                      size="compact"
+                                      onClick={handleRequestRerunFinanceSetup}
+                                    />
+                                  </div>
+                                </div>
+                              )}
+                            </DaywellCard>
                           </div>
                         </div>
-                        <ChevronRight className="w-4 h-4 text-[var(--dw-text-muted)]" />
-                      </DaywellCard>
 
-                      <DaywellCard
-                        padding="compact"
-                        onClick={() => navigateTo('sync_backup')}
-                        className="flex items-center justify-between"
-                      >
-                        <div className="flex items-center gap-2.5">
-                          <RefreshCw className="w-4 h-4 text-[var(--dw-primary)]" />
-                          <div>
-                            <p className="text-xs font-bold text-[var(--dw-text-primary)]">
-                              Sync & backup
-                            </p>
-                            <p className="text-[10px] text-[var(--dw-text-muted)]">
-                              Local save, canonical JSON export &amp; restore
-                            </p>
-                          </div>
-                        </div>
-                        <ChevronRight className="w-4 h-4 text-[var(--dw-text-muted)]" />
-                      </DaywellCard>
-                    </div>
-                  </div>
+                        <DaywellConfirmationDialog
+                          isOpen={isConfirmRerunSetupOpen}
+                          title="Re-run Finance Starter Setup?"
+                          description={`You currently have ${userFinanceAccountsCount} Finance account(s) stored in this browser. Running starter setup will replace your Finance starter account list (Tasks, Notes, and Calendar stay untouched). Download a backup first if you want a copy.`}
+                          cancelLabel="Cancel"
+                          confirmLabel="Continue to Setup"
+                          destructive
+                          onCancel={() => setIsConfirmRerunSetupOpen(false)}
+                          onConfirm={() => {
+                            setIsConfirmRerunSetupOpen(false);
+                            setIsSetupWizardOpen(true);
+                          }}
+                        />
 
-                  <p className="text-center text-[10px] text-[var(--dw-text-muted)] pt-2 pb-4">
-                    Daywell · A considered place for everyday life.
-                  </p>
+                        <p className="text-center text-[10px] text-[var(--dw-text-muted)] pt-2 pb-4">
+                          Daywell · A considered place for everyday life.
+                        </p>
+                      </>
+                    );
+                  })()}
                 </div>
               )}
 
@@ -2932,163 +3229,268 @@ export default function App() {
                 </div>
               )}
 
-              {/* SCREEN 13: SYNC & BACKUP */}
-              {activeScreen === 'sync_backup' && (
-                <div className="space-y-4">
-                  <div className="flex items-center justify-between pt-1">
-                    <DaywellIconButton
-                      label="Go back"
-                      tone="muted"
-                      onClick={handleBack}
-                      icon={<ArrowLeft className="w-5 h-5" />}
-                    />
-                    <span className="dw-type-caption uppercase tracking-wider text-[var(--dw-text-muted)]">
-                      SETTINGS / YOUR DATA
-                    </span>
-                    <Info className="w-4 h-4 text-[var(--dw-text-muted)]" />
-                  </div>
-
-                  <div>
-                    <h1 className="dw-type-heading text-[var(--dw-text-primary)]">
-                      Sync & backup
-                    </h1>
-                  </div>
-
-                  {sharedFoundationToast && (
-                    <DaywellStatusBanner
-                      tone="info"
-                      liveRegion
-                      message={sharedFoundationToast}
-                    />
-                  )}
-
-                  {/* Saved on this device Hero Card */}
-                  <DaywellCard variant="primaryContainer" padding="md" radius="xl" className="flex items-center gap-3">
-                    <div className="w-9 h-9 rounded-[var(--dw-radius-md)] bg-[var(--dw-primary-brand)] text-white flex items-center justify-center shrink-0">
-                      <ShieldCheck className="w-5 h-5" />
+              {/* SCREEN 13: BACKUP & RESTORE */}
+              {activeScreen === 'sync_backup' && (() => {
+                const liveSnapshotPreview = SharedStateBridge.inspectSnapshotPreview(
+                  SharedStateBridge.exportToAndroidJson()
+                );
+                const liveCounts = liveSnapshotPreview.summary?.counts ?? {
+                  tasks: tasks.length,
+                  projects: activeProjectsCount,
+                  notes: notes.length,
+                  calendarEvents: calendarEvents.length,
+                  accounts: 0,
+                  entries: 0,
+                };
+                return (
+                  <div className="space-y-4">
+                    <div className="flex items-center justify-between pt-1">
+                      <div className="flex items-center gap-2">
+                        <DaywellIconButton
+                          label="Go back"
+                          tone="muted"
+                          onClick={handleBack}
+                          icon={<ArrowLeft className="w-5 h-5" />}
+                        />
+                        <div>
+                          <div className="dw-type-caption uppercase tracking-wider text-[var(--dw-text-muted)]">
+                            SETTINGS / BACKUP &amp; DATA
+                          </div>
+                          <h1 className="dw-type-heading text-[var(--dw-text-primary)]">
+                            Backup &amp; Restore
+                          </h1>
+                        </div>
+                      </div>
                     </div>
-                    <div>
-                      <h4 className="text-xs font-bold text-[var(--dw-on-primary-container)]">
-                        Saved on this device
-                      </h4>
-                      <p className="text-[11px] text-[var(--dw-text-secondary)]">
-                        Your work is stored locally on this browser session (Web Preview) or SQLite (Android).
-                      </p>
-                    </div>
-                  </DaywellCard>
 
-                  {/* On This Device (Live Export/Import) */}
-                  <div className="space-y-2 pt-1">
-                    <DaywellSectionHeader title="On this device" />
-                    <p className="text-[11px] text-[var(--dw-text-muted)] leading-relaxed">
-                      Export or restore your canonical SharedStateBridge JSON database payload between Web Preview and Android.
-                    </p>
+                    {backupBannerState && (
+                      <DaywellStatusBanner
+                        tone={backupBannerState.tone}
+                        title={backupBannerState.title}
+                        message={backupBannerState.message}
+                        liveRegion
+                        onDismiss={() => setBackupBannerState(null)}
+                      />
+                    )}
 
-                    <div className="space-y-1.5 pt-1">
-                      <DaywellCard
-                        padding="compact"
-                        onClick={handleExportSharedFoundation}
-                        className="flex items-center justify-between"
+                    {/* 1. Saved on This Device Summary */}
+                    <DaywellCard variant="primaryContainer" padding="md" radius="xl" className="space-y-3">
+                      <div className="flex items-start gap-3">
+                        <div className="w-9 h-9 rounded-[var(--dw-radius-md)] bg-[var(--dw-primary-brand)] text-white flex items-center justify-center shrink-0">
+                          <ShieldCheck className="w-5 h-5" />
+                        </div>
+                        <div className="min-w-0">
+                          <h4 className="text-xs font-bold text-[var(--dw-on-primary-container)]">
+                            Saved offline in this browser
+                          </h4>
+                          <p className="text-[11px] text-[var(--dw-text-secondary)] leading-relaxed">
+                            Your workspace is stored locally on this device with no cloud server. Download a backup file regularly or before clearing browser storage.
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap gap-1.5">
+                        <DaywellStatusBadge tone="neutral" showIcon={false} label={`${liveCounts.tasks} tasks`} />
+                        <DaywellStatusBadge tone="neutral" showIcon={false} label={`${liveCounts.projects} projects`} />
+                        <DaywellStatusBadge tone="neutral" showIcon={false} label={`${liveCounts.notes} notes`} />
+                        <DaywellStatusBadge tone="neutral" showIcon={false} label={`${liveCounts.entries} finance entries`} />
+                        <DaywellStatusBadge tone="neutral" showIcon={false} label={`${liveCounts.calendarEvents} events`} />
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => setShowAllWebBackupCounts((v) => !v)}
+                        className="text-[11px] font-semibold text-[var(--dw-primary)] inline-flex items-center gap-1 cursor-pointer"
                       >
-                        <div className="flex items-center gap-3">
-                          <Download className="w-4 h-4 text-[var(--dw-primary)]" />
-                          <div>
-                            <p className="text-xs font-bold text-[var(--dw-text-primary)]">
-                              Create local backup
-                            </p>
-                            <p className="text-[10px] text-[var(--dw-text-muted)]">
-                              Export canonical JSON payload for Android / local backup
-                            </p>
+                        <span>
+                          {showAllWebBackupCounts
+                            ? 'Hide backup summary details'
+                            : 'See backup readiness & details'}
+                        </span>
+                        {showAllWebBackupCounts ? (
+                          <ChevronUp className="w-3.5 h-3.5" />
+                        ) : (
+                          <ChevronDown className="w-3.5 h-3.5" />
+                        )}
+                      </button>
+
+                      {showAllWebBackupCounts && (
+                        <div className="pt-2 border-t border-[var(--dw-divider)] grid grid-cols-2 gap-2 text-[11px]">
+                          <div className="text-[var(--dw-text-secondary)]">
+                            Finance accounts: <strong className="text-[var(--dw-text-primary)]">{liveCounts.accounts}</strong>
+                          </div>
+                          <div className="text-[var(--dw-text-secondary)]">
+                            Session export: <strong className="text-[var(--dw-text-primary)]">{lastBackupExportStamp ?? 'Not exported yet'}</strong>
                           </div>
                         </div>
-                        <ChevronRight className="w-4 h-4 text-[var(--dw-text-muted)]" />
-                      </DaywellCard>
+                      )}
+                    </DaywellCard>
 
-                      <label className="block cursor-pointer">
-                        <DaywellCard padding="compact" interactive className="flex items-center justify-between">
-                          <div className="flex items-center gap-3">
-                            <FolderOpen className="w-4 h-4 text-[var(--dw-primary)]" />
-                            <div>
-                              <p className="text-xs font-bold text-[var(--dw-text-primary)]">
-                                Restore from backup
-                              </p>
-                              <p className="text-[10px] text-[var(--dw-text-muted)]">
-                                Load Android / canonical JSON file into Web Preview
-                              </p>
+                    {/* 2. Create Backup */}
+                    <div className="space-y-2">
+                      <DaywellSectionHeader title="Create a backup" />
+                      <DaywellCard padding="md" radius="lg" className="space-y-3">
+                        <p className="text-[11px] text-[var(--dw-text-secondary)] leading-relaxed">
+                          Downloads a portable <code className="font-mono text-[10px]">.json</code> backup of your tasks, notes, projects, calendar events, and finances to your Downloads folder. You can import this file back here or in Android Daywell.
+                        </p>
+                        <DaywellButton
+                          label={isBackupProcessing ? 'Preparing backup...' : 'Download Backup File (.json)'}
+                          variant="primary"
+                          fullWidth
+                          leadingIcon={<Download className="w-4 h-4" />}
+                          disabled={isBackupProcessing}
+                          onClick={handleExportSharedFoundation}
+                        />
+                      </DaywellCard>
+                    </div>
+
+                    {/* 3. Restore Backup (2-Step Safe Preview & Confirm) */}
+                    <div className="space-y-2">
+                      <DaywellSectionHeader title="Restore from a backup" />
+                      <DaywellCard padding="md" radius="lg" className="space-y-3">
+                        <p className="text-[11px] text-[var(--dw-text-secondary)] leading-relaxed">
+                          Choose a Daywell <code className="font-mono text-[10px]">.json</code> backup file to inspect what is inside before anything changes. Restoring replaces your current browser data after you confirm.
+                        </p>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          <label className="inline-flex items-center justify-center gap-2 min-h-[40px] px-3.5 py-2 rounded-[var(--dw-radius-md)] bg-[var(--dw-secondary-container)] text-[var(--dw-on-secondary-container)] text-xs font-semibold cursor-pointer hover:opacity-90 transition-opacity">
+                            <FolderOpen className="w-4 h-4" />
+                            <span>Choose Backup File (.json)</span>
+                            <input
+                              type="file"
+                              accept=".json,.pmbackup"
+                              className="hidden"
+                              onChange={handleImportSharedFoundation}
+                            />
+                          </label>
+
+                          <DaywellButton
+                            label={showWebPasteBackup ? 'Hide Paste Box' : 'Paste Backup JSON'}
+                            variant="outlined"
+                            size="compact"
+                            onClick={() => setShowWebPasteBackup((v) => !v)}
+                          />
+                        </div>
+
+                        {showWebPasteBackup && (
+                          <div className="space-y-2 pt-2 border-t border-[var(--dw-divider)]">
+                            <textarea
+                              value={pastedBackupJson}
+                              onChange={(e) => setPastedBackupJson(e.target.value)}
+                              rows={3}
+                              placeholder="Paste canonical Daywell backup JSON here..."
+                              className="w-full p-2.5 text-xs bg-[var(--dw-surface-subtle)] border border-[var(--dw-border)] rounded-[var(--dw-radius-md)] text-[var(--dw-text-primary)] font-mono focus:outline-none focus:border-[var(--dw-primary)]"
+                            />
+                            <DaywellButton
+                              label="Inspect Pasted Backup"
+                              variant="secondary"
+                              size="compact"
+                              onClick={() => inspectBackupCandidate(pastedBackupJson, 'Pasted JSON')}
+                            />
+                          </div>
+                        )}
+
+                        {pendingBackupRestore && (
+                          <div className="p-3 rounded-[var(--dw-radius-md)] bg-[var(--dw-warning-container)]/40 border border-[var(--dw-warning)]/40 space-y-2.5">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-xs font-bold text-[var(--dw-text-primary)]">
+                                Ready to restore: {pendingBackupRestore.sourceName}
+                              </span>
+                              <DaywellStatusBadge tone="success" showIcon={false} label="Compatible" />
+                            </div>
+                            <p className="text-[11px] text-[var(--dw-text-secondary)] leading-relaxed">
+                              {pendingBackupRestore.summary.isFinanceOnly
+                                ? 'Finance-only snapshot'
+                                : 'Full workspace backup'}{' '}
+                              · App v{pendingBackupRestore.summary.appVersion} · Schema v{pendingBackupRestore.summary.schemaVersion}
+                              {pendingBackupRestore.summary.exportedAt
+                                ? ` · Exported ${pendingBackupRestore.summary.exportedAt}`
+                                : ''}
+                            </p>
+                            <div className="flex flex-wrap gap-1.5 text-[10px]">
+                              <DaywellStatusBadge tone="neutral" showIcon={false} label={`${pendingBackupRestore.summary.counts.tasks} tasks`} />
+                              <DaywellStatusBadge tone="neutral" showIcon={false} label={`${pendingBackupRestore.summary.counts.projects} projects`} />
+                              <DaywellStatusBadge tone="neutral" showIcon={false} label={`${pendingBackupRestore.summary.counts.notes} notes`} />
+                              <DaywellStatusBadge tone="neutral" showIcon={false} label={`${pendingBackupRestore.summary.counts.entries} entries`} />
+                            </div>
+                            <p className="text-[11px] font-medium text-[var(--dw-on-warning-container)]">
+                              Warning: Restoring will replace your current Web Preview browser data. Export a backup first if you want to keep recent edits.
+                            </p>
+                            <div className="flex items-center justify-end gap-2">
+                              <DaywellButton
+                                label="Cancel"
+                                variant="outlined"
+                                size="compact"
+                                onClick={() => setPendingBackupRestore(null)}
+                              />
+                              <DaywellButton
+                                label="Replace & Restore Backup"
+                                variant="primary"
+                                size="compact"
+                                disabled={isBackupProcessing}
+                                onClick={handleConfirmPendingBackupRestore}
+                              />
                             </div>
                           </div>
-                          <ChevronRight className="w-4 h-4 text-[var(--dw-text-muted)]" />
-                          <input
-                            type="file"
-                            accept=".json,.pmbackup"
-                            className="hidden"
-                            onChange={handleImportSharedFoundation}
-                          />
-                        </DaywellCard>
-                      </label>
-                    </div>
-                  </div>
-
-                  {/* Shared Foundation Unified Architecture Badge */}
-                  <DaywellCard variant="primaryContainer" padding="md" radius="xl" className="space-y-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <Sparkles className="w-4 h-4 text-[var(--dw-on-primary-container)]" />
-                        <h4 className="text-xs font-bold text-[var(--dw-on-primary-container)]">
-                          Shared Foundation: Single Source of Truth
-                        </h4>
-                      </div>
-                      <DaywellStatusBadge tone="success" showIcon={false} label="Active" />
-                    </div>
-                    <p className="text-[11px] text-[var(--dw-text-secondary)] leading-relaxed">
-                      Web Preview and Flutter Android share canonical design tokens, business rules, financial calculations, and schemas from <code className="text-[10px] bg-[var(--dw-card)] px-1 py-0.5 rounded font-mono">shared_foundation/</code>.
-                    </p>
-                  </DaywellCard>
-
-                  {/* Deprecated Static Prototype Cards for Future Sync/Telegram */}
-                  <div className="space-y-2 pt-1">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-bold text-[var(--dw-text-primary)]">Sync & Remote Backup Preview</span>
-                      <DaywellStatusBadge
-                        tone="warning"
-                        showIcon={false}
-                        label="Deprecated Prototype"
-                      />
+                        )}
+                      </DaywellCard>
                     </div>
 
-                    <DaywellCard padding="md" radius="xl" className="space-y-3">
-                      <div className="flex items-center justify-between text-xs">
-                        <DaywellStatusBadge
-                          tone="neutral"
-                          icon={<CloudOff className="w-3 h-3" />}
-                          label="Offline"
-                        />
-                        <span className="text-[var(--dw-text-muted)] font-medium">Prototype status card</span>
-                      </div>
-                      <p className="text-[11px] text-[var(--dw-text-muted)] leading-relaxed">
-                        Cloud sync and Telegram remote destinations are static design mockups in Web Preview. Use Create local backup above for real exports.
-                      </p>
-                    </DaywellCard>
+                    {/* 4. Technical & Compatibility Details (Collapsed by Default) */}
+                    <DaywellCard padding="compact" radius="lg" className="space-y-3">
+                      <button
+                        type="button"
+                        aria-expanded={showWebBackupTechnicalDetails}
+                        onClick={() => setShowWebBackupTechnicalDetails((v) => !v)}
+                        className="w-full flex items-center justify-between gap-2 text-left cursor-pointer py-1"
+                      >
+                        <div>
+                          <p className="text-xs font-bold text-[var(--dw-text-primary)]">
+                            Technical &amp; compatibility details
+                          </p>
+                          <p className="text-[10px] text-[var(--dw-text-muted)]">
+                            Android .daywell encryption note, canonical schema &amp; static prototype info
+                          </p>
+                        </div>
+                        {showWebBackupTechnicalDetails ? (
+                          <ChevronUp className="w-4 h-4 text-[var(--dw-text-muted)] shrink-0" />
+                        ) : (
+                          <ChevronDown className="w-4 h-4 text-[var(--dw-text-muted)] shrink-0" />
+                        )}
+                      </button>
 
-                    <DaywellCard padding="md" radius="xl" className="space-y-2">
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-2">
-                          <Send className="w-4 h-4 text-[var(--dw-primary)]" />
-                          <div>
-                            <h4 className="text-xs font-bold text-[var(--dw-text-primary)]">
-                              Telegram configuration
-                            </h4>
-                            <p className="text-[10px] text-[var(--dw-text-muted)]">
-                              Static prototype only (Android encrypted export runs in native app)
+                      {showWebBackupTechnicalDetails && (
+                        <div className="pt-2 border-t border-[var(--dw-divider)] space-y-3">
+                          <div className="space-y-1">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-xs font-bold text-[var(--dw-text-primary)]">
+                                Shared Foundation Exchange
+                              </span>
+                              <DaywellStatusBadge tone="success" showIcon={false} label="Active" />
+                            </div>
+                            <p className="text-[11px] text-[var(--dw-text-secondary)] leading-relaxed">
+                              Web Preview exports canonical JSON (<code className="font-mono text-[10px]">schemaVersion: 5</code>, compatible with <code className="font-mono text-[10px]">v4..v9</code>) aligned with <code className="font-mono text-[10px]">shared_foundation/</code>. Encrypted <code className="font-mono text-[10px]">.daywell</code> sealing (PBKDF2 + AES-GCM-256) runs directly in Android Daywell.
                             </p>
                           </div>
+
+                          <div className="pt-2 border-t border-[var(--dw-divider)] space-y-2">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-xs font-bold text-[var(--dw-text-primary)]">
+                                Cloud Sync & Telegram Backup
+                              </span>
+                              <DaywellStatusBadge tone="warning" showIcon={false} label="Deprecated Prototype" />
+                            </div>
+                            <DeprecatedPrototypeBanner
+                              areaName="Cloud Sync & Telegram Backup"
+                              detail="Remote sync and Telegram destinations are static design prototypes only — Daywell operates 100% offline using local exports."
+                            />
+                          </div>
                         </div>
-                        <DaywellStatusBadge tone="warning" showIcon={false} label="Mockup" />
-                      </div>
+                      )}
                     </DaywellCard>
                   </div>
-                </div>
-              )}
+                );
+              })()}
                 </div>
 
                 {/* Fixed Bottom Tab Bar (Exact 5 Primary Tabs: Today, Tasks, Calendar, Notes, Finance) */}

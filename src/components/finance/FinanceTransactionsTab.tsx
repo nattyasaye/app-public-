@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Plus,
   X,
@@ -97,6 +97,7 @@ interface FinanceTransactionsTabProps {
   onConfirmFinanceClose?: () => void;
   pendingSmsDraftCount?: number;
   onOpenSmsDrafts?: () => void;
+  requestedShowVoidedNonce?: number;
 }
 
 type EverydayFilter = 'all' | 'expense' | 'income' | 'transfer';
@@ -119,6 +120,7 @@ export function FinanceTransactionsTab({
   onConfirmFinanceClose,
   pendingSmsDraftCount = 0,
   onOpenSmsDrafts,
+  requestedShowVoidedNonce,
 }: FinanceTransactionsTabProps) {
   const [query, setQuery] = useState('');
   const [everydayFilter, setEverydayFilter] = useState<EverydayFilter>('all');
@@ -129,6 +131,13 @@ export function FinanceTransactionsTab({
   const [customStart, setCustomStart] = useState('');
   const [customEnd, setCustomEnd] = useState('');
   const [showVoided, setShowVoided] = useState(false);
+
+  useEffect(() => {
+    if (requestedShowVoidedNonce) {
+      setShowVoided(true);
+      setShowMoreFilters(true);
+    }
+  }, [requestedShowVoidedNonce]);
   const [showLegacyEntries, setShowLegacyEntries] = useState(false);
   const [inspectEntry, setInspectEntry] = useState<JournalEntry | null>(null);
   const [inspectError, setInspectError] = useState<string | null>(null);

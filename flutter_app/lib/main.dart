@@ -186,6 +186,10 @@ class _MainDaywellScreenState extends State<MainDaywellScreen>
   int _tasksSubTabNonce = 0;
   ({int tabIndex, int nonce})? _requestedFinanceTab;
   int _financeTabNonce = 0;
+  int? _requestedFinanceVoidedNonce;
+  int _financeVoidedNonceCounter = 0;
+  ({String filter, int nonce})? _requestedProjectsFilter;
+  int _projectsFilterNonce = 0;
   Future<bool> Function()? _flushNotesPendingEdits;
   DaywellTabId _lastShellTab = DaywellTabId.today;
   bool _lastShellHasSecondary = false;
@@ -489,9 +493,17 @@ class _MainDaywellScreenState extends State<MainDaywellScreen>
           },
           onOpenBackup: () =>
               _shellController.openSecondaryRoute(DaywellSecondaryRoute.backup),
-          onOpenProjects: () => _shellController.openSecondaryRoute(
-            DaywellSecondaryRoute.projects,
-          ),
+          onOpenProjects: () {
+            setState(() {
+              _requestedProjectsFilter = (
+                filter: 'all',
+                nonce: ++_projectsFilterNonce,
+              );
+            });
+            _shellController.openSecondaryRoute(
+              DaywellSecondaryRoute.projects,
+            );
+          },
           onOpenMore: () => _shellController.openSecondaryRoute(
             DaywellSecondaryRoute.more,
           ),
@@ -581,6 +593,7 @@ class _MainDaywellScreenState extends State<MainDaywellScreen>
           controller: _state.financeController,
           dailyRhythmController: _state.dailyRhythmController,
           requestedTab: _requestedFinanceTab,
+          requestedShowVoidedNonce: _requestedFinanceVoidedNonce,
           shellController: _shellController,
           onOpenQuickCapture: () => _openQuickCapture(),
           onOpenMore: () => _shellController.openSecondaryRoute(
@@ -597,6 +610,7 @@ class _MainDaywellScreenState extends State<MainDaywellScreen>
           projectsController: _state.projectsController,
           tasksController: _state.tasksController,
           notesController: _state.notesController,
+          requestedFilter: _requestedProjectsFilter,
           onBack: _shellController.handleBackNavigation,
           onOpenNote: (String noteId) {
             setState(() {
@@ -619,9 +633,17 @@ class _MainDaywellScreenState extends State<MainDaywellScreen>
         return MoreView(
           state: _state,
           onSelectTab: _shellController.selectTab,
-          onOpenProjects: () => _shellController.openSecondaryRoute(
-            DaywellSecondaryRoute.projects,
-          ),
+          onOpenProjects: () {
+            setState(() {
+              _requestedProjectsFilter = (
+                filter: 'all',
+                nonce: ++_projectsFilterNonce,
+              );
+            });
+            _shellController.openSecondaryRoute(
+              DaywellSecondaryRoute.projects,
+            );
+          },
           onOpenInbox: () {
             _state.tasksController.openDashboardFilter(viewFilter: 'inbox');
             setState(() {
@@ -632,6 +654,43 @@ class _MainDaywellScreenState extends State<MainDaywellScreen>
           onOpenNotesTrash: () {
             _state.notesController.setSectionFilter('trash');
             _shellController.selectTab(DaywellTabId.notes);
+          },
+          onOpenArchivedTasks: () {
+            _state.tasksController.openDashboardFilter(viewFilter: 'archived');
+            setState(() {
+              _requestedTasksSubTab = (tabIndex: 0, nonce: ++_tasksSubTabNonce);
+            });
+            _shellController.selectTab(DaywellTabId.tasks);
+          },
+          onOpenArchivedProjects: () {
+            setState(() {
+              _requestedProjectsFilter = (
+                filter: 'archived',
+                nonce: ++_projectsFilterNonce,
+              );
+            });
+            _shellController.openSecondaryRoute(
+              DaywellSecondaryRoute.projects,
+            );
+          },
+          onOpenVoidedFinance: () {
+            setState(() {
+              _requestedFinanceTab = (
+                tabIndex: 1,
+                nonce: ++_financeTabNonce,
+              );
+              _requestedFinanceVoidedNonce = ++_financeVoidedNonceCounter;
+            });
+            _shellController.selectTab(DaywellTabId.finance);
+          },
+          onOpenFinancePreferences: () {
+            setState(() {
+              _requestedFinanceTab = (
+                tabIndex: 4,
+                nonce: ++_financeTabNonce,
+              );
+            });
+            _shellController.selectTab(DaywellTabId.finance);
           },
           onOpenBackup: () => _shellController.openSecondaryRoute(
             DaywellSecondaryRoute.backup,
@@ -807,9 +866,17 @@ class _MainDaywellScreenState extends State<MainDaywellScreen>
       tabBuilder: _buildTabPage,
       secondaryRouteBuilder: _buildSecondaryRoute,
       onOpenQuickCapture: () => _openQuickCapture(),
-      onOpenProjects: () => _shellController.openSecondaryRoute(
-        DaywellSecondaryRoute.projects,
-      ),
+      onOpenProjects: () {
+        setState(() {
+          _requestedProjectsFilter = (
+            filter: 'all',
+            nonce: ++_projectsFilterNonce,
+          );
+        });
+        _shellController.openSecondaryRoute(
+          DaywellSecondaryRoute.projects,
+        );
+      },
       onOpenMore: () => _shellController.openSecondaryRoute(
         DaywellSecondaryRoute.more,
       ),

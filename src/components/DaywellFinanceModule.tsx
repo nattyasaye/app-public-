@@ -106,7 +106,11 @@ interface DaywellFinanceModuleProps {
   onOpenQuickCapture?: () => void;
   composerPrefill?: FinanceComposerPrefill | null;
   onClearComposerPrefill?: () => void;
-  requestedTab?: { tab: FinanceV7TabRequest; nonce: number } | null;
+  requestedTab?: {
+    tab: FinanceV7TabRequest;
+    showVoidedNonce?: number;
+    nonce: number;
+  } | null;
 }
 
 function readStoredArray<T>(key: string, fallback: T[] = []): T[] {
@@ -2584,6 +2588,7 @@ export function DaywellFinanceModule({
           dailyRhythmRecord={dailyRhythmTodayRecord}
           pendingSmsDraftCount={pendingSmsDraftCount}
           onOpenSmsDrafts={() => setSmsDraftsOpen(true)}
+          requestedShowVoidedNonce={requestedTab?.showVoidedNonce}
           onConfirmFinanceClose={() => {
             const res = dailyRhythmWorkflowService.confirmFinanceClose({
               entries,

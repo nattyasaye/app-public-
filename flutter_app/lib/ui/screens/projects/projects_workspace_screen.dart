@@ -23,6 +23,7 @@ class ProjectsWorkspaceScreen extends StatelessWidget {
   final VoidCallback? onOpenTasks;
   final VoidCallback? onOpenQuickCapture;
   final VoidCallback? onOpenMore;
+  final ({String filter, int nonce})? requestedFilter;
 
   const ProjectsWorkspaceScreen({
     super.key,
@@ -34,6 +35,7 @@ class ProjectsWorkspaceScreen extends StatelessWidget {
     this.onOpenTasks,
     this.onOpenQuickCapture,
     this.onOpenMore,
+    this.requestedFilter,
   });
 
   @override
@@ -127,6 +129,7 @@ class ProjectsWorkspaceScreen extends StatelessWidget {
         tasksController: tasksController,
         notesController: notesController,
         onOpenNote: onOpenNote,
+        requestedFilter: requestedFilter,
       ),
     );
   }

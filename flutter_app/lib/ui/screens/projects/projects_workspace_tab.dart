@@ -22,6 +22,7 @@ class ProjectsWorkspaceTab extends StatefulWidget {
   final TasksController? tasksController;
   final NotesController? notesController;
   final void Function(String noteId)? onOpenNote;
+  final ({String filter, int nonce})? requestedFilter;
 
   const ProjectsWorkspaceTab({
     super.key,
@@ -29,6 +30,7 @@ class ProjectsWorkspaceTab extends StatefulWidget {
     this.tasksController,
     this.notesController,
     this.onOpenNote,
+    this.requestedFilter,
   });
 
   @override
@@ -43,6 +45,10 @@ class _ProjectsWorkspaceTabState extends State<ProjectsWorkspaceTab> {
   @override
   void initState() {
     super.initState();
+    final initialFilter = widget.requestedFilter?.filter;
+    if (initialFilter != null && initialFilter.isNotEmpty) {
+      _filter = initialFilter;
+    }
     final ctrl = widget.projectsController;
     if (ctrl != null &&
         !ctrl.state.isLoading &&
@@ -53,6 +59,20 @@ class _ProjectsWorkspaceTabState extends State<ProjectsWorkspaceTab> {
           unawaited(ctrl.loadAll());
         }
       });
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant ProjectsWorkspaceTab oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.requestedFilter != null &&
+        widget.requestedFilter != oldWidget.requestedFilter) {
+      final nextFilter = widget.requestedFilter!.filter;
+      if (nextFilter.isNotEmpty && _filter != nextFilter) {
+        setState(() {
+          _filter = nextFilter;
+        });
+      }
     }
   }
 

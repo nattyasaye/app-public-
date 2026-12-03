@@ -1346,7 +1346,24 @@ void main() {
       );
       await settle();
 
-      // Test 1: Canonical future schema rejection SnackBar
+      // Test 1: Canonical future schema rejection SnackBar (expand Cross-device JSON section first)
+      final listScrollable = find.byType(Scrollable).first;
+      expect(
+        find.text('Import Pasted JSON'),
+        findsNothing,
+      );
+      final crossDeviceToggle =
+          find.text('Cross-device JSON exchange & technical details');
+      await tester.scrollUntilVisible(
+        crossDeviceToggle,
+        200,
+        scrollable: listScrollable,
+      );
+      await tester.ensureVisible(crossDeviceToggle);
+      await settle();
+      await tester.tap(crossDeviceToggle);
+      await settle();
+
       final canonicalInput = find.byWidgetPredicate(
         (w) =>
             w is TextField &&
@@ -1354,11 +1371,15 @@ void main() {
                 'Paste shared canonical JSON payload here...',
       );
       expect(canonicalInput, findsOneWidget);
+      await tester.ensureVisible(canonicalInput);
+      await settle();
       await tester.enterText(
         canonicalInput,
         jsonEncode(_minimalValidSnapshot(schemaVersion: 10)),
       );
       FocusManager.instance.primaryFocus?.unfocus();
+      await tester.ensureVisible(find.text('Import Pasted JSON'));
+      await settle();
       await tester.tap(find.text('Import Pasted JSON'));
       await settle();
       expect(
@@ -1371,8 +1392,12 @@ void main() {
       await settle();
 
       // Test 1b: Invalid canonical JSON payload rejection SnackBar
+      await tester.ensureVisible(canonicalInput);
+      await settle();
       await tester.enterText(canonicalInput, '{{{broken');
       FocusManager.instance.primaryFocus?.unfocus();
+      await tester.ensureVisible(find.text('Import Pasted JSON'));
+      await settle();
       await tester.tap(find.text('Import Pasted JSON'));
       await settle();
       expect(
@@ -1384,24 +1409,23 @@ void main() {
           .clearSnackBars();
       await settle();
 
-      // Scroll to encrypted restore section and ensure controls are visible
-      final listScrollable = find.byType(Scrollable).first;
+      // Scroll back to encrypted restore section and ensure controls are visible
       final restorePayloadField = find.byWidgetPredicate(
         (w) =>
             w is TextField &&
-            w.decoration?.labelText == 'Paste Encrypted Backup JSON',
+            w.decoration?.hintText == 'Paste Encrypted Backup JSON',
       );
       final restorePassField = find.byWidgetPredicate(
-        (w) => w is TextField && w.decoration?.labelText == 'Passphrase *',
+        (w) =>
+            w is TextField &&
+            w.decoration?.hintText == 'Enter backup passphrase',
       );
       final restoreButton = find.text('Decrypt & Restore State');
       await tester.scrollUntilVisible(
-        restoreButton,
-        200,
+        restorePayloadField,
+        -200,
         scrollable: listScrollable,
       );
-      await tester.ensureVisible(restoreButton);
-      await settle();
       await tester.ensureVisible(restorePayloadField);
       await settle();
 
@@ -1442,11 +1466,14 @@ void main() {
           .clearSnackBars();
       await settle();
 
-      // Test 4: Authentication failure opens dialog, confirms, and surfaces
-      // neutral authenticationFailure SnackBar.
+      // Test 4: Valid envelope triggers pre-restore compatibility banner, opens
+      // confirmation dialog, and wrong passphrase surfaces neutral
+      // authenticationFailure SnackBar.
       await tester.ensureVisible(restorePayloadField);
       await settle();
       await tester.enterText(restorePayloadField, validEnvelope);
+      await settle();
+      expect(find.text('Valid .daywell backup detected'), findsOneWidget);
       await tester.ensureVisible(restorePassField);
       await settle();
       await tester.enterText(restorePassField, 'WrongPass#99');

@@ -25,6 +25,7 @@ class FinanceView extends StatefulWidget {
   final VoidCallback? onOpenQuickCapture;
   final VoidCallback? onOpenMore;
   final ({int tabIndex, int nonce})? requestedTab;
+  final int? requestedShowVoidedNonce;
 
   const FinanceView({
     super.key,
@@ -35,6 +36,7 @@ class FinanceView extends StatefulWidget {
     this.onOpenQuickCapture,
     this.onOpenMore,
     this.requestedTab,
+    this.requestedShowVoidedNonce,
   }) : assert(
           state != null || controller != null,
           'Either state or controller must be provided to FinanceView',
@@ -267,6 +269,7 @@ class _FinanceViewState extends State<FinanceView>
                       controller: ctrl,
                       dailyRhythmController:
                           widget.effectiveDailyRhythmController,
+                      requestedShowVoidedNonce: widget.requestedShowVoidedNonce,
                     ),
                     FinanceAccountsTab(
                       controller: ctrl,

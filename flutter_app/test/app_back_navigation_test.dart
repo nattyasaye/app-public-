@@ -351,13 +351,13 @@ void main() {
       expect(shell.activeSecondaryRoute, DaywellSecondaryRoute.more);
 
       await tester.scrollUntilVisible(
-        find.text('Sync & backup'),
-        200.0,
+        find.text('Backup & Restore'),
+        -200.0,
         scrollable: moreScrollable,
       );
-      await tester.drag(moreScrollable, const Offset(0, -160));
+      await tester.ensureVisible(find.text('Backup & Restore'));
       await settle(tester);
-      await tester.tap(find.text('Sync & backup'));
+      await tester.tap(find.text('Backup & Restore'));
       await settle(tester);
       expect(find.byType(BackupView), findsOneWidget);
       expect(shell.activeSecondaryRoute, DaywellSecondaryRoute.backup);

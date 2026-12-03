@@ -21,11 +21,13 @@ import 'finance_sms_drafts_sheet.dart';
 class FinanceTransactionsTab extends StatefulWidget {
   final FinanceController controller;
   final DailyRhythmController? dailyRhythmController;
+  final int? requestedShowVoidedNonce;
 
   const FinanceTransactionsTab({
     super.key,
     required this.controller,
     this.dailyRhythmController,
+    this.requestedShowVoidedNonce,
   });
 
   @override
@@ -42,6 +44,22 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
   void initState() {
     super.initState();
     _searchCtrl.text = widget.controller.state.searchQuery;
+    if (widget.requestedShowVoidedNonce != null) {
+      _showVoided = true;
+      _showMoreFilters = true;
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant FinanceTransactionsTab oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.requestedShowVoidedNonce != null &&
+        widget.requestedShowVoidedNonce != oldWidget.requestedShowVoidedNonce) {
+      setState(() {
+        _showVoided = true;
+        _showMoreFilters = true;
+      });
+    }
   }
 
   @override

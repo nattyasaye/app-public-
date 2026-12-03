@@ -15,8 +15,8 @@
     ],
     "rawColorsAllowlist": {
       "flutter_app/lib/ui/screens/backup_view.dart": {
-        "maxCount": 14,
-        "reason": "Pre-existing BackupView legacy status/button Material Colors.* slated for subsequent migration to context.daywellColors."
+        "maxCount": 0,
+        "reason": "0 remaining (migrated to DaywellTheme/context.daywellColors in Stage 6A; kept at maxCount 0 to enforce zero-regression overflow checks)."
       },
       "flutter_app/lib/ui/screens/finance/finance_overview_tab.dart": {
         "maxCount": 1,

@@ -2426,6 +2426,96 @@ export class SharedStateBridge {
   }
 
   /**
+   * Non-destructively inspects a candidate backup JSON string using the same
+   * fail-closed structural & version checks as importFromAndroidJson, without
+   * mutating localStorage.
+   */
+  public static inspectSnapshotPreview(jsonString: string): {
+    valid: boolean;
+    error?: string;
+    errorKind?: BackupFailureKind;
+    summary?: {
+      schemaVersion: number;
+      snapshotFormatVersion: number;
+      appVersion: string;
+      exportedAt?: string;
+      isFinanceOnly: boolean;
+      counts: {
+        tasks: number;
+        projects: number;
+        notes: number;
+        calendarEvents: number;
+        accounts: number;
+        entries: number;
+      };
+    };
+  } {
+    try {
+      let rawParsed: unknown;
+      try {
+        rawParsed = JSON.parse(jsonString);
+      } catch {
+        return {
+          valid: false,
+          error: 'Invalid JSON payload.',
+          errorKind: 'invalid_payload',
+        };
+      }
+
+      const validated = this.validateIncomingSnapshot(rawParsed);
+      const record = validated.record;
+      const accountsRaw = Array.isArray(record.accounts) ? record.accounts : [];
+      const userAccountsCount = accountsRaw.filter(
+        (acc) => acc && typeof acc === 'object' && !(acc as Record<string, unknown>).isSystem
+      ).length;
+      const journalEntriesCount = Array.isArray(record.journalEntries)
+        ? record.journalEntries.length
+        : 0;
+      const legacyTxCount = Array.isArray(record.transactions) ? record.transactions.length : 0;
+
+      return {
+        valid: true,
+        summary: {
+          schemaVersion: validated.schemaVersion,
+          snapshotFormatVersion: validated.snapshotFormatVersion,
+          appVersion:
+            typeof record.appVersion === 'string' && record.appVersion.trim()
+              ? record.appVersion.trim()
+              : 'Unknown',
+          ...(typeof record.exportedAt === 'string' && record.exportedAt.trim()
+            ? { exportedAt: record.exportedAt.trim() }
+            : {}),
+          isFinanceOnly:
+            Boolean(record.financeOnly) || record.exportScope === 'finance_only',
+          counts: {
+            tasks: Array.isArray(record.tasks) ? record.tasks.length : 0,
+            projects: Array.isArray(record.projects) ? record.projects.length : 0,
+            notes: Array.isArray(record.notes) ? record.notes.length : 0,
+            calendarEvents: Array.isArray(record.calendarEvents)
+              ? record.calendarEvents.length
+              : 0,
+            accounts: userAccountsCount > 0 ? userAccountsCount : accountsRaw.length,
+            entries: journalEntriesCount > 0 ? journalEntriesCount : legacyTxCount,
+          },
+        },
+      };
+    } catch (error) {
+      if (error instanceof BackupValidationError) {
+        return {
+          valid: false,
+          error: error.message,
+          errorKind: error.kind,
+        };
+      }
+      return {
+        valid: false,
+        error: error instanceof Error ? error.message : 'Unable to read backup file.',
+        errorKind: 'invalid_payload',
+      };
+    }
+  }
+
+  /**
    * Validates and imports a JSON database exported from either Web or Android.
    * Performs strict fail-closed validation before any localStorage mutation.
    */

@@ -778,7 +778,7 @@ void main() {
 
       final Finder moreSyncBackupTile = find.descendant(
         of: find.byType(MoreView),
-        matching: find.text('Sync & backup'),
+        matching: find.text('Backup & Restore'),
       );
       await tester.scrollUntilVisible(
         moreSyncBackupTile,

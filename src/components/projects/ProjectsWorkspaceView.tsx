@@ -44,6 +44,7 @@ export interface ProjectsWorkspaceViewProps {
     updater: TaskNoteRecord[] | ((prev: TaskNoteRecord[]) => TaskNoteRecord[])
   ) => void;
   onNavigateToNote?: (noteId: string) => void;
+  requestedFilter?: { filter: ProjectWorkspaceFilter; nonce: number } | null;
 }
 
 function getFilterBadgeTone(status: SharedProject['status'], isArchived: boolean): {
@@ -68,6 +69,7 @@ export function ProjectsWorkspaceView({
   notes,
   onUpdateNotes,
   onNavigateToNote,
+  requestedFilter,
 }: ProjectsWorkspaceViewProps) {
   const [internalSelectedId, setInternalSelectedId] = useState<string | null>(null);
   const selectedId =
@@ -144,6 +146,12 @@ export function ProjectsWorkspaceView({
       setIsCreateOpen(true);
     }
   }, [externalCreateTrigger]);
+
+  useEffect(() => {
+    if (requestedFilter?.filter) {
+      setFilter(requestedFilter.filter);
+    }
+  }, [requestedFilter?.nonce, requestedFilter?.filter]);
 
   const counts = useMemo(() => {
     let active = 0;

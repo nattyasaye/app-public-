@@ -16,6 +16,10 @@ class MoreView extends StatelessWidget {
   final VoidCallback? onOpenProjects;
   final VoidCallback? onOpenInbox;
   final VoidCallback? onOpenNotesTrash;
+  final VoidCallback? onOpenArchivedTasks;
+  final VoidCallback? onOpenArchivedProjects;
+  final VoidCallback? onOpenVoidedFinance;
+  final VoidCallback? onOpenFinancePreferences;
   final VoidCallback? onOpenBackup;
   final VoidCallback? onOpenQuickCapture;
   final VoidCallback? onBack;
@@ -29,6 +33,10 @@ class MoreView extends StatelessWidget {
     this.onOpenProjects,
     this.onOpenInbox,
     this.onOpenNotesTrash,
+    this.onOpenArchivedTasks,
+    this.onOpenArchivedProjects,
+    this.onOpenVoidedFinance,
+    this.onOpenFinancePreferences,
     this.onOpenBackup,
     this.onOpenQuickCapture,
     this.onBack,
@@ -55,6 +63,7 @@ class MoreView extends StatelessWidget {
     if (onOpenInbox != null) {
       onOpenInbox!();
     } else {
+      state.tasksController.openDashboardFilter(viewFilter: 'inbox');
       _goToTab(DaywellTabId.tasks, 'tasks');
     }
   }
@@ -65,6 +74,39 @@ class MoreView extends StatelessWidget {
     } else {
       state.notesController.setSectionFilter('trash');
       _goToTab(DaywellTabId.notes, 'notes');
+    }
+  }
+
+  void _openArchivedTasks() {
+    if (onOpenArchivedTasks != null) {
+      onOpenArchivedTasks!();
+    } else {
+      state.tasksController.openDashboardFilter(viewFilter: 'archived');
+      _goToTab(DaywellTabId.tasks, 'tasks');
+    }
+  }
+
+  void _openArchivedProjects() {
+    if (onOpenArchivedProjects != null) {
+      onOpenArchivedProjects!();
+    } else {
+      _openProjects();
+    }
+  }
+
+  void _openVoidedFinance() {
+    if (onOpenVoidedFinance != null) {
+      onOpenVoidedFinance!();
+    } else {
+      _goToTab(DaywellTabId.finance, 'finance');
+    }
+  }
+
+  void _openFinancePreferences() {
+    if (onOpenFinancePreferences != null) {
+      onOpenFinancePreferences!();
+    } else {
+      _goToTab(DaywellTabId.finance, 'finance');
     }
   }
 
@@ -228,6 +270,69 @@ class MoreView extends StatelessWidget {
                 },
               ),
               DaywellButton(
+                label: 'Open Task Reminders',
+                variant: DaywellButtonVariant.secondary,
+                size: DaywellButtonSize.compact,
+                onPressed: () {
+                  Navigator.of(dialogContext).pop();
+                  _goToTab(DaywellTabId.tasks, 'tasks');
+                },
+              ),
+              DaywellButton(
+                label: 'Done',
+                variant: DaywellButtonVariant.text,
+                onPressed: () => Navigator.of(dialogContext).pop(),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  void _openAboutDialog(BuildContext context) {
+    final semantic = context.daywellColors;
+    final textTheme = Theme.of(context).textTheme;
+    unawaited(
+      showDialog<void>(
+        context: context,
+        builder: (BuildContext dialogContext) {
+          return AlertDialog(
+            title: const Text('About Daywell'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '100% offline personal life-management workspace stored locally on your device with zero remote servers or telemetry.',
+                    style: textTheme.bodySmall?.copyWith(
+                      color: semantic.textSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: SharedDesignTokens.spacingCompact),
+                  const _AboutRow(label: 'Version', value: '1.0.2+3'),
+                  const _AboutRow(
+                    label: 'Local Storage',
+                    value: 'SQLite (Schema v14)',
+                  ),
+                  const _AboutRow(
+                    label: 'Encrypted Backup',
+                    value: '.daywell (PBKDF2 / AES-GCM)',
+                  ),
+                  const _AboutRow(
+                    label: 'Civil Calendar',
+                    value: 'Ethiopia (UTC+3)',
+                  ),
+                  const _AboutRow(
+                    label: 'Ledger Currency',
+                    value: 'Ethiopian Birr (ETB)',
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              DaywellButton(
                 label: 'Done',
                 variant: DaywellButtonVariant.text,
                 onPressed: () => Navigator.of(dialogContext).pop(),
@@ -299,6 +404,16 @@ class MoreView extends StatelessWidget {
           final activeProjectsCount = state.projectsController.state.projects
               .where((p) => !p.isArchived)
               .length;
+          final archivedProjectsCount = state.projectsController.state.projects
+              .where((p) => p.isArchived)
+              .length;
+          final archivedTasksCount = state.tasksController.state.tasks
+              .where((t) => t.isArchived)
+              .length;
+          final voidedFinanceEntriesCount = state
+              .financeController.state.journalEntries
+              .where((e) => e.isVoided)
+              .length;
           final inboxCount = state.inboxController.state.unprocessedCount;
           final trashedNotesCount =
               state.notesController.state.trashedNotesCount;
@@ -337,7 +452,7 @@ class MoreView extends StatelessWidget {
                           ),
                           const SizedBox(height: 2),
                           Text(
-                            '100% offline personal workspace & settings.',
+                            'Private offline workspace stored on this device.',
                             style: textTheme.bodySmall?.copyWith(
                               color: semantic.textMuted,
                             ),
@@ -351,7 +466,7 @@ class MoreView extends StatelessWidget {
 
               const SizedBox(height: SharedDesignTokens.spacingLg),
 
-              // Workspaces & Triage (Frequently used secondary destinations)
+              // 1. Workspaces (Secondary operational spaces outside the 5 primary tabs)
               const DaywellSectionHeader(title: 'Workspaces'),
               const SizedBox(height: SharedDesignTokens.spacingSm),
 
@@ -361,18 +476,19 @@ class MoreView extends StatelessWidget {
                 physics: const NeverScrollableScrollPhysics(),
                 crossAxisSpacing: SharedDesignTokens.spacingCompact,
                 mainAxisSpacing: SharedDesignTokens.spacingCompact,
-                childAspectRatio: textScale > 1.2 ? 1.25 : 1.5,
+                childAspectRatio: textScale > 1.2 ? 1.2 : 1.45,
                 children: [
                   _AreaCard(
                     icon: Icons.layers_rounded,
                     title: 'Projects',
-                    subtitle: '$activeProjectsCount active',
+                    subtitle:
+                        '$activeProjectsCount active · Plans & milestones',
                     onTap: _openProjects,
                   ),
                   _AreaCard(
                     icon: Icons.inbox_outlined,
                     title: 'Inbox triage',
-                    subtitle: '$inboxCount unorganized',
+                    subtitle: '$inboxCount waiting to sort',
                     onTap: _openInbox,
                   ),
                 ],
@@ -380,7 +496,9 @@ class MoreView extends StatelessWidget {
 
               const SizedBox(height: SharedDesignTokens.spacingLg),
 
-              // Daily Rhythm Faith Check-In
+              // 2. Daily Rhythm Faith Check-In
+              const DaywellSectionHeader(title: 'Daily rhythm'),
+              const SizedBox(height: SharedDesignTokens.spacingSm),
               Builder(
                 builder: (BuildContext context) {
                   final todayIso = CalendarDate.today().toIsoString();
@@ -410,7 +528,41 @@ class MoreView extends StatelessWidget {
 
               const SizedBox(height: SharedDesignTokens.spacingLg),
 
-              // Recovery & Archive (Occasional)
+              // 3. Backup & Restore
+              const DaywellSectionHeader(title: 'Backup & data'),
+              const SizedBox(height: SharedDesignTokens.spacingSm),
+              DaywellCard(
+                borderRadius: SharedDesignTokens.radiusLg,
+                child: ListTile(
+                  leading: Icon(
+                    Icons.security_rounded,
+                    size: DaywellIconSize.lg,
+                    color: colorScheme.primary,
+                  ),
+                  title: Text(
+                    'Backup & Restore',
+                    style: textTheme.bodyMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  subtitle: Text(
+                    'Save an encrypted backup file or restore from an earlier backup',
+                    style: textTheme.bodySmall?.copyWith(
+                      color: semantic.textSecondary,
+                    ),
+                  ),
+                  trailing: Icon(
+                    Icons.chevron_right,
+                    size: DaywellIconSize.md,
+                    color: semantic.textMuted,
+                  ),
+                  onTap: _openBackup,
+                ),
+              ),
+
+              const SizedBox(height: SharedDesignTokens.spacingLg),
+
+              // 4. Recovery & Archive
               const DaywellSectionHeader(title: 'Recovery & archive'),
               const SizedBox(height: SharedDesignTokens.spacingSm),
 
@@ -433,8 +585,8 @@ class MoreView extends StatelessWidget {
                       ),
                       subtitle: Text(
                         trashedNotesCount > 0
-                            ? '$trashedNotesCount trashed note${trashedNotesCount == 1 ? '' : 's'} ready to restore or empty'
-                            : 'Restore or permanently remove trashed notes',
+                            ? '$trashedNotesCount trashed note${trashedNotesCount == 1 ? '' : 's'} waiting in Trash'
+                            : 'Restore or permanently remove deleted notes',
                         style: textTheme.bodySmall?.copyWith(
                           color: semantic.textSecondary,
                         ),
@@ -447,12 +599,96 @@ class MoreView extends StatelessWidget {
                       onTap: _openNotesTrash,
                     ),
                     Divider(height: 1, color: semantic.divider),
+                    ListTile(
+                      leading: Icon(
+                        Icons.archive_outlined,
+                        size: DaywellIconSize.lg,
+                        color: colorScheme.primary,
+                      ),
+                      title: Text(
+                        'Archived Tasks',
+                        style: textTheme.bodyMedium?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      subtitle: Text(
+                        archivedTasksCount > 0
+                            ? '$archivedTasksCount archived task${archivedTasksCount == 1 ? '' : 's'} — restore anytime'
+                            : 'Tasks use Archive and Undo inside Tasks',
+                        style: textTheme.bodySmall?.copyWith(
+                          color: semantic.textSecondary,
+                        ),
+                      ),
+                      trailing: Icon(
+                        Icons.chevron_right,
+                        size: DaywellIconSize.md,
+                        color: semantic.textMuted,
+                      ),
+                      onTap: _openArchivedTasks,
+                    ),
+                    Divider(height: 1, color: semantic.divider),
+                    ListTile(
+                      leading: Icon(
+                        Icons.layers_outlined,
+                        size: DaywellIconSize.lg,
+                        color: colorScheme.primary,
+                      ),
+                      title: Text(
+                        'Archived Projects',
+                        style: textTheme.bodyMedium?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      subtitle: Text(
+                        archivedProjectsCount > 0
+                            ? '$archivedProjectsCount archived project${archivedProjectsCount == 1 ? '' : 's'} — blocks & history preserved'
+                            : 'Restore archived projects with progress intact',
+                        style: textTheme.bodySmall?.copyWith(
+                          color: semantic.textSecondary,
+                        ),
+                      ),
+                      trailing: Icon(
+                        Icons.chevron_right,
+                        size: DaywellIconSize.md,
+                        color: semantic.textMuted,
+                      ),
+                      onTap: _openArchivedProjects,
+                    ),
+                    Divider(height: 1, color: semantic.divider),
+                    ListTile(
+                      leading: Icon(
+                        Icons.block_rounded,
+                        size: DaywellIconSize.lg,
+                        color: colorScheme.primary,
+                      ),
+                      title: Text(
+                        'Voided Finance Entries',
+                        style: textTheme.bodyMedium?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      subtitle: Text(
+                        voidedFinanceEntriesCount > 0
+                            ? '$voidedFinanceEntriesCount voided entr${voidedFinanceEntriesCount == 1 ? 'y' : 'ies'} — inspect or unvoid in Ledger'
+                            : 'Open Finance Ledger with Show Voided turned on',
+                        style: textTheme.bodySmall?.copyWith(
+                          color: semantic.textSecondary,
+                        ),
+                      ),
+                      trailing: Icon(
+                        Icons.chevron_right,
+                        size: DaywellIconSize.md,
+                        color: semantic.textMuted,
+                      ),
+                      onTap: _openVoidedFinance,
+                    ),
+                    Divider(height: 1, color: semantic.divider),
                     Padding(
                       padding: const EdgeInsets.all(
                         SharedDesignTokens.spacingCompact,
                       ),
                       child: Text(
-                        'Tasks, Projects, and Finance use Archive, Void, and Undo inside their workspaces rather than a separate Trash bin.',
+                        'Each area keeps its own recovery model: Notes uses Trash, Tasks and Projects use Archive & Undo, and Finance keeps voided entries immutable.',
                         style: DaywellTypography.caption(
                           color: semantic.textMuted,
                         ),
@@ -464,8 +700,8 @@ class MoreView extends StatelessWidget {
 
               const SizedBox(height: SharedDesignTokens.spacingLg),
 
-              // Settings & Data (Administrative)
-              const DaywellSectionHeader(title: 'Settings & data'),
+              // 5. Settings
+              const DaywellSectionHeader(title: 'Settings'),
               const SizedBox(height: SharedDesignTokens.spacingSm),
 
               DaywellCard(
@@ -543,7 +779,7 @@ class MoreView extends StatelessWidget {
                         ),
                       ),
                       subtitle: Text(
-                        'Schedules, sound & Android permissions',
+                        'Reminder schedules & Android permission',
                         style: textTheme.bodySmall?.copyWith(
                           color: semantic.textSecondary,
                         ),
@@ -558,18 +794,18 @@ class MoreView extends StatelessWidget {
                     Divider(height: 1, color: semantic.divider),
                     ListTile(
                       leading: Icon(
-                        Icons.security_rounded,
+                        Icons.account_balance_wallet_outlined,
                         size: DaywellIconSize.lg,
                         color: colorScheme.primary,
                       ),
                       title: Text(
-                        'Sync & backup',
+                        'Finance & SMS settings',
                         style: textTheme.bodyMedium?.copyWith(
                           fontWeight: FontWeight.w700,
                         ),
                       ),
                       subtitle: Text(
-                        'AES-GCM-256 .daywell export, restore & JSON exchange',
+                        'Budgets, categories, SMS rules & ledger check',
                         style: textTheme.bodySmall?.copyWith(
                           color: semantic.textSecondary,
                         ),
@@ -579,7 +815,33 @@ class MoreView extends StatelessWidget {
                         size: DaywellIconSize.md,
                         color: semantic.textMuted,
                       ),
-                      onTap: _openBackup,
+                      onTap: _openFinancePreferences,
+                    ),
+                    Divider(height: 1, color: semantic.divider),
+                    ListTile(
+                      leading: Icon(
+                        Icons.info_outline_rounded,
+                        size: DaywellIconSize.lg,
+                        color: colorScheme.primary,
+                      ),
+                      title: Text(
+                        'About Daywell',
+                        style: textTheme.bodyMedium?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      subtitle: Text(
+                        'Version 1.0.2+3 · Offline SQLite, Ethiopian calendar & ETB',
+                        style: textTheme.bodySmall?.copyWith(
+                          color: semantic.textSecondary,
+                        ),
+                      ),
+                      trailing: Icon(
+                        Icons.chevron_right,
+                        size: DaywellIconSize.md,
+                        color: semantic.textMuted,
+                      ),
+                      onTap: () => _openAboutDialog(context),
                     ),
                   ],
                 ),
@@ -645,6 +907,46 @@ class _AreaCard extends StatelessWidget {
             style: DaywellTypography.caption(color: semantic.textMuted),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AboutRow extends StatelessWidget {
+  final String label;
+  final String value;
+
+  const _AboutRow({required this.label, required this.value});
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    final semantic = context.daywellColors;
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Flexible(
+            flex: 2,
+            child: Text(
+              label,
+              style:
+                  textTheme.bodySmall?.copyWith(color: semantic.textSecondary),
+            ),
+          ),
+          const SizedBox(width: SharedDesignTokens.spacingSm),
+          Flexible(
+            flex: 3,
+            child: Text(
+              value,
+              textAlign: TextAlign.end,
+              style: textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w700),
+            ),
           ),
         ],
       ),
