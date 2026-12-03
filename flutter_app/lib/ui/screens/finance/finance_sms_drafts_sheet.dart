@@ -346,8 +346,7 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
 
     final updated = await widget.controller.updateSmsDraftReview(
       draftId: draft.id,
-      suggestedType:
-          values.finalType ?? SmsSuggestedTransactionType.unknown,
+      suggestedType: values.finalType ?? SmsSuggestedTransactionType.unknown,
       suggestedAccountId: values.accountId,
       clearSuggestedAccountId:
           values.accountId == null || values.accountId!.trim().isEmpty,
@@ -1126,8 +1125,7 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                 : 'Details & original SMS',
             variant: DaywellButtonVariant.text,
             size: DaywellButtonSize.compact,
-            trailingIcon:
-                isExpanded ? Icons.expand_less : Icons.expand_more,
+            trailingIcon: isExpanded ? Icons.expand_less : Icons.expand_more,
             onPressed: () {
               setState(() {
                 if (isExpanded) {
@@ -1479,8 +1477,7 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
               onChanged: (val) => setState(() {
                 _workingEdit = working.copyWith(
                   destinationAccountId: val,
-                  clearDestinationAccountId:
-                      val == null || val.trim().isEmpty,
+                  clearDestinationAccountId: val == null || val.trim().isEmpty,
                 );
               }),
             ),
@@ -2522,8 +2519,9 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
             ] else ...[
               Text(
                 'Immediate incoming SMS broadcast detection is unavailable on this device.',
-                style: textTheme.bodySmall
-                    ?.copyWith(color: semantic.textSecondary),
+                style: textTheme.bodySmall?.copyWith(
+                  color: semantic.textSecondary,
+                ),
               ),
             ],
           ],

@@ -106,6 +106,12 @@ class MatchedPendingTransferPair {
   });
 }
 
+typedef SmsDraftEditOverride = ({
+  SmsSuggestedTransactionType? finalType,
+  String? accountId,
+  String? destinationAccountId,
+});
+
 class FinanceReconciliationHelper {
   static DateTime _draftSortTimestamp(FinanceSmsDraftModel draft) {
     return (draft.transactionTimestampUtc ?? draft.receivedAtUtc).toUtc();
@@ -254,12 +260,12 @@ class FinanceReconciliationHelper {
       }
       final inLabel = inDraft.provider.displayName.toLowerCase();
       final outLabel = outDraft.provider.displayName.toLowerCase();
-      final outCp =
-          '${outDraft.counterpartyName ?? ''} ${outDraft.counterpartyHint ?? ''}'
-              .toLowerCase();
-      final inCp =
-          '${inDraft.counterpartyName ?? ''} ${inDraft.counterpartyHint ?? ''}'
-              .toLowerCase();
+      final outName = outDraft.counterpartyName ?? '';
+      final outHint = outDraft.counterpartyHint ?? '';
+      final outCp = '$outName $outHint'.toLowerCase();
+      final inName = inDraft.counterpartyName ?? '';
+      final inHint = inDraft.counterpartyHint ?? '';
+      final inCp = '$inName $inHint'.toLowerCase();
       if (outCp.contains(inLabel) ||
           outCp.contains(inDraft.provider.dbValue) ||
           inCp.contains(outLabel) ||
@@ -280,14 +286,7 @@ class FinanceReconciliationHelper {
   }) buildMatchedPendingTransferPairs({
     required List<FinanceSmsDraftModel> drafts,
     required List<AccountModel> accounts,
-    Map<
-            String,
-            ({
-              SmsSuggestedTransactionType? finalType,
-              String? accountId,
-              String? destinationAccountId,
-            })>
-        editOverrides = const {},
+    Map<String, SmsDraftEditOverride> editOverrides = const {},
   }) {
     final pendingEligible = drafts
         .where(
