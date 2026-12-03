@@ -83,7 +83,7 @@ class _FinanceMoreTabState extends State<FinanceMoreTab> {
             children: [
               Icon(
                 Icons.sms_outlined,
-                color: semantic.primary,
+                color: Theme.of(context).colorScheme.primary,
               ),
               const SizedBox(width: SharedDesignTokens.spacingSm),
               Expanded(

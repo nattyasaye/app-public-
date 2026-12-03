@@ -482,7 +482,7 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
       draft: draft,
       allDrafts: liveState.smsDrafts,
       accounts: liveState.accounts,
-      entries: liveState.entries,
+      entries: liveState.journalEntries,
       postings: liveState.postings,
       selectedAccountId: values.accountId,
     );
@@ -699,7 +699,7 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
             selectedAccountId: vals.accountId,
             selectedDestinationAccountId: vals.destinationAccountId,
             accounts: state.accounts,
-            entries: state.entries,
+            entries: state.journalEntries,
             postings: state.postings,
           );
           if (issues.severity == SmsDraftReviewSeverity.actionRequired ||
@@ -1366,7 +1366,7 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
       draft: draft,
       allDrafts: liveState.smsDrafts,
       accounts: allAccounts,
-      entries: liveState.entries,
+      entries: liveState.journalEntries,
       postings: liveState.postings,
       selectedAccountId: working.accountId,
     );
@@ -2001,7 +2001,7 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
       selectedAccountId: values.accountId,
       selectedDestinationAccountId: values.destinationAccountId,
       accounts: allAccounts,
-      entries: liveState.entries,
+      entries: liveState.journalEntries,
       postings: liveState.postings,
     );
     final hasBlockingIssue = !issues.canQuickApprove ||

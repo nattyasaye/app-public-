@@ -965,7 +965,7 @@ void main() {
         expect(approvedCbe.status, SmsDraftStatus.approved);
         expect(pendingCounterpart.status, SmsDraftStatus.needsReview);
         final ledgerEntriesAfterApprove = await repo.getJournalEntries();
-        final ledgerPostingsAfterApprove = await repo.getAllPostings();
+        final ledgerPostingsAfterApprove = await repo.getPostings();
         final accountsAfterApprove = await repo.getAccounts();
         expect(ledgerEntriesAfterApprove.length, 1);
 
@@ -1043,7 +1043,7 @@ void main() {
           allDrafts: await repo.getSmsDrafts(),
           accounts: await repo.getAccounts(),
           entries: await repo.getJournalEntries(),
-          postings: await repo.getAllPostings(),
+          postings: await repo.getPostings(),
         );
         expect(
           issuesAfterSnapshotRestore.isMatchedApprovedTransferCounterpart,
