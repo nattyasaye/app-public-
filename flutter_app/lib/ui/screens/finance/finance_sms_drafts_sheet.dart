@@ -329,6 +329,69 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
     };
   }
 
+  String _accountNameById(
+    List<AccountModel> accounts,
+    String? accountId,
+    String fallback,
+  ) {
+    if (accountId == null) return fallback;
+    return accounts.where((a) => a.id == accountId).firstOrNull?.name ??
+        fallback;
+  }
+
+  String? _resolveNextTransferDestination({
+    required FinanceSmsDraftModel draft,
+    required String? nextSourceAccountId,
+    required String? currentDestinationAccountId,
+    required List<AccountModel> allAccounts,
+    required List<AccountModel> transferableAccounts,
+  }) {
+    final nextDest =
+        FinanceReconciliationHelper.resolveTransferDestinationOnSourceChange(
+      draft: draft,
+      nextSourceAccountId: nextSourceAccountId,
+      currentDestinationAccountId: currentDestinationAccountId,
+      accounts: allAccounts,
+      transferableAccounts: transferableAccounts,
+    );
+    return nextDest;
+  }
+
+  String _warningBannerTitleFor(SmsDraftReviewIssueSummary issues) {
+    if (issues.isMatchedApprovedTransferCounterpart) {
+      return 'Already recorded by an approved transfer';
+    }
+    return switch (issues.severity) {
+      SmsDraftReviewSeverity.duplicateOrPair =>
+        'Possible duplicate or matching alert',
+      SmsDraftReviewSeverity.info => 'Note',
+      _ => 'Needs your input before approving',
+    };
+  }
+
+  (String, DaywellStatusTone) _headerScanBadgeFor(
+    DeviceSmsPermissionStatus permission,
+    DeviceSmsPermissionStatus receivePermission, {
+    required bool bothUnavailable,
+  }) {
+    if (permission == DeviceSmsPermissionStatus.granted ||
+        receivePermission == DeviceSmsPermissionStatus.granted) {
+      return ('Connected', DaywellStatusTone.success);
+    }
+    if (permission == DeviceSmsPermissionStatus.permanentlyDenied ||
+        receivePermission == DeviceSmsPermissionStatus.permanentlyDenied) {
+      return ('Settings Required', DaywellStatusTone.warning);
+    }
+    if (permission == DeviceSmsPermissionStatus.denied ||
+        receivePermission == DeviceSmsPermissionStatus.denied) {
+      return ('Partial / Denied', DaywellStatusTone.warning);
+    }
+    if (bothUnavailable) {
+      return ('Manual Paste Only', DaywellStatusTone.info);
+    }
+    return ('Not Enabled', DaywellStatusTone.info);
+  }
+
   Future<bool> _persistLocalDraftEdits(
     FinanceSmsDraftModel draft,
     _DraftEditState values,
@@ -1285,16 +1348,18 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
       preserveCategoryId: working.feeCategoryId,
     );
 
-    final fromName = allAccounts
-            .where((a) => a.id == working.accountId)
-            .firstOrNull
-            ?.name ??
-        'Source account';
-    final toName = allAccounts
-            .where((a) => a.id == working.destinationAccountId)
-            .firstOrNull
-            ?.name ??
-        'Destination account';
+    final fromName =
+        _accountNameById(allAccounts, working.accountId, 'Source account');
+    final toName = _accountNameById(
+      allAccounts,
+      working.destinationAccountId,
+      'Destination account',
+    );
+    final destAccounts = transferableAccounts
+        .where((a) => a.id != working.accountId)
+        .toList(growable: false);
+    final hasValidDest =
+        destAccounts.any((a) => a.id == working.destinationAccountId);
     final liveState = widget.controller.state;
     final matchedApprovedInEdit =
         FinanceReconciliationHelper.findMatchedApprovedTransferCounterpart(
@@ -1393,12 +1458,11 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
               final keptCat = hasKeptCat ? working.categoryId : fallbackCatId;
               final String? nextDest;
               if (isTransfer) {
-                nextDest = FinanceReconciliationHelper
-                    .resolveTransferDestinationOnSourceChange(
+                nextDest = _resolveNextTransferDestination(
                   draft: draft,
                   nextSourceAccountId: keptAcc,
                   currentDestinationAccountId: working.destinationAccountId,
-                  accounts: allAccounts,
+                  allAccounts: allAccounts,
                   transferableAccounts: transferableAccounts,
                 );
               } else {
@@ -1439,12 +1503,11 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
               setState(() {
                 final String? nextDest;
                 if (working.finalType == SmsSuggestedTransactionType.transfer) {
-                  nextDest = FinanceReconciliationHelper
-                      .resolveTransferDestinationOnSourceChange(
+                  nextDest = _resolveNextTransferDestination(
                     draft: draft,
                     nextSourceAccountId: val,
                     currentDestinationAccountId: working.destinationAccountId,
-                    accounts: allAccounts,
+                    allAccounts: allAccounts,
                     transferableAccounts: transferableAccounts,
                   );
                 } else {
@@ -1464,14 +1527,9 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
             DaywellDropdownField<String>(
               label: 'To account',
               hintText: 'Select destination...',
-              value: transferableAccounts
-                      .where((a) => a.id != working.accountId)
-                      .any((a) => a.id == working.destinationAccountId)
-                  ? working.destinationAccountId
-                  : null,
+              value: hasValidDest ? working.destinationAccountId : null,
               items: [
-                for (final acc in transferableAccounts
-                    .where((a) => a.id != working.accountId))
+                for (final acc in destAccounts)
                   DropdownMenuItem(
                     value: acc.id,
                     child: Text(acc.name, overflow: TextOverflow.ellipsis),
@@ -1659,10 +1717,8 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
     );
     final srcId = values.accountId ?? pair.sourceAccountId;
     final dstId = values.destinationAccountId ?? pair.destinationAccountId;
-    final srcName = allAccounts.where((a) => a.id == srcId).firstOrNull?.name ??
-        'Select source';
-    final dstName = allAccounts.where((a) => a.id == dstId).firstOrNull?.name ??
-        'Select destination';
+    final srcName = _accountNameById(allAccounts, srcId, 'Select source');
+    final dstName = _accountNameById(allAccounts, dstId, 'Select destination');
     final canApprovePair = srcId != null &&
         srcId.trim().isNotEmpty &&
         dstId != null &&
@@ -1971,16 +2027,13 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
       SmsSuggestedTransactionType.transfer => 'Transfer',
       _ => 'Unclear',
     };
-    final accountName = allAccounts
-            .where((a) => a.id == values.accountId)
-            .firstOrNull
-            ?.name ??
-        'Select account';
-    final destName = allAccounts
-            .where((a) => a.id == values.destinationAccountId)
-            .firstOrNull
-            ?.name ??
-        'Select destination';
+    final accountName =
+        _accountNameById(allAccounts, values.accountId, 'Select account');
+    final destName = _accountNameById(
+      allAccounts,
+      values.destinationAccountId,
+      'Select destination',
+    );
     final accountPathLabel =
         values.finalType == SmsSuggestedTransactionType.transfer
             ? '$accountName → $destName'
@@ -2081,14 +2134,7 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
               tone: issues.severity == SmsDraftReviewSeverity.info
                   ? DaywellStatusTone.info
                   : DaywellStatusTone.warning,
-              title: issues.isMatchedApprovedTransferCounterpart
-                  ? 'Already recorded by an approved transfer'
-                  : switch (issues.severity) {
-                      SmsDraftReviewSeverity.duplicateOrPair =>
-                        'Possible duplicate or matching alert',
-                      SmsDraftReviewSeverity.info => 'Note',
-                      _ => 'Needs your input before approving',
-                    },
+              title: _warningBannerTitleFor(issues),
               message: issues.warnings.join(' '),
             ),
           ] else if (draft.parseNotes != null &&
@@ -2305,6 +2351,15 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
     final bothUnavailable =
         permission == DeviceSmsPermissionStatus.unavailable &&
             receivePermission == DeviceSmsPermissionStatus.unavailable;
+    final isReadDenied = permission == DeviceSmsPermissionStatus.denied ||
+        permission == DeviceSmsPermissionStatus.permanentlyDenied;
+    final isReceiveNotRequested =
+        receivePermission == DeviceSmsPermissionStatus.notRequested;
+    final isReceiveDenied =
+        receivePermission == DeviceSmsPermissionStatus.denied ||
+            receivePermission == DeviceSmsPermissionStatus.permanentlyDenied;
+    final isReceiveGranted =
+        receivePermission == DeviceSmsPermissionStatus.granted;
 
     final (readBadgeLabel, readBadgeTone) = _permissionBadgeFor(
       permission,
@@ -2314,20 +2369,11 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
       receivePermission,
       grantedLabel: 'Active',
     );
-    final (headerBadgeLabel, headerBadgeTone) =
-        permission == DeviceSmsPermissionStatus.granted ||
-                receivePermission == DeviceSmsPermissionStatus.granted
-            ? ('Connected', DaywellStatusTone.success)
-            : (permission == DeviceSmsPermissionStatus.permanentlyDenied ||
-                    receivePermission ==
-                        DeviceSmsPermissionStatus.permanentlyDenied)
-                ? ('Settings Required', DaywellStatusTone.warning)
-                : (permission == DeviceSmsPermissionStatus.denied ||
-                        receivePermission == DeviceSmsPermissionStatus.denied)
-                    ? ('Partial / Denied', DaywellStatusTone.warning)
-                    : bothUnavailable
-                        ? ('Manual Paste Only', DaywellStatusTone.info)
-                        : ('Not Enabled', DaywellStatusTone.info);
+    final (headerBadgeLabel, headerBadgeTone) = _headerScanBadgeFor(
+      permission,
+      receivePermission,
+      bothUnavailable: bothUnavailable,
+    );
 
     return DaywellCard(
       color: semantic.surfaceSubtle,
@@ -2400,8 +2446,7 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                         await widget.controller.requestSmsPermissionAndScan();
                       },
               ),
-            ] else if (permission == DeviceSmsPermissionStatus.denied ||
-                permission == DeviceSmsPermissionStatus.permanentlyDenied) ...[
+            ] else if (isReadDenied) ...[
               const DaywellStatusBanner(
                 tone: DaywellStatusTone.warning,
                 message:
@@ -2485,8 +2530,7 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                   textTheme.bodySmall?.copyWith(color: semantic.textSecondary),
             ),
             const SizedBox(height: SharedDesignTokens.spacingXs),
-            if (receivePermission ==
-                DeviceSmsPermissionStatus.notRequested) ...[
+            if (isReceiveNotRequested) ...[
               DaywellButton(
                 label: 'Allow Immediate Incoming SMS',
                 variant: DaywellButtonVariant.outlined,
@@ -2500,9 +2544,7 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                         await widget.controller.requestReceiveSmsPermission();
                       },
               ),
-            ] else if (receivePermission == DeviceSmsPermissionStatus.denied ||
-                receivePermission ==
-                    DeviceSmsPermissionStatus.permanentlyDenied) ...[
+            ] else if (isReceiveDenied) ...[
               const DaywellStatusBanner(
                 tone: DaywellStatusTone.warning,
                 message:
@@ -2520,8 +2562,7 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                         await widget.controller.openSmsPermissionSettings();
                       },
               ),
-            ] else if (receivePermission ==
-                DeviceSmsPermissionStatus.granted) ...[
+            ] else if (isReceiveGranted) ...[
               const DaywellStatusBanner(
                 tone: DaywellStatusTone.info,
                 message:
