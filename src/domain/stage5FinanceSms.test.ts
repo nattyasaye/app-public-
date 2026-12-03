@@ -1538,6 +1538,31 @@ describe('STAGE 5 — FINANCE SMS DRAFT FOUNDATION & PROVIDER PARSERS', () => {
       });
       assert.strictEqual(ambiguousPairs.pairs.length, 0);
 
+      // Real parsed CBE ("My Wallet") + Telebirr ("Wallet Transfer (1****5678)") pair via reverse hint
+      const parsedPairCbe = parseFinancialSmsMessage(
+        'You have successfully transferred ETB 1,000.00 from account 1****5678 to account 1****8888 (My Wallet). Service charge of ETB 0.50 and VAT(15%) of ETB 0.08 with total of ETB 1,000.58. Your current balance is ETB 18,999.42. https://apps.cbe.com.et:100/?id=FT26330WPAIR1',
+        {
+          receivedAtUtc: '2026-11-22T09:05:00.000Z',
+          accounts,
+          categories,
+        }
+      ).draft!;
+      const parsedPairTb = parseFinancialSmsMessage(
+        'You have received ETB 1,000.00 from Wallet Transfer (1****5678) on 22/11/2026 12:02:00. Your transaction number is TB26330WPAIR2. Your current E-Money Account balance is ETB 6,000.00.',
+        {
+          receivedAtUtc: '2026-11-22T09:05:00.000Z',
+          accounts,
+          categories,
+        }
+      ).draft!;
+      const reverseHintPaired = buildMatchedPendingTransferPairs({
+        drafts: [parsedPairCbe, parsedPairTb],
+        accounts,
+      });
+      assert.strictEqual(reverseHintPaired.pairs.length, 1);
+      assert.strictEqual(reverseHintPaired.pairs[0].sourceAccountId, 'acc-cbe');
+      assert.strictEqual(reverseHintPaired.pairs[0].destinationAccountId, 'acc-telebirr');
+
       // 3) Issue classification: never auto-expand; estimated date alone is info and does not block approval
       const estimatedDateDraft = makeDraft({
         id: 'd-est-only',

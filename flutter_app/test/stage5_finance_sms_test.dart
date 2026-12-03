@@ -934,6 +934,14 @@ void main() {
             imp.importedDrafts.firstWhere((d) => d.provider == SmsProvider.cbe);
         final tbLeg = imp.importedDrafts
             .firstWhere((d) => d.provider == SmsProvider.telebirr);
+        final autoPairedImported =
+            FinanceReconciliationHelper.buildMatchedPendingTransferPairs(
+          drafts: [cbeLeg, tbLeg],
+          accounts: accounts,
+        );
+        expect(autoPairedImported.pairs.length, 1);
+        expect(autoPairedImported.pairs.single.sourceAccountId, 'acc-cbe');
+        expect(autoPairedImported.pairs.single.destinationAccountId, 'acc-tb');
 
         await repo.updateSmsDraftReview(
           draftId: cbeLeg.id,

@@ -253,6 +253,20 @@ class FinanceReconciliationHelper {
       return true;
     }
 
+    final suggestedSourceFromIn =
+        FinanceSmsParsers.suggestTransferDestinationAccount(
+      inDraft.copyWith(
+        suggestedAccountId: inAccId,
+        clearSuggestedAccountId: inAccId == null || inAccId.trim().isEmpty,
+      ),
+      accounts,
+    );
+    if (suggestedSourceFromIn != null &&
+        outSrcId != null &&
+        suggestedSourceFromIn == outSrcId) {
+      return true;
+    }
+
     if (outDraft.provider != inDraft.provider &&
         outSrcId != null &&
         outSrcId.isNotEmpty &&

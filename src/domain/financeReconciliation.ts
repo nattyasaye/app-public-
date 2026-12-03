@@ -217,6 +217,14 @@ function hasExplicitProviderOrAccountCorrespondence(params: {
     return true;
   }
 
+  const suggestedSourceFromIn = suggestTransferDestinationAccount(
+    { ...inDraft, suggestedAccountId: inAccId },
+    accounts
+  );
+  if (suggestedSourceFromIn && outSrcId && suggestedSourceFromIn === outSrcId) {
+    return true;
+  }
+
   // Case 3: Cross-provider pending transfer cues with distinct owned accounts (e.g. CBE -> Telebirr)
   // without grouping ordinary unrelated same-amount expenses/incomes.
   if (outDraft.provider !== inDraft.provider && outSrcId && inAccId && outSrcId !== inAccId) {
