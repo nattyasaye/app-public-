@@ -1270,6 +1270,8 @@ void main() {
           -200,
           scrollable: find.byType(Scrollable).first,
         );
+        await tester.ensureVisible(find.text('Undo'));
+        await tester.pumpAndSettle();
         expect(find.text('Undo'), findsOneWidget);
         await tester.tap(find.text('Undo'));
         await pumpUntil(
@@ -1295,6 +1297,8 @@ void main() {
           -200,
           scrollable: find.byType(Scrollable).first,
         );
+        await tester.ensureVisible(find.text('Ignored (1)'));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Ignored (1)'));
         await tester.pumpAndSettle();
         await tester.scrollUntilVisible(
@@ -1316,6 +1320,8 @@ void main() {
           -200,
           scrollable: find.byType(Scrollable).first,
         );
+        await tester.ensureVisible(find.text('Inbox (3)'));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Inbox (3)'));
         await tester.pumpAndSettle();
 
