@@ -925,8 +925,9 @@ void main() {
         expect(afterSave.totalAmountCents, 100058);
 
         // Local review edits excluded from canonical backups
-        final snapshotJson =
-            jsonEncode(await DatabasePersistenceCoordinator(db).exportSnapshot());
+        final preApprovalSnapshot =
+            await DatabasePersistenceCoordinator(db).exportSnapshot();
+        final snapshotJson = jsonEncode(preApprovalSnapshot);
         expect(snapshotJson.contains('device_sms_draft_review_edits'), isFalse);
         expect(snapshotJson.contains('Fund Telebirr wallet'), isFalse);
 
@@ -957,21 +958,90 @@ void main() {
           description: restored.reviewedDescription!,
         );
         final draftsAfterApprove = await repo.getSmsDrafts();
-        expect(
-          draftsAfterApprove.firstWhere((d) => d.id == cbeLeg.id).status,
-          SmsDraftStatus.approved,
+        final approvedCbe =
+            draftsAfterApprove.firstWhere((d) => d.id == cbeLeg.id);
+        final pendingCounterpart =
+            draftsAfterApprove.firstWhere((d) => d.id == tbLeg.id);
+        expect(approvedCbe.status, SmsDraftStatus.approved);
+        expect(pendingCounterpart.status, SmsDraftStatus.needsReview);
+        final ledgerEntriesAfterApprove = await repo.getJournalEntries();
+        final ledgerPostingsAfterApprove = await repo.getAllPostings();
+        final accountsAfterApprove = await repo.getAccounts();
+        expect(ledgerEntriesAfterApprove.length, 1);
+
+        // Counterpart is explicitly marked as already represented and cannot create a duplicate transfer
+        final counterpartIssues = FinanceReconciliationHelper.classifyDraftIssues(
+          draft: pendingCounterpart,
+          allDrafts: draftsAfterApprove,
+          accounts: accountsAfterApprove,
+          entries: ledgerEntriesAfterApprove,
+          postings: ledgerPostingsAfterApprove,
         );
+        expect(counterpartIssues.isMatchedApprovedTransferCounterpart, isTrue);
         expect(
-          draftsAfterApprove.firstWhere((d) => d.id == tbLeg.id).status,
-          SmsDraftStatus.needsReview,
+          counterpartIssues.linkedApprovedEntryId,
+          ledgerEntriesAfterApprove.single.id,
+        );
+        expect(counterpartIssues.canQuickApprove, isFalse);
+
+        await expectLater(
+          () => repo.approveSmsDraft(
+            draftId: tbLeg.id,
+            finalType: SmsSuggestedTransactionType.income,
+            accountId: 'acc-tb',
+            categoryId: 'cat-salary',
+            occurrenceDate: CalendarDate(year: 2026, month: 11, day: 22),
+            description: 'Bypass duplicate income',
+          ),
+          throwsA(isA<DoubleEntryValidationError>()),
         );
         expect((await repo.getJournalEntries()).length, 1);
+
+        // Ignoring & restoring counterpart preserves duplicate protection against the approved transfer
+        await repo.dismissSmsDraft(tbLeg.id);
+        final restoredCounterpart = await repo.restoreSmsDraft(tbLeg.id);
+        expect(restoredCounterpart.status, SmsDraftStatus.needsReview);
+        final restoredCounterpartIssues =
+            FinanceReconciliationHelper.classifyDraftIssues(
+          draft: restoredCounterpart,
+          allDrafts: await repo.getSmsDrafts(),
+          accounts: accountsAfterApprove,
+          entries: ledgerEntriesAfterApprove,
+          postings: ledgerPostingsAfterApprove,
+        );
+        expect(restoredCounterpartIssues.isMatchedApprovedTransferCounterpart, isTrue);
+        await expectLater(
+          () => repo.approveSmsDraft(
+            draftId: tbLeg.id,
+            finalType: SmsSuggestedTransactionType.income,
+            accountId: 'acc-tb',
+            categoryId: 'cat-salary',
+            occurrenceDate: CalendarDate(year: 2026, month: 11, day: 22),
+            description: 'Restore then bypass duplicate',
+          ),
+          throwsA(isA<DoubleEntryValidationError>()),
+        );
 
         // Approved drafts cannot be restored
         await expectLater(
           () => repo.restoreSmsDraft(cbeLeg.id),
           throwsA(isA<DoubleEntryValidationError>()),
         );
+
+        // Restoring an older canonical snapshot clears ledger without being corrupted by local SMS draft state
+        await DatabasePersistenceCoordinator(db).importSnapshotDetailed(
+          preApprovalSnapshot,
+        );
+        expect((await repo.getJournalEntries()), isEmpty);
+        final issuesAfterSnapshotRestore =
+            FinanceReconciliationHelper.classifyDraftIssues(
+          draft: restoredCounterpart,
+          allDrafts: await repo.getSmsDrafts(),
+          accounts: await repo.getAccounts(),
+          entries: await repo.getJournalEntries(),
+          postings: await repo.getAllPostings(),
+        );
+        expect(issuesAfterSnapshotRestore.isMatchedApprovedTransferCounterpart, isFalse);
       },
     );
 
@@ -1092,12 +1162,17 @@ void main() {
           controller.state.journalEntries.single.entryType,
           EntryType.transfer,
         );
-        // Counterpart Telebirr alert stays in Inbox (needsReview)
+        // Counterpart Telebirr alert stays in Inbox (needsReview), visibly linked & locked as Already recorded
         expect(
           controller.state.smsDrafts
               .where((d) => d.status == SmsDraftStatus.needsReview)
               .length,
           2,
+        );
+        expect(find.text('Already recorded'), findsOneWidget);
+        expect(
+          find.text('Already recorded by an approved transfer'),
+          findsOneWidget,
         );
       },
     );

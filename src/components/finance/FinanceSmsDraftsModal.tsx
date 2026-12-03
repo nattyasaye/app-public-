@@ -19,7 +19,7 @@ import {
   isActiveVerifiedEtbAccount,
   TransactionCategory,
 } from '../../domain/financeV7Engine';
-import { DEFAULT_EXPENSE_CATEGORIES } from '../../domain/doubleEntryFinance';
+import { DEFAULT_EXPENSE_CATEGORIES, JournalEntry, Posting } from '../../domain/doubleEntryFinance';
 import {
   buildConciseDraftHeadline,
   buildDefaultDraftDescription,
@@ -36,6 +36,7 @@ import {
 import {
   buildMatchedPendingTransferPairs,
   classifySmsDraftReviewIssues,
+  findMatchedApprovedTransferCounterpart,
   MatchedPendingTransferPair,
   resolveSafeDraftAccountSelection,
   resolveSafeTransferDestinationSelection,
@@ -81,6 +82,8 @@ export interface FinanceSmsDraftsModalProps {
   drafts: FinanceSmsDraft[];
   accounts: Account[];
   categories: TransactionCategory[];
+  entries?: JournalEntry[];
+  postings?: Posting[];
   onClose: () => void;
   onImportMessages: (payload: {
     rawMessages: string[];
@@ -157,6 +160,8 @@ export function FinanceSmsDraftsModal({
   drafts,
   accounts,
   categories,
+  entries,
+  postings,
   onClose,
   onImportMessages,
   onUpdateDraftReview,
@@ -403,6 +408,9 @@ export function FinanceSmsDraftsModal({
         selectedType: vals.finalType || 'unknown',
         selectedAccountId: vals.accountId,
         selectedDestinationAccountId: vals.destinationAccountId,
+        accounts,
+        entries,
+        postings,
       });
       if (
         issue.severity === 'action_required' ||
@@ -426,7 +434,7 @@ export function FinanceSmsDraftsModal({
           : drafts.filter((d) => d.status === filterTab),
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [drafts, accounts, categories, filterTab, editingDraftId, workingEdit]);
+  }, [drafts, accounts, categories, entries, postings, filterTab, editingDraftId, workingEdit]);
 
   if (!isOpen) return null;
 
@@ -509,6 +517,23 @@ export function FinanceSmsDraftsModal({
       setErrorByDraftId((prev) => ({
         ...prev,
         [draft.id]: 'Select a different destination account for this transfer.',
+      }));
+      return;
+    }
+
+    const matchedApproved = findMatchedApprovedTransferCounterpart({
+      draft,
+      allDrafts: drafts,
+      accounts,
+      entries,
+      postings,
+      selectedAccountId: values.accountId,
+    });
+    if (matchedApproved) {
+      const otherLabel = SMS_PROVIDER_LABELS[matchedApproved.approvedDraft.provider];
+      setErrorByDraftId((prev) => ({
+        ...prev,
+        [draft.id]: `Already recorded by approved ${otherLabel} transfer (${matchedApproved.approvedEntryId}). Ignore this alert instead of creating a duplicate.`,
       }));
       return;
     }
@@ -704,6 +729,14 @@ export function FinanceSmsDraftsModal({
     const toName = workingEdit.destinationAccountId
       ? accountNameById.get(workingEdit.destinationAccountId) || 'Destination account'
       : 'Destination account';
+    const matchedApprovedInEdit = findMatchedApprovedTransferCounterpart({
+      draft,
+      allDrafts: drafts,
+      accounts,
+      entries,
+      postings,
+      selectedAccountId: workingEdit.accountId,
+    });
 
     return (
       <div className="space-y-3 p-3.5 rounded-[var(--dw-radius-md)] bg-[var(--dw-surface-subtle)] border border-[var(--dw-border)]">
@@ -987,6 +1020,16 @@ export function FinanceSmsDraftsModal({
           )}
         </div>
 
+        {matchedApprovedInEdit && (
+          <div className="text-[11px] text-[var(--dw-text-secondary)] pt-1">
+            Linked to approved transfer{' '}
+            <span className="font-mono text-[var(--dw-text-primary)]">
+              {matchedApprovedInEdit.approvedEntryId}
+            </span>
+            . Save keeps local notes only; approval is disabled to prevent duplicate posting.
+          </div>
+        )}
+
         {/* Predictable Footer: Cancel / Save / Save & Approve */}
         <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-[var(--dw-divider)]">
           <DaywellButton
@@ -1019,6 +1062,7 @@ export function FinanceSmsDraftsModal({
             label="Save & Approve"
             variant="primary"
             size="compact"
+            disabled={Boolean(matchedApprovedInEdit)}
             leadingIcon={<Check className="w-3.5 h-3.5" />}
             onClick={() =>
               executeApprove(draft, workingEdit, {
@@ -1218,16 +1262,22 @@ export function FinanceSmsDraftsModal({
       selectedType: values.finalType || 'unknown',
       selectedAccountId: values.accountId,
       selectedDestinationAccountId: values.destinationAccountId,
+      accounts,
+      entries,
+      postings,
     });
     const hasBlockingIssue =
       !issueSummary.canQuickApprove ||
+      issueSummary.isMatchedApprovedTransferCounterpart ||
       !values.finalType ||
       !values.accountId ||
       (values.finalType === 'transfer' &&
         (!values.destinationAccountId || values.destinationAccountId === values.accountId));
     const isEditing = editingDraftId === draft.id;
     const draftErr = errorByDraftId[draft.id];
-    const sevMeta = severityBadgeMeta(issueSummary.severity);
+    const sevMeta = issueSummary.isMatchedApprovedTransferCounterpart
+      ? { label: 'Already recorded', tone: 'transfer' as DaywellStatusTone }
+      : severityBadgeMeta(issueSummary.severity);
 
     const resolvedAccountName = values.accountId
       ? accountNameById.get(values.accountId) || 'Account'
@@ -1319,13 +1369,19 @@ export function FinanceSmsDraftsModal({
               }`}
             >
               <div className="font-semibold flex items-center gap-1.5">
-                <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                {issueSummary.isMatchedApprovedTransferCounterpart ? (
+                  <Link2 className="w-3.5 h-3.5 shrink-0" />
+                ) : (
+                  <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                )}
                 <span>
-                  {issueSummary.severity === 'duplicate_or_pair'
-                    ? 'Possible duplicate or matching alert'
-                    : issueSummary.severity === 'info'
-                      ? 'Note'
-                      : 'Needs your input before approving'}
+                  {issueSummary.isMatchedApprovedTransferCounterpart
+                    ? 'Already recorded by an approved transfer'
+                    : issueSummary.severity === 'duplicate_or_pair'
+                      ? 'Possible duplicate or matching alert'
+                      : issueSummary.severity === 'info'
+                        ? 'Note'
+                        : 'Needs your input before approving'}
                 </span>
               </div>
               <ul className="list-disc pl-4 space-y-0.5 text-[11px]">
@@ -1414,6 +1470,9 @@ export function FinanceSmsDraftsModal({
                     disabled={hasBlockingIssue}
                     leadingIcon={<Check className="w-3.5 h-3.5" />}
                     onClick={() => {
+                      if (issueSummary.isMatchedApprovedTransferCounterpart) {
+                        return;
+                      }
                       if (issueSummary.severity === 'duplicate_or_pair') {
                         setConfirmDuplicateDraftId(draft.id);
                         return;

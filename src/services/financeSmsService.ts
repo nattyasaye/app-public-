@@ -27,12 +27,14 @@ import {
   findDuplicateSmsDraft,
   parseFinancialSmsMessage,
   repairExistingSmsDraft,
+  SMS_PROVIDER_LABELS,
   SmsDraftApprovalBuildResult,
   SmsDraftStatus,
   SmsImportBatchSummary,
   SmsProvider,
   SmsSuggestedTransactionType,
 } from '../domain/financeSms';
+import { findMatchedApprovedTransferCounterpart } from '../domain/financeReconciliation';
 
 export const FINANCE_SMS_DRAFTS_STORAGE_KEY = 'daywell_finance_sms_drafts';
 export const FINANCE_SMS_PENDING_APPROVAL_KEY = 'daywell_finance_sms_pending_approval_v1';
@@ -712,6 +714,21 @@ export class FinanceSmsService {
       throw new DoubleEntryValidationError(`SMS draft "${params.draftId}" not found.`);
     }
     const current = existing[idx];
+    const matchedApproved = findMatchedApprovedTransferCounterpart({
+      draft: current,
+      allDrafts: existing,
+      accounts: params.accounts,
+      selectedAccountId: params.accountId,
+    });
+    if (matchedApproved) {
+      const otherLabel =
+        SMS_PROVIDER_LABELS[matchedApproved.approvedDraft.provider] ||
+        matchedApproved.approvedDraft.provider.toUpperCase();
+      throw new DoubleEntryValidationError(
+        `This SMS alert is already represented by approved ${otherLabel} transfer (${matchedApproved.approvedEntryId}). Ignore it instead of posting a duplicate transaction.`
+      );
+    }
+
     const nowIso = EthiopiaClock.nowUtc().toISOString();
     const entryId =
       params.entryId ??
@@ -807,6 +824,23 @@ export class FinanceSmsService {
       throw new DoubleEntryValidationError(`SMS draft "${params.draftId}" not found.`);
     }
     const current = existing[idx];
+    const matchedApproved = findMatchedApprovedTransferCounterpart({
+      draft: current,
+      allDrafts: existing,
+      accounts: params.accounts,
+      entries: baseEntries,
+      postings: basePostings,
+      selectedAccountId: params.accountId,
+    });
+    if (matchedApproved) {
+      const otherLabel =
+        SMS_PROVIDER_LABELS[matchedApproved.approvedDraft.provider] ||
+        matchedApproved.approvedDraft.provider.toUpperCase();
+      throw new DoubleEntryValidationError(
+        `This SMS alert is already represented by approved ${otherLabel} transfer (${matchedApproved.approvedEntryId}). Ignore it instead of posting a duplicate transaction.`
+      );
+    }
+
     const nowIso = EthiopiaClock.nowUtc().toISOString();
     const entryId =
       params.entryId ??

@@ -52,6 +52,9 @@ class SmsDraftReviewIssueSummary {
   final bool estimatedDate;
   final bool nonLedgerNotice;
   final String? possiblePairOrDuplicateTitle;
+  final bool isMatchedApprovedTransferCounterpart;
+  final String? linkedApprovedDraftId;
+  final String? linkedApprovedEntryId;
   final List<String> warnings;
   final SmsDraftReviewSeverity severity;
   final bool shouldAutoExpandEdit;
@@ -66,9 +69,26 @@ class SmsDraftReviewIssueSummary {
     required this.estimatedDate,
     required this.nonLedgerNotice,
     this.possiblePairOrDuplicateTitle,
+    this.isMatchedApprovedTransferCounterpart = false,
+    this.linkedApprovedDraftId,
+    this.linkedApprovedEntryId,
     required this.warnings,
     required this.severity,
     this.shouldAutoExpandEdit = false,
+  });
+}
+
+class MatchedApprovedTransferCounterpart {
+  final FinanceSmsDraftModel approvedDraft;
+  final String approvedEntryId;
+  final String? sourceAccountId;
+  final String? destinationAccountId;
+
+  const MatchedApprovedTransferCounterpart({
+    required this.approvedDraft,
+    required this.approvedEntryId,
+    this.sourceAccountId,
+    this.destinationAccountId,
   });
 }
 
@@ -439,12 +459,175 @@ class FinanceReconciliationHelper {
     }).toList();
   }
 
+  static ({String? sourceAccountId, String? destinationAccountId})
+      _extractTransferAccountsFromPostings(
+    String entryId,
+    List<PostingModel> postings,
+  ) {
+    String? srcId;
+    String? dstId;
+    for (final p in postings) {
+      if (p.entryId != entryId) continue;
+      if (dstId == null &&
+          p.direction == PostingDirection.debit &&
+          p.categoryId == null &&
+          p.accountId != SystemControlAccounts.expense &&
+          !p.id.endsWith('-dr-fee')) {
+        dstId = p.accountId;
+      } else if (srcId == null &&
+          p.direction == PostingDirection.credit &&
+          p.accountId != SystemControlAccounts.expense) {
+        srcId = p.accountId;
+      }
+    }
+    return (sourceAccountId: srcId, destinationAccountId: dstId);
+  }
+
+  /// Checks whether a pending (`needsReview`) SMS draft is the unapproved
+  /// counterpart of an already-approved transfer draft within 48 hours.
+  ///
+  /// When [entries] is supplied, requires the linked transfer [JournalEntryModel]
+  /// to exist and remain non-voided (`!isVoided` and `EntryType.transfer`).
+  /// When [postings] is supplied, verifies actual transfer source/destination accounts.
+  static MatchedApprovedTransferCounterpart?
+      findMatchedApprovedTransferCounterpart({
+    required FinanceSmsDraftModel draft,
+    required List<FinanceSmsDraftModel> allDrafts,
+    List<AccountModel> accounts = const [],
+    List<JournalEntryModel>? entries,
+    List<PostingModel>? postings,
+    String? selectedAccountId,
+  }) {
+    if (draft.status != SmsDraftStatus.needsReview ||
+        draft.isNonLedgerNotice ||
+        draft.principalCents <= 0 ||
+        (draft.direction != SmsDirection.incoming &&
+            draft.direction != SmsDirection.outgoing)) {
+      return null;
+    }
+
+    for (final other in allDrafts) {
+      if (other.id == draft.id) continue;
+      if (other.status != SmsDraftStatus.approved || other.isNonLedgerNotice) {
+        continue;
+      }
+      if (other.suggestedType != SmsSuggestedTransactionType.transfer) continue;
+      final approvedEntryId = other.approvedEntryId?.trim() ?? '';
+      if (approvedEntryId.isEmpty) continue;
+      if (other.principalCents != draft.principalCents) continue;
+      if (!_areDraftsWithin48Hours(draft, other)) continue;
+
+      final oppositeDirection =
+          (other.direction == SmsDirection.outgoing &&
+                  draft.direction == SmsDirection.incoming) ||
+              (other.direction == SmsDirection.incoming &&
+                  draft.direction == SmsDirection.outgoing);
+      if (!oppositeDirection) continue;
+
+      if (entries != null) {
+        JournalEntryModel? linkedEntry;
+        for (final e in entries) {
+          if (e.id == approvedEntryId) {
+            linkedEntry = e;
+            break;
+          }
+        }
+        if (linkedEntry == null ||
+            linkedEntry.isVoided ||
+            linkedEntry.entryType != EntryType.transfer) {
+          continue;
+        }
+      }
+
+      final postingAccounts = postings != null
+          ? _extractTransferAccountsFromPostings(approvedEntryId, postings)
+          : null;
+
+      final candidateAccountIds = <String>{};
+      final suggestedAcc = draft.suggestedAccountId?.trim();
+      if (suggestedAcc != null && suggestedAcc.isNotEmpty) {
+        candidateAccountIds.add(suggestedAcc);
+      }
+      final selectedAcc = selectedAccountId?.trim();
+      if (selectedAcc != null && selectedAcc.isNotEmpty) {
+        candidateAccountIds.add(selectedAcc);
+      }
+
+      bool matchesWithTargetAcc(String? targetAccId) {
+        if (other.direction == SmsDirection.outgoing) {
+          final srcId =
+              postingAccounts?.sourceAccountId ?? other.suggestedAccountId;
+          final dstId = postingAccounts?.destinationAccountId ??
+              other.reviewedDestinationAccountId;
+          if (srcId != null && targetAccId != null && srcId == targetAccId) {
+            return false;
+          }
+          if (targetAccId == null && dstId != null && accounts.isNotEmpty) {
+            for (final acc in accounts) {
+              if (acc.id == dstId && acc.subType.isSavingsVault) {
+                return false;
+              }
+            }
+          }
+          return _hasExplicitProviderOrAccountCorrespondence(
+            outDraft: other,
+            inDraft: draft,
+            outEffectiveType: SmsSuggestedTransactionType.transfer,
+            outSrcId: srcId,
+            outDstId: dstId,
+            inAccId: targetAccId,
+            accounts: accounts,
+          );
+        }
+
+        final srcId = postingAccounts?.sourceAccountId;
+        final dstId =
+            postingAccounts?.destinationAccountId ?? other.suggestedAccountId;
+        if (dstId != null && targetAccId != null && dstId == targetAccId) {
+          return false;
+        }
+        if (srcId != null && targetAccId != null) {
+          return srcId == targetAccId;
+        }
+        return _hasExplicitProviderOrAccountCorrespondence(
+          outDraft: draft,
+          inDraft: other,
+          outEffectiveType: SmsSuggestedTransactionType.transfer,
+          outSrcId: targetAccId,
+          outDstId: dstId,
+          inAccId: other.suggestedAccountId,
+          accounts: accounts,
+        );
+      }
+
+      final matched = candidateAccountIds.isNotEmpty
+          ? candidateAccountIds.any(matchesWithTargetAcc)
+          : matchesWithTargetAcc(null);
+
+      if (matched) {
+        return MatchedApprovedTransferCounterpart(
+          approvedDraft: other,
+          approvedEntryId: approvedEntryId,
+          sourceAccountId:
+              postingAccounts?.sourceAccountId ?? other.suggestedAccountId,
+          destinationAccountId: postingAccounts?.destinationAccountId ??
+              other.reviewedDestinationAccountId,
+        );
+      }
+    }
+
+    return null;
+  }
+
   static SmsDraftReviewIssueSummary classifyDraftIssues({
     required FinanceSmsDraftModel draft,
     required List<FinanceSmsDraftModel> allDrafts,
     SmsSuggestedTransactionType? selectedType,
     String? selectedAccountId,
     String? selectedDestinationAccountId,
+    List<AccountModel> accounts = const [],
+    List<JournalEntryModel>? entries,
+    List<PostingModel>? postings,
   }) {
     final effectiveType = selectedType ?? draft.suggestedType;
     final effectiveAccountId = selectedAccountId ?? draft.suggestedAccountId;
@@ -497,6 +680,15 @@ class FinanceReconciliationHelper {
       );
     }
 
+    final matchedApprovedTransfer = findMatchedApprovedTransferCounterpart(
+      draft: draft,
+      allDrafts: allDrafts,
+      accounts: accounts,
+      entries: entries,
+      postings: postings,
+      selectedAccountId: effectiveAccountId,
+    );
+
     final isMatchedCompleteTransfer = !nonLedgerNotice &&
         effectiveType == SmsSuggestedTransactionType.transfer &&
         !missingAccount &&
@@ -504,7 +696,18 @@ class FinanceReconciliationHelper {
         !uncertainTypeOrDirection;
 
     String? possiblePair;
-    if (!nonLedgerNotice && draft.principalCents > 0) {
+    var isMatchedApprovedTransferCounterpart = false;
+    String? linkedApprovedDraftId;
+    String? linkedApprovedEntryId;
+
+    if (matchedApprovedTransfer != null) {
+      isMatchedApprovedTransferCounterpart = true;
+      linkedApprovedDraftId = matchedApprovedTransfer.approvedDraft.id;
+      linkedApprovedEntryId = matchedApprovedTransfer.approvedEntryId;
+      possiblePair =
+          'Already recorded by an already-approved ${matchedApprovedTransfer.approvedDraft.provider.displayName} transfer (${matchedApprovedTransfer.approvedEntryId}). Ignore this alert to remove it from Inbox without posting a duplicate.';
+      warnings.add(possiblePair);
+    } else if (!nonLedgerNotice && draft.principalCents > 0) {
       for (final other in allDrafts) {
         if (other.id == draft.id ||
             other.status == SmsDraftStatus.dismissed ||
@@ -514,6 +717,18 @@ class FinanceReconciliationHelper {
         if (other.principalCents != draft.principalCents) continue;
         if (!_areDraftsWithin48Hours(draft, other)) {
           continue;
+        }
+        if (other.status == SmsDraftStatus.approved &&
+            other.approvedEntryId != null &&
+            entries != null) {
+          var isVoided = false;
+          for (final e in entries) {
+            if (e.id == other.approvedEntryId && e.isVoided) {
+              isVoided = true;
+              break;
+            }
+          }
+          if (isVoided) continue;
         }
         final oppositeDir = (draft.direction == SmsDirection.outgoing &&
                 other.direction == SmsDirection.incoming) ||
@@ -564,6 +779,7 @@ class FinanceReconciliationHelper {
     final canQuickApprove = (draft.status == SmsDraftStatus.needsReview ||
             draft.status == SmsDraftStatus.unrecognized) &&
         !nonLedgerNotice &&
+        !isMatchedApprovedTransferCounterpart &&
         effectiveType != SmsSuggestedTransactionType.unknown &&
         draft.principalCents > 0 &&
         !missingAccount &&
@@ -589,6 +805,10 @@ class FinanceReconciliationHelper {
       estimatedDate: estimatedDate,
       nonLedgerNotice: nonLedgerNotice,
       possiblePairOrDuplicateTitle: possiblePair,
+      isMatchedApprovedTransferCounterpart:
+          isMatchedApprovedTransferCounterpart,
+      linkedApprovedDraftId: linkedApprovedDraftId,
+      linkedApprovedEntryId: linkedApprovedEntryId,
       warnings: warnings,
       severity: severity,
       shouldAutoExpandEdit: false,

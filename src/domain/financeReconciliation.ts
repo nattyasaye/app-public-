@@ -7,6 +7,7 @@
 
 import { Account, JournalEntry, Posting } from './doubleEntryFinance';
 import { calculateV7AccountBalance, isEtbCurrency } from './financeV7Engine';
+import { SYSTEM_CONTROL_ACCOUNT_IDS } from './sharedFoundation';
 import {
   FinanceSmsDraft,
   SMS_PROVIDER_LABELS,
@@ -44,9 +45,19 @@ export interface SmsDraftReviewIssueSummary {
   estimatedDate: boolean;
   nonLedgerNotice: boolean;
   possiblePairOrDuplicateTitle?: string;
+  isMatchedApprovedTransferCounterpart: boolean;
+  linkedApprovedDraftId?: string;
+  linkedApprovedEntryId?: string;
   warnings: string[];
   severity: SmsDraftReviewSeverity;
   shouldAutoExpandEdit: boolean;
+}
+
+export interface MatchedApprovedTransferCounterpart {
+  approvedDraft: FinanceSmsDraft;
+  approvedEntryId: string;
+  sourceAccountId?: string;
+  destinationAccountId?: string;
 }
 
 export interface MatchedPendingTransferPair {
@@ -387,10 +398,156 @@ export function buildAccountReconciliationSummaries(params: {
   });
 }
 
+function extractTransferAccountsFromPostings(
+  entryId: string,
+  postings: Posting[]
+): { sourceAccountId?: string; destinationAccountId?: string } {
+  const entryPostings = postings.filter((p) => p.entryId === entryId);
+  const destPosting = entryPostings.find(
+    (p) =>
+      p.direction === 'debit' &&
+      !p.categoryId &&
+      p.accountId !== SYSTEM_CONTROL_ACCOUNT_IDS.expense &&
+      !p.id.endsWith('-dr-fee')
+  );
+  const srcPosting = entryPostings.find(
+    (p) =>
+      p.direction === 'credit' &&
+      p.accountId !== SYSTEM_CONTROL_ACCOUNT_IDS.expense
+  );
+  return {
+    sourceAccountId: srcPosting?.accountId,
+    destinationAccountId: destPosting?.accountId,
+  };
+}
+
+/**
+ * Checks whether a pending (`needs_review`) SMS draft is the unapproved counterpart
+ * of an already-approved transfer draft within the 48-hour matching window.
+ *
+ * When `entries` are supplied, requires the linked transfer JournalEntry to exist and
+ * remain non-voided (`!isVoided` and `entryType === 'transfer'`), so voided transfers or
+ * restored snapshots without that entry do not falsely block review.
+ * When `postings` are supplied, verifies actual transfer source/destination accounts.
+ */
+export function findMatchedApprovedTransferCounterpart(params: {
+  draft: FinanceSmsDraft;
+  allDrafts: FinanceSmsDraft[];
+  accounts?: Account[];
+  entries?: JournalEntry[];
+  postings?: Posting[];
+  selectedAccountId?: string;
+}): MatchedApprovedTransferCounterpart | null {
+  const { draft, allDrafts, accounts = [], entries, postings, selectedAccountId } = params;
+  if (
+    draft.status !== 'needs_review' ||
+    draft.isNonLedgerNotice ||
+    draft.principalCents <= 0 ||
+    (draft.direction !== 'incoming' && draft.direction !== 'outgoing')
+  ) {
+    return null;
+  }
+
+  for (const other of allDrafts) {
+    if (other.id === draft.id) continue;
+    if (other.status !== 'approved' || other.isNonLedgerNotice) continue;
+    if (other.suggestedType !== 'transfer') continue;
+    const approvedEntryId = other.approvedEntryId?.trim();
+    if (!approvedEntryId) continue;
+    if (other.principalCents !== draft.principalCents) continue;
+    if (!areDraftsWithin48Hours(draft, other)) continue;
+
+    const oppositeDirection =
+      (other.direction === 'outgoing' && draft.direction === 'incoming') ||
+      (other.direction === 'incoming' && draft.direction === 'outgoing');
+    if (!oppositeDirection) continue;
+
+    if (entries) {
+      const linkedEntry = entries.find((e) => e.id === approvedEntryId);
+      if (!linkedEntry || linkedEntry.isVoided || linkedEntry.entryType !== 'transfer') {
+        continue;
+      }
+    }
+
+    const postingAccounts = postings
+      ? extractTransferAccountsFromPostings(approvedEntryId, postings)
+      : undefined;
+
+    const candidateAccountIds = new Set<string>();
+    if (draft.suggestedAccountId?.trim()) {
+      candidateAccountIds.add(draft.suggestedAccountId.trim());
+    }
+    if (selectedAccountId?.trim()) {
+      candidateAccountIds.add(selectedAccountId.trim());
+    }
+
+    const matchesWithTargetAcc = (targetAccId?: string): boolean => {
+      if (other.direction === 'outgoing') {
+        const srcId = postingAccounts?.sourceAccountId ?? other.suggestedAccountId;
+        const dstId =
+          postingAccounts?.destinationAccountId ?? other.reviewedDestinationAccountId;
+        if (srcId && targetAccId && srcId === targetAccId) {
+          return false;
+        }
+        if (!targetAccId && dstId && accounts.length > 0) {
+          const destAcc = accounts.find((a) => a.id === dstId);
+          if (destAcc?.subType === 'savings_vault') {
+            return false;
+          }
+        }
+        return hasExplicitProviderOrAccountCorrespondence({
+          outDraft: other,
+          inDraft: draft,
+          outEffectiveType: 'transfer',
+          outSrcId: srcId,
+          outDstId: dstId,
+          inAccId: targetAccId,
+          accounts,
+        });
+      }
+
+      const srcId = postingAccounts?.sourceAccountId;
+      const dstId = postingAccounts?.destinationAccountId ?? other.suggestedAccountId;
+      if (dstId && targetAccId && dstId === targetAccId) {
+        return false;
+      }
+      if (srcId && targetAccId) {
+        return srcId === targetAccId;
+      }
+      return hasExplicitProviderOrAccountCorrespondence({
+        outDraft: draft,
+        inDraft: other,
+        outEffectiveType: 'transfer',
+        outSrcId: targetAccId,
+        outDstId: dstId,
+        inAccId: other.suggestedAccountId,
+        accounts,
+      });
+    };
+
+    const matched =
+      candidateAccountIds.size > 0
+        ? Array.from(candidateAccountIds).some((accId) => matchesWithTargetAcc(accId))
+        : matchesWithTargetAcc(undefined);
+
+    if (matched) {
+      return {
+        approvedDraft: other,
+        approvedEntryId,
+        sourceAccountId: postingAccounts?.sourceAccountId ?? other.suggestedAccountId,
+        destinationAccountId:
+          postingAccounts?.destinationAccountId ?? other.reviewedDestinationAccountId,
+      };
+    }
+  }
+
+  return null;
+}
+
 /**
  * Classifies whether a parsed SMS draft needs user clarification or extra caution
  * before approval (missing account/destination, unclear type/direction, amount mismatch,
- * estimated date, POS notice, or possible duplicate/transfer pair).
+ * estimated date, POS notice, already-approved transfer counterpart, or possible duplicate/pair).
  */
 export function classifySmsDraftReviewIssues(params: {
   draft: FinanceSmsDraft;
@@ -398,6 +555,9 @@ export function classifySmsDraftReviewIssues(params: {
   selectedType?: FinanceSmsDraft['suggestedType'];
   selectedAccountId?: string;
   selectedDestinationAccountId?: string;
+  accounts?: Account[];
+  entries?: JournalEntry[];
+  postings?: Posting[];
 }): SmsDraftReviewIssueSummary {
   const { draft, allDrafts } = params;
   const effectiveType = params.selectedType ?? draft.suggestedType;
@@ -436,6 +596,15 @@ export function classifySmsDraftReviewIssues(params: {
     warnings.push('Date was estimated from import time. Confirm the transaction date.');
   }
 
+  const matchedApprovedTransfer = findMatchedApprovedTransferCounterpart({
+    draft,
+    allDrafts,
+    accounts: params.accounts,
+    entries: params.entries,
+    postings: params.postings,
+    selectedAccountId: effectiveAccountId,
+  });
+
   const isMatchedCompleteTransfer =
     !nonLedgerNotice &&
     effectiveType === 'transfer' &&
@@ -444,13 +613,32 @@ export function classifySmsDraftReviewIssues(params: {
     !uncertainTypeOrDirection;
 
   let possiblePairOrDuplicateTitle: string | undefined;
-  if (!nonLedgerNotice && draft.principalCents > 0) {
+  let isMatchedApprovedTransferCounterpart = false;
+  let linkedApprovedDraftId: string | undefined;
+  let linkedApprovedEntryId: string | undefined;
+
+  if (matchedApprovedTransfer) {
+    isMatchedApprovedTransferCounterpart = true;
+    linkedApprovedDraftId = matchedApprovedTransfer.approvedDraft.id;
+    linkedApprovedEntryId = matchedApprovedTransfer.approvedEntryId;
+    const otherLabel =
+      SMS_PROVIDER_LABELS[matchedApprovedTransfer.approvedDraft.provider] ||
+      matchedApprovedTransfer.approvedDraft.provider.toUpperCase();
+    possiblePairOrDuplicateTitle = `Already recorded by an already-approved ${otherLabel} transfer (${matchedApprovedTransfer.approvedEntryId}). Ignore this alert to remove it from Inbox without posting a duplicate.`;
+    warnings.push(possiblePairOrDuplicateTitle);
+  } else if (!nonLedgerNotice && draft.principalCents > 0) {
     const candidate = allDrafts.find((other) => {
       if (other.id === draft.id || other.status === 'dismissed' || other.isNonLedgerNotice) {
         return false;
       }
       if (other.principalCents !== draft.principalCents) return false;
       if (!areDraftsWithin48Hours(draft, other)) return false;
+      if (other.status === 'approved' && other.approvedEntryId && params.entries) {
+        const linked = params.entries.find((e) => e.id === other.approvedEntryId);
+        if (linked?.isVoided) {
+          return false;
+        }
+      }
       const oppositeDirection =
         (draft.direction === 'outgoing' && other.direction === 'incoming') ||
         (draft.direction === 'incoming' && other.direction === 'outgoing');
@@ -501,6 +689,7 @@ export function classifySmsDraftReviewIssues(params: {
   const canQuickApprove =
     (draft.status === 'needs_review' || draft.status === 'unrecognized') &&
     !nonLedgerNotice &&
+    !isMatchedApprovedTransferCounterpart &&
     effectiveType !== 'unknown' &&
     draft.principalCents > 0 &&
     !missingAccount &&
@@ -526,6 +715,9 @@ export function classifySmsDraftReviewIssues(params: {
     estimatedDate,
     nonLedgerNotice,
     possiblePairOrDuplicateTitle,
+    isMatchedApprovedTransferCounterpart,
+    ...(linkedApprovedDraftId ? { linkedApprovedDraftId } : {}),
+    ...(linkedApprovedEntryId ? { linkedApprovedEntryId } : {}),
     warnings,
     severity,
     shouldAutoExpandEdit: false,

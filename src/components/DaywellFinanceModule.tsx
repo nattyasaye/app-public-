@@ -2759,6 +2759,8 @@ export function DaywellFinanceModule({
         drafts={smsDrafts}
         accounts={accounts}
         categories={categories}
+        entries={entries}
+        postings={postings}
         onClose={() => setSmsDraftsOpen(false)}
         onImportMessages={handleImportSmsMessages}
         onUpdateDraftReview={handleUpdateSmsDraftReview}

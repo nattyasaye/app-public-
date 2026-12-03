@@ -413,6 +413,24 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
       return;
     }
 
+    final liveState = widget.controller.state;
+    final matchedApproved =
+        FinanceReconciliationHelper.findMatchedApprovedTransferCounterpart(
+      draft: draft,
+      allDrafts: liveState.smsDrafts,
+      accounts: liveState.accounts,
+      entries: liveState.entries,
+      postings: liveState.postings,
+      selectedAccountId: values.accountId,
+    );
+    if (matchedApproved != null) {
+      setState(() {
+        _draftErrors[draft.id] =
+            'Already recorded by approved ${matchedApproved.approvedDraft.provider.displayName} transfer (${matchedApproved.approvedEntryId}). Ignore this alert instead of creating a duplicate.';
+      });
+      return;
+    }
+
     setState(() {
       _isBusy = true;
       _draftErrors.remove(draft.id);
@@ -621,6 +639,9 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
             selectedType: vals.finalType,
             selectedAccountId: vals.accountId,
             selectedDestinationAccountId: vals.destinationAccountId,
+            accounts: state.accounts,
+            entries: state.entries,
+            postings: state.postings,
           );
           if (issues.severity == SmsDraftReviewSeverity.actionRequired ||
               issues.severity == SmsDraftReviewSeverity.duplicateOrPair ||
@@ -1275,6 +1296,16 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
             .firstOrNull
             ?.name ??
         'Destination account';
+    final liveState = widget.controller.state;
+    final matchedApprovedInEdit =
+        FinanceReconciliationHelper.findMatchedApprovedTransferCounterpart(
+      draft: draft,
+      allDrafts: liveState.smsDrafts,
+      accounts: allAccounts,
+      entries: liveState.entries,
+      postings: liveState.postings,
+      selectedAccountId: working.accountId,
+    );
 
     return Container(
       padding: const EdgeInsets.all(SharedDesignTokens.spacingCompact),
@@ -1531,6 +1562,13 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
               },
             ),
           ],
+          if (matchedApprovedInEdit != null) ...[
+            const SizedBox(height: SharedDesignTokens.spacingSm),
+            Text(
+              'Linked to approved transfer (${matchedApprovedInEdit.approvedEntryId}). Save keeps local notes only; approval is disabled to prevent duplicate posting.',
+              style: textTheme.bodySmall?.copyWith(color: semantic.textSecondary),
+            ),
+          ],
           const SizedBox(height: SharedDesignTokens.spacingCompact),
           Wrap(
             alignment: WrapAlignment.end,
@@ -1573,7 +1611,7 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                 variant: DaywellButtonVariant.primary,
                 size: DaywellButtonSize.compact,
                 leadingIcon: Icons.check,
-                onPressed: _isBusy
+                onPressed: (_isBusy || matchedApprovedInEdit != null)
                     ? null
                     : () => _executeApprove(
                           draft,
@@ -1888,14 +1926,19 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
       transferableAccounts: transferableAccounts,
       categories: categories,
     );
+    final liveState = widget.controller.state;
     final issues = FinanceReconciliationHelper.classifyDraftIssues(
       draft: draft,
       allDrafts: allDrafts,
       selectedType: values.finalType,
       selectedAccountId: values.accountId,
       selectedDestinationAccountId: values.destinationAccountId,
+      accounts: allAccounts,
+      entries: liveState.entries,
+      postings: liveState.postings,
     );
     final hasBlockingIssue = !issues.canQuickApprove ||
+        issues.isMatchedApprovedTransferCounterpart ||
         values.finalType == null ||
         values.finalType == SmsSuggestedTransactionType.unknown ||
         values.accountId == null ||
@@ -1907,7 +1950,9 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
     final isEditing = _editingDraftId == draft.id;
     final draftError = _draftErrors[draft.id];
     final (statusLabel, statusTone) = _statusBadgeMeta(draft.status);
-    final (sevLabel, sevTone) = _severityBadgeMeta(issues.severity);
+    final (sevLabel, sevTone) = issues.isMatchedApprovedTransferCounterpart
+        ? ('Already recorded', DaywellStatusTone.info)
+        : _severityBadgeMeta(issues.severity);
 
     final typeText = switch (values.finalType) {
       SmsSuggestedTransactionType.expense => 'Expense',
@@ -2017,12 +2062,14 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
               tone: issues.severity == SmsDraftReviewSeverity.info
                   ? DaywellStatusTone.info
                   : DaywellStatusTone.warning,
-              title: switch (issues.severity) {
-                SmsDraftReviewSeverity.duplicateOrPair =>
-                  'Possible duplicate or matching alert',
-                SmsDraftReviewSeverity.info => 'Note',
-                _ => 'Needs your input before approving',
-              },
+              title: issues.isMatchedApprovedTransferCounterpart
+                  ? 'Already recorded by an approved transfer'
+                  : switch (issues.severity) {
+                      SmsDraftReviewSeverity.duplicateOrPair =>
+                        'Possible duplicate or matching alert',
+                      SmsDraftReviewSeverity.info => 'Note',
+                      _ => 'Needs your input before approving',
+                    },
               message: issues.warnings.join(' '),
             ),
           ] else if (draft.parseNotes != null &&
@@ -2126,6 +2173,9 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                     onPressed: (_isBusy || hasBlockingIssue)
                         ? null
                         : () {
+                            if (issues.isMatchedApprovedTransferCounterpart) {
+                              return;
+                            }
                             if (issues.severity ==
                                 SmsDraftReviewSeverity.duplicateOrPair) {
                               setState(

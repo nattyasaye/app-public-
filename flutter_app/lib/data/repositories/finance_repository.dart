@@ -8,6 +8,7 @@ import 'package:uuid/uuid.dart';
 import '../../core/date/shared_date.dart';
 import '../../core/interfaces/platform_service_interfaces.dart';
 import '../../domain/finance/finance_contracts.dart';
+import '../../domain/finance/finance_reconciliation.dart';
 import '../../domain/finance/recurring_engine.dart';
 import '../database/app_database.dart';
 import '../database/database_persistence_coordinator.dart';
@@ -5194,6 +5195,45 @@ class DriftFinanceRepository implements IFinanceRepository {
       );
       if (validationError != null) {
         throw DoubleEntryValidationError(validationError);
+      }
+
+      final allDraftRows = await _db.select(_db.smsDraftsTable).get();
+      final allDrafts = allDraftRows
+          .map(
+            (r) => _mapSmsDraftRow(
+              r,
+              isDateEstimated: estimatedIds.contains(r.id),
+              reviewEdit: reviewEdits[r.id],
+            ),
+          )
+          .toList(growable: false);
+      final hasApprovedTransferCandidate = allDrafts.any(
+        (other) =>
+            other.id != draft.id &&
+            other.status == SmsDraftStatus.approved &&
+            other.suggestedType == SmsSuggestedTransactionType.transfer &&
+            other.approvedEntryId != null &&
+            other.approvedEntryId!.trim().isNotEmpty,
+      );
+      if (hasApprovedTransferCandidate) {
+        final allAccounts =
+            await getAccounts(includeArchived: true, includeSystem: true);
+        final allEntries = await getJournalEntries();
+        final allPostings = await getPostings();
+        final matchedApproved =
+            FinanceReconciliationHelper.findMatchedApprovedTransferCounterpart(
+          draft: draft,
+          allDrafts: allDrafts,
+          accounts: allAccounts,
+          entries: allEntries,
+          postings: allPostings,
+          selectedAccountId: accountId,
+        );
+        if (matchedApproved != null) {
+          throw DoubleEntryValidationError(
+            'This SMS alert is already represented by approved ${matchedApproved.approvedDraft.provider.displayName} transfer (${matchedApproved.approvedEntryId}). Ignore it instead of posting a duplicate transaction.',
+          );
+        }
       }
 
       await V6LedgerMigrator.ensureSystemControlAccounts(_db);

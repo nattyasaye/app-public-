@@ -1,5 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import JSZip from 'jszip';
 import {
   Account,
@@ -50,6 +52,7 @@ import {
 } from './financeReconciliation';
 import { SharedStateBridge } from '../services/sharedStateBridge';
 import { DataPortabilityService } from '../services/dataPortabilityService';
+import { FinanceSmsDraftsModal } from '../components/finance/FinanceSmsDraftsModal';
 
 function withMockBrowserStorage(
   fn: (store: Map<string, string>) => void | Promise<void>
@@ -1599,6 +1602,224 @@ describe('STAGE 5 — FINANCE SMS DRAFT FOUNDATION & PROVIDER PARSERS', () => {
       assert.throws(() => {
         FinanceSmsService.restoreDraft({ draftId: restored.id });
       }, /cannot be restored/i);
+    });
+  });
+
+  it('10. Stage SMS-UX-B safety: approved matched transfer locks counterpart across UI/service/restore and isolates backups', async () => {
+    await withMockBrowserStorage((store) => {
+      const accounts = makeTestAccounts();
+      const categories = makeTestCategories();
+      store.set('daywell_accounts', JSON.stringify(accounts));
+      store.set('daywell_categories', JSON.stringify(categories));
+      store.set('daywell_journal_entries', '[]');
+      store.set('daywell_postings', '[]');
+      store.set('daywell_finance_transactions', '[]');
+      store.set('daywell_transactions', '[]');
+      store.set('daywell_savings_goals', '[]');
+
+      const preApprovalBackupJson = SharedStateBridge.exportToAndroidJson();
+
+      const cbeSms =
+        'You have successfully transferred ETB 1,000.00 from account 1****5678 to account 1****8888 (My Wallet). Service charge of ETB 0.50 and VAT(15%) of ETB 0.08 with total of ETB 1,000.58. Your current balance is ETB 18,999.42. https://apps.cbe.com.et:100/?id=FT26331SAFE1';
+      const telebirrSms =
+        'You have received ETB 1,000.00 from Wallet Transfer (1****5678) on 22/11/2026 12:02:00. Your transaction number is TB26331SAFE2. Your current E-Money Account balance is ETB 6,000.00.';
+      const unrelatedBoaCredit =
+        'Your account 1****4321 was credited with ETB 1,000.00 by Payroll. Available Balance: ETB 16,000.00. https://cs.bankofabyssinia.com/slip/?trx=FT26331BOA99';
+
+      const imp = FinanceSmsService.importSmsMessages({
+        rawMessages: [cbeSms, telebirrSms, unrelatedBoaCredit],
+        receivedAtUtc: '2026-11-22T09:05:00.000Z',
+        accounts,
+        categories,
+      });
+      assert.strictEqual(imp.summary.importedCount, 3);
+      const cbeLeg = imp.summary.importedDrafts.find((d) => d.provider === 'cbe')!;
+      const tbLeg = imp.summary.importedDrafts.find((d) => d.provider === 'telebirr')!;
+      const boaCredit = imp.summary.importedDrafts.find((d) => d.provider === 'boa')!;
+
+      const approval = FinanceSmsService.approveDraftAtomically({
+        draftId: cbeLeg.id,
+        finalType: 'transfer',
+        accountId: 'acc-cbe',
+        destinationAccountId: 'acc-telebirr',
+        feeCategoryId: 'cat-fees',
+        occurrenceDate: '2026-11-22',
+        description: 'Move funds to Telebirr',
+        accounts,
+        categories,
+        entries: [],
+        postings: [],
+        simpleTransactions: [],
+        savingsGoals: [],
+      });
+      assert.strictEqual(approval.entries.length, 1);
+      assert.strictEqual(approval.result.entry.entryType, 'transfer');
+
+      const reloadedDrafts = FinanceSmsService.loadDrafts();
+      const tbCounterpart = reloadedDrafts.find((d) => d.id === tbLeg.id)!;
+      assert.strictEqual(tbCounterpart.status, 'needs_review');
+
+      // Issue classifier recognizes counterpart as already represented by approved transfer
+      const tbIssues = classifySmsDraftReviewIssues({
+        draft: tbCounterpart,
+        allDrafts: reloadedDrafts,
+        accounts,
+        entries: approval.entries,
+        postings: approval.postings,
+      });
+      assert.strictEqual(tbIssues.isMatchedApprovedTransferCounterpart, true);
+      assert.strictEqual(tbIssues.linkedApprovedDraftId, cbeLeg.id);
+      assert.strictEqual(tbIssues.linkedApprovedEntryId, approval.result.entry.id);
+      assert.strictEqual(tbIssues.canQuickApprove, false);
+      assert.strictEqual(tbIssues.severity, 'duplicate_or_pair');
+      assert.ok(tbIssues.possiblePairOrDuplicateTitle?.includes(approval.result.entry.id));
+
+      // Unrelated same-amount credit on BOA is NOT treated as counterpart to CBE -> Telebirr transfer
+      const boaIssues = classifySmsDraftReviewIssues({
+        draft: reloadedDrafts.find((d) => d.id === boaCredit.id)!,
+        allDrafts: reloadedDrafts,
+        accounts,
+        entries: approval.entries,
+        postings: approval.postings,
+      });
+      assert.strictEqual(boaIssues.isMatchedApprovedTransferCounterpart, false);
+
+      // Direct service bypass attempts MUST throw DoubleEntryValidationError and create zero new entries
+      assert.throws(() => {
+        FinanceSmsService.approveDraftAtomically({
+          draftId: tbCounterpart.id,
+          finalType: 'income',
+          accountId: 'acc-telebirr',
+          categoryId: 'cat-salary',
+          occurrenceDate: '2026-11-22',
+          description: 'Bypass duplicate income',
+          accounts,
+          categories,
+          entries: approval.entries,
+          postings: approval.postings,
+          simpleTransactions: approval.simpleTransactions,
+          savingsGoals: approval.savingsGoals,
+        });
+      }, DoubleEntryValidationError);
+      assert.throws(() => {
+        FinanceSmsService.approveDraft({
+          draftId: tbCounterpart.id,
+          finalType: 'transfer',
+          accountId: 'acc-telebirr',
+          destinationAccountId: 'acc-boa',
+          occurrenceDate: '2026-11-22',
+          description: 'Bypass duplicate transfer',
+          accounts,
+          categories,
+        });
+      }, DoubleEntryValidationError);
+      assert.strictEqual(
+        (JSON.parse(store.get('daywell_journal_entries')!) as JournalEntry[]).length,
+        1
+      );
+
+      // UI renders 'Already recorded' status badge + banner and disables Approve for counterpart
+      const modalHtml = renderToStaticMarkup(
+        React.createElement(FinanceSmsDraftsModal, {
+          isOpen: true,
+          drafts: reloadedDrafts,
+          accounts,
+          categories,
+          entries: approval.entries,
+          postings: approval.postings,
+          onClose: () => {},
+          onImportMessages: () => ({
+            importedCount: 0,
+            unrecognizedCount: 0,
+            duplicateCount: 0,
+            ignoredCount: 0,
+            importedDrafts: [],
+            duplicateMatches: [],
+            ignoredReasons: [],
+          }),
+          onUpdateDraftReview: () => ({ ok: true }),
+          onDismissDraft: () => ({ ok: true }),
+          onApproveDraft: () => ({ ok: true }),
+        })
+      );
+      assert.ok(modalHtml.includes('Already recorded'));
+      assert.ok(modalHtml.includes('Already recorded by an approved transfer'));
+
+      // Ignoring and restoring counterpart keeps it linked and blocked without re-enabling posting
+      FinanceSmsService.dismissDraft({ draftId: tbCounterpart.id });
+      const { updatedDraft: restoredCounterpart } = FinanceSmsService.restoreDraft({
+        draftId: tbCounterpart.id,
+      });
+      assert.strictEqual(restoredCounterpart.status, 'needs_review');
+      const restoredIssues = classifySmsDraftReviewIssues({
+        draft: restoredCounterpart,
+        allDrafts: FinanceSmsService.loadDrafts(),
+        accounts,
+        entries: approval.entries,
+        postings: approval.postings,
+      });
+      assert.strictEqual(restoredIssues.isMatchedApprovedTransferCounterpart, true);
+      assert.strictEqual(restoredIssues.canQuickApprove, false);
+      assert.throws(() => {
+        FinanceSmsService.approveDraftAtomically({
+          draftId: restoredCounterpart.id,
+          finalType: 'income',
+          accountId: 'acc-telebirr',
+          categoryId: 'cat-salary',
+          occurrenceDate: '2026-11-22',
+          description: 'Restore then bypass',
+          accounts,
+          categories,
+          entries: approval.entries,
+          postings: approval.postings,
+          simpleTransactions: approval.simpleTransactions,
+          savingsGoals: approval.savingsGoals,
+        });
+      }, DoubleEntryValidationError);
+
+      // Re-importing the same raw SMS strings creates 0 new drafts
+      const reimport = FinanceSmsService.importSmsMessages({
+        rawMessages: [cbeSms, telebirrSms],
+        receivedAtUtc: '2026-11-23T09:05:00.000Z',
+        accounts,
+        categories,
+      });
+      assert.strictEqual(reimport.summary.importedCount, 0);
+      assert.strictEqual(reimport.summary.duplicateCount, 2);
+
+      // Canonical snapshot export excludes daywell_finance_sms_drafts, and if the approved entry is voided
+      // or absent after restoring an older snapshot, the counterpart lock clears without touching the ledger
+      const exportedJson = SharedStateBridge.exportToAndroidJson();
+      assert.strictEqual(exportedJson.includes('TB26331SAFE2'), false);
+      assert.strictEqual(exportedJson.includes(FINANCE_SMS_DRAFTS_STORAGE_KEY), false);
+
+      const voidedEntries: JournalEntry[] = approval.entries.map((e) => ({
+        ...e,
+        isVoided: true,
+      }));
+      const issuesAfterVoid = classifySmsDraftReviewIssues({
+        draft: restoredCounterpart,
+        allDrafts: FinanceSmsService.loadDrafts(),
+        accounts,
+        entries: voidedEntries,
+        postings: approval.postings,
+      });
+      assert.strictEqual(issuesAfterVoid.isMatchedApprovedTransferCounterpart, false);
+
+      // Simulate restoring an older canonical backup via SharedStateBridge without the approved entry
+      SharedStateBridge.importFromAndroidJson(preApprovalBackupJson);
+      const issuesAfterOlderRestore = classifySmsDraftReviewIssues({
+        draft: restoredCounterpart,
+        allDrafts: FinanceSmsService.loadDrafts(),
+        accounts,
+        entries: [],
+        postings: [],
+      });
+      assert.strictEqual(issuesAfterOlderRestore.isMatchedApprovedTransferCounterpart, false);
+      assert.strictEqual(
+        (JSON.parse(store.get('daywell_journal_entries')!) as JournalEntry[]).length,
+        0
+      );
     });
   });
 });
