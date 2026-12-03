@@ -346,6 +346,9 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
     final clearPayee =
         values.finalType != SmsSuggestedTransactionType.transfer &&
             cleanPayee.isEmpty;
+    final clearCategory =
+        values.finalType != SmsSuggestedTransactionType.transfer &&
+            (values.categoryId == null || values.categoryId!.trim().isEmpty);
 
     final updated = await widget.controller.updateSmsDraftReview(
       draftId: draft.id,
@@ -357,10 +360,7 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
           values.finalType == SmsSuggestedTransactionType.transfer
               ? null
               : values.categoryId,
-      clearSuggestedCategoryId:
-          values.finalType != SmsSuggestedTransactionType.transfer &&
-              (values.categoryId == null ||
-                  values.categoryId!.trim().isEmpty),
+      clearSuggestedCategoryId: clearCategory,
       reviewedDestinationAccountId: values.destinationAccountId,
       clearReviewedDestinationAccountId: clearDest,
       reviewedFeeCategoryId: feesCents > 0 ? values.feeCategoryId : null,
