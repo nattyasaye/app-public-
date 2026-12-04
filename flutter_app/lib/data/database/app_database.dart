@@ -8,6 +8,7 @@ import '../../core/date/shared_date.dart';
 import '../../core/interfaces/platform_service_interfaces.dart';
 import '../../core/shared_foundation_core.dart';
 import '../../domain/finance/double_entry_engine.dart';
+import '../../domain/notes/note_document_codec.dart';
 import 'tables.dart';
 import 'v6_ledger_migrator.dart';
 import 'v7_ledger_hardener.dart';
@@ -51,7 +52,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase([QueryExecutor? e]) : super(e ?? _openConnection());
 
   @override
-  int get schemaVersion => 14;
+  int get schemaVersion => 15;
 
   @override
   MigrationStrategy get migration {
@@ -675,6 +676,40 @@ class AppDatabase extends _$AppDatabase {
           if (fkViolations.isNotEmpty) {
             throw LedgerMigrationException(
               'Schema v14 upgrade aborted due to foreign key violations '
+              '(${fkViolations.length} row(s)).',
+            );
+          }
+        }
+        if (from < 15) {
+          // Schema v14 -> v15: Transactional, idempotent migration of legacy
+          // Markdown/plain-text Notes.content into canonical AppFlowy Document
+          // JSON while preserving all IDs, metadata, flags, links, and dates.
+          final noteRows =
+              await customSelect('SELECT id, content FROM notes').get();
+          for (final row in noteRows) {
+            final noteId = row.read<String>('id');
+            final rawContent = row.read<String>('content');
+            if (NoteDocumentCodec.isCanonicalDocumentJson(rawContent)) {
+              continue;
+            }
+            final canonicalJson =
+                NoteDocumentCodec.ensureDocumentJson(rawContent);
+            await customUpdate(
+              'UPDATE notes SET content = ? WHERE id = ?',
+              variables: <Variable<Object>>[
+                Variable.withString(canonicalJson),
+                Variable.withString(noteId),
+              ],
+              updates: {notes},
+              updateKind: UpdateKind.update,
+            );
+          }
+
+          final fkViolations =
+              await customSelect('PRAGMA foreign_key_check').get();
+          if (fkViolations.isNotEmpty) {
+            throw LedgerMigrationException(
+              'Schema v15 upgrade aborted due to foreign key violations '
               '(${fkViolations.length} row(s)).',
             );
           }

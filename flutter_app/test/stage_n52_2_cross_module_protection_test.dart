@@ -12,6 +12,7 @@ import 'package:personal_management_app/data/repositories/calendar_repository.da
 import 'package:personal_management_app/data/repositories/notes_repository.dart';
 import 'package:personal_management_app/data/repositories/projects_repository.dart';
 import 'package:personal_management_app/data/repositories/tasks_repository.dart';
+import 'package:personal_management_app/domain/notes/note_document_codec.dart';
 import 'package:personal_management_app/ui/screens/calendar_view.dart';
 import 'package:personal_management_app/ui/screens/notes_view.dart';
 import 'package:personal_management_app/ui/screens/tasks_view.dart';
@@ -176,7 +177,14 @@ void main() {
         expect(confirmed?.tags, const ['board']);
         expect(confirmed?.isPinned, isTrue);
         expect(confirmed?.isFavorite, isTrue);
-        expect(confirmed?.content, 'Check [[Q2 Forecast]]');
+        expect(
+          NoteDocumentCodec.isCanonicalDocumentJson(confirmed?.content),
+          isTrue,
+        );
+        expect(
+          NoteDocumentCodec.toMarkdown(confirmed?.content),
+          'Check [[Q2 Forecast]]',
+        );
       },
     );
 
@@ -356,7 +364,14 @@ void main() {
         expect(replaced.linkedId, 'task-primary');
         expect(replaced.projectId, 'proj-core');
         expect(replaced.tags, const ['arch']);
-        expect(replaced.content, 'Verify constraints');
+        expect(
+          NoteDocumentCodec.isCanonicalDocumentJson(replaced.content),
+          isTrue,
+        );
+        expect(
+          NoteDocumentCodec.toMarkdown(replaced.content),
+          'Verify constraints',
+        );
 
         // Re-open Link Existing and tap existing Task->Task candidate -> links immediately WITHOUT confirmation dialog
         await tester.ensureVisible(find.text('Link Existing'));

@@ -164,7 +164,7 @@ void main() {
         expect(importReport.restoredRecordCounts['calendarEvents'], 1);
 
         final exported = await coordinator.exportSnapshot();
-        expect(exported['databaseSchemaVersion'], 14);
+        expect(exported['databaseSchemaVersion'], 15);
         final exportedEvents =
             (exported['calendarEvents'] as List).cast<Map<String, dynamic>>();
         expect(exportedEvents, hasLength(1));

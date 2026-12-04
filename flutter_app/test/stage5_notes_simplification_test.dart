@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:personal_management_app/application/notes/notes_controller.dart';
 import 'package:personal_management_app/core/theme/daywell_theme.dart';
 import 'package:personal_management_app/data/repositories/notes_repository.dart';
+import 'package:personal_management_app/domain/notes/note_document_codec.dart';
 import 'package:personal_management_app/ui/screens/notes_view.dart';
 import 'package:personal_management_app/ui/widgets/notes/appflowy_markdown_codec.dart';
 import 'package:personal_management_app/ui/widgets/notes/note_markdown_preview.dart';
@@ -154,8 +155,14 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('Saved'), findsOneWidget);
         expect(
-          repo.store['note-5b-1']?.content,
-          '## Reading\n- [x] Chapter 4 notes\n\nCalm focus.',
+          NoteDocumentCodec.isCanonicalDocumentJson(
+            repo.store['note-5b-1']?.content,
+          ),
+          isTrue,
+        );
+        expect(
+          NoteDocumentCodec.toMarkdown(repo.store['note-5b-1']?.content),
+          '## Reading\n\n- [x] Chapter 4 notes\n\nCalm focus.',
         );
 
         // Enter inline editing smoothly via Edit text -> contextual toolbar appears
@@ -178,7 +185,13 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.byType(NoteMarkdownPreview), findsOneWidget);
         expect(
-          repo.store['note-5b-1']?.content,
+          NoteDocumentCodec.isCanonicalDocumentJson(
+            repo.store['note-5b-1']?.content,
+          ),
+          isTrue,
+        );
+        expect(
+          NoteDocumentCodec.toMarkdown(repo.store['note-5b-1']?.content),
           '## Reading\n\n- [x] Chapter 4 notes\n\nCalm focus and summary.',
         );
         expect(tester.takeException(), isNull);
@@ -258,7 +271,15 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(
-          repo.store['note-5b-dispose']?.content,
+          NoteDocumentCodec.isCanonicalDocumentJson(
+            repo.store['note-5b-dispose']?.content,
+          ),
+          isTrue,
+        );
+        expect(
+          NoteDocumentCodec.toMarkdown(
+            repo.store['note-5b-dispose']?.content,
+          ),
           'Initial line\n\nPending edit before exit',
         );
         expect(tester.takeException(), isNull);

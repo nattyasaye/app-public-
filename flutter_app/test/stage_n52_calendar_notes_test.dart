@@ -15,6 +15,7 @@ import 'package:personal_management_app/data/repositories/notes_repository.dart'
 import 'package:personal_management_app/data/repositories/search_repository.dart';
 import 'package:personal_management_app/data/repositories/tasks_repository.dart';
 import 'package:personal_management_app/domain/notes/calendar_notes_helpers.dart';
+import 'package:personal_management_app/domain/notes/note_document_codec.dart';
 import 'package:personal_management_app/ui/screens/calendar_view.dart';
 import 'package:personal_management_app/ui/screens/notes_view.dart';
 
@@ -533,7 +534,14 @@ void main() {
         expect(reassigned?.tags, const ['tax', 'q1']);
         expect(reassigned?.isPinned, isTrue);
         expect(reassigned?.isFavorite, isTrue);
-        expect(reassigned?.content, 'Verify [[Receipt Archive]]');
+        expect(
+          NoteDocumentCodec.isCanonicalDocumentJson(reassigned?.content),
+          isTrue,
+        );
+        expect(
+          NoteDocumentCodec.toMarkdown(reassigned?.content),
+          'Verify [[Receipt Archive]]',
+        );
 
         // Archiving then restoring note retains its Calendar link
         await notesCtrl.toggleArchive(taskNote.id);

@@ -14,11 +14,22 @@ class SharedFoundationBridge {
   static const String appVersion = '1.0.2+3';
 
   /// Exports the complete authoritative SQLite database snapshot as canonical
-  /// JSON, preserving life Goals, goalId links, double-entry ledger, and multi-day events.
+  /// JSON, preserving life Goals, goalId links, double-entry ledger, multi-day
+  /// events, and canonical AppFlowy Document JSON notes for lossless restore.
   static Future<String> exportCanonicalSnapshotJson(
     AppStateManager state,
   ) async {
     final snapshot = await state.exportSnapshot();
+    return const JsonEncoder.withIndent('  ').convert(snapshot);
+  }
+
+  /// Exports the authoritative SQLite snapshot tailored for Web Preview
+  /// exchange: converts canonical AppFlowy Document JSON note bodies into
+  /// clean Markdown/plain text so Web Notes never ingests raw document JSON.
+  static Future<String> exportForWebExchangeJson(
+    AppStateManager state,
+  ) async {
+    final snapshot = await state.exportWebExchangeSnapshot();
     return const JsonEncoder.withIndent('  ').convert(snapshot);
   }
 
@@ -58,8 +69,7 @@ class SharedFoundationBridge {
       'savingsGoals': state.financeController.state.savingsGoals
           .map((g) => g.toJson())
           .toList(),
-      'notes':
-          state.notesController.state.notes.map((n) => n.toJson()).toList(),
+      'notes': state.exportNotesForWebExchange(),
       'inboxItems':
           state.inboxController.state.items.map((i) => i.toJson()).toList(),
       'calendarEvents':

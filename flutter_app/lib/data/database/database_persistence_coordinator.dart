@@ -9,6 +9,7 @@ import '../../core/snapshot_version_policy.dart';
 import '../../domain/calendar/calendar_models.dart';
 import '../../domain/daily_rhythm/daily_rhythm_models.dart';
 import '../../domain/finance/double_entry_engine.dart';
+import '../../domain/notes/note_document_codec.dart';
 import '../../domain/projects/project_models.dart';
 import '../../domain/projects/project_validation_service.dart';
 import 'app_database.dart';
@@ -566,6 +567,28 @@ class DatabasePersistenceCoordinator {
     };
   }
 
+  /// Exports the full canonical snapshot with note bodies projected to Markdown
+  /// for Web Preview / external Markdown exchange boundaries while keeping
+  /// [exportSnapshot] lossless (canonical AppFlowy Document JSON).
+  Future<Map<String, dynamic>> exportWebExchangeSnapshot() async {
+    final snapshot = Map<String, dynamic>.from(await exportSnapshot());
+    final rawNotes = snapshot['notes'];
+    if (rawNotes is List) {
+      snapshot['notes'] = rawNotes.map((entry) {
+        if (entry is! Map) return entry;
+        final mapped = Map<String, dynamic>.from(entry);
+        final rawBody = (mapped['content'] ?? mapped['body'] ?? '').toString();
+        final markdownBody = NoteDocumentCodec.toMarkdown(rawBody);
+        mapped['content'] = markdownBody;
+        if (mapped.containsKey('body')) {
+          mapped['body'] = markdownBody;
+        }
+        return mapped;
+      }).toList(growable: false);
+    }
+    return snapshot;
+  }
+
   static const List<String> _nonFinanceSnapshotKeys = <String>[
     'tasks',
     'dailyPlanningEntries',
@@ -812,7 +835,7 @@ class DatabasePersistenceCoordinator {
   static const int legacyOmittedSnapshotFormatVersion = 1;
   static const int minSupportedSnapshotFormatVersion = 1;
   static const int maxSupportedSnapshotFormatVersion = 2;
-  static const int maxSupportedDatabaseSchemaVersion = 14;
+  static const int maxSupportedDatabaseSchemaVersion = 15;
   static const int minSupportedCanonicalSnapshotVersion = 4;
   static const int maxSupportedCanonicalSnapshotVersion = 9;
   static const int legacyOmittedSnapshotVersion = 5;
@@ -2155,9 +2178,10 @@ class DatabasePersistenceCoordinator {
       final ctx = 'notes[$i]';
       final id = _reqUniqueId(n, 'notes', i, noteSeenIds);
       final title = _reqString(n, 'title', ctx, maxLength: 250).trim();
-      final content = _optString(n, 'content', ctx, allowEmpty: true) ??
+      final rawContent = _optString(n, 'content', ctx, allowEmpty: true) ??
           _optString(n, 'body', ctx, allowEmpty: true) ??
           '';
+      final content = NoteDocumentCodec.ensureDocumentJson(rawContent);
       final category = _optString(n, 'category', ctx, allowEmpty: false) ??
           _optString(n, 'folder', ctx, allowEmpty: false) ??
           'general';

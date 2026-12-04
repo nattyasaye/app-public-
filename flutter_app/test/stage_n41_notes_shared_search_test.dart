@@ -11,6 +11,7 @@ import 'package:personal_management_app/data/repositories/inbox_repository.dart'
 import 'package:personal_management_app/data/repositories/notes_repository.dart';
 import 'package:personal_management_app/data/repositories/search_repository.dart';
 import 'package:personal_management_app/data/repositories/tasks_repository.dart';
+import 'package:personal_management_app/domain/notes/note_document_codec.dart';
 import 'package:personal_management_app/ui/screens/notes_view.dart';
 import 'package:personal_management_app/ui/widgets/notes/appflowy_markdown_codec.dart';
 
@@ -496,7 +497,15 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(
-          controller.state.findById('note-open')?.content,
+          NoteDocumentCodec.isCanonicalDocumentJson(
+            controller.state.findById('note-open')?.content,
+          ),
+          isTrue,
+        );
+        expect(
+          NoteDocumentCodec.toMarkdown(
+            controller.state.findById('note-open')?.content,
+          ),
           'Dirty edit before navigation',
         );
         expect(controller.state.sectionFilter, 'archive');
@@ -517,7 +526,15 @@ void main() {
         await tester.pumpAndSettle();
         expect(flushedOk, isTrue);
         expect(
-          controller.state.findById('note-archived-target')?.content,
+          NoteDocumentCodec.isCanonicalDocumentJson(
+            controller.state.findById('note-archived-target')?.content,
+          ),
+          isTrue,
+        );
+        expect(
+          NoteDocumentCodec.toMarkdown(
+            controller.state.findById('note-archived-target')?.content,
+          ),
           'Flushed on tab leave',
         );
         expect(tester.takeException(), isNull);
@@ -582,7 +599,15 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(
-          controller.state.findById('narrow-1')?.content,
+          NoteDocumentCodec.isCanonicalDocumentJson(
+            controller.state.findById('narrow-1')?.content,
+          ),
+          isTrue,
+        );
+        expect(
+          NoteDocumentCodec.toMarkdown(
+            controller.state.findById('narrow-1')?.content,
+          ),
           'Saved before mobile search jump',
         );
         expect(

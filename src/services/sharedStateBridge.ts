@@ -37,6 +37,9 @@ import {
   SYSTEM_CONTROL_ACCOUNT_IDS,
 } from '../domain/sharedFoundation';
 import {
+  normalizeWebNoteBodyFromExchange,
+} from '../domain/appFlowyNoteCodec';
+import {
   ProjectValidationError,
   validateBlock,
   validateCustomFieldsMap,
@@ -807,12 +810,13 @@ export class SharedStateBridge {
     const id = typeof n.id === 'string' ? n.id.trim() : '';
     if (!id) return null;
 
-    const body =
+    const rawBody =
       typeof n.body === 'string'
         ? n.body
         : typeof n.content === 'string'
           ? n.content
           : '';
+    const body = normalizeWebNoteBodyFromExchange(rawBody);
     const folder =
       typeof n.folder === 'string' && n.folder.trim()
         ? n.folder.trim()
@@ -2225,8 +2229,8 @@ export class SharedStateBridge {
   public static readonly LEGACY_OMITTED_SNAPSHOT_FORMAT_VERSION = 1;
   public static readonly MIN_SUPPORTED_SNAPSHOT_FORMAT_VERSION = 1;
   public static readonly MAX_SUPPORTED_SNAPSHOT_FORMAT_VERSION = 2;
-  public static readonly SUPPORTED_DATABASE_SCHEMA_VERSION = 14;
-  public static readonly MAX_SUPPORTED_DATABASE_SCHEMA_VERSION = 14;
+  public static readonly SUPPORTED_DATABASE_SCHEMA_VERSION = 15;
+  public static readonly MAX_SUPPORTED_DATABASE_SCHEMA_VERSION = 15;
   public static readonly MIN_SUPPORTED_CANONICAL_SCHEMA_VERSION = 4;
   public static readonly MAX_SUPPORTED_CANONICAL_SCHEMA_VERSION = 9;
   public static readonly SUPPORTED_FINANCE_SCHEMA_VERSION = 7;
@@ -3668,10 +3672,11 @@ export class SharedStateBridge {
         const ctx = `notes[${idx}]`;
         const id = this.requireUniqueId(n, 'notes', idx, noteSeenIds);
         const title = this.requireBoundedString(n, 'title', ctx, 250);
-        const body =
+        const rawBody =
           this.optionalString(n, 'body', ctx, { allowEmpty: true }) ??
           this.optionalString(n, 'content', ctx, { allowEmpty: true }) ??
           '';
+        const body = normalizeWebNoteBodyFromExchange(rawBody);
         const folder =
           this.optionalString(n, 'folder', ctx) ??
           this.optionalString(n, 'category', ctx) ??

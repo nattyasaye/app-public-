@@ -55,7 +55,7 @@ function withMockBrowserStorage(fn: (store: Map<string, string>) => void): void 
 describe('Stage N1.1 — Canonical Note Contract Reconciliation & Compatibility', () => {
   it('1. schema_contracts.json reconciles Note fields, bounds, relationships, and fieldMappings without schema version bump', () => {
     const contracts = JSON.parse(read('shared_foundation/schema_contracts.json'));
-    assert.strictEqual(contracts.schemaVersion, 14);
+    assert.strictEqual(contracts.schemaVersion, 15);
 
     const note = contracts.entities.Note;
     assert.ok(note, 'entities.Note must exist in schema_contracts.json');
@@ -380,6 +380,80 @@ describe('Stage N1.1 — Canonical Note Contract Reconciliation & Compatibility'
           },
         ]
       );
+    });
+  });
+
+  it('4. N6.1 Web exchange boundary decodes incoming Android v15 AppFlowy Document JSON notes into clean Markdown without raw JSON leakage', () => {
+    withMockBrowserStorage((store) => {
+      const canonicalAppFlowyDoc = JSON.stringify({
+        document: {
+          type: 'page',
+          children: [
+            {
+              type: 'heading',
+              data: { level: 1, delta: [{ insert: 'አዲስ ማስታወሻ' }] },
+            },
+            {
+              type: 'paragraph',
+              data: {
+                delta: [
+                  { insert: 'Review ' },
+                  { insert: 'Roadmap', attributes: { bold: true } },
+                  { insert: ' and ' },
+                  {
+                    insert: '[[Project Alpha]]',
+                    attributes: { daywell_internal_link: 'Project Alpha' },
+                  },
+                ],
+              },
+            },
+            {
+              type: 'todo_list',
+              data: { checked: true, delta: [{ insert: 'Done task' }] },
+            },
+            {
+              type: 'todo_list',
+              data: { checked: false, delta: [{ insert: 'Open task' }] },
+            },
+          ],
+        },
+      });
+
+      const imported = SharedStateBridge.importFromAndroidJson(
+        JSON.stringify({
+          schemaVersion: 5,
+          snapshotFormatVersion: 2,
+          databaseSchemaVersion: 15,
+          financeSchemaVersion: 7,
+          accounts: [],
+          categories: [],
+          transactions: [],
+          notes: [
+            {
+              id: 'note-n61-appflowy',
+              title: 'Synced Android Note',
+              content: canonicalAppFlowyDoc,
+              category: 'reference',
+              tags: ['sync'],
+              isPinned: true,
+              createdAt: '2026-12-01T10:00:00.000Z',
+              updatedAt: '2026-12-01T11:00:00.000Z',
+            },
+          ],
+        })
+      );
+
+      assert.strictEqual(imported.success, true, imported.error);
+      const restoredNote = imported.state?.notes?.[0];
+      assert.ok(restoredNote);
+      assert.strictEqual(
+        restoredNote.body,
+        '# አዲስ ማስታወሻ\nReview **Roadmap** and [[Project Alpha]]\n- [x] Done task\n- [ ] Open task'
+      );
+      assert.strictEqual(restoredNote.body.includes('"document"'), false);
+
+      const serializedStore = JSON.stringify([...store.entries()]);
+      assert.strictEqual(serializedStore.includes('"type":"page"'), false);
     });
   });
 });

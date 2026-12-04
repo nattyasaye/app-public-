@@ -8,6 +8,7 @@ import 'package:markdown/markdown.dart' as md;
 import '../../../core/shared_foundation.dart';
 import '../../../core/theme/daywell_theme.dart';
 import '../../../domain/notes/note_document_codec.dart';
+import '../../../domain/notes/note_links.dart';
 
 /// Custom [LocalizationsDelegate] wrapping [AppFlowyEditorLocalizations].
 ///
@@ -338,10 +339,24 @@ class _DaywellCodeBlockComponentWidgetState
 
 /// AppFlowy [Document] <-> canonical Document JSON adapter (Stage N6.1).
 ///
-/// Handles primary AppFlowy Document JSON persistence while safely recovering
-/// legacy Markdown inputs and corrupt JSON payloads without losing user text.
+/// Single UI-layer bridge between AppFlowy Editor [Document] instances and
+/// Daywell's pure-Dart [NoteDocumentCodec], handling Markdown conversion,
+/// canonical JSON serialization, plain text, internal `[[Note Title]]` links,
+/// checklist inspection, and malformed/unsupported content detection without
+/// losing user text.
 class DaywellAppFlowyDocumentAdapter {
   const DaywellAppFlowyDocumentAdapter._();
+
+  /// Decodes Markdown or plain text directly into an AppFlowy [Document].
+  static Document fromMarkdown(String rawMarkdown) {
+    return DaywellAppFlowyMarkdownCodec.decode(rawMarkdown);
+  }
+
+  /// Decodes a canonical AppFlowy Document JSON map into a live [Document],
+  /// safely falling back to recoverable Markdown/text if the map is malformed.
+  static Document fromJson(Map<String, dynamic> jsonMap) {
+    return decodeDocument(jsonEncode(jsonMap));
+  }
 
   /// Decodes either canonical AppFlowy Document JSON or legacy Markdown into
   /// a live AppFlowy [Document] instance.
@@ -365,12 +380,49 @@ class DaywellAppFlowyDocumentAdapter {
     return DaywellAppFlowyMarkdownCodec.decode(rawContent);
   }
 
+  /// Serializes a live AppFlowy [Document] into a validated canonical JSON map.
+  static Map<String, dynamic> toJsonMap(Document document) {
+    final canonical = encodeDocumentJson(document);
+    return NoteDocumentCodec.tryParseDocumentMap(canonical) ??
+        NoteDocumentCodec.blankDocumentMap();
+  }
+
   /// Serializes a live AppFlowy [Document] into normalized canonical Document
   /// JSON suitable for Drift SQLite `notes.content` persistence.
   static String encodeDocumentJson(Document document) {
     return NoteDocumentCodec.ensureDocumentJson(
       jsonEncode(document.toJson()),
     );
+  }
+
+  /// Exports a live AppFlowy [Document] to normalized Daywell UTF-8 Markdown.
+  static String toMarkdown(Document document) {
+    return NoteDocumentCodec.toMarkdown(encodeDocumentJson(document));
+  }
+
+  /// Extracts readable plain text from a live AppFlowy [Document] without
+  /// leaking JSON structure keys or Markdown syntax.
+  static String toPlainText(Document document) {
+    return NoteDocumentCodec.toPlainText(encodeDocumentJson(document));
+  }
+
+  /// Extracts all `[[Note Title]]` internal links from a live AppFlowy [Document].
+  static List<ParsedNoteInternalLink> extractInternalLinks(Document document) {
+    return NoteDocumentCodec.extractInternalLinks(
+      encodeDocumentJson(document),
+    );
+  }
+
+  /// Inspects depth-first checklist items (`index`, `checked`, `text`,
+  /// `indentLevel`) inside a live AppFlowy [Document].
+  static NoteChecklistSummary inspectChecklists(Document document) {
+    return NoteDocumentCodec.inspectChecklists(encodeDocumentJson(document));
+  }
+
+  /// Inspects raw stored or imported content for canonical JSON validity,
+  /// malformed AppFlowy JSON payloads, or unsupported node/Markdown constructs.
+  static NoteDocumentInspection inspectContent(String? rawContent) {
+    return NoteDocumentCodec.inspectContent(rawContent);
   }
 
   /// Normalizes arbitrary legacy Markdown, plain text, or AppFlowy Document
@@ -431,7 +483,11 @@ class DaywellAppFlowyMarkdownCodec {
     'daywell_internal_wiki_link':
         'Represented in AppFlowy Delta with custom attribute daywell_internal_link (not href or plain text) and serialized unescaped as [[Note Title]].',
     'images':
-        'Daywell Notes do not embed remote/unbounded image blocks; ![alt](url) degrades safely to inert alt text.',
+        'Daywell Notes do not embed remote/unbounded image blocks; ![alt](url) is preserved as readable literal fallback text.',
+    'raw_html_and_footnotes':
+        'Arbitrary raw HTML blocks and footnote markers are preserved safely as readable paragraph text rather than executed or discarded.',
+    'malformed_document_json':
+        'Damaged or non-canonical JSON strings are detected by NoteDocumentCodec.inspectContent and preserved cleanly as readable paragraph text instead of data loss.',
     'hard_line_breaks':
         'Trailing two-space hard line breaks normalize to single newline characters inside paragraphs and blockquotes.',
   };

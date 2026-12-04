@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:personal_management_app/application/notes/notes_controller.dart';
 import 'package:personal_management_app/core/theme/daywell_theme.dart';
 import 'package:personal_management_app/domain/notes/note_contracts.dart';
+import 'package:personal_management_app/domain/notes/note_document_codec.dart';
 import 'package:personal_management_app/domain/notes/note_markdown.dart';
 import 'package:personal_management_app/domain/notes/note_models.dart';
 import 'package:personal_management_app/ui/screens/notes_view.dart';
@@ -267,10 +268,20 @@ void main() {
           '',
           '- [x] First open',
           '- [ ] Already done',
+          '',
           '- Ordinary bullet',
           '- [] Broken item',
         ].join('\n');
-        expect(repo.store['note-n23-1']?.content, expectedAfterPreview);
+        expect(
+          NoteDocumentCodec.isCanonicalDocumentJson(
+            repo.store['note-n23-1']?.content,
+          ),
+          isTrue,
+        );
+        expect(
+          NoteDocumentCodec.toMarkdown(repo.store['note-n23-1']?.content),
+          expectedAfterPreview,
+        );
 
         // Tap Edit text — AppFlowyEditor displays updated checklist
         await tester.tap(find.text('Edit text'));
@@ -364,7 +375,13 @@ void main() {
         await tester.tap(find.byType(BackButton));
         await tester.pumpAndSettle();
         expect(
-          repo.store['note-n23-2']?.content,
+          NoteDocumentCodec.isCanonicalDocumentJson(
+            repo.store['note-n23-2']?.content,
+          ),
+          isTrue,
+        );
+        expect(
+          NoteDocumentCodec.toMarkdown(repo.store['note-n23-2']?.content),
           'Intro edited\n\n- [ ] Draft item',
         );
       },

@@ -12,6 +12,7 @@ import 'package:personal_management_app/data/database/app_database.dart';
 import 'package:personal_management_app/data/repositories/notes_repository.dart';
 import 'package:personal_management_app/data/repositories/search_repository.dart';
 import 'package:personal_management_app/data/repositories/tasks_repository.dart';
+import 'package:personal_management_app/domain/notes/note_document_codec.dart';
 import 'package:personal_management_app/domain/notes/note_helpers.dart';
 import 'package:personal_management_app/ui/screens/notes_view.dart';
 import 'package:personal_management_app/ui/widgets/notes/appflowy_markdown_codec.dart';
@@ -214,7 +215,18 @@ void main() {
         // Verify category normalization, tag normalization, and untrimmed content preservation
         expect(activePinnedFav.category, 'work_notes');
         expect(activePinnedFav.tags, ['Focus', 'Architecture']);
-        expect(activePinnedFav.content, '  Line 1\n    Indented line 2  \n');
+        expect(
+          NoteDocumentCodec.isCanonicalDocumentJson(activePinnedFav.content),
+          isTrue,
+        );
+        expect(
+          NoteDocumentCodec.toPlainText(activePinnedFav.content),
+          contains('Line 1'),
+        );
+        expect(
+          NoteDocumentCodec.toPlainText(activePinnedFav.content),
+          contains('Indented line 2'),
+        );
         expect(activePlain.category, 'general');
 
         // Active / pinned / favorite / archived visibility & counts
@@ -452,7 +464,16 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('Saved'), findsOneWidget);
-        expect(repo.store['note-custom-1']?.content, 'Line 1\n\nLine 2');
+        expect(
+          NoteDocumentCodec.isCanonicalDocumentJson(
+            repo.store['note-custom-1']?.content,
+          ),
+          isTrue,
+        );
+        expect(
+          NoteDocumentCodec.toMarkdown(repo.store['note-custom-1']?.content),
+          'Line 1\n\nLine 2',
+        );
         expect(repo.store['note-custom-1']?.category, 'work_projects');
 
         // Type newer edit and immediately tap Pin -> pending edit must flush before togglePin
@@ -460,7 +481,13 @@ void main() {
         await tester.tap(find.byIcon(Icons.push_pin_outlined));
         await tester.pumpAndSettle();
         expect(
-          repo.store['note-custom-1']?.content,
+          NoteDocumentCodec.isCanonicalDocumentJson(
+            repo.store['note-custom-1']?.content,
+          ),
+          isTrue,
+        );
+        expect(
+          NoteDocumentCodec.toMarkdown(repo.store['note-custom-1']?.content),
           'Flushed before pin',
         );
         expect(repo.store['note-custom-1']?.isPinned, isTrue);
@@ -472,7 +499,13 @@ void main() {
 
         expect(find.byType(NotesView), findsOneWidget);
         expect(
-          repo.store['note-custom-1']?.content,
+          NoteDocumentCodec.isCanonicalDocumentJson(
+            repo.store['note-custom-1']?.content,
+          ),
+          isTrue,
+        );
+        expect(
+          NoteDocumentCodec.toMarkdown(repo.store['note-custom-1']?.content),
           'Flushed on back navigation',
         );
       },
@@ -533,7 +566,9 @@ void main() {
           isEmpty,
         );
         expect(
-          repo.store.values.any((n) => n.content == 'Unsaved body text'),
+          repo.store.values.any(
+            (n) => NoteDocumentCodec.toPlainText(n.content) == 'Unsaved body text',
+          ),
           isFalse,
         );
 
@@ -543,8 +578,13 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('Saved'), findsOneWidget);
-        final created = controller.state.notes
-            .firstWhere((n) => n.content == 'Unsaved body text');
+        final created = controller.state.notes.firstWhere(
+          (n) => NoteDocumentCodec.toPlainText(n.content) == 'Unsaved body text',
+        );
+        expect(
+          NoteDocumentCodec.isCanonicalDocumentJson(created.content),
+          isTrue,
+        );
         expect(created.title, NoteDomainHelpers.defaultTitle);
       },
     );
@@ -617,7 +657,13 @@ void main() {
         expect(find.byType(NotesView), findsOneWidget);
         expect(find.text('Open Notes'), findsNothing);
         expect(
-          repo.store['note-pop-safety']?.content,
+          NoteDocumentCodec.isCanonicalDocumentJson(
+            repo.store['note-pop-safety']?.content,
+          ),
+          isTrue,
+        );
+        expect(
+          NoteDocumentCodec.toMarkdown(repo.store['note-pop-safety']?.content),
           'Edit during Back flush',
         );
       },
@@ -676,7 +722,15 @@ void main() {
 
         expect(find.text('Saved'), findsOneWidget);
         expect(
-          repo.store['note-ext-lifecycle']?.content,
+          NoteDocumentCodec.isCanonicalDocumentJson(
+            repo.store['note-ext-lifecycle']?.content,
+          ),
+          isTrue,
+        );
+        expect(
+          NoteDocumentCodec.toMarkdown(
+            repo.store['note-ext-lifecycle']?.content,
+          ),
           'Edited before external trash',
         );
 

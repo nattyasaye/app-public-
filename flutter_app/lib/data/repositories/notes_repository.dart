@@ -5,6 +5,7 @@ import '../database/app_database.dart';
 import '../../domain/notes/note_helpers.dart';
 import '../../domain/notes/note_models.dart';
 import '../../domain/notes/note_contracts.dart';
+import '../../domain/notes/note_document_codec.dart';
 
 export '../../domain/notes/note_models.dart';
 export '../../domain/notes/note_contracts.dart';
@@ -124,12 +125,13 @@ class DriftNotesRepository implements INotesRepository {
     final normalizedTags = NoteDomainHelpers.normalizeTags(note.tags);
     final linkPair =
         NoteEntity.normalizeLinkPair(note.linkedModule, note.linkedId);
+    final canonicalContent = NoteDocumentCodec.ensureDocumentJson(note.content);
 
     await _db.into(_db.notes).insert(
           NotesCompanion.insert(
             id: note.id,
             title: safeTitle,
-            content: note.content,
+            content: canonicalContent,
             category: Value(normalizedCat),
             projectId: Value(note.projectId),
             goalId: Value(note.goalId),
@@ -147,7 +149,7 @@ class DriftNotesRepository implements INotesRepository {
 
     return note.copyWith(
       title: safeTitle,
-      content: note.content,
+      content: canonicalContent,
       category: normalizedCat,
       tags: normalizedTags,
       linkedModule: linkPair.$1,
@@ -165,13 +167,14 @@ class DriftNotesRepository implements INotesRepository {
     final normalizedTags = NoteDomainHelpers.normalizeTags(note.tags);
     final linkPair =
         NoteEntity.normalizeLinkPair(note.linkedModule, note.linkedId);
+    final canonicalContent = NoteDocumentCodec.ensureDocumentJson(note.content);
 
     final updatedRows = await (_db.update(_db.notes)
           ..where((tbl) => tbl.id.equals(note.id)))
         .write(
       NotesCompanion(
         title: Value(safeTitle),
-        content: Value(note.content),
+        content: Value(canonicalContent),
         category: Value(normalizedCat),
         projectId: Value(note.projectId),
         goalId: Value(note.goalId),
@@ -192,7 +195,7 @@ class DriftNotesRepository implements INotesRepository {
 
     return note.copyWith(
       title: safeTitle,
-      content: note.content,
+      content: canonicalContent,
       category: normalizedCat,
       tags: normalizedTags,
       linkedModule: linkPair.$1,

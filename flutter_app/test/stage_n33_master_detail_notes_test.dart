@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:personal_management_app/application/notes/notes_controller.dart';
 import 'package:personal_management_app/core/theme/daywell_theme.dart';
 import 'package:personal_management_app/data/repositories/notes_repository.dart';
+import 'package:personal_management_app/domain/notes/note_document_codec.dart';
 import 'package:personal_management_app/ui/screens/notes_view.dart';
 import 'package:personal_management_app/ui/widgets/notes/appflowy_markdown_codec.dart';
 
@@ -228,7 +229,15 @@ void main() {
 
         expect(find.byType(BackButton), findsNothing);
         expect(
-          controller.state.findById('note-alpha')?.content,
+          NoteDocumentCodec.isCanonicalDocumentJson(
+            controller.state.findById('note-alpha')?.content,
+          ),
+          isTrue,
+        );
+        expect(
+          NoteDocumentCodec.toMarkdown(
+            controller.state.findById('note-alpha')?.content,
+          ),
           'Edited on narrow route',
         );
         expect(tester.takeException(), isNull);
@@ -283,7 +292,15 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(
-          controller.state.findById('note-alpha')?.content,
+          NoteDocumentCodec.isCanonicalDocumentJson(
+            controller.state.findById('note-alpha')?.content,
+          ),
+          isTrue,
+        );
+        expect(
+          NoteDocumentCodec.toMarkdown(
+            controller.state.findById('note-alpha')?.content,
+          ),
           'Unsaved Alpha draft body',
         );
         expect(controller.state.notes.length, initialCount);
@@ -345,7 +362,15 @@ void main() {
         await tester.tap(find.text('Beta Roadmap'));
         await tester.pumpAndSettle();
         expect(
-          controller.state.findById('note-alpha')?.content,
+          NoteDocumentCodec.isCanonicalDocumentJson(
+            controller.state.findById('note-alpha')?.content,
+          ),
+          isTrue,
+        );
+        expect(
+          NoteDocumentCodec.toMarkdown(
+            controller.state.findById('note-alpha')?.content,
+          ),
           'Must not be lost on failure',
         );
         expect(tester.takeException(), isNull);

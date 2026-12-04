@@ -23,6 +23,7 @@ import '../data/repositories/notes_repository.dart';
 import '../data/repositories/projects_repository.dart';
 import '../data/repositories/search_repository.dart';
 import '../data/repositories/tasks_repository.dart';
+import '../domain/notes/note_document_codec.dart';
 import '../services/backup/encryption_backup_service.dart';
 import '../services/notifications/local_notification_service.dart';
 import '../services/sms/android_sms_inbox_service.dart';
@@ -1656,6 +1657,18 @@ class AppStateManager extends ChangeNotifier {
 
   Future<Map<String, dynamic>> exportSnapshot() =>
       _persistenceCoordinator.exportSnapshot();
+
+  Future<Map<String, dynamic>> exportWebExchangeSnapshot() =>
+      _persistenceCoordinator.exportWebExchangeSnapshot();
+
+  List<Map<String, dynamic>> exportNotesForWebExchange() =>
+      notesController.state.notes
+          .map(
+            (n) => n
+                .copyWith(content: NoteDocumentCodec.toMarkdown(n.content))
+                .toJson(),
+          )
+          .toList(growable: false);
 
   /// Imports a canonical snapshot and returns structured success/failure details.
   Future<BackupRestoreResult> importCanonicalSnapshotDetailed(

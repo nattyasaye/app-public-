@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:personal_management_app/application/notes/notes_controller.dart';
 import 'package:personal_management_app/core/theme/daywell_theme.dart';
 import 'package:personal_management_app/domain/notes/note_contracts.dart';
+import 'package:personal_management_app/domain/notes/note_document_codec.dart';
 import 'package:personal_management_app/domain/notes/note_editor_formatting.dart';
 import 'package:personal_management_app/domain/notes/note_links.dart';
 import 'package:personal_management_app/domain/notes/note_markdown.dart';
@@ -377,7 +378,13 @@ void main() {
             .tap(find.text('Project Roadmap', findRichText: true).first);
         await tester.pumpAndSettle();
         expect(
-          repo.store['n-daily']?.content,
+          NoteDocumentCodec.isCanonicalDocumentJson(
+            repo.store['n-daily']?.content,
+          ),
+          isTrue,
+        );
+        expect(
+          NoteDocumentCodec.toMarkdown(repo.store['n-daily']?.content),
           'Updated context: [[Project Roadmap]], [[Weekly Review]], [[Does Not Exist]].',
         );
         expect(find.text('BACKLINKS (2)'), findsOneWidget);

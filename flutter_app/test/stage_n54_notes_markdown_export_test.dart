@@ -13,6 +13,7 @@ import 'package:personal_management_app/core/theme/daywell_theme.dart';
 import 'package:personal_management_app/data/database/app_database.dart';
 import 'package:personal_management_app/data/database/raw_database_recovery_exporter.dart';
 import 'package:personal_management_app/data/repositories/notes_repository.dart';
+import 'package:personal_management_app/domain/notes/note_document_codec.dart';
 import 'package:personal_management_app/domain/notes/note_markdown_export.dart';
 import 'package:personal_management_app/services/export/note_markdown_io_service.dart';
 import 'package:personal_management_app/ui/app_state.dart';
@@ -410,7 +411,13 @@ const cents = 4200;
 
         expect(exportedSnapshots.length, 1);
         expect(
-          exportedSnapshots.single.content,
+          NoteDocumentCodec.isCanonicalDocumentJson(
+            exportedSnapshots.single.content,
+          ),
+          isTrue,
+        );
+        expect(
+          NoteDocumentCodec.toMarkdown(exportedSnapshots.single.content),
           '- [x] Unsaved edited item [[Next Note]]',
         );
         expect(find.text(expectedSnack), findsOneWidget);

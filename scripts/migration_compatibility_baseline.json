@@ -2,7 +2,7 @@
   "version": "1.0.0",
   "governedBy": "docs/architecture/decisions/ADR-007-mandatory-backward-compatibility.md",
   "appDatabasePath": "flutter_app/lib/data/database/app_database.dart",
-  "minimumSchemaVersion": 14,
+  "minimumSchemaVersion": 15,
   "forbiddenDestructivePatterns": [
     "fallbackToDestructiveMigration"
   ],
@@ -58,6 +58,10 @@
     {
       "version": 14,
       "requiredMarkers": ["calendarEvents.location"]
+    },
+    {
+      "version": 15,
+      "requiredMarkers": ["notes", "NoteDocumentCodec"]
     }
   ],
   "requiredDelegates": [

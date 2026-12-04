@@ -279,7 +279,7 @@ describe('STAGE N4.1 — NOTES INTEGRATION WITH SHARED DAYWELL SEARCH', () => {
     assert.ok(searchRepoSrc.includes('NoteDomainHelpers.matchesNoteSearchQuery'));
     assert.ok(searchRepoSrc.includes('NoteDomainHelpers.normalizeTitle(note.title)'));
     assert.ok(searchRepoSrc.includes('NoteDomainHelpers.formatFolderLabel(note.category)'));
-    assert.ok(searchRepoSrc.includes('NoteMarkdownParser.toPlainText(note.content)'));
+    assert.ok(searchRepoSrc.includes('NoteDocumentCodec.toPlainText(note.content)'));
     assert.ok(searchRepoSrc.includes('tbl.isTrashed.equals(false)'));
     assert.ok(searchRepoSrc.includes("'Note • \$folderLabel"));
 

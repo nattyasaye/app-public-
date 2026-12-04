@@ -16,6 +16,7 @@ import 'package:personal_management_app/data/repositories/calendar_repository.da
 import 'package:personal_management_app/data/repositories/notes_repository.dart';
 import 'package:personal_management_app/data/repositories/projects_repository.dart';
 import 'package:personal_management_app/data/repositories/tasks_repository.dart';
+import 'package:personal_management_app/domain/notes/note_document_codec.dart';
 import 'package:personal_management_app/ui/screens/notes_view.dart';
 import 'package:personal_management_app/ui/widgets/notes/appflowy_markdown_codec.dart';
 import 'package:personal_management_app/ui/widgets/notes/daywell_appflowy_note_editor.dart';
@@ -376,7 +377,13 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(
-          repo.store['note-rich']?.content
+          NoteDocumentCodec.isCanonicalDocumentJson(
+            repo.store['note-rich']?.content,
+          ),
+          isTrue,
+        );
+        expect(
+          NoteDocumentCodec.toMarkdown(repo.store['note-rich']?.content)
               .contains('- [x] Verify link [[Project Roadmap]]'),
           isTrue,
         );
@@ -495,7 +502,11 @@ void main() {
           (NoteEntity n) => n.title == 'AppFlowy Integration Note',
         );
         expect(
-          created.content,
+          NoteDocumentCodec.isCanonicalDocumentJson(created.content),
+          isTrue,
+        );
+        expect(
+          NoteDocumentCodec.toMarkdown(created.content),
           '## Milestones\n\n- [ ] Ship AppFlowy **rich** body with Amharic ፊደል',
         );
         expect(created.projectId, 'proj-n6c1');
@@ -515,7 +526,14 @@ void main() {
           await data.notesCtrl.loadNotes();
           return data.notesCtrl.state.findById(created.id);
         });
-        expect(flushed?.content, '## Milestones\n\n- [x] Flushed on unmount');
+        expect(
+          NoteDocumentCodec.isCanonicalDocumentJson(flushed?.content),
+          isTrue,
+        );
+        expect(
+          NoteDocumentCodec.toMarkdown(flushed?.content),
+          '## Milestones\n\n- [x] Flushed on unmount',
+        );
         expect(tester.takeException(), isNull);
       },
     );
@@ -580,7 +598,16 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        expect(repo.store['note-leaf']?.content, 'Lifecycle background edit');
+        expect(
+          NoteDocumentCodec.isCanonicalDocumentJson(
+            repo.store['note-leaf']?.content,
+          ),
+          isTrue,
+        );
+        expect(
+          NoteDocumentCodec.toMarkdown(repo.store['note-leaf']?.content),
+          'Lifecycle background edit',
+        );
         expect(repo.updateCalls, 1);
         expect(find.text('Saved'), findsOneWidget);
 
@@ -678,7 +705,16 @@ void main() {
           isTrue,
         );
         expect(alphaEditorState.selection?.start.offset, 5);
-        expect(repo.store['note-empty-a']?.content, 'Alpha persisted content');
+        expect(
+          NoteDocumentCodec.isCanonicalDocumentJson(
+            repo.store['note-empty-a']?.content,
+          ),
+          isTrue,
+        );
+        expect(
+          NoteDocumentCodec.toMarkdown(repo.store['note-empty-a']?.content),
+          'Alpha persisted content',
+        );
 
         // Switch directly to second blank note -> mounts fresh EditorState
         await tester.tap(find.text('Empty Beta'));
@@ -696,7 +732,16 @@ void main() {
         await tester.tap(find.text('Copy Content'));
         await tester.pumpAndSettle();
 
-        expect(repo.store['note-empty-b']?.content, 'Beta flushed on copy');
+        expect(
+          NoteDocumentCodec.isCanonicalDocumentJson(
+            repo.store['note-empty-b']?.content,
+          ),
+          isTrue,
+        );
+        expect(
+          NoteDocumentCodec.toMarkdown(repo.store['note-empty-b']?.content),
+          'Beta flushed on copy',
+        );
         expect(copiedClipboardText, 'Empty Beta\n\nBeta flushed on copy');
         expect(tester.takeException(), isNull);
       },

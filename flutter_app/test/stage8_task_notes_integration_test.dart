@@ -12,6 +12,7 @@ import 'package:personal_management_app/data/database/app_database.dart';
 import 'package:personal_management_app/data/database/database_persistence_coordinator.dart';
 import 'package:personal_management_app/data/repositories/notes_repository.dart';
 import 'package:personal_management_app/data/repositories/tasks_repository.dart';
+import 'package:personal_management_app/domain/notes/note_document_codec.dart';
 import 'package:personal_management_app/domain/notes/task_notes_helpers.dart';
 import 'package:personal_management_app/services/backup/encryption_backup_service.dart';
 import 'package:personal_management_app/ui/screens/notes_view.dart';
@@ -121,7 +122,11 @@ void main() {
         final unlinked = await notesCtrl.unlinkNote(existing.id);
         expect(unlinked?.linkedModule, isNull);
         expect(unlinked?.linkedId, isNull);
-        expect(unlinked?.content, 'Diagram v2');
+        expect(
+          NoteDocumentCodec.isCanonicalDocumentJson(unlinked?.content),
+          isTrue,
+        );
+        expect(NoteDocumentCodec.toPlainText(unlinked?.content), 'Diagram v2');
         expect(unlinked?.tags, ['electrical']);
         expect((await notesRepo.getNoteById(existing.id))?.linkedId, isNull);
       },
@@ -187,7 +192,14 @@ void main() {
         expect(await tasksRepo.getTaskById('task-life-1'), isNull);
         final survivingNote = await notesRepo.getNoteById('note-life-1');
         expect(survivingNote, isNotNull);
-        expect(survivingNote!.content, 'Keep forever');
+        expect(
+          NoteDocumentCodec.isCanonicalDocumentJson(survivingNote!.content),
+          isTrue,
+        );
+        expect(
+          NoteDocumentCodec.toPlainText(survivingNote.content),
+          'Keep forever',
+        );
         expect(survivingNote.linkedModule, isNull);
         expect(survivingNote.linkedId, isNull);
         expect(notesCtrl.state.findById('note-life-1')?.linkedId, isNull);
@@ -216,7 +228,7 @@ void main() {
 
         final coordinator = DatabasePersistenceCoordinator(sourceDb);
         final exported = await coordinator.exportSnapshot();
-        expect(exported['databaseSchemaVersion'], 14);
+        expect(exported['databaseSchemaVersion'], 15);
         final exportedNote =
             (exported['notes'] as List).single as Map<String, dynamic>;
         expect(exportedNote['linkedModule'], 'tasks');

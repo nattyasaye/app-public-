@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:personal_management_app/application/notes/notes_controller.dart';
 import 'package:personal_management_app/core/theme/daywell_theme.dart';
 import 'package:personal_management_app/domain/notes/note_contracts.dart';
+import 'package:personal_management_app/domain/notes/note_document_codec.dart';
 import 'package:personal_management_app/domain/notes/note_editor_formatting.dart';
 import 'package:personal_management_app/domain/notes/note_models.dart';
 import 'package:personal_management_app/ui/screens/notes_view.dart';
@@ -342,7 +343,13 @@ void main() {
         await tester.pump(const Duration(milliseconds: 700));
         await tester.pumpAndSettle();
         expect(
-          repo.store['note-n22-1']?.content,
+          NoteDocumentCodec.isCanonicalDocumentJson(
+            repo.store['note-n22-1']?.content,
+          ),
+          isTrue,
+        );
+        expect(
+          NoteDocumentCodec.toMarkdown(repo.store['note-n22-1']?.content),
           'Hello world\n\n1. First item',
         );
 
@@ -433,7 +440,13 @@ void main() {
         await tester.tap(find.byType(BackButton));
         await tester.pumpAndSettle();
         expect(
-          repo.store['note-n22-2']?.content,
+          NoteDocumentCodec.isCanonicalDocumentJson(
+            repo.store['note-n22-2']?.content,
+          ),
+          isTrue,
+        );
+        expect(
+          NoteDocumentCodec.toMarkdown(repo.store['note-n22-2']?.content),
           '## First paragraph\n\n```\nSecond paragraph\n```',
         );
       },

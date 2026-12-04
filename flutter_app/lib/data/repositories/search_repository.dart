@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'package:drift/drift.dart';
+import '../../domain/notes/note_document_codec.dart';
 import '../../domain/notes/note_helpers.dart';
-import '../../domain/notes/note_markdown.dart';
 import '../database/app_database.dart';
 
 /// Unified search result item across all entities
@@ -130,7 +130,7 @@ class DriftSearchRepository implements ISearchRepository {
         if (!matches) continue;
         final displayTitle = NoteDomainHelpers.normalizeTitle(note.title);
         final folderLabel = NoteDomainHelpers.formatFolderLabel(note.category);
-        final plainBody = NoteMarkdownParser.toPlainText(note.content)
+        final plainBody = NoteDocumentCodec.toPlainText(note.content)
             .replaceAll(RegExp(r'\s+'), ' ')
             .trim();
         final compactBody = plainBody.length > 80

@@ -5,6 +5,81 @@ import 'package:markdown/markdown.dart' as md;
 import 'note_links.dart';
 import 'note_markdown.dart';
 
+/// Classification of raw persisted or imported note content inspected by
+/// [NoteDocumentCodec.inspectContent].
+enum NoteDocumentFormatKind {
+  blank,
+  canonicalJson,
+  canonicalJsonWithUnsupportedContent,
+  malformedDocumentJson,
+  legacyMarkdown,
+}
+
+/// Ordered checklist item state extracted from a canonical AppFlowy document
+/// (or legacy Markdown fallback).
+class NoteChecklistItemState {
+  final int index;
+  final bool checked;
+  final String text;
+  final int indentLevel;
+
+  const NoteChecklistItemState({
+    required this.index,
+    required this.checked,
+    required this.text,
+    this.indentLevel = 0,
+  });
+}
+
+/// Summary of checklist state across a note document.
+class NoteChecklistSummary {
+  final List<NoteChecklistItemState> items;
+
+  const NoteChecklistSummary({
+    this.items = const <NoteChecklistItemState>[],
+  });
+
+  int get totalCount => items.length;
+  int get checkedCount => items.where((item) => item.checked).length;
+  int get uncheckedCount => items.where((item) => !item.checked).length;
+  bool get hasChecklists => items.isNotEmpty;
+}
+
+/// Pure-Dart structural and capability inspection report for Note content.
+class NoteDocumentInspection {
+  final NoteDocumentFormatKind format;
+  final List<String> unsupportedNodeTypes;
+  final List<String> unsupportedAttributes;
+  final List<String> unsupportedMarkdownConstructs;
+  final List<String> issues;
+
+  NoteDocumentInspection({
+    required this.format,
+    List<String> unsupportedNodeTypes = const <String>[],
+    List<String> unsupportedAttributes = const <String>[],
+    List<String> unsupportedMarkdownConstructs = const <String>[],
+    List<String> issues = const <String>[],
+  })  : unsupportedNodeTypes =
+            List<String>.unmodifiable(unsupportedNodeTypes),
+        unsupportedAttributes =
+            List<String>.unmodifiable(unsupportedAttributes),
+        unsupportedMarkdownConstructs =
+            List<String>.unmodifiable(unsupportedMarkdownConstructs),
+        issues = List<String>.unmodifiable(issues);
+
+  bool get isCanonicalJson =>
+      format == NoteDocumentFormatKind.canonicalJson ||
+      format == NoteDocumentFormatKind.canonicalJsonWithUnsupportedContent;
+
+  bool get isMalformed =>
+      format == NoteDocumentFormatKind.malformedDocumentJson;
+
+  bool get hasUnsupportedContent =>
+      unsupportedNodeTypes.isNotEmpty ||
+      unsupportedAttributes.isNotEmpty ||
+      unsupportedMarkdownConstructs.isNotEmpty;
+}
+
 /// Canonical AppFlowy Document JSON codec and pure-Dart inspection engine for
 /// Daywell Notes (Stage N6.1+).
 ///
@@ -763,6 +838,21 @@ class NoteDocumentCodec {
     };
   }
 
+  static String _formatImageFallbackText(md.Element img) {
+    final alt = (img.attributes['alt'] ?? '').trim();
+    final src = (img.attributes['src'] ?? '').trim();
+    if (alt.isNotEmpty && src.isNotEmpty) {
+      return '![$alt]($src)';
+    }
+    if (alt.isNotEmpty) {
+      return alt;
+    }
+    if (src.isNotEmpty) {
+      return '![]($src)';
+    }
+    return '[image]';
+  }
+
   static List<Map<String, dynamic>> _parseParagraph(md.Element pElement) {
     final children = pElement.children;
     if (children == null || children.isEmpty) {
@@ -771,15 +861,13 @@ class NoteDocumentCodec {
     if (children.length == 1 &&
         children.first is md.Element &&
         (children.first as md.Element).tag == 'img') {
-      final img = children.first as md.Element;
-      final alt = img.attributes['alt'] ?? '';
-      if (alt.trim().isEmpty) return const <Map<String, dynamic>>[];
+      final fallback = _formatImageFallbackText(children.first as md.Element);
       return <Map<String, dynamic>>[
         <String, dynamic>{
           'type': paragraphType,
           'data': <String, dynamic>{
             'delta': <Map<String, dynamic>>[
-              <String, dynamic>{'insert': alt},
+              <String, dynamic>{'insert': fallback},
             ],
           },
         },
@@ -1734,6 +1822,328 @@ class NoteDocumentCodec {
     }
     return null;
   }
+
+  static const Set<String> _supportedBlockNodeTypes = <String>{
+    pageNodeType,
+    paragraphType,
+    headingType,
+    bulletedListType,
+    numberedListType,
+    todoListType,
+    quoteType,
+    dividerType,
+    codeBlockType,
+    tableType,
+    tableCellType,
+  };
+
+  static const Set<String> _supportedInlineAttributeKeys = <String>{
+    'bold',
+    'italic',
+    'underline',
+    'strikethrough',
+    'code',
+    'href',
+    internalLinkAttributeKey,
+  };
+
+  static final RegExp _markdownImageRe = RegExp(r'!\[[^\]]*\]\([^)]+\)');
+  static final RegExp _htmlBlockLineRe = RegExp(
+    r'^\s*</?[a-zA-Z][a-zA-Z0-9-]*(?:\s[^>]*)?>\s*$',
+  );
+  static final RegExp _footnoteDefRe = RegExp(r'^\s*\[\^[^\]\s]+\]:');
+
+  /// Inspects raw note content for canonical AppFlowy Document JSON validity,
+  /// malformed document JSON payloads, or unsupported node/Markdown constructs.
+  static NoteDocumentInspection inspectContent(String? rawContent) {
+    if (rawContent == null || rawContent.trim().isEmpty) {
+      return NoteDocumentInspection(format: NoteDocumentFormatKind.blank);
+    }
+
+    final parsed = tryParseDocumentMap(rawContent);
+    if (parsed != null) {
+      final unsupportedNodes = <String>{};
+      final unsupportedAttrs = <String>{};
+      final issues = <String>[];
+      final page = parsed[rootDocumentKey] as Map<String, dynamic>;
+      _inspectDocumentNode(
+        page,
+        unsupportedNodes: unsupportedNodes,
+        unsupportedAttrs: unsupportedAttrs,
+        issues: issues,
+      );
+      if (unsupportedNodes.isEmpty &&
+          unsupportedAttrs.isEmpty &&
+          issues.isEmpty) {
+        return NoteDocumentInspection(
+          format: NoteDocumentFormatKind.canonicalJson,
+        );
+      }
+      return NoteDocumentInspection(
+        format: NoteDocumentFormatKind.canonicalJsonWithUnsupportedContent,
+        unsupportedNodeTypes: unsupportedNodes.toList()..sort(),
+        unsupportedAttributes: unsupportedAttrs.toList()..sort(),
+        issues: issues,
+      );
+    }
+
+    final trimmed = rawContent.trim();
+    if (_looksLikeDocumentJsonPayload(trimmed)) {
+      final issues = _diagnoseMalformedDocumentJson(trimmed);
+      return NoteDocumentInspection(
+        format: NoteDocumentFormatKind.malformedDocumentJson,
+        issues: issues,
+      );
+    }
+
+    final unsupportedMarkdown = _detectUnsupportedMarkdownConstructs(rawContent);
+    return NoteDocumentInspection(
+      format: NoteDocumentFormatKind.legacyMarkdown,
+      unsupportedMarkdownConstructs: unsupportedMarkdown,
+    );
+  }
+
+  static void _inspectDocumentNode(
+    Map<String, dynamic> node, {
+    required Set<String> unsupportedNodes,
+    required Set<String> unsupportedAttrs,
+    required List<String> issues,
+  }) {
+    final type = node['type'] as String? ?? '';
+    if (!_supportedBlockNodeTypes.contains(type)) {
+      unsupportedNodes.add(type);
+      issues.add('Unsupported AppFlowy block type "$type".');
+    }
+
+    final data = _nodeData(node);
+    if (type == headingType) {
+      final rawLevel = data['level'];
+      if (rawLevel is! int || rawLevel < 1 || rawLevel > 3) {
+        issues.add(
+          'Heading level $rawLevel is outside Daywell supported range H1..H3.',
+        );
+      }
+    }
+
+    for (final op in _nodeDeltaOps(node)) {
+      final attrs = op['attributes'];
+      if (attrs is Map) {
+        for (final key in attrs.keys) {
+          if (key is String && !_supportedInlineAttributeKeys.contains(key)) {
+            unsupportedAttrs.add(key);
+            issues.add('Unsupported inline attribute "$key".');
+          }
+        }
+      }
+    }
+
+    for (final child in _nodeChildren(node)) {
+      _inspectDocumentNode(
+        child,
+        unsupportedNodes: unsupportedNodes,
+        unsupportedAttrs: unsupportedAttrs,
+        issues: issues,
+      );
+    }
+  }
+
+  static bool _looksLikeDocumentJsonPayload(String trimmed) {
+    if (!trimmed.startsWith('{')) return false;
+    try {
+      final decoded = jsonDecode(trimmed);
+      if (decoded is Map) {
+        return decoded.containsKey(rootDocumentKey) ||
+            (decoded['type'] == pageNodeType && decoded.containsKey('children'));
+      }
+    } catch (_) {
+      return trimmed.contains('"document"') ||
+          (trimmed.contains('"type"') && trimmed.contains('"children"'));
+    }
+    return false;
+  }
+
+  static List<String> _diagnoseMalformedDocumentJson(String trimmed) {
+    final issues = <String>[];
+    final dynamic decoded;
+    try {
+      decoded = jsonDecode(trimmed);
+    } on FormatException catch (e) {
+      issues.add('Invalid AppFlowy document JSON syntax: ${e.message}');
+      return issues;
+    }
+    if (decoded is! Map) {
+      issues.add('AppFlowy document root must be a JSON object.');
+      return issues;
+    }
+    final rawDoc = decoded[rootDocumentKey];
+    if (rawDoc is! Map) {
+      issues.add('Missing or non-object "document" root key.');
+      return issues;
+    }
+    if (rawDoc['type'] != pageNodeType) {
+      issues.add(
+        'Document root type must be "$pageNodeType" (got ${rawDoc['type']}).',
+      );
+    }
+    final rawChildren = rawDoc['children'];
+    if (rawChildren is! List) {
+      issues.add('Document "children" field must be a JSON array.');
+      return issues;
+    }
+    for (var i = 0; i < rawChildren.length; i++) {
+      if (_normalizeValidNodeMap(rawChildren[i]) == null) {
+        issues.add('Invalid child node structure at children[$i].');
+      }
+    }
+    if (issues.isEmpty) {
+      issues.add('Malformed AppFlowy document structure.');
+    }
+    return issues;
+  }
+
+  static List<String> _detectUnsupportedMarkdownConstructs(String markdown) {
+    final found = <String>{};
+    final lf = markdown.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
+    final lines = lf.split('\n');
+    String? fenceChar;
+    var fenceLen = 0;
+
+    for (final line in lines) {
+      if (fenceChar == null) {
+        final fenceMatch = _fenceOpenRe.firstMatch(line);
+        if (fenceMatch != null) {
+          final marker = fenceMatch.group(1)!;
+          final rest = fenceMatch.group(2) ?? '';
+          if (marker[0] != '`' || !rest.contains('`')) {
+            fenceChar = marker[0];
+            fenceLen = marker.length;
+            continue;
+          }
+        }
+        if (_clampH4H6Re.hasMatch(line)) {
+          found.add('headings_h4_to_h6');
+        }
+        if (_markdownImageRe.hasMatch(line)) {
+          found.add('images');
+        }
+        if (_htmlBlockLineRe.hasMatch(line) &&
+            !line.contains('<u>') &&
+            !line.contains('</u>')) {
+          found.add('raw_html_block');
+        }
+        if (_footnoteDefRe.hasMatch(line)) {
+          found.add('footnotes');
+        }
+      } else {
+        final closeRe = RegExp('^ {0,3}$fenceChar{$fenceLen,}\\s*\$');
+        if (closeRe.hasMatch(line)) {
+          fenceChar = null;
+          fenceLen = 0;
+        }
+      }
+    }
+    return found.toList()..sort();
+  }
+
+  /// Extracts ordered checklist item states (`index`, `checked`, `text`,
+  /// `indentLevel`) from canonical AppFlowy Document JSON or legacy Markdown.
+  static NoteChecklistSummary inspectChecklists(String? rawContent) {
+    if (rawContent == null || rawContent.trim().isEmpty) {
+      return const NoteChecklistSummary();
+    }
+    final parsed = tryParseDocumentMap(rawContent);
+    if (parsed == null) {
+      return _inspectChecklistsInMarkdown(rawContent);
+    }
+
+    final page = parsed[rootDocumentKey] as Map<String, dynamic>;
+    final children =
+        (page['children'] as List<dynamic>).cast<Map<String, dynamic>>();
+    final items = <NoteChecklistItemState>[];
+    _collectChecklistsFromNodes(children, items, indentLevel: 0);
+    return NoteChecklistSummary(
+      items: List<NoteChecklistItemState>.unmodifiable(items),
+    );
+  }
+
+  static void _collectChecklistsFromNodes(
+    List<Map<String, dynamic>> nodes,
+    List<NoteChecklistItemState> out, {
+    required int indentLevel,
+  }) {
+    for (final node in nodes) {
+      final type = node['type'] as String? ?? '';
+      final children = _nodeChildren(node);
+      if (type == todoListType) {
+        final data = _nodeData(node);
+        out.add(
+          NoteChecklistItemState(
+            index: out.length,
+            checked: data['checked'] == true,
+            text: _deltaPlainText(_nodeDeltaOps(node)),
+            indentLevel: indentLevel,
+          ),
+        );
+      }
+      if (children.isNotEmpty) {
+        final nextIndent = type == pageNodeType ? indentLevel : indentLevel + 1;
+        _collectChecklistsFromNodes(
+          children,
+          out,
+          indentLevel: nextIndent,
+        );
+      }
+    }
+  }
+
+  static NoteChecklistSummary _inspectChecklistsInMarkdown(String markdown) {
+    final lf = markdown.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
+    final lines = lf.split('\n');
+    final items = <NoteChecklistItemState>[];
+    String? fenceChar;
+    var fenceLen = 0;
+
+    for (final line in lines) {
+      if (fenceChar == null) {
+        final fenceMatch = _fenceOpenRe.firstMatch(line);
+        if (fenceMatch != null) {
+          final marker = fenceMatch.group(1)!;
+          final rest = fenceMatch.group(2) ?? '';
+          if (marker[0] != '`' || !rest.contains('`')) {
+            fenceChar = marker[0];
+            fenceLen = marker.length;
+            continue;
+          }
+        }
+        final match = _checklistToggleRe.firstMatch(line);
+        if (match != null) {
+          final rawPrefix = match.group(1) ?? '';
+          final leadingSpaces =
+              rawPrefix.length - rawPrefix.trimLeft().length;
+          final checked = (match.group(2) ?? '').toLowerCase() == 'x';
+          final rest = (match.group(3) ?? '').replaceFirst(RegExp(r'^\]\s*'), '');
+          items.add(
+            NoteChecklistItemState(
+              index: items.length,
+              checked: checked,
+              text: rest,
+              indentLevel: leadingSpaces ~/ 2,
+            ),
+          );
+        }
+      } else {
+        final closeRe = RegExp('^ {0,3}$fenceChar{$fenceLen,}\\s*\$');
+        if (closeRe.hasMatch(line)) {
+          fenceChar = null;
+          fenceLen = 0;
+        }
+      }
+    }
+
+    return NoteChecklistSummary(
+      items: List<NoteChecklistItemState>.unmodifiable(items),
+    );
+  }
 }
 
 enum _ListContextType { none, unordered, ordered }
@@ -1788,6 +2198,12 @@ class _PureDeltaBuilder implements md.NodeVisitor {
   bool visitElementBefore(md.Element element) {
     if (element.tag == 'br') {
       ops.add(const <String, dynamic>{'insert': '\n'});
+      return false;
+    }
+    if (element.tag == 'img') {
+      ops.add(<String, dynamic>{
+        'insert': NoteDocumentCodec._formatImageFallbackText(element),
+      });
       return false;
     }
     if (element.tag == 'p' && ops.isNotEmpty) {

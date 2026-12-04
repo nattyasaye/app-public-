@@ -5,6 +5,7 @@ import '../../core/date/shared_date.dart';
 import '../../domain/notes/note_helpers.dart';
 import '../../domain/notes/note_models.dart';
 import '../../domain/notes/note_contracts.dart';
+import '../../domain/notes/note_document_codec.dart';
 import 'notes_state.dart';
 
 /// Module-scoped application controller for Daywell Notes & Knowledge management.
@@ -201,10 +202,11 @@ class NotesController extends ChangeNotifier {
       final safeTitle = NoteEntity.clampTitle(title);
       final linkPair = NoteEntity.normalizeLinkPair(linkedModule, linkedId);
       final normalizedTags = NoteDomainHelpers.normalizeTags(tags);
+      final canonicalContent = NoteDocumentCodec.ensureDocumentJson(content);
       final note = NoteEntity(
         id: id ?? 'note-${_uuid.v4()}',
         title: safeTitle,
-        content: content,
+        content: canonicalContent,
         category: category,
         projectId: projectId,
         goalId: goalId,
@@ -264,9 +266,10 @@ class NotesController extends ChangeNotifier {
           : (trimmedProjectId != null && trimmedProjectId.isNotEmpty
               ? trimmedProjectId
               : existing.projectId);
+      final canonicalContent = NoteDocumentCodec.ensureDocumentJson(content);
       final updated = existing.copyWith(
         title: safeTitle,
-        content: content,
+        content: canonicalContent,
         category: category ?? existing.category,
         tags: normalizedTags,
         projectId: effectiveProjectId,
@@ -339,10 +342,12 @@ class NotesController extends ChangeNotifier {
       final now = EthiopiaClock.nowUtc();
       final safeTitle =
           NoteEntity.clampTitle('${existing.displayTitle} (Copy)');
+      final canonicalContent =
+          NoteDocumentCodec.ensureDocumentJson(existing.content);
       final note = NoteEntity(
         id: 'note-${_uuid.v4()}',
         title: safeTitle,
-        content: existing.content,
+        content: canonicalContent,
         category: existing.category,
         projectId: existing.projectId,
         goalId: existing.goalId,
