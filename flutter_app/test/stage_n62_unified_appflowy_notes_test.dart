@@ -1,0 +1,714 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:appflowy_editor/appflowy_editor.dart';
+import 'package:drift/native.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:personal_management_app/application/notes/notes_controller.dart';
+import 'package:personal_management_app/core/theme/daywell_theme.dart';
+import 'package:personal_management_app/data/database/app_database.dart';
+import 'package:personal_management_app/data/repositories/notes_repository.dart';
+import 'package:personal_management_app/domain/notes/note_contracts.dart';
+import 'package:personal_management_app/domain/notes/note_document_codec.dart';
+import 'package:personal_management_app/domain/notes/note_models.dart';
+import 'package:personal_management_app/ui/screens/notes_view.dart';
+import 'package:personal_management_app/ui/widgets/notes/appflowy_markdown_codec.dart';
+import 'package:personal_management_app/ui/widgets/notes/daywell_appflowy_note_editor.dart';
+import 'package:personal_management_app/ui/widgets/shared_ui_widgets.dart';
+
+import 'support/sqlite_test_helper.dart';
+
+class _N62InMemoryNotesRepository implements INotesRepository {
+  final Map<String, NoteEntity> store = <String, NoteEntity>{};
+  int updateCalls = 0;
+  bool failUpdates = false;
+  Completer<void>? nextUpdateGate;
+
+  void seed(NoteEntity note) {
+    store[note.id] = note;
+  }
+
+  @override
+  Future<NoteEntity> createNote(NoteEntity note) async {
+    store[note.id] = note;
+    return note;
+  }
+
+  @override
+  Future<void> deleteNote(String id) async {
+    store.remove(id);
+  }
+
+  @override
+  Future<NoteEntity?> getNoteById(String id) async => store[id];
+
+  @override
+  Future<List<NoteEntity>> getNotes({
+    String? category,
+    String? projectId,
+    String? goalId,
+    String? linkedModule,
+    String? linkedId,
+    bool includeArchived = false,
+    bool includeTrashed = false,
+  }) async {
+    return store.values.where((NoteEntity n) {
+      if (!includeArchived && n.isArchived) return false;
+      if (!includeTrashed && n.isTrashed) return false;
+      if (category != null &&
+          category != 'all' &&
+          n.category != NoteEntity.normalizeCategory(category)) {
+        return false;
+      }
+      if (projectId != null && n.projectId != projectId) return false;
+      if (linkedModule != null && n.linkedModule != linkedModule) return false;
+      if (linkedId != null && n.linkedId != linkedId) return false;
+      return true;
+    }).toList();
+  }
+
+  @override
+  Future<List<NoteEntity>> getNotesByLink({
+    required String linkedModule,
+    required String linkedId,
+    bool includeArchived = true,
+    bool includeTrashed = false,
+  }) async {
+    return store.values.where((NoteEntity n) {
+      if (n.linkedModule != linkedModule || n.linkedId != linkedId) {
+        return false;
+      }
+      if (!includeArchived && n.isArchived) return false;
+      if (!includeTrashed && n.isTrashed) return false;
+      return true;
+    }).toList();
+  }
+
+  @override
+  Future<List<NoteEntity>> searchNotes(String query) async {
+    return store.values
+        .where((NoteEntity n) => !n.isTrashed && n.matchesQuery(query))
+        .toList();
+  }
+
+  @override
+  Future<NoteEntity> updateNote(NoteEntity note) async {
+    updateCalls++;
+    if (nextUpdateGate != null) {
+      final gate = nextUpdateGate!;
+      nextUpdateGate = null;
+      await gate.future;
+    }
+    if (failUpdates) {
+      throw Exception('Simulated SQLite write error');
+    }
+    store[note.id] = note;
+    return note;
+  }
+
+  @override
+  Future<int> clearLinksForTarget({
+    required String linkedModule,
+    required String linkedId,
+  }) async {
+    return 0;
+  }
+}
+
+void main() {
+  setUpAll(configureSqliteForHostTests);
+
+  group('Stage N6.2 — Unified AppFlowy Notes Reading and Editing Experience',
+      () {
+    testWidgets(
+      '1. Non-empty note opens in read-only AppFlowy surface, transitions smoothly to editable and back while keeping title/metadata separate and scroll offset stable',
+      (WidgetTester tester) async {
+        final richDocJson = NoteDocumentCodec.fromMarkdown(
+          [
+            '# Heading One',
+            '## Heading Two',
+            '### Heading Three',
+            '',
+            'Paragraph with **bold**, *italic*, <u>underlined</u>, ~~struck~~, `inlineCode`, [Safe Link](https://daywell.example/docs), and [[Target Note]].',
+            '',
+            '- Bullet item',
+            '1. Numbered item',
+            '- [ ] Open checklist',
+            '',
+            '> Meaningful quote',
+            '',
+            '---',
+            '',
+            '```dart',
+            'print("code block");',
+            '```',
+            '',
+            '| Col A | Col B |',
+            '| --- | --- |',
+            '| Cell 1 | Cell 2 |',
+            '',
+            ...List<String>.generate(
+              18,
+              (int i) => 'Extra paragraph line $i for scroll stability testing.',
+            ),
+          ].join('\n'),
+        );
+
+        final repo = _N62InMemoryNotesRepository();
+        repo.seed(
+          NoteEntity(
+            id: 'note-unified-rich',
+            title: 'Unified Rich Note',
+            content: richDocJson,
+            category: 'reference',
+            tags: const <String>['n62', 'design'],
+          ),
+        );
+        repo.seed(
+          NoteEntity(
+            id: 'note-target',
+            title: 'Target Note',
+            content: NoteDocumentCodec.fromMarkdown('Target note body.'),
+            category: 'general',
+          ),
+        );
+
+        final controller = NotesController(repository: repo);
+        addTearDown(controller.dispose);
+        await controller.loadNotes();
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: DaywellTheme.light,
+            home: NotesView(controller: controller),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('Unified Rich Note'));
+        await tester.pumpAndSettle();
+
+        // Starts in unified read-only AppFlowyEditor
+        expect(find.byType(DaywellAppFlowyNoteEditor), findsOneWidget);
+        expect(find.byType(AppFlowyEditor), findsOneWidget);
+        final readEditor =
+            tester.widget<AppFlowyEditor>(find.byType(AppFlowyEditor));
+        expect(readEditor.editable, isFalse);
+        expect(find.text('Tap text to edit'), findsOneWidget);
+        expect(find.text('Edit text'), findsOneWidget);
+        expect(find.byTooltip('Bold'), findsNothing);
+
+        // Title and tags sit outside AppFlowy document
+        expect(
+          find.widgetWithText(TextField, 'Unified Rich Note'),
+          findsOneWidget,
+        );
+        expect(find.text('#n62'), findsOneWidget);
+
+        // Supported N6.1 blocks render cleanly
+        expect(find.textContaining('Heading One', findRichText: true), findsOneWidget);
+        expect(find.textContaining('Meaningful quote', findRichText: true), findsOneWidget);
+        expect(find.textContaining('print("code block");', findRichText: true), findsOneWidget);
+        expect(find.textContaining('Cell 1', findRichText: true), findsOneWidget);
+
+        // Scroll down before entering editing
+        final scrollable = tester.widget<SingleChildScrollView>(
+          find
+              .descendant(
+                of: find.byType(Scaffold),
+                matching: find.byType(SingleChildScrollView),
+              )
+              .first,
+        );
+        scrollable.controller!.jumpTo(140);
+        await tester.pump();
+        expect(scrollable.controller!.offset, closeTo(140, 1));
+
+        // Tap Edit text -> transitions same surface to editable without discarding scroll
+        await tester.tap(find.text('Edit text'));
+        await tester.pumpAndSettle();
+        final editEditor =
+            tester.widget<AppFlowyEditor>(find.byType(AppFlowyEditor));
+        expect(editEditor.editable, isTrue);
+        expect(find.text('Editing Rich Text'), findsOneWidget);
+        expect(find.text('Finish editing'), findsOneWidget);
+        expect(find.byTooltip('Bold'), findsOneWidget);
+        expect(scrollable.controller!.offset, closeTo(140, 1));
+
+        // Finish editing returns cleanly to read-only state with zero spurious writes
+        await tester.tap(find.text('Finish editing'));
+        await tester.pumpAndSettle();
+        expect(
+          tester.widget<AppFlowyEditor>(find.byType(AppFlowyEditor)).editable,
+          isFalse,
+        );
+        expect(repo.updateCalls, 0);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      '2. New blank note opens ready for writing and blank note switched to reading shows empty guidance tap-to-edit',
+      (WidgetTester tester) async {
+        final repo = _N62InMemoryNotesRepository();
+        final controller = NotesController(repository: repo);
+        addTearDown(controller.dispose);
+        await controller.loadNotes();
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: DaywellTheme.dark,
+            locale: const Locale('am', 'ET'),
+            localizationsDelegates: const <LocalizationsDelegate<dynamic>>[
+              GlobalMaterialLocalizations.delegate,
+              GlobalWidgetsLocalizations.delegate,
+              GlobalCupertinoLocalizations.delegate,
+              DaywellAppFlowyEditorLocalizationsDelegate(),
+            ],
+            supportedLocales: const <Locale>[
+              Locale('en', 'US'),
+              Locale('am', 'ET'),
+            ],
+            home: NotesView(controller: controller),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('New Note'));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(DaywellAppFlowyNoteEditor), findsOneWidget);
+        expect(
+          tester.widget<AppFlowyEditor>(find.byType(AppFlowyEditor)).editable,
+          isTrue,
+        );
+
+        // Exit editing on blank draft shows calm empty guidance
+        await tester.tap(find.text('Finish editing'));
+        await tester.pumpAndSettle();
+        expect(
+          find.text('Nothing written yet. Tap Edit text to start writing.'),
+          findsOneWidget,
+        );
+
+        // Tapping empty reading box enters editing again
+        await tester.tap(
+          find.text('Nothing written yet. Tap Edit text to start writing.'),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          tester.widget<AppFlowyEditor>(find.byType(AppFlowyEditor)).editable,
+          isTrue,
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      '3. Checklists toggle in reading mode without entering editing mode, preserve neighbors, and persist via serialized pipeline',
+      (WidgetTester tester) async {
+        final repo = _N62InMemoryNotesRepository();
+        repo.seed(
+          NoteEntity(
+            id: 'note-todos',
+            title: 'Checklist Parity',
+            content: NoteDocumentCodec.fromMarkdown(
+              'Lead paragraph\n\n- [ ] Task alpha\n- [x] Task beta\n\nTail paragraph',
+            ),
+            category: 'general',
+          ),
+        );
+        final controller = NotesController(repository: repo);
+        addTearDown(controller.dispose);
+        await controller.loadNotes();
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: DaywellTheme.light,
+            home: NotesView(controller: controller),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('Checklist Parity'));
+        await tester.pumpAndSettle();
+
+        expect(
+          tester.widget<AppFlowyEditor>(find.byType(AppFlowyEditor)).editable,
+          isFalse,
+        );
+
+        await tester.tap(find.byTooltip('Mark item complete'));
+        await tester.pump();
+
+        // Must stay in reading mode
+        expect(
+          tester.widget<AppFlowyEditor>(find.byType(AppFlowyEditor)).editable,
+          isFalse,
+        );
+        expect(find.byTooltip('Mark item incomplete'), findsNWidgets(2));
+
+        // Wait past 600ms autosave debounce
+        await tester.pump(const Duration(milliseconds: 650));
+        await tester.pumpAndSettle();
+
+        expect(repo.updateCalls, 1);
+        final savedMd =
+            NoteDocumentCodec.toMarkdown(repo.store['note-todos']?.content);
+        expect(savedMd, contains('Lead paragraph'));
+        expect(savedMd, contains('- [x] Task alpha'));
+        expect(savedMd, contains('- [x] Task beta'));
+        expect(savedMd, contains('Tail paragraph'));
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      '4. Internal links resolve/warn cleanly and external link sanitization blocks javascript:/data: while keeping https: safe',
+      (WidgetTester tester) async {
+        String? copiedClipboardText;
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          (MethodCall methodCall) async {
+            if (methodCall.method == 'Clipboard.setData') {
+              final args = methodCall.arguments as Map<dynamic, dynamic>?;
+              copiedClipboardText = args?['text'] as String?;
+            }
+            return null;
+          },
+        );
+        addTearDown(() {
+          tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+            SystemChannels.platform,
+            null,
+          );
+        });
+
+        final docWithLinks = jsonEncode(<String, dynamic>{
+          'document': <String, dynamic>{
+            'type': 'page',
+            'children': <Map<String, dynamic>>[
+              <String, dynamic>{
+                'type': 'paragraph',
+                'data': <String, dynamic>{
+                  'delta': <Map<String, dynamic>>[
+                    <String, dynamic>{'insert': 'Open '},
+                    <String, dynamic>{
+                      'insert': 'Target Note',
+                      'attributes': <String, dynamic>{
+                        DaywellAppFlowyMarkdownCodec.internalLinkAttributeKey:
+                            'Target Note',
+                      },
+                    },
+                    <String, dynamic>{'insert': ' or '},
+                    <String, dynamic>{
+                      'insert': 'Missing Target',
+                      'attributes': <String, dynamic>{
+                        DaywellAppFlowyMarkdownCodec.internalLinkAttributeKey:
+                            'Missing Target',
+                      },
+                    },
+                    <String, dynamic>{'insert': ' plus '},
+                    <String, dynamic>{
+                      'insert': 'SafeHttpsLink',
+                      'attributes': <String, dynamic>{
+                        'href': 'https://example.org/notes',
+                      },
+                    },
+                    <String, dynamic>{'insert': ' and '},
+                    <String, dynamic>{
+                      'insert': 'UnsafeJsLink',
+                      'attributes': <String, dynamic>{
+                        'href': 'javascript:alert(1)',
+                      },
+                    },
+                    <String, dynamic>{'insert': '.'},
+                  ],
+                },
+              },
+            ],
+          },
+        });
+
+        final repo = _N62InMemoryNotesRepository();
+        repo.seed(
+          NoteEntity(
+            id: 'note-links-host',
+            title: 'Links Host',
+            content: docWithLinks,
+            category: 'reference',
+          ),
+        );
+        repo.seed(
+          NoteEntity(
+            id: 'note-target',
+            title: 'Target Note',
+            content: NoteDocumentCodec.fromMarkdown('Reached target cleanly.'),
+            category: 'general',
+          ),
+        );
+        final controller = NotesController(repository: repo);
+        addTearDown(controller.dispose);
+        await controller.loadNotes();
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: DaywellTheme.light,
+            home: NotesView(controller: controller),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('Links Host'));
+        await tester.pumpAndSettle();
+
+        // Missing link provides gentle notice without crashing or creating a note
+        await tester.tap(find.text('Missing Target', findRichText: true));
+        await tester.pumpAndSettle();
+        expect(find.text('No active note matches "Missing Target".'), findsOneWidget);
+        expect(repo.store.length, 2);
+
+        // Verify unsafe href is stripped of active recognizer / primary link styling
+        final richTextFinder = find.byType(RichText);
+        var sawUnsafePlain = false;
+        var sawSafePrimary = false;
+        for (final element in richTextFinder.evaluate()) {
+          final rich = element.widget as RichText;
+          rich.text.visitChildren((InlineSpan span) {
+            if (span is TextSpan) {
+              if (span.text == 'UnsafeJsLink') {
+                expect(span.recognizer, isNull);
+                expect(span.style?.decoration, isNot(TextDecoration.underline));
+                sawUnsafePlain = true;
+              }
+              if (span.text == 'SafeHttpsLink') {
+                expect(span.recognizer, isNotNull);
+                expect(span.style?.decoration, TextDecoration.underline);
+                sawSafePrimary = true;
+                (span.recognizer! as dynamic).onTap?.call();
+              }
+            }
+            return true;
+          });
+        }
+        expect(sawUnsafePlain, isTrue);
+        expect(sawSafePrimary, isTrue);
+
+        await tester.pumpAndSettle();
+        expect(
+          find.text('External link: https://example.org/notes'),
+          findsOneWidget,
+        );
+        await tester.tap(find.text('Copy URL'));
+        await tester.pumpAndSettle();
+        expect(copiedClipboardText, 'https://example.org/notes');
+
+        // Navigate via resolved internal link
+        await tester.tap(find.text('Target Note', findRichText: true));
+        await tester.pumpAndSettle();
+        expect(
+          find.widgetWithText(TextField, 'Target Note'),
+          findsOneWidget,
+        );
+        expect(find.text('BACKLINKS (1)'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      '5. Unsupported block nodes, unsupported attributes, and malformed JSON render visibly with warning banner and preserve content across edits',
+      (WidgetTester tester) async {
+        final unsupportedDocJson = jsonEncode(<String, dynamic>{
+          'document': <String, dynamic>{
+            'type': 'page',
+            'children': <Map<String, dynamic>>[
+              <String, dynamic>{
+                'type': 'paragraph',
+                'data': <String, dynamic>{
+                  'delta': <Map<String, dynamic>>[
+                    <String, dynamic>{
+                      'insert': 'Normal intro with custom attr',
+                      'attributes': <String, dynamic>{'custom_highlight': 'amber'},
+                    },
+                  ],
+                },
+              },
+              <String, dynamic>{
+                'type': 'custom_callout',
+                'data': <String, dynamic>{
+                  'tone': 'info',
+                  'delta': <Map<String, dynamic>>[
+                    <String, dynamic>{'insert': 'Preserved callout text'},
+                  ],
+                },
+              },
+            ],
+          },
+        });
+
+        const malformedJson = '{"document":{"type":"page","children":"bad"}}';
+
+        final repo = _N62InMemoryNotesRepository();
+        repo.seed(
+          NoteEntity(
+            id: 'note-unsupported',
+            title: 'Unsupported Content Note',
+            content: unsupportedDocJson,
+            category: 'general',
+          ),
+        );
+        repo.seed(
+          NoteEntity(
+            id: 'note-malformed',
+            title: 'Malformed JSON Note',
+            content: malformedJson,
+            category: 'general',
+          ),
+        );
+        final controller = NotesController(repository: repo);
+        addTearDown(controller.dispose);
+        await controller.loadNotes();
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: DaywellTheme.light,
+            home: NotesView(controller: controller),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Open note with unsupported block + unsupported inline attribute
+        await tester.tap(find.text('Unsupported Content Note'));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(DaywellStatusBanner), findsOneWidget);
+        expect(
+          find.text('Unsupported note formatting preserved'),
+          findsOneWidget,
+        );
+        expect(
+          find.text('Unsupported block (custom_callout)'),
+          findsOneWidget,
+        );
+        expect(find.text('Preserved callout text'), findsOneWidget);
+
+        // Edit the title & verify canonical JSON keeps unsupported block intact on save
+        await tester.enterText(
+          find.widgetWithText(TextField, 'Unsupported Content Note'),
+          'Unsupported Content Edited',
+        );
+        await tester.pump(const Duration(milliseconds: 650));
+        await tester.pumpAndSettle();
+
+        final savedContent = repo.store['note-unsupported']?.content ?? '';
+        expect(savedContent.contains('"custom_callout"'), isTrue);
+        expect(savedContent.contains('Preserved callout text'), isTrue);
+        expect(savedContent.contains('"custom_highlight"'), isTrue);
+
+        // Open malformed JSON note -> shows recovery warning & preserves raw string
+        await tester.tap(find.byType(BackButton));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Malformed JSON Note'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Recovered malformed note document'), findsOneWidget);
+        expect(
+          find.textContaining(malformedJson, findRichText: true),
+          findsOneWidget,
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      '6. Toolbar actions preserve text selection and formatting in editing mode, and archive/trash/delete flush and dispose cleanly',
+      (WidgetTester tester) async {
+        final fixture = await tester.runAsync(() async {
+          final db = AppDatabase(NativeDatabase.memory());
+          await db.ensureInitialized();
+          final repo = DriftNotesRepository(db);
+          await repo.createNote(
+            NoteEntity(
+              id: 'note-toolbar-test',
+              title: 'Toolbar Preservation',
+              content: NoteDocumentCodec.fromMarkdown('Select target word'),
+              category: 'general',
+            ),
+          );
+          final ctrl = NotesController(repository: repo);
+          await ctrl.loadNotes();
+          return (db: db, ctrl: ctrl);
+        });
+        final data = fixture!;
+        addTearDown(() async {
+          await tester.runAsync(() async {
+            data.ctrl.dispose();
+            await data.db.close();
+          });
+        });
+
+        await tester.binding.setSurfaceSize(const Size(1100, 800));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: DaywellTheme.light,
+            home: NotesView(controller: data.ctrl),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('Toolbar Preservation'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Edit text'));
+        await tester.pumpAndSettle();
+
+        final editorState = tester
+            .widget<AppFlowyEditor>(find.byType(AppFlowyEditor))
+            .editorState;
+        final initialSelection = Selection(
+          start: Position(path: <int>[0], offset: 7),
+          end: Position(path: <int>[0], offset: 13),
+        );
+        await editorState.updateSelectionWithReason(
+          initialSelection,
+          reason: SelectionUpdateReason.uiEvent,
+        );
+        await tester.pump();
+
+        await tester.tap(find.byTooltip('Bold'));
+        await tester.pump();
+        expect(editorState.selection, initialSelection);
+
+        await tester.tap(find.byTooltip('Strikethrough'));
+        await tester.pump();
+        expect(editorState.selection, initialSelection);
+
+        await tester.tap(find.byTooltip('Blockquote'));
+        await tester.pump();
+        expect(editorState.selection, initialSelection);
+
+        final encoded = DaywellAppFlowyMarkdownCodec.encode(editorState.document);
+        expect(encoded, contains('> Select **~~target~~** word'));
+
+        // Immediately Archive before 600ms debounce expires -> pending edit flushes first
+        await tester.tap(find.byTooltip('Archive note'));
+        await tester.pumpAndSettle();
+
+        final archived = await tester.runAsync(() async {
+          await data.ctrl.loadNotes(includeArchived: true);
+          return data.ctrl.state.findById('note-toolbar-test');
+        });
+        expect(archived?.isArchived, isTrue);
+        expect(
+          NoteDocumentCodec.toMarkdown(archived?.content),
+          contains('> Select **~~target~~** word'),
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
+  });
+}

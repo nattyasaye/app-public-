@@ -12,7 +12,7 @@ import 'package:personal_management_app/domain/notes/note_editor_formatting.dart
 import 'package:personal_management_app/domain/notes/note_models.dart';
 import 'package:personal_management_app/ui/screens/notes_view.dart';
 import 'package:personal_management_app/ui/widgets/notes/appflowy_markdown_codec.dart';
-import 'package:personal_management_app/ui/widgets/notes/note_markdown_preview.dart';
+import 'package:personal_management_app/ui/widgets/notes/daywell_appflowy_note_editor.dart';
 
 Map<String, dynamic> _loadFormattingVectors() {
   final candidates = <File>[
@@ -356,7 +356,11 @@ void main() {
         // 5. Return to reading view and re-enter inline editing cleanly
         await tester.tap(find.text('Finish editing'));
         await tester.pumpAndSettle();
-        expect(find.byType(NoteMarkdownPreview), findsOneWidget);
+        expect(find.byType(DaywellAppFlowyNoteEditor), findsOneWidget);
+        expect(
+          tester.widget<AppFlowyEditor>(find.byType(AppFlowyEditor)).editable,
+          isFalse,
+        );
         await tester.tap(find.text('Edit text'));
         await tester.pumpAndSettle();
         final reopenedState = tester

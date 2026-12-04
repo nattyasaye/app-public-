@@ -83,8 +83,8 @@ describe('STAGE 5B — NOTES CONTINUOUS READING/EDITING & UI SIMPLIFICATION', ()
 
   it('3. Flutter NotesView implements continuous reading/editing, scroll preservation, progressive Organize & link, and strict token compliance', () => {
     const flutterSrc = readRepoFile('flutter_app/lib/ui/screens/notes_view.dart');
-    const flutterPreviewSrc = readRepoFile(
-      'flutter_app/lib/ui/widgets/notes/note_markdown_preview.dart'
+    const flutterUnifiedEditorSrc = readRepoFile(
+      'flutter_app/lib/ui/widgets/notes/daywell_appflowy_note_editor.dart'
     );
 
     assert.ok(flutterSrc.includes('_isEditingBody'));
@@ -98,7 +98,7 @@ describe('STAGE 5B — NOTES CONTINUOUS READING/EDITING & UI SIMPLIFICATION', ()
     assert.ok(flutterSrc.includes('Duration(milliseconds: 600)'));
     assert.ok(flutterSrc.includes("'Saving...'"));
     assert.ok(flutterSrc.includes("'Saved'"));
-    assert.ok(flutterPreviewSrc.includes('Nothing written yet. Tap Edit text to start writing.'));
+    assert.ok(flutterUnifiedEditorSrc.includes('Nothing written yet. Tap Edit text to start writing.'));
 
     // Zero hardcoded hex colors or Colors.* drift across Notes UI modules
     const webSrc = readRepoFile('src/components/DaywellNotesModule.tsx');
@@ -107,8 +107,8 @@ describe('STAGE 5B — NOTES CONTINUOUS READING/EDITING & UI SIMPLIFICATION', ()
     assert.equal(/#[0-9a-fA-F]{3,8}\b/.test(webPreviewSrc), false);
     assert.equal(/Color\(\s*0x/i.test(flutterSrc), false);
     assert.equal(/\bColors\.[a-zA-Z0-9_]+/.test(flutterSrc), false);
-    assert.equal(/Color\(\s*0x/i.test(flutterPreviewSrc), false);
-    assert.equal(/\bColors\.[a-zA-Z0-9_]+/.test(flutterPreviewSrc), false);
+    assert.equal(/Color\(\s*0x/i.test(flutterUnifiedEditorSrc), false);
+    assert.equal(/\bColors\.[a-zA-Z0-9_]+/.test(flutterUnifiedEditorSrc), false);
   });
 
   it('4. Web and Flutter flush pending <600ms note edits on lifecycle hide/backgrounding/unmount', () => {

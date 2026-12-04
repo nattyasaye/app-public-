@@ -381,10 +381,10 @@ describe('Stage N2.4 — Lightweight Internal Note Links & Backlinks', () => {
       path.join(repoRoot, 'flutter_app/lib/domain/notes/note_links.dart'),
       'utf8'
     );
-    const dartPreview = fs.readFileSync(
+    const dartUnifiedEditor = fs.readFileSync(
       path.join(
         repoRoot,
-        'flutter_app/lib/ui/widgets/notes/note_markdown_preview.dart'
+        'flutter_app/lib/ui/widgets/notes/daywell_appflowy_note_editor.dart'
       ),
       'utf8'
     );
@@ -414,8 +414,8 @@ describe('Stage N2.4 — Lightweight Internal Note Links & Backlinks', () => {
     assert.equal(webModule.includes("applyToolbarFormatting('internalLink')"), true);
 
     // Flutter UI token hygiene & wiring
-    assert.equal(/Color\(0x[0-9A-Fa-f]+\)/.test(dartPreview), false);
-    assert.equal(/Colors\.[a-zA-Z0-9_]+/.test(dartPreview), false);
+    assert.equal(/Color\(0x[0-9A-Fa-f]+\)/.test(dartUnifiedEditor), false);
+    assert.equal(/Colors\.[a-zA-Z0-9_]+/.test(dartUnifiedEditor), false);
     assert.equal(/Color\(0x[0-9A-Fa-f]+\)/.test(dartNotesView), false);
     assert.equal(dartNotesView.includes('_openInternalNote'), true);
     assert.equal(dartNotesView.includes('_openAmbiguousInternalLinkChooser'), true);

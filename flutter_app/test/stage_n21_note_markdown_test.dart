@@ -11,7 +11,7 @@ import 'package:personal_management_app/domain/notes/note_markdown.dart';
 import 'package:personal_management_app/domain/notes/note_models.dart';
 import 'package:personal_management_app/ui/screens/notes_view.dart';
 import 'package:personal_management_app/ui/widgets/notes/appflowy_markdown_codec.dart';
-import 'package:personal_management_app/ui/widgets/notes/note_markdown_preview.dart';
+import 'package:personal_management_app/ui/widgets/notes/daywell_appflowy_note_editor.dart';
 
 Map<String, dynamic> _loadMarkdownVectors() {
   final candidates = <File>[
@@ -250,10 +250,10 @@ void main() {
     });
   });
 
-  group('Stage N2.1 — Flutter Preview Widget & Editor Write/Preview Toggle',
+  group('Stage N2.1 — Unified AppFlowy Reading & Editing Surface',
       () {
     testWidgets(
-      'NoteMarkdownPreview renders all syntax safely, stays selectable, and avoids long-line overflow',
+      'DaywellAppFlowyNoteEditor renders all syntax safely in reading mode, stays selectable, and avoids overflow',
       (WidgetTester tester) async {
         final longCodeLine = 'final veryLongIdentifier = "${'x' * 240}";';
         final markdown = [
@@ -282,6 +282,11 @@ void main() {
           '```',
         ].join('\n');
 
+        final editorState = EditorState(
+          document: DaywellAppFlowyMarkdownCodec.decode(markdown),
+        );
+        addTearDown(editorState.dispose);
+
         await tester.pumpWidget(
           MaterialApp(
             theme: DaywellTheme.light,
@@ -289,7 +294,10 @@ void main() {
               body: SizedBox(
                 width: 320,
                 child: SingleChildScrollView(
-                  child: NoteMarkdownPreview(content: markdown),
+                  child: DaywellAppFlowyNoteEditor(
+                    editorState: editorState,
+                    editable: false,
+                  ),
                 ),
               ),
             ),
@@ -299,13 +307,19 @@ void main() {
 
         expect(tester.takeException(), isNull);
         expect(find.byType(SelectionArea), findsOneWidget);
+        expect(
+          tester.widget<AppFlowyEditor>(find.byType(AppFlowyEditor)).editable,
+          isFalse,
+        );
         expect(find.byIcon(Icons.check_box_rounded), findsOneWidget);
         expect(
           find.byIcon(Icons.check_box_outline_blank_rounded),
           findsOneWidget,
         );
-        expect(find.byType(Divider), findsOneWidget);
-        expect(find.text('DART'), findsOneWidget);
+        expect(
+          find.textContaining(longCodeLine, findRichText: true),
+          findsOneWidget,
+        );
         expect(find.textContaining('javascript:'), findsNothing);
         expect(
             find.textContaining('<script>alert(1)</script>',
@@ -315,13 +329,21 @@ void main() {
     );
 
     testWidgets(
-      'NoteMarkdownPreview shows empty guidance for blank notes',
+      'DaywellAppFlowyNoteEditor shows empty guidance for blank notes in reading mode',
       (WidgetTester tester) async {
+        final editorState = EditorState(
+          document: DaywellAppFlowyMarkdownCodec.decode('  \n\n '),
+        );
+        addTearDown(editorState.dispose);
+
         await tester.pumpWidget(
           MaterialApp(
             theme: DaywellTheme.light,
-            home: const Scaffold(
-              body: NoteMarkdownPreview(content: '  \n\n '),
+            home: Scaffold(
+              body: DaywellAppFlowyNoteEditor(
+                editorState: editorState,
+                editable: false,
+              ),
             ),
           ),
         );
@@ -365,7 +387,7 @@ void main() {
         // List card snippet strips Markdown markers without modifying stored source
         expect(repo.store['note-md-1']?.content, rawMarkdown);
 
-        // Open existing non-empty note — opens directly in reading layout (title TextField + NoteMarkdownPreview)
+        // Open existing non-empty note — opens directly in unified AppFlowy reading mode
         final noteCardTitle = find.descendant(
           of: find.byType(ListView),
           matching: find.text('Reflection'),
@@ -375,16 +397,24 @@ void main() {
 
         expect(find.text('Write'), findsNothing);
         expect(find.text('Preview'), findsNothing);
-        expect(find.byType(NoteMarkdownPreview), findsOneWidget);
+        expect(find.byType(DaywellAppFlowyNoteEditor), findsOneWidget);
+        expect(
+          tester.widget<AppFlowyEditor>(find.byType(AppFlowyEditor)).editable,
+          isFalse,
+        );
         expect(find.byIcon(Icons.check_box_rounded), findsOneWidget);
         expect(find.byType(TextField), findsOneWidget);
 
-        // Enter inline body editing via Edit text — AppFlowyEditor opens without mutating raw source
+        // Enter inline body editing via Edit text — AppFlowyEditor becomes editable without mutating raw source
         await tester.tap(find.text('Edit text'));
         await tester.pumpAndSettle();
 
         expect(find.byType(TextField), findsOneWidget);
         expect(find.byType(AppFlowyEditor), findsOneWidget);
+        expect(
+          tester.widget<AppFlowyEditor>(find.byType(AppFlowyEditor)).editable,
+          isTrue,
+        );
         final editorState = tester
             .widget<AppFlowyEditor>(find.byType(AppFlowyEditor))
             .editorState;
@@ -397,7 +427,11 @@ void main() {
         await tester.tap(find.text('Finish editing'));
         await tester.pumpAndSettle();
 
-        expect(find.byType(NoteMarkdownPreview), findsOneWidget);
+        expect(find.byType(DaywellAppFlowyNoteEditor), findsOneWidget);
+        expect(
+          tester.widget<AppFlowyEditor>(find.byType(AppFlowyEditor)).editable,
+          isFalse,
+        );
         expect(find.byIcon(Icons.check_box_rounded), findsOneWidget);
         expect(find.byType(TextField), findsOneWidget);
 

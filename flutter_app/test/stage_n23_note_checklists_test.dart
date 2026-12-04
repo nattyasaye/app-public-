@@ -12,7 +12,7 @@ import 'package:personal_management_app/domain/notes/note_markdown.dart';
 import 'package:personal_management_app/domain/notes/note_models.dart';
 import 'package:personal_management_app/ui/screens/notes_view.dart';
 import 'package:personal_management_app/ui/widgets/notes/appflowy_markdown_codec.dart';
-import 'package:personal_management_app/ui/widgets/notes/note_markdown_preview.dart';
+import 'package:personal_management_app/ui/widgets/notes/daywell_appflowy_note_editor.dart';
 
 Map<String, dynamic> _loadChecklistVectors() {
   final candidates = <File>[
@@ -238,7 +238,11 @@ void main() {
         await tester.tap(find.text('Checklist Note'));
         await tester.pumpAndSettle();
 
-        expect(find.byType(NoteMarkdownPreview), findsOneWidget);
+        expect(find.byType(DaywellAppFlowyNoteEditor), findsOneWidget);
+        expect(
+          tester.widget<AppFlowyEditor>(find.byType(AppFlowyEditor)).editable,
+          isFalse,
+        );
         expect(find.byTooltip('Mark item complete'), findsOneWidget);
         expect(find.byTooltip('Mark item incomplete'), findsOneWidget);
 
@@ -366,7 +370,10 @@ void main() {
         // Immediately finish editing before debounce completes — unsaved edit & checked state preserved
         await tester.tap(find.text('Finish editing'));
         await tester.pumpAndSettle();
-        expect(find.textContaining('Intro edited'), findsOneWidget);
+        expect(
+          find.textContaining('Intro edited', findRichText: true),
+          findsOneWidget,
+        );
         expect(find.byTooltip('Mark item incomplete'), findsOneWidget);
 
         // Toggle back in Preview and navigate back to flush

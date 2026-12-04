@@ -7,7 +7,7 @@ import 'package:personal_management_app/data/repositories/notes_repository.dart'
 import 'package:personal_management_app/domain/notes/note_document_codec.dart';
 import 'package:personal_management_app/ui/screens/notes_view.dart';
 import 'package:personal_management_app/ui/widgets/notes/appflowy_markdown_codec.dart';
-import 'package:personal_management_app/ui/widgets/notes/note_markdown_preview.dart';
+import 'package:personal_management_app/ui/widgets/notes/daywell_appflowy_note_editor.dart';
 
 Future<void> _replaceAppFlowyBody(
   WidgetTester tester,
@@ -141,8 +141,12 @@ void main() {
         expect(find.text('Write'), findsNothing);
         expect(find.text('Preview'), findsNothing);
 
-        // Opens directly in reading layout with checklist interactive right away
-        expect(find.byType(NoteMarkdownPreview), findsOneWidget);
+        // Opens directly in unified AppFlowy reading mode with checklist interactive right away
+        expect(find.byType(DaywellAppFlowyNoteEditor), findsOneWidget);
+        expect(
+          tester.widget<AppFlowyEditor>(find.byType(AppFlowyEditor)).editable,
+          isFalse,
+        );
         expect(find.byType(TextField), findsOneWidget);
         expect(find.text('Organize & link'), findsOneWidget);
         expect(find.text('Add Tag'), findsNothing);
@@ -183,7 +187,11 @@ void main() {
 
         await tester.tap(find.text('Finish editing'));
         await tester.pumpAndSettle();
-        expect(find.byType(NoteMarkdownPreview), findsOneWidget);
+        expect(find.byType(DaywellAppFlowyNoteEditor), findsOneWidget);
+        expect(
+          tester.widget<AppFlowyEditor>(find.byType(AppFlowyEditor)).editable,
+          isFalse,
+        );
         expect(
           NoteDocumentCodec.isCanonicalDocumentJson(
             repo.store['note-5b-1']?.content,

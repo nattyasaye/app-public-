@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:appflowy_editor/appflowy_editor.dart';
@@ -54,6 +55,7 @@ class DaywellAppFlowyTheme {
     BuildContext context, {
     EdgeInsets? padding,
     double? maxWidth,
+    TextSpanDecoratorForAttribute? textSpanDecorator,
   }) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
@@ -77,6 +79,7 @@ class DaywellAppFlowyTheme {
       cursorColor: colorScheme.primary,
       dragHandleColor: colorScheme.primary,
       selectionColor: colorScheme.primary.withValues(alpha: 0.22),
+      textSpanDecorator: textSpanDecorator,
       textStyleConfiguration: TextStyleConfiguration(
         text: bodyStyle,
         bold: bodyStyle.copyWith(fontWeight: FontWeight.w700),
@@ -96,9 +99,31 @@ class DaywellAppFlowyTheme {
     );
   }
 
-  static Map<String, BlockComponentBuilder> buildBlockComponentBuilders(
+  static BlockComponentBuilder buildUnsupportedBlockBuilder(
     BuildContext context,
   ) {
+    final colors = context.daywellColors;
+    return _DaywellUnsupportedBlockComponentBuilder(
+      backgroundColor: colors.warningContainer.withValues(alpha: 0.4),
+      borderColor: colors.warning.withValues(alpha: 0.45),
+      badgeColor: colors.onWarningContainer,
+      bodyStyle: DaywellTypography.fromToken(
+        SharedDesignTokens.typeBodyCompact,
+        color: colors.textPrimary,
+      ),
+      mutedStyle: DaywellTypography.fromToken(
+        SharedDesignTokens.typeBodyCompact,
+        color: colors.textMuted,
+      ),
+      captionStyle: DaywellTypography.caption(color: colors.onWarningContainer)
+          .copyWith(fontWeight: FontWeight.w600),
+    );
+  }
+
+  static Map<String, BlockComponentBuilder> buildBlockComponentBuilders(
+    BuildContext context, {
+    void Function(Node node)? onToggleTodo,
+  }) {
     final colorScheme = Theme.of(context).colorScheme;
     final colors = context.daywellColors;
 
@@ -165,15 +190,14 @@ class DaywellAppFlowyTheme {
           );
         },
       ),
-      TodoListBlockKeys.type: TodoListBlockComponentBuilder(
+      TodoListBlockKeys.type: _DaywellTodoListBlockComponentBuilder(
         configuration: standardBlockComponentConfiguration.copyWith(
           placeholderText: (Node node) => 'To-do',
         ),
-        toggleChildrenTriggers: const <LogicalKeyboardKey>[
-          LogicalKeyboardKey.shift,
-          LogicalKeyboardKey.shiftLeft,
-          LogicalKeyboardKey.shiftRight,
-        ],
+        checkedIconColor: colorScheme.primary,
+        uncheckedIconColor: colors.textMuted,
+        checkedTextColor: colors.textMuted,
+        onToggleTodo: onToggleTodo,
       ),
       TableBlockKeys.type: TableBlockComponentBuilder(
         tableStyle: TableStyle(
@@ -183,6 +207,424 @@ class DaywellAppFlowyTheme {
       ),
       DaywellAppFlowyMarkdownCodec.codeBlockType: codeBlockBuilder,
     };
+  }
+}
+
+TextSpan _applyTextStylePreservingWidgets(TextSpan span, TextStyle style) {
+  final mergedStyle =
+      span.style == null ? style : span.style!.merge(style);
+  final children = span.children;
+  if (children == null || children.isEmpty) {
+    return TextSpan(
+      text: span.text,
+      style: mergedStyle,
+      recognizer: span.recognizer,
+      mouseCursor: span.mouseCursor,
+      onEnter: span.onEnter,
+      onExit: span.onExit,
+      semanticsLabel: span.semanticsLabel,
+      locale: span.locale,
+      spellOut: span.spellOut,
+    );
+  }
+  return TextSpan(
+    text: span.text,
+    style: mergedStyle,
+    recognizer: span.recognizer,
+    mouseCursor: span.mouseCursor,
+    onEnter: span.onEnter,
+    onExit: span.onExit,
+    semanticsLabel: span.semanticsLabel,
+    locale: span.locale,
+    spellOut: span.spellOut,
+    children: children.map((InlineSpan child) {
+      if (child is TextSpan) {
+        return _applyTextStylePreservingWidgets(child, style);
+      }
+      return child;
+    }).toList(),
+  );
+}
+
+class _DaywellTodoListBlockComponentBuilder extends BlockComponentBuilder {
+  _DaywellTodoListBlockComponentBuilder({
+    super.configuration,
+    required this.checkedIconColor,
+    required this.uncheckedIconColor,
+    required this.checkedTextColor,
+    this.onToggleTodo,
+  });
+
+  final Color checkedIconColor;
+  final Color uncheckedIconColor;
+  final Color checkedTextColor;
+  final void Function(Node node)? onToggleTodo;
+
+  @override
+  BlockComponentWidget build(BlockComponentContext blockComponentContext) {
+    final node = blockComponentContext.node;
+    return _DaywellTodoListBlockComponentWidget(
+      key: node.key,
+      node: node,
+      checkedIconColor: checkedIconColor,
+      uncheckedIconColor: uncheckedIconColor,
+      checkedTextColor: checkedTextColor,
+      onToggleTodo: onToggleTodo,
+      configuration: configuration,
+      showActions: showActions(node),
+      actionBuilder: (BuildContext context, BlockComponentActionState state) =>
+          actionBuilder(blockComponentContext, state),
+      actionTrailingBuilder: (
+        BuildContext context,
+        BlockComponentActionState state,
+      ) {
+        return actionTrailingBuilder(blockComponentContext, state);
+      },
+    );
+  }
+
+  @override
+  BlockComponentValidate get validate => (Node node) => node.delta != null;
+}
+
+class _DaywellTodoListBlockComponentWidget
+    extends BlockComponentStatefulWidget {
+  const _DaywellTodoListBlockComponentWidget({
+    super.key,
+    required super.node,
+    required this.checkedIconColor,
+    required this.uncheckedIconColor,
+    required this.checkedTextColor,
+    this.onToggleTodo,
+    super.showActions,
+    super.actionBuilder,
+    super.actionTrailingBuilder,
+    super.configuration = const BlockComponentConfiguration(),
+  });
+
+  final Color checkedIconColor;
+  final Color uncheckedIconColor;
+  final Color checkedTextColor;
+  final void Function(Node node)? onToggleTodo;
+
+  @override
+  State<_DaywellTodoListBlockComponentWidget> createState() =>
+      _DaywellTodoListBlockComponentWidgetState();
+}
+
+class _DaywellTodoListBlockComponentWidgetState
+    extends State<_DaywellTodoListBlockComponentWidget>
+    with
+        SelectableMixin,
+        DefaultSelectableMixin,
+        BlockComponentConfigurable,
+        BlockComponentBackgroundColorMixin,
+        NestedBlockComponentStatefulWidgetMixin,
+        BlockComponentTextDirectionMixin,
+        BlockComponentAlignMixin {
+  @override
+  final GlobalKey forwardKey = GlobalKey(debugLabel: 'daywell_todo_rich_text');
+
+  late final FocusNode _checkboxFocusNode = FocusNode(canRequestFocus: false);
+
+  @override
+  GlobalKey<State<StatefulWidget>> get containerKey => widget.node.key;
+
+  @override
+  GlobalKey<State<StatefulWidget>> blockComponentKey = GlobalKey(
+    debugLabel: TodoListBlockKeys.type,
+  );
+
+  @override
+  BlockComponentConfiguration get configuration => widget.configuration;
+
+  @override
+  Node get node => widget.node;
+
+  @override
+  void dispose() {
+    _checkboxFocusNode.dispose();
+    super.dispose();
+  }
+
+  void _handleCheckboxPressed() {
+    if (widget.onToggleTodo != null) {
+      widget.onToggleTodo!(node);
+      return;
+    }
+    final currentChecked = node.attributes[TodoListBlockKeys.checked] == true;
+    final tx = editorState.transaction;
+    tx.updateNode(
+      node,
+      <String, dynamic>{TodoListBlockKeys.checked: !currentChecked},
+    );
+    if (!editorState.editable) {
+      tx.afterSelection = null;
+    } else if (editorState.selection != null) {
+      tx.afterSelection = editorState.selection;
+    }
+    unawaited(editorState.apply(tx));
+  }
+
+  @override
+  Widget buildComponent(
+    BuildContext context, {
+    bool withBackgroundColor = true,
+  }) {
+    final isChecked = node.attributes[TodoListBlockKeys.checked] == true;
+    final textDirection = calculateTextDirection(
+      layoutDirection: Directionality.maybeOf(context),
+    );
+    final plainLabel = (node.delta?.toPlainText() ?? '').trim();
+    final semanticsLabel = isChecked
+        ? (plainLabel.isNotEmpty
+            ? 'Mark item incomplete: $plainLabel'
+            : 'Mark item incomplete')
+        : (plainLabel.isNotEmpty
+            ? 'Mark item complete: $plainLabel'
+            : 'Mark item complete');
+
+    Widget child = Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(right: 4),
+          child: Semantics(
+            button: true,
+            checked: isChecked,
+            label: semanticsLabel,
+            child: IconButton(
+              focusNode: _checkboxFocusNode,
+              onPressed: _handleCheckboxPressed,
+              tooltip:
+                  isChecked ? 'Mark item incomplete' : 'Mark item complete',
+              style: IconButton.styleFrom(
+                tapTargetSize: MaterialTapTargetSize.padded,
+              ),
+              visualDensity: VisualDensity.compact,
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(
+                minWidth: 36,
+                minHeight: 36,
+              ),
+              iconSize: 20,
+              color:
+                  isChecked ? widget.checkedIconColor : widget.uncheckedIconColor,
+              icon: Icon(
+                isChecked
+                    ? Icons.check_box_rounded
+                    : Icons.check_box_outline_blank_rounded,
+              ),
+            ),
+          ),
+        ),
+        Expanded(
+          child: Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: AppFlowyRichText(
+              key: forwardKey,
+              delegate: this,
+              node: widget.node,
+              editorState: editorState,
+              textAlign: alignment?.toTextAlign ?? textAlign,
+              placeholderText: configuration.placeholderText(widget.node),
+              textSpanDecorator: (TextSpan textSpan) {
+                if (!isChecked) return textSpan;
+                return _applyTextStylePreservingWidgets(
+                  textSpan,
+                  TextStyle(
+                    color: widget.checkedTextColor,
+                    decoration: TextDecoration.lineThrough,
+                    decorationColor: widget.checkedTextColor,
+                  ),
+                );
+              },
+              placeholderTextSpanDecorator: (TextSpan textSpan) {
+                final style =
+                    placeholderTextStyleWithTextSpan(textSpan: textSpan);
+                return textSpan.updateTextStyle(style);
+              },
+              textDirection: textDirection,
+              cursorColor: editorState.editorStyle.cursorColor,
+              selectionColor: editorState.editorStyle.selectionColor,
+              cursorWidth: editorState.editorStyle.cursorWidth,
+            ),
+          ),
+        ),
+      ],
+    );
+
+    child = Padding(
+      key: blockComponentKey,
+      padding: padding,
+      child: child,
+    );
+
+    child = BlockSelectionContainer(
+      node: node,
+      delegate: this,
+      listenable: editorState.selectionNotifier,
+      remoteSelection: editorState.remoteSelections,
+      blockColor: editorState.editorStyle.selectionColor,
+      supportTypes: const <BlockSelectionType>[BlockSelectionType.block],
+      child: child,
+    );
+
+    if (widget.showActions && widget.actionBuilder != null) {
+      child = BlockComponentActionWrapper(
+        node: node,
+        actionBuilder: widget.actionBuilder!,
+        actionTrailingBuilder: widget.actionTrailingBuilder,
+        child: child,
+      );
+    }
+
+    return child;
+  }
+}
+
+class _DaywellUnsupportedBlockComponentBuilder extends BlockComponentBuilder {
+  _DaywellUnsupportedBlockComponentBuilder({
+    required this.backgroundColor,
+    required this.borderColor,
+    required this.badgeColor,
+    required this.bodyStyle,
+    required this.mutedStyle,
+    required this.captionStyle,
+  });
+
+  final Color backgroundColor;
+  final Color borderColor;
+  final Color badgeColor;
+  final TextStyle bodyStyle;
+  final TextStyle mutedStyle;
+  final TextStyle captionStyle;
+
+  @override
+  BlockComponentWidget build(BlockComponentContext blockComponentContext) {
+    final node = blockComponentContext.node;
+    return _DaywellUnsupportedBlockComponentWidget(
+      key: node.key,
+      node: node,
+      backgroundColor: backgroundColor,
+      borderColor: borderColor,
+      badgeColor: badgeColor,
+      bodyStyle: bodyStyle,
+      mutedStyle: mutedStyle,
+      captionStyle: captionStyle,
+      configuration: configuration,
+      showActions: showActions(node),
+      actionBuilder: (BuildContext context, BlockComponentActionState state) =>
+          actionBuilder(blockComponentContext, state),
+      actionTrailingBuilder: (
+        BuildContext context,
+        BlockComponentActionState state,
+      ) {
+        return actionTrailingBuilder(blockComponentContext, state);
+      },
+    );
+  }
+
+  @override
+  BlockComponentValidate get validate => (Node node) => true;
+}
+
+class _DaywellUnsupportedBlockComponentWidget
+    extends BlockComponentStatefulWidget {
+  const _DaywellUnsupportedBlockComponentWidget({
+    super.key,
+    required super.node,
+    required this.backgroundColor,
+    required this.borderColor,
+    required this.badgeColor,
+    required this.bodyStyle,
+    required this.mutedStyle,
+    required this.captionStyle,
+    super.showActions,
+    super.actionBuilder,
+    super.actionTrailingBuilder,
+    super.configuration = const BlockComponentConfiguration(),
+  });
+
+  final Color backgroundColor;
+  final Color borderColor;
+  final Color badgeColor;
+  final TextStyle bodyStyle;
+  final TextStyle mutedStyle;
+  final TextStyle captionStyle;
+
+  @override
+  State<_DaywellUnsupportedBlockComponentWidget> createState() =>
+      _DaywellUnsupportedBlockComponentWidgetState();
+}
+
+class _DaywellUnsupportedBlockComponentWidgetState
+    extends State<_DaywellUnsupportedBlockComponentWidget> {
+  String _extractReadableText(Node current) {
+    final parts = <String>[];
+    void visit(Node n) {
+      final deltaText = n.delta?.toPlainText().trim() ?? '';
+      if (deltaText.isNotEmpty) {
+        parts.add(deltaText);
+      }
+      for (final child in n.children) {
+        visit(child);
+      }
+    }
+
+    visit(current);
+    return parts.join('\n').trim();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final extractedText = _extractReadableText(widget.node);
+    return Padding(
+      padding: const EdgeInsets.symmetric(
+        vertical: SharedDesignTokens.spacingXs,
+      ),
+      child: Container(
+        key: widget.node.key,
+        width: double.infinity,
+        padding: const EdgeInsets.all(SharedDesignTokens.spacingCompact),
+        decoration: BoxDecoration(
+          color: widget.backgroundColor,
+          borderRadius: BorderRadius.circular(SharedDesignTokens.radiusMd),
+          border: Border.all(color: widget.borderColor),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.warning_amber_rounded,
+                  size: DaywellIconSize.xs,
+                  color: widget.badgeColor,
+                ),
+                const SizedBox(width: SharedDesignTokens.spacingXs),
+                Flexible(
+                  child: Text(
+                    'Unsupported block (${widget.node.type})',
+                    style: widget.captionStyle,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: SharedDesignTokens.spacingXs),
+            Text(
+              extractedText.isNotEmpty
+                  ? extractedText
+                  : 'Content preserved in note storage.',
+              style: extractedText.isNotEmpty
+                  ? widget.bodyStyle
+                  : widget.mutedStyle,
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }
 
@@ -1654,7 +2096,16 @@ class _DaywellDocumentMarkdownEncoder {
         return _encodeTable(node);
 
       default:
-        return '';
+        final text = _deltaEncoder.convert(node.delta ?? Delta());
+        final children = node.children.isEmpty
+            ? ''
+            : _encodeNodes(node.children);
+        if (text.isEmpty && children.isEmpty) {
+          return '';
+        }
+        return children.isEmpty
+            ? text
+            : (text.isEmpty ? children : '$text\n$children');
     }
   }
 

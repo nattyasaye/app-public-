@@ -302,15 +302,22 @@ describe('Stage N2.1 — Lightweight Markdown Parser & Preview Renderer', () => 
     assert.equal(emptyHtml.includes('note-markdown-preview-empty'), true);
   });
 
-  it('maintains Dart parser purity, token-only preview widget, and matching Flutter test coverage', () => {
+  it('maintains Dart parser purity, token-only unified Flutter editor surface, and matching Flutter test coverage', () => {
     const dartParser = fs.readFileSync(
       path.join(repoRoot, 'flutter_app/lib/domain/notes/note_markdown.dart'),
       'utf8'
     );
-    const dartPreview = fs.readFileSync(
+    const dartUnifiedEditor = fs.readFileSync(
       path.join(
         repoRoot,
-        'flutter_app/lib/ui/widgets/notes/note_markdown_preview.dart'
+        'flutter_app/lib/ui/widgets/notes/daywell_appflowy_note_editor.dart'
+      ),
+      'utf8'
+    );
+    const dartCodec = fs.readFileSync(
+      path.join(
+        repoRoot,
+        'flutter_app/lib/ui/widgets/notes/appflowy_markdown_codec.dart'
       ),
       'utf8'
     );
@@ -328,14 +335,16 @@ describe('Stage N2.1 — Lightweight Markdown Parser & Preview Renderer', () => 
     assert.equal(dartParser.includes('package:drift/'), false);
 
     // UI token compliance
-    assert.equal(/Color\(0x[0-9A-Fa-f]+\)/.test(dartPreview), false);
-    assert.equal(/Colors\.[a-zA-Z0-9_]+/.test(dartPreview), false);
+    assert.equal(/Color\(0x[0-9A-Fa-f]+\)/.test(dartUnifiedEditor), false);
+    assert.equal(/Colors\.[a-zA-Z0-9_]+/.test(dartUnifiedEditor), false);
+    assert.equal(/Color\(0x[0-9A-Fa-f]+\)/.test(dartCodec), false);
+    assert.equal(/Colors\.[a-zA-Z0-9_]+/.test(dartCodec), false);
     assert.equal(webPreview.includes('dangerouslySetInnerHTML'), false);
     assert.equal(/#[0-9A-Fa-f]{3,8}\b/.test(webPreview), false);
 
-    // Flutter test reads the shared vectors and tests NoteMarkdownPreview & NotesView
+    // Flutter test reads the shared vectors and tests DaywellAppFlowyNoteEditor & NotesView
     assert.equal(dartTest.includes('note_markdown_vectors.json'), true);
-    assert.equal(dartTest.includes('NoteMarkdownPreview'), true);
+    assert.equal(dartTest.includes('DaywellAppFlowyNoteEditor'), true);
     assert.equal(dartTest.includes('NotesView'), true);
   });
 });

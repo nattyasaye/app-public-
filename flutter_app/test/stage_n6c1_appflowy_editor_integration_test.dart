@@ -20,7 +20,6 @@ import 'package:personal_management_app/domain/notes/note_document_codec.dart';
 import 'package:personal_management_app/ui/screens/notes_view.dart';
 import 'package:personal_management_app/ui/widgets/notes/appflowy_markdown_codec.dart';
 import 'package:personal_management_app/ui/widgets/notes/daywell_appflowy_note_editor.dart';
-import 'package:personal_management_app/ui/widgets/notes/note_markdown_preview.dart';
 
 import 'support/sqlite_test_helper.dart';
 
@@ -198,18 +197,26 @@ void main() {
         // Card preview strips raw Markdown cleanly
         expect(find.text('Amharic Legacy Note'), findsOneWidget);
 
-        // Open note -> starts in reading view
+        // Open note -> starts in unified AppFlowy reading view
         await tester.tap(find.text('Amharic Legacy Note'));
         await tester.pumpAndSettle();
-        expect(find.byType(NoteMarkdownPreview), findsOneWidget);
+        expect(find.byType(DaywellAppFlowyNoteEditor), findsOneWidget);
         expect(find.byType(TextField), findsOneWidget);
-        expect(find.byType(AppFlowyEditor), findsNothing);
+        expect(find.byType(AppFlowyEditor), findsOneWidget);
+        expect(
+          tester.widget<AppFlowyEditor>(find.byType(AppFlowyEditor)).editable,
+          isFalse,
+        );
 
-        // Toggle Edit text -> DaywellAppFlowyNoteEditor / AppFlowyEditor mounts cleanly
+        // Toggle Edit text -> same unified DaywellAppFlowyNoteEditor switches to editable
         await tester.tap(find.text('Edit text'));
         await tester.pumpAndSettle();
         expect(find.byType(DaywellAppFlowyNoteEditor), findsOneWidget);
         expect(find.byType(AppFlowyEditor), findsOneWidget);
+        expect(
+          tester.widget<AppFlowyEditor>(find.byType(AppFlowyEditor)).editable,
+          isTrue,
+        );
         expect(find.byType(TextField), findsOneWidget);
         expect(find.text('Editing Rich Text'), findsOneWidget);
         expect(repo.updateCalls, 0);

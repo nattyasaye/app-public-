@@ -11,7 +11,7 @@ import 'package:personal_management_app/domain/notes/note_models.dart';
 import 'package:personal_management_app/domain/tasks/task_contracts.dart';
 import 'package:personal_management_app/domain/tasks/task_models.dart';
 import 'package:personal_management_app/ui/screens/notes_view.dart';
-import 'package:personal_management_app/ui/widgets/notes/note_markdown_preview.dart';
+import 'package:personal_management_app/ui/widgets/notes/daywell_appflowy_note_editor.dart';
 import 'package:personal_management_app/ui/widgets/shared_ui_widgets.dart';
 
 class _InMemoryNotesRepository implements INotesRepository {
@@ -448,10 +448,14 @@ void main() {
         await tester.tap(find.text('Project Roadmap'));
         await tester.pumpAndSettle();
 
-        // Continuous reading open checks: save status pill, tooltips, title TextField, NoteMarkdownPreview, Backlinks
+        // Continuous reading open checks: save status pill, tooltips, title TextField, DaywellAppFlowyNoteEditor (read-only), Backlinks
         expect(find.text('Saved'), findsOneWidget);
         expect(find.byType(TextField), findsOneWidget);
-        expect(find.byType(NoteMarkdownPreview), findsOneWidget);
+        expect(find.byType(DaywellAppFlowyNoteEditor), findsOneWidget);
+        expect(
+          tester.widget<AppFlowyEditor>(find.byType(AppFlowyEditor)).editable,
+          isFalse,
+        );
         expect(find.text('BACKLINKS (1)'), findsOneWidget);
         expect(find.byTooltip('Pin note'), findsOneWidget);
         expect(find.byTooltip('Favorite note'), findsOneWidget);
@@ -468,24 +472,33 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('#flutter_ui'), findsOneWidget);
 
-        // Enter inline editing: title TextField, AppFlowyEditor, and grouped formatting toolbar VerticalDividers
+        // Enter inline editing: title TextField, AppFlowyEditor (editable), and grouped formatting toolbar VerticalDividers
         await tester.tap(find.text('Edit text'));
         await tester.pumpAndSettle();
         expect(find.byType(TextField), findsOneWidget);
         expect(find.byType(AppFlowyEditor), findsOneWidget);
+        expect(
+          tester.widget<AppFlowyEditor>(find.byType(AppFlowyEditor)).editable,
+          isTrue,
+        );
         expect(find.byType(VerticalDivider), findsNWidgets(2));
 
-        // Finish editing back to reading layout: 1 title TextField, NoteMarkdownPreview, BACKLINKS (1)
+        // Finish editing back to reading layout: 1 title TextField, DaywellAppFlowyNoteEditor (read-only), BACKLINKS (1)
         await tester.tap(find.text('Finish editing'));
         await tester.pumpAndSettle();
         expect(find.byType(TextField), findsOneWidget);
-        expect(find.byType(NoteMarkdownPreview), findsOneWidget);
+        expect(find.byType(DaywellAppFlowyNoteEditor), findsOneWidget);
+        expect(
+          tester.widget<AppFlowyEditor>(find.byType(AppFlowyEditor)).editable,
+          isFalse,
+        );
         expect(find.text('BACKLINKS (1)'), findsOneWidget);
         expect(
           find.descendant(
-            of: find.byType(NoteMarkdownPreview),
+            of: find.byType(DaywellAppFlowyNoteEditor),
             matching: find.text(
               'Architecture Review & Quarterly Focus Checklist',
+              findRichText: true,
             ),
           ),
           findsOneWidget,

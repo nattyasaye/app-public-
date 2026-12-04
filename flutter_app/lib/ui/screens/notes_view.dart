@@ -11,6 +11,7 @@ import '../../domain/notes/note_document_codec.dart';
 import '../../domain/notes/note_editor_formatting.dart';
 import '../../domain/notes/note_helpers.dart';
 import '../../domain/notes/note_links.dart';
+import '../../domain/notes/note_markdown.dart';
 import '../../domain/notes/note_models.dart';
 import '../../domain/notes/project_notes_helpers.dart';
 import '../../domain/notes/task_notes_helpers.dart';
@@ -24,7 +25,6 @@ import '../../services/export/note_markdown_io_service.dart';
 import '../app_state.dart';
 import '../widgets/notes/appflowy_markdown_codec.dart';
 import '../widgets/notes/daywell_appflowy_note_editor.dart';
-import '../widgets/notes/note_markdown_preview.dart';
 import '../shell/daywell_shell_routes.dart';
 import '../widgets/shared_ui_widgets.dart';
 
@@ -2608,6 +2608,8 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
   String _currentBodyDocumentJson = NoteDocumentCodec.blankDocumentJson();
   String _lastNormalizedEditorDocumentJson =
       NoteDocumentCodec.blankDocumentJson();
+  NoteDocumentInspection _contentInspection =
+      NoteDocumentInspection(format: NoteDocumentFormatKind.blank);
   String get _currentBodyMarkdown =>
       NoteDocumentCodec.toMarkdown(_currentBodyDocumentJson);
   DaywellAppFlowyToolbarSnapshot _toolbarSnapshot =
@@ -2669,6 +2671,7 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
           .removeListener(_handleEditorSelectionChanged);
       _editorState.dispose();
     }
+    _contentInspection = NoteDocumentCodec.inspectContent(rawContent);
     _currentBodyDocumentJson = NoteDocumentCodec.ensureDocumentJson(rawContent);
     final document =
         DaywellAppFlowyDocumentAdapter.decodeDocument(_currentBodyDocumentJson);
@@ -2734,6 +2737,10 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
         ? _editorScrollController.offset
         : null;
     FocusManager.instance.primaryFocus?.unfocus();
+    _editorState.updateSelectionWithReason(
+      null,
+      reason: SelectionUpdateReason.uiEvent,
+    );
     setState(() {
       _isEditingBody = false;
       _requestBodyAutoFocus = false;
@@ -3562,24 +3569,66 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
     }
   }
 
-  void _handleToggleChecklistLine(int lineIndex) {
-    final checklistIndex = NoteDocumentCodec.checklistIndexForMarkdownLine(
-      _currentBodyMarkdown,
-      lineIndex,
+  Future<void> _handleToggleTodoNode(Node node) async {
+    final toggled = await DaywellAppFlowyEditorCommands.toggleTodoNode(
+      _editorState,
+      node,
+      preserveSelection: _isEditingBody,
     );
-    if (checklistIndex == null) return;
-    final toggled = NoteDocumentCodec.toggleChecklistAtIndex(
-      _currentBodyDocumentJson,
-      checklistIndex,
-    );
-    if (toggled == null) return;
-    _isApplyingProgrammaticContentEdit = true;
-    try {
-      _initializeEditorState(toggled.content);
-    } finally {
-      _isApplyingProgrammaticContentEdit = false;
+    if (!toggled || !mounted || _isDisposed) return;
+    if (_isEditingBody) {
+      final nextSnapshot =
+          DaywellAppFlowyEditorCommands.inspectSelection(_editorState);
+      if (!_toolbarSnapshot.sameUiState(nextSnapshot)) {
+        setState(() => _toolbarSnapshot = nextSnapshot);
+      }
     }
-    _markDirty();
+  }
+
+  void _handleMissingInternalLink(String targetTitle) {
+    if (!mounted || _isDisposed) return;
+    ScaffoldMessenger.of(context).clearSnackBars();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('No active note matches "$targetTitle".'),
+      ),
+    );
+  }
+
+  void _handleOpenExternalUrl(String safeUrl) {
+    if (!mounted || _isDisposed) return;
+    final verified = NoteMarkdownParser.sanitizeUrl(safeUrl);
+    if (verified == null) return;
+    ScaffoldMessenger.of(context).clearSnackBars();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('External link: $verified'),
+        action: SnackBarAction(
+          label: 'Copy URL',
+          onPressed: () {
+            unawaited(Clipboard.setData(ClipboardData(text: verified)));
+          },
+        ),
+      ),
+    );
+  }
+
+  String _buildContentInspectionWarningMessage(
+    NoteDocumentInspection inspection,
+  ) {
+    if (inspection.isMalformed) {
+      return 'Original content was preserved safely while recovering this note.';
+    }
+    if (inspection.unsupportedNodeTypes.isNotEmpty) {
+      return 'Preserved unsupported blocks (${inspection.unsupportedNodeTypes.join(', ')}).';
+    }
+    if (inspection.unsupportedAttributes.isNotEmpty) {
+      return 'Preserved unsupported formatting (${inspection.unsupportedAttributes.join(', ')}).';
+    }
+    if (inspection.unsupportedMarkdownConstructs.isNotEmpty) {
+      return 'Preserved unsupported Markdown (${inspection.unsupportedMarkdownConstructs.join(', ')}).';
+    }
+    return 'Preserved unsupported note content safely.';
   }
 
   Future<void> _handleToggleActiveEditorChecklist() async {
@@ -3983,6 +4032,7 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
         checked: checklist.checked,
         label: statusLabel,
         child: InkWell(
+          canRequestFocus: false,
           borderRadius: BorderRadius.circular(SharedDesignTokens.radiusSm),
           onTap: () => unawaited(_handleToggleActiveEditorChecklist()),
           child: Container(
@@ -4257,6 +4307,25 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
                               actionLabel: 'Retry',
                               onActionPressed: () =>
                                   unawaited(_flushPendingSaves()),
+                            ),
+                          ),
+                        if (_contentInspection.isMalformed ||
+                            _contentInspection.hasUnsupportedContent)
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(
+                              SharedDesignTokens.spacingMd,
+                              SharedDesignTokens.spacingXs,
+                              SharedDesignTokens.spacingMd,
+                              SharedDesignTokens.spacingXs,
+                            ),
+                            child: DaywellStatusBanner(
+                              tone: DaywellStatusTone.warning,
+                              title: _contentInspection.isMalformed
+                                  ? 'Recovered malformed note document'
+                                  : 'Unsupported note formatting preserved',
+                              message: _buildContentInspectionWarningMessage(
+                                _contentInspection,
+                              ),
                             ),
                           ),
                         Padding(
@@ -4769,35 +4838,24 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
                             ],
                           ),
                         ),
-                        if (_isEditingBody)
-                          DaywellAppFlowyNoteEditor(
-                            key: ValueKey<EditorState>(_editorState),
-                            editorState: _editorState,
-                            placeholderText:
-                                'Start writing (English & Amharic / ፊደል)...',
-                            autoFocus: _requestBodyAutoFocus,
-                          )
-                        else
-                          GestureDetector(
-                            behavior: HitTestBehavior.translucent,
-                            onTap: _enterBodyEditing,
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: SharedDesignTokens.spacingMd,
-                                vertical: SharedDesignTokens.spacingXs,
-                              ),
-                              child: NoteMarkdownPreview(
-                                content: _currentBodyMarkdown,
-                                notes: liveNotesForInternalLinks,
-                                onToggleChecklistItem:
-                                    _handleToggleChecklistLine,
-                                onOpenInternalNote: (note) =>
-                                    unawaited(_openInternalNote(note)),
-                                onOpenAmbiguousInternalLink:
-                                    _openAmbiguousInternalLinkChooser,
-                              ),
-                            ),
-                          ),
+                        DaywellAppFlowyNoteEditor(
+                          key: ValueKey<EditorState>(_editorState),
+                          editorState: _editorState,
+                          editable: _isEditingBody,
+                          placeholderText:
+                              'Start writing (English & Amharic / ፊደል)...',
+                          autoFocus: _isEditingBody && _requestBodyAutoFocus,
+                          notes: liveNotesForInternalLinks,
+                          onToggleTodoNode: _handleToggleTodoNode,
+                          onOpenInternalNote: (note) =>
+                              unawaited(_openInternalNote(note)),
+                          onOpenAmbiguousInternalLink:
+                              _openAmbiguousInternalLinkChooser,
+                          onMissingInternalLink: _handleMissingInternalLink,
+                          onOpenExternalUrl: _handleOpenExternalUrl,
+                          onTapBodyToEdit:
+                              _isEditingBody ? null : _enterBodyEditing,
+                        ),
                         if (!isNewBlankDraft)
                           Padding(
                             padding: const EdgeInsets.fromLTRB(
@@ -5091,6 +5149,7 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
     return Tooltip(
       message: 'Open linked note "$targetTitle"',
       child: InkWell(
+        canRequestFocus: false,
         borderRadius: BorderRadius.circular(SharedDesignTokens.radiusSm),
         onTap: () => unawaited(
           _handleOpenActiveInternalLinkFromToolbar(targetTitle),
@@ -5139,18 +5198,12 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
     required DaywellSemanticColors semantic,
     required VoidCallback onPressed,
   }) {
-    return IconButton(
-      icon: Icon(icon, size: DaywellIconSize.md),
-      color: isSelected ? colorScheme.primary : semantic.textSecondary,
+    return _DaywellToolbarIconButton(
+      icon: icon,
       tooltip: tooltip,
-      constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
-      style: IconButton.styleFrom(
-        backgroundColor: isSelected ? colorScheme.primaryContainer : null,
-        tapTargetSize: MaterialTapTargetSize.padded,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(SharedDesignTokens.radiusSm),
-        ),
-      ),
+      isSelected: isSelected,
+      colorScheme: colorScheme,
+      semantic: semantic,
       onPressed: onPressed,
     );
   }
@@ -5866,3 +5919,58 @@ class _NoteAddTagDialogState extends State<_NoteAddTagDialog> {
     );
   }
 }
+
+class _DaywellToolbarIconButton extends StatefulWidget {
+  final IconData icon;
+  final String tooltip;
+  final bool isSelected;
+  final ColorScheme colorScheme;
+  final DaywellSemanticColors semantic;
+  final VoidCallback onPressed;
+
+  const _DaywellToolbarIconButton({
+    required this.icon,
+    required this.tooltip,
+    required this.isSelected,
+    required this.colorScheme,
+    required this.semantic,
+    required this.onPressed,
+  });
+
+  @override
+  State<_DaywellToolbarIconButton> createState() =>
+      _DaywellToolbarIconButtonState();
+}
+
+class _DaywellToolbarIconButtonState extends State<_DaywellToolbarIconButton> {
+  late final FocusNode _focusNode = FocusNode(canRequestFocus: false);
+
+  @override
+  void dispose() {
+    _focusNode.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return IconButton(
+      focusNode: _focusNode,
+      icon: Icon(widget.icon, size: DaywellIconSize.md),
+      color: widget.isSelected
+          ? widget.colorScheme.primary
+          : widget.semantic.textSecondary,
+      tooltip: widget.tooltip,
+      constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
+      style: IconButton.styleFrom(
+        backgroundColor:
+            widget.isSelected ? widget.colorScheme.primaryContainer : null,
+        tapTargetSize: MaterialTapTargetSize.padded,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(SharedDesignTokens.radiusSm),
+        ),
+      ),
+      onPressed: widget.onPressed,
+    );
+  }
+}
+

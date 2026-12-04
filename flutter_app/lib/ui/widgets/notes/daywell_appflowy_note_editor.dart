@@ -1,10 +1,16 @@
+import 'dart:async';
+
 import 'package:appflowy_editor/appflowy_editor.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import '../../../core/shared_foundation.dart';
+import '../../../core/theme/daywell_theme.dart';
 import '../../../domain/notes/note_editor_formatting.dart';
+import '../../../domain/notes/note_links.dart';
 import '../../../domain/notes/note_markdown.dart';
+import '../../../domain/notes/note_models.dart';
 import 'appflowy_markdown_codec.dart';
 
 /// Immutable snapshot of active formatting, block type, checklist state, and
@@ -55,24 +61,123 @@ class DaywellAppFlowyToolbarSnapshot {
   }
 }
 
-/// Active AppFlowy rich-text body surface for Daywell Notes (Stage N6C.1).
+/// Unified AppFlowy rich-text reading and editing surface for Daywell Notes
+/// (Stage N6.2).
 ///
-/// Wraps [AppFlowyEditor] inside Daywell's theme, block builders, and
-/// English/Amharic localization fallback while keeping Notes title, metadata,
-/// and canonical Markdown persistence decoupled from the widget.
-class DaywellAppFlowyNoteEditor extends StatelessWidget {
+/// Wraps [AppFlowyEditor] inside Daywell's canonical theme, custom block
+/// builders, English/Amharic localization fallback, safe external link
+/// sanitization, interactive checklists, and `[[Note Title]]` internal link
+/// resolution while keeping Note title, metadata, and persistence decoupled.
+class DaywellAppFlowyNoteEditor extends StatefulWidget {
   final EditorState editorState;
+  final bool editable;
   final String placeholderText;
+  final String emptyReadMessage;
   final bool autoFocus;
   final EdgeInsets? padding;
+  final List<NoteEntity>? notes;
+  final FutureOr<void> Function(Node node)? onToggleTodoNode;
+  final ValueChanged<NoteEntity>? onOpenInternalNote;
+  final void Function(String targetTitle, List<NoteEntity> matches)?
+      onOpenAmbiguousInternalLink;
+  final ValueChanged<String>? onMissingInternalLink;
+  final ValueChanged<String>? onOpenExternalUrl;
+  final VoidCallback? onTapBodyToEdit;
 
   const DaywellAppFlowyNoteEditor({
     super.key,
     required this.editorState,
+    this.editable = true,
     this.placeholderText = '',
+    this.emptyReadMessage = 'Nothing written yet. Tap Edit text to start writing.',
     this.autoFocus = false,
     this.padding,
+    this.notes,
+    this.onToggleTodoNode,
+    this.onOpenInternalNote,
+    this.onOpenAmbiguousInternalLink,
+    this.onMissingInternalLink,
+    this.onOpenExternalUrl,
+    this.onTapBodyToEdit,
   });
+
+  @override
+  State<DaywellAppFlowyNoteEditor> createState() =>
+      _DaywellAppFlowyNoteEditorState();
+}
+
+class _DaywellAppFlowyNoteEditorState extends State<DaywellAppFlowyNoteEditor> {
+  final Map<String, TapGestureRecognizer> _externalLinkRecognizers =
+      <String, TapGestureRecognizer>{};
+
+  @override
+  void didUpdateWidget(covariant DaywellAppFlowyNoteEditor oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.editorState, widget.editorState) ||
+        oldWidget.editable != widget.editable) {
+      _disposeRecognizers();
+    }
+  }
+
+  @override
+  void dispose() {
+    _disposeRecognizers();
+    super.dispose();
+  }
+
+  void _disposeRecognizers() {
+    for (final recognizer in _externalLinkRecognizers.values) {
+      recognizer.dispose();
+    }
+    _externalLinkRecognizers.clear();
+  }
+
+  TapGestureRecognizer? _obtainExternalLinkRecognizer(String safeUrl) {
+    if (widget.editable || widget.onOpenExternalUrl == null) {
+      return null;
+    }
+    final existing = _externalLinkRecognizers[safeUrl];
+    if (existing != null) {
+      existing.onTap = () => widget.onOpenExternalUrl?.call(safeUrl);
+      return existing;
+    }
+    final created = TapGestureRecognizer()
+      ..onTap = () => widget.onOpenExternalUrl?.call(safeUrl);
+    _externalLinkRecognizers[safeUrl] = created;
+    return created;
+  }
+
+  bool _isDocumentEffectivelyEmpty(Document document) {
+    final children = document.root.children;
+    if (children.isEmpty) return true;
+    for (final node in children) {
+      if (node.type != ParagraphBlockKeys.type) {
+        return false;
+      }
+      if ((node.delta?.toPlainText() ?? '').trim().isNotEmpty) {
+        return false;
+      }
+      if (node.children.isNotEmpty) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  void _collectUnknownBlockTypes(
+    List<Node> nodes,
+    Set<String> knownTypes,
+    Set<String> unknownTypes,
+  ) {
+    for (final node in nodes) {
+      if (!knownTypes.contains(node.type)) {
+        unknownTypes.add(node.type);
+      }
+      if (node.children.isNotEmpty) {
+        _collectUnknownBlockTypes(node.children, knownTypes, unknownTypes);
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -81,7 +186,7 @@ class DaywellAppFlowyNoteEditor extends StatelessWidget {
       AppFlowyEditorLocalizations,
     );
     if (existing != null) {
-      return _buildEditor(context);
+      return _buildLocalizedSurface(context);
     }
     return Localizations.override(
       context: context,
@@ -97,46 +202,484 @@ class DaywellAppFlowyNoteEditor extends StatelessWidget {
           if (resolved == null) {
             return const SizedBox(height: 240);
           }
-          return _buildEditor(innerContext);
+          return _buildLocalizedSurface(innerContext);
         },
       ),
     );
   }
 
-  Widget _buildEditor(BuildContext context) {
-    final builders = DaywellAppFlowyTheme.buildBlockComponentBuilders(context);
+  Widget _buildLocalizedSurface(BuildContext context) {
+    final resolvedPadding = widget.padding ??
+        const EdgeInsets.symmetric(
+          horizontal: SharedDesignTokens.spacingMd,
+          vertical: SharedDesignTokens.spacingCompact,
+        );
+
+    if (!widget.editable &&
+        _isDocumentEffectivelyEmpty(widget.editorState.document)) {
+      final semantic = context.daywellColors;
+      final emptyBox = Padding(
+        padding: resolvedPadding,
+        child: Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(
+            horizontal: SharedDesignTokens.spacingMd,
+            vertical: SharedDesignTokens.spacingLg,
+          ),
+          decoration: BoxDecoration(
+            color: semantic.surfaceSubtle,
+            borderRadius: BorderRadius.circular(SharedDesignTokens.radiusMd),
+            border: Border.all(color: semantic.border),
+          ),
+          child: Text(
+            widget.emptyReadMessage,
+            textAlign: TextAlign.center,
+            style: DaywellTypography.fromToken(
+              SharedDesignTokens.typeBodyCompact,
+              color: semantic.textMuted,
+            ),
+          ),
+        ),
+      );
+      if (widget.onTapBodyToEdit != null) {
+        return GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.onTapBodyToEdit,
+          child: emptyBox,
+        );
+      }
+      return emptyBox;
+    }
+
+    final builders = DaywellAppFlowyTheme.buildBlockComponentBuilders(
+      context,
+      onToggleTodo: widget.onToggleTodoNode != null
+          ? (Node node) => unawaited(Future<void>.value(widget.onToggleTodoNode!(node)))
+          : null,
+    );
     builders[ParagraphBlockKeys.type] = ParagraphBlockComponentBuilder(
       configuration: standardBlockComponentConfiguration.copyWith(
         placeholderText: (Node node) {
-          if (node.path.length == 1 && node.path.first == 0) {
-            return placeholderText;
+          if (widget.editable && node.path.length == 1 && node.path.first == 0) {
+            return widget.placeholderText;
           }
           return '';
         },
       ),
     );
 
-    final resolvedPadding = padding ??
-        const EdgeInsets.symmetric(
-          horizontal: SharedDesignTokens.spacingMd,
-          vertical: SharedDesignTokens.spacingCompact,
-        );
+    final unknownTypes = <String>{};
+    _collectUnknownBlockTypes(
+      widget.editorState.document.root.children,
+      builders.keys.toSet(),
+      unknownTypes,
+    );
+    if (unknownTypes.isNotEmpty) {
+      final unsupportedBuilder =
+          DaywellAppFlowyTheme.buildUnsupportedBlockBuilder(context);
+      for (final type in unknownTypes) {
+        builders[type] = unsupportedBuilder;
+      }
+    }
 
-    return ConstrainedBox(
+    Widget editorWidget = ConstrainedBox(
       constraints: const BoxConstraints(minHeight: 240),
       child: AppFlowyEditor(
-        editorState: editorState,
+        editorState: widget.editorState,
         editorStyle: DaywellAppFlowyTheme.buildEditorStyle(
           context,
           padding: resolvedPadding,
+          textSpanDecorator: _decorateTextSpan,
         ),
         blockComponentBuilders: builders,
-        characterShortcutEvents: standardCharacterShortcutEvents,
-        commandShortcutEvents: standardCommandShortcutEvents,
+        characterShortcutEvents: widget.editable
+            ? standardCharacterShortcutEvents
+            : const <CharacterShortcutEvent>[],
+        commandShortcutEvents: widget.editable
+            ? standardCommandShortcutEvents
+            : const <CommandShortcutEvent>[],
         shrinkWrap: true,
         disableScrollService: true,
-        autoFocus: autoFocus,
-        editable: true,
+        disableKeyboardService: !widget.editable,
+        disableSelectionService: !widget.editable,
+        disableAutoScroll: !widget.editable,
+        autoFocus: widget.editable && widget.autoFocus,
+        editable: widget.editable,
+      ),
+    );
+
+    if (!widget.editable) {
+      editorWidget = SelectionArea(child: editorWidget);
+      if (widget.onTapBodyToEdit != null) {
+        editorWidget = GestureDetector(
+          behavior: HitTestBehavior.translucent,
+          onTap: widget.onTapBodyToEdit,
+          child: editorWidget,
+        );
+      }
+    }
+
+    return editorWidget;
+  }
+
+  InlineSpan _decorateTextSpan(
+    BuildContext context,
+    Node node,
+    int index,
+    TextInsert text,
+    TextSpan before,
+    TextSpan after,
+  ) {
+    if (node.type == DaywellAppFlowyMarkdownCodec.codeBlockType ||
+        text.attributes?[BuiltInAttributeKey.code] == true) {
+      return after;
+    }
+
+    final semantic = context.daywellColors;
+    final colorScheme = Theme.of(context).colorScheme;
+    final baseStyle = after.style ??
+        DaywellTypography.fromToken(
+          SharedDesignTokens.typeBody,
+          color: semantic.textPrimary,
+        );
+
+    final rawHref = text.attributes?[BuiltInAttributeKey.href];
+    if (rawHref != null) {
+      final safeHref = NoteMarkdownParser.sanitizeUrl(rawHref.toString());
+      if (safeHref == null) {
+        return TextSpan(
+          text: after.text ?? text.text,
+          style: baseStyle.copyWith(
+            color: semantic.textPrimary,
+            decoration: TextDecoration.none,
+          ),
+        );
+      }
+      final linkStyle = baseStyle.copyWith(
+        color: colorScheme.primary,
+        decoration: TextDecoration.underline,
+        decorationColor: colorScheme.primary,
+      );
+      return TextSpan(
+        text: after.text ?? text.text,
+        style: linkStyle,
+        recognizer: _obtainExternalLinkRecognizer(safeHref),
+      );
+    }
+
+    final rawInternalAttr =
+        text.attributes?[DaywellAppFlowyMarkdownCodec.internalLinkAttributeKey];
+    if (rawInternalAttr is String && rawInternalAttr.trim().isNotEmpty) {
+      final targetTitle = rawInternalAttr.trim();
+      if (!widget.editable) {
+        return TextSpan(
+          children: <InlineSpan>[
+            _buildReadModeInternalLinkSpan(
+              context,
+              targetTitle: targetTitle,
+              baseStyle: baseStyle,
+            ),
+          ],
+        );
+      }
+      return TextSpan(
+        text: text.text,
+        style: baseStyle.copyWith(
+          color: colorScheme.primary,
+          fontWeight: FontWeight.w600,
+          decoration: TextDecoration.underline,
+          decorationColor: colorScheme.primary,
+        ),
+      );
+    }
+
+    final rawText = text.text;
+    if (rawText.contains('[[')) {
+      final matches =
+          DaywellAppFlowyEditorCommands._wikiLinkPattern.allMatches(rawText);
+      if (matches.isNotEmpty) {
+        final spans = <InlineSpan>[];
+        var cursor = 0;
+        for (final match in matches) {
+          if (match.start > cursor) {
+            spans.add(
+              TextSpan(
+                text: rawText.substring(cursor, match.start),
+                style: baseStyle,
+              ),
+            );
+          }
+          final innerTitle = (match.group(1) ?? '').trim();
+          if (innerTitle.isEmpty) {
+            spans.add(
+              TextSpan(
+                text: rawText.substring(match.start, match.end),
+                style: baseStyle,
+              ),
+            );
+          } else if (!widget.editable) {
+            spans.add(
+              _buildReadModeInternalLinkSpan(
+                context,
+                targetTitle: innerTitle,
+                baseStyle: baseStyle,
+              ),
+            );
+          } else {
+            spans.add(
+              TextSpan(
+                text: rawText.substring(match.start, match.end),
+                style: baseStyle.copyWith(
+                  color: colorScheme.primary,
+                  fontWeight: FontWeight.w600,
+                  decoration: TextDecoration.underline,
+                  decorationColor: colorScheme.primary,
+                ),
+              ),
+            );
+          }
+          cursor = match.end;
+        }
+        if (cursor < rawText.length) {
+          spans.add(
+            TextSpan(
+              text: rawText.substring(cursor),
+              style: baseStyle,
+            ),
+          );
+        }
+        return TextSpan(children: spans);
+      }
+    }
+
+    return after;
+  }
+
+  InlineSpan _buildReadModeInternalLinkSpan(
+    BuildContext context, {
+    required String targetTitle,
+    required TextStyle baseStyle,
+  }) {
+    final semantic = context.daywellColors;
+    final colorScheme = Theme.of(context).colorScheme;
+    final availableWidth = MediaQuery.sizeOf(context).width;
+    final maxInlineChipWidth = (availableWidth - 80)
+        .clamp(140.0, SharedDesignTokens.breakpointMaxContentWidth)
+        .toDouble();
+
+    final resolution = NoteLinksDomain.resolveInternalLink(
+      targetTitle,
+      widget.notes ?? const <NoteEntity>[],
+    );
+
+    if (resolution.status == NoteInternalLinkResolutionStatus.resolved &&
+        resolution.note != null) {
+      final targetNote = resolution.note!;
+      final chip = ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: maxInlineChipWidth),
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(SharedDesignTokens.radiusSm),
+            onTap: widget.onOpenInternalNote != null
+                ? () => widget.onOpenInternalNote!(targetNote)
+                : null,
+            child: Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: 6,
+                vertical: 2,
+              ),
+              decoration: BoxDecoration(
+                color: colorScheme.primaryContainer,
+                borderRadius: BorderRadius.circular(SharedDesignTokens.radiusSm),
+                border: Border.all(
+                  color: colorScheme.primary.withValues(alpha: 0.35),
+                ),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.description_outlined,
+                    size: 13,
+                    color: colorScheme.onPrimaryContainer,
+                  ),
+                  const SizedBox(width: 4),
+                  Flexible(
+                    child: Text(
+                      targetTitle,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: baseStyle.copyWith(
+                        color: colorScheme.onPrimaryContainer,
+                        fontWeight: FontWeight.w600,
+                        decoration: TextDecoration.underline,
+                        decorationColor: colorScheme.onPrimaryContainer,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+
+      return WidgetSpan(
+        alignment: PlaceholderAlignment.baseline,
+        baseline: TextBaseline.alphabetic,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 2),
+          child: widget.onOpenInternalNote != null
+              ? Semantics(
+                  button: true,
+                  label: 'Open note: ${targetNote.displayTitle}',
+                  child: Tooltip(
+                    message: 'Open "${targetNote.displayTitle}"',
+                    child: chip,
+                  ),
+                )
+              : chip,
+        ),
+      );
+    }
+
+    if (resolution.status == NoteInternalLinkResolutionStatus.ambiguous) {
+      final count = resolution.matches.length;
+      final VoidCallback? onTapAmbiguous =
+          widget.onOpenAmbiguousInternalLink != null
+              ? () => widget.onOpenAmbiguousInternalLink!(
+                    targetTitle,
+                    resolution.matches,
+                  )
+              : null;
+      final chip = ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: maxInlineChipWidth),
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(SharedDesignTokens.radiusSm),
+            onTap: onTapAmbiguous,
+            child: Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: 6,
+                vertical: 2,
+              ),
+              decoration: BoxDecoration(
+                color: semantic.warningContainer,
+                borderRadius: BorderRadius.circular(SharedDesignTokens.radiusSm),
+                border: Border.all(
+                  color: semantic.warning.withValues(alpha: 0.45),
+                ),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.warning_amber_rounded,
+                    size: 13,
+                    color: semantic.onWarningContainer,
+                  ),
+                  const SizedBox(width: 4),
+                  Flexible(
+                    child: Text(
+                      '$targetTitle ($count)',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: baseStyle.copyWith(
+                        color: semantic.onWarningContainer,
+                        fontWeight: FontWeight.w600,
+                        decoration: TextDecoration.underline,
+                        decorationStyle: TextDecorationStyle.dotted,
+                        decorationColor: semantic.onWarningContainer,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+
+      return WidgetSpan(
+        alignment: PlaceholderAlignment.baseline,
+        baseline: TextBaseline.alphabetic,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 2),
+          child: widget.onOpenAmbiguousInternalLink != null
+              ? Semantics(
+                  button: true,
+                  label:
+                      'Multiple notes match "$targetTitle" ($count matches). Choose a note.',
+                  child: Tooltip(
+                    message:
+                        'Multiple notes match "$targetTitle". Tap to choose.',
+                    child: chip,
+                  ),
+                )
+              : chip,
+        ),
+      );
+    }
+
+    final missingChip = ConstrainedBox(
+      constraints: BoxConstraints(maxWidth: maxInlineChipWidth),
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(SharedDesignTokens.radiusSm),
+          onTap: widget.onMissingInternalLink != null
+              ? () => widget.onMissingInternalLink!(targetTitle)
+              : null,
+          child: Container(
+            padding: const EdgeInsets.symmetric(
+              horizontal: 6,
+              vertical: 2,
+            ),
+            decoration: BoxDecoration(
+              color: semantic.surfaceSubtle,
+              borderRadius: BorderRadius.circular(SharedDesignTokens.radiusSm),
+              border: Border.all(color: semantic.border),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.link_off_rounded,
+                  size: 13,
+                  color: semantic.textMuted,
+                ),
+                const SizedBox(width: 4),
+                Flexible(
+                  child: Text(
+                    targetTitle,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: baseStyle.copyWith(
+                      color: semantic.textMuted,
+                      decoration: TextDecoration.underline,
+                      decorationStyle: TextDecorationStyle.dashed,
+                      decorationColor: semantic.textMuted,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    return WidgetSpan(
+      alignment: PlaceholderAlignment.baseline,
+      baseline: TextBaseline.alphabetic,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 2),
+        child: Tooltip(
+          message: 'Note not found: $targetTitle',
+          child: missingChip,
+        ),
       ),
     );
   }
@@ -285,6 +828,28 @@ class DaywellAppFlowyEditorCommands {
     }
   }
 
+  /// Toggles the `TodoListBlockKeys.checked` flag on [node] in [editorState]
+  /// without mutating surrounding blocks or unexpectedly altering editing mode.
+  static Future<bool> toggleTodoNode(
+    EditorState editorState,
+    Node node, {
+    bool preserveSelection = true,
+  }) async {
+    final liveNode = editorState.document.nodeAtPath(node.path) ?? node;
+    if (liveNode.type != TodoListBlockKeys.type) {
+      return false;
+    }
+    final currentChecked = liveNode.attributes[TodoListBlockKeys.checked] == true;
+    final tx = editorState.transaction;
+    tx.updateNode(
+      liveNode,
+      <String, dynamic>{TodoListBlockKeys.checked: !currentChecked},
+    );
+    tx.afterSelection = preserveSelection ? editorState.selection : null;
+    await editorState.apply(tx);
+    return true;
+  }
+
   /// Toggles the `TodoListBlockKeys.checked` flag on the currently focused
   /// checklist block without modifying surrounding Markdown text.
   static Future<bool> toggleActiveChecklist(EditorState editorState) async {
@@ -294,15 +859,7 @@ class DaywellAppFlowyEditorCommands {
     if (node == null || node.type != TodoListBlockKeys.type) {
       return false;
     }
-    final currentChecked = node.attributes[TodoListBlockKeys.checked] == true;
-    final tx = editorState.transaction;
-    tx.updateNode(
-      node,
-      <String, dynamic>{TodoListBlockKeys.checked: !currentChecked},
-    );
-    tx.afterSelection = selection;
-    await editorState.apply(tx);
-    return true;
+    return toggleTodoNode(editorState, node, preserveSelection: true);
   }
 
   /// Builds a collapsed selection at the end of the last node in [document].

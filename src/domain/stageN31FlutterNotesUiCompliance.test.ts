@@ -11,12 +11,15 @@ function readRepoFile(relPath: string): string {
 
 describe('STAGE N3.1 — FLUTTER NOTES UI DESIGN-SYSTEM COMPLIANCE', () => {
   const notesViewPath = 'flutter_app/lib/ui/screens/notes_view.dart';
-  const markdownPreviewPath = 'flutter_app/lib/ui/widgets/notes/note_markdown_preview.dart';
+  const unifiedEditorPath =
+    'flutter_app/lib/ui/widgets/notes/daywell_appflowy_note_editor.dart';
+  const codecPath =
+    'flutter_app/lib/ui/widgets/notes/appflowy_markdown_codec.dart';
   const allowlistPath = 'scripts/ui_consistency_allowlist.json';
   const flutterTestPath = 'flutter_app/test/stage_n31_notes_ui_compliance_test.dart';
 
-  it('1. NotesView and NoteMarkdownPreview contain zero raw Color(0x...) and zero Material Colors.* literals', () => {
-    for (const relPath of [notesViewPath, markdownPreviewPath]) {
+  it('1. NotesView, DaywellAppFlowyNoteEditor, and AppFlowy codec contain zero raw Color(0x...) and zero Material Colors.* literals', () => {
+    for (const relPath of [notesViewPath, unifiedEditorPath, codecPath]) {
       const src = readRepoFile(relPath);
       assert.strictEqual(
         /Color\(\s*0x/i.test(src),
@@ -86,13 +89,14 @@ describe('STAGE N3.1 — FLUTTER NOTES UI DESIGN-SYSTEM COMPLIANCE', () => {
     );
   });
 
-  it('4. NoteMarkdownPreview uses canonical tokens, tabular figures for ordered lists, and padded checklist targets', () => {
-    const src = readRepoFile(markdownPreviewPath);
-    assert.ok(src.includes('DaywellTypography'), 'NoteMarkdownPreview must use DaywellTypography');
-    assert.ok(src.includes('context.daywellColors'), 'NoteMarkdownPreview must use context.daywellColors');
-    assert.ok(src.includes('FontFeature.tabularFigures()'), 'Ordered list markers should use tabular figures');
+  it('4. Unified AppFlowy surface uses canonical tokens and padded checklist targets', () => {
+    const editorSrc = readRepoFile(unifiedEditorPath);
+    const codecSrc = readRepoFile(codecPath);
+    assert.ok(editorSrc.includes('DaywellTypography'), 'DaywellAppFlowyNoteEditor must use DaywellTypography');
+    assert.ok(editorSrc.includes('context.daywellColors'), 'DaywellAppFlowyNoteEditor must use context.daywellColors');
+    assert.ok(codecSrc.includes('DaywellTypography'), 'appflowy_markdown_codec.dart must use DaywellTypography');
     assert.ok(
-      src.includes('MaterialTapTargetSize.padded'),
+      codecSrc.includes('MaterialTapTargetSize.padded'),
       'Interactive checklist checkboxes must retain padded tap targets'
     );
   });

@@ -27,7 +27,7 @@ import 'package:personal_management_app/services/backup/encryption_backup_servic
 import 'package:personal_management_app/ui/app_state.dart';
 import 'package:personal_management_app/ui/screens/notes_view.dart';
 import 'package:personal_management_app/ui/widgets/notes/appflowy_markdown_codec.dart';
-import 'package:personal_management_app/ui/widgets/notes/note_markdown_preview.dart';
+import 'package:personal_management_app/ui/widgets/notes/daywell_appflowy_note_editor.dart';
 
 import 'support/sqlite_test_helper.dart';
 
@@ -865,7 +865,11 @@ SELECT id FROM notes;
 
         await tester.tap(find.text('Widget Migration Check'));
         await tester.pumpAndSettle();
-        expect(find.byType(NoteMarkdownPreview), findsOneWidget);
+        expect(find.byType(DaywellAppFlowyNoteEditor), findsOneWidget);
+        expect(
+          tester.widget<AppFlowyEditor>(find.byType(AppFlowyEditor)).editable,
+          isFalse,
+        );
 
         await tester.tap(find.byTooltip('Mark item complete'));
         await tester.pump(const Duration(milliseconds: 700));

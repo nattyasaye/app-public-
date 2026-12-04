@@ -14,7 +14,7 @@ import 'package:personal_management_app/domain/notes/note_markdown.dart';
 import 'package:personal_management_app/domain/notes/note_models.dart';
 import 'package:personal_management_app/ui/screens/notes_view.dart';
 import 'package:personal_management_app/ui/widgets/notes/appflowy_markdown_codec.dart';
-import 'package:personal_management_app/ui/widgets/notes/note_markdown_preview.dart';
+import 'package:personal_management_app/ui/widgets/notes/daywell_appflowy_note_editor.dart';
 
 Map<String, dynamic> _loadInternalLinkVectors() {
   final candidates = <File>[
@@ -358,7 +358,11 @@ void main() {
         await tester.tap(find.text('Finish editing'));
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
-        expect(find.byType(NoteMarkdownPreview), findsOneWidget);
+        expect(find.byType(DaywellAppFlowyNoteEditor), findsOneWidget);
+        expect(
+          tester.widget<AppFlowyEditor>(find.byType(AppFlowyEditor)).editable,
+          isFalse,
+        );
 
         // Tap missing link: does not navigate or create a new note
         final countBefore = repo.store.length;

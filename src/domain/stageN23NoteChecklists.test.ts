@@ -247,10 +247,17 @@ describe('Stage N2.3 — Interactive Checklists', () => {
       path.join(repoRoot, 'flutter_app/lib/domain/notes/note_markdown.dart'),
       'utf8'
     );
-    const dartPreview = fs.readFileSync(
+    const dartUnifiedEditor = fs.readFileSync(
       path.join(
         repoRoot,
-        'flutter_app/lib/ui/widgets/notes/note_markdown_preview.dart'
+        'flutter_app/lib/ui/widgets/notes/daywell_appflowy_note_editor.dart'
+      ),
+      'utf8'
+    );
+    const dartCodec = fs.readFileSync(
+      path.join(
+        repoRoot,
+        'flutter_app/lib/ui/widgets/notes/appflowy_markdown_codec.dart'
       ),
       'utf8'
     );
@@ -275,19 +282,21 @@ describe('Stage N2.3 — Interactive Checklists', () => {
     // Dart purity & token hygiene
     assert.equal(dartParser.includes('package:flutter/'), false);
     assert.equal(dartParser.includes('package:drift/'), false);
-    assert.equal(/Color\(0x[0-9A-Fa-f]+\)/.test(dartPreview), false);
-    assert.equal(/Colors\.[a-zA-Z0-9_]+/.test(dartPreview), false);
+    assert.equal(/Color\(0x[0-9A-Fa-f]+\)/.test(dartUnifiedEditor), false);
+    assert.equal(/Colors\.[a-zA-Z0-9_]+/.test(dartUnifiedEditor), false);
+    assert.equal(/Color\(0x[0-9A-Fa-f]+\)/.test(dartCodec), false);
+    assert.equal(/Colors\.[a-zA-Z0-9_]+/.test(dartCodec), false);
 
-    // Flutter preview & editor wiring
-    assert.equal(dartPreview.includes('onToggleChecklistItem'), true);
-    assert.equal(dartPreview.includes('Mark item complete'), true);
-    assert.equal(dartPreview.includes('Mark item incomplete'), true);
-    assert.equal(flutterNotesView.includes('_handleToggleChecklistLine'), true);
+    // Flutter unified AppFlowy checklist wiring
+    assert.equal(dartUnifiedEditor.includes('onToggleTodoNode'), true);
+    assert.equal(dartCodec.includes('Mark item complete'), true);
+    assert.equal(dartCodec.includes('Mark item incomplete'), true);
+    assert.equal(flutterNotesView.includes('_handleToggleTodoNode'), true);
     assert.equal(flutterNotesView.includes('_activeWriteChecklist'), true);
 
     // Matching Flutter test covers vectors & NotesView widget interactions
     assert.equal(flutterTest.includes('note_checklist_vectors.json'), true);
-    assert.equal(flutterTest.includes('NoteMarkdownPreview'), true);
+    assert.equal(flutterTest.includes('DaywellAppFlowyNoteEditor'), true);
     assert.equal(flutterTest.includes('NotesView'), true);
   });
 });
