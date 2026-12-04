@@ -1990,9 +1990,28 @@ class _DaywellDocumentMarkdownEncoder {
 
   String _encodeNodes(List<Node> nodes, {String indent = ''}) {
     final buffer = StringBuffer();
+    var nextOrderedNumber = 1;
     for (var i = 0; i < nodes.length; i++) {
       final node = nodes[i];
-      final encoded = _encodeNode(node);
+      int? resolvedOrderedNumber;
+      if (node.type == NumberedListBlockKeys.type) {
+        final prevType = i > 0 ? nodes[i - 1].type : '';
+        if (prevType != NumberedListBlockKeys.type) {
+          nextOrderedNumber = 1;
+        }
+        final rawNum = node.attributes[NumberedListBlockKeys.number];
+        final explicit = rawNum is int ? rawNum : null;
+        final resolved = explicit ?? nextOrderedNumber;
+        resolvedOrderedNumber = resolved;
+        nextOrderedNumber = resolved + 1;
+      } else {
+        nextOrderedNumber = 1;
+      }
+
+      final encoded = _encodeNode(
+        node,
+        orderedNumberOverride: resolvedOrderedNumber,
+      );
       if (encoded.isEmpty) {
         continue;
       }
@@ -2025,7 +2044,7 @@ class _DaywellDocumentMarkdownEncoder {
     return buffer.toString();
   }
 
-  String _encodeNode(Node node) {
+  String _encodeNode(Node node, {int? orderedNumberOverride}) {
     switch (node.type) {
       case HeadingBlockKeys.type:
         final level =
@@ -2060,7 +2079,9 @@ class _DaywellDocumentMarkdownEncoder {
         return children.isEmpty ? '$prefix $text' : '$prefix $text\n$children';
 
       case NumberedListBlockKeys.type:
-        final number = node.attributes[NumberedListBlockKeys.number] ?? 1;
+        final rawNum = node.attributes[NumberedListBlockKeys.number];
+        final number =
+            orderedNumberOverride ?? (rawNum is int ? rawNum : 1);
         final text = _deltaEncoder.convert(node.delta ?? Delta());
         final childIndent = ' ' * '$number. '.length;
         final children = node.children.isEmpty

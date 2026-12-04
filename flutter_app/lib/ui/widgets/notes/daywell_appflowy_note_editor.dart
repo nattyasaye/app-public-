@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/shared_foundation.dart';
 import '../../../core/theme/daywell_theme.dart';
+import '../../../domain/notes/note_document_codec.dart';
 import '../../../domain/notes/note_editor_formatting.dart';
 import '../../../domain/notes/note_links.dart';
 import '../../../domain/notes/note_markdown.dart';
@@ -16,9 +17,12 @@ import 'appflowy_markdown_codec.dart';
 /// Immutable snapshot of active formatting, block type, checklist state, and
 /// wiki-link context derived from an [EditorState] selection.
 class DaywellAppFlowyToolbarSnapshot {
+  final bool heading1;
   final bool heading2;
+  final bool heading3;
   final bool bold;
   final bool italic;
+  final bool underline;
   final bool strikethrough;
   final bool bulletList;
   final bool numberedList;
@@ -26,13 +30,28 @@ class DaywellAppFlowyToolbarSnapshot {
   final bool blockquote;
   final bool inlineCode;
   final bool codeBlock;
+  final bool canUndo;
+  final bool canRedo;
+  final bool canIndent;
+  final bool canOutdent;
+  final bool inTable;
+  final int tableRowIndex;
+  final int tableColIndex;
+  final int tableRowsLen;
+  final int tableColsLen;
   final NoteChecklistLineStatus? activeChecklist;
   final String? activeInternalLinkTarget;
+  final String? activeExternalLinkUrl;
+  final String? activeExternalLinkText;
+  final bool isInsideEmptyWikiBrackets;
 
   const DaywellAppFlowyToolbarSnapshot({
+    this.heading1 = false,
     this.heading2 = false,
+    this.heading3 = false,
     this.bold = false,
     this.italic = false,
+    this.underline = false,
     this.strikethrough = false,
     this.bulletList = false,
     this.numberedList = false,
@@ -40,14 +59,29 @@ class DaywellAppFlowyToolbarSnapshot {
     this.blockquote = false,
     this.inlineCode = false,
     this.codeBlock = false,
+    this.canUndo = false,
+    this.canRedo = false,
+    this.canIndent = false,
+    this.canOutdent = false,
+    this.inTable = false,
+    this.tableRowIndex = -1,
+    this.tableColIndex = -1,
+    this.tableRowsLen = 0,
+    this.tableColsLen = 0,
     this.activeChecklist,
     this.activeInternalLinkTarget,
+    this.activeExternalLinkUrl,
+    this.activeExternalLinkText,
+    this.isInsideEmptyWikiBrackets = false,
   });
 
   bool sameUiState(DaywellAppFlowyToolbarSnapshot other) {
-    return heading2 == other.heading2 &&
+    return heading1 == other.heading1 &&
+        heading2 == other.heading2 &&
+        heading3 == other.heading3 &&
         bold == other.bold &&
         italic == other.italic &&
+        underline == other.underline &&
         strikethrough == other.strikethrough &&
         bulletList == other.bulletList &&
         numberedList == other.numberedList &&
@@ -55,9 +89,21 @@ class DaywellAppFlowyToolbarSnapshot {
         blockquote == other.blockquote &&
         inlineCode == other.inlineCode &&
         codeBlock == other.codeBlock &&
+        canUndo == other.canUndo &&
+        canRedo == other.canRedo &&
+        canIndent == other.canIndent &&
+        canOutdent == other.canOutdent &&
+        inTable == other.inTable &&
+        tableRowIndex == other.tableRowIndex &&
+        tableColIndex == other.tableColIndex &&
+        tableRowsLen == other.tableRowsLen &&
+        tableColsLen == other.tableColsLen &&
         activeChecklist?.lineIndex == other.activeChecklist?.lineIndex &&
         activeChecklist?.checked == other.activeChecklist?.checked &&
-        activeInternalLinkTarget == other.activeInternalLinkTarget;
+        activeInternalLinkTarget == other.activeInternalLinkTarget &&
+        activeExternalLinkUrl == other.activeExternalLinkUrl &&
+        activeExternalLinkText == other.activeExternalLinkText &&
+        isInsideEmptyWikiBrackets == other.isInsideEmptyWikiBrackets;
   }
 }
 
@@ -296,7 +342,10 @@ class _DaywellAppFlowyNoteEditorState extends State<DaywellAppFlowyNoteEditor> {
             ? standardCharacterShortcutEvents
             : const <CharacterShortcutEvent>[],
         commandShortcutEvents: widget.editable
-            ? standardCommandShortcutEvents
+            ? <CommandShortcutEvent>[
+                ...tableCommands,
+                ...standardCommandShortcutEvents,
+              ]
             : const <CommandShortcutEvent>[],
         shrinkWrap: true,
         disableScrollService: true,
@@ -355,9 +404,18 @@ class _DaywellAppFlowyNoteEditorState extends State<DaywellAppFlowyNoteEditor> {
           ),
         );
       }
+      final isStruck =
+          text.attributes?[BuiltInAttributeKey.strikethrough] == true;
       final linkStyle = baseStyle.copyWith(
         color: colorScheme.primary,
-        decoration: TextDecoration.underline,
+        decoration: isStruck
+            ? TextDecoration.combine(
+                const <TextDecoration>[
+                  TextDecoration.underline,
+                  TextDecoration.lineThrough,
+                ],
+              )
+            : TextDecoration.underline,
         decorationColor: colorScheme.primary,
       );
       return TextSpan(
@@ -692,15 +750,24 @@ class DaywellAppFlowyEditorCommands {
   const DaywellAppFlowyEditorCommands._();
 
   static final RegExp _wikiLinkPattern = RegExp(r'\[\[([^\]\r\n]+?)\]\]');
+  static final RegExp _anyWikiBracketsPattern =
+      RegExp(r'\[\[([^\]\r\n]*?)\]\]');
+  static const int _maxListIndentDepth = 6;
 
   /// Inspects [editorState]'s current selection and returns toolbar highlights,
-  /// active checklist status, and active wiki-link target if any.
+  /// undo/redo readiness, list nesting, active table coordinates, checklist
+  /// status, external link status, and active wiki-link context.
   static DaywellAppFlowyToolbarSnapshot inspectSelection(
     EditorState editorState,
   ) {
+    final canUndo = editorState.undoManager.undoStack.isNonEmpty;
+    final canRedo = editorState.undoManager.redoStack.isNonEmpty;
     final rawSelection = editorState.selection;
     if (rawSelection == null) {
-      return const DaywellAppFlowyToolbarSnapshot();
+      return DaywellAppFlowyToolbarSnapshot(
+        canUndo: canUndo,
+        canRedo: canRedo,
+      );
     }
     final selection = rawSelection.normalized;
     final startNode = editorState.document.nodeAtPath(selection.start.path);
@@ -709,11 +776,23 @@ class DaywellAppFlowyEditorCommands {
       selection,
     );
 
+    final bool heading1 = selectedNodes.isNotEmpty &&
+        selectedNodes.every(
+          (Node n) =>
+              n.type == HeadingBlockKeys.type &&
+              n.attributes[HeadingBlockKeys.level] == 1,
+        );
     final bool heading2 = selectedNodes.isNotEmpty &&
         selectedNodes.every(
           (Node n) =>
               n.type == HeadingBlockKeys.type &&
               n.attributes[HeadingBlockKeys.level] == 2,
+        );
+    final bool heading3 = selectedNodes.isNotEmpty &&
+        selectedNodes.every(
+          (Node n) =>
+              n.type == HeadingBlockKeys.type &&
+              n.attributes[HeadingBlockKeys.level] == 3,
         );
     final bool bulletList = selectedNodes.isNotEmpty &&
         selectedNodes.every((Node n) => n.type == BulletedListBlockKeys.type);
@@ -738,15 +817,41 @@ class DaywellAppFlowyEditorCommands {
       );
     }
 
-    final String? activeWikiTarget = startNode != null
+    final String? activeWikiTarget = startNode != null &&
+            startNode.type != DaywellAppFlowyMarkdownCodec.codeBlockType
         ? _resolveActiveInternalLinkTarget(
             startNode,
             selection.start.offset,
           )
         : null;
 
+    final externalLinkSpan = startNode != null &&
+            startNode.type != DaywellAppFlowyMarkdownCodec.codeBlockType &&
+            startNode.delta != null
+        ? _findAttributeSpanAt(
+            startNode.delta!,
+            BuiltInAttributeKey.href,
+            selection,
+          )
+        : null;
+    final String? activeExternalUrl = externalLinkSpan != null
+        ? NoteMarkdownParser.sanitizeUrl(externalLinkSpan.value?.toString())
+        : null;
+    final String? activeExternalText =
+        activeExternalUrl != null ? externalLinkSpan?.text : null;
+
+    final bool isInsideEmptyWikiBrackets = startNode != null &&
+        selection.isCollapsed &&
+        startNode.type != DaywellAppFlowyMarkdownCodec.codeBlockType &&
+        _isCursorInsideEmptyWikiBrackets(startNode, selection.start.offset);
+
+    final tableCtx = _findTableContext(startNode);
+    final bool inTable = tableCtx != null;
+
     return DaywellAppFlowyToolbarSnapshot(
+      heading1: heading1,
       heading2: heading2,
+      heading3: heading3,
       bold: _isInlineAttributeActive(
         editorState,
         selection,
@@ -756,6 +861,11 @@ class DaywellAppFlowyEditorCommands {
         editorState,
         selection,
         BuiltInAttributeKey.italic,
+      ),
+      underline: _isInlineAttributeActive(
+        editorState,
+        selection,
+        BuiltInAttributeKey.underline,
       ),
       strikethrough: _isInlineAttributeActive(
         editorState,
@@ -772,8 +882,20 @@ class DaywellAppFlowyEditorCommands {
       checklist: checklist,
       blockquote: blockquote,
       codeBlock: codeBlock,
+      canUndo: canUndo,
+      canRedo: canRedo,
+      canIndent: _canIndentNode(startNode),
+      canOutdent: _canOutdentNode(startNode),
+      inTable: inTable,
+      tableRowIndex: tableCtx?.row ?? -1,
+      tableColIndex: tableCtx?.col ?? -1,
+      tableRowsLen: tableCtx?.rowsLen ?? 0,
+      tableColsLen: tableCtx?.colsLen ?? 0,
       activeChecklist: activeChecklist,
       activeInternalLinkTarget: activeWikiTarget,
+      activeExternalLinkUrl: activeExternalUrl,
+      activeExternalLinkText: activeExternalText,
+      isInsideEmptyWikiBrackets: isInsideEmptyWikiBrackets,
     );
   }
 
@@ -826,6 +948,924 @@ class DaywellAppFlowyEditorCommands {
         await _applyInternalLinkAction(editorState, selection);
         return;
     }
+  }
+
+  /// Reverts the most recent edit recorded in [editorState]'s undo stack.
+  static bool undo(EditorState editorState) {
+    if (!editorState.undoManager.undoStack.isNonEmpty) {
+      return false;
+    }
+    undoCommand.execute(editorState);
+    return true;
+  }
+
+  /// Re-applies the most recent undone edit in [editorState]'s redo stack.
+  static bool redo(EditorState editorState) {
+    if (!editorState.undoManager.redoStack.isNonEmpty) {
+      return false;
+    }
+    redoCommand.execute(editorState);
+    return true;
+  }
+
+  /// Toggles inline underline (`BuiltInAttributeKey.underline`) on the current
+  /// selection or cursor toggled style.
+  static Future<void> toggleUnderline(EditorState editorState) async {
+    final selection = _ensureSelection(editorState);
+    if (selection == null) return;
+    await _toggleInlineAttribute(
+      editorState,
+      selection,
+      BuiltInAttributeKey.underline,
+    );
+  }
+
+  /// Toggles Daywell heading [level] (1..3) on selected non-table block(s),
+  /// reverting matching headings back to paragraphs while preserving selection.
+  static Future<void> toggleHeadingLevel(
+    EditorState editorState,
+    int level,
+  ) async {
+    final clampedLevel = level.clamp(1, 3);
+    final selection = _ensureSelection(editorState);
+    if (selection == null) return;
+
+    final targets = _collectSelectedBlockNodes(editorState.document, selection)
+        .where(
+          (Node n) =>
+              n.type != TableBlockKeys.type && !_isInsideTableCell(n),
+        )
+        .toList();
+    if (targets.isEmpty) return;
+
+    final alreadyTarget = targets.every(
+      (Node n) =>
+          n.type == HeadingBlockKeys.type &&
+          n.attributes[HeadingBlockKeys.level] == clampedLevel,
+    );
+
+    final tx = editorState.transaction;
+    for (final node in targets) {
+      final targetPath = List<int>.from(node.path);
+      final Node replacement = alreadyTarget
+          ? _buildReplacementNode(
+              node,
+              type: ParagraphBlockKeys.type,
+              extraAttributes: const <String, dynamic>{},
+            )
+          : _buildReplacementNode(
+              node,
+              type: HeadingBlockKeys.type,
+              extraAttributes: <String, dynamic>{
+                HeadingBlockKeys.level: clampedLevel,
+              },
+            );
+      tx.deleteNode(node);
+      tx.insertNode(targetPath, replacement);
+    }
+
+    tx.afterSelection = selection;
+    await editorState.apply(tx);
+  }
+
+  /// Inserts a horizontal divider (`---`) block after the active root-level
+  /// block (or replaces an empty root paragraph), ensuring a trailing editable
+  /// paragraph exists below the divider.
+  static Future<bool> insertDivider(EditorState editorState) async {
+    final selection = _ensureSelection(editorState);
+    if (selection == null) return false;
+    final startNode = editorState.document.nodeAtPath(selection.start.path);
+    final rootAnchor = _findRootAncestor(editorState.document, startNode);
+    if (rootAnchor == null) return false;
+
+    final rootIdx = rootAnchor.path.first;
+    final tx = editorState.transaction;
+    final bool isEmptyRootParagraph =
+        rootAnchor.type == ParagraphBlockKeys.type &&
+            (rootAnchor.delta?.toPlainText() ?? '').isEmpty &&
+            rootAnchor.children.isEmpty;
+
+    if (isEmptyRootParagraph) {
+      final targetPath = <int>[rootIdx];
+      final nextSibling = rootAnchor.next;
+      tx.deleteNode(rootAnchor);
+      tx.insertNode(targetPath, dividerNode());
+      if (nextSibling == null) {
+        final nextPath = <int>[rootIdx + 1];
+        tx.insertNode(nextPath, paragraphNode());
+        tx.afterSelection = Selection.collapsed(
+          Position(path: nextPath, offset: 0),
+        );
+      } else {
+        tx.afterSelection = Selection.collapsed(
+          Position(
+            path: _firstEditableLeafPath(nextSibling, <int>[rootIdx + 1]),
+            offset: 0,
+          ),
+        );
+      }
+      await editorState.apply(tx);
+      return true;
+    }
+
+    final dividerPath = <int>[rootIdx + 1];
+    final nextSibling = rootAnchor.next;
+    tx.insertNode(dividerPath, dividerNode());
+    if (nextSibling == null) {
+      final trailingPath = <int>[rootIdx + 2];
+      tx.insertNode(trailingPath, paragraphNode());
+      tx.afterSelection = Selection.collapsed(
+        Position(path: trailingPath, offset: 0),
+      );
+    } else {
+      tx.afterSelection = Selection.collapsed(
+        Position(
+          path: _firstEditableLeafPath(nextSibling, <int>[rootIdx + 2]),
+          offset: 0,
+        ),
+      );
+    }
+    await editorState.apply(tx);
+    return true;
+  }
+
+  /// Indents the active list item (bulleted, numbered, or checklist) under its
+  /// preceding list sibling while preserving child subtrees and cursor offsets.
+  static Future<bool> indentSelection(EditorState editorState) async {
+    final selection = _ensureSelection(editorState);
+    if (selection == null) return false;
+    final node = editorState.document.nodeAtPath(selection.start.path);
+    if (!_canIndentNode(node)) return false;
+
+    final targetNode = node!;
+    final prevSibling = targetNode.previous!;
+    final int newChildIndex = prevSibling.children.length;
+    final newPath = <int>[...prevSibling.path, newChildIndex];
+
+    final Node replacement;
+    if (targetNode.type == NumberedListBlockKeys.type) {
+      final childNum = (_lastChildNumberedIndex(prevSibling) ?? 0) + 1;
+      replacement = _cloneNodeWithNumber(targetNode, number: childNum);
+    } else {
+      replacement = _cloneNode(targetNode);
+    }
+
+    final tx = editorState.transaction;
+    if (targetNode.type == NumberedListBlockKeys.type) {
+      var nextNum = prevSibling.type == NumberedListBlockKeys.type
+          ? ((prevSibling.attributes[NumberedListBlockKeys.number] as int?) ??
+                  1) +
+              1
+          : 1;
+      Node? sib = targetNode.next;
+      while (sib != null && sib.type == NumberedListBlockKeys.type) {
+        tx.updateNode(
+          sib,
+          <String, dynamic>{NumberedListBlockKeys.number: nextNum++},
+        );
+        sib = sib.next;
+      }
+    }
+
+    tx.deleteNode(targetNode);
+    tx.insertNode(newPath, replacement);
+
+    if (selection.isSingle) {
+      final len = replacement.delta?.length ?? 0;
+      tx.afterSelection = Selection(
+        start: Position(
+          path: newPath,
+          offset: selection.start.offset.clamp(0, len),
+        ),
+        end: Position(
+          path: newPath,
+          offset: selection.end.offset.clamp(0, len),
+        ),
+      );
+    } else {
+      tx.afterSelection = Selection.collapsed(
+        Position(path: newPath, offset: 0),
+      );
+    }
+
+    await editorState.apply(tx);
+    return true;
+  }
+
+  /// Outdents a nested list item one level toward root while keeping any
+  /// trailing nested siblings attached under the outdented item in reading order.
+  static Future<bool> outdentSelection(EditorState editorState) async {
+    final selection = _ensureSelection(editorState);
+    if (selection == null) return false;
+    final node = editorState.document.nodeAtPath(selection.start.path);
+    if (!_canOutdentNode(node)) return false;
+
+    final targetNode = node!;
+    final parent = targetNode.parent!;
+    final trailingSiblings = <Node>[];
+    Node? cursor = targetNode.next;
+    while (cursor != null) {
+      trailingSiblings.add(cursor);
+      cursor = cursor.next;
+    }
+
+    final int parentInsertIdx = parent.path.last + 1;
+    final targetPath = List<int>.from(parent.path)
+      ..[parent.path.length - 1] = parentInsertIdx;
+
+    final int? outdentedNumber = targetNode.type == NumberedListBlockKeys.type
+        ? (parent.type == NumberedListBlockKeys.type
+            ? ((parent.attributes[NumberedListBlockKeys.number] as int?) ?? 1) +
+                1
+            : 1)
+        : null;
+
+    final attrs = <String, dynamic>{};
+    for (final entry in targetNode.attributes.entries) {
+      if (entry.key == blockComponentDelta) {
+        attrs[entry.key] = _cloneDelta(targetNode.delta).toJson();
+      } else {
+        attrs[entry.key] = entry.value;
+      }
+    }
+    if (outdentedNumber != null) {
+      attrs[NumberedListBlockKeys.number] = outdentedNumber;
+    }
+
+    final clonedChildren = <Node>[
+      ...targetNode.children.map(_cloneNode),
+      ...trailingSiblings.map(_cloneNode),
+    ];
+
+    final outdentedNode = Node(
+      type: targetNode.type,
+      attributes: attrs,
+      children: clonedChildren,
+    );
+
+    final tx = editorState.transaction;
+    if (outdentedNumber != null) {
+      var nextNum = outdentedNumber + 1;
+      Node? parentSib = parent.next;
+      while (parentSib != null &&
+          parentSib.type == NumberedListBlockKeys.type) {
+        tx.updateNode(
+          parentSib,
+          <String, dynamic>{NumberedListBlockKeys.number: nextNum++},
+        );
+        parentSib = parentSib.next;
+      }
+    }
+
+    for (final trailing in trailingSiblings.reversed) {
+      tx.deleteNode(trailing);
+    }
+    tx.deleteNode(targetNode);
+    tx.insertNode(targetPath, outdentedNode);
+
+    if (selection.isSingle) {
+      final len = outdentedNode.delta?.length ?? 0;
+      tx.afterSelection = Selection(
+        start: Position(
+          path: targetPath,
+          offset: selection.start.offset.clamp(0, len),
+        ),
+        end: Position(
+          path: targetPath,
+          offset: selection.end.offset.clamp(0, len),
+        ),
+      );
+    } else {
+      tx.afterSelection = Selection.collapsed(
+        Position(path: targetPath, offset: 0),
+      );
+    }
+
+    await editorState.apply(tx);
+    return true;
+  }
+
+  /// Inserts a new table with [rows] rows and [cols] columns at root level and
+  /// moves focus into cell `(0, 0)`.
+  static Future<bool> insertTable(
+    EditorState editorState, {
+    int rows = 2,
+    int cols = 2,
+  }) async {
+    final safeRows = rows.clamp(1, 20);
+    final safeCols = cols.clamp(1, 10);
+    final selection = _ensureSelection(editorState);
+    if (selection == null) return false;
+
+    final startNode = editorState.document.nodeAtPath(selection.start.path);
+    final rootAnchor = _findRootAncestor(editorState.document, startNode);
+    if (rootAnchor == null) return false;
+
+    final grid = List<List<Node>>.generate(
+      safeCols,
+      (_) => List<Node>.generate(safeRows, (_) => paragraphNode()),
+    );
+    final tableNode = TableNode.fromList<Node>(grid).node;
+    final firstCellIdx = _findTableCellIndex(tableNode, row: 0, col: 0);
+    final rootIdx = rootAnchor.path.first;
+    final tx = editorState.transaction;
+
+    final bool isEmptyRootParagraph =
+        rootAnchor.type == ParagraphBlockKeys.type &&
+            (rootAnchor.delta?.toPlainText() ?? '').isEmpty &&
+            rootAnchor.children.isEmpty;
+
+    if (isEmptyRootParagraph) {
+      final tablePath = <int>[rootIdx];
+      tx.deleteNode(rootAnchor);
+      tx.insertNode(tablePath, tableNode);
+      if (rootAnchor.next == null) {
+        tx.insertNode(<int>[rootIdx + 1], paragraphNode());
+      }
+      if (firstCellIdx >= 0) {
+        tx.afterSelection = Selection.collapsed(
+          Position(path: <int>[...tablePath, firstCellIdx, 0], offset: 0),
+        );
+      }
+      await editorState.apply(tx);
+      return true;
+    }
+
+    final tablePath = <int>[rootIdx + 1];
+    tx.insertNode(tablePath, tableNode);
+    if (rootAnchor.next == null) {
+      tx.insertNode(<int>[rootIdx + 2], paragraphNode());
+    }
+    if (firstCellIdx >= 0) {
+      tx.afterSelection = Selection.collapsed(
+        Position(path: <int>[...tablePath, firstCellIdx, 0], offset: 0),
+      );
+    }
+    await editorState.apply(tx);
+    return true;
+  }
+
+  /// Inserts a row into the active table (`below` current row by default).
+  static Future<bool> insertTableRow(
+    EditorState editorState, {
+    bool below = true,
+  }) async {
+    final selection = _ensureSelection(editorState);
+    if (selection == null) return false;
+    final startNode = editorState.document.nodeAtPath(selection.start.path);
+    final ctx = _findTableContext(startNode);
+    if (ctx == null) return false;
+
+    final insertRowIdx =
+        below ? (ctx.row + 1).clamp(0, ctx.rowsLen) : ctx.row.clamp(0, ctx.rowsLen);
+    return _rebuildTableGrid(
+      editorState,
+      ctx: ctx,
+      nextRowsLen: ctx.rowsLen + 1,
+      nextColsLen: ctx.colsLen,
+      sourceCoordsForCell: (int c, int r) {
+        if (r == insertRowIdx) return null;
+        return (c, r < insertRowIdx ? r : r - 1);
+      },
+      focusRow: insertRowIdx,
+      focusCol: ctx.col,
+    );
+  }
+
+  /// Removes the active row from the active table (no-op when only 1 row left).
+  static Future<bool> removeTableRow(EditorState editorState) async {
+    final selection = _ensureSelection(editorState);
+    if (selection == null) return false;
+    final startNode = editorState.document.nodeAtPath(selection.start.path);
+    final ctx = _findTableContext(startNode);
+    if (ctx == null || ctx.rowsLen <= 1) return false;
+
+    final removedRow = ctx.row;
+    final nextRow = removedRow >= ctx.rowsLen - 1
+        ? ctx.rowsLen - 2
+        : removedRow;
+    return _rebuildTableGrid(
+      editorState,
+      ctx: ctx,
+      nextRowsLen: ctx.rowsLen - 1,
+      nextColsLen: ctx.colsLen,
+      sourceCoordsForCell: (int c, int r) {
+        return (c, r < removedRow ? r : r + 1);
+      },
+      focusRow: nextRow,
+      focusCol: ctx.col,
+    );
+  }
+
+  /// Inserts a column into the active table (`right` of active col by default).
+  static Future<bool> insertTableColumn(
+    EditorState editorState, {
+    bool right = true,
+  }) async {
+    final selection = _ensureSelection(editorState);
+    if (selection == null) return false;
+    final startNode = editorState.document.nodeAtPath(selection.start.path);
+    final ctx = _findTableContext(startNode);
+    if (ctx == null) return false;
+
+    final insertColIdx =
+        right ? (ctx.col + 1).clamp(0, ctx.colsLen) : ctx.col.clamp(0, ctx.colsLen);
+    return _rebuildTableGrid(
+      editorState,
+      ctx: ctx,
+      nextRowsLen: ctx.rowsLen,
+      nextColsLen: ctx.colsLen + 1,
+      sourceCoordsForCell: (int c, int r) {
+        if (c == insertColIdx) return null;
+        return (c < insertColIdx ? c : c - 1, r);
+      },
+      focusRow: ctx.row,
+      focusCol: insertColIdx,
+    );
+  }
+
+  /// Removes the active column from the active table (no-op when 1 col left).
+  static Future<bool> removeTableColumn(EditorState editorState) async {
+    final selection = _ensureSelection(editorState);
+    if (selection == null) return false;
+    final startNode = editorState.document.nodeAtPath(selection.start.path);
+    final ctx = _findTableContext(startNode);
+    if (ctx == null || ctx.colsLen <= 1) return false;
+
+    final removedCol = ctx.col;
+    final nextCol = removedCol >= ctx.colsLen - 1
+        ? ctx.colsLen - 2
+        : removedCol;
+    return _rebuildTableGrid(
+      editorState,
+      ctx: ctx,
+      nextRowsLen: ctx.rowsLen,
+      nextColsLen: ctx.colsLen - 1,
+      sourceCoordsForCell: (int c, int r) {
+        return (c < removedCol ? c : c + 1, r);
+      },
+      focusRow: ctx.row,
+      focusCol: nextCol,
+    );
+  }
+
+  /// Deletes the active table block cleanly (replacing with an empty paragraph
+  /// if it is the sole top-level block).
+  static Future<bool> deleteTable(EditorState editorState) async {
+    final selection = _ensureSelection(editorState);
+    if (selection == null) return false;
+    final startNode = editorState.document.nodeAtPath(selection.start.path);
+    final ctx = _findTableContext(startNode);
+    if (ctx == null) return false;
+
+    final tableNode = ctx.tableNode;
+    final tablePath = List<int>.from(tableNode.path);
+    final tx = editorState.transaction;
+
+    if (tableNode.parent == editorState.document.root &&
+        editorState.document.root.children.length <= 1) {
+      tx.deleteNode(tableNode);
+      tx.insertNode(tablePath, paragraphNode());
+      tx.afterSelection = Selection.collapsed(
+        Position(path: tablePath, offset: 0),
+      );
+      await editorState.apply(tx);
+      return true;
+    }
+
+    final prev = tableNode.previous;
+    final next = tableNode.next;
+    tx.deleteNode(tableNode);
+    if (prev != null) {
+      final leaf = _lastEditableLeaf(prev);
+      tx.afterSelection = Selection.collapsed(
+        Position(
+          path: List<int>.from(leaf.path),
+          offset: leaf.delta?.length ?? 0,
+        ),
+      );
+    } else if (next != null) {
+      tx.afterSelection = Selection.collapsed(
+        Position(
+          path: _firstEditableLeafPath(next, tablePath),
+          offset: 0,
+        ),
+      );
+    }
+    await editorState.apply(tx);
+    return true;
+  }
+
+  /// Moves cursor to the next (`forward: true`) or previous (`forward: false`)
+  /// cell inside the active table, or exits to the adjacent block at ends.
+  static Future<bool> navigateTableCell(
+    EditorState editorState, {
+    bool forward = true,
+  }) async {
+    final selection = _ensureSelection(editorState);
+    if (selection == null) return false;
+    final startNode = editorState.document.nodeAtPath(selection.start.path);
+    final ctx = _findTableContext(startNode);
+    if (ctx == null) return false;
+
+    final total = ctx.rowsLen * ctx.colsLen;
+    if (total <= 0) return false;
+    final currentLinear = ctx.row * ctx.colsLen + ctx.col;
+    final nextLinear = forward ? currentLinear + 1 : currentLinear - 1;
+
+    if (nextLinear >= 0 && nextLinear < total) {
+      final targetRow = nextLinear ~/ ctx.colsLen;
+      final targetCol = nextLinear % ctx.colsLen;
+      final cellIdx = _findTableCellIndex(
+        ctx.tableNode,
+        row: targetRow,
+        col: targetCol,
+      );
+      if (cellIdx < 0) return false;
+      final cell = ctx.tableNode.children[cellIdx];
+      final targetLeaf = cell.children.isNotEmpty
+          ? _firstEditableLeaf(cell.children.first)
+          : cell;
+      final targetLen = targetLeaf.delta?.length ?? 0;
+      editorState.updateSelectionWithReason(
+        Selection.collapsed(
+          Position(path: List<int>.from(targetLeaf.path), offset: targetLen),
+        ),
+        reason: SelectionUpdateReason.uiEvent,
+      );
+      return true;
+    }
+
+    if (forward) {
+      final nextSibling = ctx.tableNode.next;
+      if (nextSibling != null) {
+        final leaf = _firstEditableLeaf(nextSibling);
+        editorState.updateSelectionWithReason(
+          Selection.collapsed(
+            Position(path: List<int>.from(leaf.path), offset: 0),
+          ),
+          reason: SelectionUpdateReason.uiEvent,
+        );
+        return true;
+      }
+      final insertPath = List<int>.from(ctx.tableNode.path)
+        ..[ctx.tableNode.path.length - 1] = ctx.tableNode.path.last + 1;
+      final tx = editorState.transaction;
+      tx.insertNode(insertPath, paragraphNode());
+      tx.afterSelection = Selection.collapsed(
+        Position(path: insertPath, offset: 0),
+      );
+      await editorState.apply(tx);
+      return true;
+    }
+
+    final prevSibling = ctx.tableNode.previous;
+    if (prevSibling != null) {
+      final leaf = _lastEditableLeaf(prevSibling);
+      editorState.updateSelectionWithReason(
+        Selection.collapsed(
+          Position(
+            path: List<int>.from(leaf.path),
+            offset: leaf.delta?.length ?? 0,
+          ),
+        ),
+        reason: SelectionUpdateReason.uiEvent,
+      );
+      return true;
+    }
+    return false;
+  }
+
+  /// Inserts or updates a structured Daywell internal note link
+  /// (`daywell_internal_link` Delta attribute) targeting [targetTitle].
+  static Future<bool> insertOrUpdateInternalLink(
+    EditorState editorState, {
+    required String targetTitle,
+  }) async {
+    final trimmedTarget = targetTitle.trim();
+    if (trimmedTarget.isEmpty) return false;
+    final selection = _ensureSelection(editorState);
+    if (selection == null) return false;
+    final node = editorState.document.nodeAtPath(selection.start.path);
+    final delta = node?.delta;
+    if (node == null ||
+        delta == null ||
+        node.type == DaywellAppFlowyMarkdownCodec.codeBlockType) {
+      return false;
+    }
+
+    const linkKey = DaywellAppFlowyMarkdownCodec.internalLinkAttributeKey;
+    final tx = editorState.transaction;
+
+    final existingAttrSpan = _findAttributeSpanAt(delta, linkKey, selection);
+    if (existingAttrSpan != null) {
+      final attrs = Map<String, dynamic>.from(existingAttrSpan.baseAttrs)
+        ..[linkKey] = trimmedTarget;
+      tx.deleteText(
+        node,
+        existingAttrSpan.start,
+        existingAttrSpan.end - existingAttrSpan.start,
+      );
+      tx.insertText(
+        node,
+        existingAttrSpan.start,
+        trimmedTarget,
+        attributes: attrs,
+      );
+      tx.afterSelection = Selection.collapsed(
+        Position(
+          path: List<int>.from(node.path),
+          offset: existingAttrSpan.start + trimmedTarget.length,
+        ),
+      );
+      await editorState.apply(tx);
+      return true;
+    }
+
+    final plain = delta.toPlainText();
+    final cursorOffset = selection.start.offset.clamp(0, delta.length);
+    for (final match in _anyWikiBracketsPattern.allMatches(plain)) {
+      if (cursorOffset >= match.start && cursorOffset <= match.end) {
+        tx.deleteText(node, match.start, match.end - match.start);
+        tx.insertText(
+          node,
+          match.start,
+          trimmedTarget,
+          attributes: <String, dynamic>{linkKey: trimmedTarget},
+        );
+        tx.afterSelection = Selection.collapsed(
+          Position(
+            path: List<int>.from(node.path),
+            offset: match.start + trimmedTarget.length,
+          ),
+        );
+        await editorState.apply(tx);
+        return true;
+      }
+    }
+
+    if (!selection.isCollapsed && selection.isSingle) {
+      final start = selection.start.offset.clamp(0, delta.length);
+      final end = selection.end.offset.clamp(0, delta.length);
+      if (end > start) {
+        tx.deleteText(node, start, end - start);
+        tx.insertText(
+          node,
+          start,
+          trimmedTarget,
+          attributes: <String, dynamic>{linkKey: trimmedTarget},
+        );
+        tx.afterSelection = Selection.collapsed(
+          Position(
+            path: List<int>.from(node.path),
+            offset: start + trimmedTarget.length,
+          ),
+        );
+        await editorState.apply(tx);
+        return true;
+      }
+    }
+
+    tx.insertText(
+      node,
+      cursorOffset,
+      trimmedTarget,
+      attributes: <String, dynamic>{linkKey: trimmedTarget},
+    );
+    tx.afterSelection = Selection.collapsed(
+      Position(
+        path: List<int>.from(node.path),
+        offset: cursorOffset + trimmedTarget.length,
+      ),
+    );
+    await editorState.apply(tx);
+    return true;
+  }
+
+  /// Removes an internal link attribute or unwraps raw `[[...]]` at the
+  /// active selection/cursor while preserving plain text.
+  static Future<bool> removeInternalLink(EditorState editorState) async {
+    final selection = _ensureSelection(editorState);
+    if (selection == null) return false;
+    final node = editorState.document.nodeAtPath(selection.start.path);
+    final delta = node?.delta;
+    if (node == null || delta == null) return false;
+
+    const linkKey = DaywellAppFlowyMarkdownCodec.internalLinkAttributeKey;
+    final span = _findAttributeSpanAt(delta, linkKey, selection);
+    if (span != null) {
+      final tx = editorState.transaction;
+      tx.formatText(
+        node,
+        span.start,
+        span.end - span.start,
+        const <String, dynamic>{linkKey: null},
+      );
+      tx.afterSelection = selection;
+      await editorState.apply(tx);
+      return true;
+    }
+
+    final plain = delta.toPlainText();
+    final offset = selection.start.offset.clamp(0, delta.length);
+    for (final match in _wikiLinkPattern.allMatches(plain)) {
+      if (offset >= match.start && offset <= match.end) {
+        final inner = (match.group(1) ?? '').trim();
+        final tx = editorState.transaction;
+        tx.deleteText(node, match.start, match.end - match.start);
+        tx.insertText(node, match.start, inner);
+        tx.afterSelection = Selection.collapsed(
+          Position(
+            path: List<int>.from(node.path),
+            offset: match.start + inner.length,
+          ),
+        );
+        await editorState.apply(tx);
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /// Creates or updates a sanitized external hyperlink (`BuiltInAttributeKey.href`).
+  ///
+  /// Strictly rejects unsafe or malformed URLs via [NoteMarkdownParser.sanitizeUrl].
+  static Future<bool> setOrUpdateExternalLink(
+    EditorState editorState, {
+    required String rawUrl,
+    String? label,
+  }) async {
+    final safeUrl = NoteMarkdownParser.sanitizeUrl(rawUrl);
+    if (safeUrl == null) return false;
+
+    final selection = _ensureSelection(editorState);
+    if (selection == null) return false;
+    final node = editorState.document.nodeAtPath(selection.start.path);
+    final delta = node?.delta;
+    if (node == null ||
+        delta == null ||
+        node.type == DaywellAppFlowyMarkdownCodec.codeBlockType) {
+      return false;
+    }
+
+    final trimmedLabel = (label ?? '').trim();
+    final tx = editorState.transaction;
+
+    if (selection.isCollapsed) {
+      final existingSpan = _findAttributeSpanAt(
+        delta,
+        BuiltInAttributeKey.href,
+        selection,
+      );
+      if (existingSpan != null) {
+        final nextText =
+            trimmedLabel.isNotEmpty ? trimmedLabel : existingSpan.text;
+        final nextAttrs = Map<String, dynamic>.from(existingSpan.baseAttrs)
+          ..[BuiltInAttributeKey.href] = safeUrl;
+        tx.deleteText(
+          node,
+          existingSpan.start,
+          existingSpan.end - existingSpan.start,
+        );
+        tx.insertText(
+          node,
+          existingSpan.start,
+          nextText,
+          attributes: nextAttrs,
+        );
+        tx.afterSelection = Selection.collapsed(
+          Position(
+            path: List<int>.from(node.path),
+            offset: existingSpan.start + nextText.length,
+          ),
+        );
+        await editorState.apply(tx);
+        return true;
+      }
+
+      final insertOffset = selection.start.offset.clamp(0, delta.length);
+      final insertTextValue =
+          trimmedLabel.isNotEmpty ? trimmedLabel : safeUrl;
+      tx.insertText(
+        node,
+        insertOffset,
+        insertTextValue,
+        attributes: <String, dynamic>{BuiltInAttributeKey.href: safeUrl},
+      );
+      tx.afterSelection = Selection.collapsed(
+        Position(
+          path: List<int>.from(node.path),
+          offset: insertOffset + insertTextValue.length,
+        ),
+      );
+      await editorState.apply(tx);
+      return true;
+    }
+
+    if (selection.isSingle) {
+      final start = selection.start.offset.clamp(0, delta.length);
+      final end = selection.end.offset.clamp(0, delta.length);
+      if (end <= start) return false;
+      final selectedText = delta.slice(start, end).toPlainText();
+      if (trimmedLabel.isNotEmpty && trimmedLabel != selectedText) {
+        tx.deleteText(node, start, end - start);
+        tx.insertText(
+          node,
+          start,
+          trimmedLabel,
+          attributes: <String, dynamic>{BuiltInAttributeKey.href: safeUrl},
+        );
+        tx.afterSelection = Selection.collapsed(
+          Position(
+            path: List<int>.from(node.path),
+            offset: start + trimmedLabel.length,
+          ),
+        );
+      } else {
+        tx.formatText(
+          node,
+          start,
+          end - start,
+          <String, dynamic>{BuiltInAttributeKey.href: safeUrl},
+        );
+        tx.afterSelection = selection;
+      }
+      await editorState.apply(tx);
+      return true;
+    }
+
+    final nodes = _collectSelectedBlockNodes(editorState.document, selection)
+        .where(
+          (Node n) => n.type != DaywellAppFlowyMarkdownCodec.codeBlockType,
+        )
+        .toList();
+    if (nodes.isEmpty) return false;
+    var mutated = false;
+    for (final n in nodes) {
+      final d = n.delta;
+      if (d == null) continue;
+      final start =
+          listEquals(n.path, selection.start.path) ? selection.start.offset : 0;
+      final end =
+          listEquals(n.path, selection.end.path) ? selection.end.offset : d.length;
+      if (end <= start) continue;
+      tx.formatText(
+        n,
+        start,
+        end - start,
+        <String, dynamic>{BuiltInAttributeKey.href: safeUrl},
+      );
+      mutated = true;
+    }
+    if (!mutated) return false;
+    tx.afterSelection = selection;
+    await editorState.apply(tx);
+    return true;
+  }
+
+  /// Removes `BuiltInAttributeKey.href` from the active link span or selection
+  /// while keeping its visible text.
+  static Future<bool> removeExternalLink(EditorState editorState) async {
+    final selection = _ensureSelection(editorState);
+    if (selection == null) return false;
+    final node = editorState.document.nodeAtPath(selection.start.path);
+    final delta = node?.delta;
+    if (node == null || delta == null) return false;
+
+    final span = _findAttributeSpanAt(
+      delta,
+      BuiltInAttributeKey.href,
+      selection,
+    );
+    final tx = editorState.transaction;
+    if (span != null) {
+      tx.formatText(
+        node,
+        span.start,
+        span.end - span.start,
+        const <String, dynamic>{BuiltInAttributeKey.href: null},
+      );
+      tx.afterSelection = selection;
+      await editorState.apply(tx);
+      return true;
+    }
+
+    if (!selection.isCollapsed && selection.isSingle) {
+      final start = selection.start.offset.clamp(0, delta.length);
+      final end = selection.end.offset.clamp(0, delta.length);
+      if (end > start) {
+        tx.formatText(
+          node,
+          start,
+          end - start,
+          const <String, dynamic>{BuiltInAttributeKey.href: null},
+        );
+        tx.afterSelection = selection;
+        await editorState.apply(tx);
+        return true;
+      }
+    }
+    return false;
   }
 
   /// Toggles the `TodoListBlockKeys.checked` flag on [node] in [editorState]
@@ -894,6 +1934,309 @@ class DaywellAppFlowyEditorCommands {
     return fallback;
   }
 
+  static bool _isListNodeType(String type) {
+    return type == BulletedListBlockKeys.type ||
+        type == NumberedListBlockKeys.type ||
+        type == TodoListBlockKeys.type;
+  }
+
+  static bool _isInsideTableCell(Node? node) {
+    Node? cur = node?.parent;
+    while (cur != null) {
+      if (cur.type == NoteDocumentCodec.tableCellType ||
+          cur.type == TableBlockKeys.type ||
+          cur.attributes.containsKey(TableCellBlockKeys.colPosition)) {
+        return true;
+      }
+      cur = cur.parent;
+    }
+    return false;
+  }
+
+  static bool _canIndentNode(Node? node) {
+    if (node == null || !_isListNodeType(node.type)) return false;
+    if (_isInsideTableCell(node)) return false;
+    if (node.path.length > _maxListIndentDepth) return false;
+    final prev = node.previous;
+    return prev != null && _isListNodeType(prev.type);
+  }
+
+  static bool _canOutdentNode(Node? node) {
+    if (node == null || !_isListNodeType(node.type)) return false;
+    if (_isInsideTableCell(node)) return false;
+    final parent = node.parent;
+    if (parent == null || parent.parent == null) return false;
+    return parent.type != NoteDocumentCodec.tableCellType &&
+        parent.type != TableBlockKeys.type;
+  }
+
+  static int? _lastChildNumberedIndex(Node parent) {
+    for (final child in parent.children.reversed) {
+      if (child.type == NumberedListBlockKeys.type) {
+        return (child.attributes[NumberedListBlockKeys.number] as int?) ?? 1;
+      }
+    }
+    return null;
+  }
+
+  static int? _previousSiblingNumber(Node node) {
+    final prev = node.previous;
+    if (prev != null && prev.type == NumberedListBlockKeys.type) {
+      return (prev.attributes[NumberedListBlockKeys.number] as int?) ?? 1;
+    }
+    return null;
+  }
+
+  static Node? _findRootAncestor(Document document, Node? node) {
+    if (node == null) {
+      return document.root.children.isEmpty ? null : document.root.children.last;
+    }
+    Node? cur = node;
+    while (cur != null && cur.parent != document.root) {
+      cur = cur.parent;
+    }
+    return cur;
+  }
+
+  static Node _firstEditableLeaf(Node node) {
+    Node cur = node;
+    while (cur.delta == null && cur.children.isNotEmpty) {
+      cur = cur.children.first;
+    }
+    return cur;
+  }
+
+  static Node _lastEditableLeaf(Node node) {
+    Node cur = node;
+    while (cur.children.isNotEmpty) {
+      final candidate = _lastEditableLeaf(cur.children.last);
+      if (candidate.delta != null) {
+        return candidate;
+      }
+      if (cur.delta != null) return cur;
+      return candidate;
+    }
+    return cur;
+  }
+
+  static List<int> _firstEditableLeafPath(Node node, List<int> basePath) {
+    final target = _firstEditableLeaf(node);
+    if (identical(target, node)) {
+      return basePath;
+    }
+    final rel = target.path.sublist(node.path.length);
+    return <int>[...basePath, ...rel];
+  }
+
+  static _TableSelectionContext? _findTableContext(Node? node) {
+    if (node == null) return null;
+    Node? cellNode;
+    Node? tableNode;
+    Node? cur = node;
+    while (cur != null) {
+      if (cellNode == null &&
+          (cur.type == NoteDocumentCodec.tableCellType ||
+              cur.attributes.containsKey(TableCellBlockKeys.colPosition))) {
+        cellNode = cur;
+      }
+      if (cur.type == TableBlockKeys.type) {
+        tableNode = cur;
+        break;
+      }
+      cur = cur.parent;
+    }
+    if (tableNode == null || cellNode == null) return null;
+
+    final rowsLen = tableNode.attributes[TableBlockKeys.rowsLen] as int? ?? 0;
+    final colsLen = tableNode.attributes[TableBlockKeys.colsLen] as int? ?? 0;
+    final row = cellNode.attributes[TableCellBlockKeys.rowPosition] as int? ?? 0;
+    final col = cellNode.attributes[TableCellBlockKeys.colPosition] as int? ?? 0;
+    if (rowsLen <= 0 || colsLen <= 0) return null;
+    return _TableSelectionContext(
+      tableNode: tableNode,
+      cellNode: cellNode,
+      row: row.clamp(0, rowsLen - 1),
+      col: col.clamp(0, colsLen - 1),
+      rowsLen: rowsLen,
+      colsLen: colsLen,
+    );
+  }
+
+  static int _findTableCellIndex(
+    Node tableNode, {
+    required int row,
+    required int col,
+  }) {
+    for (var i = 0; i < tableNode.children.length; i++) {
+      final child = tableNode.children[i];
+      if (child.attributes[TableCellBlockKeys.rowPosition] == row &&
+          child.attributes[TableCellBlockKeys.colPosition] == col) {
+        return i;
+      }
+    }
+    return -1;
+  }
+
+  static Node? _findTableCellNode(
+    Node tableNode, {
+    required int row,
+    required int col,
+  }) {
+    final idx = _findTableCellIndex(tableNode, row: row, col: col);
+    return idx >= 0 ? tableNode.children[idx] : null;
+  }
+
+  static Future<bool> _rebuildTableGrid(
+    EditorState editorState, {
+    required _TableSelectionContext ctx,
+    required int nextRowsLen,
+    required int nextColsLen,
+    required (int col, int row)? Function(int col, int row)
+        sourceCoordsForCell,
+    required int focusRow,
+    required int focusCol,
+  }) async {
+    if (nextRowsLen <= 0 || nextColsLen <= 0) return false;
+
+    final extraCellChildren = <(int col, int row), List<Node>>{};
+    final cols = List<List<Node>>.generate(nextColsLen, (int c) {
+      return List<Node>.generate(nextRowsLen, (int r) {
+        final srcCoords = sourceCoordsForCell(c, r);
+        if (srcCoords == null) {
+          return paragraphNode();
+        }
+        final oldCell = _findTableCellNode(
+          ctx.tableNode,
+          row: srcCoords.$2,
+          col: srcCoords.$1,
+        );
+        if (oldCell == null || oldCell.children.isEmpty) {
+          return paragraphNode();
+        }
+        if (oldCell.children.length > 1) {
+          extraCellChildren[(c, r)] =
+              oldCell.children.map(_cloneNode).toList();
+        }
+        return _cloneNode(oldCell.children.first);
+      });
+    });
+
+    final rawTable = TableNode.fromList<Node>(cols).node;
+    final rebuiltCells = <Node>[];
+    for (final cell in rawTable.children) {
+      final col = cell.attributes[TableCellBlockKeys.colPosition] as int? ?? -1;
+      final row = cell.attributes[TableCellBlockKeys.rowPosition] as int? ?? -1;
+      final fullChildren = extraCellChildren[(col, row)];
+      if (fullChildren != null && fullChildren.length > 1) {
+        rebuiltCells.add(
+          Node(
+            type: cell.type,
+            attributes: Map<String, dynamic>.from(cell.attributes),
+            children: fullChildren,
+          ),
+        );
+      } else {
+        rebuiltCells.add(cell);
+      }
+    }
+
+    final finalTable = Node(
+      type: rawTable.type,
+      attributes: Map<String, dynamic>.from(rawTable.attributes),
+      children: rebuiltCells,
+    );
+
+    final tablePath = List<int>.from(ctx.tableNode.path);
+    final tx = editorState.transaction;
+    tx.deleteNode(ctx.tableNode);
+    tx.insertNode(tablePath, finalTable);
+
+    final clampedRow = focusRow.clamp(0, nextRowsLen - 1);
+    final clampedCol = focusCol.clamp(0, nextColsLen - 1);
+    final focusCellIdx = _findTableCellIndex(
+      finalTable,
+      row: clampedRow,
+      col: clampedCol,
+    );
+    if (focusCellIdx >= 0) {
+      tx.afterSelection = Selection.collapsed(
+        Position(path: <int>[...tablePath, focusCellIdx, 0], offset: 0),
+      );
+    }
+
+    await editorState.apply(tx);
+    return true;
+  }
+
+  static bool _isCursorInsideEmptyWikiBrackets(Node node, int offset) {
+    final plain = node.delta?.toPlainText() ?? '';
+    return offset >= 2 &&
+        offset + 2 <= plain.length &&
+        plain.substring(offset - 2, offset + 2) == '[[]]';
+  }
+
+  static _AttributeSpan? _findAttributeSpanAt(
+    Delta delta,
+    String key,
+    Selection selection,
+  ) {
+    final startOffset = selection.start.offset.clamp(0, delta.length);
+    final endOffset = selection.end.offset.clamp(0, delta.length);
+
+    final spans = <_AttributeSpan>[];
+    var pos = 0;
+    for (final op in delta) {
+      if (op is! TextInsert) continue;
+      final len = op.text.length;
+      final end = pos + len;
+      final val = op.attributes?[key];
+      final hasVal = val != null &&
+          (val is! String || val.trim().isNotEmpty) &&
+          (val is! bool || val == true);
+      if (hasVal && len > 0) {
+        final baseAttrs = Map<String, dynamic>.from(op.attributes!);
+        if (spans.isNotEmpty &&
+            spans.last.end == pos &&
+            spans.last.value == val) {
+          final prev = spans.removeLast();
+          spans.add(
+            _AttributeSpan(
+              start: prev.start,
+              end: end,
+              text: '${prev.text}${op.text}',
+              value: val,
+              baseAttrs: prev.baseAttrs,
+            ),
+          );
+        } else {
+          spans.add(
+            _AttributeSpan(
+              start: pos,
+              end: end,
+              text: op.text,
+              value: val,
+              baseAttrs: baseAttrs,
+            ),
+          );
+        }
+      }
+      pos = end;
+    }
+
+    for (final span in spans) {
+      if (selection.isCollapsed) {
+        if (startOffset >= span.start && startOffset <= span.end) {
+          return span;
+        }
+      } else if (selection.isSingle) {
+        if (endOffset > span.start && startOffset < span.end) {
+          return span;
+        }
+      }
+    }
+    return null;
+  }
+
   static int _todoNodeOrderIndex(Document document, Node target) {
     var index = 0;
     var found = 0;
@@ -954,10 +2297,14 @@ class DaywellAppFlowyEditorCommands {
     String key,
   ) {
     if (selection.isCollapsed) {
+      final node = editorState.document.nodeAtPath(selection.start.path);
+      if (node != null &&
+          node.type == DaywellAppFlowyMarkdownCodec.codeBlockType) {
+        return false;
+      }
       if (editorState.toggledStyle.containsKey(key)) {
         return editorState.toggledStyle[key] == true;
       }
-      final node = editorState.document.nodeAtPath(selection.start.path);
       final delta = node?.delta;
       if (delta == null || delta.isEmpty) {
         return false;
@@ -976,7 +2323,11 @@ class DaywellAppFlowyEditorCommands {
       return false;
     }
 
-    final nodes = _collectSelectedBlockNodes(editorState.document, selection);
+    final nodes = _collectSelectedBlockNodes(editorState.document, selection)
+        .where(
+          (Node n) => n.type != DaywellAppFlowyMarkdownCodec.codeBlockType,
+        )
+        .toList();
     if (nodes.isEmpty) return false;
 
     var sawText = false;
@@ -1009,16 +2360,26 @@ class DaywellAppFlowyEditorCommands {
     Selection selection,
     String key,
   ) async {
-    final isActive = _isInlineAttributeActive(editorState, selection, key);
-    final nextValue = !isActive;
-
     if (selection.isCollapsed) {
-      editorState.updateToggledStyle(key, nextValue);
+      final startNode = editorState.document.nodeAtPath(selection.start.path);
+      if (startNode != null &&
+          startNode.type == DaywellAppFlowyMarkdownCodec.codeBlockType) {
+        return;
+      }
+      final isActive = _isInlineAttributeActive(editorState, selection, key);
+      editorState.updateToggledStyle(key, !isActive);
       return;
     }
 
-    final nodes = _collectSelectedBlockNodes(editorState.document, selection);
+    final nodes = _collectSelectedBlockNodes(editorState.document, selection)
+        .where(
+          (Node n) => n.type != DaywellAppFlowyMarkdownCodec.codeBlockType,
+        )
+        .toList();
     if (nodes.isEmpty) return;
+
+    final isActive = _isInlineAttributeActive(editorState, selection, key);
+    final nextValue = !isActive;
 
     final tx = editorState.transaction;
     var mutated = false;
@@ -1046,12 +2407,20 @@ class DaywellAppFlowyEditorCommands {
     Selection selection,
     NoteToolbarFormatAction action,
   ) async {
-    final targets = _collectSelectedBlockNodes(editorState.document, selection);
+    final targets = _collectSelectedBlockNodes(editorState.document, selection)
+        .where(
+          (Node n) =>
+              n.type != TableBlockKeys.type && !_isInsideTableCell(n),
+        )
+        .toList();
     if (targets.isEmpty) return;
 
     final bool alreadyTarget = _areNodesAlreadyTargetBlock(targets, action);
     final tx = editorState.transaction;
-    var nextNumber = 1;
+    var nextNumber = (!alreadyTarget &&
+            action == NoteToolbarFormatAction.numberedList)
+        ? ((_previousSiblingNumber(targets.first) ?? 0) + 1)
+        : 1;
 
     for (final node in targets) {
       final targetPath = List<int>.from(node.path);
@@ -1171,7 +2540,11 @@ class DaywellAppFlowyEditorCommands {
   ) async {
     final node = editorState.document.nodeAtPath(selection.start.path);
     final delta = node?.delta;
-    if (node == null || delta == null) return;
+    if (node == null ||
+        delta == null ||
+        node.type == DaywellAppFlowyMarkdownCodec.codeBlockType) {
+      return;
+    }
 
     final tx = editorState.transaction;
     if (selection.isCollapsed || !selection.isSingle) {
@@ -1360,6 +2733,23 @@ class DaywellAppFlowyEditorCommands {
     );
   }
 
+  static Node _cloneNodeWithNumber(Node node, {required int number}) {
+    final attrs = <String, dynamic>{};
+    for (final entry in node.attributes.entries) {
+      if (entry.key == blockComponentDelta) {
+        attrs[entry.key] = _cloneDelta(node.delta).toJson();
+      } else {
+        attrs[entry.key] = entry.value;
+      }
+    }
+    attrs[NumberedListBlockKeys.number] = number;
+    return Node(
+      type: node.type,
+      attributes: attrs,
+      children: node.children.map(_cloneNode).toList(),
+    );
+  }
+
   static Node _buildReplacementNode(
     Node original, {
     required String type,
@@ -1377,4 +2767,38 @@ class DaywellAppFlowyEditorCommands {
       children: original.children.map(_cloneNode).toList(),
     );
   }
+}
+
+class _TableSelectionContext {
+  final Node tableNode;
+  final Node cellNode;
+  final int row;
+  final int col;
+  final int rowsLen;
+  final int colsLen;
+
+  const _TableSelectionContext({
+    required this.tableNode,
+    required this.cellNode,
+    required this.row,
+    required this.col,
+    required this.rowsLen,
+    required this.colsLen,
+  });
+}
+
+class _AttributeSpan {
+  final int start;
+  final int end;
+  final String text;
+  final dynamic value;
+  final Map<String, dynamic> baseAttrs;
+
+  const _AttributeSpan({
+    required this.start,
+    required this.end,
+    required this.text,
+    required this.value,
+    required this.baseAttrs,
+  });
 }

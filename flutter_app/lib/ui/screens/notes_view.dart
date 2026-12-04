@@ -3645,11 +3645,158 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
   Future<void> _applyToolbarFormat(NoteToolbarFormatAction action) async {
     await DaywellAppFlowyEditorCommands.applyAction(_editorState, action);
     if (!mounted || _isDisposed) return;
+    _syncToolbarSnapshot();
+  }
+
+  void _syncToolbarSnapshot() {
     final nextSnapshot =
         DaywellAppFlowyEditorCommands.inspectSelection(_editorState);
     if (!_toolbarSnapshot.sameUiState(nextSnapshot)) {
       setState(() => _toolbarSnapshot = nextSnapshot);
     }
+  }
+
+  void _handleUndoAction() {
+    if (DaywellAppFlowyEditorCommands.undo(_editorState)) {
+      if (!mounted || _isDisposed) return;
+      _syncToolbarSnapshot();
+    }
+  }
+
+  void _handleRedoAction() {
+    if (DaywellAppFlowyEditorCommands.redo(_editorState)) {
+      if (!mounted || _isDisposed) return;
+      _syncToolbarSnapshot();
+    }
+  }
+
+  Future<void> _handleToggleUnderline() async {
+    await DaywellAppFlowyEditorCommands.toggleUnderline(_editorState);
+    if (!mounted || _isDisposed) return;
+    _syncToolbarSnapshot();
+  }
+
+  Future<void> _handleToggleHeadingLevel(int level) async {
+    await DaywellAppFlowyEditorCommands.toggleHeadingLevel(_editorState, level);
+    if (!mounted || _isDisposed) return;
+    _syncToolbarSnapshot();
+  }
+
+  Future<void> _handleInsertDivider() async {
+    await DaywellAppFlowyEditorCommands.insertDivider(_editorState);
+    if (!mounted || _isDisposed) return;
+    _syncToolbarSnapshot();
+  }
+
+  Future<void> _handleIndentList() async {
+    await DaywellAppFlowyEditorCommands.indentSelection(_editorState);
+    if (!mounted || _isDisposed) return;
+    _syncToolbarSnapshot();
+  }
+
+  Future<void> _handleOutdentList() async {
+    await DaywellAppFlowyEditorCommands.outdentSelection(_editorState);
+    if (!mounted || _isDisposed) return;
+    _syncToolbarSnapshot();
+  }
+
+  Future<void> _handleInsertTable() async {
+    await DaywellAppFlowyEditorCommands.insertTable(_editorState);
+    if (!mounted || _isDisposed) return;
+    _syncToolbarSnapshot();
+  }
+
+  Future<void> _handleTableCommand(Future<bool> Function() command) async {
+    await command();
+    if (!mounted || _isDisposed) return;
+    _syncToolbarSnapshot();
+  }
+
+  void _openInternalLinkPicker() {
+    final activeNotes = _buildLiveNotesForInternalLinks()
+        .where((NoteEntity n) => n.id != _noteId && NoteDomainHelpers.isActive(n))
+        .toList();
+    unawaited(
+      showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(
+            top: Radius.circular(SharedDesignTokens.radiusSheet),
+          ),
+        ),
+        builder: (_) => _NoteInternalLinkPickerSheet(
+          notes: activeNotes,
+          onSelectNote: (NoteEntity chosen) {
+            unawaited(
+              DaywellAppFlowyEditorCommands.insertOrUpdateInternalLink(
+                _editorState,
+                targetTitle: chosen.displayTitle,
+              ).then((_) {
+                if (mounted && !_isDisposed) {
+                  _syncToolbarSnapshot();
+                }
+              }),
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  void _openExternalLinkDialog() {
+    final initialUrl = _toolbarSnapshot.activeExternalLinkUrl;
+    var initialLabel = _toolbarSnapshot.activeExternalLinkText;
+    if (initialLabel == null && _editorState.selection != null) {
+      final sel = _editorState.selection!.normalized;
+      if (!sel.isCollapsed && sel.isSingle) {
+        final node = _editorState.document.nodeAtPath(sel.start.path);
+        final delta = node?.delta;
+        if (delta != null) {
+          final start = sel.start.offset.clamp(0, delta.length);
+          final end = sel.end.offset.clamp(0, delta.length);
+          if (end > start) {
+            initialLabel = delta.slice(start, end).toPlainText();
+          }
+        }
+      }
+    }
+
+    unawaited(
+      showDialog<void>(
+        context: context,
+        builder: (_) => _NoteExternalLinkDialog(
+          initialUrl: initialUrl,
+          initialLabel: initialLabel,
+          onSubmit: (String url, String label) {
+            unawaited(
+              DaywellAppFlowyEditorCommands.setOrUpdateExternalLink(
+                _editorState,
+                rawUrl: url,
+                label: label,
+              ).then((_) {
+                if (mounted && !_isDisposed) {
+                  _syncToolbarSnapshot();
+                }
+              }),
+            );
+          },
+          onRemove: initialUrl != null
+              ? () {
+                  unawaited(
+                    DaywellAppFlowyEditorCommands.removeExternalLink(
+                      _editorState,
+                    ).then((_) {
+                      if (mounted && !_isDisposed) {
+                        _syncToolbarSnapshot();
+                      }
+                    }),
+                  );
+                }
+              : null,
+        ),
+      ),
+    );
   }
 
   List<NoteEntity> _buildLiveNotesForInternalLinks() {
@@ -4885,167 +5032,448 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
                     child: SafeArea(
                       top: false,
                       bottom: isNewBlankDraft,
-                      child: SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: SharedDesignTokens.spacingSm,
-                          vertical: SharedDesignTokens.spacingXs,
-                        ),
-                        child: Row(
-                          children: [
-                            _buildToolbarActionButton(
-                              icon: Icons.title,
-                              tooltip: 'Heading 2',
-                              isSelected: _toolbarSnapshot.heading2,
-                              colorScheme: colorScheme,
-                              semantic: semantic,
-                              onPressed: () => unawaited(
-                                _applyToolbarFormat(
-                                  NoteToolbarFormatAction.heading2,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (_toolbarSnapshot.inTable)
+                            Container(
+                              decoration: BoxDecoration(
+                                color: semantic.card,
+                                border: Border(
+                                  bottom: BorderSide(color: semantic.divider),
+                                ),
+                              ),
+                              child: SingleChildScrollView(
+                                scrollDirection: Axis.horizontal,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: SharedDesignTokens.spacingSm,
+                                  vertical: SharedDesignTokens.spacingXs,
+                                ),
+                                child: Row(
+                                  children: [
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal:
+                                            SharedDesignTokens.spacingSm,
+                                        vertical: SharedDesignTokens.spacingXs,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: colorScheme.primaryContainer,
+                                        borderRadius: BorderRadius.circular(
+                                          SharedDesignTokens.radiusSm,
+                                        ),
+                                      ),
+                                      child: Text(
+                                        'Table ${_toolbarSnapshot.tableRowIndex + 1},${_toolbarSnapshot.tableColIndex + 1} (${_toolbarSnapshot.tableRowsLen}×${_toolbarSnapshot.tableColsLen})',
+                                        style: DaywellTypography.caption(
+                                          color: colorScheme.onPrimaryContainer,
+                                        ).copyWith(fontWeight: FontWeight.w600),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 4),
+                                    _buildToolbarActionButton(
+                                      icon: Icons.arrow_back_rounded,
+                                      tooltip: 'Previous cell',
+                                      isSelected: false,
+                                      colorScheme: colorScheme,
+                                      semantic: semantic,
+                                      onPressed: () => unawaited(
+                                        _handleTableCommand(
+                                          () => DaywellAppFlowyEditorCommands
+                                              .navigateTableCell(
+                                            _editorState,
+                                            forward: false,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                    _buildToolbarActionButton(
+                                      icon: Icons.arrow_forward_rounded,
+                                      tooltip: 'Next cell',
+                                      isSelected: false,
+                                      colorScheme: colorScheme,
+                                      semantic: semantic,
+                                      onPressed: () => unawaited(
+                                        _handleTableCommand(
+                                          () => DaywellAppFlowyEditorCommands
+                                              .navigateTableCell(
+                                            _editorState,
+                                            forward: true,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                    _buildToolbarDivider(semantic),
+                                    _DaywellToolbarTextButton(
+                                      label: '+Row',
+                                      tooltip: 'Add row below',
+                                      isSelected: false,
+                                      colorScheme: colorScheme,
+                                      semantic: semantic,
+                                      onPressed: () => unawaited(
+                                        _handleTableCommand(
+                                          () => DaywellAppFlowyEditorCommands
+                                              .insertTableRow(_editorState),
+                                        ),
+                                      ),
+                                    ),
+                                    _DaywellToolbarTextButton(
+                                      label: '-Row',
+                                      tooltip: 'Remove row',
+                                      isSelected: false,
+                                      colorScheme: colorScheme,
+                                      semantic: semantic,
+                                      onPressed:
+                                          _toolbarSnapshot.tableRowsLen > 1
+                                              ? () => unawaited(
+                                                    _handleTableCommand(
+                                                      () =>
+                                                          DaywellAppFlowyEditorCommands
+                                                              .removeTableRow(
+                                                        _editorState,
+                                                      ),
+                                                    ),
+                                                  )
+                                              : null,
+                                    ),
+                                    _DaywellToolbarTextButton(
+                                      label: '+Col',
+                                      tooltip: 'Add column right',
+                                      isSelected: false,
+                                      colorScheme: colorScheme,
+                                      semantic: semantic,
+                                      onPressed: () => unawaited(
+                                        _handleTableCommand(
+                                          () => DaywellAppFlowyEditorCommands
+                                              .insertTableColumn(_editorState),
+                                        ),
+                                      ),
+                                    ),
+                                    _DaywellToolbarTextButton(
+                                      label: '-Col',
+                                      tooltip: 'Remove column',
+                                      isSelected: false,
+                                      colorScheme: colorScheme,
+                                      semantic: semantic,
+                                      onPressed:
+                                          _toolbarSnapshot.tableColsLen > 1
+                                              ? () => unawaited(
+                                                    _handleTableCommand(
+                                                      () =>
+                                                          DaywellAppFlowyEditorCommands
+                                                              .removeTableColumn(
+                                                        _editorState,
+                                                      ),
+                                                    ),
+                                                  )
+                                              : null,
+                                    ),
+                                    _buildToolbarDivider(semantic),
+                                    _buildToolbarActionButton(
+                                      icon: Icons.delete_outline_rounded,
+                                      tooltip: 'Delete table',
+                                      isSelected: false,
+                                      colorScheme: colorScheme,
+                                      semantic: semantic,
+                                      foregroundColor: colorScheme.error,
+                                      onPressed: () => unawaited(
+                                        _handleTableCommand(
+                                          () => DaywellAppFlowyEditorCommands
+                                              .deleteTable(_editorState),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ),
                             ),
-                            _buildToolbarActionButton(
-                              icon: Icons.format_bold,
-                              tooltip: 'Bold',
-                              isSelected: _toolbarSnapshot.bold,
-                              colorScheme: colorScheme,
-                              semantic: semantic,
-                              onPressed: () => unawaited(
-                                _applyToolbarFormat(
-                                  NoteToolbarFormatAction.bold,
-                                ),
-                              ),
+                          SingleChildScrollView(
+                            scrollDirection: Axis.horizontal,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: SharedDesignTokens.spacingSm,
+                              vertical: SharedDesignTokens.spacingXs,
                             ),
-                            _buildToolbarActionButton(
-                              icon: Icons.format_italic,
-                              tooltip: 'Italic',
-                              isSelected: _toolbarSnapshot.italic,
-                              colorScheme: colorScheme,
-                              semantic: semantic,
-                              onPressed: () => unawaited(
-                                _applyToolbarFormat(
-                                  NoteToolbarFormatAction.italic,
+                            child: Row(
+                              children: [
+                                _buildToolbarActionButton(
+                                  icon: Icons.undo_rounded,
+                                  tooltip: 'Undo',
+                                  isSelected: false,
+                                  colorScheme: colorScheme,
+                                  semantic: semantic,
+                                  onPressed: _toolbarSnapshot.canUndo
+                                      ? _handleUndoAction
+                                      : null,
                                 ),
-                              ),
-                            ),
-                            _buildToolbarActionButton(
-                              icon: Icons.strikethrough_s,
-                              tooltip: 'Strikethrough',
-                              isSelected: _toolbarSnapshot.strikethrough,
-                              colorScheme: colorScheme,
-                              semantic: semantic,
-                              onPressed: () => unawaited(
-                                _applyToolbarFormat(
-                                  NoteToolbarFormatAction.strikethrough,
+                                _buildToolbarActionButton(
+                                  icon: Icons.redo_rounded,
+                                  tooltip: 'Redo',
+                                  isSelected: false,
+                                  colorScheme: colorScheme,
+                                  semantic: semantic,
+                                  onPressed: _toolbarSnapshot.canRedo
+                                      ? _handleRedoAction
+                                      : null,
                                 ),
-                              ),
-                            ),
-                            _buildToolbarDivider(semantic),
-                            _buildToolbarActionButton(
-                              icon: Icons.format_list_bulleted,
-                              tooltip: 'Bulleted list',
-                              isSelected: _toolbarSnapshot.bulletList,
-                              colorScheme: colorScheme,
-                              semantic: semantic,
-                              onPressed: () => unawaited(
-                                _applyToolbarFormat(
-                                  NoteToolbarFormatAction.bulletList,
+                                _buildToolbarDivider(semantic),
+                                _DaywellToolbarTextButton(
+                                  label: 'H1',
+                                  tooltip: 'Heading 1',
+                                  isSelected: _toolbarSnapshot.heading1,
+                                  colorScheme: colorScheme,
+                                  semantic: semantic,
+                                  onPressed: () => unawaited(
+                                    _handleToggleHeadingLevel(1),
+                                  ),
                                 ),
-                              ),
-                            ),
-                            _buildToolbarActionButton(
-                              icon: Icons.format_list_numbered,
-                              tooltip: 'Numbered list',
-                              isSelected: _toolbarSnapshot.numberedList,
-                              colorScheme: colorScheme,
-                              semantic: semantic,
-                              onPressed: () => unawaited(
-                                _applyToolbarFormat(
-                                  NoteToolbarFormatAction.numberedList,
+                                _DaywellToolbarTextButton(
+                                  label: 'H2',
+                                  tooltip: 'Heading 2',
+                                  isSelected: _toolbarSnapshot.heading2,
+                                  colorScheme: colorScheme,
+                                  semantic: semantic,
+                                  onPressed: () => unawaited(
+                                    _applyToolbarFormat(
+                                      NoteToolbarFormatAction.heading2,
+                                    ),
+                                  ),
                                 ),
-                              ),
-                            ),
-                            _buildToolbarActionButton(
-                              icon: Icons.check_box_outlined,
-                              tooltip: 'Checklist',
-                              isSelected: _toolbarSnapshot.checklist,
-                              colorScheme: colorScheme,
-                              semantic: semantic,
-                              onPressed: () => unawaited(
-                                _applyToolbarFormat(
-                                  NoteToolbarFormatAction.checklist,
+                                _DaywellToolbarTextButton(
+                                  label: 'H3',
+                                  tooltip: 'Heading 3',
+                                  isSelected: _toolbarSnapshot.heading3,
+                                  colorScheme: colorScheme,
+                                  semantic: semantic,
+                                  onPressed: () => unawaited(
+                                    _handleToggleHeadingLevel(3),
+                                  ),
                                 ),
-                              ),
-                            ),
-                            _buildToolbarActionButton(
-                              icon: Icons.format_quote,
-                              tooltip: 'Blockquote',
-                              isSelected: _toolbarSnapshot.blockquote,
-                              colorScheme: colorScheme,
-                              semantic: semantic,
-                              onPressed: () => unawaited(
-                                _applyToolbarFormat(
-                                  NoteToolbarFormatAction.blockquote,
+                                _buildToolbarActionButton(
+                                  icon: Icons.format_bold,
+                                  tooltip: 'Bold',
+                                  isSelected: _toolbarSnapshot.bold,
+                                  colorScheme: colorScheme,
+                                  semantic: semantic,
+                                  onPressed: () => unawaited(
+                                    _applyToolbarFormat(
+                                      NoteToolbarFormatAction.bold,
+                                    ),
+                                  ),
                                 ),
-                              ),
-                            ),
-                            _buildToolbarDivider(semantic),
-                            _buildToolbarActionButton(
-                              icon: Icons.code,
-                              tooltip: 'Inline code',
-                              isSelected: _toolbarSnapshot.inlineCode,
-                              colorScheme: colorScheme,
-                              semantic: semantic,
-                              onPressed: () => unawaited(
-                                _applyToolbarFormat(
-                                  NoteToolbarFormatAction.inlineCode,
+                                _buildToolbarActionButton(
+                                  icon: Icons.format_italic,
+                                  tooltip: 'Italic',
+                                  isSelected: _toolbarSnapshot.italic,
+                                  colorScheme: colorScheme,
+                                  semantic: semantic,
+                                  onPressed: () => unawaited(
+                                    _applyToolbarFormat(
+                                      NoteToolbarFormatAction.italic,
+                                    ),
+                                  ),
                                 ),
-                              ),
-                            ),
-                            _buildToolbarActionButton(
-                              icon: Icons.data_object,
-                              tooltip: 'Code block',
-                              isSelected: _toolbarSnapshot.codeBlock,
-                              colorScheme: colorScheme,
-                              semantic: semantic,
-                              onPressed: () => unawaited(
-                                _applyToolbarFormat(
-                                  NoteToolbarFormatAction.codeBlock,
+                                _buildToolbarActionButton(
+                                  icon: Icons.format_underlined,
+                                  tooltip: 'Underline',
+                                  isSelected: _toolbarSnapshot.underline,
+                                  colorScheme: colorScheme,
+                                  semantic: semantic,
+                                  onPressed: () => unawaited(
+                                    _handleToggleUnderline(),
+                                  ),
                                 ),
-                              ),
-                            ),
-                            _buildToolbarActionButton(
-                              icon: Icons.link,
-                              tooltip: 'Internal note link',
-                              isSelected:
-                                  _toolbarSnapshot.activeInternalLinkTarget !=
+                                _buildToolbarActionButton(
+                                  icon: Icons.strikethrough_s,
+                                  tooltip: 'Strikethrough',
+                                  isSelected: _toolbarSnapshot.strikethrough,
+                                  colorScheme: colorScheme,
+                                  semantic: semantic,
+                                  onPressed: () => unawaited(
+                                    _applyToolbarFormat(
+                                      NoteToolbarFormatAction.strikethrough,
+                                    ),
+                                  ),
+                                ),
+                                _buildToolbarDivider(semantic),
+                                _buildToolbarActionButton(
+                                  icon: Icons.format_list_bulleted,
+                                  tooltip: 'Bulleted list',
+                                  isSelected: _toolbarSnapshot.bulletList,
+                                  colorScheme: colorScheme,
+                                  semantic: semantic,
+                                  onPressed: () => unawaited(
+                                    _applyToolbarFormat(
+                                      NoteToolbarFormatAction.bulletList,
+                                    ),
+                                  ),
+                                ),
+                                _buildToolbarActionButton(
+                                  icon: Icons.format_list_numbered,
+                                  tooltip: 'Numbered list',
+                                  isSelected: _toolbarSnapshot.numberedList,
+                                  colorScheme: colorScheme,
+                                  semantic: semantic,
+                                  onPressed: () => unawaited(
+                                    _applyToolbarFormat(
+                                      NoteToolbarFormatAction.numberedList,
+                                    ),
+                                  ),
+                                ),
+                                _buildToolbarActionButton(
+                                  icon: Icons.check_box_outlined,
+                                  tooltip: 'Checklist',
+                                  isSelected: _toolbarSnapshot.checklist,
+                                  colorScheme: colorScheme,
+                                  semantic: semantic,
+                                  onPressed: () => unawaited(
+                                    _applyToolbarFormat(
+                                      NoteToolbarFormatAction.checklist,
+                                    ),
+                                  ),
+                                ),
+                                if (_toolbarSnapshot.canOutdent ||
+                                    _toolbarSnapshot.canIndent) ...[
+                                  _buildToolbarActionButton(
+                                    icon: Icons.format_indent_decrease_rounded,
+                                    tooltip: 'Outdent list item',
+                                    isSelected: false,
+                                    colorScheme: colorScheme,
+                                    semantic: semantic,
+                                    onPressed: _toolbarSnapshot.canOutdent
+                                        ? () => unawaited(_handleOutdentList())
+                                        : null,
+                                  ),
+                                  _buildToolbarActionButton(
+                                    icon: Icons.format_indent_increase_rounded,
+                                    tooltip: 'Indent list item',
+                                    isSelected: false,
+                                    colorScheme: colorScheme,
+                                    semantic: semantic,
+                                    onPressed: _toolbarSnapshot.canIndent
+                                        ? () => unawaited(_handleIndentList())
+                                        : null,
+                                  ),
+                                ],
+                                _buildToolbarActionButton(
+                                  icon: Icons.format_quote,
+                                  tooltip: 'Blockquote',
+                                  isSelected: _toolbarSnapshot.blockquote,
+                                  colorScheme: colorScheme,
+                                  semantic: semantic,
+                                  onPressed: () => unawaited(
+                                    _applyToolbarFormat(
+                                      NoteToolbarFormatAction.blockquote,
+                                    ),
+                                  ),
+                                ),
+                                _buildToolbarDivider(semantic),
+                                _buildToolbarActionButton(
+                                  icon: Icons.code,
+                                  tooltip: 'Inline code',
+                                  isSelected: _toolbarSnapshot.inlineCode,
+                                  colorScheme: colorScheme,
+                                  semantic: semantic,
+                                  onPressed: () => unawaited(
+                                    _applyToolbarFormat(
+                                      NoteToolbarFormatAction.inlineCode,
+                                    ),
+                                  ),
+                                ),
+                                _buildToolbarActionButton(
+                                  icon: Icons.data_object,
+                                  tooltip: 'Code block',
+                                  isSelected: _toolbarSnapshot.codeBlock,
+                                  colorScheme: colorScheme,
+                                  semantic: semantic,
+                                  onPressed: () => unawaited(
+                                    _applyToolbarFormat(
+                                      NoteToolbarFormatAction.codeBlock,
+                                    ),
+                                  ),
+                                ),
+                                _buildToolbarActionButton(
+                                  icon: Icons.horizontal_rule_rounded,
+                                  tooltip: 'Divider',
+                                  isSelected: false,
+                                  colorScheme: colorScheme,
+                                  semantic: semantic,
+                                  onPressed: () =>
+                                      unawaited(_handleInsertDivider()),
+                                ),
+                                _buildToolbarActionButton(
+                                  icon: Icons.table_chart_outlined,
+                                  tooltip: 'Insert table',
+                                  isSelected: _toolbarSnapshot.inTable,
+                                  colorScheme: colorScheme,
+                                  semantic: semantic,
+                                  onPressed: () =>
+                                      unawaited(_handleInsertTable()),
+                                ),
+                                _buildToolbarDivider(semantic),
+                                _buildToolbarActionButton(
+                                  icon: Icons.link,
+                                  tooltip: 'Internal note link',
+                                  isSelected: _toolbarSnapshot
+                                          .activeInternalLinkTarget !=
                                       null,
-                              colorScheme: colorScheme,
-                              semantic: semantic,
-                              onPressed: () => unawaited(
-                                _applyToolbarFormat(
-                                  NoteToolbarFormatAction.internalLink,
+                                  colorScheme: colorScheme,
+                                  semantic: semantic,
+                                  onPressed: () => unawaited(
+                                    _applyToolbarFormat(
+                                      NoteToolbarFormatAction.internalLink,
+                                    ),
+                                  ),
                                 ),
-                              ),
+                                _buildToolbarActionButton(
+                                  icon: Icons.find_in_page_outlined,
+                                  tooltip: 'Link existing note',
+                                  isSelected: _toolbarSnapshot
+                                          .activeInternalLinkTarget !=
+                                      null,
+                                  colorScheme: colorScheme,
+                                  semantic: semantic,
+                                  onPressed: _openInternalLinkPicker,
+                                ),
+                                _buildToolbarActionButton(
+                                  icon: Icons.open_in_new_rounded,
+                                  tooltip: 'External link',
+                                  isSelected: _toolbarSnapshot
+                                          .activeExternalLinkUrl !=
+                                      null,
+                                  colorScheme: colorScheme,
+                                  semantic: semantic,
+                                  onPressed: _openExternalLinkDialog,
+                                ),
+                                if (_toolbarSnapshot
+                                    .isInsideEmptyWikiBrackets) ...[
+                                  const SizedBox(width: 4),
+                                  _buildPickNoteSuggestionChip(colorScheme),
+                                ],
+                                if (_toolbarSnapshot.activeInternalLinkTarget !=
+                                    null) ...[
+                                  const SizedBox(width: 4),
+                                  _buildActiveInternalLinkChip(
+                                    _toolbarSnapshot.activeInternalLinkTarget!,
+                                    colorScheme,
+                                  ),
+                                ],
+                                if (_toolbarSnapshot.activeExternalLinkUrl !=
+                                    null) ...[
+                                  const SizedBox(width: 4),
+                                  _buildActiveExternalLinkChip(colorScheme),
+                                ],
+                                if (_activeWriteChecklist != null) ...[
+                                  _buildToolbarDivider(semantic),
+                                  _buildActiveChecklistToggleChip(
+                                    _activeWriteChecklist!,
+                                    colorScheme,
+                                  ),
+                                ],
+                              ],
                             ),
-                            if (_toolbarSnapshot.activeInternalLinkTarget !=
-                                null) ...[
-                              const SizedBox(width: 4),
-                              _buildActiveInternalLinkChip(
-                                _toolbarSnapshot.activeInternalLinkTarget!,
-                                colorScheme,
-                              ),
-                            ],
-                            if (_activeWriteChecklist != null) ...[
-                              _buildToolbarDivider(semantic),
-                              _buildActiveChecklistToggleChip(
-                                _activeWriteChecklist!,
-                                colorScheme,
-                              ),
-                            ],
-                          ],
-                        ),
+                          ),
+                        ],
                       ),
                     ),
                   ),
@@ -5190,13 +5618,95 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
     );
   }
 
+  Widget _buildPickNoteSuggestionChip(ColorScheme colorScheme) {
+    return Tooltip(
+      message: 'Choose note to link',
+      child: InkWell(
+        canRequestFocus: false,
+        borderRadius: BorderRadius.circular(SharedDesignTokens.radiusSm),
+        onTap: _openInternalLinkPicker,
+        child: Container(
+          padding: const EdgeInsets.symmetric(
+            horizontal: SharedDesignTokens.spacingCompact,
+            vertical: SharedDesignTokens.spacingXs,
+          ),
+          decoration: BoxDecoration(
+            color: colorScheme.primaryContainer,
+            borderRadius: BorderRadius.circular(SharedDesignTokens.radiusSm),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.find_in_page_outlined,
+                size: DaywellIconSize.sm,
+                color: colorScheme.onPrimaryContainer,
+              ),
+              const SizedBox(width: 4),
+              Text(
+                'Pick note',
+                style: DaywellTypography.label(
+                  color: colorScheme.onPrimaryContainer,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildActiveExternalLinkChip(ColorScheme colorScheme) {
+    return Tooltip(
+      message: 'Edit external link',
+      child: InkWell(
+        canRequestFocus: false,
+        borderRadius: BorderRadius.circular(SharedDesignTokens.radiusSm),
+        onTap: _openExternalLinkDialog,
+        child: Container(
+          constraints: const BoxConstraints(maxWidth: 160),
+          padding: const EdgeInsets.symmetric(
+            horizontal: SharedDesignTokens.spacingCompact,
+            vertical: SharedDesignTokens.spacingXs,
+          ),
+          decoration: BoxDecoration(
+            color: colorScheme.primaryContainer,
+            borderRadius: BorderRadius.circular(SharedDesignTokens.radiusSm),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.edit_outlined,
+                size: DaywellIconSize.sm,
+                color: colorScheme.onPrimaryContainer,
+              ),
+              const SizedBox(width: 4),
+              Flexible(
+                child: Text(
+                  'Edit link',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: DaywellTypography.label(
+                    color: colorScheme.onPrimaryContainer,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildToolbarActionButton({
     required IconData icon,
     required String tooltip,
     required bool isSelected,
     required ColorScheme colorScheme,
     required DaywellSemanticColors semantic,
-    required VoidCallback onPressed,
+    Color? foregroundColor,
+    required VoidCallback? onPressed,
   }) {
     return _DaywellToolbarIconButton(
       icon: icon,
@@ -5204,6 +5714,7 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
       isSelected: isSelected,
       colorScheme: colorScheme,
       semantic: semantic,
+      foregroundColor: foregroundColor,
       onPressed: onPressed,
     );
   }
@@ -5920,13 +6431,272 @@ class _NoteAddTagDialogState extends State<_NoteAddTagDialog> {
   }
 }
 
+class _NoteInternalLinkPickerSheet extends StatefulWidget {
+  final List<NoteEntity> notes;
+  final void Function(NoteEntity note) onSelectNote;
+
+  const _NoteInternalLinkPickerSheet({
+    required this.notes,
+    required this.onSelectNote,
+  });
+
+  @override
+  State<_NoteInternalLinkPickerSheet> createState() =>
+      _NoteInternalLinkPickerSheetState();
+}
+
+class _NoteInternalLinkPickerSheetState
+    extends State<_NoteInternalLinkPickerSheet> {
+  final TextEditingController _searchCtrl = TextEditingController();
+  String _query = '';
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final semantic = context.daywellColors;
+    final colorScheme = Theme.of(context).colorScheme;
+    final q = _query.trim().toLowerCase();
+    final filtered = widget.notes.where((NoteEntity note) {
+      if (q.isEmpty) return true;
+      final plain = NoteDocumentCodec.toPlainText(note.content).toLowerCase();
+      return note.displayTitle.toLowerCase().contains(q) || plain.contains(q);
+    }).toList();
+    filtered.sort((NoteEntity a, NoteEntity b) {
+      if (a.isPinned != b.isPinned) {
+        return a.isPinned ? -1 : 1;
+      }
+      return b.updatedAt.compareTo(a.updatedAt);
+    });
+
+    return SafeArea(
+      child: Padding(
+        padding: EdgeInsets.only(
+          top: SharedDesignTokens.spacingMd,
+          left: SharedDesignTokens.spacingMd,
+          right: SharedDesignTokens.spacingMd,
+          bottom: MediaQuery.of(context).viewInsets.bottom +
+              SharedDesignTokens.spacingMd,
+        ),
+        child: SizedBox(
+          height: MediaQuery.of(context).size.height * 0.65,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Link Existing Note',
+                      style: DaywellTypography.fromToken(
+                        SharedDesignTokens.typeTitle,
+                        color: semantic.textPrimary,
+                      ),
+                    ),
+                  ),
+                  DaywellIconButton(
+                    icon: Icons.close,
+                    tooltip: 'Close',
+                    onPressed: () => Navigator.pop(context),
+                  ),
+                ],
+              ),
+              const SizedBox(height: SharedDesignTokens.spacingSm),
+              DaywellSearchField(
+                controller: _searchCtrl,
+                hintText: 'Search active notes...',
+                onChanged: (val) => setState(() => _query = val),
+              ),
+              const SizedBox(height: SharedDesignTokens.spacingSm),
+              Expanded(
+                child: filtered.isEmpty
+                    ? DaywellEmptyState(
+                        icon: Icons.description_outlined,
+                        message: q.isNotEmpty
+                            ? 'No active notes match "$q"'
+                            : 'No other active notes available to link.',
+                      )
+                    : ListView.separated(
+                        itemCount: filtered.length,
+                        separatorBuilder: (_, __) => const SizedBox(
+                          height: SharedDesignTokens.spacingXs,
+                        ),
+                        itemBuilder: (_, index) {
+                          final note = filtered[index];
+                          final snippet = NoteDomainHelpers.buildContentPreview(
+                            note.content,
+                          );
+                          return DaywellCard(
+                            padding: EdgeInsets.zero,
+                            child: ListTile(
+                              onTap: () {
+                                Navigator.pop(context);
+                                widget.onSelectNote(note);
+                              },
+                              leading: Icon(
+                                Icons.description_outlined,
+                                color: colorScheme.primary,
+                              ),
+                              title: Text(
+                                note.displayTitle,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .bodyMedium
+                                    ?.copyWith(fontWeight: FontWeight.w600),
+                              ),
+                              subtitle: Text(
+                                snippet.isNotEmpty
+                                    ? '${_formatFolderLabel(note.category)} · $snippet'
+                                    : _formatFolderLabel(note.category),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .bodySmall
+                                    ?.copyWith(color: semantic.textSecondary),
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _NoteExternalLinkDialog extends StatefulWidget {
+  final String? initialUrl;
+  final String? initialLabel;
+  final void Function(String url, String label) onSubmit;
+  final VoidCallback? onRemove;
+
+  const _NoteExternalLinkDialog({
+    this.initialUrl,
+    this.initialLabel,
+    required this.onSubmit,
+    this.onRemove,
+  });
+
+  @override
+  State<_NoteExternalLinkDialog> createState() =>
+      _NoteExternalLinkDialogState();
+}
+
+class _NoteExternalLinkDialogState extends State<_NoteExternalLinkDialog> {
+  late final TextEditingController _urlCtrl;
+  late final TextEditingController _labelCtrl;
+  String? _urlError;
+
+  @override
+  void initState() {
+    super.initState();
+    _urlCtrl = TextEditingController(text: widget.initialUrl ?? '');
+    _labelCtrl = TextEditingController(text: widget.initialLabel ?? '');
+  }
+
+  @override
+  void dispose() {
+    _urlCtrl.dispose();
+    _labelCtrl.dispose();
+    super.dispose();
+  }
+
+  void _handleSave() {
+    final safeUrl = NoteMarkdownParser.sanitizeUrl(_urlCtrl.text);
+    if (safeUrl == null) {
+      setState(() {
+        _urlError = 'Enter a valid http://, https://, or mailto: URL.';
+      });
+      return;
+    }
+    final label = _labelCtrl.text.trim();
+    Navigator.pop(context);
+    widget.onSubmit(safeUrl, label);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final semantic = context.daywellColors;
+    final isEditing = widget.initialUrl != null;
+    return AlertDialog(
+      title: Text(isEditing ? 'Edit External Link' : 'Insert External Link'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            DaywellTextField(
+              controller: _labelCtrl,
+              label: 'Link text (optional)',
+              hintText: 'e.g. Documentation',
+            ),
+            const SizedBox(height: SharedDesignTokens.spacingCompact),
+            DaywellTextField(
+              controller: _urlCtrl,
+              label: 'URL',
+              hintText: 'https://example.com',
+              autofocus: true,
+              errorText: _urlError,
+              onChanged: (_) {
+                if (_urlError != null) {
+                  setState(() => _urlError = null);
+                }
+              },
+            ),
+            const SizedBox(height: SharedDesignTokens.spacingXs),
+            Text(
+              'Only http://, https://, and mailto: links are permitted.',
+              style: DaywellTypography.caption(color: semantic.textMuted),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        if (widget.onRemove != null)
+          DaywellButton(
+            label: 'Remove link',
+            variant: DaywellButtonVariant.text,
+            size: DaywellButtonSize.compact,
+            onPressed: () {
+              Navigator.pop(context);
+              widget.onRemove!();
+            },
+          ),
+        DaywellButton(
+          label: 'Cancel',
+          variant: DaywellButtonVariant.text,
+          size: DaywellButtonSize.compact,
+          onPressed: () => Navigator.pop(context),
+        ),
+        DaywellButton(
+          label: isEditing ? 'Update' : 'Insert',
+          variant: DaywellButtonVariant.primary,
+          size: DaywellButtonSize.compact,
+          onPressed: _handleSave,
+        ),
+      ],
+    );
+  }
+}
+
 class _DaywellToolbarIconButton extends StatefulWidget {
   final IconData icon;
   final String tooltip;
   final bool isSelected;
   final ColorScheme colorScheme;
   final DaywellSemanticColors semantic;
-  final VoidCallback onPressed;
+  final Color? foregroundColor;
+  final VoidCallback? onPressed;
 
   const _DaywellToolbarIconButton({
     required this.icon,
@@ -5934,6 +6704,7 @@ class _DaywellToolbarIconButton extends StatefulWidget {
     required this.isSelected,
     required this.colorScheme,
     required this.semantic,
+    this.foregroundColor,
     required this.onPressed,
   });
 
@@ -5953,12 +6724,16 @@ class _DaywellToolbarIconButtonState extends State<_DaywellToolbarIconButton> {
 
   @override
   Widget build(BuildContext context) {
+    final enabled = widget.onPressed != null;
+    final resolvedColor = widget.isSelected
+        ? widget.colorScheme.primary
+        : enabled
+            ? (widget.foregroundColor ?? widget.semantic.textSecondary)
+            : widget.semantic.textMuted.withValues(alpha: 0.45);
     return IconButton(
       focusNode: _focusNode,
       icon: Icon(widget.icon, size: DaywellIconSize.md),
-      color: widget.isSelected
-          ? widget.colorScheme.primary
-          : widget.semantic.textSecondary,
+      color: resolvedColor,
       tooltip: widget.tooltip,
       constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
       style: IconButton.styleFrom(
@@ -5973,4 +6748,73 @@ class _DaywellToolbarIconButtonState extends State<_DaywellToolbarIconButton> {
     );
   }
 }
+
+class _DaywellToolbarTextButton extends StatefulWidget {
+  final String label;
+  final String tooltip;
+  final bool isSelected;
+  final ColorScheme colorScheme;
+  final DaywellSemanticColors semantic;
+  final VoidCallback? onPressed;
+
+  const _DaywellToolbarTextButton({
+    required this.label,
+    required this.tooltip,
+    required this.isSelected,
+    required this.colorScheme,
+    required this.semantic,
+    required this.onPressed,
+  });
+
+  @override
+  State<_DaywellToolbarTextButton> createState() =>
+      _DaywellToolbarTextButtonState();
+}
+
+class _DaywellToolbarTextButtonState extends State<_DaywellToolbarTextButton> {
+  late final FocusNode _focusNode = FocusNode(canRequestFocus: false);
+
+  @override
+  void dispose() {
+    _focusNode.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = widget.onPressed != null;
+    final fgColor = widget.isSelected
+        ? widget.colorScheme.primary
+        : enabled
+            ? widget.semantic.textSecondary
+            : widget.semantic.textMuted.withValues(alpha: 0.45);
+    return Tooltip(
+      message: widget.tooltip,
+      child: TextButton(
+        focusNode: _focusNode,
+        onPressed: widget.onPressed,
+        style: TextButton.styleFrom(
+          foregroundColor: fgColor,
+          backgroundColor:
+              widget.isSelected ? widget.colorScheme.primaryContainer : null,
+          minimumSize: const Size(36, 40),
+          padding: const EdgeInsets.symmetric(
+            horizontal: SharedDesignTokens.spacingSm,
+            vertical: SharedDesignTokens.spacingXs,
+          ),
+          tapTargetSize: MaterialTapTargetSize.padded,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(SharedDesignTokens.radiusSm),
+          ),
+        ),
+        child: Text(
+          widget.label,
+          style: DaywellTypography.label(color: fgColor)
+              .copyWith(fontWeight: FontWeight.w700),
+        ),
+      ),
+    );
+  }
+}
+
 

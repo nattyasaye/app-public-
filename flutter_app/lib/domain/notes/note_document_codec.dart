@@ -927,16 +927,34 @@ class NoteDocumentCodec {
     String indent = '',
   }) {
     final buffer = StringBuffer();
+    var nextOrderedNumber = 1;
     for (var i = 0; i < nodes.length; i++) {
       final node = nodes[i];
-      final encoded = _encodeNode(node);
+      final type = node['type'] as String? ?? '';
+      final prevType = i > 0 ? (nodes[i - 1]['type'] as String? ?? '') : '';
+      int? resolvedOrderedNumber;
+      if (type == numberedListType) {
+        if (prevType != numberedListType) {
+          nextOrderedNumber = 1;
+        }
+        final rawNum = _nodeData(node)['number'];
+        final explicit = rawNum is int ? rawNum : null;
+        final resolved = explicit ?? nextOrderedNumber;
+        resolvedOrderedNumber = resolved;
+        nextOrderedNumber = resolved + 1;
+      } else {
+        nextOrderedNumber = 1;
+      }
+
+      final encoded = _encodeNode(
+        node,
+        orderedNumberOverride: resolvedOrderedNumber,
+      );
       if (encoded.isEmpty) {
         continue;
       }
 
       if (buffer.isNotEmpty) {
-        final type = node['type'] as String? ?? '';
-        final prevType = i > 0 ? (nodes[i - 1]['type'] as String? ?? '') : '';
         final consecutiveSameList = _isListType(type) && prevType == type;
         final consecutiveQuote = type == quoteType && prevType == quoteType;
         if (consecutiveSameList) {
@@ -980,7 +998,10 @@ class NoteDocumentCodec {
     return rawDelta.cast<Map<String, dynamic>>();
   }
 
-  static String _encodeNode(Map<String, dynamic> node) {
+  static String _encodeNode(
+    Map<String, dynamic> node, {
+    int? orderedNumberOverride,
+  }) {
     final type = node['type'] as String? ?? '';
     final data = _nodeData(node);
     final childrenList = _nodeChildren(node);
@@ -1020,7 +1041,8 @@ class NoteDocumentCodec {
 
       case numberedListType:
         final rawNum = data['number'];
-        final number = rawNum is int ? rawNum : 1;
+        final number =
+            orderedNumberOverride ?? (rawNum is int ? rawNum : 1);
         final text = _encodeDelta(_nodeDeltaOps(node));
         final childIndent = ' ' * '$number. '.length;
         final children = childrenList.isEmpty
