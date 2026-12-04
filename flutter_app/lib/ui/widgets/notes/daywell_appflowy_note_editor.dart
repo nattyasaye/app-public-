@@ -76,11 +76,11 @@ class DaywellAppFlowyNoteEditor extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final existingLocalizations = Localizations.of<AppFlowyEditorLocalizations>(
+    final existing = Localizations.of<AppFlowyEditorLocalizations>(
       context,
       AppFlowyEditorLocalizations,
     );
-    if (existingLocalizations != null) {
+    if (existing != null) {
       return _buildEditor(context);
     }
     return Localizations.override(
@@ -185,14 +185,15 @@ class DaywellAppFlowyEditorCommands {
           (Node n) => n.type == DaywellAppFlowyMarkdownCodec.codeBlockType,
         );
 
-    final NoteChecklistLineStatus? activeChecklist =
-        startNode != null && startNode.type == TodoListBlockKeys.type
-            ? NoteChecklistLineStatus(
-                lineIndex: _todoNodeOrderIndex(editorState.document, startNode),
-                checked:
-                    startNode.attributes[TodoListBlockKeys.checked] == true,
-              )
-            : null;
+    NoteChecklistLineStatus? activeChecklist;
+    if (startNode != null && startNode.type == TodoListBlockKeys.type) {
+      final isTodoChecked =
+          startNode.attributes[TodoListBlockKeys.checked] == true;
+      activeChecklist = NoteChecklistLineStatus(
+        lineIndex: _todoNodeOrderIndex(editorState.document, startNode),
+        checked: isTodoChecked,
+      );
+    }
 
     final String? activeWikiTarget = startNode != null
         ? _resolveActiveInternalLinkTarget(
@@ -362,13 +363,13 @@ class DaywellAppFlowyEditorCommands {
     final delta = node.delta;
     if (delta == null) return null;
 
+    const linkKey = DaywellAppFlowyMarkdownCodec.internalLinkAttributeKey;
     var pos = 0;
     for (final op in delta) {
       if (op is! TextInsert) continue;
       final len = op.text.length;
       final end = pos + len;
-      final attrTarget =
-          op.attributes?[DaywellAppFlowyMarkdownCodec.internalLinkAttributeKey];
+      final attrTarget = op.attributes?[linkKey];
       if (attrTarget is String &&
           attrTarget.trim().isNotEmpty &&
           offset >= pos &&
