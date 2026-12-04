@@ -776,9 +776,9 @@ class _DaywellDeltaMarkdownDecoder extends Converter<String, Delta>
         _attributes[BuiltInAttributeKey.underline] = true;
         break;
       case 'daywell-internal-link':
-        final target =
-            (element.attributes['data-target-title'] ?? element.textContent)
-                .trim();
+        final rawTarget =
+            element.attributes['data-target-title'] ?? element.textContent;
+        final target = rawTarget.trim();
         if (target.isNotEmpty) {
           _attributes[DaywellAppFlowyMarkdownCodec.internalLinkAttributeKey] =
               target;
@@ -1343,12 +1343,13 @@ class _DaywellMarkdownTableParser extends CustomMarkdownParser {
     final bodyRows = (tbody?.children ?? const <md.Node>[])
         .whereType<md.Element>()
         .where((md.Element e) => e.tag == 'tr')
-        .map(
-          (md.Element tr) => (tr.children ?? const <md.Node>[])
+        .map((md.Element tr) {
+          final cells = tr.children ?? const <md.Node>[];
+          return cells
               .whereType<md.Element>()
               .where((md.Element cell) => cell.tag == 'td' || cell.tag == 'th')
-              .toList(),
-        )
+              .toList();
+        })
         .toList();
 
     final colsLen = headerCells.length;
@@ -1476,8 +1477,8 @@ class _DaywellDocumentMarkdownEncoder {
       if (indent.isEmpty) {
         buffer.write(encoded);
       } else {
-        final indented = encoded
-            .split('\n')
+        final lines = encoded.split('\n');
+        final indented = lines
             .map((String line) => line.isEmpty ? line : '$indent$line')
             .join('\n');
         buffer.write(indented);
