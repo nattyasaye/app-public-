@@ -9,6 +9,7 @@ import '../../../core/shared_foundation.dart';
 import '../../../core/theme/daywell_theme.dart';
 import '../../../domain/notes/note_document_codec.dart';
 import '../../../domain/notes/note_links.dart';
+import '../../../domain/notes/note_markdown.dart';
 
 /// Custom [LocalizationsDelegate] wrapping [AppFlowyEditorLocalizations].
 ///
@@ -865,9 +866,10 @@ class _DaywellDeltaMarkdownDecoder extends Converter<String, Delta>
         _attributes[BuiltInAttributeKey.strikethrough] = true;
         break;
       case 'a':
-        final href = element.attributes['href'];
-        if (href != null) {
-          _attributes[BuiltInAttributeKey.href] = href;
+        final safeHref =
+            NoteMarkdownParser.sanitizeUrl(element.attributes['href']);
+        if (safeHref != null) {
+          _attributes[BuiltInAttributeKey.href] = safeHref;
         }
         break;
       case 'u':

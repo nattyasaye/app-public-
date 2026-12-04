@@ -407,6 +407,34 @@ Reference note[^1]
         expect(preservedPlain, contains('Legacy HTML wrapper'));
         expect(preservedPlain, contains('Preserved footnote explanation.'));
 
+        // Unsafe link schemes are stripped in DaywellAppFlowyDocumentAdapter while
+        // safe https links are preserved.
+        final sanitizedDoc = DaywellAppFlowyDocumentAdapter.fromMarkdown(
+          '[Unsafe](javascript:alert(1)) and [Safe](https://daywell.local/path)',
+        );
+        final sanitizedMd = DaywellAppFlowyDocumentAdapter.toMarkdown(sanitizedDoc);
+        expect(sanitizedMd, isNot(contains('javascript:')));
+        expect(sanitizedMd, contains('[Safe](https://daywell.local/path)'));
+
+        // Empty content and non-AppFlowy JSON strings normalize cleanly without
+        // dropping plain text or misclassifying arbitrary JSON as canonical docs.
+        final blankCanonical = NoteDocumentCodec.ensureDocumentJson('');
+        expect(NoteDocumentCodec.isCanonicalDocumentJson(blankCanonical), isTrue);
+        expect(NoteDocumentCodec.isEffectivelyEmpty(blankCanonical), isTrue);
+
+        const nonAppFlowyJsonText = '{"foo":"bar"}';
+        expect(
+          NoteDocumentCodec.isCanonicalDocumentJson(nonAppFlowyJsonText),
+          isFalse,
+        );
+        final wrappedJsonText =
+            NoteDocumentCodec.ensureDocumentJson(nonAppFlowyJsonText);
+        expect(NoteDocumentCodec.isCanonicalDocumentJson(wrappedJsonText), isTrue);
+        expect(
+          NoteDocumentCodec.toPlainText(wrappedJsonText),
+          nonAppFlowyJsonText,
+        );
+
         // Live EditorState works directly over Document built from canonical JSON
         final editorState = EditorState(document: liveDoc);
         expect(editorState.document.root.children.isNotEmpty, isTrue);

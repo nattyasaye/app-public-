@@ -448,12 +448,93 @@ describe('Stage N1.1 — Canonical Note Contract Reconciliation & Compatibility'
       assert.ok(restoredNote);
       assert.strictEqual(
         restoredNote.body,
-        '# አዲስ ማስታወሻ\nReview **Roadmap** and [[Project Alpha]]\n- [x] Done task\n- [ ] Open task'
+        '# አዲስ ማስታወሻ\n\nReview **Roadmap** and [[Project Alpha]]\n\n- [x] Done task\n- [ ] Open task'
       );
       assert.strictEqual(restoredNote.body.includes('"document"'), false);
 
       const serializedStore = JSON.stringify([...store.entries()]);
       assert.strictEqual(serializedStore.includes('"type":"page"'), false);
+
+      const edgeCanonicalDoc = JSON.stringify({
+        document: {
+          type: 'page',
+          children: [
+            {
+              type: 'paragraph',
+              data: {
+                delta: [
+                  { insert: 'Path C:\\notes\\a and ' },
+                  { insert: 'u-text', attributes: { underline: true } },
+                  { insert: ' plus ' },
+                  { insert: 'bad', attributes: { href: 'javascript:alert(1)' } },
+                  { insert: ' and ' },
+                  { insert: 'good', attributes: { href: 'https://daywell.local' } },
+                ],
+              },
+            },
+            {
+              type: 'table',
+              data: { colsLen: 2, rowsLen: 2 },
+              children: [
+                {
+                  type: 'table_cell',
+                  data: { colPosition: 0, rowPosition: 0 },
+                  children: [{ type: 'paragraph', data: { delta: [{ insert: 'Col | 1' }] } }],
+                },
+                {
+                  type: 'table_cell',
+                  data: { colPosition: 1, rowPosition: 0 },
+                  children: [{ type: 'paragraph', data: { delta: [{ insert: 'Col 2' }] } }],
+                },
+                {
+                  type: 'table_cell',
+                  data: { colPosition: 0, rowPosition: 1 },
+                  children: [{ type: 'paragraph', data: { delta: [] } }],
+                },
+                {
+                  type: 'table_cell',
+                  data: { colPosition: 1, rowPosition: 1 },
+                  children: [{ type: 'paragraph', data: { delta: [{ insert: '`tick`' }] } }],
+                },
+              ],
+            },
+          ],
+        },
+      });
+
+      const edgeImported = SharedStateBridge.importFromAndroidJson(
+        JSON.stringify({
+          schemaVersion: 5,
+          snapshotFormatVersion: 2,
+          databaseSchemaVersion: 15,
+          financeSchemaVersion: 7,
+          accounts: [],
+          categories: [],
+          transactions: [],
+          notes: [
+            {
+              id: 'note-n61-edge',
+              title: 'Edge Note',
+              content: edgeCanonicalDoc,
+              category: 'reference',
+              tags: [],
+              createdAt: '2026-12-01T10:00:00.000Z',
+              updatedAt: '2026-12-01T11:00:00.000Z',
+            },
+          ],
+        })
+      );
+
+      assert.strictEqual(edgeImported.success, true, edgeImported.error);
+      const edgeRestored = edgeImported.state?.notes?.find(
+        (n) => n.id === 'note-n61-edge'
+      );
+      assert.ok(edgeRestored);
+      assert.strictEqual(
+        edgeRestored.body,
+        'Path C:\\notes\\a and <u>u-text</u> plus bad and [good](https://daywell.local)\n\n| Col \\| 1 | Col 2 |\n| --- | --- |\n|   | `tick` |'
+      );
+      assert.strictEqual(edgeRestored.body.includes('javascript:'), false);
     });
   });
 });

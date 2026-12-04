@@ -688,7 +688,7 @@ class AppDatabase extends _$AppDatabase {
               await customSelect('SELECT id, content FROM notes').get();
           for (final row in noteRows) {
             final noteId = row.read<String>('id');
-            final rawContent = row.read<String>('content');
+            final rawContent = row.readNullable<String>('content') ?? '';
             if (NoteDocumentCodec.isCanonicalDocumentJson(rawContent)) {
               continue;
             }

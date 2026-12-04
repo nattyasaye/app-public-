@@ -19,6 +19,7 @@ import 'package:personal_management_app/data/repositories/notes_repository.dart'
 import 'package:personal_management_app/data/repositories/projects_repository.dart';
 import 'package:personal_management_app/data/repositories/tasks_repository.dart';
 import 'package:personal_management_app/domain/daily_rhythm/daily_rhythm_models.dart';
+import 'package:personal_management_app/domain/notes/note_document_codec.dart';
 import 'package:personal_management_app/ui/app_state.dart';
 
 import 'support/sqlite_test_helper.dart';
@@ -1369,6 +1370,14 @@ void main() {
         expect(notes.length, 1);
         expect(notes.single.id, 'note-v7-1');
         expect(notes.single.goalId, 'goal-v7-1');
+        expect(
+          NoteDocumentCodec.isCanonicalDocumentJson(notes.single.content),
+          isTrue,
+        );
+        expect(
+          NoteDocumentCodec.toPlainText(notes.single.content),
+          'v9 baseline note',
+        );
 
         final events = await DriftCalendarRepository(reopened).getEvents();
         expect(events.length, 1);

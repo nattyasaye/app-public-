@@ -19,11 +19,68 @@ interface AppFlowyNode {
   children?: unknown[];
 }
 
+const ALLOWED_URL_SCHEMES = new Set(['http', 'https', 'mailto']);
+const SCHEME_RE = /^[a-z][a-z0-9+.-]*$/;
+const AUTHORITY_DELIM_RE = /[/?#]/;
+const MAILTO_FORBIDDEN_RE = /[<>"']/;
+const BACKTICK_RUN_RE = /`+/g;
+
 function asRecord(value: unknown): Record<string, unknown> | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     return null;
   }
   return value as Record<string, unknown>;
+}
+
+function hasControlChars(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Validates a Markdown link URL using a strict fail-closed scheme allowlist
+ * matching `NoteMarkdownParser.sanitizeUrl` on Flutter.
+ */
+function sanitizeMarkdownUrl(rawUrl: unknown): string | null {
+  if (typeof rawUrl !== 'string') return null;
+  const trimmed = rawUrl.trim();
+  if (!trimmed || hasControlChars(trimmed) || /\s/.test(trimmed)) {
+    return null;
+  }
+  if (trimmed.startsWith('//')) {
+    return null;
+  }
+  const colonIdx = trimmed.indexOf(':');
+  if (colonIdx <= 0) {
+    return null;
+  }
+  const scheme = trimmed.slice(0, colonIdx).toLowerCase();
+  if (!SCHEME_RE.test(scheme) || !ALLOWED_URL_SCHEMES.has(scheme)) {
+    return null;
+  }
+  if (scheme === 'http' || scheme === 'https') {
+    const prefix = `${scheme}://`;
+    if (!trimmed.toLowerCase().startsWith(prefix)) {
+      return null;
+    }
+    const rest = trimmed.slice(prefix.length);
+    const delimMatch = AUTHORITY_DELIM_RE.exec(rest);
+    const authority = delimMatch ? rest.slice(0, delimMatch.index) : rest;
+    if (!authority || authority.startsWith('@')) {
+      return null;
+    }
+    return trimmed;
+  }
+  const target = trimmed.slice('mailto:'.length);
+  if (!target || MAILTO_FORBIDDEN_RE.test(target)) {
+    return null;
+  }
+  return trimmed;
 }
 
 /**
@@ -47,8 +104,50 @@ export function isCanonicalAppFlowyDocumentJson(raw: string): boolean {
   }
 }
 
-function escapeMarkdownText(text: string): string {
-  return text.replace(/\\n/g, '\n');
+function deltaPlainText(delta: unknown): string {
+  if (!Array.isArray(delta)) return '';
+  let out = '';
+  for (const rawOp of delta) {
+    const op = asRecord(rawOp) as AppFlowyDeltaOp | null;
+    if (op && typeof op.insert === 'string') {
+      out += op.insert;
+    }
+  }
+  return out;
+}
+
+function longestBacktickRun(text: string): number {
+  let maxRun = 0;
+  const matches = text.match(BACKTICK_RUN_RE);
+  if (!matches) return 0;
+  for (const m of matches) {
+    if (m.length > maxRun) maxRun = m.length;
+  }
+  return maxRun;
+}
+
+function inlineCodeDelimiter(text: string): string {
+  return '`'.repeat(longestBacktickRun(text) + 1);
+}
+
+function padInlineCodeBody(text: string): string {
+  if (!text) return text;
+  if (text.startsWith('`') || text.endsWith('`')) {
+    return ` ${text} `;
+  }
+  return text;
+}
+
+function shouldWrapInternalLink(
+  attrs: Record<string, unknown>,
+  text: string,
+  safeHref: string | null
+): boolean {
+  if (attrs.code === true) return false;
+  if (safeHref !== null) return false;
+  const target = attrs.daywell_internal_link;
+  if (typeof target !== 'string' || target.trim().length === 0) return false;
+  return !(text.startsWith('[[') && text.endsWith(']]'));
 }
 
 function serializeInlineDelta(delta: unknown): string {
@@ -58,228 +157,277 @@ function serializeInlineDelta(delta: unknown): string {
   for (const rawOp of delta) {
     const op = asRecord(rawOp) as AppFlowyDeltaOp | null;
     if (!op || typeof op.insert !== 'string') continue;
-    const text = escapeMarkdownText(op.insert);
+    const text = op.insert;
     if (!text) continue;
     const attrs = asRecord(op.attributes);
-    if (!attrs) {
+    if (!attrs || Object.keys(attrs).length === 0) {
       parts.push(text);
       continue;
     }
 
-    const internalTarget =
-      typeof attrs.daywell_internal_link === 'string'
-        ? attrs.daywell_internal_link.trim()
-        : '';
-    if (internalTarget) {
-      parts.push(`[[${internalTarget}]]`);
-      continue;
+    const isCode = attrs.code === true;
+    const codeFence = isCode ? inlineCodeDelimiter(text) : '';
+    const body = isCode ? padInlineCodeBody(text) : text;
+    const safeHref = sanitizeMarkdownUrl(attrs.href);
+    const wrapInternal = shouldWrapInternalLink(attrs, text, safeHref);
+
+    const bold = attrs.bold === true;
+    const italic = attrs.italic === true;
+    const strikethrough = attrs.strikethrough === true;
+    const underline = attrs.underline === true;
+
+    let prefix = '';
+    if (bold && italic) {
+      prefix += '***';
+    } else if (bold) {
+      prefix += '**';
+    } else if (italic) {
+      prefix += '*';
+    }
+    if (strikethrough) prefix += '~~';
+    if (underline) prefix += '<u>';
+    if (codeFence) prefix += codeFence;
+    if (safeHref !== null) {
+      prefix += '[';
+    } else if (wrapInternal) {
+      prefix += '[[';
     }
 
-    let formatted = text;
-    if (attrs.code === true) {
-      const escapedCode = formatted.includes('`')
-        ? `\`\` ${formatted} \`\``
-        : `\`${formatted}\``;
-      formatted = escapedCode;
-    } else {
-      if (attrs.bold === true) {
-        formatted = `**${formatted}**`;
-      }
-      if (attrs.italic === true) {
-        formatted = `*${formatted}*`;
-      }
-      if (attrs.strikethrough === true) {
-        formatted = `~~${formatted}~~`;
-      }
+    let suffix = '';
+    if (safeHref !== null) {
+      suffix += `](${safeHref})`;
+    } else if (wrapInternal) {
+      suffix += ']]';
+    }
+    if (codeFence) suffix += codeFence;
+    if (underline) suffix += '</u>';
+    if (strikethrough) suffix += '~~';
+    if (bold && italic) {
+      suffix += '***';
+    } else if (bold) {
+      suffix += '**';
+    } else if (italic) {
+      suffix += '*';
     }
 
-    const href = typeof attrs.href === 'string' ? attrs.href.trim() : '';
-    if (href) {
-      formatted = `[${formatted}](${href})`;
-    }
-
-    parts.push(formatted);
+    parts.push(`${prefix}${body}${suffix}`);
   }
 
   return parts.join('');
 }
 
+function escapeTablePipes(input: string): string {
+  if (!input.includes('|')) return input;
+  let out = '';
+  let idx = 0;
+  while (idx < input.length) {
+    if (input[idx] === '\\' && idx + 1 < input.length) {
+      out += input.slice(idx, idx + 2);
+      idx += 2;
+      continue;
+    }
+    out += input[idx] === '|' ? '\\|' : input[idx];
+    idx += 1;
+  }
+  return out;
+}
+
 function serializeTableNode(
   node: AppFlowyNode,
   data: Record<string, unknown>
-): string[] {
+): string {
   const colsLen = typeof data.colsLen === 'number' ? data.colsLen : 0;
   const rowsLen = typeof data.rowsLen === 'number' ? data.rowsLen : 0;
   const children = Array.isArray(node.children) ? node.children : [];
 
-  if (colsLen <= 0 || rowsLen <= 0 || children.length === 0) {
-    return [];
+  if (colsLen <= 0 || rowsLen <= 0) {
+    return '';
   }
 
-  const grid: string[][] = Array.from({ length: rowsLen }, () =>
-    Array.from({ length: colsLen }, () => '')
-  );
+  const rowLines: string[] = [];
+  for (let r = 0; r < rowsLen; r += 1) {
+    const cells: string[] = [];
+    for (let c = 0; c < colsLen; c += 1) {
+      let cellNode: AppFlowyNode | null = null;
+      for (const rawCell of children) {
+        const candidate = asRecord(rawCell) as AppFlowyNode | null;
+        if (!candidate) continue;
+        const cellData = asRecord(candidate.data);
+        if (cellData?.colPosition === c && cellData?.rowPosition === r) {
+          cellNode = candidate;
+          break;
+        }
+      }
 
-  for (const rawCell of children) {
-    const cell = asRecord(rawCell) as AppFlowyNode | null;
-    if (!cell) continue;
-    const cellData = asRecord(cell.data);
-    const colIdx =
-      cellData && typeof cellData.colPosition === 'number'
-        ? cellData.colPosition
-        : -1;
-    const rowIdx =
-      cellData && typeof cellData.rowPosition === 'number'
-        ? cellData.rowPosition
-        : -1;
-    if (rowIdx < 0 || rowIdx >= rowsLen || colIdx < 0 || colIdx >= colsLen) {
-      continue;
+      let cellText = '';
+      if (cellNode) {
+        const cellChildren = Array.isArray(cellNode.children)
+          ? cellNode.children
+          : [];
+        if (cellChildren.length > 0) {
+          const cellParts = cellChildren.map((child) => {
+            const childObj = asRecord(child);
+            const childData = childObj ? asRecord(childObj.data) : null;
+            return childData ? serializeInlineDelta(childData.delta) : '';
+          });
+          cellText = cellParts.join(' ').replace(/\n/g, ' ').trim();
+        }
+      }
+      cellText = escapeTablePipes(cellText);
+      cells.push(cellText.length === 0 ? ' ' : cellText);
     }
-
-    const cellChildren = Array.isArray(cell.children) ? cell.children : [];
-    const cellTexts = cellChildren
-      .map((child) => {
-        const childObj = asRecord(child);
-        const childData = childObj ? asRecord(childObj.data) : null;
-        return childData ? serializeInlineDelta(childData.delta).trim() : '';
-      })
-      .filter((t) => t.length > 0);
-    grid[rowIdx][colIdx] = cellTexts.join(' ').replace(/\|/g, '\\|');
+    rowLines.push(`| ${cells.join(' | ')} |`);
   }
 
-  const formatRow = (cells: string[]): string => `| ${cells.join(' | ')} |`;
-  const lines: string[] = [];
-  lines.push(formatRow(grid[0]));
-  lines.push(formatRow(Array.from({ length: colsLen }, () => '---')));
-  for (let r = 1; r < rowsLen; r += 1) {
-    lines.push(formatRow(grid[r]));
-  }
-  return lines;
+  const separator = `| ${Array.from({ length: colsLen }, () => '---').join(' | ')} |`;
+  rowLines.splice(1, 0, separator);
+  return rowLines.join('\n');
 }
 
-function serializeBlockNodes(
-  nodes: unknown[],
-  indentDepth = 0
-): string[] {
-  const lines: string[] = [];
-  const indent = '  '.repeat(indentDepth);
+function isListType(type: string): boolean {
+  return (
+    type === 'bulleted_list' ||
+    type === 'numbered_list' ||
+    type === 'todo_list'
+  );
+}
+
+function encodeNode(node: AppFlowyNode, explicitNumber: number): string {
+  const type = typeof node.type === 'string' ? node.type : '';
+  const data = asRecord(node.data) ?? {};
+  const children = Array.isArray(node.children) ? node.children : [];
+
+  switch (type) {
+    case 'heading': {
+      const rawLevel = typeof data.level === 'number' ? data.level : 1;
+      const level = Math.max(1, Math.min(3, Math.round(rawLevel)));
+      const text = serializeInlineDelta(data.delta);
+      const childText =
+        children.length > 0 ? encodeNodes(children, '  ') : '';
+      const headingLine = `${'#'.repeat(level)} ${text}`;
+      return childText ? `${headingLine}\n${childText}` : headingLine;
+    }
+    case 'paragraph': {
+      const text = serializeInlineDelta(data.delta);
+      const childText =
+        children.length > 0 ? encodeNodes(children, '  ') : '';
+      if (!text && !childText) {
+        return '';
+      }
+      return childText ? `${text}\n${childText}` : text;
+    }
+    case 'bulleted_list': {
+      const text = serializeInlineDelta(data.delta);
+      const childText =
+        children.length > 0 ? encodeNodes(children, '  ') : '';
+      return childText ? `- ${text}\n${childText}` : `- ${text}`;
+    }
+    case 'todo_list': {
+      const checked = data.checked === true;
+      const prefix = checked ? '- [x]' : '- [ ]';
+      const text = serializeInlineDelta(data.delta);
+      const childText =
+        children.length > 0 ? encodeNodes(children, '  ') : '';
+      return childText ? `${prefix} ${text}\n${childText}` : `${prefix} ${text}`;
+    }
+    case 'numbered_list': {
+      const text = serializeInlineDelta(data.delta);
+      const childIndent = ' '.repeat(`${explicitNumber}. `.length);
+      const childText =
+        children.length > 0 ? encodeNodes(children, childIndent) : '';
+      return childText
+        ? `${explicitNumber}. ${text}\n${childText}`
+        : `${explicitNumber}. ${text}`;
+    }
+    case 'quote': {
+      const text = serializeInlineDelta(data.delta);
+      const quoteLines = text
+        .split('\n')
+        .map((line) => `> ${line}`)
+        .join('\n');
+      const childText =
+        children.length > 0 ? encodeNodes(children, '> ') : '';
+      return childText ? `${quoteLines}\n${childText}` : quoteLines;
+    }
+    case 'divider': {
+      return '---';
+    }
+    case 'code': {
+      const lang = typeof data.language === 'string' ? data.language.trim() : '';
+      let code = deltaPlainText(data.delta).replace(/\r\n/g, '\n');
+      if (code.endsWith('\n')) {
+        code = code.slice(0, -1);
+      }
+      const maxRun = longestBacktickRun(code);
+      const fence = '`'.repeat(maxRun >= 3 ? maxRun + 1 : 3);
+      return `${fence}${lang}\n${code}\n${fence}`;
+    }
+    case 'table': {
+      return serializeTableNode(node, data);
+    }
+    default: {
+      const fallbackText =
+        serializeInlineDelta(data.delta) ||
+        (typeof data.url === 'string' ? data.url : '') ||
+        (typeof data.text === 'string' ? data.text : '');
+      const childText =
+        children.length > 0 ? encodeNodes(children, '  ') : '';
+      if (!fallbackText) return childText;
+      return childText ? `${fallbackText}\n${childText}` : fallbackText;
+    }
+  }
+}
+
+function encodeNodes(nodes: unknown[], indent = ''): string {
+  const parts: string[] = [];
   let numberedIndex = 1;
 
-  for (const rawNode of nodes) {
-    const node = asRecord(rawNode) as AppFlowyNode | null;
+  for (let i = 0; i < nodes.length; i += 1) {
+    const node = asRecord(nodes[i]) as AppFlowyNode | null;
     if (!node) continue;
     const type = typeof node.type === 'string' ? node.type : '';
     const data = asRecord(node.data) ?? {};
-    const children = Array.isArray(node.children) ? node.children : [];
 
-    if (type !== 'numbered_list') {
+    let currentNumber = 1;
+    if (type === 'numbered_list') {
+      currentNumber =
+        typeof data.number === 'number' && Number.isFinite(data.number)
+          ? Math.round(data.number)
+          : numberedIndex;
+      numberedIndex = currentNumber + 1;
+    } else {
       numberedIndex = 1;
     }
 
-    switch (type) {
-      case 'paragraph': {
-        const text = serializeInlineDelta(data.delta);
-        lines.push(`${indent}${text}`);
-        if (children.length > 0) {
-          lines.push(...serializeBlockNodes(children, indentDepth + 1));
-        }
-        break;
+    const encoded = encodeNode(node, currentNumber);
+    if (!encoded) {
+      continue;
+    }
+
+    if (parts.length > 0) {
+      const prevNode = i > 0 ? (asRecord(nodes[i - 1]) as AppFlowyNode | null) : null;
+      const prevType = prevNode && typeof prevNode.type === 'string' ? prevNode.type : '';
+      if (isListType(type) && prevType === type) {
+        parts.push('\n');
+      } else if (type === 'quote' && prevType === 'quote') {
+        parts.push('\n>\n');
+      } else {
+        parts.push('\n\n');
       }
-      case 'heading': {
-        const rawLevel = typeof data.level === 'number' ? data.level : 1;
-        const level = Math.max(1, Math.min(6, Math.round(rawLevel)));
-        const text = serializeInlineDelta(data.delta);
-        lines.push(`${indent}${'#'.repeat(level)} ${text}`);
-        if (children.length > 0) {
-          lines.push(...serializeBlockNodes(children, indentDepth + 1));
-        }
-        break;
-      }
-      case 'bulleted_list': {
-        const text = serializeInlineDelta(data.delta);
-        lines.push(`${indent}- ${text}`);
-        if (children.length > 0) {
-          lines.push(...serializeBlockNodes(children, indentDepth + 1));
-        }
-        break;
-      }
-      case 'numbered_list': {
-        const explicitNum =
-          typeof data.number === 'number' && Number.isFinite(data.number)
-            ? Math.round(data.number)
-            : numberedIndex;
-        numberedIndex = explicitNum + 1;
-        const text = serializeInlineDelta(data.delta);
-        lines.push(`${indent}${explicitNum}. ${text}`);
-        if (children.length > 0) {
-          lines.push(...serializeBlockNodes(children, indentDepth + 1));
-        }
-        break;
-      }
-      case 'todo_list': {
-        const checked = data.checked === true;
-        const text = serializeInlineDelta(data.delta);
-        lines.push(`${indent}- [${checked ? 'x' : ' '}] ${text}`);
-        if (children.length > 0) {
-          lines.push(...serializeBlockNodes(children, indentDepth + 1));
-        }
-        break;
-      }
-      case 'quote': {
-        const text = serializeInlineDelta(data.delta);
-        const quoteLines = text.split('\n');
-        for (const ql of quoteLines) {
-          lines.push(`${indent}> ${ql}`);
-        }
-        if (children.length > 0) {
-          const childLines = serializeBlockNodes(children, 0);
-          for (const cl of childLines) {
-            lines.push(`${indent}> ${cl}`);
-          }
-        }
-        break;
-      }
-      case 'divider': {
-        lines.push(`${indent}---`);
-        break;
-      }
-      case 'code': {
-        const lang = typeof data.language === 'string' ? data.language.trim() : '';
-        const codeText = serializeInlineDelta(data.delta);
-        const fence = codeText.includes('```') ? '~~~~' : '```';
-        lines.push(`${indent}${fence}${lang}`);
-        if (codeText.length > 0) {
-          for (const cl of codeText.split('\n')) {
-            lines.push(`${indent}${cl}`);
-          }
-        }
-        lines.push(`${indent}${fence}`);
-        break;
-      }
-      case 'table': {
-        const tableLines = serializeTableNode(node, data);
-        for (const tl of tableLines) {
-          lines.push(`${indent}${tl}`);
-        }
-        break;
-      }
-      default: {
-        const fallbackText =
-          serializeInlineDelta(data.delta) ||
-          (typeof data.url === 'string' ? data.url : '') ||
-          (typeof data.text === 'string' ? data.text : '');
-        if (fallbackText) {
-          lines.push(`${indent}${fallbackText}`);
-        }
-        if (children.length > 0) {
-          lines.push(...serializeBlockNodes(children, indentDepth));
-        }
-        break;
-      }
+    }
+
+    if (!indent) {
+      parts.push(encoded);
+    } else {
+      const indented = encoded
+        .split('\n')
+        .map((line) => (line.length === 0 ? line : `${indent}${line}`))
+        .join('\n');
+      parts.push(indented);
     }
   }
 
-  return lines;
+  return parts.join('');
 }
 
 /**
@@ -295,8 +443,8 @@ export function normalizeWebNoteBodyFromExchange(raw: string): string {
     const parsed = JSON.parse(raw) as {
       document: { type: string; children: unknown[] };
     };
-    const lines = serializeBlockNodes(parsed.document.children, 0);
-    return lines.join('\n').trimEnd();
+    const encoded = encodeNodes(parsed.document.children, '');
+    return encoded.replace(/\r\n/g, '\n').replace(/\n+$/, '');
   } catch {
     return raw;
   }
