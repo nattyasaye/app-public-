@@ -63,12 +63,13 @@ class DaywellAppFlowyTheme {
     final monoStyle = DaywellTypography.mono(color: colors.textPrimary)
         .copyWith(backgroundColor: colors.surfaceSubtle);
 
+    const defaultPadding = EdgeInsets.symmetric(
+      horizontal: SharedDesignTokens.spacingMd,
+      vertical: SharedDesignTokens.spacingSm,
+    );
+
     return EditorStyle.mobile(
-      padding: padding ??
-          const EdgeInsets.symmetric(
-            horizontal: SharedDesignTokens.spacingMd,
-            vertical: SharedDesignTokens.spacingSm,
-          ),
+      padding: padding ?? defaultPadding,
       maxWidth: maxWidth ?? SharedDesignTokens.breakpointMaxContentWidth,
       cursorColor: colorScheme.primary,
       dragHandleColor: colorScheme.primary,
@@ -318,9 +319,7 @@ class _DaywellCodeBlockComponentWidgetState
       listenable: editorState.selectionNotifier,
       remoteSelection: editorState.remoteSelections,
       blockColor: editorState.editorStyle.selectionColor,
-      supportTypes: const <BlockSelectionType>[
-        BlockSelectionType.block,
-      ],
+      supportTypes: const <BlockSelectionType>[BlockSelectionType.block],
       child: child,
     );
 
@@ -1029,9 +1028,7 @@ class _DaywellMarkdownHeadingParser extends CustomMarkdownParser {
     }
     final level = (tagIdx + 1).clamp(1, 3);
     final delta = _DaywellDeltaMarkdownDecoder().convertNodes(element.children);
-    return <Node>[
-      headingNode(level: level, delta: delta),
-    ];
+    return <Node>[headingNode(level: level, delta: delta)];
   }
 }
 
@@ -1092,17 +1089,20 @@ class _DaywellMarkdownTodoListParser extends CustomMarkdownParser {
     }
     final delta = _DaywellDeltaMarkdownDecoder().convertNodes(inlineNodes);
 
+    List<Node>? nestedChildren;
+    if (nestedList != null) {
+      nestedChildren = parseElementChildren(
+        <md.Node>[nestedList],
+        parsers,
+        listType: MarkdownListType.unknown,
+      );
+    }
+
     return <Node>[
       todoListNode(
         checked: checked,
         delta: delta,
-        children: nestedList == null
-            ? null
-            : parseElementChildren(
-                <md.Node>[nestedList],
-                parsers,
-                listType: MarkdownListType.unknown,
-              ),
+        children: nestedChildren,
       ),
     ];
   }
@@ -1271,29 +1271,38 @@ class _DaywellMarkdownBlockQuoteParser extends CustomMarkdownParser {
     if (children.isEmpty) {
       return <Node>[quoteNode(delta: Delta())];
     }
-    final paragraphChildren = children
-        .whereType<md.Element>()
-        .where((md.Element e) => e.tag == 'p')
-        .toList();
-    if (paragraphChildren.length > 1) {
-      return paragraphChildren
-          .map(
-            (md.Element p) => quoteNode(
-              delta: _DaywellDeltaMarkdownDecoder().convertNodes(p.children),
-            ),
-          )
-          .toList();
+    final paragraphChildren = <md.Element>[];
+    for (final child in children) {
+      if (child is md.Element && child.tag == 'p') {
+        paragraphChildren.add(child);
+      }
     }
-    return <Node>[
-      quoteNode(
-        delta: _DaywellDeltaMarkdownDecoder().convertNodes(children),
-      ),
-    ];
+    if (paragraphChildren.length > 1) {
+      final quotes = <Node>[];
+      for (final p in paragraphChildren) {
+        final delta = _DaywellDeltaMarkdownDecoder().convertNodes(p.children);
+        quotes.add(quoteNode(delta: delta));
+      }
+      return quotes;
+    }
+    final delta = _DaywellDeltaMarkdownDecoder().convertNodes(children);
+    return <Node>[quoteNode(delta: delta)];
   }
 }
 
 class _DaywellMarkdownTableParser extends CustomMarkdownParser {
   const _DaywellMarkdownTableParser();
+
+  static List<md.Element> _extractTableRowCells(md.Element tr) {
+    final cells = <md.Element>[];
+    final children = tr.children ?? const <md.Node>[];
+    for (final child in children) {
+      if (child is md.Element && (child.tag == 'td' || child.tag == 'th')) {
+        cells.add(child);
+      }
+    }
+    return cells;
+  }
 
   @override
   List<Node> transform(
@@ -1305,71 +1314,59 @@ class _DaywellMarkdownTableParser extends CustomMarkdownParser {
     if (element is! md.Element || element.tag != 'table') {
       return const <Node>[];
     }
-    final sections = (element.children ?? const <md.Node>[])
-        .whereType<md.Element>()
-        .toList();
+    final rawSections = element.children ?? const <md.Node>[];
+    final sections = <md.Element>[];
+    for (final node in rawSections) {
+      if (node is md.Element) {
+        sections.add(node);
+      }
+    }
     if (sections.isEmpty) {
       return const <Node>[];
     }
 
     md.Element? thead;
+    md.Element? tbody;
     for (final section in sections) {
-      if (section.tag == 'thead') {
+      if (thead == null && section.tag == 'thead') {
         thead = section;
-        break;
+      } else if (tbody == null && section.tag == 'tbody') {
+        tbody = section;
       }
     }
-    final headerCells = (thead?.children ?? const <md.Node>[])
-        .whereType<md.Element>()
-        .where((md.Element e) => e.tag == 'tr')
-        .expand(
-          (md.Element tr) =>
-              (tr.children ?? const <md.Node>[]).whereType<md.Element>(),
-        )
-        .where((md.Element cell) => cell.tag == 'th' || cell.tag == 'td')
-        .toList();
+
+    final headerCells = <md.Element>[];
+    final theadChildren = thead?.children ?? const <md.Node>[];
+    for (final child in theadChildren) {
+      if (child is md.Element && child.tag == 'tr') {
+        headerCells.addAll(_extractTableRowCells(child));
+      }
+    }
 
     if (headerCells.isEmpty) {
       return const <Node>[];
     }
 
-    md.Element? tbody;
-    for (final section in sections) {
-      if (section.tag == 'tbody') {
-        tbody = section;
-        break;
+    final bodyRows = <List<md.Element>>[];
+    final tbodyChildren = tbody?.children ?? const <md.Node>[];
+    for (final child in tbodyChildren) {
+      if (child is md.Element && child.tag == 'tr') {
+        bodyRows.add(_extractTableRowCells(child));
       }
     }
-    final bodyRows = (tbody?.children ?? const <md.Node>[])
-        .whereType<md.Element>()
-        .where((md.Element e) => e.tag == 'tr')
-        .map((md.Element tr) {
-          final cells = tr.children ?? const <md.Node>[];
-          return cells
-              .whereType<md.Element>()
-              .where((md.Element cell) => cell.tag == 'td' || cell.tag == 'th')
-              .toList();
-        })
-        .toList();
 
     final colsLen = headerCells.length;
     final cols = List<List<Node>>.generate(colsLen, (int colIdx) {
-      final colNodes = <Node>[
-        paragraphNode(
-          delta: _DaywellDeltaMarkdownDecoder().convertNodes(
-            headerCells[colIdx].children,
-          ),
-        ),
-      ];
+      final headerDelta = _DaywellDeltaMarkdownDecoder().convertNodes(
+        headerCells[colIdx].children,
+      );
+      final colNodes = <Node>[paragraphNode(delta: headerDelta)];
       for (final row in bodyRows) {
         if (colIdx < row.length) {
-          colNodes.add(
-            paragraphNode(
-              delta: _DaywellDeltaMarkdownDecoder().convertNodes(
-                row[colIdx].children,
-              ),
-            ),
+          final cellDelta = _DaywellDeltaMarkdownDecoder().convertNodes(
+            row[colIdx].children,
           );
+          colNodes.add(paragraphNode(delta: cellDelta));
         } else {
           colNodes.add(paragraphNode(delta: Delta()));
         }
@@ -1377,9 +1374,7 @@ class _DaywellMarkdownTableParser extends CustomMarkdownParser {
       return colNodes;
     });
 
-    return <Node>[
-      TableNode.fromList<Node>(cols).node,
-    ];
+    return <Node>[TableNode.fromList<Node>(cols).node];
   }
 }
 
@@ -1593,11 +1588,11 @@ class _DaywellDocumentMarkdownEncoder {
         }
         var cellText = '';
         if (cellNode != null && cellNode.children.isNotEmpty) {
-          cellText = cellNode.children
-              .map((Node c) => _deltaEncoder.convert(c.delta ?? Delta()))
-              .join(' ')
-              .replaceAll('\n', ' ')
-              .trim();
+          final cellParts = <String>[];
+          for (final child in cellNode.children) {
+            cellParts.add(_deltaEncoder.convert(child.delta ?? Delta()));
+          }
+          cellText = cellParts.join(' ').replaceAll('\n', ' ').trim();
         }
         cellText = _escapeTablePipes(cellText);
         cells.add(cellText.isEmpty ? ' ' : cellText);
