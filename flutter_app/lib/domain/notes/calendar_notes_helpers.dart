@@ -1,6 +1,5 @@
 import '../calendar/calendar_models.dart';
 import 'note_helpers.dart';
-import 'note_markdown.dart';
 import 'note_models.dart';
 
 class CalendarNoteLinkCandidate {
@@ -149,12 +148,6 @@ abstract final class CalendarNotesHelper {
   }
 
   static String buildContentPreview(String content, {int maxLength = 140}) {
-    final plain = NoteMarkdownParser.toPlainText(content)
-        .replaceAll(RegExp(r'\s+'), ' ')
-        .trim();
-    if (plain.isEmpty) return '';
-    if (plain.length <= maxLength) return plain;
-    final safeLimit = maxLength <= 1 ? 1 : maxLength - 1;
-    return '${plain.substring(0, safeLimit).trimRight()}…';
+    return NoteDomainHelpers.buildContentPreview(content, maxLength: maxLength);
   }
 }

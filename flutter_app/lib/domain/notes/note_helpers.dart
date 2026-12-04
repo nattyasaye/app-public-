@@ -1,5 +1,6 @@
 import '../../core/date/shared_date.dart';
 import '../../core/shared_foundation_core.dart';
+import 'note_document_codec.dart';
 import 'note_markdown.dart';
 import 'note_models.dart';
 
@@ -412,8 +413,12 @@ class NoteDomainHelpers {
     return List<NoteEntity>.unmodifiable(sorted);
   }
 
+  static bool isContentBlank(String? content) {
+    return NoteDocumentCodec.isEffectivelyEmpty(content);
+  }
+
   static String buildContentPreview(String content, {int maxLength = 140}) {
-    final plain = NoteMarkdownParser.toPlainText(content)
+    final plain = NoteDocumentCodec.toPlainText(content)
         .replaceAll(RegExp(r'\s+'), ' ')
         .trim();
     if (plain.isEmpty) return '';
@@ -523,8 +528,11 @@ class NoteDomainHelpers {
     final query = rawQuery.trim().toLowerCase();
     if (query.isEmpty) return true;
     if (title.toLowerCase().contains(query)) return true;
-    if (content.toLowerCase().contains(query)) return true;
-    final plainContent = NoteMarkdownParser.toPlainText(content)
+    final isCanonicalJson = NoteDocumentCodec.isCanonicalDocumentJson(content);
+    if (!isCanonicalJson && content.toLowerCase().contains(query)) {
+      return true;
+    }
+    final plainContent = NoteDocumentCodec.toPlainText(content)
         .replaceAll(RegExp(r'\s+'), ' ')
         .trim()
         .toLowerCase();

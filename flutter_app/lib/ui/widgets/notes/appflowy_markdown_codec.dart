@@ -7,6 +7,7 @@ import 'package:markdown/markdown.dart' as md;
 
 import '../../../core/shared_foundation.dart';
 import '../../../core/theme/daywell_theme.dart';
+import '../../../domain/notes/note_document_codec.dart';
 
 /// Custom [LocalizationsDelegate] wrapping [AppFlowyEditorLocalizations].
 ///
@@ -332,6 +333,50 @@ class _DaywellCodeBlockComponentWidgetState
     }
 
     return child;
+  }
+}
+
+/// AppFlowy [Document] <-> canonical Document JSON adapter (Stage N6.1).
+///
+/// Handles primary AppFlowy Document JSON persistence while safely recovering
+/// legacy Markdown inputs and corrupt JSON payloads without losing user text.
+class DaywellAppFlowyDocumentAdapter {
+  const DaywellAppFlowyDocumentAdapter._();
+
+  /// Decodes either canonical AppFlowy Document JSON or legacy Markdown into
+  /// a live AppFlowy [Document] instance.
+  static Document decodeDocument(String rawContent) {
+    final parsed = NoteDocumentCodec.tryParseDocumentMap(rawContent);
+    if (parsed != null) {
+      try {
+        final doc = Document.fromJson(parsed);
+        if (doc.root.children.isEmpty) {
+          return Document.blank(withInitialText: true);
+        }
+        return doc;
+      } catch (_) {
+        final recoveredMarkdown = NoteDocumentCodec.toMarkdown(rawContent);
+        if (recoveredMarkdown.trim().isNotEmpty) {
+          return DaywellAppFlowyMarkdownCodec.decode(recoveredMarkdown);
+        }
+        return Document.blank(withInitialText: true);
+      }
+    }
+    return DaywellAppFlowyMarkdownCodec.decode(rawContent);
+  }
+
+  /// Serializes a live AppFlowy [Document] into normalized canonical Document
+  /// JSON suitable for Drift SQLite `notes.content` persistence.
+  static String encodeDocumentJson(Document document) {
+    return NoteDocumentCodec.ensureDocumentJson(
+      jsonEncode(document.toJson()),
+    );
+  }
+
+  /// Normalizes arbitrary legacy Markdown, plain text, or AppFlowy Document
+  /// JSON directly to canonical Document JSON.
+  static String normalizeStoredContent(String rawContent) {
+    return NoteDocumentCodec.ensureDocumentJson(rawContent);
   }
 }
 

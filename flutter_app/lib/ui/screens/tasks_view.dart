@@ -4809,16 +4809,22 @@ class _TaskDetailsLinkedNotesPanel extends StatelessWidget {
                       ],
                     ],
                   ),
-                  subtitle: Text(
-                    note.content.trim().isNotEmpty
-                        ? '${note.category} · ${note.content.trim()}'
-                        : note.category,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context)
-                        .textTheme
-                        .bodySmall
-                        ?.copyWith(color: semantic.textSecondary),
+                  subtitle: Builder(
+                    builder: (_) {
+                      final preview =
+                          TaskNotesHelper.buildContentPreview(note.content);
+                      return Text(
+                        preview.isNotEmpty
+                            ? '${note.category} · $preview'
+                            : note.category,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context)
+                            .textTheme
+                            .bodySmall
+                            ?.copyWith(color: semantic.textSecondary),
+                      );
+                    },
                   ),
                   trailing: Row(
                     mainAxisSize: MainAxisSize.min,
@@ -5043,18 +5049,26 @@ class _LinkExistingNoteSheetState extends State<_LinkExistingNoteSheet> {
                               subtitle: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Text(
-                                    note.content.trim().isNotEmpty
-                                        ? '${note.category} · ${note.content.trim()}'
-                                        : note.category,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .bodySmall
-                                        ?.copyWith(
-                                          color: semantic.textSecondary,
-                                        ),
+                                  Builder(
+                                    builder: (_) {
+                                      final preview =
+                                          TaskNotesHelper.buildContentPreview(
+                                        note.content,
+                                      );
+                                      return Text(
+                                        preview.isNotEmpty
+                                            ? '${note.category} · $preview'
+                                            : note.category,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .bodySmall
+                                            ?.copyWith(
+                                              color: semantic.textSecondary,
+                                            ),
+                                      );
+                                    },
                                   ),
                                   if (existingCalendarEventId != null)
                                     Text(

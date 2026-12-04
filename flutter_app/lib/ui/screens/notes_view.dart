@@ -7,10 +7,10 @@ import '../../core/shared_foundation.dart';
 import '../../core/theme/daywell_theme.dart';
 import '../../domain/calendar/calendar_models.dart';
 import '../../domain/notes/calendar_notes_helpers.dart';
+import '../../domain/notes/note_document_codec.dart';
 import '../../domain/notes/note_editor_formatting.dart';
 import '../../domain/notes/note_helpers.dart';
 import '../../domain/notes/note_links.dart';
-import '../../domain/notes/note_markdown.dart';
 import '../../domain/notes/note_models.dart';
 import '../../domain/notes/project_notes_helpers.dart';
 import '../../domain/notes/task_notes_helpers.dart';
@@ -2051,9 +2051,10 @@ class _NotesViewState extends State<NotesView> {
       );
     } else if (action == 'copy') {
       final latestNote = controller.state.findById(note.id) ?? note;
+      final markdownBody = NoteDocumentCodec.toMarkdown(latestNote.content);
       await Clipboard.setData(
         ClipboardData(
-          text: '${latestNote.title}\n\n${latestNote.content}',
+          text: '${latestNote.title}\n\n$markdownBody',
         ),
       );
       if (!mounted) return;
@@ -2126,8 +2127,7 @@ class _NotesViewState extends State<NotesView> {
         CalendarDate.fromUtcInstantInEthiopia(note.updatedAt).toEthiopian();
     final isPinnedActive = note.isPinned && !note.isTrashed && !note.isArchived;
 
-    final snippetRaw = NoteMarkdownParser.toPlainText(note.content);
-    final snippetText = snippetRaw.isNotEmpty ? snippetRaw : note.content;
+    final snippetText = NoteDomainHelpers.buildContentPreview(note.content);
     final Widget snippetWidget = Text(
       snippetText,
       maxLines: isGridView ? 4 : 2,
@@ -2605,8 +2605,11 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
   late TextEditingController _titleController;
   late EditorState _editorState;
   StreamSubscription<EditorTransactionValue>? _editorTransactionSub;
-  String _currentBodyMarkdown = '';
-  String _lastNormalizedEditorMarkdown = '';
+  String _currentBodyDocumentJson = NoteDocumentCodec.blankDocumentJson();
+  String _lastNormalizedEditorDocumentJson =
+      NoteDocumentCodec.blankDocumentJson();
+  String get _currentBodyMarkdown =>
+      NoteDocumentCodec.toMarkdown(_currentBodyDocumentJson);
   DaywellAppFlowyToolbarSnapshot _toolbarSnapshot =
       const DaywellAppFlowyToolbarSnapshot();
   bool _isApplyingProgrammaticContentEdit = false;
@@ -2641,7 +2644,7 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
   bool get isNewBlankDraft =>
       _noteId == null &&
       _titleController.text.trim().isEmpty &&
-      _currentBodyMarkdown.trim().isEmpty &&
+      NoteDocumentCodec.isEffectivelyEmpty(_currentBodyDocumentJson) &&
       _tags.isEmpty;
 
   bool get hasPendingChanges => _hasPendingChanges;
@@ -2657,7 +2660,7 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
   }
 
   void _initializeEditorState(
-    String rawMarkdown, {
+    String rawContent, {
     bool isFirstInit = false,
   }) {
     if (!isFirstInit) {
@@ -2666,10 +2669,11 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
           .removeListener(_handleEditorSelectionChanged);
       _editorState.dispose();
     }
-    _currentBodyMarkdown = rawMarkdown;
-    final document = DaywellAppFlowyMarkdownCodec.decode(rawMarkdown);
-    _lastNormalizedEditorMarkdown =
-        DaywellAppFlowyMarkdownCodec.encode(document);
+    _currentBodyDocumentJson = NoteDocumentCodec.ensureDocumentJson(rawContent);
+    final document =
+        DaywellAppFlowyDocumentAdapter.decodeDocument(_currentBodyDocumentJson);
+    _lastNormalizedEditorDocumentJson =
+        DaywellAppFlowyDocumentAdapter.encodeDocumentJson(document);
     _editorState = EditorState(document: document);
     _toolbarSnapshot =
         DaywellAppFlowyEditorCommands.inspectSelection(_editorState);
@@ -2750,7 +2754,8 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
     _noteId = widget.existingNote?.id;
     final nextTitle = widget.existingNote?.title ?? '';
     final nextContent = widget.existingNote?.content ?? '';
-    _isEditingBody = widget.existingNote == null || nextContent.trim().isEmpty;
+    _isEditingBody = widget.existingNote == null ||
+        NoteDocumentCodec.isEffectivelyEmpty(nextContent);
     _isApplyingProgrammaticContentEdit = true;
     try {
       _titleController.value = TextEditingValue(
@@ -2788,8 +2793,8 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
     WidgetsBinding.instance.addObserver(this);
     _noteId = widget.existingNote?.id;
     final initialContent = widget.existingNote?.content ?? '';
-    _isEditingBody =
-        widget.existingNote == null || initialContent.trim().isEmpty;
+    _isEditingBody = widget.existingNote == null ||
+        NoteDocumentCodec.isEffectivelyEmpty(initialContent);
     _titleController =
         TextEditingController(text: widget.existingNote?.title ?? '');
     _initializeEditorState(initialContent, isFirstInit: true);
@@ -2884,7 +2889,7 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
     return (
       revision: _editRevision,
       title: _titleController.text,
-      content: _currentBodyMarkdown,
+      content: _currentBodyDocumentJson,
       category: _category,
       tags: List<String>.unmodifiable(_tags),
       projectId: overrideProject ? projectIdOverride : _projectId,
@@ -2954,7 +2959,7 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
 
     final isNewBlankDraft = _noteId == null &&
         snapshot.title.trim().isEmpty &&
-        snapshot.content.trim().isEmpty;
+        NoteDocumentCodec.isEffectivelyEmpty(snapshot.content);
     if (isNewBlankDraft) {
       if (snapshot.revision > _savedRevision) {
         _savedRevision = snapshot.revision;
@@ -3066,7 +3071,7 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
 
     final isBlankDraft = _noteId == null &&
         _titleController.text.trim().isEmpty &&
-        _currentBodyMarkdown.trim().isEmpty;
+        NoteDocumentCodec.isEffectivelyEmpty(_currentBodyDocumentJson);
     if (_noteId == null || isBlankDraft) {
       ScaffoldMessenger.of(context).clearSnackBars();
       ScaffoldMessenger.of(context).showSnackBar(
@@ -3543,12 +3548,13 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
     if (event.$1 != TransactionTime.after || event.$2.operations.isEmpty) {
       return;
     }
-    final encoded = DaywellAppFlowyMarkdownCodec.encode(_editorState.document);
+    final encodedJson =
+        DaywellAppFlowyDocumentAdapter.encodeDocumentJson(_editorState.document);
     final nextSnapshot =
         DaywellAppFlowyEditorCommands.inspectSelection(_editorState);
-    if (encoded != _lastNormalizedEditorMarkdown) {
-      _lastNormalizedEditorMarkdown = encoded;
-      _currentBodyMarkdown = encoded;
+    if (encodedJson != _lastNormalizedEditorDocumentJson) {
+      _lastNormalizedEditorDocumentJson = encodedJson;
+      _currentBodyDocumentJson = encodedJson;
       _toolbarSnapshot = nextSnapshot;
       _markDirty();
     } else if (!_toolbarSnapshot.sameUiState(nextSnapshot) && mounted) {
@@ -3557,14 +3563,19 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
   }
 
   void _handleToggleChecklistLine(int lineIndex) {
-    final toggled = NoteMarkdownParser.toggleChecklistAtLine(
+    final checklistIndex = NoteDocumentCodec.checklistIndexForMarkdownLine(
       _currentBodyMarkdown,
       lineIndex,
+    );
+    if (checklistIndex == null) return;
+    final toggled = NoteDocumentCodec.toggleChecklistAtIndex(
+      _currentBodyDocumentJson,
+      checklistIndex,
     );
     if (toggled == null) return;
     _isApplyingProgrammaticContentEdit = true;
     try {
-      _initializeEditorState(toggled.text);
+      _initializeEditorState(toggled.content);
     } finally {
       _isApplyingProgrammaticContentEdit = false;
     }
@@ -3601,7 +3612,7 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
           (NoteEntity n) => n.id == _noteId
               ? n.copyWith(
                   title: _titleController.text,
-                  content: _currentBodyMarkdown,
+                  content: _currentBodyDocumentJson,
                   category: _category,
                   tags: _tags,
                   updatedAt: n.updatedAt,
@@ -3815,7 +3826,7 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
                   itemBuilder: (_, index) {
                     final match = activeMatches[index];
                     final snippet =
-                        NoteMarkdownParser.toPlainText(match.content)
+                        NoteDocumentCodec.toPlainText(match.content)
                             .replaceAll(RegExp(r'\s+'), ' ')
                             .trim();
                     final updatedDay = CalendarDate.fromUtcInstantInEthiopia(
@@ -4065,7 +4076,7 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
             : null;
         final isNewBlankDraft = _noteId == null &&
             _titleController.text.trim().isEmpty &&
-            _currentBodyMarkdown.trim().isEmpty;
+            NoteDocumentCodec.isEffectivelyEmpty(_currentBodyDocumentJson);
         final liveNotesForInternalLinks = _buildLiveNotesForInternalLinks();
         final backlinks = isNewBlankDraft
             ? const <NoteBacklinkEntry>[]
@@ -4073,7 +4084,7 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
                 NoteEntity(
                   id: _noteId ?? '__new_draft__',
                   title: _titleController.text,
-                  content: _currentBodyMarkdown,
+                  content: _currentBodyDocumentJson,
                   category: _category,
                   isArchived: currentNote?.isArchived ?? false,
                   isTrashed: currentNote?.isTrashed ?? false,

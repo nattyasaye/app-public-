@@ -1,3 +1,4 @@
+import 'note_document_codec.dart';
 import 'note_helpers.dart';
 import 'note_markdown.dart';
 import 'note_models.dart';
@@ -146,9 +147,13 @@ class NoteLinksDomain {
     }
   }
 
-  /// Extracts all valid `[[Note Title]]` internal links from parsed Markdown
-  /// outside inline code and fenced code blocks.
+  /// Extracts all valid `[[Note Title]]` internal links from canonical
+  /// AppFlowy Document JSON or parsed Markdown outside inline code and fenced
+  /// code blocks.
   static List<ParsedNoteInternalLink> extractInternalLinks(String? source) {
+    if (NoteDocumentCodec.isCanonicalDocumentJson(source)) {
+      return NoteDocumentCodec.extractInternalLinks(source);
+    }
     final doc = NoteMarkdownParser.parse(source);
     final links = <ParsedNoteInternalLink>[];
     _collectFromDocument(doc, links);
@@ -299,25 +304,45 @@ class NoteLinksDomain {
       if (seenIds.contains(candidate.id)) continue;
       if (!NoteDomainHelpers.isActive(candidate)) continue;
 
-      final doc = NoteMarkdownParser.parse(candidate.content);
-      final links = <ParsedNoteInternalLink>[];
-      _collectFromDocument(doc, links);
-      final matchingCount =
-          links.where((link) => link.normalizedKey == targetKey).length;
-      if (matchingCount == 0) continue;
+      if (NoteDocumentCodec.isCanonicalDocumentJson(candidate.content)) {
+        final links = NoteDocumentCodec.extractInternalLinks(candidate.content);
+        final matchingCount =
+            links.where((link) => link.normalizedKey == targetKey).length;
+        if (matchingCount == 0) continue;
 
-      seenIds.add(candidate.id);
-      backlinks.add(
-        NoteBacklinkEntry(
-          note: candidate,
-          snippet: _extractMatchingLineSnippet(
-            doc,
-            targetKey,
-            candidate.content,
+        seenIds.add(candidate.id);
+        backlinks.add(
+          NoteBacklinkEntry(
+            note: candidate,
+            snippet: NoteDocumentCodec.extractBacklinkSnippet(
+              candidate.content,
+              targetKey,
+              maxLength: _maxBacklinkSnippetLength,
+            ),
+            linkCount: matchingCount,
           ),
-          linkCount: matchingCount,
-        ),
-      );
+        );
+      } else {
+        final doc = NoteMarkdownParser.parse(candidate.content);
+        final links = <ParsedNoteInternalLink>[];
+        _collectFromDocument(doc, links);
+        final matchingCount =
+            links.where((link) => link.normalizedKey == targetKey).length;
+        if (matchingCount == 0) continue;
+
+        seenIds.add(candidate.id);
+        backlinks.add(
+          NoteBacklinkEntry(
+            note: candidate,
+            snippet: _extractMatchingLineSnippet(
+              doc,
+              targetKey,
+              candidate.content,
+            ),
+            linkCount: matchingCount,
+          ),
+        );
+      }
     }
 
     backlinks.sort(

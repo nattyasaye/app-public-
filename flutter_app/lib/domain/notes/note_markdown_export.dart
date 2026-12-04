@@ -1,3 +1,4 @@
+import 'note_document_codec.dart';
 import 'note_helpers.dart';
 import 'note_models.dart';
 
@@ -112,10 +113,10 @@ class NoteMarkdownExportHelper {
       );
     }
 
-    final rawContent = note.content;
-    final markdownContent = rawContent.isEmpty
+    final markdownBody = NoteDocumentCodec.toMarkdown(note.content);
+    final markdownContent = markdownBody.isEmpty
         ? '# $resolvedTitle\n'
-        : '# $resolvedTitle\n\n$rawContent';
+        : '# $resolvedTitle\n\n$markdownBody';
 
     return NoteMarkdownExportResult(
       ok: true,

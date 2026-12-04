@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../../core/shared_foundation.dart';
 import '../../../core/theme/daywell_theme.dart';
+import '../../../domain/notes/note_document_codec.dart';
 import '../../../domain/notes/note_links.dart';
 import '../../../domain/notes/note_markdown.dart';
 import '../../../domain/notes/note_models.dart';
@@ -33,7 +34,7 @@ class NoteMarkdownPreview extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final doc = NoteMarkdownParser.parse(content);
+    final doc = NoteMarkdownParser.parse(NoteDocumentCodec.toMarkdown(content));
     final semantic = context.daywellColors;
     final colorScheme = Theme.of(context).colorScheme;
 

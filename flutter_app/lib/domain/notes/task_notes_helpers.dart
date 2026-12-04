@@ -1,4 +1,5 @@
 import '../tasks/task_models.dart';
+import 'note_helpers.dart';
 import 'note_models.dart';
 
 /// Pure domain helpers for Task–Notes relationships.
@@ -96,5 +97,9 @@ class TaskNotesHelper {
       if (task.id == taskId) return task;
     }
     return null;
+  }
+
+  static String buildContentPreview(String content, {int maxLength = 140}) {
+    return NoteDomainHelpers.buildContentPreview(content, maxLength: maxLength);
   }
 }
