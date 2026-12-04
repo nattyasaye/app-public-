@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:appflowy_editor/appflowy_editor.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:personal_management_app/application/notes/notes_controller.dart';
@@ -9,6 +10,7 @@ import 'package:personal_management_app/domain/notes/note_contracts.dart';
 import 'package:personal_management_app/domain/notes/note_editor_formatting.dart';
 import 'package:personal_management_app/domain/notes/note_models.dart';
 import 'package:personal_management_app/ui/screens/notes_view.dart';
+import 'package:personal_management_app/ui/widgets/notes/appflowy_markdown_codec.dart';
 import 'package:personal_management_app/ui/widgets/notes/note_markdown_preview.dart';
 
 Map<String, dynamic> _loadFormattingVectors() {
@@ -250,7 +252,7 @@ void main() {
           NoteEntity(
             id: 'note-n22-1',
             title: 'Formatting Check',
-            content: 'Hello world\nFirst item',
+            content: 'Hello world\n\nFirst item',
             category: 'general',
           ),
         );
@@ -288,68 +290,87 @@ void main() {
           expect(find.byTooltip(tooltip), findsOneWidget);
         }
 
-        final bodyFieldFinder = find.byType(TextField).last;
-        final bodyController =
-            tester.widget<TextField>(bodyFieldFinder).controller!;
+        final editorState = tester
+            .widget<AppFlowyEditor>(find.byType(AppFlowyEditor))
+            .editorState;
 
         // 1. Select "world" and tap Bold
-        bodyController.selection =
-            const TextSelection(baseOffset: 6, extentOffset: 11);
+        editorState.updateSelectionWithReason(
+          Selection(
+            start: Position(path: <int>[0], offset: 6),
+            end: Position(path: <int>[0], offset: 11),
+          ),
+          reason: SelectionUpdateReason.uiEvent,
+        );
         await tester.pump();
         await tester.tap(find.byTooltip('Bold'));
         await tester.pump();
-        expect(bodyController.text, 'Hello **world**\nFirst item');
         expect(
-          bodyController.selection,
-          const TextSelection(baseOffset: 8, extentOffset: 13),
+          DaywellAppFlowyMarkdownCodec.encode(editorState.document),
+          'Hello **world**\n\nFirst item',
         );
 
         // 2. Tap Bold again — toggles off cleanly without duplicating markers
         await tester.tap(find.byTooltip('Bold'));
         await tester.pump();
-        expect(bodyController.text, 'Hello world\nFirst item');
+        expect(
+          DaywellAppFlowyMarkdownCodec.encode(editorState.document),
+          'Hello world\n\nFirst item',
+        );
 
-        // 3. Collapsed cursor on second line + Checklist + Numbered list replacement
-        bodyController.selection = const TextSelection.collapsed(offset: 17);
+        // 3. Collapsed cursor on second block + Checklist + Numbered list replacement
+        editorState.updateSelectionWithReason(
+          Selection.collapsed(Position(path: <int>[1], offset: 4)),
+          reason: SelectionUpdateReason.uiEvent,
+        );
         await tester.pump();
         await tester.tap(find.byTooltip('Checklist'));
         await tester.pump();
-        expect(bodyController.text, 'Hello world\n- [ ] First item');
+        expect(
+          DaywellAppFlowyMarkdownCodec.encode(editorState.document),
+          'Hello world\n\n- [ ] First item',
+        );
 
         await tester.tap(find.byTooltip('Numbered list'));
         await tester.pump();
-        expect(bodyController.text, 'Hello world\n1. First item');
+        expect(
+          DaywellAppFlowyMarkdownCodec.encode(editorState.document),
+          'Hello world\n\n1. First item',
+        );
 
-        // 4. Wait past 650ms debounce and confirm raw Markdown persisted
+        // 4. Wait past 650ms debounce and confirm canonical Markdown persisted
         await tester.pump(const Duration(milliseconds: 700));
         await tester.pumpAndSettle();
-        expect(repo.store['note-n22-1']?.content, 'Hello world\n1. First item');
+        expect(
+          repo.store['note-n22-1']?.content,
+          'Hello world\n\n1. First item',
+        );
 
-        // 5. Return to reading view and re-enter inline editing without modifying raw Markdown
+        // 5. Return to reading view and re-enter inline editing cleanly
         await tester.tap(find.text('Finish editing'));
         await tester.pumpAndSettle();
         expect(find.byType(NoteMarkdownPreview), findsOneWidget);
         await tester.tap(find.text('Edit text'));
         await tester.pumpAndSettle();
+        final reopenedState = tester
+            .widget<AppFlowyEditor>(find.byType(AppFlowyEditor))
+            .editorState;
         expect(
-          tester
-              .widget<TextField>(find.byType(TextField).last)
-              .controller
-              ?.text,
-          'Hello world\n1. First item',
+          DaywellAppFlowyMarkdownCodec.encode(reopenedState.document),
+          'Hello world\n\n1. First item',
         );
       },
     );
 
     testWidgets(
-      'Smart Enter continues & exits lists/blockquotes and Smart Backspace exits empty items via IME edits',
+      'AppFlowy block formatting toggles Heading 2, Bulleted list, Blockquote, Inline code, and Code block and flushes on Back',
       (WidgetTester tester) async {
         final repo = _InMemoryNotesRepository();
         repo.seed(
           NoteEntity(
             id: 'note-n22-2',
-            title: 'Smart List Check',
-            content: '- First',
+            title: 'Rich Block Check',
+            content: 'First paragraph\n\nSecond paragraph',
             category: 'general',
           ),
         );
@@ -365,81 +386,56 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        await tester.tap(find.text('Smart List Check'));
+        await tester.tap(find.text('Rich Block Check'));
         await tester.pumpAndSettle();
 
         await tester.tap(find.text('Edit text'));
         await tester.pumpAndSettle();
 
-        final bodyFieldFinder = find.byType(TextField).last;
-        await tester.showKeyboard(bodyFieldFinder);
-        await tester.pump();
+        final editorState = tester
+            .widget<AppFlowyEditor>(find.byType(AppFlowyEditor))
+            .editorState;
 
-        final bodyController =
-            tester.widget<TextField>(bodyFieldFinder).controller!;
-        bodyController.selection = const TextSelection.collapsed(offset: 7);
-        await tester.pump();
-
-        // Simulate Enter after "- First" -> "- First\n- "
-        tester.testTextInput.updateEditingValue(
-          const TextEditingValue(
-            text: '- First\n',
-            selection: TextSelection.collapsed(offset: 8),
-          ),
+        // Toggle Heading 2 on first block
+        editorState.updateSelectionWithReason(
+          Selection.collapsed(Position(path: <int>[0], offset: 2)),
+          reason: SelectionUpdateReason.uiEvent,
         );
         await tester.pump();
-        expect(bodyController.text, '- First\n- ');
-        expect(bodyController.selection,
-            const TextSelection.collapsed(offset: 10));
-
-        // Simulate Enter on empty "- " -> exits list to "- First\n"
-        tester.testTextInput.updateEditingValue(
-          const TextEditingValue(
-            text: '- First\n- \n',
-            selection: TextSelection.collapsed(offset: 11),
-          ),
-        );
+        await tester.tap(find.byTooltip('Heading 2'));
         await tester.pump();
-        expect(bodyController.text, '- First\n');
         expect(
-            bodyController.selection, const TextSelection.collapsed(offset: 8));
+          DaywellAppFlowyMarkdownCodec.encode(editorState.document),
+          '## First paragraph\n\nSecond paragraph',
+        );
 
-        // Simulate Backspace on empty checklist line below text
-        bodyController.value = const TextEditingValue(
-          text: 'Keep line\n- [ ] ',
-          selection: TextSelection.collapsed(offset: 16),
+        // Convert second block to Blockquote, then Code block
+        editorState.updateSelectionWithReason(
+          Selection.collapsed(Position(path: <int>[1], offset: 0)),
+          reason: SelectionUpdateReason.uiEvent,
         );
         await tester.pump();
-        tester.testTextInput.updateEditingValue(
-          const TextEditingValue(
-            text: 'Keep line\n- [ ]',
-            selection: TextSelection.collapsed(offset: 15),
-          ),
-        );
+        await tester.tap(find.byTooltip('Blockquote'));
         await tester.pump();
-        expect(bodyController.text, 'Keep line\n');
-        expect(bodyController.selection,
-            const TextSelection.collapsed(offset: 10));
+        expect(
+          DaywellAppFlowyMarkdownCodec.encode(editorState.document),
+          '## First paragraph\n\n> Second paragraph',
+        );
 
-        // Inside fenced code block, Enter does not insert list prefix
-        bodyController.value = const TextEditingValue(
-          text: '```md\n- literal',
-          selection: TextSelection.collapsed(offset: 15),
-        );
+        await tester.tap(find.byTooltip('Code block'));
         await tester.pump();
-        tester.testTextInput.updateEditingValue(
-          const TextEditingValue(
-            text: '```md\n- literal\n',
-            selection: TextSelection.collapsed(offset: 16),
-          ),
+        expect(
+          DaywellAppFlowyMarkdownCodec.encode(editorState.document),
+          '## First paragraph\n\n```\nSecond paragraph\n```',
         );
-        await tester.pump();
-        expect(bodyController.text, '```md\n- literal\n');
 
         // Back button flushes dirty state cleanly
         await tester.tap(find.byType(BackButton));
         await tester.pumpAndSettle();
-        expect(repo.store['note-n22-2']?.content, '```md\n- literal\n');
+        expect(
+          repo.store['note-n22-2']?.content,
+          '## First paragraph\n\n```\nSecond paragraph\n```',
+        );
       },
     );
   });

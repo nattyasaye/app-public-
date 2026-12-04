@@ -1,3 +1,4 @@
+import 'package:appflowy_editor/appflowy_editor.dart';
 import 'package:drift/drift.dart' hide isNotNull, isNull;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
@@ -11,8 +12,28 @@ import 'package:personal_management_app/data/repositories/notes_repository.dart'
 import 'package:personal_management_app/data/repositories/search_repository.dart';
 import 'package:personal_management_app/data/repositories/tasks_repository.dart';
 import 'package:personal_management_app/ui/screens/notes_view.dart';
+import 'package:personal_management_app/ui/widgets/notes/appflowy_markdown_codec.dart';
 
 import 'support/sqlite_test_helper.dart';
+
+Future<void> _replaceAppFlowyBody(
+  WidgetTester tester,
+  String markdown,
+) async {
+  final editor = tester.widget<AppFlowyEditor>(find.byType(AppFlowyEditor));
+  final editorState = editor.editorState;
+  final nextDoc = DaywellAppFlowyMarkdownCodec.decode(markdown);
+  final tx = editorState.transaction;
+  for (final node in editorState.document.root.children.toList().reversed) {
+    tx.deleteNode(node);
+  }
+  final nodes = nextDoc.root.children.toList();
+  for (var i = 0; i < nodes.length; i++) {
+    tx.insertNode(<int>[i], nodes[i]);
+  }
+  await editorState.apply(tx);
+  await tester.pump();
+}
 
 class _StageN41InMemoryNotesRepository implements INotesRepository {
   final Map<String, NoteEntity> store = <String, NoteEntity>{};
@@ -398,11 +419,7 @@ void main() {
         await tester.tap(find.text('Edit text'));
         await tester.pumpAndSettle();
 
-        await tester.enterText(
-          find.widgetWithText(TextField, 'Original draft text'),
-          'Dirty edit before navigation',
-        );
-        await tester.pump();
+        await _replaceAppFlowyBody(tester, 'Dirty edit before navigation');
 
         Future<void> pumpUntilText(String text) async {
           for (var i = 0; i < 10; i++) {
@@ -424,7 +441,10 @@ void main() {
         );
         await pumpUntilText('This note is no longer available.');
         expect(find.text('This note is no longer available.'), findsOneWidget);
-        expect(find.text('Dirty edit before navigation'), findsOneWidget);
+        expect(
+          find.text('Dirty edit before navigation', findRichText: true),
+          findsOneWidget,
+        );
 
         // Trashed noteId -> restore prompt without discarding dirty draft or opening trashed note
         await tester.pumpWidget(
@@ -438,7 +458,10 @@ void main() {
         await pumpUntilText('Restore note from Trash before editing');
         expect(find.text('Restore note from Trash before editing'),
             findsOneWidget);
-        expect(find.text('Dirty edit before navigation'), findsOneWidget);
+        expect(
+          find.text('Dirty edit before navigation', findRichText: true),
+          findsOneWidget,
+        );
 
         // Simulated persistence failure aborts requestedNoteFocus switch preserving draft
         repo.failUpdates = true;
@@ -455,7 +478,10 @@ void main() {
           find.textContaining('Could not save current note changes'),
           findsOneWidget,
         );
-        expect(find.text('Dirty edit before navigation'), findsOneWidget);
+        expect(
+          find.text('Dirty edit before navigation', findRichText: true),
+          findsOneWidget,
+        );
 
         // Recover & trigger focus again -> flushes Active Draft Note, aligns archive + clears conflicting filters, opens target in detail pane
         repo.failUpdates = false;
@@ -486,14 +512,7 @@ void main() {
         // Tab-leave flush handler immediately persists edits without waiting 600ms
         await tester.tap(find.text('Edit text'));
         await tester.pumpAndSettle();
-        await tester.enterText(
-          find.widgetWithText(
-            TextField,
-            'Archived details inside learning folder',
-          ),
-          'Flushed on tab leave',
-        );
-        await tester.pump();
+        await _replaceAppFlowyBody(tester, 'Flushed on tab leave');
         final flushedOk = await registeredFlush!.call();
         await tester.pumpAndSettle();
         expect(flushedOk, isTrue);
@@ -550,11 +569,7 @@ void main() {
         await tester.tap(find.text('Edit text'));
         await tester.pumpAndSettle();
 
-        await tester.enterText(
-          find.widgetWithText(TextField, 'First mobile content'),
-          'Saved before mobile search jump',
-        );
-        await tester.pump();
+        await _replaceAppFlowyBody(tester, 'Saved before mobile search jump');
 
         // Jump via requestedNoteFocus to narrow-2 while narrow-1 editor is open
         await tester.pumpWidget(

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:appflowy_editor/appflowy_editor.dart';
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -16,6 +17,7 @@ import 'package:personal_management_app/domain/notes/note_markdown_export.dart';
 import 'package:personal_management_app/services/export/note_markdown_io_service.dart';
 import 'package:personal_management_app/ui/app_state.dart';
 import 'package:personal_management_app/ui/screens/notes_view.dart';
+import 'package:personal_management_app/ui/widgets/notes/appflowy_markdown_codec.dart';
 import 'package:share_plus/share_plus.dart';
 
 import 'support/sqlite_test_helper.dart';
@@ -377,15 +379,22 @@ const cents = 4200;
         await settle();
 
         // Enter unsaved content edits and export immediately before autosave timer fires.
-        final contentField = find.byWidgetPredicate(
-          (Widget w) =>
-              w is TextField && w.controller?.text == '- [ ] Initial task',
-        );
-        expect(contentField, findsOneWidget);
-        await tester.enterText(
-          contentField,
+        expect(find.byType(AppFlowyEditor), findsOneWidget);
+        final editorState = tester
+            .widget<AppFlowyEditor>(find.byType(AppFlowyEditor))
+            .editorState;
+        final nextDoc = DaywellAppFlowyMarkdownCodec.decode(
           '- [x] Unsaved edited item [[Next Note]]',
         );
+        final tx = editorState.transaction;
+        for (final node in editorState.document.root.children.toList().reversed) {
+          tx.deleteNode(node);
+        }
+        final nodes = nextDoc.root.children.toList();
+        for (var i = 0; i < nodes.length; i++) {
+          tx.insertNode(<int>[i], nodes[i]);
+        }
+        await editorState.apply(tx);
         await tester.pump();
 
         const expectedSnack =

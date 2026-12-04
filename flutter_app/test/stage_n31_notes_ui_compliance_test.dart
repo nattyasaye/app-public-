@@ -1,3 +1,4 @@
+import 'package:appflowy_editor/appflowy_editor.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:personal_management_app/application/notes/notes_controller.dart';
@@ -467,10 +468,11 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('#flutter_ui'), findsOneWidget);
 
-        // Enter inline editing: 2 TextFields and grouped formatting toolbar VerticalDividers
+        // Enter inline editing: title TextField, AppFlowyEditor, and grouped formatting toolbar VerticalDividers
         await tester.tap(find.text('Edit text'));
         await tester.pumpAndSettle();
-        expect(find.byType(TextField), findsNWidgets(2));
+        expect(find.byType(TextField), findsOneWidget);
+        expect(find.byType(AppFlowyEditor), findsOneWidget);
         expect(find.byType(VerticalDivider), findsNWidgets(2));
 
         // Finish editing back to reading layout: 1 title TextField, NoteMarkdownPreview, BACKLINKS (1)

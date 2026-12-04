@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:appflowy_editor/appflowy_editor.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:personal_management_app/application/notes/notes_controller.dart';
@@ -9,6 +10,7 @@ import 'package:personal_management_app/domain/notes/note_contracts.dart';
 import 'package:personal_management_app/domain/notes/note_markdown.dart';
 import 'package:personal_management_app/domain/notes/note_models.dart';
 import 'package:personal_management_app/ui/screens/notes_view.dart';
+import 'package:personal_management_app/ui/widgets/notes/appflowy_markdown_codec.dart';
 import 'package:personal_management_app/ui/widgets/notes/note_markdown_preview.dart';
 
 Map<String, dynamic> _loadMarkdownVectors() {
@@ -377,17 +379,18 @@ void main() {
         expect(find.byIcon(Icons.check_box_rounded), findsOneWidget);
         expect(find.byType(TextField), findsOneWidget);
 
-        // Enter inline body editing via Edit text — exact raw Markdown intact
+        // Enter inline body editing via Edit text — AppFlowyEditor opens without mutating raw source
         await tester.tap(find.text('Edit text'));
         await tester.pumpAndSettle();
 
-        expect(find.byType(TextField), findsNWidgets(2));
+        expect(find.byType(TextField), findsOneWidget);
+        expect(find.byType(AppFlowyEditor), findsOneWidget);
+        final editorState = tester
+            .widget<AppFlowyEditor>(find.byType(AppFlowyEditor))
+            .editorState;
         expect(
-          tester
-              .widget<TextField>(find.byType(TextField).last)
-              .controller
-              ?.text,
-          rawMarkdown,
+          DaywellAppFlowyMarkdownCodec.encode(editorState.document),
+          DaywellAppFlowyMarkdownCodec.normalize(rawMarkdown),
         );
 
         // Return to reading layout via Finish editing — exact source intact

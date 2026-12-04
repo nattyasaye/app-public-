@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:appflowy_editor/appflowy_editor.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:personal_management_app/application/notes/notes_controller.dart';
@@ -11,6 +12,7 @@ import 'package:personal_management_app/domain/notes/note_links.dart';
 import 'package:personal_management_app/domain/notes/note_markdown.dart';
 import 'package:personal_management_app/domain/notes/note_models.dart';
 import 'package:personal_management_app/ui/screens/notes_view.dart';
+import 'package:personal_management_app/ui/widgets/notes/appflowy_markdown_codec.dart';
 import 'package:personal_management_app/ui/widgets/notes/note_markdown_preview.dart';
 
 Map<String, dynamic> _loadInternalLinkVectors() {
@@ -333,11 +335,21 @@ void main() {
         await tester.pumpAndSettle();
 
         // Edit Daily Focus content to include missing link + ambiguous link + resolved link
-        final bodyFinder = find.byType(TextField).last;
-        await tester.enterText(
-          bodyFinder,
+        final dailyEditor = tester
+            .widget<AppFlowyEditor>(find.byType(AppFlowyEditor))
+            .editorState;
+        final nextDoc = DaywellAppFlowyMarkdownCodec.decode(
           'Updated context: [[Project Roadmap]], [[Weekly Review]], [[Does Not Exist]].',
         );
+        final tx = dailyEditor.transaction;
+        for (final node in dailyEditor.document.root.children.toList().reversed) {
+          tx.deleteNode(node);
+        }
+        final nodes = nextDoc.root.children.toList();
+        for (var i = 0; i < nodes.length; i++) {
+          tx.insertNode(<int>[i], nodes[i]);
+        }
+        await dailyEditor.apply(tx);
         await tester.pump();
 
         // Finish editing — verify links render in reading layout with zero overflow
@@ -386,11 +398,11 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(find.byTooltip('Internal note link'));
         await tester.pumpAndSettle();
-        final updatedBody = tester
-                .widget<TextField>(find.byType(TextField).last)
-                .controller
-                ?.text ??
-            '';
+        final sprintEditor = tester
+            .widget<AppFlowyEditor>(find.byType(AppFlowyEditor))
+            .editorState;
+        final updatedBody =
+            DaywellAppFlowyMarkdownCodec.encode(sprintEditor.document);
         expect(updatedBody.contains('[[]]'), isTrue);
       },
     );

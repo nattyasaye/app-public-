@@ -1,10 +1,31 @@
+import 'package:appflowy_editor/appflowy_editor.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:personal_management_app/application/notes/notes_controller.dart';
 import 'package:personal_management_app/core/theme/daywell_theme.dart';
 import 'package:personal_management_app/data/repositories/notes_repository.dart';
 import 'package:personal_management_app/ui/screens/notes_view.dart';
+import 'package:personal_management_app/ui/widgets/notes/appflowy_markdown_codec.dart';
 import 'package:personal_management_app/ui/widgets/notes/note_markdown_preview.dart';
+
+Future<void> _replaceAppFlowyBody(
+  WidgetTester tester,
+  String markdown,
+) async {
+  final editor = tester.widget<AppFlowyEditor>(find.byType(AppFlowyEditor));
+  final editorState = editor.editorState;
+  final nextDoc = DaywellAppFlowyMarkdownCodec.decode(markdown);
+  final tx = editorState.transaction;
+  for (final node in editorState.document.root.children.toList().reversed) {
+    tx.deleteNode(node);
+  }
+  final nodes = nextDoc.root.children.toList();
+  for (var i = 0; i < nodes.length; i++) {
+    tx.insertNode(<int>[i], nodes[i]);
+  }
+  await editorState.apply(tx);
+  await tester.pump();
+}
 
 class _Stage5NotesMemoryRepository implements INotesRepository {
   final Map<String, NoteEntity> store = <String, NoteEntity>{};
@@ -140,14 +161,15 @@ void main() {
         // Enter inline editing smoothly via Edit text -> contextual toolbar appears
         await tester.tap(find.text('Edit text'));
         await tester.pumpAndSettle();
-        expect(find.byType(TextField), findsNWidgets(2));
+        expect(find.byType(TextField), findsOneWidget);
+        expect(find.byType(AppFlowyEditor), findsOneWidget);
         expect(find.byTooltip('Bold'), findsOneWidget);
         expect(find.text('Finish editing'), findsOneWidget);
 
         // Append text and verify autosave + return to reading layout preserves edits
-        await tester.enterText(
-          find.byType(TextField).last,
-          '## Reading\n- [x] Chapter 4 notes\n\nCalm focus and summary.',
+        await _replaceAppFlowyBody(
+          tester,
+          '## Reading\n\n- [x] Chapter 4 notes\n\nCalm focus and summary.',
         );
         await tester.pump(const Duration(milliseconds: 650));
         await tester.pumpAndSettle();
@@ -157,7 +179,7 @@ void main() {
         expect(find.byType(NoteMarkdownPreview), findsOneWidget);
         expect(
           repo.store['note-5b-1']?.content,
-          '## Reading\n- [x] Chapter 4 notes\n\nCalm focus and summary.',
+          '## Reading\n\n- [x] Chapter 4 notes\n\nCalm focus and summary.',
         );
         expect(tester.takeException(), isNull);
       },
@@ -182,7 +204,8 @@ void main() {
         await tester.tap(find.text('New Note'));
         await tester.pumpAndSettle();
 
-        expect(find.byType(TextField), findsNWidgets(2));
+        expect(find.byType(TextField), findsOneWidget);
+        expect(find.byType(AppFlowyEditor), findsOneWidget);
         expect(find.text('Finish editing'), findsOneWidget);
         expect(find.text('Add Tag'), findsNothing);
 
@@ -223,9 +246,9 @@ void main() {
         await tester.tap(find.text('Edit text'));
         await tester.pumpAndSettle();
 
-        await tester.enterText(
-          find.byType(TextField).last,
-          'Initial line\nPending edit before exit',
+        await _replaceAppFlowyBody(
+          tester,
+          'Initial line\n\nPending edit before exit',
         );
         await tester.pump(const Duration(milliseconds: 100));
         expect(find.text('Saving...'), findsOneWidget);
@@ -236,7 +259,7 @@ void main() {
 
         expect(
           repo.store['note-5b-dispose']?.content,
-          'Initial line\nPending edit before exit',
+          'Initial line\n\nPending edit before exit',
         );
         expect(tester.takeException(), isNull);
       },

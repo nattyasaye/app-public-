@@ -343,10 +343,11 @@ describe('Stage N2.2 — Practical Formatting Toolbar & Smart List Continuation'
     assert.equal(dartHelper.includes('package:flutter/'), false);
     assert.equal(dartHelper.includes('package:drift/'), false);
 
-    // Flutter NotesView wires smart Enter/Backspace and avoids requestFocus on toolbar taps
-    assert.equal(flutterNotesView.includes('NoteEditorFormatting.applySmartEnter'), true);
-    assert.equal(flutterNotesView.includes('NoteEditorFormatting.applySmartBackspace'), true);
-    assert.equal(flutterNotesView.includes('NoteEditorFormatting.applyToolbarAction'), true);
+    // Flutter NotesView integrates AppFlowy Editor (Stage N6C.1) via DaywellAppFlowyNoteEditor
+    // and DaywellAppFlowyEditorCommands while keeping NoteEditorFormatting vector-verified.
+    assert.equal(flutterNotesView.includes('DaywellAppFlowyNoteEditor'), true);
+    assert.equal(flutterNotesView.includes('DaywellAppFlowyEditorCommands'), true);
+    assert.equal(flutterNotesView.includes('DaywellAppFlowyMarkdownCodec'), true);
 
     // Matching Flutter test verifies shared vectors + NotesView widget interactions
     assert.equal(flutterTest.includes('note_editor_formatting_vectors.json'), true);

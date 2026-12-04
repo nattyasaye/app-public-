@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:appflowy_editor/appflowy_editor.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:personal_management_app/application/notes/notes_controller.dart';
@@ -9,6 +10,7 @@ import 'package:personal_management_app/domain/notes/note_contracts.dart';
 import 'package:personal_management_app/domain/notes/note_markdown.dart';
 import 'package:personal_management_app/domain/notes/note_models.dart';
 import 'package:personal_management_app/ui/screens/notes_view.dart';
+import 'package:personal_management_app/ui/widgets/notes/appflowy_markdown_codec.dart';
 import 'package:personal_management_app/ui/widgets/notes/note_markdown_preview.dart';
 
 Map<String, dynamic> _loadChecklistVectors() {
@@ -270,16 +272,16 @@ void main() {
         ].join('\n');
         expect(repo.store['note-n23-1']?.content, expectedAfterPreview);
 
-        // Tap Edit text — exact source intact
+        // Tap Edit text — AppFlowyEditor displays updated checklist
         await tester.tap(find.text('Edit text'));
         await tester.pumpAndSettle();
-        expect(
-          tester
-              .widget<TextField>(find.byType(TextField).last)
-              .controller
-              ?.text,
-          expectedAfterPreview,
-        );
+        final editorState = tester
+            .widget<AppFlowyEditor>(find.byType(AppFlowyEditor))
+            .editorState;
+        final encodedEdit =
+            DaywellAppFlowyMarkdownCodec.encode(editorState.document);
+        expect(encodedEdit.contains('- [x] First open'), isTrue);
+        expect(encodedEdit.contains('- [ ] Already done'), isTrue);
       },
     );
 
@@ -291,7 +293,7 @@ void main() {
           NoteEntity(
             id: 'note-n23-2',
             title: 'Write Toggle Note',
-            content: 'Intro\n- [ ] Draft item',
+            content: 'Intro\n\n- [ ] Draft item',
             category: 'general',
           ),
         );
@@ -313,30 +315,41 @@ void main() {
         await tester.tap(find.text('Edit text'));
         await tester.pumpAndSettle();
 
-        final bodyFieldFinder = find.byType(TextField).last;
-        final bodyController =
-            tester.widget<TextField>(bodyFieldFinder).controller!;
+        final editorState = tester
+            .widget<AppFlowyEditor>(find.byType(AppFlowyEditor))
+            .editorState;
 
-        // On Intro line -> contextual button absent
-        bodyController.selection = const TextSelection.collapsed(offset: 2);
+        // On Intro block -> contextual button absent
+        editorState.updateSelectionWithReason(
+          Selection.collapsed(Position(path: <int>[0], offset: 2)),
+          reason: SelectionUpdateReason.uiEvent,
+        );
         await tester.pump();
         expect(find.text('Check item'), findsNothing);
         expect(find.text('Checked'), findsNothing);
 
-        // Edit unsaved text on checklist line and place cursor there
-        bodyController.value = const TextEditingValue(
-          text: 'Intro edited\n- [ ] Draft item',
-          selection: TextSelection.collapsed(offset: 22),
+        // Edit unsaved text on Intro block and place cursor on checklist item
+        final introNode = editorState.document.nodeAtPath(<int>[0])!;
+        final tx = editorState.transaction;
+        tx.insertText(introNode, introNode.delta!.length, ' edited');
+        tx.afterSelection = Selection.collapsed(
+          Position(path: <int>[1], offset: 2),
         );
+        await editorState.apply(tx);
         await tester.pump();
         expect(find.text('Check item'), findsOneWidget);
 
         // Toggle via contextual Write toolbar button
         await tester.tap(find.text('Check item'));
         await tester.pump();
-        expect(bodyController.text, 'Intro edited\n- [x] Draft item');
-        expect(bodyController.selection,
-            const TextSelection.collapsed(offset: 22));
+        expect(
+          DaywellAppFlowyMarkdownCodec.encode(editorState.document),
+          'Intro edited\n\n- [x] Draft item',
+        );
+        expect(
+          editorState.selection,
+          Selection.collapsed(Position(path: <int>[1], offset: 2)),
+        );
         expect(find.text('Checked'), findsOneWidget);
 
         // Immediately finish editing before debounce completes — unsaved edit & checked state preserved
@@ -350,8 +363,10 @@ void main() {
         await tester.pump();
         await tester.tap(find.byType(BackButton));
         await tester.pumpAndSettle();
-        expect(repo.store['note-n23-2']?.content,
-            'Intro edited\n- [ ] Draft item');
+        expect(
+          repo.store['note-n23-2']?.content,
+          'Intro edited\n\n- [ ] Draft item',
+        );
       },
     );
   });

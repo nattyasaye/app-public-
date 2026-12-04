@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:appflowy_editor/appflowy_editor.dart';
 import 'package:drift/drift.dart' hide isNotNull, isNull;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
@@ -13,8 +14,28 @@ import 'package:personal_management_app/data/repositories/search_repository.dart
 import 'package:personal_management_app/data/repositories/tasks_repository.dart';
 import 'package:personal_management_app/domain/notes/note_helpers.dart';
 import 'package:personal_management_app/ui/screens/notes_view.dart';
+import 'package:personal_management_app/ui/widgets/notes/appflowy_markdown_codec.dart';
 
 import 'support/sqlite_test_helper.dart';
+
+Future<void> _replaceAppFlowyBody(
+  WidgetTester tester,
+  String markdown,
+) async {
+  final editor = tester.widget<AppFlowyEditor>(find.byType(AppFlowyEditor));
+  final editorState = editor.editorState;
+  final nextDoc = DaywellAppFlowyMarkdownCodec.decode(markdown);
+  final tx = editorState.transaction;
+  for (final node in editorState.document.root.children.toList().reversed) {
+    tx.deleteNode(node);
+  }
+  final nodes = nextDoc.root.children.toList();
+  for (var i = 0; i < nodes.length; i++) {
+    tx.insertNode(<int>[i], nodes[i]);
+  }
+  await editorState.apply(tx);
+  await tester.pump();
+}
 
 class _ControllableNotesRepository implements INotesRepository {
   final Map<String, NoteEntity> store = <String, NoteEntity>{};
@@ -409,14 +430,13 @@ void main() {
         final firstSaveGate = Completer<void>();
         repo.nextUpdateGate = firstSaveGate;
 
-        final bodyField = find.byType(TextField).last;
-        await tester.enterText(bodyField, 'First edit');
+        await _replaceAppFlowyBody(tester, 'First edit');
         await tester.pump(const Duration(milliseconds: 650));
         expect(repo.updateCalls, 1);
         expect(find.text('Saving...'), findsOneWidget);
 
-        // Type newer multiline text with intentional whitespace while save #1 is in flight
-        await tester.enterText(bodyField, '  Line 1\n  Line 2  ');
+        // Type newer multiline text while save #1 is in flight
+        await _replaceAppFlowyBody(tester, 'Line 1\n\nLine 2');
         await tester.pump(const Duration(milliseconds: 650));
 
         // Release save #1 while pausing save #2 -> status must STILL be 'Saving...' (never premature 'Saved')
@@ -432,21 +452,21 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('Saved'), findsOneWidget);
-        expect(repo.store['note-custom-1']?.content, '  Line 1\n  Line 2  ');
+        expect(repo.store['note-custom-1']?.content, 'Line 1\n\nLine 2');
         expect(repo.store['note-custom-1']?.category, 'work_projects');
 
         // Type newer edit and immediately tap Pin -> pending edit must flush before togglePin
-        await tester.enterText(bodyField, 'Flushed before pin\n');
+        await _replaceAppFlowyBody(tester, 'Flushed before pin');
         await tester.tap(find.byIcon(Icons.push_pin_outlined));
         await tester.pumpAndSettle();
         expect(
           repo.store['note-custom-1']?.content,
-          'Flushed before pin\n',
+          'Flushed before pin',
         );
         expect(repo.store['note-custom-1']?.isPinned, isTrue);
 
         // Type newer edit and immediately tap Back before 600ms debounce -> PopScope flushes cleanly
-        await tester.enterText(bodyField, 'Flushed on back navigation');
+        await _replaceAppFlowyBody(tester, 'Flushed on back navigation');
         await tester.tap(find.byType(BackButton));
         await tester.pumpAndSettle();
 
@@ -500,8 +520,7 @@ void main() {
         await tester.pumpAndSettle();
 
         final titleField = find.byType(TextField).first;
-        final bodyField = find.byType(TextField).last;
-        await tester.enterText(bodyField, 'Unsaved body text');
+        await _replaceAppFlowyBody(tester, 'Unsaved body text');
         await tester.pump(const Duration(milliseconds: 650));
         await tester.pumpAndSettle();
 
@@ -577,8 +596,7 @@ void main() {
         await tester.tap(find.text('Edit text'));
         await tester.pumpAndSettle();
 
-        final bodyField = find.byType(TextField).last;
-        await tester.enterText(bodyField, 'Edit before Back');
+        await _replaceAppFlowyBody(tester, 'Edit before Back');
 
         final firstSaveGate = Completer<void>();
         repo.nextUpdateGate = firstSaveGate;
@@ -590,8 +608,7 @@ void main() {
         await tester.pump();
 
         // While the first Back flush is still in flight, enter another edit
-        await tester.enterText(bodyField, 'Edit during Back flush');
-        await tester.pump();
+        await _replaceAppFlowyBody(tester, 'Edit during Back flush');
 
         // Release first save -> editor must flush the newer edit before popping once
         firstSaveGate.complete();
@@ -634,8 +651,7 @@ void main() {
         await tester.tap(find.text('Edit text'));
         await tester.pumpAndSettle();
 
-        final bodyField = find.byType(TextField).last;
-        await tester.enterText(bodyField, 'Edited before external trash');
+        await _replaceAppFlowyBody(tester, 'Edited before external trash');
 
         // Trash the note outside the editor before autosave completes
         await controller.deleteNote('note-ext-lifecycle');
@@ -645,8 +661,11 @@ void main() {
         expect(find.text('Save failed'), findsOneWidget);
         expect(find.text('Saved'), findsNothing);
         expect(find.text('Unable to save note'), findsOneWidget);
+        final activeEditorState = tester
+            .widget<AppFlowyEditor>(find.byType(AppFlowyEditor))
+            .editorState;
         expect(
-          tester.widget<TextField>(bodyField).controller?.text,
+          DaywellAppFlowyMarkdownCodec.encode(activeEditorState.document),
           'Edited before external trash',
         );
 
@@ -662,7 +681,7 @@ void main() {
         );
 
         // Now delete the note permanently outside the editor and edit again
-        await tester.enterText(bodyField, 'Unsaved on missing note');
+        await _replaceAppFlowyBody(tester, 'Unsaved on missing note');
         await controller.permanentlyDeleteNote('note-ext-lifecycle');
         await tester.pump(const Duration(milliseconds: 650));
         await tester.pumpAndSettle();

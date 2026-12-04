@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:appflowy_editor/appflowy_editor.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../core/date/shared_date.dart';
@@ -21,6 +22,8 @@ import '../../application/projects/projects_controller.dart';
 import '../../application/tasks/tasks_controller.dart';
 import '../../services/export/note_markdown_io_service.dart';
 import '../app_state.dart';
+import '../widgets/notes/appflowy_markdown_codec.dart';
+import '../widgets/notes/daywell_appflowy_note_editor.dart';
 import '../widgets/notes/note_markdown_preview.dart';
 import '../shell/daywell_shell_routes.dart';
 import '../widgets/shared_ui_widgets.dart';
@@ -968,6 +971,12 @@ class _NotesViewState extends State<NotesView> {
                       onTap: () {
                         Navigator.pop(ctx);
                         unawaited(() async {
+                          if (_isWideLayout && _selectedNoteId == note.id) {
+                            final ok = await _editorSurfaceKey.currentState
+                                    ?.flushPendingSaves() ??
+                                true;
+                            if (!ok || !mounted) return;
+                          }
                           final created =
                               await _showFolderNameDialog(controller);
                           if (created == null || !mounted) return;
@@ -1994,6 +2003,7 @@ class _NotesViewState extends State<NotesView> {
           action == 'fav' ||
           action == 'duplicate' ||
           action == 'export_md' ||
+          action == 'copy' ||
           action == 'archive' ||
           action == 'trash') {
         final flushed =
@@ -2040,9 +2050,10 @@ class _NotesViewState extends State<NotesView> {
         ),
       );
     } else if (action == 'copy') {
+      final latestNote = controller.state.findById(note.id) ?? note;
       await Clipboard.setData(
         ClipboardData(
-          text: '${note.title}\n\n${note.content}',
+          text: '${latestNote.title}\n\n${latestNote.content}',
         ),
       );
       if (!mounted) return;
@@ -2589,12 +2600,17 @@ class _NoteEditorSurface extends StatefulWidget {
   State<_NoteEditorSurface> createState() => _NoteEditorSurfaceState();
 }
 
-class _NoteEditorSurfaceState extends State<_NoteEditorSurface> {
+class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
+    with WidgetsBindingObserver {
   late TextEditingController _titleController;
-  late TextEditingController _contentController;
-  final FocusNode _contentFocusNode = FocusNode();
-  late TextEditingValue _previousContentValue;
+  late EditorState _editorState;
+  StreamSubscription<(TransactionTime, Transaction)>? _editorTransactionSub;
+  String _currentBodyMarkdown = '';
+  String _lastNormalizedEditorMarkdown = '';
+  DaywellAppFlowyToolbarSnapshot _toolbarSnapshot =
+      const DaywellAppFlowyToolbarSnapshot();
   bool _isApplyingProgrammaticContentEdit = false;
+  bool _requestBodyAutoFocus = false;
   late String _category;
   late List<String> _tags;
   String? _noteId;
@@ -2614,16 +2630,18 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface> {
   bool _isEditingBody = true;
   bool _showOrganizePanel = false;
   final ScrollController _editorScrollController = ScrollController();
-  NoteChecklistLineStatus? _activeWriteChecklist;
 
   String? get noteId => _noteId;
 
   bool get isEditingBody => _isEditingBody;
 
+  NoteChecklistLineStatus? get _activeWriteChecklist =>
+      _toolbarSnapshot.activeChecklist;
+
   bool get isNewBlankDraft =>
       _noteId == null &&
       _titleController.text.trim().isEmpty &&
-      _contentController.text.trim().isEmpty &&
+      _currentBodyMarkdown.trim().isEmpty &&
       _tags.isEmpty;
 
   bool get hasPendingChanges => _hasPendingChanges;
@@ -2638,32 +2656,70 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface> {
     _allowDiscardOnNextPop = true;
   }
 
-  NoteChecklistLineStatus? _resolveActiveWriteChecklist(
-    TextEditingValue value,
-  ) {
-    final sel = value.selection;
-    final start = sel.isValid && sel.start >= 0 ? sel.start : value.text.length;
-    final end = sel.isValid && sel.end >= 0 ? sel.end : start;
-    return NoteMarkdownParser.getChecklistAtSelection(value.text, start, end);
+  void _initializeEditorState(
+    String rawMarkdown, {
+    bool isFirstInit = false,
+  }) {
+    if (!isFirstInit) {
+      unawaited(_editorTransactionSub?.cancel());
+      _editorState.selectionNotifier
+          .removeListener(_handleEditorSelectionChanged);
+      _editorState.dispose();
+    }
+    _currentBodyMarkdown = rawMarkdown;
+    final document = DaywellAppFlowyMarkdownCodec.decode(rawMarkdown);
+    _lastNormalizedEditorMarkdown =
+        DaywellAppFlowyMarkdownCodec.encode(document);
+    _editorState = EditorState(document: document);
+    _toolbarSnapshot =
+        DaywellAppFlowyEditorCommands.inspectSelection(_editorState);
+    _editorState.selectionNotifier.addListener(_handleEditorSelectionChanged);
+    _editorTransactionSub = _editorState.transactionStream.listen(
+      _handleEditorTransaction,
+    );
   }
 
   void _enterBodyEditing() {
     if (_isEditingBody) {
-      _contentFocusNode.requestFocus();
+      if (_editorState.selection == null) {
+        final endSel = DaywellAppFlowyEditorCommands.buildEndSelection(
+          _editorState.document,
+        );
+        if (endSel != null) {
+          _editorState.updateSelectionWithReason(
+            endSel,
+            reason: SelectionUpdateReason.uiEvent,
+          );
+        }
+      }
       return;
     }
     final double? savedOffset = _editorScrollController.hasClients
         ? _editorScrollController.offset
         : null;
-    setState(() => _isEditingBody = true);
+    setState(() {
+      _isEditingBody = true;
+      _requestBodyAutoFocus = true;
+    });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || _isDisposed) return;
+      if (_requestBodyAutoFocus) {
+        _requestBodyAutoFocus = false;
+      }
       if (savedOffset != null && _editorScrollController.hasClients) {
         final maxExtent = _editorScrollController.position.maxScrollExtent;
         _editorScrollController.jumpTo(savedOffset.clamp(0.0, maxExtent));
       }
-      if (_isEditingBody) {
-        _contentFocusNode.requestFocus();
+      if (_isEditingBody && _editorState.selection == null) {
+        final endSel = DaywellAppFlowyEditorCommands.buildEndSelection(
+          _editorState.document,
+        );
+        if (endSel != null) {
+          _editorState.updateSelectionWithReason(
+            endSel,
+            reason: SelectionUpdateReason.uiEvent,
+          );
+        }
       }
     });
   }
@@ -2673,8 +2729,11 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface> {
     final double? savedOffset = _editorScrollController.hasClients
         ? _editorScrollController.offset
         : null;
-    _contentFocusNode.unfocus();
-    setState(() => _isEditingBody = false);
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() {
+      _isEditingBody = false;
+      _requestBodyAutoFocus = false;
+    });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || _isDisposed) return;
       if (savedOffset != null && _editorScrollController.hasClients) {
@@ -2687,23 +2746,21 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface> {
   void _loadFromWidget() {
     _autosaveTimer?.cancel();
     _showOrganizePanel = false;
+    _requestBodyAutoFocus = false;
     _noteId = widget.existingNote?.id;
     final nextTitle = widget.existingNote?.title ?? '';
     final nextContent = widget.existingNote?.content ?? '';
     _isEditingBody = widget.existingNote == null || nextContent.trim().isEmpty;
     _isApplyingProgrammaticContentEdit = true;
-    _titleController.value = TextEditingValue(
-      text: nextTitle,
-      selection: TextSelection.collapsed(offset: nextTitle.length),
-    );
-    _contentController.value = TextEditingValue(
-      text: nextContent,
-      selection: TextSelection.collapsed(offset: nextContent.length),
-    );
-    _previousContentValue = _contentController.value;
-    _activeWriteChecklist =
-        _resolveActiveWriteChecklist(_contentController.value);
-    _isApplyingProgrammaticContentEdit = false;
+    try {
+      _titleController.value = TextEditingValue(
+        text: nextTitle,
+        selection: TextSelection.collapsed(offset: nextTitle.length),
+      );
+      _initializeEditorState(nextContent);
+    } finally {
+      _isApplyingProgrammaticContentEdit = false;
+    }
 
     _category = widget.existingNote != null
         ? NoteDomainHelpers.normalizeFlutterCategory(
@@ -2728,17 +2785,14 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _noteId = widget.existingNote?.id;
     final initialContent = widget.existingNote?.content ?? '';
     _isEditingBody =
         widget.existingNote == null || initialContent.trim().isEmpty;
     _titleController =
         TextEditingController(text: widget.existingNote?.title ?? '');
-    _contentController = TextEditingController(text: initialContent);
-    _previousContentValue = _contentController.value;
-    _activeWriteChecklist =
-        _resolveActiveWriteChecklist(_contentController.value);
-    _contentController.addListener(_handleContentControllerSelectionTrack);
+    _initializeEditorState(initialContent, isFirstInit: true);
     _category = widget.existingNote != null
         ? NoteDomainHelpers.normalizeFlutterCategory(
             widget.existingNote!.category,
@@ -2789,17 +2843,33 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if ((state == AppLifecycleState.inactive ||
+            state == AppLifecycleState.hidden ||
+            state == AppLifecycleState.paused ||
+            state == AppLifecycleState.detached) &&
+        mounted &&
+        !_isDisposed &&
+        _hasPendingChanges &&
+        !_allowDiscardOnNextPop) {
+      unawaited(_flushPendingSaves());
+    }
+  }
+
+  @override
   void dispose() {
     _isDisposed = true;
+    WidgetsBinding.instance.removeObserver(this);
     _autosaveTimer?.cancel();
-    _contentController.removeListener(_handleContentControllerSelectionTrack);
+    unawaited(_editorTransactionSub?.cancel());
+    _editorState.selectionNotifier
+        .removeListener(_handleEditorSelectionChanged);
     if (_hasPendingChanges && !_allowDiscardOnNextPop) {
       final finalSnapshot = _captureSnapshot();
       unawaited(_enqueueSaveSnapshot(finalSnapshot, fromDispose: true));
     }
     _titleController.dispose();
-    _contentController.dispose();
-    _contentFocusNode.dispose();
+    _editorState.dispose();
     _editorScrollController.dispose();
     super.dispose();
   }
@@ -2814,7 +2884,7 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface> {
     return (
       revision: _editRevision,
       title: _titleController.text,
-      content: _contentController.text,
+      content: _currentBodyMarkdown,
       category: _category,
       tags: List<String>.unmodifiable(_tags),
       projectId: overrideProject ? projectIdOverride : _projectId,
@@ -2876,9 +2946,9 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface> {
     bool allowCoalesce = true,
   }) async {
     if (allowCoalesce &&
-        !fromDispose &&
-        !_isDisposed &&
-        snapshot.revision < _editRevision) {
+        ((!fromDispose && !_isDisposed && snapshot.revision < _editRevision) ||
+            (_saveErrorMessage == null &&
+                snapshot.revision <= _savedRevision))) {
       return true;
     }
 
@@ -2996,7 +3066,7 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface> {
 
     final isBlankDraft = _noteId == null &&
         _titleController.text.trim().isEmpty &&
-        _contentController.text.trim().isEmpty;
+        _currentBodyMarkdown.trim().isEmpty;
     if (_noteId == null || isBlankDraft) {
       ScaffoldMessenger.of(context).clearSnackBars();
       ScaffoldMessenger.of(context).showSnackBar(
@@ -3459,155 +3529,113 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface> {
     );
   }
 
-  void _handleContentControllerSelectionTrack() {
-    if (_isApplyingProgrammaticContentEdit || !mounted || _isDisposed) return;
-    final curr = _contentController.value;
-    // Track cursor/selection moves before the next text edit without touching
-    // _previousContentValue while onChanged inspects a just-committed edit.
-    if (curr.text == _previousContentValue.text) {
-      _previousContentValue = curr;
-    } else {
-      final scheduledCurr = curr;
-      scheduleMicrotask(() {
-        if (!mounted || _isDisposed || _isApplyingProgrammaticContentEdit) {
-          return;
-        }
-        if (_contentController.value == scheduledCurr &&
-            _previousContentValue != scheduledCurr) {
-          _previousContentValue = scheduledCurr;
-        }
-      });
-    }
-    final nextChecklist = _resolveActiveWriteChecklist(curr);
-    if (nextChecklist?.lineIndex != _activeWriteChecklist?.lineIndex ||
-        nextChecklist?.checked != _activeWriteChecklist?.checked) {
-      setState(() => _activeWriteChecklist = nextChecklist);
+  void _handleEditorSelectionChanged() {
+    if (_isDisposed || _isApplyingProgrammaticContentEdit || !mounted) return;
+    final nextSnapshot =
+        DaywellAppFlowyEditorCommands.inspectSelection(_editorState);
+    if (!_toolbarSnapshot.sameUiState(nextSnapshot)) {
+      setState(() => _toolbarSnapshot = nextSnapshot);
     }
   }
 
-  void _applyProgrammaticContentEdit(
-    String nextText,
-    int selectionStart,
-    int selectionEnd,
-  ) {
-    _isApplyingProgrammaticContentEdit = true;
-    final nextValue = TextEditingValue(
-      text: nextText,
-      selection: TextSelection(
-        baseOffset: selectionStart,
-        extentOffset: selectionEnd,
-      ),
-    );
-    _contentController.value = nextValue;
-    _previousContentValue = nextValue;
-    _activeWriteChecklist = _resolveActiveWriteChecklist(nextValue);
-    _isApplyingProgrammaticContentEdit = false;
+  void _handleEditorTransaction((TransactionTime, Transaction) event) {
+    if (_isDisposed || _isApplyingProgrammaticContentEdit) return;
+    if (event.$1 != TransactionTime.after || event.$2.operations.isEmpty) {
+      return;
+    }
+    final encoded = DaywellAppFlowyMarkdownCodec.encode(_editorState.document);
+    final nextSnapshot =
+        DaywellAppFlowyEditorCommands.inspectSelection(_editorState);
+    if (encoded != _lastNormalizedEditorMarkdown) {
+      _lastNormalizedEditorMarkdown = encoded;
+      _currentBodyMarkdown = encoded;
+      _toolbarSnapshot = nextSnapshot;
+      _markDirty();
+    } else if (!_toolbarSnapshot.sameUiState(nextSnapshot) && mounted) {
+      setState(() => _toolbarSnapshot = nextSnapshot);
+    }
   }
 
   void _handleToggleChecklistLine(int lineIndex) {
     final toggled = NoteMarkdownParser.toggleChecklistAtLine(
-      _contentController.text,
+      _currentBodyMarkdown,
       lineIndex,
     );
     if (toggled == null) return;
-    final sel = _contentController.selection;
-    final rawStart =
-        sel.isValid && sel.start >= 0 ? sel.start : toggled.text.length;
-    final rawEnd = sel.isValid && sel.end >= 0 ? sel.end : rawStart;
-    final nextStart = rawStart.clamp(0, toggled.text.length);
-    final nextEnd = rawEnd.clamp(0, toggled.text.length);
-    _applyProgrammaticContentEdit(toggled.text, nextStart, nextEnd);
-    _markDirty();
-  }
-
-  void _handleBodyTextChanged(String _) {
-    if (_isApplyingProgrammaticContentEdit) return;
-    final prev = _previousContentValue;
-    final curr = _contentController.value;
-    final isComposing = curr.composing.isValid && !curr.composing.isCollapsed;
-
-    if (!isComposing && prev.selection.isValid && curr.selection.isCollapsed) {
-      final prevStart = prev.selection.start <= prev.selection.end
-          ? prev.selection.start
-          : prev.selection.end;
-      final prevEnd = prev.selection.start <= prev.selection.end
-          ? prev.selection.end
-          : prev.selection.start;
-      final expectedEnterLen = prev.text.length - (prevEnd - prevStart) + 1;
-
-      final insertedNewline = !HardwareKeyboard.instance.isShiftPressed &&
-          curr.text.length == expectedEnterLen &&
-          curr.selection.baseOffset == prevStart + 1 &&
-          prevStart < curr.text.length &&
-          curr.text[prevStart] == '\n' &&
-          curr.text.substring(0, prevStart) ==
-              prev.text.substring(0, prevStart) &&
-          curr.text.substring(prevStart + 1) == prev.text.substring(prevEnd);
-
-      if (insertedNewline) {
-        final smartEnter = NoteEditorFormatting.applySmartEnter(
-          prev.text,
-          prevStart,
-          prevEnd,
-        );
-        if (smartEnter != null) {
-          _applyProgrammaticContentEdit(
-            smartEnter.text,
-            smartEnter.selectionStart,
-            smartEnter.selectionEnd,
-          );
-          _markDirty();
-          return;
-        }
-      }
-
-      final deletedSingleBeforeCursor = prev.selection.isCollapsed &&
-          prevStart > 0 &&
-          curr.text.length == prev.text.length - 1 &&
-          curr.selection.baseOffset == prevStart - 1 &&
-          curr.text ==
-              '${prev.text.substring(0, prevStart - 1)}${prev.text.substring(prevStart)}';
-
-      if (deletedSingleBeforeCursor) {
-        final smartBackspace = NoteEditorFormatting.applySmartBackspace(
-          prev.text,
-          prevStart,
-          prevStart,
-        );
-        if (smartBackspace != null) {
-          _applyProgrammaticContentEdit(
-            smartBackspace.text,
-            smartBackspace.selectionStart,
-            smartBackspace.selectionEnd,
-          );
-          _markDirty();
-          return;
-        }
-      }
+    _isApplyingProgrammaticContentEdit = true;
+    try {
+      _initializeEditorState(toggled.text);
+    } finally {
+      _isApplyingProgrammaticContentEdit = false;
     }
-
-    _previousContentValue = curr;
-    _activeWriteChecklist = _resolveActiveWriteChecklist(curr);
     _markDirty();
   }
 
-  void _applyToolbarFormat(NoteToolbarFormatAction action) {
-    final text = _contentController.text;
-    final sel = _contentController.selection;
-    final start = sel.isValid && sel.start >= 0 ? sel.start : text.length;
-    final end = sel.isValid && sel.end >= 0 ? sel.end : start;
-    final next = NoteEditorFormatting.applyToolbarAction(
-      text,
-      start,
-      end,
-      action,
+  Future<void> _handleToggleActiveEditorChecklist() async {
+    final toggled =
+        await DaywellAppFlowyEditorCommands.toggleActiveChecklist(_editorState);
+    if (!toggled || !mounted || _isDisposed) return;
+    final nextSnapshot =
+        DaywellAppFlowyEditorCommands.inspectSelection(_editorState);
+    if (!_toolbarSnapshot.sameUiState(nextSnapshot)) {
+      setState(() => _toolbarSnapshot = nextSnapshot);
+    }
+  }
+
+  Future<void> _applyToolbarFormat(NoteToolbarFormatAction action) async {
+    await DaywellAppFlowyEditorCommands.applyAction(_editorState, action);
+    if (!mounted || _isDisposed) return;
+    final nextSnapshot =
+        DaywellAppFlowyEditorCommands.inspectSelection(_editorState);
+    if (!_toolbarSnapshot.sameUiState(nextSnapshot)) {
+      setState(() => _toolbarSnapshot = nextSnapshot);
+    }
+  }
+
+  List<NoteEntity> _buildLiveNotesForInternalLinks() {
+    if (_noteId == null) {
+      return widget.controller.state.notes;
+    }
+    return widget.controller.state.notes
+        .map(
+          (NoteEntity n) => n.id == _noteId
+              ? n.copyWith(
+                  title: _titleController.text,
+                  content: _currentBodyMarkdown,
+                  category: _category,
+                  tags: _tags,
+                  updatedAt: n.updatedAt,
+                )
+              : n,
+        )
+        .toList();
+  }
+
+  Future<void> _handleOpenActiveInternalLinkFromToolbar(String targetTitle) async {
+    final resolution = NoteLinksDomain.resolveInternalLink(
+      targetTitle,
+      _buildLiveNotesForInternalLinks(),
     );
-    _applyProgrammaticContentEdit(
-      next.text,
-      next.selectionStart,
-      next.selectionEnd,
-    );
-    _markDirty();
+    switch (resolution.status) {
+      case NoteInternalLinkResolutionStatus.resolved:
+        final target = resolution.targetNote;
+        if (target != null) {
+          await _openInternalNote(target);
+        }
+        return;
+      case NoteInternalLinkResolutionStatus.ambiguous:
+        _openAmbiguousInternalLinkChooser(targetTitle, resolution.matches);
+        return;
+      case NoteInternalLinkResolutionStatus.unresolved:
+        if (!mounted || _isDisposed) return;
+        ScaffoldMessenger.of(context).clearSnackBars();
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('No active note matches "$targetTitle".'),
+          ),
+        );
+        return;
+    }
   }
 
   Future<void> _handleCreateFolderFromEditor() async {
@@ -3943,7 +3971,7 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface> {
         label: statusLabel,
         child: InkWell(
           borderRadius: BorderRadius.circular(SharedDesignTokens.radiusSm),
-          onTap: () => _handleToggleChecklistLine(checklist.lineIndex),
+          onTap: () => unawaited(_handleToggleActiveEditorChecklist()),
           child: Container(
             padding: const EdgeInsets.symmetric(
               horizontal: SharedDesignTokens.spacingCompact,
@@ -4035,29 +4063,15 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface> {
             : null;
         final isNewBlankDraft = _noteId == null &&
             _titleController.text.trim().isEmpty &&
-            _contentController.text.trim().isEmpty;
-        final liveNotesForInternalLinks = _noteId == null
-            ? widget.controller.state.notes
-            : widget.controller.state.notes
-                .map(
-                  (n) => n.id == _noteId
-                      ? n.copyWith(
-                          title: _titleController.text,
-                          content: _contentController.text,
-                          category: _category,
-                          tags: _tags,
-                          updatedAt: n.updatedAt,
-                        )
-                      : n,
-                )
-                .toList();
+            _currentBodyMarkdown.trim().isEmpty;
+        final liveNotesForInternalLinks = _buildLiveNotesForInternalLinks();
         final backlinks = isNewBlankDraft
             ? const <NoteBacklinkEntry>[]
             : NoteLinksDomain.findBacklinks(
                 NoteEntity(
                   id: _noteId ?? '__new_draft__',
                   title: _titleController.text,
-                  content: _contentController.text,
+                  content: _currentBodyMarkdown,
                   category: _category,
                   isArchived: currentNote?.isArchived ?? false,
                   isTrashed: currentNote?.isTrashed ?? false,
@@ -4182,8 +4196,7 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface> {
               unawaited(
                 Clipboard.setData(
                   ClipboardData(
-                    text:
-                        '${_titleController.text}\n\n${_contentController.text}',
+                    text: '${_titleController.text}\n\n$_currentBodyMarkdown',
                   ),
                 ),
               );
@@ -4675,7 +4688,7 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface> {
                               Expanded(
                                 child: Text(
                                   _isEditingBody
-                                      ? 'Editing Markdown'
+                                      ? 'Editing Rich Text'
                                       : 'Tap text to edit',
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
@@ -4744,38 +4757,12 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface> {
                           ),
                         ),
                         if (_isEditingBody)
-                          Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: SharedDesignTokens.spacingMd,
-                            ),
-                            child: TextField(
-                              controller: _contentController,
-                              focusNode: _contentFocusNode,
-                              maxLines: null,
-                              minLines: 10,
-                              keyboardType: TextInputType.multiline,
-                              textAlignVertical: TextAlignVertical.top,
-                              style: DaywellTypography.fromToken(
-                                SharedDesignTokens.typeBody,
-                                color: semantic.textPrimary,
-                              ).copyWith(height: 1.55),
-                              decoration: InputDecoration(
-                                hintText:
-                                    'Start writing (English & Amharic / ፊደል)...',
-                                hintStyle: DaywellTypography.fromToken(
-                                  SharedDesignTokens.typeBody,
-                                  color: semantic.textMuted,
-                                ),
-                                border: InputBorder.none,
-                                enabledBorder: InputBorder.none,
-                                focusedBorder: InputBorder.none,
-                                filled: false,
-                                contentPadding: const EdgeInsets.symmetric(
-                                  vertical: SharedDesignTokens.spacingCompact,
-                                ),
-                              ),
-                              onChanged: _handleBodyTextChanged,
-                            ),
+                          DaywellAppFlowyNoteEditor(
+                            key: ValueKey<EditorState>(_editorState),
+                            editorState: _editorState,
+                            placeholderText:
+                                'Start writing (English & Amharic / ፊደል)...',
+                            autoFocus: _requestBodyAutoFocus,
                           )
                         else
                           GestureDetector(
@@ -4787,7 +4774,7 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface> {
                                 vertical: SharedDesignTokens.spacingXs,
                               ),
                               child: NoteMarkdownPreview(
-                                content: _contentController.text,
+                                content: _currentBodyMarkdown,
                                 notes: liveNotesForInternalLinks,
                                 onToggleChecklistItem:
                                     _handleToggleChecklistLine,
@@ -4838,93 +4825,147 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface> {
                             _buildToolbarActionButton(
                               icon: Icons.title,
                               tooltip: 'Heading 2',
+                              isSelected: _toolbarSnapshot.heading2,
+                              colorScheme: colorScheme,
                               semantic: semantic,
-                              onPressed: () => _applyToolbarFormat(
-                                NoteToolbarFormatAction.heading2,
+                              onPressed: () => unawaited(
+                                _applyToolbarFormat(
+                                  NoteToolbarFormatAction.heading2,
+                                ),
                               ),
                             ),
                             _buildToolbarActionButton(
                               icon: Icons.format_bold,
                               tooltip: 'Bold',
+                              isSelected: _toolbarSnapshot.bold,
+                              colorScheme: colorScheme,
                               semantic: semantic,
-                              onPressed: () => _applyToolbarFormat(
-                                NoteToolbarFormatAction.bold,
+                              onPressed: () => unawaited(
+                                _applyToolbarFormat(
+                                  NoteToolbarFormatAction.bold,
+                                ),
                               ),
                             ),
                             _buildToolbarActionButton(
                               icon: Icons.format_italic,
                               tooltip: 'Italic',
+                              isSelected: _toolbarSnapshot.italic,
+                              colorScheme: colorScheme,
                               semantic: semantic,
-                              onPressed: () => _applyToolbarFormat(
-                                NoteToolbarFormatAction.italic,
+                              onPressed: () => unawaited(
+                                _applyToolbarFormat(
+                                  NoteToolbarFormatAction.italic,
+                                ),
                               ),
                             ),
                             _buildToolbarActionButton(
                               icon: Icons.strikethrough_s,
                               tooltip: 'Strikethrough',
+                              isSelected: _toolbarSnapshot.strikethrough,
+                              colorScheme: colorScheme,
                               semantic: semantic,
-                              onPressed: () => _applyToolbarFormat(
-                                NoteToolbarFormatAction.strikethrough,
+                              onPressed: () => unawaited(
+                                _applyToolbarFormat(
+                                  NoteToolbarFormatAction.strikethrough,
+                                ),
                               ),
                             ),
                             _buildToolbarDivider(semantic),
                             _buildToolbarActionButton(
                               icon: Icons.format_list_bulleted,
                               tooltip: 'Bulleted list',
+                              isSelected: _toolbarSnapshot.bulletList,
+                              colorScheme: colorScheme,
                               semantic: semantic,
-                              onPressed: () => _applyToolbarFormat(
-                                NoteToolbarFormatAction.bulletList,
+                              onPressed: () => unawaited(
+                                _applyToolbarFormat(
+                                  NoteToolbarFormatAction.bulletList,
+                                ),
                               ),
                             ),
                             _buildToolbarActionButton(
                               icon: Icons.format_list_numbered,
                               tooltip: 'Numbered list',
+                              isSelected: _toolbarSnapshot.numberedList,
+                              colorScheme: colorScheme,
                               semantic: semantic,
-                              onPressed: () => _applyToolbarFormat(
-                                NoteToolbarFormatAction.numberedList,
+                              onPressed: () => unawaited(
+                                _applyToolbarFormat(
+                                  NoteToolbarFormatAction.numberedList,
+                                ),
                               ),
                             ),
                             _buildToolbarActionButton(
                               icon: Icons.check_box_outlined,
                               tooltip: 'Checklist',
+                              isSelected: _toolbarSnapshot.checklist,
+                              colorScheme: colorScheme,
                               semantic: semantic,
-                              onPressed: () => _applyToolbarFormat(
-                                NoteToolbarFormatAction.checklist,
+                              onPressed: () => unawaited(
+                                _applyToolbarFormat(
+                                  NoteToolbarFormatAction.checklist,
+                                ),
                               ),
                             ),
                             _buildToolbarActionButton(
                               icon: Icons.format_quote,
                               tooltip: 'Blockquote',
+                              isSelected: _toolbarSnapshot.blockquote,
+                              colorScheme: colorScheme,
                               semantic: semantic,
-                              onPressed: () => _applyToolbarFormat(
-                                NoteToolbarFormatAction.blockquote,
+                              onPressed: () => unawaited(
+                                _applyToolbarFormat(
+                                  NoteToolbarFormatAction.blockquote,
+                                ),
                               ),
                             ),
                             _buildToolbarDivider(semantic),
                             _buildToolbarActionButton(
                               icon: Icons.code,
                               tooltip: 'Inline code',
+                              isSelected: _toolbarSnapshot.inlineCode,
+                              colorScheme: colorScheme,
                               semantic: semantic,
-                              onPressed: () => _applyToolbarFormat(
-                                NoteToolbarFormatAction.inlineCode,
+                              onPressed: () => unawaited(
+                                _applyToolbarFormat(
+                                  NoteToolbarFormatAction.inlineCode,
+                                ),
                               ),
                             ),
                             _buildToolbarActionButton(
                               icon: Icons.data_object,
                               tooltip: 'Code block',
+                              isSelected: _toolbarSnapshot.codeBlock,
+                              colorScheme: colorScheme,
                               semantic: semantic,
-                              onPressed: () => _applyToolbarFormat(
-                                NoteToolbarFormatAction.codeBlock,
+                              onPressed: () => unawaited(
+                                _applyToolbarFormat(
+                                  NoteToolbarFormatAction.codeBlock,
+                                ),
                               ),
                             ),
                             _buildToolbarActionButton(
                               icon: Icons.link,
                               tooltip: 'Internal note link',
+                              isSelected:
+                                  _toolbarSnapshot.activeInternalLinkTarget !=
+                                      null,
+                              colorScheme: colorScheme,
                               semantic: semantic,
-                              onPressed: () => _applyToolbarFormat(
-                                NoteToolbarFormatAction.internalLink,
+                              onPressed: () => unawaited(
+                                _applyToolbarFormat(
+                                  NoteToolbarFormatAction.internalLink,
+                                ),
                               ),
                             ),
+                            if (_toolbarSnapshot.activeInternalLinkTarget !=
+                                null) ...[
+                              const SizedBox(width: 4),
+                              _buildActiveInternalLinkChip(
+                                _toolbarSnapshot.activeInternalLinkTarget!,
+                                colorScheme,
+                              ),
+                            ],
                             if (_activeWriteChecklist != null) ...[
                               _buildToolbarDivider(semantic),
                               _buildActiveChecklistToggleChip(
@@ -5030,18 +5071,68 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface> {
     );
   }
 
+  Widget _buildActiveInternalLinkChip(
+    String targetTitle,
+    ColorScheme colorScheme,
+  ) {
+    return Tooltip(
+      message: 'Open linked note "$targetTitle"',
+      child: InkWell(
+        borderRadius: BorderRadius.circular(SharedDesignTokens.radiusSm),
+        onTap: () => unawaited(
+          _handleOpenActiveInternalLinkFromToolbar(targetTitle),
+        ),
+        child: Container(
+          constraints: const BoxConstraints(maxWidth: 180),
+          padding: const EdgeInsets.symmetric(
+            horizontal: SharedDesignTokens.spacingCompact,
+            vertical: SharedDesignTokens.spacingXs,
+          ),
+          decoration: BoxDecoration(
+            color: colorScheme.primaryContainer,
+            borderRadius: BorderRadius.circular(SharedDesignTokens.radiusSm),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.arrow_outward_rounded,
+                size: DaywellIconSize.sm,
+                color: colorScheme.onPrimaryContainer,
+              ),
+              const SizedBox(width: 4),
+              Flexible(
+                child: Text(
+                  'Open $targetTitle',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: DaywellTypography.label(
+                    color: colorScheme.onPrimaryContainer,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildToolbarActionButton({
     required IconData icon,
     required String tooltip,
+    required bool isSelected,
+    required ColorScheme colorScheme,
     required DaywellSemanticColors semantic,
     required VoidCallback onPressed,
   }) {
     return IconButton(
       icon: Icon(icon, size: DaywellIconSize.md),
-      color: semantic.textSecondary,
+      color: isSelected ? colorScheme.primary : semantic.textSecondary,
       tooltip: tooltip,
       constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
       style: IconButton.styleFrom(
+        backgroundColor: isSelected ? colorScheme.primaryContainer : null,
         tapTargetSize: MaterialTapTargetSize.padded,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(SharedDesignTokens.radiusSm),

@@ -223,7 +223,9 @@ class _MainDaywellScreenState extends State<MainDaywellScreen>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if ((state == AppLifecycleState.inactive ||
-            state == AppLifecycleState.paused) &&
+            state == AppLifecycleState.hidden ||
+            state == AppLifecycleState.paused ||
+            state == AppLifecycleState.detached) &&
         mounted &&
         _state.isInitialized &&
         !_state.isDisposed) {

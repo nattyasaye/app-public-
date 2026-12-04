@@ -1,9 +1,30 @@
+import 'package:appflowy_editor/appflowy_editor.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:personal_management_app/application/notes/notes_controller.dart';
 import 'package:personal_management_app/core/theme/daywell_theme.dart';
 import 'package:personal_management_app/data/repositories/notes_repository.dart';
 import 'package:personal_management_app/ui/screens/notes_view.dart';
+import 'package:personal_management_app/ui/widgets/notes/appflowy_markdown_codec.dart';
+
+Future<void> _replaceAppFlowyBody(
+  WidgetTester tester,
+  String markdown,
+) async {
+  final editor = tester.widget<AppFlowyEditor>(find.byType(AppFlowyEditor));
+  final editorState = editor.editorState;
+  final nextDoc = DaywellAppFlowyMarkdownCodec.decode(markdown);
+  final tx = editorState.transaction;
+  for (final node in editorState.document.root.children.toList().reversed) {
+    tx.deleteNode(node);
+  }
+  final nodes = nextDoc.root.children.toList();
+  for (var i = 0; i < nodes.length; i++) {
+    tx.insertNode(<int>[i], nodes[i]);
+  }
+  await editorState.apply(tx);
+  await tester.pump();
+}
 
 class _StageN33InMemoryNotesRepository implements INotesRepository {
   final Map<String, NoteEntity> store = <String, NoteEntity>{};
@@ -199,13 +220,8 @@ void main() {
         await tester.tap(find.text('Edit text'));
         await tester.pumpAndSettle();
 
-        final bodyField = find.widgetWithText(
-          TextField,
-          'Initial architecture notes.\n\nSee [[Beta Roadmap]].',
-        );
-        expect(bodyField, findsOneWidget);
-        await tester.enterText(bodyField, 'Edited on narrow route');
-        await tester.pump();
+        expect(find.byType(AppFlowyEditor), findsOneWidget);
+        await _replaceAppFlowyBody(tester, 'Edited on narrow route');
 
         await tester.tap(find.byType(BackButton));
         await tester.pumpAndSettle();
@@ -250,16 +266,14 @@ void main() {
         // Tap Edit text to edit body inline without waiting 600ms debounce, then tap same card -> draft preserved
         await tester.tap(find.text('Edit text'));
         await tester.pumpAndSettle();
-        final bodyField = find.widgetWithText(
-          TextField,
-          'Initial architecture notes.\n\nSee [[Beta Roadmap]].',
-        );
-        await tester.enterText(bodyField, 'Unsaved Alpha draft body');
-        await tester.pump();
+        await _replaceAppFlowyBody(tester, 'Unsaved Alpha draft body');
 
         await tester.tap(find.text('Alpha Architecture').first);
         await tester.pump();
-        expect(find.text('Unsaved Alpha draft body'), findsOneWidget);
+        expect(
+          find.text('Unsaved Alpha draft body', findRichText: true),
+          findsOneWidget,
+        );
 
         // Switch to Beta Roadmap -> flushes Alpha edits cleanly with zero duplicates
         final initialCount = controller.state.notes.length;
@@ -307,12 +321,7 @@ void main() {
         await tester.pumpAndSettle();
 
         repo.failUpdates = true;
-        final bodyField = find.widgetWithText(
-          TextField,
-          'Initial architecture notes.\n\nSee [[Beta Roadmap]].',
-        );
-        await tester.enterText(bodyField, 'Must not be lost on failure');
-        await tester.pump();
+        await _replaceAppFlowyBody(tester, 'Must not be lost on failure');
 
         await tester.ensureVisible(find.text('Beta Roadmap'));
         await tester.pump();
@@ -320,7 +329,10 @@ void main() {
         await tester.pumpAndSettle();
 
         // Still on Alpha with dirty text intact and retry warning shown
-        expect(find.text('Must not be lost on failure'), findsOneWidget);
+        expect(
+          find.text('Must not be lost on failure', findRichText: true),
+          findsOneWidget,
+        );
         expect(
           find.textContaining('Could not save current note changes'),
           findsOneWidget,

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:appflowy_editor/appflowy_editor.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
@@ -17,6 +18,7 @@ import 'package:personal_management_app/main.dart';
 import 'package:personal_management_app/ui/app_state.dart';
 import 'package:personal_management_app/ui/screens/dashboard_view.dart';
 import 'package:personal_management_app/ui/shell/daywell_shell_routes.dart';
+import 'package:personal_management_app/ui/widgets/notes/daywell_appflowy_note_editor.dart';
 
 import 'support/sqlite_test_helper.dart';
 
@@ -499,10 +501,12 @@ void main() {
         );
         await tester.tap(find.text('Edit text'));
         await _settle(tester);
+        expect(find.byType(DaywellAppFlowyNoteEditor), findsOneWidget);
+        expect(find.byType(AppFlowyEditor), findsOneWidget);
         expect(
-          find.widgetWithText(
-            TextField,
+          find.text(
             'Opened directly from Dashboard on phone width.',
+            findRichText: true,
           ),
           findsOneWidget,
         );
@@ -578,12 +582,14 @@ void main() {
         );
         await tester.tap(find.text('Edit text'));
         await _settle(tester);
+        expect(find.byType(DaywellAppFlowyNoteEditor), findsOneWidget);
+        expect(find.byType(AppFlowyEditor), findsOneWidget);
         expect(
-          find.widgetWithText(
-            TextField,
+          find.text(
             'Detail pane body loaded from Dashboard.',
+            findRichText: true,
           ),
-          findsOneWidget,
+          findsWidgets,
         );
         expect(tester.takeException(), isNull);
       },
