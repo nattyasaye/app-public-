@@ -331,6 +331,7 @@ class _DaywellAppFlowyNoteEditorState extends State<DaywellAppFlowyNoteEditor> {
     Widget editorWidget = ConstrainedBox(
       constraints: const BoxConstraints(minHeight: 240),
       child: AppFlowyEditor(
+        key: ValueKey<bool>(widget.editable),
         editorState: widget.editorState,
         editorStyle: DaywellAppFlowyTheme.buildEditorStyle(
           context,
@@ -681,6 +682,24 @@ class _DaywellAppFlowyNoteEditorState extends State<DaywellAppFlowyNoteEditor> {
       );
     }
 
+    final nonActiveMatches = NoteLinksDomain.findNonActiveInternalLinkMatches(
+      targetTitle,
+      widget.notes ?? const <NoteEntity>[],
+    );
+    final bool isArchivedTarget = nonActiveMatches.hasArchived;
+    final bool isTrashedTarget =
+        !isArchivedTarget && nonActiveMatches.hasTrashed;
+    final IconData nonActiveIcon = isArchivedTarget
+        ? Icons.inventory_2_outlined
+        : isTrashedTarget
+            ? Icons.delete_outline_rounded
+            : Icons.link_off_rounded;
+    final String nonActiveTooltip = isArchivedTarget
+        ? 'Archived note: $targetTitle'
+        : isTrashedTarget
+            ? 'Trashed note: $targetTitle'
+            : 'Note not found: $targetTitle';
+
     final missingChip = ConstrainedBox(
       constraints: BoxConstraints(maxWidth: maxInlineChipWidth),
       child: Material(
@@ -696,17 +715,25 @@ class _DaywellAppFlowyNoteEditorState extends State<DaywellAppFlowyNoteEditor> {
               vertical: 2,
             ),
             decoration: BoxDecoration(
-              color: semantic.surfaceSubtle,
+              color: isArchivedTarget
+                  ? semantic.warningContainer.withValues(alpha: 0.45)
+                  : semantic.surfaceSubtle,
               borderRadius: BorderRadius.circular(SharedDesignTokens.radiusSm),
-              border: Border.all(color: semantic.border),
+              border: Border.all(
+                color: isArchivedTarget
+                    ? semantic.warning.withValues(alpha: 0.45)
+                    : semantic.border,
+              ),
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
                 Icon(
-                  Icons.link_off_rounded,
+                  nonActiveIcon,
                   size: 13,
-                  color: semantic.textMuted,
+                  color: isArchivedTarget
+                      ? semantic.onWarningContainer
+                      : semantic.textMuted,
                 ),
                 const SizedBox(width: 4),
                 Flexible(
@@ -715,10 +742,14 @@ class _DaywellAppFlowyNoteEditorState extends State<DaywellAppFlowyNoteEditor> {
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: baseStyle.copyWith(
-                      color: semantic.textMuted,
+                      color: isArchivedTarget
+                          ? semantic.onWarningContainer
+                          : semantic.textMuted,
                       decoration: TextDecoration.underline,
                       decorationStyle: TextDecorationStyle.dashed,
-                      decorationColor: semantic.textMuted,
+                      decorationColor: isArchivedTarget
+                          ? semantic.onWarningContainer
+                          : semantic.textMuted,
                     ),
                   ),
                 ),
@@ -734,9 +765,13 @@ class _DaywellAppFlowyNoteEditorState extends State<DaywellAppFlowyNoteEditor> {
       baseline: TextBaseline.alphabetic,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 2),
-        child: Tooltip(
-          message: 'Note not found: $targetTitle',
-          child: missingChip,
+        child: Semantics(
+          button: widget.onMissingInternalLink != null,
+          label: nonActiveTooltip,
+          child: Tooltip(
+            message: nonActiveTooltip,
+            child: missingChip,
+          ),
         ),
       ),
     );
@@ -981,7 +1016,9 @@ class DaywellAppFlowyEditorCommands {
   }
 
   /// Toggles Daywell heading [level] (1..3) on selected non-table block(s),
-  /// reverting matching headings back to paragraphs while preserving selection.
+  /// reverting matching headings back to paragraphs while promoting nested list
+  /// children cleanly, renumbering split numbered lists, and preserving
+  /// selection.
   static Future<void> toggleHeadingLevel(
     EditorState editorState,
     int level,
@@ -1004,10 +1041,11 @@ class DaywellAppFlowyEditorCommands {
           n.attributes[HeadingBlockKeys.level] == clampedLevel,
     );
 
-    final tx = editorState.transaction;
-    for (final node in targets) {
-      final targetPath = List<int>.from(node.path);
-      final Node replacement = alreadyTarget
+    await _applyBlockConversions(
+      editorState,
+      selection: selection,
+      targets: targets,
+      buildReplacement: (Node node, int _) => alreadyTarget
           ? _buildReplacementNode(
               node,
               type: ParagraphBlockKeys.type,
@@ -1019,13 +1057,9 @@ class DaywellAppFlowyEditorCommands {
               extraAttributes: <String, dynamic>{
                 HeadingBlockKeys.level: clampedLevel,
               },
-            );
-      tx.deleteNode(node);
-      tx.insertNode(targetPath, replacement);
-    }
-
-    tx.afterSelection = selection;
-    await editorState.apply(tx);
+            ),
+      targetIsNumberedList: false,
+    );
   }
 
   /// Inserts a horizontal divider (`---`) block after the active root-level
@@ -1196,6 +1230,7 @@ class DaywellAppFlowyEditorCommands {
       ...targetNode.children.map(_cloneNode),
       ...trailingSiblings.map(_cloneNode),
     ];
+    _normalizeNumberedListSequence(clonedChildren);
 
     final outdentedNode = Node(
       type: targetNode.type,
@@ -1206,6 +1241,17 @@ class DaywellAppFlowyEditorCommands {
     final tx = editorState.transaction;
     if (outdentedNumber != null) {
       var nextNum = outdentedNumber + 1;
+      Node? parentSib = parent.next;
+      while (parentSib != null &&
+          parentSib.type == NumberedListBlockKeys.type) {
+        tx.updateNode(
+          parentSib,
+          <String, dynamic>{NumberedListBlockKeys.number: nextNum++},
+        );
+        parentSib = parentSib.next;
+      }
+    } else if (parent.type == NumberedListBlockKeys.type) {
+      var nextNum = 1;
       Node? parentSib = parent.next;
       while (parentSib != null &&
           parentSib.type == NumberedListBlockKeys.type) {
@@ -1768,12 +1814,29 @@ class DaywellAppFlowyEditorCommands {
       if (end <= start) return false;
       final selectedText = delta.slice(start, end).toPlainText();
       if (trimmedLabel.isNotEmpty && trimmedLabel != selectedText) {
+        final preservedAttrs = <String, dynamic>{
+          BuiltInAttributeKey.href: safeUrl,
+        };
+        final firstSliceOp = delta.slice(start, end).whereType<TextInsert>().firstOrNull;
+        final sourceAttrs = firstSliceOp?.attributes;
+        if (sourceAttrs != null) {
+          for (final styleKey in const <String>[
+            BuiltInAttributeKey.bold,
+            BuiltInAttributeKey.italic,
+            BuiltInAttributeKey.underline,
+            BuiltInAttributeKey.strikethrough,
+          ]) {
+            if (sourceAttrs[styleKey] == true) {
+              preservedAttrs[styleKey] = true;
+            }
+          }
+        }
         tx.deleteText(node, start, end - start);
         tx.insertText(
           node,
           start,
           trimmedLabel,
-          attributes: <String, dynamic>{BuiltInAttributeKey.href: safeUrl},
+          attributes: preservedAttrs,
         );
         tx.afterSelection = Selection.collapsed(
           Position(
@@ -2140,9 +2203,11 @@ class DaywellAppFlowyEditorCommands {
       }
     }
 
+    final mergedTableAttrs = Map<String, dynamic>.from(ctx.tableNode.attributes)
+      ..addAll(rawTable.attributes);
     final finalTable = Node(
       type: rawTable.type,
-      attributes: Map<String, dynamic>.from(rawTable.attributes),
+      attributes: mergedTableAttrs,
       children: rebuiltCells,
     );
 
@@ -2416,15 +2481,19 @@ class DaywellAppFlowyEditorCommands {
     if (targets.isEmpty) return;
 
     final bool alreadyTarget = _areNodesAlreadyTargetBlock(targets, action);
-    final tx = editorState.transaction;
-    var nextNumber = (!alreadyTarget &&
-            action == NoteToolbarFormatAction.numberedList)
+    final bool targetIsNumberedList =
+        !alreadyTarget && action == NoteToolbarFormatAction.numberedList;
+    final startNumber = targetIsNumberedList
         ? ((_previousSiblingNumber(targets.first) ?? 0) + 1)
         : 1;
 
-    for (final node in targets) {
-      final targetPath = List<int>.from(node.path);
-      final Node replacement = alreadyTarget
+    await _applyBlockConversions(
+      editorState,
+      selection: selection,
+      targets: targets,
+      targetIsNumberedList: targetIsNumberedList,
+      startNumber: startNumber,
+      buildReplacement: (Node node, int idx) => alreadyTarget
           ? _buildReplacementNode(
               node,
               type: ParagraphBlockKeys.type,
@@ -2433,16 +2502,139 @@ class DaywellAppFlowyEditorCommands {
           : _convertNodeForAction(
               node,
               action,
-              numberedIndex: nextNumber++,
-            );
+              numberedIndex: startNumber + idx,
+            ),
+    );
+  }
+
+  static Future<void> _applyBlockConversions(
+    EditorState editorState, {
+    required Selection selection,
+    required List<Node> targets,
+    required Node Function(Node node, int index) buildReplacement,
+    required bool targetIsNumberedList,
+    int startNumber = 1,
+  }) async {
+    if (targets.isEmpty) return;
+    final replacements = List<Node>.generate(
+      targets.length,
+      (int i) => buildReplacement(targets[i], i),
+    );
+
+    final tx = editorState.transaction;
+    final lastNode = targets.last;
+    final lastReplacement = replacements.last;
+
+    if (targetIsNumberedList) {
+      var nextNum = startNumber + targets.length;
+      Node? sib = lastNode.next;
+      while (sib != null && sib.type == NumberedListBlockKeys.type) {
+        tx.updateNode(
+          sib,
+          <String, dynamic>{NumberedListBlockKeys.number: nextNum++},
+        );
+        sib = sib.next;
+      }
+    } else if (lastNode.type == NumberedListBlockKeys.type &&
+        lastReplacement.type != NumberedListBlockKeys.type) {
+      var nextNum = 1;
+      Node? sib = lastNode.next;
+      while (sib != null && sib.type == NumberedListBlockKeys.type) {
+        tx.updateNode(
+          sib,
+          <String, dynamic>{NumberedListBlockKeys.number: nextNum++},
+        );
+        sib = sib.next;
+      }
+    }
+
+    var promotedBeforeEndSameParent = 0;
+    final endParentPath = selection.end.path.length > 1
+        ? selection.end.path.sublist(0, selection.end.path.length - 1)
+        : const <int>[];
+
+    for (var i = targets.length - 1; i >= 0; i--) {
+      final node = targets[i];
+      final replacement = replacements[i];
+      final targetPath = List<int>.from(node.path);
+      final List<Node> promotedChildren =
+          !_isListNodeType(replacement.type) && node.children.isNotEmpty
+              ? node.children.map(_cloneNode).toList()
+              : const <Node>[];
+      if (promotedChildren.isNotEmpty) {
+        _normalizeNumberedListSequence(promotedChildren);
+      }
+
       // Delete before inserting at targetPath so node.path never shifts to
       // point at the newly inserted sibling.
       tx.deleteNode(node);
       tx.insertNode(targetPath, replacement);
+
+      if (promotedChildren.isNotEmpty) {
+        final parentPrefix =
+            targetPath.sublist(0, targetPath.length - 1);
+        final baseIdx = targetPath.last;
+        for (var j = 0; j < promotedChildren.length; j++) {
+          tx.insertNode(
+            <int>[...parentPrefix, baseIdx + 1 + j],
+            promotedChildren[j],
+          );
+        }
+        if (i < targets.length - 1 &&
+            listEquals(parentPrefix, endParentPath) &&
+            baseIdx < selection.end.path.last) {
+          promotedBeforeEndSameParent += promotedChildren.length;
+        }
+      }
     }
 
-    tx.afterSelection = selection;
+    final firstLen = replacements.first.delta?.length ?? 0;
+    final lastLen = replacements.last.delta?.length ?? 0;
+    if (selection.isSingle) {
+      tx.afterSelection = Selection(
+        start: Position(
+          path: List<int>.from(selection.start.path),
+          offset: selection.start.offset.clamp(0, firstLen),
+        ),
+        end: Position(
+          path: List<int>.from(selection.end.path),
+          offset: selection.end.offset.clamp(0, lastLen),
+        ),
+      );
+    } else {
+      final adjustedEndPath = List<int>.from(selection.end.path);
+      if (promotedBeforeEndSameParent > 0 && adjustedEndPath.isNotEmpty) {
+        adjustedEndPath[adjustedEndPath.length - 1] +=
+            promotedBeforeEndSameParent;
+      }
+      tx.afterSelection = Selection(
+        start: Position(
+          path: List<int>.from(selection.start.path),
+          offset: selection.start.offset.clamp(0, firstLen),
+        ),
+        end: Position(
+          path: adjustedEndPath,
+          offset: selection.end.offset.clamp(0, lastLen),
+        ),
+      );
+    }
     await editorState.apply(tx);
+  }
+
+  static void _normalizeNumberedListSequence(List<Node> nodes) {
+    var nextNum = 1;
+    for (final node in nodes) {
+      if (node.type == NumberedListBlockKeys.type) {
+        node.updateAttributes(
+          <String, dynamic>{NumberedListBlockKeys.number: nextNum++},
+        );
+      } else {
+        nextNum = 1;
+      }
+      if (node.children.isNotEmpty) {
+        _normalizeNumberedListSequence(node.children);
+      }
+    }
   }
 
   static bool _areNodesAlreadyTargetBlock(
@@ -2761,10 +2953,13 @@ class DaywellAppFlowyEditorCommands {
       ...extraAttributes,
       blockComponentDelta: deltaToUse.toJson(),
     };
+    final List<Node> retainedChildren = _isListNodeType(type)
+        ? original.children.map(_cloneNode).toList()
+        : const <Node>[];
     return Node(
       type: type,
       attributes: attrs,
-      children: original.children.map(_cloneNode).toList(),
+      children: retainedChildren,
     );
   }
 }

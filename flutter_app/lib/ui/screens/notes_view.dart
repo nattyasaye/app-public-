@@ -2704,6 +2704,17 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
     final double? savedOffset = _editorScrollController.hasClients
         ? _editorScrollController.offset
         : null;
+    if (_editorState.selection == null) {
+      final endSel = DaywellAppFlowyEditorCommands.buildEndSelection(
+        _editorState.document,
+      );
+      if (endSel != null) {
+        _editorState.updateSelectionWithReason(
+          endSel,
+          reason: SelectionUpdateReason.uiEvent,
+        );
+      }
+    }
     setState(() {
       _isEditingBody = true;
       _requestBodyAutoFocus = true;
@@ -2716,17 +2727,6 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
       if (savedOffset != null && _editorScrollController.hasClients) {
         final maxExtent = _editorScrollController.position.maxScrollExtent;
         _editorScrollController.jumpTo(savedOffset.clamp(0.0, maxExtent));
-      }
-      if (_isEditingBody && _editorState.selection == null) {
-        final endSel = DaywellAppFlowyEditorCommands.buildEndSelection(
-          _editorState.document,
-        );
-        if (endSel != null) {
-          _editorState.updateSelectionWithReason(
-            endSel,
-            reason: SelectionUpdateReason.uiEvent,
-          );
-        }
       }
     });
   }
@@ -3585,12 +3585,26 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
     }
   }
 
+  String _buildMissingInternalLinkMessage(String targetTitle) {
+    final nonActive = NoteLinksDomain.findNonActiveInternalLinkMatches(
+      targetTitle,
+      _buildLiveNotesForInternalLinks(),
+    );
+    if (nonActive.hasArchived) {
+      return 'Note "$targetTitle" is archived. Open it from Archive or restore it first.';
+    }
+    if (nonActive.hasTrashed) {
+      return 'Note "$targetTitle" is in Trash. Restore it from Trash first.';
+    }
+    return 'No active note matches "$targetTitle".';
+  }
+
   void _handleMissingInternalLink(String targetTitle) {
     if (!mounted || _isDisposed) return;
     ScaffoldMessenger.of(context).clearSnackBars();
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text('No active note matches "$targetTitle".'),
+        content: Text(_buildMissingInternalLinkMessage(targetTitle)),
       ),
     );
   }
@@ -3840,7 +3854,7 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
         ScaffoldMessenger.of(context).clearSnackBars();
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('No active note matches "$targetTitle".'),
+            content: Text(_buildMissingInternalLinkMessage(targetTitle)),
           ),
         );
         return;
@@ -4985,23 +4999,75 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
                             ],
                           ),
                         ),
-                        DaywellAppFlowyNoteEditor(
-                          key: ValueKey<EditorState>(_editorState),
-                          editorState: _editorState,
-                          editable: _isEditingBody,
-                          placeholderText:
-                              'Start writing (English & Amharic / ፊደል)...',
-                          autoFocus: _isEditingBody && _requestBodyAutoFocus,
-                          notes: liveNotesForInternalLinks,
-                          onToggleTodoNode: _handleToggleTodoNode,
-                          onOpenInternalNote: (note) =>
-                              unawaited(_openInternalNote(note)),
-                          onOpenAmbiguousInternalLink:
-                              _openAmbiguousInternalLinkChooser,
-                          onMissingInternalLink: _handleMissingInternalLink,
-                          onOpenExternalUrl: _handleOpenExternalUrl,
-                          onTapBodyToEdit:
-                              _isEditingBody ? null : _enterBodyEditing,
+                        Builder(
+                          builder: (BuildContext shortcutContext) {
+                            final editorSurface = DaywellAppFlowyNoteEditor(
+                              key: ValueKey<EditorState>(_editorState),
+                              editorState: _editorState,
+                              editable: _isEditingBody,
+                              placeholderText:
+                                  'Start writing (English & Amharic / ፊደል)...',
+                              autoFocus:
+                                  _isEditingBody && _requestBodyAutoFocus,
+                              notes: liveNotesForInternalLinks,
+                              onToggleTodoNode: _handleToggleTodoNode,
+                              onOpenInternalNote: (note) =>
+                                  unawaited(_openInternalNote(note)),
+                              onOpenAmbiguousInternalLink:
+                                  _openAmbiguousInternalLinkChooser,
+                              onMissingInternalLink: _handleMissingInternalLink,
+                              onOpenExternalUrl: _handleOpenExternalUrl,
+                              onTapBodyToEdit:
+                                  _isEditingBody ? null : _enterBodyEditing,
+                            );
+                            if (!_isEditingBody) {
+                              return editorSurface;
+                            }
+                            final isApple =
+                                Theme.of(shortcutContext).platform ==
+                                        TargetPlatform.macOS ||
+                                    Theme.of(shortcutContext).platform ==
+                                        TargetPlatform.iOS;
+                            return CallbackShortcuts(
+                              bindings: <ShortcutActivator, VoidCallback>{
+                                const SingleActivator(
+                                  LogicalKeyboardKey.escape,
+                                ): _exitBodyEditing,
+                                SingleActivator(
+                                  LogicalKeyboardKey.keyS,
+                                  control: !isApple,
+                                  meta: isApple,
+                                  shift: true,
+                                ): () => unawaited(
+                                      _applyToolbarFormat(
+                                        NoteToolbarFormatAction.strikethrough,
+                                      ),
+                                    ),
+                                SingleActivator(
+                                  LogicalKeyboardKey.keyE,
+                                  control: !isApple,
+                                  meta: isApple,
+                                ): () => unawaited(
+                                      _applyToolbarFormat(
+                                        NoteToolbarFormatAction.inlineCode,
+                                      ),
+                                    ),
+                                SingleActivator(
+                                  LogicalKeyboardKey.keyL,
+                                  control: !isApple,
+                                  meta: isApple,
+                                  shift: true,
+                                ): _openInternalLinkPicker,
+                                SingleActivator(
+                                  LogicalKeyboardKey.keyK,
+                                  control: !isApple,
+                                  meta: isApple,
+                                  shift: true,
+                                ): _openExternalLinkDialog,
+                              },
+                              child: editorSurface,
+                            );
+                          },
                         ),
                         if (!isNewBlankDraft)
                           Padding(
@@ -5456,6 +5522,31 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
                                   _buildActiveInternalLinkChip(
                                     _toolbarSnapshot.activeInternalLinkTarget!,
                                     colorScheme,
+                                  ),
+                                  _buildToolbarActionButton(
+                                    icon: Icons.swap_horiz_rounded,
+                                    tooltip: 'Change internal link',
+                                    isSelected: false,
+                                    colorScheme: colorScheme,
+                                    semantic: semantic,
+                                    onPressed: _openInternalLinkPicker,
+                                  ),
+                                  _buildToolbarActionButton(
+                                    icon: Icons.link_off_rounded,
+                                    tooltip: 'Remove internal link',
+                                    isSelected: false,
+                                    colorScheme: colorScheme,
+                                    semantic: semantic,
+                                    onPressed: () => unawaited(
+                                      DaywellAppFlowyEditorCommands
+                                          .removeInternalLink(
+                                        _editorState,
+                                      ).then((_) {
+                                        if (mounted && !_isDisposed) {
+                                          _syncToolbarSnapshot();
+                                        }
+                                      }),
+                                    ),
                                   ),
                                 ],
                                 if (_toolbarSnapshot.activeExternalLinkUrl !=

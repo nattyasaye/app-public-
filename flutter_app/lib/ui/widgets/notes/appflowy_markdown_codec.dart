@@ -1401,9 +1401,15 @@ class _DaywellDeltaMarkdownEncoder extends Converter<Delta, String> {
     return buffer.toString();
   }
 
+  static String? _safeHref(Attributes attributes) {
+    final rawHref = attributes[BuiltInAttributeKey.href];
+    if (rawHref == null) return null;
+    return NoteMarkdownParser.sanitizeUrl(rawHref.toString());
+  }
+
   static bool _shouldWrapInternalLink(Attributes attributes, String text) {
     if (attributes[BuiltInAttributeKey.code] == true) return false;
-    if (attributes[BuiltInAttributeKey.href] != null) return false;
+    if (_safeHref(attributes) != null) return false;
     final target =
         attributes[DaywellAppFlowyMarkdownCodec.internalLinkAttributeKey];
     if (target is! String || target.trim().isEmpty) return false;
@@ -1453,7 +1459,7 @@ class _DaywellDeltaMarkdownEncoder extends Converter<Delta, String> {
     if (codeFence.isNotEmpty) {
       buffer.write(codeFence);
     }
-    if (attributes[BuiltInAttributeKey.href] != null) {
+    if (_safeHref(attributes) != null) {
       buffer.write('[');
     } else if (wrapInternalLink) {
       buffer.write('[[');
@@ -1467,9 +1473,9 @@ class _DaywellDeltaMarkdownEncoder extends Converter<Delta, String> {
     required bool wrapInternalLink,
   }) {
     final buffer = StringBuffer();
-    final href = attributes[BuiltInAttributeKey.href];
-    if (href != null) {
-      buffer.write(']($href)');
+    final safeHref = _safeHref(attributes);
+    if (safeHref != null) {
+      buffer.write(']($safeHref)');
     } else if (wrapInternalLink) {
       buffer.write(']]');
     }

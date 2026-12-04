@@ -55,6 +55,21 @@ class NoteBacklinkEntry {
   });
 }
 
+class NoteNonActiveLinkMatches {
+  final List<NoteEntity> archived;
+  final List<NoteEntity> trashed;
+
+  NoteNonActiveLinkMatches({
+    List<NoteEntity> archived = const <NoteEntity>[],
+    List<NoteEntity> trashed = const <NoteEntity>[],
+  })  : archived = List<NoteEntity>.unmodifiable(archived),
+        trashed = List<NoteEntity>.unmodifiable(trashed);
+
+  bool get hasArchived => archived.isNotEmpty;
+  bool get hasTrashed => trashed.isNotEmpty;
+  bool get isEmpty => archived.isEmpty && trashed.isEmpty;
+}
+
 class NoteLinksDomain {
   const NoteLinksDomain._();
 
@@ -214,6 +229,41 @@ class NoteLinksDomain {
       targetTitle: cleanTitle,
       normalizedKey: normalizedKey,
       matches: sorted,
+    );
+  }
+
+  /// Inspects archived and trashed notes matching [targetTitle] when active
+  /// resolution returns [NoteInternalLinkResolutionStatus.missing], enabling
+  /// safe read-only diagnostics without altering active-only link resolution.
+  static NoteNonActiveLinkMatches findNonActiveInternalLinkMatches(
+    String? targetTitle,
+    Iterable<NoteEntity> notes,
+  ) {
+    final normalizedKey = normalizeTitleKey(targetTitle);
+    if (normalizedKey.isEmpty) {
+      return NoteNonActiveLinkMatches();
+    }
+    final archived = <NoteEntity>[];
+    final trashed = <NoteEntity>[];
+    for (final note in notes) {
+      if (normalizeTitleKey(note.title) != normalizedKey) continue;
+      if (note.isTrashed) {
+        trashed.add(note);
+      } else if (note.isArchived) {
+        archived.add(note);
+      }
+    }
+    return NoteNonActiveLinkMatches(
+      archived: NoteDomainHelpers.sortNotes(
+        archived,
+        sortBy: NoteSortMode.recent,
+        pinFirst: false,
+      ),
+      trashed: NoteDomainHelpers.sortNotes(
+        trashed,
+        sortBy: NoteSortMode.recent,
+        pinFirst: false,
+      ),
     );
   }
 

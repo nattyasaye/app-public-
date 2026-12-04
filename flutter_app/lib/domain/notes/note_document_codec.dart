@@ -1194,9 +1194,15 @@ class NoteDocumentCodec {
     return buffer.toString();
   }
 
+  static String? _safeHref(Map<String, dynamic> attrs) {
+    final rawHref = attrs['href'];
+    if (rawHref == null) return null;
+    return NoteMarkdownParser.sanitizeUrl(rawHref.toString());
+  }
+
   static bool _shouldWrapInternalLink(Map<String, dynamic> attrs, String text) {
     if (attrs['code'] == true) return false;
-    if (attrs['href'] != null) return false;
+    if (_safeHref(attrs) != null) return false;
     final target = attrs[internalLinkAttributeKey];
     if (target is! String || target.trim().isEmpty) return false;
     return !(text.startsWith('[[') && text.endsWith(']]'));
@@ -1243,7 +1249,7 @@ class NoteDocumentCodec {
     if (codeFence.isNotEmpty) {
       buffer.write(codeFence);
     }
-    if (attrs['href'] != null) {
+    if (_safeHref(attrs) != null) {
       buffer.write('[');
     } else if (wrapInternalLink) {
       buffer.write('[[');
@@ -1257,9 +1263,9 @@ class NoteDocumentCodec {
     required bool wrapInternalLink,
   }) {
     final buffer = StringBuffer();
-    final href = attrs['href'];
-    if (href != null) {
-      buffer.write(']($href)');
+    final safeHref = _safeHref(attrs);
+    if (safeHref != null) {
+      buffer.write(']($safeHref)');
     } else if (wrapInternalLink) {
       buffer.write(']]');
     }
@@ -1582,21 +1588,27 @@ class NoteDocumentCodec {
       }
     }
 
+    String? lastContiguousAttrKey;
     for (final op in ops) {
       final text = op['insert'] as String? ?? '';
       final attrs = op['attributes'] as Map<String, dynamic>?;
       final isCode = attrs?['code'] == true;
       if (isCode) {
+        lastContiguousAttrKey = null;
         flushProseBuffer();
         continue;
       }
-      final href = attrs?['href'];
+      final safeHref =
+          attrs != null ? _safeHref(attrs) : null;
       final rawInternal = attrs?[internalLinkAttributeKey];
-      if (href == null && rawInternal is String && rawInternal.trim().isNotEmpty) {
+      if (safeHref == null &&
+          rawInternal is String &&
+          rawInternal.trim().isNotEmpty) {
         flushProseBuffer();
         final trimmed = rawInternal.trim();
         final key = NoteLinksDomain.normalizeTitleKey(trimmed);
-        if (key.isNotEmpty) {
+        if (key.isNotEmpty && lastContiguousAttrKey != key) {
+          lastContiguousAttrKey = key;
           out.add(
             ParsedNoteInternalLink(
               targetTitle: trimmed,
@@ -1607,6 +1619,7 @@ class NoteDocumentCodec {
         }
         continue;
       }
+      lastContiguousAttrKey = null;
       proseBuffer.write(text);
     }
 
