@@ -188,7 +188,6 @@ class _DaywellCodeBlockComponentBuilder extends BlockComponentBuilder {
     required this.backgroundColor,
     required this.borderColor,
     required this.textStyle,
-    super.configuration,
   });
 
   final Color backgroundColor;

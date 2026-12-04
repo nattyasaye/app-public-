@@ -26,10 +26,10 @@ class DaywellComponentThemes {
     );
   }
 
-  static CardTheme cardTheme({
+  static CardThemeData cardTheme({
     required DaywellSemanticColors semantic,
   }) {
-    return CardTheme(
+    return CardThemeData(
       color: semantic.card,
       surfaceTintColor: Colors.transparent,
       elevation: SharedDesignTokens.elevationNone,
@@ -174,11 +174,11 @@ class DaywellComponentThemes {
     );
   }
 
-  static DialogTheme dialogTheme({
+  static DialogThemeData dialogTheme({
     required DaywellSemanticColors semantic,
     required TextTheme textTheme,
   }) {
-    return DialogTheme(
+    return DialogThemeData(
       backgroundColor: semantic.elevated,
       surfaceTintColor: Colors.transparent,
       elevation: SharedDesignTokens.elevationHigh,

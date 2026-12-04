@@ -228,11 +228,13 @@ void _assertDocumentMatchesScenario(
     final hasUnderline = _flattenNodes(document.root.children).any((Node n) {
       final delta = n.delta;
       if (delta == null) return false;
-      return delta.any(
-        (Operation op) =>
-            op is TextInsert &&
-            op.attributes?[BuiltInAttributeKey.underline] == true,
-      );
+      for (final op in delta) {
+        if (op is TextInsert &&
+            op.attributes?[BuiltInAttributeKey.underline] == true) {
+          return true;
+        }
+      }
+      return false;
     });
     expect(hasUnderline, isTrue, reason: '[$label] Missing underline for $id');
     expect(encodedMarkdown, contains('<u>'));
