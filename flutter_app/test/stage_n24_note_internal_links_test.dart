@@ -342,7 +342,8 @@ void main() {
           'Updated context: [[Project Roadmap]], [[Weekly Review]], [[Does Not Exist]].',
         );
         final tx = dailyEditor.transaction;
-        for (final node in dailyEditor.document.root.children.toList().reversed) {
+        for (final node
+            in dailyEditor.document.root.children.toList().reversed) {
           tx.deleteNode(node);
         }
         final nodes = nextDoc.root.children.toList();
@@ -391,7 +392,9 @@ void main() {
         await tester.tap(find.text('Sprint Checklist'));
         await tester.pumpAndSettle();
         expect(
-            find.text('Sprint Checklist', findRichText: true), findsOneWidget);
+          find.text('Sprint Checklist', findRichText: true),
+          findsOneWidget,
+        );
 
         // Enter inline editing and verify Internal note link toolbar button inserts [[]]
         await tester.tap(find.text('Edit text'));

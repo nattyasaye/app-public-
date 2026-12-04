@@ -387,7 +387,8 @@ const cents = 4200;
           '- [x] Unsaved edited item [[Next Note]]',
         );
         final tx = editorState.transaction;
-        for (final node in editorState.document.root.children.toList().reversed) {
+        for (final node
+            in editorState.document.root.children.toList().reversed) {
           tx.deleteNode(node);
         }
         final nodes = nextDoc.root.children.toList();

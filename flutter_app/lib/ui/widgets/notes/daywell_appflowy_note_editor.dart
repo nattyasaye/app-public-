@@ -189,7 +189,8 @@ class DaywellAppFlowyEditorCommands {
         startNode != null && startNode.type == TodoListBlockKeys.type
             ? NoteChecklistLineStatus(
                 lineIndex: _todoNodeOrderIndex(editorState.document, startNode),
-                checked: startNode.attributes[TodoListBlockKeys.checked] == true,
+                checked:
+                    startNode.attributes[TodoListBlockKeys.checked] == true,
               )
             : null;
 
@@ -425,8 +426,9 @@ class DaywellAppFlowyEditorCommands {
       final node = nodes[i];
       final delta = node.delta;
       if (delta == null) continue;
-      final start =
-          listEquals(node.path, selection.start.path) ? selection.start.offset : 0;
+      final start = listEquals(node.path, selection.start.path)
+          ? selection.start.offset
+          : 0;
       final end = listEquals(node.path, selection.end.path)
           ? selection.end.offset
           : delta.length;
@@ -465,8 +467,9 @@ class DaywellAppFlowyEditorCommands {
     for (final node in nodes) {
       final delta = node.delta;
       if (delta == null) continue;
-      final start =
-          listEquals(node.path, selection.start.path) ? selection.start.offset : 0;
+      final start = listEquals(node.path, selection.start.path)
+          ? selection.start.offset
+          : 0;
       final end = listEquals(node.path, selection.end.path)
           ? selection.end.offset
           : delta.length;
@@ -693,11 +696,11 @@ class DaywellAppFlowyEditorCommands {
   }
 
   static bool _hasInternalLinkAttrInRange(Delta delta, int start, int end) {
+    const key = DaywellAppFlowyMarkdownCodec.internalLinkAttributeKey;
     final slice = delta.slice(start, end);
     for (final op in slice) {
       if (op is TextInsert) {
-        final target =
-            op.attributes?[DaywellAppFlowyMarkdownCodec.internalLinkAttributeKey];
+        final target = op.attributes?[key];
         if (target is String && target.trim().isNotEmpty) {
           return true;
         }

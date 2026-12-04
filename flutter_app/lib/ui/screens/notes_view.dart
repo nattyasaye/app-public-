@@ -3611,7 +3611,9 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
         .toList();
   }
 
-  Future<void> _handleOpenActiveInternalLinkFromToolbar(String targetTitle) async {
+  Future<void> _handleOpenActiveInternalLinkFromToolbar(
+    String targetTitle,
+  ) async {
     final resolution = NoteLinksDomain.resolveInternalLink(
       targetTitle,
       _buildLiveNotesForInternalLinks(),

@@ -382,7 +382,8 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(
-          repo.store['note-rich']?.content.contains('- [x] Verify link [[Project Roadmap]]'),
+          repo.store['note-rich']?.content
+              .contains('- [x] Verify link [[Project Roadmap]]'),
           isTrue,
         );
         expect(
