@@ -60,8 +60,8 @@ List<String> _collectInternalLinkTargets(Document document) {
     if (delta == null) continue;
     for (final op in delta) {
       if (op is TextInsert) {
-        final target =
-            op.attributes?[DaywellAppFlowyMarkdownCodec.internalLinkAttributeKey];
+        const linkKey = DaywellAppFlowyMarkdownCodec.internalLinkAttributeKey;
+        final target = op.attributes?[linkKey];
         if (target is String && target.isNotEmpty) {
           targets.add(target);
         }
@@ -152,9 +152,8 @@ void _assertDocumentMatchesScenario(
     final delta = node.delta;
     if (delta == null) continue;
     for (final op in delta) {
-      if (op is TextInsert &&
-          op.attributes?[DaywellAppFlowyMarkdownCodec.internalLinkAttributeKey] !=
-              null) {
+      const linkKey = DaywellAppFlowyMarkdownCodec.internalLinkAttributeKey;
+      if (op is TextInsert && op.attributes?[linkKey] != null) {
         expect(
           op.attributes?[BuiltInAttributeKey.href],
           isNull,
@@ -285,12 +284,14 @@ void _assertDocumentMatchesScenario(
 
 void main() {
   final corpusPayload = _loadExchangeCorpus();
-  final scenarios =
-      (corpusPayload['scenarios'] as List<dynamic>).cast<Map<String, dynamic>>();
+  final rawScenarios = corpusPayload['scenarios'] as List<dynamic>;
+  final scenarios = rawScenarios.cast<Map<String, dynamic>>();
 
-  group('Stage N6B.4 — Flutter <-> Web Markdown Interoperability (Flutter Side)',
+  group(
+      'Stage N6B.4 — Flutter <-> Web Markdown Interoperability (Flutter Side)',
       () {
-    test('1. Verifies Flutter canonical Markdown matches shared exchange corpus',
+    test(
+        '1. Verifies Flutter canonical Markdown matches shared exchange corpus',
         () {
       expect(scenarios.length, 12);
 
@@ -322,7 +323,8 @@ void main() {
       for (final scenario in scenarios) {
         final id = scenario['id'] as String;
         final webMd = scenario['webSerializedMarkdown'] as String;
-        final expectedFlutterMd = scenario['flutterCanonicalMarkdown'] as String;
+        final expectedFlutterMd =
+            scenario['flutterCanonicalMarkdown'] as String;
 
         final docFromWeb1 = DaywellAppFlowyMarkdownCodec.decode(webMd);
         final flutterFromWebMd1 =
@@ -353,7 +355,8 @@ void main() {
           expect(
             nextMd,
             flutterFromWebMd1,
-            reason: 'Repeated Web<->Flutter exchange drifted at hop $hop for $id',
+            reason:
+                'Repeated Web<->Flutter exchange drifted at hop $hop for $id',
           );
           expect(
             _snapshotNodes(nextDoc.root.children),
@@ -381,7 +384,8 @@ void main() {
       expect(todos[1].delta?.toPlainText(), 'Open item');
 
       // Regression 2: 2-digit ordered list nested indentation (`10. ` -> 4 spaces)
-      const orderedTen = '10. Tenth item\n    1. Nested item\n11. Eleventh item';
+      const orderedTen =
+          '10. Tenth item\n    1. Nested item\n11. Eleventh item';
       final orderedDoc = DaywellAppFlowyMarkdownCodec.decode(orderedTen);
       expect(orderedDoc.root.children.length, 2);
       expect(orderedDoc.root.children[0].children.length, 1);
@@ -395,9 +399,9 @@ void main() {
       const webEntities =
           'Compare a &lt; b and c &gt; d with AT&amp;T, <u>x &lt; y</u>, [A &lt; B](https://example.org), and `&lt;raw&gt;`.';
       final entityDoc = DaywellAppFlowyMarkdownCodec.decode(webEntities);
-      final ops =
-          entityDoc.root.children.single.delta!.whereType<TextInsert>().toList();
-      final fullPlain = entityDoc.root.children.single.delta!.toPlainText();
+      final delta = entityDoc.root.children.single.delta!;
+      final ops = delta.whereType<TextInsert>().toList();
+      final fullPlain = delta.toPlainText();
       expect(
         fullPlain,
         'Compare a < b and c > d with AT&T, x < y, A < B, and &lt;raw&gt;.',
@@ -406,6 +410,23 @@ void main() {
         (TextInsert op) => op.attributes?[BuiltInAttributeKey.code] == true,
       );
       expect(codeOp.text, '&lt;raw&gt;');
+
+      // Regression 4: Multi-table Web payload (header-only + piped/empty cells)
+      final multiTableScenario = scenarios.firstWhere(
+        (Map<String, dynamic> s) =>
+            s['id'] == 'tables_with_pipes_empty_cells_and_links',
+      );
+      final multiTableDoc = DaywellAppFlowyMarkdownCodec.decode(
+        multiTableScenario['webSerializedMarkdown'] as String,
+      );
+      final tables = multiTableDoc.root.children
+          .where((Node n) => n.type == TableBlockKeys.type)
+          .toList();
+      expect(tables.length, 2);
+      expect(tables[0].attributes[TableBlockKeys.colsLen], 2);
+      expect(tables[0].attributes[TableBlockKeys.rowsLen], 1);
+      expect(tables[1].attributes[TableBlockKeys.colsLen], 3);
+      expect(tables[1].attributes[TableBlockKeys.rowsLen], 3);
     });
   });
 }

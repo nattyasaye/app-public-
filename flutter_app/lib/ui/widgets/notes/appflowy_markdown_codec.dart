@@ -600,11 +600,19 @@ class DaywellAppFlowyMarkdownCodec {
       var text = prose.toString();
       text = text.replaceAllMapped(_backslashInternalLinkRe, (Match m) {
         final inner = m.group(1) ?? '';
-        return '[[${inner.replaceAllMapped(_escapedSpecialsInLinkRe, (Match e) => e.group(1) ?? '')}]]';
+        final clean = inner.replaceAllMapped(
+          _escapedSpecialsInLinkRe,
+          (Match e) => e.group(1) ?? '',
+        );
+        return '[[$clean]]';
       });
       text = text.replaceAllMapped(_internalLinkRe, (Match m) {
         final inner = m.group(1) ?? '';
-        return '[[${inner.replaceAllMapped(_escapedSpecialsInLinkRe, (Match e) => e.group(1) ?? '')}]]';
+        final clean = inner.replaceAllMapped(
+          _escapedSpecialsInLinkRe,
+          (Match e) => e.group(1) ?? '',
+        );
+        return '[[$clean]]';
       });
       buffer.write(text);
       prose.clear();
@@ -1314,7 +1322,10 @@ class _DaywellMarkdownTableParser extends CustomMarkdownParser {
     final headerCells = (thead?.children ?? const <md.Node>[])
         .whereType<md.Element>()
         .where((md.Element e) => e.tag == 'tr')
-        .expand((md.Element tr) => (tr.children ?? const <md.Node>[]).whereType<md.Element>())
+        .expand(
+          (md.Element tr) =>
+              (tr.children ?? const <md.Node>[]).whereType<md.Element>(),
+        )
         .where((md.Element cell) => cell.tag == 'th' || cell.tag == 'td')
         .toList();
 
@@ -1534,7 +1545,8 @@ class _DaywellDocumentMarkdownEncoder {
 
       case DaywellAppFlowyMarkdownCodec.codeBlockType:
         final language = (node.attributes['language'] as String? ?? '').trim();
-        var code = (node.delta ?? Delta()).toPlainText().replaceAll('\r\n', '\n');
+        final rawCode = (node.delta ?? Delta()).toPlainText();
+        var code = rawCode.replaceAll('\r\n', '\n');
         if (code.endsWith('\n')) {
           code = code.substring(0, code.length - 1);
         }
@@ -1581,7 +1593,7 @@ class _DaywellDocumentMarkdownEncoder {
         var cellText = '';
         if (cellNode != null && cellNode.children.isNotEmpty) {
           cellText = cellNode.children
-              .map((Node child) => _deltaEncoder.convert(child.delta ?? Delta()))
+              .map((Node c) => _deltaEncoder.convert(c.delta ?? Delta()))
               .join(' ')
               .replaceAll('\n', ' ')
               .trim();

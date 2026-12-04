@@ -60,8 +60,8 @@ List<String> _collectInternalLinkTargets(Document document) {
     if (delta == null) continue;
     for (final op in delta) {
       if (op is TextInsert) {
-        final target =
-            op.attributes?[DaywellAppFlowyMarkdownCodec.internalLinkAttributeKey];
+        const key = DaywellAppFlowyMarkdownCodec.internalLinkAttributeKey;
+        final target = op.attributes?[key];
         if (target is String && target.isNotEmpty) {
           targets.add(target);
         }
@@ -111,11 +111,12 @@ List<Map<String, Object?>> _snapshotNodes(List<Node> nodes) {
 
 void main() {
   final interopPayload = _loadInteropFixtures();
-  final fixtures =
-      (interopPayload['fixtures'] as List<dynamic>).cast<Map<String, dynamic>>();
+  final rawFixtures = interopPayload['fixtures'] as List<dynamic>;
+  final fixtures = rawFixtures.cast<Map<String, dynamic>>();
 
   group('Stage N6B.2 — AppFlowy Markdown Codec', () {
-    test('decodes, preserves semantics, and round-trips all shared N6B fixtures',
+    test(
+        'decodes, preserves semantics, and round-trips all shared N6B fixtures',
         () {
       expect(fixtures, isNotEmpty);
 
@@ -127,8 +128,12 @@ void main() {
         final doc2 = DaywellAppFlowyMarkdownCodec.decode(roundTripped1);
         final roundTripped2 = DaywellAppFlowyMarkdownCodec.encode(doc2);
 
-        // Idempotence: repeated Markdown -> Document -> Markdown conversions do not drift.
-        expect(roundTripped2, roundTripped1, reason: 'Idempotence failed for $id');
+        // Idempotence: repeated conversions do not drift.
+        expect(
+          roundTripped2,
+          roundTripped1,
+          reason: 'Idempotence failed for $id',
+        );
         expect(
           _snapshotNodes(doc2.root.children),
           _snapshotNodes(doc1.root.children),
@@ -233,8 +238,9 @@ void main() {
           final expectedCodes =
               (fixture['expectedCodeBlocks'] as List<dynamic>)
                   .cast<Map<String, dynamic>>();
+          const codeType = DaywellAppFlowyMarkdownCodec.codeBlockType;
           final actualCodes = _flattenNodes(doc1.root.children)
-              .where((Node n) => n.type == DaywellAppFlowyMarkdownCodec.codeBlockType)
+              .where((Node n) => n.type == codeType)
               .map(
                 (Node n) => <String, String>{
                   'language': (n.attributes['language'] as String?) ?? '',
@@ -242,12 +248,17 @@ void main() {
                 },
               )
               .toList();
-          expect(actualCodes, expectedCodes, reason: 'Code block mismatch for $id');
+          expect(
+            actualCodes,
+            expectedCodes,
+            reason: 'Code block mismatch for $id',
+          );
         }
       }
     });
 
-    test('preserves every supported Markdown structure individually and across 4 round-trips',
+    test(
+        'preserves every supported Markdown structure individually and across 4 round-trips',
         () {
       const source = '''
 # Heading 1
@@ -318,7 +329,10 @@ See [[Weekly Plan]] and **[[Sprint Goals]]**.
       expect(firstNormalized, contains('<u>underlined</u>'));
       expect(firstNormalized, contains('~~strikethrough~~'));
       expect(firstNormalized, contains('`inline_code`'));
-      expect(firstNormalized, contains('[Daywell](https://daywell.example/path)'));
+      expect(
+        firstNormalized,
+        contains('[Daywell](https://daywell.example/path)'),
+      );
       expect(firstNormalized, contains('- [ ] Unchecked item'));
       expect(firstNormalized, contains('- [x] Checked item'));
       expect(firstNormalized, contains('> Quoted line one\n> Quoted line two'));
@@ -329,7 +343,8 @@ See [[Weekly Plan]] and **[[Sprint Goals]]**.
       expect(firstNormalized, contains('**[[Sprint Goals]]**'));
     });
 
-    test('keeps [[Note Title]] identifiable as Daywell link (never plain text or href) and ignores code tokens',
+    test(
+        'keeps [[Note Title]] identifiable as Daywell link (never plain text or href) and ignores code tokens',
         () {
       const markdown =
           'Link [[የቤተሰብ በጀት]], bold **[[Q4 Goals]]**, external [Site](https://example.org), inline `` `[[NotALink]]` `` and `[[Literal]]`.';
@@ -338,10 +353,9 @@ See [[Weekly Plan]] and **[[Sprint Goals]]**.
       final p = doc.root.children.single;
       final ops = p.delta!.whereType<TextInsert>().toList();
 
+      const linkKey = DaywellAppFlowyMarkdownCodec.internalLinkAttributeKey;
       final internalOps = ops.where(
-        (TextInsert op) =>
-            op.attributes?[DaywellAppFlowyMarkdownCodec.internalLinkAttributeKey] !=
-            null,
+        (TextInsert op) => op.attributes?[linkKey] != null,
       );
       expect(internalOps.length, 2);
       expect(
@@ -379,7 +393,8 @@ See [[Weekly Plan]] and **[[Sprint Goals]]**.
       expect(encoded, contains('`[[Literal]]`'));
     });
 
-    test('handles checklists (* [X], - [ ], nested) and preserves state across round-trips',
+    test(
+        'handles checklists (* [X], - [ ], nested) and preserves state across round-trips',
         () {
       const markdown = '''
 * [X] Uppercase checked item
@@ -401,10 +416,14 @@ See [[Weekly Plan]] and **[[Sprint Goals]]**.
       expect(out, contains('  - [x] Nested checked child'));
 
       final doc2 = DaywellAppFlowyMarkdownCodec.decode(out);
-      expect(_snapshotNodes(doc2.root.children), _snapshotNodes(doc1.root.children));
+      expect(
+        _snapshotNodes(doc2.root.children),
+        _snapshotNodes(doc1.root.children),
+      );
     });
 
-    test('handles code backtick edges, GFM table pipes, and header-only tables safely',
+    test(
+        'handles code backtick edges, GFM table pipes, and header-only tables safely',
         () {
       const markdown = '''
 Inline ``a ` b`` and ``` ``nested`` ```.
@@ -429,7 +448,10 @@ final x = 1;
       final encoded2 = DaywellAppFlowyMarkdownCodec.encode(doc2);
 
       expect(encoded2, encoded1);
-      expect(_snapshotNodes(doc2.root.children), _snapshotNodes(doc1.root.children));
+      expect(
+        _snapshotNodes(doc2.root.children),
+        _snapshotNodes(doc1.root.children),
+      );
 
       final tables = doc1.root.children
           .where((Node n) => n.type == TableBlockKeys.type)
@@ -439,7 +461,8 @@ final x = 1;
       expect(tables[1].attributes[TableBlockKeys.rowsLen], 2);
     });
 
-    test('handles empty, whitespace, Amharic/Ge\'ez, and malformed/unsupported inputs safely',
+    test(
+        'handles empty, whitespace, Amharic/Ge\'ez, and malformed/unsupported inputs safely',
         () {
       for (final blank in <String>['', '   ', '\n\n\t\r\n']) {
         final doc = DaywellAppFlowyMarkdownCodec.decode(blank);
