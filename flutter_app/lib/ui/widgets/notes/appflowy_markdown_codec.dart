@@ -119,6 +119,12 @@ class DaywellAppFlowyTheme {
       }
     }
 
+    final codeBlockBuilder = _DaywellCodeBlockComponentBuilder(
+      backgroundColor: colors.surfaceSubtle,
+      borderColor: colors.border,
+      textStyle: DaywellTypography.mono(color: colors.textPrimary),
+    );
+
     return <String, BlockComponentBuilder>{
       ...standardBlockComponentBuilderMap,
       HeadingBlockKeys.type: HeadingBlockComponentBuilder(
@@ -171,12 +177,7 @@ class DaywellAppFlowyTheme {
           borderHoverColor: colorScheme.primary,
         ),
       ),
-      DaywellAppFlowyMarkdownCodec.codeBlockType:
-          _DaywellCodeBlockComponentBuilder(
-        backgroundColor: colors.surfaceSubtle,
-        borderColor: colors.border,
-        textStyle: DaywellTypography.mono(color: colors.textPrimary),
-      ),
+      DaywellAppFlowyMarkdownCodec.codeBlockType: codeBlockBuilder,
     };
   }
 }
@@ -209,8 +210,9 @@ class _DaywellCodeBlockComponentBuilder extends BlockComponentBuilder {
       actionTrailingBuilder: (
         BuildContext context,
         BlockComponentActionState state,
-      ) =>
-          actionTrailingBuilder(blockComponentContext, state),
+      ) {
+        return actionTrailingBuilder(blockComponentContext, state);
+      },
     );
   }
 
@@ -293,10 +295,10 @@ class _DaywellCodeBlockComponentWidgetState
         placeholderText: ' ',
         textSpanDecorator: (TextSpan textSpan) =>
             textSpan.updateTextStyle(widget.textStyle),
-        placeholderTextSpanDecorator: (TextSpan textSpan) =>
-            textSpan.updateTextStyle(
-          placeholderTextStyleWithTextSpan(textSpan: textSpan),
-        ),
+        placeholderTextSpanDecorator: (TextSpan textSpan) {
+          final style = placeholderTextStyleWithTextSpan(textSpan: textSpan);
+          return textSpan.updateTextStyle(style);
+        },
         textDirection: textDirection,
         cursorColor: editorState.editorStyle.cursorColor,
         selectionColor: editorState.editorStyle.selectionColor,
@@ -545,10 +547,8 @@ class DaywellAppFlowyMarkdownCodec {
           continue;
         }
         blankRun = 0;
-        out.add(_normalizeLineOutsideCodeSpans(line).replaceFirst(
-          RegExp(r'[ \t]+$'),
-          '',
-        ));
+        final normalized = _normalizeLineOutsideCodeSpans(line);
+        out.add(normalized.replaceFirst(RegExp(r'[ \t]+$'), ''));
       } else {
         out.add(line);
         final closeRe = RegExp('^ {0,3}$fenceChar{$fenceLen,}\\s*\$');
@@ -970,10 +970,11 @@ class _DaywellMarkdownCodeBlockParser extends CustomMarkdownParser {
     if (children == null || children.isEmpty) {
       return const <Node>[];
     }
-    final codeElement = children.whereType<md.Element>().firstWhere(
-          (md.Element e) => e.tag == 'code',
-          orElse: () => md.Element.empty(''),
-        );
+    final elements = children.whereType<md.Element>();
+    final codeElement = elements.firstWhere(
+      (md.Element e) => e.tag == 'code',
+      orElse: () => md.Element.empty(''),
+    );
     if (codeElement.tag != 'code') {
       return const <Node>[];
     }
@@ -1184,8 +1185,7 @@ class _DaywellMarkdownOrderedListParser extends CustomMarkdownParser {
       return const <Node>[];
     }
     final startAttr = element.attributes['start'];
-    var nextNumber =
-        startAttr != null ? (int.tryParse(startAttr) ?? 1) : 1;
+    var nextNumber = startAttr != null ? (int.tryParse(startAttr) ?? 1) : 1;
 
     final result = <Node>[];
     for (final child in element.children ?? const <md.Node>[]) {

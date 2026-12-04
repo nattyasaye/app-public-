@@ -260,9 +260,8 @@ void _assertDocumentMatchesScenario(
   }
 
   if (scenario['requiresCodeBlock'] == true) {
-    final expectedCodes =
-        (scenario['expectedCodeBlocks'] as List<dynamic>)
-            .cast<Map<String, dynamic>>();
+    final expectedCodes = (scenario['expectedCodeBlocks'] as List<dynamic>)
+        .cast<Map<String, dynamic>>();
     final actualCodes = _flattenNodes(document.root.children)
         .where(
           (Node n) => n.type == DaywellAppFlowyMarkdownCodec.codeBlockType,

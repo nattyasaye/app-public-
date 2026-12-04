@@ -218,10 +218,9 @@ void main() {
           );
           final expectedHeaders =
               (fixture['expectedTableHeaders'] as List<dynamic>).cast<String>();
-          final expectedRows =
-              (fixture['expectedTableRows'] as List<dynamic>)
-                  .map((dynamic row) => (row as List<dynamic>).cast<String>())
-                  .toList();
+          final expectedRows = (fixture['expectedTableRows'] as List<dynamic>)
+              .map((dynamic row) => (row as List<dynamic>).cast<String>())
+              .toList();
           expect(
             tableNode.attributes[TableBlockKeys.colsLen],
             expectedHeaders.length,
@@ -235,9 +234,8 @@ void main() {
         }
 
         if (fixture['requiresCodeBlock'] == true) {
-          final expectedCodes =
-              (fixture['expectedCodeBlocks'] as List<dynamic>)
-                  .cast<Map<String, dynamic>>();
+          final expectedCodes = (fixture['expectedCodeBlocks'] as List<dynamic>)
+              .cast<Map<String, dynamic>>();
           const codeType = DaywellAppFlowyMarkdownCodec.codeBlockType;
           final actualCodes = _flattenNodes(doc1.root.children)
               .where((Node n) => n.type == codeType)
@@ -359,12 +357,7 @@ See [[Weekly Plan]] and **[[Sprint Goals]]**.
       );
       expect(internalOps.length, 2);
       expect(
-        internalOps
-            .map(
-              (TextInsert op) => op.attributes![
-                  DaywellAppFlowyMarkdownCodec.internalLinkAttributeKey],
-            )
-            .toList(),
+        internalOps.map((TextInsert op) => op.attributes![linkKey]).toList(),
         <String>['የቤተሰብ በጀት', 'Q4 Goals'],
       );
 
