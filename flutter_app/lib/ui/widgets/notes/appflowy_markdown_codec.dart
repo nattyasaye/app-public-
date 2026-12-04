@@ -567,8 +567,8 @@ class DaywellAppFlowyMarkdownCodec {
 
   static int _findClosingBackticks(String line, int startIndex) {
     var runLen = 0;
-    while (startIndex + runLen < line.length &&
-        line[startIndex + runLen] == '`') {
+    while (
+        startIndex + runLen < line.length && line[startIndex + runLen] == '`') {
       runLen += 1;
     }
     var idx = startIndex + runLen;
@@ -734,9 +734,8 @@ class _DaywellDeltaMarkdownDecoder extends Converter<String, Delta>
     _delta.add(
       TextInsert(
         decoded,
-        attributes: _attributes.isEmpty
-            ? null
-            : <String, dynamic>{..._attributes},
+        attributes:
+            _attributes.isEmpty ? null : <String, dynamic>{..._attributes},
       ),
     );
   }
