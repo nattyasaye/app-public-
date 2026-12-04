@@ -1521,8 +1521,9 @@ class _CalendarViewState extends State<CalendarView> {
     return Padding(
       padding: const EdgeInsets.only(bottom: SharedDesignTokens.spacingSm),
       child: DaywellCard(
-        borderColor:
-            multiDay.isMultiDay ? colorScheme.primary.withOpacity(0.45) : null,
+        borderColor: multiDay.isMultiDay
+            ? colorScheme.primary.withValues(alpha: 0.45)
+            : null,
         onTap: () => unawaited(_showEventFormModal(existing: ev)),
         padding: const EdgeInsets.all(SharedDesignTokens.spacingCompact),
         child: Row(

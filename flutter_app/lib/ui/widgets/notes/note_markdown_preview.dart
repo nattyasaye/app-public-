@@ -471,7 +471,7 @@ class NoteMarkdownPreview extends StatelessWidget {
                 borderRadius:
                     BorderRadius.circular(SharedDesignTokens.radiusSm),
                 border: Border.all(
-                  color: colorScheme.primary.withOpacity(0.35),
+                  color: colorScheme.primary.withValues(alpha: 0.35),
                 ),
               ),
               child: Row(
@@ -544,7 +544,7 @@ class NoteMarkdownPreview extends StatelessWidget {
                 borderRadius:
                     BorderRadius.circular(SharedDesignTokens.radiusSm),
                 border: Border.all(
-                  color: semantic.warning.withOpacity(0.45),
+                  color: semantic.warning.withValues(alpha: 0.45),
                 ),
               ),
               child: Row(

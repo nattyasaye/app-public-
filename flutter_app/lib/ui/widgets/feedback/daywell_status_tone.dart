@@ -33,7 +33,7 @@ class DaywellStatusTonePalette {
         return DaywellStatusTonePalette(
           background: semantic.infoContainer,
           foreground: semantic.onInfoContainer,
-          border: semantic.onInfoContainer.withOpacity(0.24),
+          border: semantic.onInfoContainer.withValues(alpha: 0.24),
           defaultIcon: Icons.info_outline,
           semanticPrefix: 'Info',
         );
@@ -41,7 +41,7 @@ class DaywellStatusTonePalette {
         return DaywellStatusTonePalette(
           background: semantic.successContainer,
           foreground: semantic.onSuccessContainer,
-          border: semantic.onSuccessContainer.withOpacity(0.24),
+          border: semantic.onSuccessContainer.withValues(alpha: 0.24),
           defaultIcon: Icons.check_circle_outline,
           semanticPrefix: 'Success',
         );
@@ -49,7 +49,7 @@ class DaywellStatusTonePalette {
         return DaywellStatusTonePalette(
           background: semantic.warningContainer,
           foreground: semantic.onWarningContainer,
-          border: semantic.onWarningContainer.withOpacity(0.28),
+          border: semantic.onWarningContainer.withValues(alpha: 0.28),
           defaultIcon: Icons.warning_amber_rounded,
           semanticPrefix: 'Warning',
         );
@@ -57,7 +57,7 @@ class DaywellStatusTonePalette {
         return DaywellStatusTonePalette(
           background: semantic.errorContainer,
           foreground: semantic.onErrorContainer,
-          border: semantic.onErrorContainer.withOpacity(0.28),
+          border: semantic.onErrorContainer.withValues(alpha: 0.28),
           defaultIcon: Icons.error_outline,
           semanticPrefix: 'Error',
         );

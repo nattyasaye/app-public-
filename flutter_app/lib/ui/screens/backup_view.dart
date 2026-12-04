@@ -447,7 +447,7 @@ class _BackupViewState extends State<BackupView> {
               // 1. Offline Privacy & Current Data Summary
               DaywellCard(
                 color: colorScheme.primaryContainer,
-                borderColor: colorScheme.primary.withOpacity(0.24),
+                borderColor: colorScheme.primary.withValues(alpha: 0.24),
                 borderRadius: SharedDesignTokens.radiusXl,
                 padding: const EdgeInsets.all(SharedDesignTokens.spacingMd),
                 child: Column(

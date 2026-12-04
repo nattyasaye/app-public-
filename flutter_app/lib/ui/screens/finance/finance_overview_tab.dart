@@ -100,10 +100,10 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
       children: [
         // 1. Available to Spend Hero Card
         DaywellCard(
-          color: colorScheme.primaryContainer.withOpacity(0.42),
+          color: colorScheme.primaryContainer.withValues(alpha: 0.42),
           borderColor:
               (state.isShortfall ? semantic.error : colorScheme.primary)
-                  .withOpacity(0.32),
+                  .withValues(alpha: 0.32),
           padding: const EdgeInsets.all(SharedDesignTokens.spacingMd),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,

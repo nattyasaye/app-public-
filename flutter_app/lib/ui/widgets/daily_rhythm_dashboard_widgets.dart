@@ -225,9 +225,9 @@ class _DailyRhythmDashboardCardState extends State<DailyRhythmDashboardCard> {
               borderRadius: BorderRadius.circular(SharedDesignTokens.radiusLg),
               border: Border.all(
                 color: overview.isDayQualified
-                    ? semantic.success.withOpacity(0.35)
+                    ? semantic.success.withValues(alpha: 0.35)
                     : overview.financeNeedsReconfirmation
-                        ? semantic.warning.withOpacity(0.45)
+                        ? semantic.warning.withValues(alpha: 0.45)
                         : semantic.border,
               ),
             ),
@@ -422,7 +422,7 @@ class _DailyRhythmDashboardCardState extends State<DailyRhythmDashboardCard> {
                   title: 'Finance',
                   icon: Icons.account_balance_wallet_outlined,
                   highlightBackground: overview.financeNeedsReconfirmation
-                      ? semantic.warningContainer.withOpacity(0.45)
+                      ? semantic.warningContainer.withValues(alpha: 0.45)
                       : null,
                   badgeLabel: overview.financeComplete
                       ? 'Closed'

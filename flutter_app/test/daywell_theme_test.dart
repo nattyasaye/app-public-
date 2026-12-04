@@ -14,9 +14,9 @@ double _relativeLuminance(Color color) {
         : math.pow((c + 0.055) / 1.055, 2.4).toDouble();
   }
 
-  return 0.2126 * linearize(color.red) +
-      0.7152 * linearize(color.green) +
-      0.0722 * linearize(color.blue);
+  return 0.2126 * linearize((color.r * 255.0).round() & 0xff) +
+      0.7152 * linearize((color.g * 255.0).round() & 0xff) +
+      0.0722 * linearize((color.b * 255.0).round() & 0xff);
 }
 
 double _contrastRatio(Color fg, Color bg) {

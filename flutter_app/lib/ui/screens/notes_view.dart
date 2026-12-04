@@ -2130,11 +2130,13 @@ class _NotesViewState extends State<NotesView> {
     return DaywellCard(
       padding: EdgeInsets.zero,
       borderRadius: SharedDesignTokens.radiusLg,
-      color: isSelected ? colorScheme.primaryContainer.withOpacity(0.45) : null,
+      color: isSelected
+          ? colorScheme.primaryContainer.withValues(alpha: 0.45)
+          : null,
       borderColor: isSelected
           ? colorScheme.primary
           : isPinnedActive
-              ? colorScheme.primary.withOpacity(0.45)
+              ? colorScheme.primary.withValues(alpha: 0.45)
               : semantic.border,
       onTap: note.isTrashed
           ? () => _promptRestoreTrashedNote(note)
@@ -3909,7 +3911,7 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface> {
       materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
       visualDensity: VisualDensity.compact,
       backgroundColor: semantic.transferContainer,
-      side: BorderSide(color: semantic.transfer.withOpacity(0.25)),
+      side: BorderSide(color: semantic.transfer.withValues(alpha: 0.25)),
       deleteIconColor: semantic.onTransferContainer,
       label: Text(
         '#$tag',
@@ -4093,7 +4095,7 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface> {
             borderRadius: BorderRadius.circular(SharedDesignTokens.radiusSm),
             border: Border.all(
               color: _saveStatus == 'Save failed'
-                  ? colorScheme.error.withOpacity(0.4)
+                  ? colorScheme.error.withValues(alpha: 0.4)
                   : semantic.border,
             ),
           ),

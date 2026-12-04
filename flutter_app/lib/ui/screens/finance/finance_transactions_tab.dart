@@ -956,7 +956,7 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
                     vertical: 2,
                   ),
                   decoration: BoxDecoration(
-                    color: semantic.textMuted.withOpacity(0.12),
+                    color: semantic.textMuted.withValues(alpha: 0.12),
                     borderRadius: BorderRadius.circular(
                       SharedDesignTokens.radiusSm,
                     ),

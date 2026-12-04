@@ -845,7 +845,7 @@ class _SafeHarborSummaryCardState extends State<_SafeHarborSummaryCard> {
       color: colorScheme.primaryContainer,
       borderColor:
           (financeState.isShortfall ? semantic.error : colorScheme.primary)
-              .withOpacity(0.25),
+              .withValues(alpha: 0.25),
       elevation: SharedDesignTokens.elevationLow,
       borderRadius: SharedDesignTokens.radiusLg,
       padding: const EdgeInsets.all(SharedDesignTokens.spacingMd),
@@ -861,7 +861,7 @@ class _SafeHarborSummaryCardState extends State<_SafeHarborSummaryCard> {
               Text(
                 'AVAILABLE TO SPEND',
                 style: DaywellTypography.label(
-                  color: onContainer.withOpacity(0.85),
+                  color: onContainer.withValues(alpha: 0.85),
                 ).copyWith(letterSpacing: 1.0),
               ),
               Wrap(
@@ -879,7 +879,7 @@ class _SafeHarborSummaryCardState extends State<_SafeHarborSummaryCard> {
                         vertical: SharedDesignTokens.spacingXs,
                       ),
                       decoration: BoxDecoration(
-                        color: colorScheme.surface.withOpacity(0.7),
+                        color: colorScheme.surface.withValues(alpha: 0.7),
                         borderRadius:
                             BorderRadius.circular(SharedDesignTokens.radiusSm),
                       ),
@@ -931,7 +931,7 @@ class _SafeHarborSummaryCardState extends State<_SafeHarborSummaryCard> {
               Text(
                 'Cash ${FinancialEngine.formatBirr(breakdown.liquidCashCents)} · Due ${FinancialEngine.formatBirr(breakdown.duePayablesCents + breakdown.dueNonDebtCommitmentsCents)}',
                 style: DaywellTypography.caption(
-                  color: onContainer.withOpacity(0.85),
+                  color: onContainer.withValues(alpha: 0.85),
                 ),
               ),
               InkWell(
@@ -966,7 +966,7 @@ class _SafeHarborSummaryCardState extends State<_SafeHarborSummaryCard> {
           ),
           if (_showBreakdown) ...[
             const SizedBox(height: SharedDesignTokens.spacingSm),
-            Divider(color: onContainer.withOpacity(0.2)),
+            Divider(color: onContainer.withValues(alpha: 0.2)),
             const SizedBox(height: SharedDesignTokens.spacingSm),
             Wrap(
               spacing: SharedDesignTokens.spacingMd,
@@ -1027,7 +1027,7 @@ class _SafeHarborSummaryCardState extends State<_SafeHarborSummaryCard> {
             Text(
               'Liquid cash plus prepaid card credit minus card debt, due obligations through $horizonLabel, and virtual savings reserves.',
               style: textTheme.bodySmall?.copyWith(
-                color: onContainer.withOpacity(0.8),
+                color: onContainer.withValues(alpha: 0.8),
               ),
             ),
           ],
@@ -1056,7 +1056,9 @@ class _SafeHarborBreakdownItem extends StatelessWidget {
       children: [
         Text(
           label,
-          style: DaywellTypography.caption(color: textColor.withOpacity(0.8)),
+          style: DaywellTypography.caption(
+            color: textColor.withValues(alpha: 0.8),
+          ),
         ),
         Text(
           value,

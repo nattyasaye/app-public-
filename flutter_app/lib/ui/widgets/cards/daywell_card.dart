@@ -51,8 +51,8 @@ class DaywellCard extends StatelessWidget {
       child: onTap != null
           ? InkWell(
               onTap: onTap,
-              focusColor: colorScheme.primary.withOpacity(0.12),
-              hoverColor: colorScheme.primary.withOpacity(0.06),
+              focusColor: colorScheme.primary.withValues(alpha: 0.12),
+              hoverColor: colorScheme.primary.withValues(alpha: 0.06),
               borderRadius: BorderRadius.circular(borderRadius),
               child: paddedChild,
             )

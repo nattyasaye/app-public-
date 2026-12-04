@@ -50,7 +50,7 @@ class DaywellComponentThemes {
       style: ElevatedButton.styleFrom(
         backgroundColor: colorScheme.primary,
         foregroundColor: colorScheme.onPrimary,
-        disabledBackgroundColor: colorScheme.onSurface.withOpacity(0.12),
+        disabledBackgroundColor: colorScheme.onSurface.withValues(alpha: 0.12),
         disabledForegroundColor: semantic.textDisabled,
         minimumSize: const Size(48, 48),
         tapTargetSize: MaterialTapTargetSize.padded,
@@ -76,7 +76,7 @@ class DaywellComponentThemes {
       style: FilledButton.styleFrom(
         backgroundColor: colorScheme.primary,
         foregroundColor: colorScheme.onPrimary,
-        disabledBackgroundColor: colorScheme.onSurface.withOpacity(0.12),
+        disabledBackgroundColor: colorScheme.onSurface.withValues(alpha: 0.12),
         disabledForegroundColor: semantic.textDisabled,
         minimumSize: const Size(48, 48),
         tapTargetSize: MaterialTapTargetSize.padded,
@@ -246,7 +246,7 @@ class DaywellComponentThemes {
     return ChipThemeData(
       backgroundColor: semantic.surfaceSubtle,
       selectedColor: colorScheme.primaryContainer,
-      disabledColor: colorScheme.onSurface.withOpacity(0.08),
+      disabledColor: colorScheme.onSurface.withValues(alpha: 0.08),
       checkmarkColor: colorScheme.onPrimaryContainer,
       deleteIconColor: semantic.textSecondary,
       side: BorderSide(color: semantic.border, width: 1.0),

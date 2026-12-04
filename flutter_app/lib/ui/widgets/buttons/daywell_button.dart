@@ -158,7 +158,8 @@ class DaywellButton extends StatelessWidget {
           style: FilledButton.styleFrom(
             backgroundColor: colorScheme.primary,
             foregroundColor: colorScheme.onPrimary,
-            disabledBackgroundColor: colorScheme.onSurface.withOpacity(0.12),
+            disabledBackgroundColor:
+                colorScheme.onSurface.withValues(alpha: 0.12),
             disabledForegroundColor: semantic.textDisabled,
           ).merge(baseStyle),
           child: childContent,
@@ -169,7 +170,8 @@ class DaywellButton extends StatelessWidget {
           style: FilledButton.styleFrom(
             backgroundColor: colorScheme.primaryContainer,
             foregroundColor: colorScheme.onPrimaryContainer,
-            disabledBackgroundColor: colorScheme.onSurface.withOpacity(0.12),
+            disabledBackgroundColor:
+                colorScheme.onSurface.withValues(alpha: 0.12),
             disabledForegroundColor: semantic.textDisabled,
           ).merge(baseStyle),
           child: childContent,
@@ -204,11 +206,12 @@ class DaywellButton extends StatelessWidget {
           style: FilledButton.styleFrom(
             backgroundColor: bg,
             foregroundColor: fg,
-            disabledBackgroundColor: colorScheme.onSurface.withOpacity(0.12),
+            disabledBackgroundColor:
+                colorScheme.onSurface.withValues(alpha: 0.12),
             disabledForegroundColor: semantic.textDisabled,
             side: isDark && isInteractive
                 ? BorderSide(
-                    color: semantic.onErrorContainer.withOpacity(0.35),
+                    color: semantic.onErrorContainer.withValues(alpha: 0.35),
                     width: 1.0,
                   )
                 : BorderSide.none,
