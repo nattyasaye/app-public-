@@ -320,7 +320,7 @@ void main() {
             .editorState;
 
         // On Intro block -> contextual button absent
-        editorState.updateSelectionWithReason(
+        await editorState.updateSelectionWithReason(
           Selection.collapsed(Position(path: <int>[0], offset: 2)),
           reason: SelectionUpdateReason.uiEvent,
         );

@@ -295,7 +295,7 @@ void main() {
             .editorState;
 
         // 1. Select "world" and tap Bold
-        editorState.updateSelectionWithReason(
+        await editorState.updateSelectionWithReason(
           Selection(
             start: Position(path: <int>[0], offset: 6),
             end: Position(path: <int>[0], offset: 11),
@@ -319,7 +319,7 @@ void main() {
         );
 
         // 3. Collapsed cursor on second block + Checklist + Numbered list replacement
-        editorState.updateSelectionWithReason(
+        await editorState.updateSelectionWithReason(
           Selection.collapsed(Position(path: <int>[1], offset: 4)),
           reason: SelectionUpdateReason.uiEvent,
         );
@@ -397,7 +397,7 @@ void main() {
             .editorState;
 
         // Toggle Heading 2 on first block
-        editorState.updateSelectionWithReason(
+        await editorState.updateSelectionWithReason(
           Selection.collapsed(Position(path: <int>[0], offset: 2)),
           reason: SelectionUpdateReason.uiEvent,
         );
@@ -410,7 +410,7 @@ void main() {
         );
 
         // Convert second block to Blockquote, then Code block
-        editorState.updateSelectionWithReason(
+        await editorState.updateSelectionWithReason(
           Selection.collapsed(Position(path: <int>[1], offset: 0)),
           reason: SelectionUpdateReason.uiEvent,
         );

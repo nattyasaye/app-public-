@@ -2604,7 +2604,7 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
     with WidgetsBindingObserver {
   late TextEditingController _titleController;
   late EditorState _editorState;
-  StreamSubscription<(TransactionTime, Transaction)>? _editorTransactionSub;
+  StreamSubscription<EditorTransactionValue>? _editorTransactionSub;
   String _currentBodyMarkdown = '';
   String _lastNormalizedEditorMarkdown = '';
   DaywellAppFlowyToolbarSnapshot _toolbarSnapshot =
@@ -3538,7 +3538,7 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
     }
   }
 
-  void _handleEditorTransaction((TransactionTime, Transaction) event) {
+  void _handleEditorTransaction(EditorTransactionValue event) {
     if (_isDisposed || _isApplyingProgrammaticContentEdit) return;
     if (event.$1 != TransactionTime.after || event.$2.operations.isEmpty) {
       return;
@@ -3620,7 +3620,7 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
     );
     switch (resolution.status) {
       case NoteInternalLinkResolutionStatus.resolved:
-        final target = resolution.targetNote;
+        final target = resolution.note;
         if (target != null) {
           await _openInternalNote(target);
         }
@@ -3628,7 +3628,7 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
       case NoteInternalLinkResolutionStatus.ambiguous:
         _openAmbiguousInternalLinkChooser(targetTitle, resolution.matches);
         return;
-      case NoteInternalLinkResolutionStatus.unresolved:
+      case NoteInternalLinkResolutionStatus.missing:
         if (!mounted || _isDisposed) return;
         ScaffoldMessenger.of(context).clearSnackBars();
         ScaffoldMessenger.of(context).showSnackBar(

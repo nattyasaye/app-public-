@@ -10,18 +10,12 @@ import 'package:personal_management_app/application/calendar/calendar_controller
 import 'package:personal_management_app/application/notes/notes_controller.dart';
 import 'package:personal_management_app/application/projects/projects_controller.dart';
 import 'package:personal_management_app/application/tasks/tasks_controller.dart';
-import 'package:personal_management_app/core/date/shared_date.dart';
 import 'package:personal_management_app/core/theme/daywell_theme.dart';
 import 'package:personal_management_app/data/database/app_database.dart';
 import 'package:personal_management_app/data/repositories/calendar_repository.dart';
 import 'package:personal_management_app/data/repositories/notes_repository.dart';
 import 'package:personal_management_app/data/repositories/projects_repository.dart';
 import 'package:personal_management_app/data/repositories/tasks_repository.dart';
-import 'package:personal_management_app/domain/calendar/calendar_models.dart';
-import 'package:personal_management_app/domain/notes/note_contracts.dart';
-import 'package:personal_management_app/domain/notes/note_models.dart';
-import 'package:personal_management_app/domain/projects/project_models.dart';
-import 'package:personal_management_app/domain/tasks/task_models.dart';
 import 'package:personal_management_app/ui/screens/notes_view.dart';
 import 'package:personal_management_app/ui/widgets/notes/appflowy_markdown_codec.dart';
 import 'package:personal_management_app/ui/widgets/notes/daywell_appflowy_note_editor.dart';
@@ -272,7 +266,7 @@ void main() {
             .editorState;
 
         // Bold + Italic + Strikethrough on first block
-        editorState.updateSelectionWithReason(
+        await editorState.updateSelectionWithReason(
           Selection(
             start: Position(path: <int>[0], offset: 0),
             end: Position(path: <int>[0], offset: 5),
@@ -299,7 +293,7 @@ void main() {
         // Toggle Italic off, turn Heading 2 & Bulleted list on second block
         await tester.tap(find.byTooltip('Italic'));
         await tester.pump();
-        editorState.updateSelectionWithReason(
+        await editorState.updateSelectionWithReason(
           Selection.collapsed(Position(path: <int>[1], offset: 1)),
           reason: SelectionUpdateReason.uiEvent,
         );
@@ -326,7 +320,7 @@ void main() {
         await editorState.apply(amTx);
         await tester.pump();
 
-        editorState.updateSelectionWithReason(
+        await editorState.updateSelectionWithReason(
           Selection(
             start: Position(path: <int>[0], offset: 11),
             end: Position(path: <int>[0], offset: 14),
@@ -343,7 +337,7 @@ void main() {
         );
 
         // Checklist node contextual toggle in Edit mode
-        editorState.updateSelectionWithReason(
+        await editorState.updateSelectionWithReason(
           Selection.collapsed(Position(path: <int>[2], offset: 1)),
           reason: SelectionUpdateReason.uiEvent,
         );
@@ -357,7 +351,7 @@ void main() {
         final todoNode = editorState.document.nodeAtPath(<int>[2])!;
         final todoText = todoNode.delta!.toPlainText();
         final linkStart = todoText.indexOf('Project Roadmap');
-        editorState.updateSelectionWithReason(
+        await editorState.updateSelectionWithReason(
           Selection(
             start: Position(path: <int>[2], offset: linkStart),
             end: Position(
@@ -416,7 +410,7 @@ void main() {
             CalendarEventEntity(
               id: 'ev-n6c1',
               title: 'Architecture Review',
-              date: CalendarDate(2026, 4, 15),
+              dateIso: '2026-04-15',
             ),
           );
 
@@ -517,9 +511,10 @@ void main() {
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pumpAndSettle();
 
-        final flushed = await tester.runAsync(
-          () => data.notesCtrl.state.findById(created.id),
-        );
+        final flushed = await tester.runAsync(() async {
+          await data.notesCtrl.loadNotes();
+          return data.notesCtrl.state.findById(created.id);
+        });
         expect(flushed?.content, '## Milestones\n\n- [x] Flushed on unmount');
         expect(tester.takeException(), isNull);
       },
