@@ -1,8 +1,17 @@
-import { Mark, mergeAttributes, type Extensions, type JSONContent, Editor } from '@tiptap/core';
+import {
+  Mark,
+  Node,
+  mergeAttributes,
+  type Extensions,
+  type JSONContent,
+  type MarkdownToken,
+  Editor,
+} from '@tiptap/core';
 import { TaskItem, TaskList } from '@tiptap/extension-list';
 import { TableKit } from '@tiptap/extension-table';
-import { MarkdownManager, type MarkdownToken } from '@tiptap/markdown';
+import { MarkdownManager } from '@tiptap/markdown';
 import { StarterKit } from '@tiptap/starter-kit';
+import { sanitizeMarkdownUrl } from '../../domain/noteMarkdown';
 
 /**
  * Supported constructs and documented format boundaries for Daywell's
@@ -22,6 +31,7 @@ export const DAYWELL_TIPTAP_MARKDOWN_CAPABILITIES = {
     'blockquote',
     'horizontal_rule',
     'hyperlink',
+    'inline_code',
     'fenced_code_block',
     'gfm_table',
     'utf8_amharic_and_geez',
@@ -39,6 +49,18 @@ export const DAYWELL_TIPTAP_MARKDOWN_CAPABILITIES = {
    * plain paragraphs.
    */
   headingLevels: [1, 2, 3] as const,
+  documentedLimitations: {
+    underline:
+      'CommonMark/GFM has no native underline token; underline is preserved via inline <u>...</u> HTML tags.',
+    headings_h4_to_h6:
+      'Headings deeper than H3 are clamped to H3 (level 3) to match Daywell Notes H1-H3 schema.',
+    daywell_internal_wiki_link:
+      'Represented in TipTap as the DaywellInternalLink mark (targetTitle attribute, mutually exclusive with external link/code marks) and serialized unescaped as [[Note Title]].',
+    images:
+      'Daywell Notes do not embed remote/unbounded image blocks; ![alt](url) degrades safely to inert alt-text paragraphs.',
+    unsafe_links:
+      'External links are filtered through Daywell sanitizeMarkdownUrl (http/https/mailto only); unsafe schemes degrade to plain text.',
+  },
 } as const;
 
 const INTERNAL_LINK_RE = /^\[\[([^\]\r\n]+?)\]\]/;
@@ -132,9 +154,61 @@ export const DaywellInternalLink = Mark.create({
   },
 });
 
+function fenceForCodeBlockBody(body: string): string {
+  let maxRun = 0;
+  for (const match of body.matchAll(/`+/g)) {
+    if (match[0].length > maxRun) {
+      maxRun = match[0].length;
+    }
+  }
+  return '`'.repeat(maxRun >= 3 ? maxRun + 1 : 3);
+}
+
+const DaywellStarterKit = StarterKit.extend({
+  addExtensions() {
+    const parentExtensions = this.parent?.() ?? [];
+    return parentExtensions.map((ext) => {
+      if (ext.name === 'codeBlock') {
+        return (ext as Node).extend({
+          renderMarkdown(node, helpers) {
+            const language =
+              typeof node.attrs?.language === 'string'
+                ? node.attrs.language.trim()
+                : '';
+            if (!node.content || node.content.length === 0) {
+              return `\`\`\`${language}\n\n\`\`\``;
+            }
+            const body = helpers.renderChildren(node.content);
+            const fence = fenceForCodeBlockBody(body);
+            return `${fence}${language}\n${body}\n${fence}`;
+          },
+        });
+      }
+      if (ext.name === 'link') {
+        return (ext as Mark).extend({
+          parseMarkdown(token, helpers) {
+            const rawHref = typeof token.href === 'string' ? token.href : '';
+            const safeHref = sanitizeMarkdownUrl(rawHref);
+            const inlineTokens = Array.isArray(token.tokens) ? token.tokens : [];
+            const children = helpers.parseInline(inlineTokens);
+            if (!safeHref) {
+              return children;
+            }
+            return helpers.applyMark('link', children, {
+              href: safeHref,
+              title: token.title || null,
+            });
+          },
+        });
+      }
+      return ext;
+    });
+  },
+});
+
 export function createDaywellTipTapExtensions(): Extensions {
   return [
-    StarterKit.configure({
+    DaywellStarterKit.configure({
       heading: {
         levels: [1, 2, 3],
       },
@@ -188,6 +262,8 @@ function findClosingBackticks(line: string, startIndex: number): number {
 function unescapeInternalLinkSegment(segment: string): string {
   return segment
     .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
     .replace(/\\([\\`*_[\]~<>&])/g, '$1');
 }
 
@@ -315,7 +391,10 @@ export function normalizeSerializedDaywellMarkdown(serialized: string): string {
       }
 
       consecutiveBlankLines = 0;
-      outLines.push(normalizeProseLineOutsideCodeSpans(rawLine).replace(/[ \t]+$/g, ''));
+      const normalizedProse = normalizeProseLineOutsideCodeSpans(rawLine);
+      const hasHardBreak = / {2}$/.test(normalizedProse) && normalizedProse.trim().length > 0;
+      const trimmed = normalizedProse.replace(/[ \t]+$/g, '');
+      outLines.push(hasHardBreak ? `${trimmed}  ` : trimmed);
     } else {
       outLines.push(rawLine);
       const closeRe = new RegExp(`^ {0,3}${fenceChar}{${fenceLen},}\\s*$`);
@@ -333,6 +412,78 @@ export function normalizeSerializedDaywellMarkdown(serialized: string): string {
   return outLines.join('\n');
 }
 
+const TOP_LEVEL_INLINE_TYPES = new Set(['text', 'hardBreak']);
+
+function normalizeTipTapDocBlocks(doc: JSONContent): JSONContent {
+  if (!doc || doc.type !== 'doc' || !Array.isArray(doc.content)) {
+    return {
+      type: 'doc',
+      content: [{ type: 'paragraph' }],
+    };
+  }
+
+  const normalizedContent: JSONContent[] = [];
+  let inlineBuffer: JSONContent[] = [];
+
+  const flushInlineBuffer = () => {
+    if (inlineBuffer.length === 0) return;
+    const hasMeaningfulContent = inlineBuffer.some(
+      (node) => node.type !== 'text' || (typeof node.text === 'string' && node.text.length > 0)
+    );
+    if (hasMeaningfulContent) {
+      normalizedContent.push({
+        type: 'paragraph',
+        content: inlineBuffer,
+      });
+    }
+    inlineBuffer = [];
+  };
+
+  for (const child of doc.content) {
+    if (child && typeof child.type === 'string' && TOP_LEVEL_INLINE_TYPES.has(child.type)) {
+      inlineBuffer.push(child);
+    } else if (child) {
+      flushInlineBuffer();
+      normalizedContent.push(child);
+    }
+  }
+  flushInlineBuffer();
+
+  return {
+    ...doc,
+    content: normalizedContent.length > 0 ? normalizedContent : [{ type: 'paragraph' }],
+  };
+}
+
+export function extractDaywellInternalLinksFromTipTapDoc(doc: JSONContent): string[] {
+  const targets: string[] = [];
+  const visit = (node: JSONContent | undefined) => {
+    if (!node) return;
+    if (Array.isArray(node.marks)) {
+      for (const mark of node.marks) {
+        if (mark.type === 'daywellInternalLink') {
+          const raw =
+            typeof mark.attrs?.targetTitle === 'string' && mark.attrs.targetTitle.trim().length > 0
+              ? mark.attrs.targetTitle.trim()
+              : typeof node.text === 'string'
+                ? node.text.trim()
+                : '';
+          if (raw) {
+            targets.push(raw);
+          }
+        }
+      }
+    }
+    if (Array.isArray(node.content)) {
+      for (const child of node.content) {
+        visit(child);
+      }
+    }
+  };
+  visit(doc);
+  return targets;
+}
+
 export function parseMarkdownToTipTapDoc(
   markdown: string,
   manager: MarkdownManager = createDaywellTipTapMarkdownManager()
@@ -344,14 +495,14 @@ export function parseMarkdownToTipTapDoc(
       content: [{ type: 'paragraph' }],
     };
   }
-  return manager.parse(prepared);
+  return normalizeTipTapDocBlocks(manager.parse(prepared));
 }
 
 export function serializeTipTapDocToMarkdown(
   doc: JSONContent,
   manager: MarkdownManager = createDaywellTipTapMarkdownManager()
 ): string {
-  const raw = manager.serialize(doc);
+  const raw = manager.serialize(normalizeTipTapDocBlocks(doc));
   return normalizeSerializedDaywellMarkdown(raw);
 }
 

@@ -1,0 +1,428 @@
+{
+  "version": "1.0.0",
+  "stage": "N6B.4",
+  "description": "Shared bidirectional Flutter (AppFlowy) <-> Web (TipTap v3) Markdown interoperability exchange corpus generated with live TipTap v3 codec outputs.",
+  "scenarios": [
+    {
+      "id": "amharic_and_geez_prose",
+      "description": "UTF-8 Amharic and Ge'ez text with Ethiopic punctuation (። ፣ ፤) and inline styles",
+      "markdown": "# የሳምንቱ እቅድ\n\nዛሬ **አስፈላጊ** ስራዎችን እንጨርሳለን፤ *ትኩረት* እና ~~የቆየ እቅድ~~ ተለይተዋል።\n\nይህ <u>የተሰመረበት</u> ቃል ከ[[የቤተሰብ በጀት]] ጋር ይገናኛል።",
+      "expectedPlainTextSubstrings": [
+        "የሳምንቱ እቅድ",
+        "አስፈላጊ",
+        "ትኩረት",
+        "የቤተሰብ በጀት"
+      ],
+      "expectedInternalLinks": [
+        "የቤተሰብ በጀት"
+      ],
+      "expectedExternalLinks": [],
+      "expectedChecklistStates": [],
+      "expectedHeadingLevels": [
+        1
+      ],
+      "requiresTable": false,
+      "requiresCodeBlock": false,
+      "requiresQuote": false,
+      "requiresDivider": false,
+      "requiresUnderline": true,
+      "sourceMarkdown": "# የሳምንቱ እቅድ\n\nዛሬ **አስፈላጊ** ስራዎችን እንጨርሳለን፤ *ትኩረት* እና ~~የቆየ እቅድ~~ ተለይተዋል።\n\nይህ <u>የተሰመረበት</u> ቃል ከ[[የቤተሰብ በጀት]] ጋር ይገናኛል።",
+      "flutterCanonicalMarkdown": "# የሳምንቱ እቅድ\n\nዛሬ **አስፈላጊ** ስራዎችን እንጨርሳለን፤ *ትኩረት* እና ~~የቆየ እቅድ~~ ተለይተዋል።\n\nይህ <u>የተሰመረበት</u> ቃል ከ[[የቤተሰብ በጀት]] ጋር ይገናኛል።",
+      "webSerializedMarkdown": "# የሳምንቱ እቅድ\n\nዛሬ **አስፈላጊ** ስራዎችን እንጨርሳለን፤ *ትኩረት* እና ~~የቆየ እቅድ~~ ተለይተዋል።\n\nይህ <u>የተሰመረበት</u> ቃል ከ[[የቤተሰብ በጀት]] ጋር ይገናኛል።"
+    },
+    {
+      "id": "headings_dividers_and_quotes",
+      "description": "Headings H1-H3, horizontal divider, and multi-line blockquote with inline formatting",
+      "markdown": "# Heading One\n\n## Heading Two\n\n### Heading Three\n\n> First quoted line with **bold** and *italic*.\n> Second quoted line linking [[Project Review]].\n\n---\n\nAfter divider paragraph.",
+      "expectedPlainTextSubstrings": [
+        "Heading One",
+        "Heading Two",
+        "Heading Three",
+        "First quoted line",
+        "Project Review",
+        "After divider paragraph."
+      ],
+      "expectedInternalLinks": [
+        "Project Review"
+      ],
+      "expectedExternalLinks": [],
+      "expectedChecklistStates": [],
+      "expectedHeadingLevels": [
+        1,
+        2,
+        3
+      ],
+      "requiresTable": false,
+      "requiresCodeBlock": false,
+      "requiresQuote": true,
+      "requiresDivider": true,
+      "requiresUnderline": false,
+      "sourceMarkdown": "# Heading One\n\n## Heading Two\n\n### Heading Three\n\n> First quoted line with **bold** and *italic*.\n> Second quoted line linking [[Project Review]].\n\n---\n\nAfter divider paragraph.",
+      "flutterCanonicalMarkdown": "# Heading One\n\n## Heading Two\n\n### Heading Three\n\n> First quoted line with **bold** and *italic*.\n> Second quoted line linking [[Project Review]].\n\n---\n\nAfter divider paragraph.",
+      "webSerializedMarkdown": "# Heading One\n\n## Heading Two\n\n### Heading Three\n\n> First quoted line with **bold** and *italic*.\n> Second quoted line linking [[Project Review]].\n\n---\n\nAfter divider paragraph."
+    },
+    {
+      "id": "nested_lists_and_checklists",
+      "description": "Bulleted list, numbered list, nested items, and checked/unchecked checklists",
+      "markdown": "- Parent bullet\n  - Nested bullet\n\n1. First step\n   1. Sub step\n2. Second step\n\n- [ ] Pending item with [[Task Roadmap]]\n- [x] Completed item with ~~old draft~~",
+      "expectedPlainTextSubstrings": [
+        "Parent bullet",
+        "Nested bullet",
+        "First step",
+        "Sub step",
+        "Second step",
+        "Pending item with Task Roadmap",
+        "Completed item with old draft"
+      ],
+      "expectedInternalLinks": [
+        "Task Roadmap"
+      ],
+      "expectedExternalLinks": [],
+      "expectedChecklistStates": [
+        false,
+        true
+      ],
+      "expectedHeadingLevels": [],
+      "requiresTable": false,
+      "requiresCodeBlock": false,
+      "requiresQuote": false,
+      "requiresDivider": false,
+      "requiresUnderline": false,
+      "sourceMarkdown": "- Parent bullet\n  - Nested bullet\n\n1. First step\n   1. Sub step\n2. Second step\n\n- [ ] Pending item with [[Task Roadmap]]\n- [x] Completed item with ~~old draft~~",
+      "flutterCanonicalMarkdown": "- Parent bullet\n  - Nested bullet\n\n1. First step\n   1. Sub step\n2. Second step\n\n- [ ] Pending item with [[Task Roadmap]]\n- [x] Completed item with ~~old draft~~",
+      "webSerializedMarkdown": "- Parent bullet\n  - Nested bullet\n\n1. First step\n   1. Sub step\n2. Second step\n\n- [ ] Pending item with [[Task Roadmap]]\n- [x] Completed item with ~~old draft~~"
+    },
+    {
+      "id": "gfm_table_and_amharic_cells",
+      "description": "GFM table with header row, Amharic text, inline formatting, and internal/external links",
+      "markdown": "| Item | Status | Notes |\n| --- | --- | --- |\n| Budget | **Active** | See [[Monthly Ledger]] |\n| ሰነድ | *Ready* | [Daywell Guide](https://example.org/guide) |",
+      "expectedPlainTextSubstrings": [
+        "Item",
+        "Status",
+        "Notes",
+        "Budget",
+        "Monthly Ledger",
+        "ሰነድ",
+        "Daywell Guide"
+      ],
+      "expectedInternalLinks": [
+        "Monthly Ledger"
+      ],
+      "expectedExternalLinks": [
+        {
+          "label": "Daywell Guide",
+          "url": "https://example.org/guide"
+        }
+      ],
+      "expectedChecklistStates": [],
+      "expectedHeadingLevels": [],
+      "requiresTable": true,
+      "expectedTableHeaders": [
+        "Item",
+        "Status",
+        "Notes"
+      ],
+      "expectedTableRows": [
+        [
+          "Budget",
+          "Active",
+          "See Monthly Ledger"
+        ],
+        [
+          "ሰነድ",
+          "Ready",
+          "Daywell Guide"
+        ]
+      ],
+      "requiresCodeBlock": false,
+      "requiresQuote": false,
+      "requiresDivider": false,
+      "requiresUnderline": false,
+      "sourceMarkdown": "| Item | Status | Notes |\n| --- | --- | --- |\n| Budget | **Active** | See [[Monthly Ledger]] |\n| ሰነድ | *Ready* | [Daywell Guide](https://example.org/guide) |",
+      "flutterCanonicalMarkdown": "| Item | Status | Notes |\n| --- | --- | --- |\n| Budget | **Active** | See [[Monthly Ledger]] |\n| ሰነድ | *Ready* | [Daywell Guide](https://example.org/guide) |",
+      "webSerializedMarkdown": "| Item   | Status     | Notes                                      |\n| ------ | ---------- | ------------------------------------------ |\n| Budget | **Active** | See [[Monthly Ledger]]                     |\n| ሰነድ    | *Ready*    | [Daywell Guide](https://example.org/guide) |"
+    },
+    {
+      "id": "internal_links_external_links_and_code",
+      "description": "Distinguishes Daywell [[Note Title]] links from external links and literal code tokens",
+      "markdown": "Read [[Architecture_Overview]] and **[[Q4 Goals]]**, or visit [Docs](https://daywell.example/docs) and `[[NotALink]]`.\n\n```dart\nfinal token = '[[FenceLiteral]]';\nfinal text = 'AT&T & Daywell';\n```",
+      "expectedPlainTextSubstrings": [
+        "Architecture_Overview",
+        "Q4 Goals",
+        "Docs",
+        "[[NotALink]]",
+        "[[FenceLiteral]]"
+      ],
+      "expectedInternalLinks": [
+        "Architecture_Overview",
+        "Q4 Goals"
+      ],
+      "expectedExternalLinks": [
+        {
+          "label": "Docs",
+          "url": "https://daywell.example/docs"
+        }
+      ],
+      "expectedChecklistStates": [],
+      "expectedHeadingLevels": [],
+      "requiresTable": false,
+      "requiresCodeBlock": true,
+      "expectedCodeBlocks": [
+        {
+          "language": "dart",
+          "code": "final token = '[[FenceLiteral]]';\nfinal text = 'AT&T & Daywell';"
+        }
+      ],
+      "requiresQuote": false,
+      "requiresDivider": false,
+      "requiresUnderline": false,
+      "sourceMarkdown": "Read [[Architecture_Overview]] and **[[Q4 Goals]]**, or visit [Docs](https://daywell.example/docs) and `[[NotALink]]`.\n\n```dart\nfinal token = '[[FenceLiteral]]';\nfinal text = 'AT&T & Daywell';\n```",
+      "flutterCanonicalMarkdown": "Read [[Architecture_Overview]] and **[[Q4 Goals]]**, or visit [Docs](https://daywell.example/docs) and `[[NotALink]]`.\n\n```dart\nfinal token = '[[FenceLiteral]]';\nfinal text = 'AT&T & Daywell';\n```",
+      "webSerializedMarkdown": "Read [[Architecture_Overview]] and **[[Q4 Goals]]**, or visit [Docs](https://daywell.example/docs) and `[[NotALink]]`.\n\n```dart\nfinal token = '[[FenceLiteral]]';\nfinal text = 'AT&T & Daywell';\n```"
+    },
+    {
+      "id": "comprehensive_daywell_note",
+      "description": "Realistic bilingual Daywell note combining headings, checklist, table, quote, divider, underline, external link, and [[Note Title]]",
+      "markdown": "# የሳምንቱ ማስታወሻ\n\nReview [[Sprint Checklist]] and <u>key highlights</u> with [Reference](https://example.org/ref).\n\n- [ ] Confirm ETB ledger balance\n- [x] Sync with [[Q3 Summary]]\n\n> Focus on offline reliability first.\n\n---\n\n| Area | Owner |\n| --- | --- |\n| Notes | **N6B** |\n| ፋይናንስ | *Ready* |",
+      "expectedPlainTextSubstrings": [
+        "የሳምንቱ ማስታወሻ",
+        "Sprint Checklist",
+        "key highlights",
+        "Reference",
+        "Confirm ETB ledger balance",
+        "Q3 Summary",
+        "Focus on offline reliability first.",
+        "Notes",
+        "N6B",
+        "ፋይናንስ"
+      ],
+      "expectedInternalLinks": [
+        "Sprint Checklist",
+        "Q3 Summary"
+      ],
+      "expectedExternalLinks": [
+        {
+          "label": "Reference",
+          "url": "https://example.org/ref"
+        }
+      ],
+      "expectedChecklistStates": [
+        false,
+        true
+      ],
+      "expectedHeadingLevels": [
+        1
+      ],
+      "requiresTable": true,
+      "expectedTableHeaders": [
+        "Area",
+        "Owner"
+      ],
+      "expectedTableRows": [
+        [
+          "Notes",
+          "N6B"
+        ],
+        [
+          "ፋይናንስ",
+          "Ready"
+        ]
+      ],
+      "requiresCodeBlock": false,
+      "requiresQuote": true,
+      "requiresDivider": true,
+      "requiresUnderline": true,
+      "sourceMarkdown": "# የሳምንቱ ማስታወሻ\n\nReview [[Sprint Checklist]] and <u>key highlights</u> with [Reference](https://example.org/ref).\n\n- [ ] Confirm ETB ledger balance\n- [x] Sync with [[Q3 Summary]]\n\n> Focus on offline reliability first.\n\n---\n\n| Area | Owner |\n| --- | --- |\n| Notes | **N6B** |\n| ፋይናንስ | *Ready* |",
+      "flutterCanonicalMarkdown": "# የሳምንቱ ማስታወሻ\n\nReview [[Sprint Checklist]] and <u>key highlights</u> with [Reference](https://example.org/ref).\n\n- [ ] Confirm ETB ledger balance\n- [x] Sync with [[Q3 Summary]]\n\n> Focus on offline reliability first.\n\n---\n\n| Area | Owner |\n| --- | --- |\n| Notes | **N6B** |\n| ፋይናንስ | *Ready* |",
+      "webSerializedMarkdown": "# የሳምንቱ ማስታወሻ\n\nReview [[Sprint Checklist]] and <u>key highlights</u> with [Reference](https://example.org/ref).\n\n- [ ] Confirm ETB ledger balance\n- [x] Sync with [[Q3 Summary]]\n\n> Focus on offline reliability first.\n\n---\n\n| Area  | Owner   |\n| ----- | ------- |\n| Notes | **N6B** |\n| ፋይናንስ | *Ready* |"
+    },
+    {
+      "id": "mixed_lists_loose_checklists_and_two_digit_ordered",
+      "description": "Loose checklists, nested checklists inside bullets, bullets inside checklists, and two-digit ordered list nesting",
+      "sourceMarkdown": "- [x] Done item\n\n- [ ] Loose open item\n  - [x] Nested child task\n\n- Parent bullet\n  - [ ] Task inside bullet\n\n10. Tenth item\n    1. Nested under ten\n11. Eleventh item",
+      "flutterCanonicalMarkdown": "- [x] Done item\n- [ ] Loose open item\n  - [x] Nested child task\n\n- Parent bullet\n  - [ ] Task inside bullet\n\n10. Tenth item\n    1. Nested under ten\n11. Eleventh item",
+      "expectedPlainTextSubstrings": [
+        "Done item",
+        "Loose open item",
+        "Nested child task",
+        "Parent bullet",
+        "Task inside bullet",
+        "Tenth item",
+        "Nested under ten",
+        "Eleventh item"
+      ],
+      "expectedInternalLinks": [],
+      "expectedExternalLinks": [],
+      "expectedChecklistStates": [
+        true,
+        false,
+        true,
+        false
+      ],
+      "expectedHeadingLevels": [],
+      "requiresTable": false,
+      "requiresCodeBlock": false,
+      "requiresQuote": false,
+      "requiresDivider": false,
+      "requiresUnderline": false,
+      "webSerializedMarkdown": "- [x] Done item\n\n- [ ] Loose open item\n  - [x] Nested child task\n\n- Parent bullet\n  - [ ] Task inside bullet\n\n10. Tenth item\n    1. Nested under ten\n11. Eleventh item"
+    },
+    {
+      "id": "styled_wikis_and_mixed_inline_marks",
+      "description": "Styled internal wiki links, bold external links, HTML entities (<, >, &), and inline code exclusion",
+      "sourceMarkdown": "***[[Bold Italic Wiki]]***, <u>[[Underlined Wiki]]</u>, ~~[[Struck Wiki]]~~, **<u>[[Bold Under Wiki]]</u>**, **[Bold Link](https://example.org/doc)**, Compare a < b and c > d with AT&T., and `[[NotALink]]`.",
+      "flutterCanonicalMarkdown": "***[[Bold Italic Wiki]]***, <u>[[Underlined Wiki]]</u>, ~~[[Struck Wiki]]~~, **<u>[[Bold Under Wiki]]</u>**, **[Bold Link](https://example.org/doc)**, Compare a < b and c > d with AT&T., and `[[NotALink]]`.",
+      "expectedPlainTextSubstrings": [
+        "Bold Italic Wiki",
+        "Underlined Wiki",
+        "Struck Wiki",
+        "Bold Under Wiki",
+        "Bold Link",
+        "Compare a < b and c > d with AT&T.",
+        "[[NotALink]]"
+      ],
+      "expectedInternalLinks": [
+        "Bold Italic Wiki",
+        "Underlined Wiki",
+        "Struck Wiki",
+        "Bold Under Wiki"
+      ],
+      "expectedExternalLinks": [
+        {
+          "label": "Bold Link",
+          "url": "https://example.org/doc"
+        }
+      ],
+      "expectedChecklistStates": [],
+      "expectedHeadingLevels": [],
+      "requiresTable": false,
+      "requiresCodeBlock": false,
+      "requiresQuote": false,
+      "requiresDivider": false,
+      "requiresUnderline": true,
+      "webSerializedMarkdown": "***[[Bold Italic Wiki]]***, <u>[[Underlined Wiki]]</u>, ~~[[Struck Wiki]]~~, **<u>[[Bold Under Wiki]]</u>**, [**Bold Link**](https://example.org/doc), Compare a &lt; b and c &gt; d with AT&T., and `[[NotALink]]`."
+    },
+    {
+      "id": "multiline_and_multi_para_blockquotes_plus_breaks",
+      "description": "Multi-line blockquote, multi-paragraph blockquote, divider, and paragraph line break",
+      "sourceMarkdown": "> First quoted line\n> Second quoted line\n\n---\n\n> Para one\n>\n> Para two\n\nFirst line  \nSecond line",
+      "flutterCanonicalMarkdown": "> First quoted line\n> Second quoted line\n\n---\n\n> Para one\n>\n> Para two\n\nFirst line\nSecond line",
+      "expectedPlainTextSubstrings": [
+        "First quoted line",
+        "Second quoted line",
+        "Para one",
+        "Para two",
+        "First line",
+        "Second line"
+      ],
+      "expectedInternalLinks": [],
+      "expectedExternalLinks": [],
+      "expectedChecklistStates": [],
+      "expectedHeadingLevels": [],
+      "requiresTable": false,
+      "requiresCodeBlock": false,
+      "requiresQuote": true,
+      "requiresDivider": true,
+      "requiresUnderline": false,
+      "webSerializedMarkdown": "> First quoted line\n> Second quoted line\n\n---\n\n> Para one\n>\n> Para two\n\nFirst line  \nSecond line"
+    },
+    {
+      "id": "tables_with_pipes_empty_cells_and_links",
+      "description": "Header-only table plus GFM table with escaped pipes, code-span pipes, empty cells, Amharic, and wiki links",
+      "sourceMarkdown": "| Key | Value |\n| --- | --- |\n\n| Item | Code | Notes |\n| --- | --- | --- |\n| Pipe A\\|B | `x\\|y` | [[Monthly Ledger]] |\n|   | **Active** | ፋይናንስ |",
+      "flutterCanonicalMarkdown": "| Key | Value |\n| --- | --- |\n\n| Item | Code | Notes |\n| --- | --- | --- |\n| Pipe A\\|B | `x\\|y` | [[Monthly Ledger]] |\n|   | **Active** | ፋይናንስ |",
+      "expectedPlainTextSubstrings": [
+        "Key",
+        "Value",
+        "Pipe A|B",
+        "x|y",
+        "Monthly Ledger",
+        "Active",
+        "ፋይናንስ"
+      ],
+      "expectedInternalLinks": [
+        "Monthly Ledger"
+      ],
+      "expectedExternalLinks": [],
+      "expectedChecklistStates": [],
+      "expectedHeadingLevels": [],
+      "requiresTable": true,
+      "expectedTableHeaders": [
+        "Key",
+        "Value"
+      ],
+      "expectedTableRows": [],
+      "requiresCodeBlock": false,
+      "requiresQuote": false,
+      "requiresDivider": false,
+      "requiresUnderline": false,
+      "webSerializedMarkdown": "| Key | Value |\n| --- | ----- |\n\n| Item      | Code       | Notes              |\n| --------- | ---------- | ------------------ |\n| Pipe A\\|B | `x\\|y`     | [[Monthly Ledger]] |\n|           | **Active** | ፋይናንስ              |"
+    },
+    {
+      "id": "nested_code_fences_and_backtick_code_spans",
+      "description": "Multi-backtick inline code spans, nested 4-backtick fenced blocks, and empty typed code blocks",
+      "sourceMarkdown": "Inline `` `[[literal]]` `` span.\n\n````markdown\n```dart\nfinal text = 'AT&T & <Tag>';\n```\n````\n\n```ts\n\n```",
+      "flutterCanonicalMarkdown": "Inline `` `[[literal]]` `` span.\n\n````markdown\n```dart\nfinal text = 'AT&T & <Tag>';\n```\n````\n\n```ts\n\n```",
+      "expectedPlainTextSubstrings": [
+        "`[[literal]]`",
+        "final text = 'AT&T & <Tag>';"
+      ],
+      "expectedInternalLinks": [],
+      "expectedExternalLinks": [],
+      "expectedChecklistStates": [],
+      "expectedHeadingLevels": [],
+      "requiresTable": false,
+      "requiresCodeBlock": true,
+      "expectedCodeBlocks": [
+        {
+          "language": "markdown",
+          "code": "```dart\nfinal text = 'AT&T & <Tag>';\n```"
+        },
+        {
+          "language": "ts",
+          "code": ""
+        }
+      ],
+      "requiresQuote": false,
+      "requiresDivider": false,
+      "requiresUnderline": false,
+      "webSerializedMarkdown": "Inline `` `[[literal]]` `` span.\n\n````markdown\n```dart\nfinal text = 'AT&T & <Tag>';\n```\n````\n\n```ts\n\n```"
+    },
+    {
+      "id": "amharic_geez_and_special_wiki_titles",
+      "description": "Amharic/Ge'ez prose, Ethiopic punctuation, special characters inside wiki titles, and Amharic inside fenced code",
+      "sourceMarkdown": "# የኢትዮጵያ የቀን መቁጠሪያ\n\nእንኳን ደህና መጡ፤ [[R&D & Plan]], [[Plan <v2>]], እና [[Amharic / የበጀት]]።\n\n```python\nsample = \"[[NotALink]] — ሰላም ዓለም\"\n```",
+      "flutterCanonicalMarkdown": "# የኢትዮጵያ የቀን መቁጠሪያ\n\nእንኳን ደህና መጡ፤ [[R&D & Plan]], [[Plan <v2>]], እና [[Amharic / የበጀት]]።\n\n```python\nsample = \"[[NotALink]] — ሰላም ዓለም\"\n```",
+      "expectedPlainTextSubstrings": [
+        "የኢትዮጵያ የቀን መቁጠሪያ",
+        "እንኳን ደህና መጡ፤",
+        "R&D & Plan",
+        "Plan <v2>",
+        "Amharic / የበጀት",
+        "[[NotALink]] — ሰላም ዓለም"
+      ],
+      "expectedInternalLinks": [
+        "R&D & Plan",
+        "Plan <v2>",
+        "Amharic / የበጀት"
+      ],
+      "expectedExternalLinks": [],
+      "expectedChecklistStates": [],
+      "expectedHeadingLevels": [
+        1
+      ],
+      "requiresTable": false,
+      "requiresCodeBlock": true,
+      "expectedCodeBlocks": [
+        {
+          "language": "python",
+          "code": "sample = \"[[NotALink]] — ሰላም ዓለም\""
+        }
+      ],
+      "requiresQuote": false,
+      "requiresDivider": false,
+      "requiresUnderline": false,
+      "webSerializedMarkdown": "# የኢትዮጵያ የቀን መቁጠሪያ\n\nእንኳን ደህና መጡ፤ [[R&D & Plan]], [[Plan <v2>]], እና [[Amharic / የበጀት]]።\n\n```python\nsample = \"[[NotALink]] — ሰላም ዓለም\"\n```"
+    }
+  ]
+}

@@ -351,6 +351,11 @@ class DaywellAppFlowyMarkdownCodec {
 
   static const String codeBlockType = 'code';
 
+  /// Custom AppFlowy Delta attribute identifying a Daywell `[[Note Title]]`
+  /// internal wiki link so it never degrades into plain unattributed text or an
+  /// external `href` URL.
+  static const String internalLinkAttributeKey = 'daywell_internal_link';
+
   static const List<String> supportedConstructs = <String>[
     'paragraphs',
     'headings_h1_to_h3',
@@ -364,11 +369,27 @@ class DaywellAppFlowyMarkdownCodec {
     'blockquote',
     'horizontal_rule',
     'hyperlink',
+    'inline_code',
     'fenced_code_block',
     'gfm_table',
     'utf8_amharic_and_geez',
     'daywell_internal_wiki_link',
   ];
+
+  /// Documented format boundaries where AppFlowy / CommonMark cannot directly
+  /// represent a construct natively without a controlled representation.
+  static const Map<String, String> documentedLimitations = <String, String>{
+    'underline':
+        'CommonMark/GFM has no native underline token; underline is preserved via inline <u>...</u> HTML tags.',
+    'headings_h4_to_h6':
+        'Headings deeper than H3 are clamped to H3 (level 3) to match Daywell Notes H1-H3 schema.',
+    'daywell_internal_wiki_link':
+        'Represented in AppFlowy Delta with custom attribute daywell_internal_link (not href or plain text) and serialized unescaped as [[Note Title]].',
+    'images':
+        'Daywell Notes do not embed remote/unbounded image blocks; ![alt](url) degrades safely to inert alt text.',
+    'hard_line_breaks':
+        'Trailing two-space hard line breaks normalize to single newline characters inside paragraphs and blockquotes.',
+  };
 
   static final RegExp _fenceOpenRe = RegExp(r'^ {0,3}(`{3,}|~{3,})(.*)$');
   static final RegExp _clampH4H6Re = RegExp(r'^( {0,3})#{4,6}([ \t]+.*)$');
@@ -608,19 +629,25 @@ class DaywellAppFlowyMarkdownCodec {
   }
 }
 
-/// Preserves `[[Note Title]]` verbatim (including underscores or Amharic text)
-/// before emphasis/link inline syntaxes can split or alter it.
+/// Preserves `[[Note Title]]` as an identifiable Daywell internal link node
+/// (including underscores or Amharic text) before emphasis/link syntaxes can
+/// split or alter it, without converting it into an external URL or plain text.
 class _DaywellInternalLinkInlineSyntax extends md.InlineSyntax {
   _DaywellInternalLinkInlineSyntax() : super(r'\[\[([^\]\r\n]+?)\]\]');
 
   @override
   bool onMatch(md.InlineParser parser, Match match) {
-    final full = match.group(0) ?? '';
     final inner = match.group(1) ?? '';
-    if (inner.contains('[[') || inner.trim().isEmpty) {
+    final trimmed = inner.trim();
+    if (inner.contains('[[') || trimmed.isEmpty) {
       return false;
     }
-    parser.addNode(md.Text(full));
+    final element = md.Element(
+      'daywell-internal-link',
+      <md.Node>[md.Text(trimmed)],
+    );
+    element.attributes['data-target-title'] = trimmed;
+    parser.addNode(element);
     return true;
   }
 }
@@ -670,8 +697,14 @@ class _DaywellDeltaMarkdownDecoder extends Converter<String, Delta>
   @override
   bool visitElementBefore(md.Element element) {
     if (element.tag == 'br') {
-      _delta.add(TextInsert('\n', attributes: <String, dynamic>{..._attributes}));
+      _delta.add(TextInsert('\n'));
       return false;
+    }
+    if (element.tag == 'p' && _delta.isNotEmpty) {
+      final last = _delta.last;
+      if (last is TextInsert && !last.text.endsWith('\n')) {
+        _delta.add(TextInsert('\n'));
+      }
     }
     _addAttributeKey(element);
     return true;
@@ -688,14 +721,27 @@ class _DaywellDeltaMarkdownDecoder extends Converter<String, Delta>
   @override
   void visitText(md.Text text) {
     if (text.text.isEmpty) return;
+    final decoded = _attributes[BuiltInAttributeKey.code] == true
+        ? text.text
+        : _decodeHtmlEntities(text.text);
     _delta.add(
       TextInsert(
-        text.text,
+        decoded,
         attributes: _attributes.isEmpty
             ? null
             : <String, dynamic>{..._attributes},
       ),
     );
+  }
+
+  static String _decodeHtmlEntities(String input) {
+    if (!input.contains('&')) return input;
+    return input
+        .replaceAll('&lt;', '<')
+        .replaceAll('&gt;', '>')
+        .replaceAll('&quot;', '"')
+        .replaceAll('&#39;', "'")
+        .replaceAll('&amp;', '&');
   }
 
   void _addAttributeKey(md.Element element) {
@@ -720,6 +766,15 @@ class _DaywellDeltaMarkdownDecoder extends Converter<String, Delta>
         break;
       case 'u':
         _attributes[BuiltInAttributeKey.underline] = true;
+        break;
+      case 'daywell-internal-link':
+        final target =
+            (element.attributes['data-target-title'] ?? element.textContent)
+                .trim();
+        if (target.isNotEmpty) {
+          _attributes[DaywellAppFlowyMarkdownCodec.internalLinkAttributeKey] =
+              target;
+        }
         break;
       default:
         break;
@@ -746,6 +801,11 @@ class _DaywellDeltaMarkdownDecoder extends Converter<String, Delta>
       case 'u':
         _attributes.remove(BuiltInAttributeKey.underline);
         break;
+      case 'daywell-internal-link':
+        _attributes.remove(
+          DaywellAppFlowyMarkdownCodec.internalLinkAttributeKey,
+        );
+        break;
       default:
         break;
     }
@@ -755,6 +815,8 @@ class _DaywellDeltaMarkdownDecoder extends Converter<String, Delta>
 class _DaywellDeltaMarkdownEncoder extends Converter<Delta, String> {
   const _DaywellDeltaMarkdownEncoder();
 
+  static final RegExp _backtickRunRe = RegExp(r'`+');
+
   @override
   String convert(Delta input) {
     final buffer = StringBuffer();
@@ -762,9 +824,25 @@ class _DaywellDeltaMarkdownEncoder extends Converter<Delta, String> {
       if (op is TextInsert) {
         final attributes = op.attributes;
         if (attributes != null && attributes.isNotEmpty) {
-          buffer.write(_prefixSyntax(attributes));
-          buffer.write(op.text);
-          buffer.write(_suffixSyntax(attributes));
+          final isCode = attributes[BuiltInAttributeKey.code] == true;
+          final codeFence = isCode ? _inlineCodeDelimiter(op.text) : '';
+          final body = isCode ? _padInlineCodeBody(op.text) : op.text;
+          final wrapInternal = _shouldWrapInternalLink(attributes, op.text);
+          buffer.write(
+            _prefixSyntax(
+              attributes,
+              codeFence: codeFence,
+              wrapInternalLink: wrapInternal,
+            ),
+          );
+          buffer.write(body);
+          buffer.write(
+            _suffixSyntax(
+              attributes,
+              codeFence: codeFence,
+              wrapInternalLink: wrapInternal,
+            ),
+          );
         } else {
           buffer.write(op.text);
         }
@@ -773,7 +851,37 @@ class _DaywellDeltaMarkdownEncoder extends Converter<Delta, String> {
     return buffer.toString();
   }
 
-  String _prefixSyntax(Attributes attributes) {
+  static bool _shouldWrapInternalLink(Attributes attributes, String text) {
+    if (attributes[BuiltInAttributeKey.code] == true) return false;
+    if (attributes[BuiltInAttributeKey.href] != null) return false;
+    final target =
+        attributes[DaywellAppFlowyMarkdownCodec.internalLinkAttributeKey];
+    if (target is! String || target.trim().isEmpty) return false;
+    return !(text.startsWith('[[') && text.endsWith(']]'));
+  }
+
+  static String _inlineCodeDelimiter(String text) {
+    var maxRun = 0;
+    for (final match in _backtickRunRe.allMatches(text)) {
+      final len = match.group(0)?.length ?? 0;
+      if (len > maxRun) maxRun = len;
+    }
+    return '`' * (maxRun + 1);
+  }
+
+  static String _padInlineCodeBody(String text) {
+    if (text.isEmpty) return text;
+    if (text.startsWith('`') || text.endsWith('`')) {
+      return ' $text ';
+    }
+    return text;
+  }
+
+  String _prefixSyntax(
+    Attributes attributes, {
+    required String codeFence,
+    required bool wrapInternalLink,
+  }) {
     final buffer = StringBuffer();
     final bold = attributes[BuiltInAttributeKey.bold] == true;
     final italic = attributes[BuiltInAttributeKey.italic] == true;
@@ -792,23 +900,31 @@ class _DaywellDeltaMarkdownEncoder extends Converter<Delta, String> {
     if (attributes[BuiltInAttributeKey.underline] == true) {
       buffer.write('<u>');
     }
-    if (attributes[BuiltInAttributeKey.code] == true) {
-      buffer.write('`');
+    if (codeFence.isNotEmpty) {
+      buffer.write(codeFence);
     }
     if (attributes[BuiltInAttributeKey.href] != null) {
       buffer.write('[');
+    } else if (wrapInternalLink) {
+      buffer.write('[[');
     }
     return buffer.toString();
   }
 
-  String _suffixSyntax(Attributes attributes) {
+  String _suffixSyntax(
+    Attributes attributes, {
+    required String codeFence,
+    required bool wrapInternalLink,
+  }) {
     final buffer = StringBuffer();
     final href = attributes[BuiltInAttributeKey.href];
     if (href != null) {
       buffer.write(']($href)');
+    } else if (wrapInternalLink) {
+      buffer.write(']]');
     }
-    if (attributes[BuiltInAttributeKey.code] == true) {
-      buffer.write('`');
+    if (codeFence.isNotEmpty) {
+      buffer.write(codeFence);
     }
     if (attributes[BuiltInAttributeKey.underline] == true) {
       buffer.write('</u>');
@@ -929,10 +1045,6 @@ class _DaywellMarkdownTodoListParser extends CustomMarkdownParser {
     if (children == null || children.isEmpty) {
       return const <Node>[];
     }
-    final first = children.first;
-    final checked =
-        first is md.Element && first.attributes['checked'] == 'true';
-
     md.Element? nestedList;
     if (children.last is md.Element) {
       final candidate = children.last as md.Element;
@@ -941,10 +1053,34 @@ class _DaywellMarkdownTodoListParser extends CustomMarkdownParser {
       }
     }
 
-    final inlineNodes = children.sublist(
-      1,
+    final contentChildren = children.sublist(
+      0,
       children.length - (nestedList != null ? 1 : 0),
     );
+    var checked = false;
+    final inlineNodes = <md.Node>[];
+    if (contentChildren.isNotEmpty) {
+      final first = contentChildren.first;
+      if (first is md.Element && first.tag == 'input') {
+        checked = first.attributes['checked'] == 'true';
+        inlineNodes.addAll(contentChildren.skip(1));
+      } else if (first is md.Element &&
+          first.tag == 'p' &&
+          (first.children?.isNotEmpty ?? false) &&
+          first.children!.first is md.Element &&
+          (first.children!.first as md.Element).tag == 'input') {
+        final firstParagraphChildren = first.children!;
+        final checkbox = firstParagraphChildren.first as md.Element;
+        checked = checkbox.attributes['checked'] == 'true';
+        final remaining = firstParagraphChildren.skip(1).toList();
+        if (remaining.isNotEmpty) {
+          inlineNodes.add(md.Element('p', remaining));
+        }
+        inlineNodes.addAll(contentChildren.skip(1));
+      } else {
+        inlineNodes.addAll(contentChildren);
+      }
+    }
     final delta = _DaywellDeltaMarkdownDecoder().convertNodes(inlineNodes);
 
     return <Node>[
@@ -1376,9 +1512,10 @@ class _DaywellDocumentMarkdownEncoder {
       case NumberedListBlockKeys.type:
         final number = node.attributes[NumberedListBlockKeys.number] ?? 1;
         final text = _deltaEncoder.convert(node.delta ?? Delta());
+        final childIndent = ' ' * '$number. '.length;
         final children = node.children.isEmpty
             ? ''
-            : _encodeNodes(node.children, indent: '   ');
+            : _encodeNodes(node.children, indent: childIndent);
         return children.isEmpty
             ? '$number. $text'
             : '$number. $text\n$children';
@@ -1401,7 +1538,8 @@ class _DaywellDocumentMarkdownEncoder {
         if (code.endsWith('\n')) {
           code = code.substring(0, code.length - 1);
         }
-        return '```$language\n$code\n```';
+        final fence = _fenceForCodeBlock(code);
+        return '$fence$language\n$code\n$fence';
 
       case TableBlockKeys.type:
         return _encodeTable(node);
@@ -1409,6 +1547,16 @@ class _DaywellDocumentMarkdownEncoder {
       default:
         return '';
     }
+  }
+
+  static String _fenceForCodeBlock(String code) {
+    var maxRun = 0;
+    for (final match in RegExp(r'`+').allMatches(code)) {
+      final len = match.group(0)?.length ?? 0;
+      if (len > maxRun) maxRun = len;
+    }
+    final fenceLen = maxRun >= 3 ? maxRun + 1 : 3;
+    return '`' * fenceLen;
   }
 
   String _encodeTable(Node node) {
@@ -1438,7 +1586,7 @@ class _DaywellDocumentMarkdownEncoder {
               .replaceAll('\n', ' ')
               .trim();
         }
-        cellText = _escapePipesOutsideCodeSpans(cellText);
+        cellText = _escapeTablePipes(cellText);
         cells.add(cellText.isEmpty ? ' ' : cellText);
       }
       rowLines.add('| ${cells.join(' | ')} |');
@@ -1449,20 +1597,11 @@ class _DaywellDocumentMarkdownEncoder {
     return rowLines.join('\n');
   }
 
-  String _escapePipesOutsideCodeSpans(String input) {
+  String _escapeTablePipes(String input) {
     if (!input.contains('|')) return input;
     final buffer = StringBuffer();
     var idx = 0;
     while (idx < input.length) {
-      if (input[idx] == '`') {
-        final closeEnd =
-            DaywellAppFlowyMarkdownCodec._findClosingBackticks(input, idx);
-        if (closeEnd != -1) {
-          buffer.write(input.substring(idx, closeEnd));
-          idx = closeEnd;
-          continue;
-        }
-      }
       if (input[idx] == '\\' && idx + 1 < input.length) {
         buffer.write(input.substring(idx, idx + 2));
         idx += 2;
