@@ -726,11 +726,12 @@ void main() {
         final linksNode = editorState.document.nodeAtPath(<int>[1])!;
         final activeOffset =
             linksNode.delta!.toPlainText().indexOf('Active Target') + 2;
-        await editorState.updateSelectionWithReason(
+        final activeSelection = editorState.updateSelectionWithReason(
           Selection.collapsed(Position(path: <int>[1], offset: activeOffset)),
           reason: SelectionUpdateReason.uiEvent,
         );
         await tester.pump();
+        await activeSelection;
         expect(find.text('Open Active Target'), findsOneWidget);
         expect(find.byTooltip('Change internal link'), findsOneWidget);
         expect(find.byTooltip('Remove internal link'), findsOneWidget);
@@ -744,13 +745,14 @@ void main() {
         expect(find.text('Open Active Target'), findsOneWidget);
 
         // Structural edit (insert table) preserves existing internal links and autosaves after 600ms
-        await editorState.updateSelectionWithReason(
+        final tableSelection = editorState.updateSelectionWithReason(
           Selection.collapsed(
             Position(path: <int>[1], offset: linksNode.delta!.length),
           ),
           reason: SelectionUpdateReason.uiEvent,
         );
         await tester.pump();
+        await tableSelection;
         await tester.tap(find.byTooltip('Insert table'));
         await tester.pump(const Duration(milliseconds: 650));
         await tester.pumpAndSettle();

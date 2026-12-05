@@ -274,7 +274,7 @@ void main() {
             .editorState;
 
         // Bold + Italic + Strikethrough on first block
-        await editorState.updateSelectionWithReason(
+        final boldSelection = editorState.updateSelectionWithReason(
           Selection(
             start: Position(path: <int>[0], offset: 0),
             end: Position(path: <int>[0], offset: 5),
@@ -282,6 +282,7 @@ void main() {
           reason: SelectionUpdateReason.uiEvent,
         );
         await tester.pump();
+        await boldSelection;
         await tester.tap(find.byTooltip('Bold'));
         await tester.pump();
         expect(
@@ -301,11 +302,12 @@ void main() {
         // Toggle Italic off, turn Heading 2 & Bulleted list on second block
         await tester.tap(find.byTooltip('Italic'));
         await tester.pump();
-        await editorState.updateSelectionWithReason(
+        final headingSelection = editorState.updateSelectionWithReason(
           Selection.collapsed(Position(path: <int>[1], offset: 1)),
           reason: SelectionUpdateReason.uiEvent,
         );
         await tester.pump();
+        await headingSelection;
         await tester.tap(find.byTooltip('Heading 2'));
         await tester.pump();
         expect(
@@ -328,7 +330,7 @@ void main() {
         await editorState.apply(amTx);
         await tester.pump();
 
-        await editorState.updateSelectionWithReason(
+        final codeSelection = editorState.updateSelectionWithReason(
           Selection(
             start: Position(path: <int>[0], offset: 11),
             end: Position(path: <int>[0], offset: 14),
@@ -336,6 +338,7 @@ void main() {
           reason: SelectionUpdateReason.uiEvent,
         );
         await tester.pump();
+        await codeSelection;
         await tester.tap(find.byTooltip('Inline code'));
         await tester.pump();
         expect(
@@ -345,11 +348,12 @@ void main() {
         );
 
         // Checklist node contextual toggle in Edit mode
-        await editorState.updateSelectionWithReason(
+        final todoSelection = editorState.updateSelectionWithReason(
           Selection.collapsed(Position(path: <int>[2], offset: 1)),
           reason: SelectionUpdateReason.uiEvent,
         );
         await tester.pump();
+        await todoSelection;
         expect(find.text('Check item'), findsOneWidget);
         await tester.tap(find.text('Check item'));
         await tester.pump();
@@ -359,7 +363,7 @@ void main() {
         final todoNode = editorState.document.nodeAtPath(<int>[2])!;
         final todoText = todoNode.delta!.toPlainText();
         final linkStart = todoText.indexOf('Project Roadmap');
-        await editorState.updateSelectionWithReason(
+        final linkSelection = editorState.updateSelectionWithReason(
           Selection(
             start: Position(path: <int>[2], offset: linkStart),
             end: Position(
@@ -370,6 +374,7 @@ void main() {
           reason: SelectionUpdateReason.uiEvent,
         );
         await tester.pump();
+        await linkSelection;
         await tester.tap(find.byTooltip('Internal note link'));
         await tester.pump();
         expect(

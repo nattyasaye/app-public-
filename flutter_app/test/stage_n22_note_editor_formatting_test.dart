@@ -299,7 +299,7 @@ void main() {
             .editorState;
 
         // 1. Select "world" and tap Bold
-        await editorState.updateSelectionWithReason(
+        final boldSelection = editorState.updateSelectionWithReason(
           Selection(
             start: Position(path: <int>[0], offset: 6),
             end: Position(path: <int>[0], offset: 11),
@@ -307,6 +307,7 @@ void main() {
           reason: SelectionUpdateReason.uiEvent,
         );
         await tester.pump();
+        await boldSelection;
         await tester.tap(find.byTooltip('Bold'));
         await tester.pump();
         expect(
@@ -323,11 +324,12 @@ void main() {
         );
 
         // 3. Collapsed cursor on second block + Checklist + Numbered list replacement
-        await editorState.updateSelectionWithReason(
+        final listSelection = editorState.updateSelectionWithReason(
           Selection.collapsed(Position(path: <int>[1], offset: 4)),
           reason: SelectionUpdateReason.uiEvent,
         );
         await tester.pump();
+        await listSelection;
         await tester.tap(find.byTooltip('Checklist'));
         await tester.pump();
         expect(
@@ -411,11 +413,12 @@ void main() {
             .editorState;
 
         // Toggle Heading 2 on first block
-        await editorState.updateSelectionWithReason(
+        final headingSelection = editorState.updateSelectionWithReason(
           Selection.collapsed(Position(path: <int>[0], offset: 2)),
           reason: SelectionUpdateReason.uiEvent,
         );
         await tester.pump();
+        await headingSelection;
         await tester.tap(find.byTooltip('Heading 2'));
         await tester.pump();
         expect(
@@ -424,11 +427,12 @@ void main() {
         );
 
         // Convert second block to Blockquote, then Code block
-        await editorState.updateSelectionWithReason(
+        final quoteSelection = editorState.updateSelectionWithReason(
           Selection.collapsed(Position(path: <int>[1], offset: 0)),
           reason: SelectionUpdateReason.uiEvent,
         );
         await tester.pump();
+        await quoteSelection;
         await tester.tap(find.byTooltip('Blockquote'));
         await tester.pump();
         expect(
