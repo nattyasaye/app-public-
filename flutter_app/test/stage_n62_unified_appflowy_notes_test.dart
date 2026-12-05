@@ -608,16 +608,23 @@ void main() {
         expect(savedContent.contains('Preserved callout text'), isTrue);
         expect(savedContent.contains('"custom_highlight"'), isTrue);
 
-        // Open malformed JSON note -> shows recovery warning & preserves raw string
+        // Open malformed JSON note -> shows recovery warning & hides raw JSON
         await tester.tap(find.byType(BackButton));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Malformed JSON Note'));
         await tester.pumpAndSettle();
 
         expect(find.text('Recovered malformed note document'), findsOneWidget);
+        expect(find.text('Recovered unparsed note block'), findsOneWidget);
         expect(
           find.textContaining(malformedJson, findRichText: true),
-          findsOneWidget,
+          findsNothing,
+        );
+        expect(
+          NoteDocumentCodec.extractPreservedMalformedPayloads(
+            NoteDocumentCodec.ensureDocumentJson(malformedJson),
+          ),
+          <String>[malformedJson],
         );
         expect(tester.takeException(), isNull);
       },

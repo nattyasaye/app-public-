@@ -62,6 +62,7 @@ class NoteDocumentInspection {
   final List<String> unsupportedAttributes;
   final List<String> unsupportedMarkdownConstructs;
   final List<String> issues;
+  final bool hasRecoveredMalformedPayload;
 
   NoteDocumentInspection({
     required this.format,
@@ -69,6 +70,7 @@ class NoteDocumentInspection {
     List<String> unsupportedAttributes = const <String>[],
     List<String> unsupportedMarkdownConstructs = const <String>[],
     List<String> issues = const <String>[],
+    this.hasRecoveredMalformedPayload = false,
   })  : unsupportedNodeTypes =
             List<String>.unmodifiable(unsupportedNodeTypes),
         unsupportedAttributes =
@@ -87,7 +89,8 @@ class NoteDocumentInspection {
   bool get hasUnsupportedContent =>
       unsupportedNodeTypes.isNotEmpty ||
       unsupportedAttributes.isNotEmpty ||
-      unsupportedMarkdownConstructs.isNotEmpty;
+      unsupportedMarkdownConstructs.isNotEmpty ||
+      hasRecoveredMalformedPayload;
 }
 
 /// Canonical AppFlowy Document JSON codec and pure-Dart inspection engine for
@@ -127,7 +130,9 @@ class NoteDocumentCodec {
   static const String codeBlockType = 'code';
   static const String tableType = 'table';
   static const String tableCellType = 'table/cell';
+  static const String malformedRecoveryBlockType = 'daywell_malformed_recovery';
 
+  static const String malformedRecoveryPayloadKey = 'rawPayload';
   static const String internalLinkAttributeKey = 'daywell_internal_link';
 
   static const double defaultTableColWidth = 120.0;
@@ -377,14 +382,120 @@ class NoteDocumentCodec {
   /// Ensures [raw] is canonical AppFlowy Document JSON.
   ///
   /// - Valid canonical AppFlowy Document JSON is normalized and returned cleanly.
-  /// - Legacy Markdown, plain text, empty strings, or literal user-written JSON
-  ///   prose are deterministically converted via [fromMarkdown].
+  /// - Malformed AppFlowy Document JSON recovers intact sibling nodes and
+  ///   readable delta insert text into canonical blocks while preserving the
+  ///   exact original malformed payload inside a [malformedRecoveryBlockType]
+  ///   node so raw JSON never leaks into user-facing text and no original
+  ///   payload is discarded or silently blanked.
+  /// - Legacy Markdown, plain text, empty strings, or literal user-written
+  ///   non-AppFlowy text are deterministically converted via [fromMarkdown].
   static String ensureDocumentJson(String? raw) {
     final existing = tryParseDocumentMap(raw);
     if (existing != null) {
       return jsonEncode(existing);
     }
+    final trimmed = raw?.trim() ?? '';
+    if (_looksLikeDocumentJsonPayload(trimmed)) {
+      return _recoverMalformedDocumentJson(trimmed);
+    }
     return fromMarkdown(raw);
+  }
+
+  static String _recoverMalformedDocumentJson(String trimmed) {
+    final recoveredNodes = <Map<String, dynamic>>[];
+
+    void appendRecoveredTextNodes(String text) {
+      if (text.trim().isEmpty) return;
+      final parsed = tryParseDocumentMap(fromMarkdown(text));
+      if (parsed == null) return;
+      final page = parsed[rootDocumentKey] as Map<String, dynamic>;
+      final children =
+          (page['children'] as List<dynamic>).cast<Map<String, dynamic>>();
+      for (final node in children) {
+        if (!_isBlankParagraphNode(node)) {
+          recoveredNodes.add(node);
+        }
+      }
+    }
+
+    var handledStructuredChildren = false;
+    try {
+      final decoded = jsonDecode(trimmed);
+      if (decoded is Map) {
+        final rawDoc = decoded[rootDocumentKey];
+        if (rawDoc is Map && rawDoc['children'] is List) {
+          handledStructuredChildren = true;
+          final rawChildren = rawDoc['children'] as List<dynamic>;
+          for (final child in rawChildren) {
+            final normalized = _normalizeValidNodeMap(child);
+            if (normalized != null) {
+              if (!_isBlankParagraphNode(normalized)) {
+                recoveredNodes.add(normalized);
+              }
+            } else {
+              final parts = <String>[];
+              _collectDeltaInsertTextRecursively(child, parts);
+              appendRecoveredTextNodes(parts.join('\n'));
+            }
+          }
+        }
+      }
+    } catch (_) {
+      // Truncated or syntactically invalid JSON falls through to delta extraction.
+    }
+
+    if (!handledStructuredChildren) {
+      final recoveredText =
+          _extractInsertTextFromMalformedDocumentPayload(trimmed);
+      appendRecoveredTextNodes(recoveredText);
+    }
+
+    recoveredNodes.add(<String, dynamic>{
+      'type': malformedRecoveryBlockType,
+      'data': <String, dynamic>{
+        malformedRecoveryPayloadKey: trimmed,
+      },
+    });
+    recoveredNodes.add(_blankParagraphMap());
+
+    return jsonEncode(<String, dynamic>{
+      rootDocumentKey: <String, dynamic>{
+        'type': pageNodeType,
+        'children': recoveredNodes,
+      },
+    });
+  }
+
+  /// Extracts any preserved original raw payloads stored inside
+  /// [malformedRecoveryBlockType] nodes of a canonical document.
+  static List<String> extractPreservedMalformedPayloads(String? rawContent) {
+    final parsed = tryParseDocumentMap(rawContent);
+    if (parsed == null) return const <String>[];
+    final page = parsed[rootDocumentKey] as Map<String, dynamic>;
+    final children =
+        (page['children'] as List<dynamic>).cast<Map<String, dynamic>>();
+    final payloads = <String>[];
+    _collectPreservedMalformedPayloads(children, payloads);
+    return List<String>.unmodifiable(payloads);
+  }
+
+  static void _collectPreservedMalformedPayloads(
+    List<Map<String, dynamic>> nodes,
+    List<String> out,
+  ) {
+    for (final node in nodes) {
+      final type = node['type'] as String? ?? '';
+      if (type == malformedRecoveryBlockType) {
+        final rawPayload = _nodeData(node)[malformedRecoveryPayloadKey];
+        if (rawPayload is String && rawPayload.isNotEmpty) {
+          out.add(rawPayload);
+        }
+      }
+      final children = _nodeChildren(node);
+      if (children.isNotEmpty) {
+        _collectPreservedMalformedPayloads(children, out);
+      }
+    }
   }
 
   /// Pre-normalizes Daywell Markdown identically to `DaywellAppFlowyMarkdownCodec`.
@@ -1155,6 +1266,9 @@ class NoteDocumentCodec {
       case tableType:
         return _encodeTable(data, childrenList);
 
+      case malformedRecoveryBlockType:
+        return '';
+
       default:
         // Safe generic fallback for any unrecognized node type with delta/children
         final text = _encodeDelta(_nodeDeltaOps(node));
@@ -1594,7 +1708,8 @@ class NoteDocumentCodec {
           key == 'colDefaultWidth' ||
           key == 'rowDefaultHeight' ||
           key == 'colPosition' ||
-          key == 'rowPosition') {
+          key == 'rowPosition' ||
+          key == malformedRecoveryPayloadKey) {
         continue;
       }
       _collectDeltaInsertTextRecursively(entry.value, parts);
@@ -1610,7 +1725,7 @@ class NoteDocumentCodec {
       final data = _nodeData(node);
       final children = _nodeChildren(node);
 
-      if (type == dividerType) {
+      if (type == dividerType || type == malformedRecoveryBlockType) {
         continue;
       }
       if (type == tableType) {
@@ -1721,7 +1836,7 @@ class NoteDocumentCodec {
   ) {
     for (final node in nodes) {
       final type = node['type'] as String? ?? '';
-      if (type == codeBlockType) {
+      if (type == codeBlockType || type == malformedRecoveryBlockType) {
         continue;
       }
       _collectLinksFromNodeDelta(_nodeDeltaOps(node), out);
@@ -1861,7 +1976,7 @@ class NoteDocumentCodec {
   ) {
     for (final node in nodes) {
       final type = node['type'] as String? ?? '';
-      if (type == codeBlockType) continue;
+      if (type == codeBlockType || type == malformedRecoveryBlockType) continue;
       final ops = _nodeDeltaOps(node);
       final links = <ParsedNoteInternalLink>[];
       _collectLinksFromNodeDelta(ops, links);
@@ -1991,16 +2106,19 @@ class NoteDocumentCodec {
       final unsupportedNodes = <String>{};
       final unsupportedAttrs = <String>{};
       final issues = <String>[];
+      var hasRecoveredMalformedPayload = false;
       final page = parsed[rootDocumentKey] as Map<String, dynamic>;
       _inspectDocumentNode(
         page,
         unsupportedNodes: unsupportedNodes,
         unsupportedAttrs: unsupportedAttrs,
         issues: issues,
+        onMalformedRecoveryNode: () => hasRecoveredMalformedPayload = true,
       );
       if (unsupportedNodes.isEmpty &&
           unsupportedAttrs.isEmpty &&
-          issues.isEmpty) {
+          issues.isEmpty &&
+          !hasRecoveredMalformedPayload) {
         return NoteDocumentInspection(
           format: NoteDocumentFormatKind.canonicalJson,
         );
@@ -2010,6 +2128,7 @@ class NoteDocumentCodec {
         unsupportedNodeTypes: unsupportedNodes.toList()..sort(),
         unsupportedAttributes: unsupportedAttrs.toList()..sort(),
         issues: issues,
+        hasRecoveredMalformedPayload: hasRecoveredMalformedPayload,
       );
     }
 
@@ -2034,9 +2153,13 @@ class NoteDocumentCodec {
     required Set<String> unsupportedNodes,
     required Set<String> unsupportedAttrs,
     required List<String> issues,
+    required void Function() onMalformedRecoveryNode,
   }) {
     final type = node['type'] as String? ?? '';
-    if (!_supportedBlockNodeTypes.contains(type)) {
+    if (type == malformedRecoveryBlockType) {
+      onMalformedRecoveryNode();
+      issues.add('Original unparsed note payload preserved safely for recovery.');
+    } else if (!_supportedBlockNodeTypes.contains(type)) {
       unsupportedNodes.add(type);
       issues.add('Unsupported AppFlowy block type "$type".');
     }
@@ -2069,6 +2192,7 @@ class NoteDocumentCodec {
         unsupportedNodes: unsupportedNodes,
         unsupportedAttrs: unsupportedAttrs,
         issues: issues,
+        onMalformedRecoveryNode: onMalformedRecoveryNode,
       );
     }
   }

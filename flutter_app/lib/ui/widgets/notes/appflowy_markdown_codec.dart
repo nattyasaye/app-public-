@@ -577,7 +577,18 @@ class _DaywellUnsupportedBlockComponentWidgetState
 
   @override
   Widget build(BuildContext context) {
-    final extractedText = _extractReadableText(widget.node);
+    final isMalformedRecovery =
+        widget.node.type == NoteDocumentCodec.malformedRecoveryBlockType;
+    final extractedText =
+        isMalformedRecovery ? '' : _extractReadableText(widget.node);
+    final headerText = isMalformedRecovery
+        ? 'Recovered unparsed note block'
+        : 'Unsupported block (${widget.node.type})';
+    final bodyText = isMalformedRecovery
+        ? 'Original unparsed note payload preserved safely in storage.'
+        : (extractedText.isNotEmpty
+            ? extractedText
+            : 'Content preserved in note storage.');
     return Padding(
       padding: const EdgeInsets.symmetric(
         vertical: SharedDesignTokens.spacingXs,
@@ -605,7 +616,7 @@ class _DaywellUnsupportedBlockComponentWidgetState
                 const SizedBox(width: SharedDesignTokens.spacingXs),
                 Flexible(
                   child: Text(
-                    'Unsupported block (${widget.node.type})',
+                    headerText,
                     style: widget.captionStyle,
                   ),
                 ),
@@ -613,9 +624,7 @@ class _DaywellUnsupportedBlockComponentWidgetState
             ),
             const SizedBox(height: SharedDesignTokens.spacingXs),
             Text(
-              extractedText.isNotEmpty
-                  ? extractedText
-                  : 'Content preserved in note storage.',
+              bodyText,
               style: extractedText.isNotEmpty
                   ? widget.bodyStyle
                   : widget.mutedStyle,
@@ -817,6 +826,20 @@ class DaywellAppFlowyDocumentAdapter {
           return DaywellAppFlowyMarkdownCodec.decode(recoveredMarkdown);
         }
         return Document.blank(withInitialText: true);
+      }
+    }
+    if (NoteDocumentCodec.inspectContent(rawContent).isMalformed) {
+      final recoveredJson = NoteDocumentCodec.ensureDocumentJson(rawContent);
+      final recoveredMap = NoteDocumentCodec.tryParseDocumentMap(recoveredJson);
+      if (recoveredMap != null) {
+        try {
+          final doc = Document.fromJson(recoveredMap);
+          if (doc.root.children.isNotEmpty) {
+            return doc;
+          }
+        } catch (_) {
+          // Fall through to safe Markdown/plain-text decoding below.
+        }
       }
     }
     return DaywellAppFlowyMarkdownCodec.decode(rawContent);
@@ -2120,6 +2143,9 @@ class _DaywellDocumentMarkdownEncoder {
 
       case TableBlockKeys.type:
         return _encodeTable(node);
+
+      case NoteDocumentCodec.malformedRecoveryBlockType:
+        return '';
 
       default:
         final text = _deltaEncoder.convert(node.delta ?? Delta());

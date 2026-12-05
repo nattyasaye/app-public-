@@ -2,11 +2,13 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:drift/native.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:personal_management_app/application/notes/notes_controller.dart';
 import 'package:personal_management_app/core/interfaces/platform_service_interfaces.dart';
 import 'package:personal_management_app/core/shared_foundation_bridge.dart';
+import 'package:personal_management_app/core/theme/daywell_theme.dart';
 import 'package:personal_management_app/data/database/app_database.dart';
 import 'package:personal_management_app/data/database/database_persistence_coordinator.dart';
 import 'package:personal_management_app/data/database/raw_database_recovery_exporter.dart';
@@ -24,6 +26,8 @@ import 'package:personal_management_app/domain/notes/note_models.dart';
 import 'package:personal_management_app/domain/notes/project_notes_helpers.dart';
 import 'package:personal_management_app/domain/notes/task_notes_helpers.dart';
 import 'package:personal_management_app/ui/app_state.dart';
+import 'package:personal_management_app/ui/screens/notes_view.dart';
+import 'package:personal_management_app/ui/widgets/notes/appflowy_markdown_codec.dart';
 
 import 'support/sqlite_test_helper.dart';
 
@@ -395,5 +399,183 @@ void main() {
       expect(restored, isNotNull);
       expect(restored!.content, created.content);
     });
+
+    testWidgets(
+      'Malformed AppFlowy JSON with zero inserts, partial delta inserts, or mixed corrupt nodes never leaks raw JSON to editor, previews, search, cross-module helpers, or export while preserving rawPayload',
+      (WidgetTester tester) async {
+        const truncatedJsonWithProse =
+            '{"document":{"type":"page","children":[{"type":"paragraph","data":{"delta":[{"insert":"Recovered prose"}]}}]';
+        final ensuredTruncated = NoteDocumentCodec.ensureDocumentJson(
+          truncatedJsonWithProse,
+        );
+        expect(
+          NoteDocumentCodec.isCanonicalDocumentJson(ensuredTruncated),
+          isTrue,
+        );
+        expect(
+          NoteDocumentCodec.isEffectivelyEmpty(ensuredTruncated),
+          isFalse,
+        );
+        expect(
+          NoteDocumentCodec.toPlainText(ensuredTruncated),
+          'Recovered prose',
+        );
+        expect(
+          NoteDocumentCodec.toMarkdown(ensuredTruncated),
+          'Recovered prose',
+        );
+        expect(
+          NoteDocumentCodec.extractPreservedMalformedPayloads(ensuredTruncated),
+          <String>[truncatedJsonWithProse],
+        );
+        expect(
+          NoteDocumentCodec.inspectContent(ensuredTruncated)
+              .hasRecoveredMalformedPayload,
+          isTrue,
+        );
+
+        const mixedStructuredJson =
+            '{"document":{"type":"page","children":[{"type":"heading","data":{"level":1,"delta":[{"insert":"Kept Heading"}]}},{"type":"paragraph","data":{"delta":[{"insert":123}]}}]}}';
+        final ensuredMixed = NoteDocumentCodec.ensureDocumentJson(
+          mixedStructuredJson,
+        );
+        expect(NoteDocumentCodec.isCanonicalDocumentJson(ensuredMixed), isTrue);
+        expect(NoteDocumentCodec.toPlainText(ensuredMixed), 'Kept Heading');
+        expect(NoteDocumentCodec.toMarkdown(ensuredMixed), '# Kept Heading');
+        expect(
+          NoteDocumentCodec.extractPreservedMalformedPayloads(ensuredMixed),
+          <String>[mixedStructuredJson],
+        );
+
+        final decoded = DaywellAppFlowyDocumentAdapter.decodeDocument(
+          truncatedJsonWithProse,
+        );
+        expect(
+          DaywellAppFlowyDocumentAdapter.toPlainText(decoded),
+          'Recovered prose',
+        );
+        expect(
+          DaywellAppFlowyMarkdownCodec.encode(decoded),
+          'Recovered prose',
+        );
+
+        const malformedZeroInserts =
+            '{"document":{"type":"page","children":"bad"}}';
+        final preservedZeroInserts = NoteDocumentCodec.ensureDocumentJson(
+          malformedZeroInserts,
+        );
+        expect(
+          NoteDocumentCodec.isCanonicalDocumentJson(preservedZeroInserts),
+          isTrue,
+        );
+        expect(
+          NoteDocumentCodec.isEffectivelyEmpty(preservedZeroInserts),
+          isFalse,
+        );
+        expect(NoteDocumentCodec.toPlainText(preservedZeroInserts), isEmpty);
+        expect(NoteDocumentCodec.toMarkdown(preservedZeroInserts), isEmpty);
+        expect(
+          NoteDomainHelpers.buildContentPreview(preservedZeroInserts),
+          isEmpty,
+        );
+        expect(
+          TaskNotesHelper.buildContentPreview(preservedZeroInserts),
+          isEmpty,
+        );
+        expect(
+          ProjectNotesHelper.buildContentPreview(preservedZeroInserts),
+          isEmpty,
+        );
+        expect(
+          CalendarNotesHelper.buildContentPreview(preservedZeroInserts),
+          isEmpty,
+        );
+        expect(
+          NoteDocumentCodec.extractPreservedMalformedPayloads(
+            preservedZeroInserts,
+          ),
+          <String>[malformedZeroInserts],
+        );
+        expect(
+          NoteDocumentCodec.ensureDocumentJson(preservedZeroInserts),
+          preservedZeroInserts,
+        );
+
+        final fixture = await tester.runAsync(() async {
+          final db = AppDatabase(NativeDatabase.memory());
+          await db.ensureInitialized();
+          final now = DateTime.now().toUtc();
+          await db.into(db.notes).insert(
+                NotesCompanion.insert(
+                  id: 'note-malformed-prose-n66',
+                  title: 'Truncated Recovery Note',
+                  content: truncatedJsonWithProse,
+                  createdAt: now,
+                  updatedAt: now,
+                ),
+              );
+          await db.into(db.notes).insert(
+                NotesCompanion.insert(
+                  id: 'note-malformed-zero-n66',
+                  title: 'Zero Insert Recovery Note',
+                  content: malformedZeroInserts,
+                  createdAt: now,
+                  updatedAt: now,
+                ),
+              );
+          final searchMatches = await DriftSearchRepository(db).searchAll(
+            'document',
+            entityFilter: 'note',
+          );
+          expect(searchMatches, isEmpty);
+          final repo = DriftNotesRepository(db);
+          final ctrl = NotesController(repository: repo);
+          await ctrl.loadNotes();
+          return (db: db, ctrl: ctrl);
+        });
+        final data = fixture!;
+        addTearDown(() async {
+          await tester.runAsync(() async {
+            data.ctrl.dispose();
+            await data.db.close();
+          });
+        });
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: DaywellTheme.light,
+            home: NotesView(controller: data.ctrl),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('Truncated Recovery Note'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Recovered malformed note document'), findsOneWidget);
+        expect(find.text('Recovered unparsed note block'), findsOneWidget);
+        expect(
+          find.textContaining('Recovered prose', findRichText: true),
+          findsOneWidget,
+        );
+        expect(
+          find.textContaining('"document"', findRichText: true),
+          findsNothing,
+        );
+
+        await tester.tap(find.byType(BackButton));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Zero Insert Recovery Note'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Recovered malformed note document'), findsOneWidget);
+        expect(find.text('Recovered unparsed note block'), findsOneWidget);
+        expect(
+          find.textContaining('"document"', findRichText: true),
+          findsNothing,
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
 }

@@ -22,7 +22,9 @@ import 'package:personal_management_app/domain/notes/note_document_codec.dart';
 import 'package:personal_management_app/domain/notes/note_helpers.dart';
 import 'package:personal_management_app/domain/notes/note_links.dart';
 import 'package:personal_management_app/domain/notes/note_markdown_export.dart';
+import 'package:personal_management_app/domain/notes/note_models.dart';
 import 'package:personal_management_app/domain/notes/task_notes_helpers.dart';
+import 'package:personal_management_app/domain/tasks/task_models.dart';
 import 'package:personal_management_app/services/backup/encryption_backup_service.dart';
 import 'package:personal_management_app/ui/app_state.dart';
 import 'package:personal_management_app/ui/screens/notes_view.dart';
@@ -335,8 +337,18 @@ final ignored = '[[NotALink]]';
           isTrue,
         );
         expect(
+          NoteDocumentCodec.isEffectivelyEmpty(recoveredFromMalformed),
+          isFalse,
+        );
+        expect(
+          NoteDocumentCodec.extractPreservedMalformedPayloads(
+            recoveredFromMalformed,
+          ),
+          <String>[malformedDocJson],
+        );
+        expect(
           NoteDocumentCodec.toPlainText(recoveredFromMalformed),
-          contains('invalid_root'),
+          isEmpty,
         );
 
         // Unsupported AppFlowy node type & attribute detection
@@ -648,25 +660,29 @@ SELECT id FROM notes;
         final notesCtrl = NotesController(repository: notesRepo);
         addTearDown(notesCtrl.dispose);
 
-        // Creating via TaskNotesHelpers / NotesController with Markdown input stores canonical JSON
+        // Creating via TaskNotesHelper / NotesController with Markdown input stores canonical JSON
         final targetNote = await notesCtrl.createNote(
           id: 'note-target',
           title: 'Daywell Architecture',
           content: 'Core milestones and **offline** guarantees.',
           category: 'reference',
         );
-        expect(NoteDocumentCodec.isCanonicalDocumentJson(targetNote.content), isTrue);
+        expect(
+          NoteDocumentCodec.isCanonicalDocumentJson(targetNote.content),
+          isTrue,
+        );
 
-        final taskDraft = TaskNotesHelpers.buildNewNoteForTask(
-          TaskEntity(id: 'task-1', title: 'Audit Search Index'),
+        final sampleTask = TaskEntity(
+          id: 'task-1',
+          title: 'Audit Search Index',
         );
         final linkedNote = await notesCtrl.createNote(
-          title: taskDraft.title,
+          title: TaskNotesHelper.buildDefaultTaskNoteTitle(sampleTask),
           content:
               'Verify [[Daywell Architecture]] and checklists.\n\n- [ ] Run FTS check',
-          category: taskDraft.category,
-          linkedModule: taskDraft.linkedModule,
-          linkedId: taskDraft.linkedId,
+          category: 'general',
+          linkedModule: NoteEntity.taskLinkModule,
+          linkedId: sampleTask.id,
         );
         expect(NoteDocumentCodec.isCanonicalDocumentJson(linkedNote.content), isTrue);
 

@@ -4018,7 +4018,7 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
   String _buildContentInspectionWarningMessage(
     NoteDocumentInspection inspection,
   ) {
-    if (inspection.isMalformed) {
+    if (inspection.isMalformed || inspection.hasRecoveredMalformedPayload) {
       return 'Original content was preserved safely while recovering this note.';
     }
     if (inspection.unsupportedNodeTypes.isNotEmpty) {
@@ -4869,7 +4869,9 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
                             ),
                             child: DaywellStatusBanner(
                               tone: DaywellStatusTone.warning,
-                              title: _contentInspection.isMalformed
+                              title: (_contentInspection.isMalformed ||
+                                      _contentInspection
+                                          .hasRecoveredMalformedPayload)
                                   ? 'Recovered malformed note document'
                                   : 'Unsupported note formatting preserved',
                               message: _buildContentInspectionWarningMessage(
