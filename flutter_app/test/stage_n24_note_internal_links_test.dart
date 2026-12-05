@@ -210,8 +210,7 @@ void main() {
           final name = testCase['name'] as String;
           final input = testCase['input'] as String;
           final canonicalJson = NoteDocumentCodec.fromMarkdown(input);
-          final extracted =
-              NoteLinksDomain.extractInternalLinks(canonicalJson);
+          final extracted = NoteLinksDomain.extractInternalLinks(canonicalJson);
           final expected = _expectedInternalTargetsFromTokens(
             (testCase['expectedTypes'] as List<dynamic>).cast<String>(),
           );
