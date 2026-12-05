@@ -216,74 +216,71 @@ void main() {
     testWidgets(
       '1. Editing AppFlowy document triggers 600ms debounced autosave and persists canonical AppFlowy JSON into Drift across restart',
       (WidgetTester tester) async {
-        final setup = await tester.runAsync(() async {
-          final db = AppDatabase(NativeDatabase.memory());
-          await db.ensureInitialized();
-          final repo = DriftNotesRepository(db);
-          final controller = NotesController(repository: repo);
-          await controller.createNote(
-            id: 'note-autosave',
-            title: 'Initial Title',
-            content: NoteDocumentCodec.fromMarkdown('Opening line'),
+        final db = AppDatabase(NativeDatabase.memory());
+        await db.ensureInitialized();
+        final repo = DriftNotesRepository(db);
+        final controller = NotesController(repository: repo);
+        await controller.createNote(
+          id: 'note-autosave',
+          title: 'Initial Title',
+          content: NoteDocumentCodec.fromMarkdown('Opening line'),
+        );
+        await controller.loadNotes();
+
+        try {
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: DaywellTheme.light,
+              home: NotesView(controller: controller),
+            ),
           );
-          await controller.loadNotes();
-          return (db: db, repo: repo, controller: controller);
-        });
-        final db = setup!.db;
-        final repo = setup.repo;
-        final controller = setup.controller;
+          await _settle(tester);
 
-        await tester.pumpWidget(
-          MaterialApp(
-            theme: DaywellTheme.light,
-            home: NotesView(controller: controller),
-          ),
-        );
-        await _settle(tester);
+          await tester.tap(find.text('Initial Title'));
+          await _settle(tester);
 
-        await tester.tap(find.text('Initial Title'));
-        await _settle(tester);
+          await tester.tap(find.text('Edit text'));
+          await _settle(tester);
 
-        await tester.tap(find.text('Edit text'));
-        await _settle(tester);
+          await _replaceAppFlowyBody(
+            tester,
+            '# Updated Heading\n\nDebounced **AppFlowy** body paragraph.',
+          );
 
-        await _replaceAppFlowyBody(
-          tester,
-          '# Updated Heading\n\nDebounced **AppFlowy** body paragraph.',
-        );
+          // Immediately after edit: status is Saving..., DB not yet updated before 600ms
+          expect(find.text('Saving...'), findsOneWidget);
+          final preDebounceRow = await repo.getNoteById('note-autosave');
+          expect(
+            NoteDocumentCodec.toPlainText(preDebounceRow!.content),
+            equals('Opening line'),
+          );
 
-        // Immediately after edit: status is Saving..., DB not yet updated before 600ms
-        expect(find.text('Saving...'), findsOneWidget);
-        final preDebounceRow = await tester.runAsync(
-          () => repo.getNoteById('note-autosave'),
-        );
-        expect(
-          NoteDocumentCodec.toPlainText(preDebounceRow!.content),
-          equals('Opening line'),
-        );
+          // Wait past 600ms debounce
+          await tester.pump(const Duration(milliseconds: 700));
+          await _settle(tester);
 
-        // Wait past 600ms debounce
-        await tester.pump(const Duration(milliseconds: 700));
-        await _settle(tester);
+          expect(find.text('Saved'), findsOneWidget);
 
-        expect(find.text('Saved'), findsOneWidget);
-
-        // Verify persisted canonical AppFlowy JSON directly in Drift via fresh controller
-        final freshController = NotesController(repository: repo);
-        addTearDown(freshController.dispose);
-        await tester.runAsync(() => freshController.loadNotes());
-        final persisted = freshController.state.findById('note-autosave');
-        expect(persisted, isNotNull);
-        expect(
-          NoteDocumentCodec.isCanonicalDocumentJson(persisted!.content),
-          isTrue,
-        );
-        final md = NoteDocumentCodec.toMarkdown(persisted.content);
-        expect(md, contains('# Updated Heading'));
-        expect(md, contains('**AppFlowy**'));
-        expect(tester.takeException(), isNull);
-
-        await _disposeDbFixture(tester, db, [controller]);
+          // Verify persisted canonical AppFlowy JSON directly in Drift via fresh controller
+          final freshController = NotesController(repository: repo);
+          addTearDown(freshController.dispose);
+          await freshController.loadNotes();
+          final persisted = freshController.state.findById('note-autosave');
+          expect(persisted, isNotNull);
+          expect(
+            NoteDocumentCodec.isCanonicalDocumentJson(persisted!.content),
+            isTrue,
+          );
+          final md = NoteDocumentCodec.toMarkdown(persisted.content);
+          expect(md, contains('# Updated Heading'));
+          expect(md, contains('**AppFlowy**'));
+          expect(tester.takeException(), isNull);
+        } finally {
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.pump(const Duration(milliseconds: 20));
+          controller.dispose();
+          await db.close();
+        }
       },
     );
 

@@ -639,23 +639,19 @@ void main() {
     testWidgets(
       '6. Toolbar actions preserve text selection and formatting in editing mode, and archive/trash/delete flush and dispose cleanly',
       (WidgetTester tester) async {
-        final fixture = await tester.runAsync(() async {
-          final db = AppDatabase(NativeDatabase.memory());
-          await db.ensureInitialized();
-          final repo = DriftNotesRepository(db);
-          await repo.createNote(
-            NoteEntity(
-              id: 'note-toolbar-test',
-              title: 'Toolbar Preservation',
-              content: NoteDocumentCodec.fromMarkdown('Select target word'),
-              category: 'general',
-            ),
-          );
-          final ctrl = NotesController(repository: repo);
-          await ctrl.loadNotes();
-          return (db: db, repo: repo, ctrl: ctrl);
-        });
-        final data = fixture!;
+        final db = AppDatabase(NativeDatabase.memory());
+        await db.ensureInitialized();
+        final repo = DriftNotesRepository(db);
+        await repo.createNote(
+          NoteEntity(
+            id: 'note-toolbar-test',
+            title: 'Toolbar Preservation',
+            content: NoteDocumentCodec.fromMarkdown('Select target word'),
+            category: 'general',
+          ),
+        );
+        final ctrl = NotesController(repository: repo);
+        await ctrl.loadNotes();
 
         await tester.binding.setSurfaceSize(const Size(1100, 800));
         addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -664,7 +660,7 @@ void main() {
           await tester.pumpWidget(
             MaterialApp(
               theme: DaywellTheme.light,
-              home: NotesView(controller: data.ctrl),
+              home: NotesView(controller: ctrl),
             ),
           );
           await tester.pumpAndSettle();
@@ -709,11 +705,7 @@ void main() {
           await tester.tap(find.byTooltip('Archive note'));
           await tester.pumpAndSettle();
 
-          final archived = await tester.runAsync(
-            () => data.repo
-                .getNoteById('note-toolbar-test')
-                .timeout(const Duration(seconds: 10)),
-          );
+          final archived = await repo.getNoteById('note-toolbar-test');
           expect(archived?.isArchived, isTrue);
           expect(
             NoteDocumentCodec.toMarkdown(archived?.content),
@@ -723,10 +715,8 @@ void main() {
         } finally {
           await tester.pumpWidget(const SizedBox.shrink());
           await tester.pump(const Duration(milliseconds: 20));
-          data.ctrl.dispose();
-          await tester.runAsync(
-            () => data.db.close().timeout(const Duration(seconds: 10)),
-          );
+          ctrl.dispose();
+          await db.close();
         }
       },
     );
