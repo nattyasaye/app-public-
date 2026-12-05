@@ -268,7 +268,8 @@ final ignored = '[[NotALink]]';
 | Status | Ready |''';
 
         final canonicalJson = NoteDocumentCodec.fromMarkdown(markdown);
-        expect(NoteDocumentCodec.isCanonicalDocumentJson(canonicalJson), isTrue);
+        expect(
+            NoteDocumentCodec.isCanonicalDocumentJson(canonicalJson), isTrue);
 
         final decodedMap = jsonDecode(canonicalJson) as Map<String, dynamic>;
         final documentRoot = decodedMap['document'] as Map<String, dynamic>;
@@ -305,7 +306,8 @@ final ignored = '[[NotALink]]';
         expect(checklistSummary.items[0].text, 'Open checklist');
         expect(checklistSummary.items[1].checked, isTrue);
 
-        final toggled = NoteDocumentCodec.toggleChecklistAtIndex(canonicalJson, 0);
+        final toggled =
+            NoteDocumentCodec.toggleChecklistAtIndex(canonicalJson, 0);
         expect(toggled, isNotNull);
         expect(toggled!.checked, isTrue);
         expect(
@@ -320,7 +322,8 @@ final ignored = '[[NotALink]]';
         expect(validInspection.hasUnsupportedContent, isFalse);
 
         // Malformed document JSON detection & non-dropping fallback
-        const malformedDocJson = '{"document":{"type":"invalid_root","children":"bad"}}';
+        const malformedDocJson =
+            '{"document":{"type":"invalid_root","children":"bad"}}';
         final malformedInspection =
             NoteDocumentCodec.inspectContent(malformedDocJson);
         expect(
@@ -424,14 +427,16 @@ Reference note[^1]
         final sanitizedDoc = DaywellAppFlowyDocumentAdapter.fromMarkdown(
           '[Unsafe](javascript:alert(1)) and [Safe](https://daywell.local/path)',
         );
-        final sanitizedMd = DaywellAppFlowyDocumentAdapter.toMarkdown(sanitizedDoc);
+        final sanitizedMd =
+            DaywellAppFlowyDocumentAdapter.toMarkdown(sanitizedDoc);
         expect(sanitizedMd, isNot(contains('javascript:')));
         expect(sanitizedMd, contains('[Safe](https://daywell.local/path)'));
 
         // Empty content and non-AppFlowy JSON strings normalize cleanly without
         // dropping plain text or misclassifying arbitrary JSON as canonical docs.
         final blankCanonical = NoteDocumentCodec.ensureDocumentJson('');
-        expect(NoteDocumentCodec.isCanonicalDocumentJson(blankCanonical), isTrue);
+        expect(
+            NoteDocumentCodec.isCanonicalDocumentJson(blankCanonical), isTrue);
         expect(NoteDocumentCodec.isEffectivelyEmpty(blankCanonical), isTrue);
 
         const nonAppFlowyJsonText = '{"foo":"bar"}';
@@ -441,7 +446,8 @@ Reference note[^1]
         );
         final wrappedJsonText =
             NoteDocumentCodec.ensureDocumentJson(nonAppFlowyJsonText);
-        expect(NoteDocumentCodec.isCanonicalDocumentJson(wrappedJsonText), isTrue);
+        expect(
+            NoteDocumentCodec.isCanonicalDocumentJson(wrappedJsonText), isTrue);
         expect(
           NoteDocumentCodec.toPlainText(wrappedJsonText),
           nonAppFlowyJsonText,
@@ -455,7 +461,9 @@ Reference note[^1]
     );
   });
 
-  group('Stage N6.1 — SQLite v14 -> v15 Migration, Consumers & Exchange Boundaries', () {
+  group(
+      'Stage N6.1 — SQLite v14 -> v15 Migration, Consumers & Exchange Boundaries',
+      () {
     late Directory tempDir;
 
     setUp(() {
@@ -488,8 +496,7 @@ Reference note[^1]
 ```sql
 SELECT id FROM notes;
 ```''';
-        const legacyAmharic =
-            'ሰላም! የ[[Sprint Spec]] ማስታወሻ\n\n- [ ] የዕለት ተግባር';
+        const legacyAmharic = 'ሰላም! የ[[Sprint Spec]] ማስታወሻ\n\n- [ ] የዕለት ተግባር';
         const legacyUnsupported =
             '![Chart](https://example.com/chart.png)\n\n[^f1]: Keep footnote text';
         const legacyTrashed = 'Deleted body with [[Sprint Spec]]';
@@ -594,7 +601,8 @@ SELECT id FROM notes;
         expect(richChecklists.items[0].checked, isTrue);
         expect(richChecklists.items[1].checked, isFalse);
         final richMarkdown = NoteDocumentCodec.toMarkdown(rich.content);
-        expect(richMarkdown, contains('[External Docs](https://daywell.local)'));
+        expect(
+            richMarkdown, contains('[External Docs](https://daywell.local)'));
         expect(richMarkdown, contains('[[Pre-Migrated Canonical]]'));
         expect(richMarkdown, contains('| Col A | Col B |'));
         expect(richMarkdown, contains('SELECT id FROM notes;'));
@@ -684,7 +692,8 @@ SELECT id FROM notes;
           linkedModule: NoteEntity.taskLinkModule,
           linkedId: sampleTask.id,
         );
-        expect(NoteDocumentCodec.isCanonicalDocumentJson(linkedNote.content), isTrue);
+        expect(NoteDocumentCodec.isCanonicalDocumentJson(linkedNote.content),
+            isTrue);
 
         // Search matches body text, excludes JSON syntax keys, and renders clean snippet
         final bodyMatches = await searchRepo.searchAll(
@@ -693,7 +702,8 @@ SELECT id FROM notes;
         );
         expect(bodyMatches.length, 1);
         expect(bodyMatches.single.id, linkedNote.id);
-        expect(bodyMatches.single.snippet, contains('Verify Daywell Architecture'));
+        expect(bodyMatches.single.snippet,
+            contains('Verify Daywell Architecture'));
         expect(bodyMatches.single.snippet!.contains('"document"'), isFalse);
         expect(bodyMatches.single.snippet!.contains('{'), isFalse);
 
@@ -705,7 +715,8 @@ SELECT id FROM notes;
         expect(jsonLeakSearch, isEmpty);
 
         // Preview card summary & backlinks operate cleanly on canonical JSON
-        final preview = NoteDomainHelpers.buildContentPreview(linkedNote.content);
+        final preview =
+            NoteDomainHelpers.buildContentPreview(linkedNote.content);
         expect(preview, contains('Verify Daywell Architecture'));
         expect(preview.contains('"document"'), isFalse);
 
@@ -774,8 +785,7 @@ SELECT id FROM notes;
         // Web exchange snapshot translates AppFlowy JSON -> clean Markdown
         final webExchangeJson =
             await SharedFoundationBridge.exportForWebExchangeJson(appState);
-        final webExchange =
-            jsonDecode(webExchangeJson) as Map<String, dynamic>;
+        final webExchange = jsonDecode(webExchangeJson) as Map<String, dynamic>;
         final webNote =
             (webExchange['notes'] as List).cast<Map<String, dynamic>>().single;
         expect(
@@ -839,8 +849,8 @@ SELECT id FROM notes;
             .importSnapshotDetailed(decrypted);
         expect(report.diagnostics, isEmpty);
 
-        final restored =
-            await DriftNotesRepository(targetDb).getNoteById('note-legacy-restore');
+        final restored = await DriftNotesRepository(targetDb)
+            .getNoteById('note-legacy-restore');
         expect(restored, isNotNull);
         expect(
           NoteDocumentCodec.isCanonicalDocumentJson(restored!.content),

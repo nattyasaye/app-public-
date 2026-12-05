@@ -166,8 +166,7 @@ void main() {
       );
 
       // Cross-module previews never leak raw AppFlowy JSON or Markdown markers
-      final taskPreview =
-          TaskNotesHelper.buildContentPreview(taskNote.content);
+      final taskPreview = TaskNotesHelper.buildContentPreview(taskNote.content);
       final projectPreview =
           ProjectNotesHelper.buildContentPreview(taskNote.content);
       final eventPreview =
@@ -355,7 +354,8 @@ void main() {
         content: markdownInput,
         category: 'reference',
       );
-      expect(NoteDocumentCodec.isCanonicalDocumentJson(created.content), isTrue);
+      expect(
+          NoteDocumentCodec.isCanonicalDocumentJson(created.content), isTrue);
 
       // Full SQLite snapshot preserves canonical JSON (including table nodes)
       final fullSnapshot =
@@ -372,8 +372,7 @@ void main() {
       // Web exchange projects canonical JSON -> Markdown without leaking AppFlowy JSON
       final webExchangeJson =
           await SharedFoundationBridge.exportForWebExchangeJson(appState);
-      final webExchange =
-          jsonDecode(webExchangeJson) as Map<String, dynamic>;
+      final webExchange = jsonDecode(webExchangeJson) as Map<String, dynamic>;
       final webNotes =
           (webExchange['notes'] as List).cast<Map<String, dynamic>>();
       expect(
@@ -394,8 +393,8 @@ void main() {
           .importSnapshotDetailed(fullSnapshot);
       expect(report.diagnostics, isEmpty);
 
-      final restored = await DriftNotesRepository(restoreDb)
-          .getNoteById('note-backup-n65');
+      final restored =
+          await DriftNotesRepository(restoreDb).getNoteById('note-backup-n65');
       expect(restored, isNotNull);
       expect(restored!.content, created.content);
     });

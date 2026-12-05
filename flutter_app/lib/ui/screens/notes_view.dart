@@ -3036,8 +3036,7 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
     _category = entity != null
         ? NoteDomainHelpers.normalizeFlutterCategory(entity.category)
         : NoteDomainHelpers.normalizeFlutterCategory(widget.initialCategory);
-    _tags =
-        NoteDomainHelpers.normalizeTags(entity?.tags ?? const []).toList();
+    _tags = NoteDomainHelpers.normalizeTags(entity?.tags ?? const []).toList();
     _projectId = ProjectNotesHelper.normalizeProjectId(entity?.projectId);
     _linkedModule = entity?.linkedModule;
     _linkedId = entity?.linkedId;
@@ -3943,8 +3942,8 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
     if (event.$1 != TransactionTime.after || event.$2.operations.isEmpty) {
       return;
     }
-    final encodedJson =
-        DaywellAppFlowyDocumentAdapter.encodeDocumentJson(_editorState.document);
+    final encodedJson = DaywellAppFlowyDocumentAdapter.encodeDocumentJson(
+        _editorState.document);
     final nextSnapshot =
         DaywellAppFlowyEditorCommands.inspectSelection(_editorState);
     if (encodedJson != _lastNormalizedEditorDocumentJson) {
@@ -4116,7 +4115,8 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
 
   void _openInternalLinkPicker() {
     final activeNotes = _buildLiveNotesForInternalLinks()
-        .where((NoteEntity n) => n.id != _noteId && NoteDomainHelpers.isActive(n))
+        .where(
+            (NoteEntity n) => n.id != _noteId && NoteDomainHelpers.isActive(n))
         .toList();
     unawaited(
       showModalBottomSheet<void>(
@@ -4423,10 +4423,9 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
                   ),
                   itemBuilder: (_, index) {
                     final match = activeMatches[index];
-                    final snippet =
-                        NoteDocumentCodec.toPlainText(match.content)
-                            .replaceAll(RegExp(r'\s+'), ' ')
-                            .trim();
+                    final snippet = NoteDocumentCodec.toPlainText(match.content)
+                        .replaceAll(RegExp(r'\s+'), ' ')
+                        .trim();
                     final updatedDay = CalendarDate.fromUtcInstantInEthiopia(
                       match.updatedAt,
                     );
@@ -5894,9 +5893,9 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
                                 _buildToolbarActionButton(
                                   icon: Icons.open_in_new_rounded,
                                   tooltip: 'External link',
-                                  isSelected: _toolbarSnapshot
-                                          .activeExternalLinkUrl !=
-                                      null,
+                                  isSelected:
+                                      _toolbarSnapshot.activeExternalLinkUrl !=
+                                          null,
                                   colorScheme: colorScheme,
                                   semantic: semantic,
                                   onPressed: _openExternalLinkDialog,
@@ -7300,5 +7299,3 @@ class _DaywellToolbarTextButtonState extends State<_DaywellToolbarTextButton> {
     );
   }
 }
-
-

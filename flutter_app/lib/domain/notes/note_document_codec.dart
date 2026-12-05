@@ -71,8 +71,7 @@ class NoteDocumentInspection {
     List<String> unsupportedMarkdownConstructs = const <String>[],
     List<String> issues = const <String>[],
     this.hasRecoveredMalformedPayload = false,
-  })  : unsupportedNodeTypes =
-            List<String>.unmodifiable(unsupportedNodeTypes),
+  })  : unsupportedNodeTypes = List<String>.unmodifiable(unsupportedNodeTypes),
         unsupportedAttributes =
             List<String>.unmodifiable(unsupportedAttributes),
         unsupportedMarkdownConstructs =
@@ -976,7 +975,8 @@ class NoteDocumentCodec {
 
     // Column-major cell list matching AppFlowy TableNode.fromList<Node>(cols).
     for (var colIdx = 0; colIdx < colsLen; colIdx++) {
-      final headerDelta = _buildDeltaFromInlineNodes(headerCells[colIdx].children);
+      final headerDelta =
+          _buildDeltaFromInlineNodes(headerCells[colIdx].children);
       cellNodes.add(_buildTableCellNode(colIdx, 0, headerDelta));
       for (var rowIdx = 0; rowIdx < bodyRows.length; rowIdx++) {
         final row = bodyRows[rowIdx];
@@ -1230,8 +1230,7 @@ class NoteDocumentCodec {
 
       case numberedListType:
         final rawNum = data['number'];
-        final number =
-            orderedNumberOverride ?? (rawNum is int ? rawNum : 1);
+        final number = orderedNumberOverride ?? (rawNum is int ? rawNum : 1);
         final text = _encodeDelta(_nodeDeltaOps(node));
         final childIndent = ' ' * '$number. '.length;
         final children = childrenList.isEmpty
@@ -1884,8 +1883,7 @@ class NoteDocumentCodec {
         flushProseBuffer();
         continue;
       }
-      final safeHref =
-          attrs != null ? _safeHref(attrs) : null;
+      final safeHref = attrs != null ? _safeHref(attrs) : null;
       final rawInternal = attrs?[internalLinkAttributeKey];
       if (safeHref == null &&
           rawInternal is String &&
@@ -2141,7 +2139,8 @@ class NoteDocumentCodec {
       );
     }
 
-    final unsupportedMarkdown = _detectUnsupportedMarkdownConstructs(rawContent);
+    final unsupportedMarkdown =
+        _detectUnsupportedMarkdownConstructs(rawContent);
     return NoteDocumentInspection(
       format: NoteDocumentFormatKind.legacyMarkdown,
       unsupportedMarkdownConstructs: unsupportedMarkdown,
@@ -2158,7 +2157,8 @@ class NoteDocumentCodec {
     final type = node['type'] as String? ?? '';
     if (type == malformedRecoveryBlockType) {
       onMalformedRecoveryNode();
-      issues.add('Original unparsed note payload preserved safely for recovery.');
+      issues
+          .add('Original unparsed note payload preserved safely for recovery.');
     } else if (!_supportedBlockNodeTypes.contains(type)) {
       unsupportedNodes.add(type);
       issues.add('Unsupported AppFlowy block type "$type".');
@@ -2203,7 +2203,8 @@ class NoteDocumentCodec {
       final decoded = jsonDecode(trimmed);
       if (decoded is Map) {
         return decoded.containsKey(rootDocumentKey) ||
-            (decoded['type'] == pageNodeType && decoded.containsKey('children'));
+            (decoded['type'] == pageNodeType &&
+                decoded.containsKey('children'));
       }
     } catch (_) {
       return trimmed.contains('"document"') ||

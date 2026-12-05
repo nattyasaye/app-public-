@@ -210,8 +210,7 @@ class DaywellAppFlowyTheme {
 }
 
 TextSpan _applyTextStylePreservingWidgets(TextSpan span, TextStyle style) {
-  final mergedStyle =
-      span.style == null ? style : span.style!.merge(style);
+  final mergedStyle = span.style == null ? style : span.style!.merge(style);
   final children = span.children;
   if (children == null || children.isEmpty) {
     return TextSpan(
@@ -407,8 +406,9 @@ class _DaywellTodoListBlockComponentWidgetState
                 minHeight: 36,
               ),
               iconSize: 20,
-              color:
-                  isChecked ? widget.checkedIconColor : widget.uncheckedIconColor,
+              color: isChecked
+                  ? widget.checkedIconColor
+                  : widget.uncheckedIconColor,
               icon: Icon(
                 isChecked
                     ? Icons.check_box_rounded
@@ -2108,8 +2108,7 @@ class _DaywellDocumentMarkdownEncoder {
 
       case NumberedListBlockKeys.type:
         final rawNum = node.attributes[NumberedListBlockKeys.number];
-        final number =
-            orderedNumberOverride ?? (rawNum is int ? rawNum : 1);
+        final number = orderedNumberOverride ?? (rawNum is int ? rawNum : 1);
         final text = _deltaEncoder.convert(node.delta ?? Delta());
         final childIndent = ' ' * '$number. '.length;
         final children = node.children.isEmpty
@@ -2149,9 +2148,8 @@ class _DaywellDocumentMarkdownEncoder {
 
       default:
         final text = _deltaEncoder.convert(node.delta ?? Delta());
-        final children = node.children.isEmpty
-            ? ''
-            : _encodeNodes(node.children);
+        final children =
+            node.children.isEmpty ? '' : _encodeNodes(node.children);
         if (text.isEmpty && children.isEmpty) {
           return '';
         }

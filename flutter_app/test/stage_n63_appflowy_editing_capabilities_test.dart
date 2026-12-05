@@ -153,7 +153,8 @@ void main() {
           NoteToolbarFormatAction.inlineCode,
         );
         expect(
-          DaywellAppFlowyEditorCommands.inspectSelection(editorState).inlineCode,
+          DaywellAppFlowyEditorCommands.inspectSelection(editorState)
+              .inlineCode,
           isTrue,
         );
 
@@ -202,7 +203,8 @@ void main() {
           NoteToolbarFormatAction.blockquote,
         );
         expect(
-          DaywellAppFlowyEditorCommands.inspectSelection(editorState).blockquote,
+          DaywellAppFlowyEditorCommands.inspectSelection(editorState)
+              .blockquote,
           isTrue,
         );
         await DaywellAppFlowyEditorCommands.applyAction(
@@ -294,8 +296,8 @@ void main() {
           ParagraphBlockKeys.type,
         );
         expect(
-          editorState.document.nodeAtPath(<int>[2])?.attributes[
-              NumberedListBlockKeys.number],
+          editorState.document
+              .nodeAtPath(<int>[2])?.attributes[NumberedListBlockKeys.number],
           1,
         );
 
@@ -332,7 +334,8 @@ void main() {
           isFalse,
         );
         expect(
-          await DaywellAppFlowyEditorCommands.toggleActiveChecklist(editorState),
+          await DaywellAppFlowyEditorCommands.toggleActiveChecklist(
+              editorState),
           isTrue,
         );
         expect(
@@ -428,11 +431,11 @@ void main() {
         expect(snap.tableRowsLen, 2);
         expect(snap.tableColsLen, 2);
 
-        final canonicalJson =
-            DaywellAppFlowyDocumentAdapter.encodeDocumentJson(
+        final canonicalJson = DaywellAppFlowyDocumentAdapter.encodeDocumentJson(
           editorState.document,
         );
-        expect(NoteDocumentCodec.isCanonicalDocumentJson(canonicalJson), isTrue);
+        expect(
+            NoteDocumentCodec.isCanonicalDocumentJson(canonicalJson), isTrue);
 
         final exportedMd = DaywellAppFlowyMarkdownCodec.encode(
           editorState.document,
@@ -576,7 +579,8 @@ void main() {
         expect(inspection.unsupportedNodeTypes, contains('callout'));
 
         // AppFlowy decode -> edit first paragraph -> re-encode preserves unsupported callout node intact
-        final doc = DaywellAppFlowyDocumentAdapter.decodeDocument(unsupportedJson);
+        final doc =
+            DaywellAppFlowyDocumentAdapter.decodeDocument(unsupportedJson);
         final editorState = EditorState(document: doc);
         addTearDown(editorState.dispose);
         final p = editorState.document.nodeAtPath(<int>[0])!;
@@ -584,10 +588,11 @@ void main() {
           blockComponentDelta: (Delta()..insert('Edited ')).toJson(),
         });
         final reEncoded = jsonDecode(
-          DaywellAppFlowyDocumentAdapter.encodeDocumentJson(editorState.document),
+          DaywellAppFlowyDocumentAdapter.encodeDocumentJson(
+              editorState.document),
         ) as Map<String, dynamic>;
-        final children =
-            (reEncoded['document']['children'] as List<dynamic>).cast<Map<String, dynamic>>();
+        final children = (reEncoded['document']['children'] as List<dynamic>)
+            .cast<Map<String, dynamic>>();
         expect(children[1]['type'], 'callout');
         expect((children[1]['data'] as Map<String, dynamic>)['icon'], 'info');
 
@@ -690,7 +695,8 @@ void main() {
         await tester.tap(find.byTooltip('Archived note: Archived Spec'));
         await tester.pump();
         expect(
-          find.textContaining('is archived. Open it from Archive or restore it first.'),
+          find.textContaining(
+              'is archived. Open it from Archive or restore it first.'),
           findsOneWidget,
         );
 

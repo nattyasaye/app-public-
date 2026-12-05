@@ -167,7 +167,8 @@ void main() {
         'DaywellAppFlowyEditorCommands toggles inline/block formatting, indented lists, and preserves plain code blocks',
         () async {
       final editorState = EditorState(
-        document: DaywellAppFlowyMarkdownCodec.decode('Hello world!\n\nOne\nTwo'),
+        document:
+            DaywellAppFlowyMarkdownCodec.decode('Hello world!\n\nOne\nTwo'),
       );
       addTearDown(editorState.dispose);
 

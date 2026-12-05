@@ -578,8 +578,7 @@ void main() {
     testWidgets(
       '8. Leaving Notes tab, internal link navigation, and PopScope back navigation flush pending edits cleanly',
       (WidgetTester tester) async {
-        final tempDir =
-            Directory.systemTemp.createTempSync('daywell_n64_nav_');
+        final tempDir = Directory.systemTemp.createTempSync('daywell_n64_nav_');
         final docsDir = Directory(p.join(tempDir.path, 'docs'))..createSync();
         final supportDir = Directory(p.join(tempDir.path, 'support'))
           ..createSync();
@@ -848,7 +847,8 @@ void main() {
           tester.binding.handleAppLifecycleStateChanged(lifecycle);
           await _settle(tester);
           expect(
-            NoteDocumentCodec.toPlainText(repo.store['note-lifecycle']!.content),
+            NoteDocumentCodec.toPlainText(
+                repo.store['note-lifecycle']!.content),
             equals(targetText),
           );
         }
@@ -917,12 +917,14 @@ void main() {
 
         // Scroll in read mode, switch to edit, make 1 edit -> should write once (no duplicate listeners)
         final scrollable = tester.widget<SingleChildScrollView>(
-          find.byWidgetPredicate(
-            (w) =>
-                w is SingleChildScrollView &&
-                w.scrollDirection == Axis.vertical &&
-                w.controller != null,
-          ).first,
+          find
+              .byWidgetPredicate(
+                (w) =>
+                    w is SingleChildScrollView &&
+                    w.scrollDirection == Axis.vertical &&
+                    w.controller != null,
+              )
+              .first,
         );
         scrollable.controller!.jumpTo(40);
         await tester.pump();
@@ -1007,14 +1009,17 @@ void main() {
         await _settle(tester);
 
         // Edit without waiting 600ms debounce, then immediately export canonical snapshot & encrypted .daywell backup
-        await _replaceAppFlowyBody(tester, 'Fresh unsaved edit captured in backup');
+        await _replaceAppFlowyBody(
+            tester, 'Fresh unsaved edit captured in backup');
 
         final canonicalJson = await tester.runAsync(
           () => SharedFoundationBridge.exportCanonicalSnapshotJson(state),
         );
-        expect(canonicalJson, contains('Fresh unsaved edit captured in backup'));
+        expect(
+            canonicalJson, contains('Fresh unsaved edit captured in backup'));
 
-        await _replaceAppFlowyBody(tester, 'Fresh edit #2 in encrypted .daywell');
+        await _replaceAppFlowyBody(
+            tester, 'Fresh edit #2 in encrypted .daywell');
         final encrypted = await tester.runAsync(
           () => state.exportEncryptedBackup('StrongBackupPass#123'),
         );
@@ -1555,7 +1560,8 @@ void main() {
             await tester.runAsync(() => state.flushPendingNotesEdits()),
             isTrue,
           );
-          final storedC = await tester.runAsync(() => repo.getNoteById(noteC.id));
+          final storedC =
+              await tester.runAsync(() => repo.getNoteById(noteC.id));
           expect(
             NoteDocumentCodec.toPlainText(storedC!.content),
             equals('Nest C depth 3 saved'),
@@ -1574,7 +1580,8 @@ void main() {
             await tester.runAsync(() => state.flushPendingNotesEdits()),
             isTrue,
           );
-          final storedB = await tester.runAsync(() => repo.getNoteById(noteB.id));
+          final storedB =
+              await tester.runAsync(() => repo.getNoteById(noteB.id));
           expect(
             NoteDocumentCodec.toPlainText(storedB!.content),
             equals('Nest B restored and saved'),
@@ -1593,7 +1600,8 @@ void main() {
             await tester.runAsync(() => state.flushPendingNotesEdits()),
             isTrue,
           );
-          final storedA = await tester.runAsync(() => repo.getNoteById(noteA.id));
+          final storedA =
+              await tester.runAsync(() => repo.getNoteById(noteA.id));
           expect(
             NoteDocumentCodec.toPlainText(storedA!.content),
             equals('Nest A restored and saved'),
@@ -1805,7 +1813,8 @@ void main() {
           await _settle(tester);
 
           retryRepo.shouldThrowOnUpdate = true;
-          await _replaceAppFlowyBody(tester, 'Latest content recovered on retry');
+          await _replaceAppFlowyBody(
+              tester, 'Latest content recovered on retry');
           final failedFlushOk = await retryFlush!();
           await tester.pump();
 
@@ -1995,4 +2004,3 @@ void main() {
     },
   );
 }
-

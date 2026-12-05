@@ -567,7 +567,8 @@ void main() {
         );
         expect(
           repo.store.values.any(
-            (n) => NoteDocumentCodec.toPlainText(n.content) == 'Unsaved body text',
+            (n) =>
+                NoteDocumentCodec.toPlainText(n.content) == 'Unsaved body text',
           ),
           isFalse,
         );
@@ -579,7 +580,8 @@ void main() {
 
         expect(find.text('Saved'), findsOneWidget);
         final created = controller.state.notes.firstWhere(
-          (n) => NoteDocumentCodec.toPlainText(n.content) == 'Unsaved body text',
+          (n) =>
+              NoteDocumentCodec.toPlainText(n.content) == 'Unsaved body text',
         );
         expect(
           NoteDocumentCodec.isCanonicalDocumentJson(created.content),

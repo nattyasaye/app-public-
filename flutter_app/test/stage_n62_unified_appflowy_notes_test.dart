@@ -152,7 +152,8 @@ void main() {
             '',
             ...List<String>.generate(
               18,
-              (int i) => 'Extra paragraph line $i for scroll stability testing.',
+              (int i) =>
+                  'Extra paragraph line $i for scroll stability testing.',
             ),
           ].join('\n'),
         );
@@ -209,10 +210,14 @@ void main() {
         expect(find.text('#n62'), findsOneWidget);
 
         // Supported N6.1 blocks render cleanly
-        expect(find.textContaining('Heading One', findRichText: true), findsOneWidget);
-        expect(find.textContaining('Meaningful quote', findRichText: true), findsOneWidget);
-        expect(find.textContaining('print("code block");', findRichText: true), findsOneWidget);
-        expect(find.textContaining('Cell 1', findRichText: true), findsOneWidget);
+        expect(find.textContaining('Heading One', findRichText: true),
+            findsOneWidget);
+        expect(find.textContaining('Meaningful quote', findRichText: true),
+            findsOneWidget);
+        expect(find.textContaining('print("code block");', findRichText: true),
+            findsOneWidget);
+        expect(
+            find.textContaining('Cell 1', findRichText: true), findsOneWidget);
 
         // Scroll down before entering editing
         final scrollable = tester.widget<SingleChildScrollView>(
@@ -468,7 +473,8 @@ void main() {
         // Missing link provides gentle notice without crashing or creating a note
         await tester.tap(find.text('Missing Target', findRichText: true));
         await tester.pumpAndSettle();
-        expect(find.text('No active note matches "Missing Target".'), findsOneWidget);
+        expect(find.text('No active note matches "Missing Target".'),
+            findsOneWidget);
         expect(repo.store.length, 2);
 
         // Verify unsafe href is stripped of active recognizer / primary link styling
@@ -531,7 +537,9 @@ void main() {
                   'delta': <Map<String, dynamic>>[
                     <String, dynamic>{
                       'insert': 'Normal intro with custom attr',
-                      'attributes': <String, dynamic>{'custom_highlight': 'amber'},
+                      'attributes': <String, dynamic>{
+                        'custom_highlight': 'amber'
+                      },
                     },
                   ],
                 },
@@ -698,7 +706,8 @@ void main() {
         await tester.pump();
         expect(editorState.selection, initialSelection);
 
-        final encoded = DaywellAppFlowyMarkdownCodec.encode(editorState.document);
+        final encoded =
+            DaywellAppFlowyMarkdownCodec.encode(editorState.document);
         expect(encoded, contains('> Select **~~target~~** word'));
 
         // Immediately Archive before 600ms debounce expires -> pending edit flushes first

@@ -45,8 +45,7 @@ List<String> _summarizeCanonicalBlocks(String docJson) {
         final delta = (data['delta'] as List<dynamic>?) ?? const [];
         final hasText = delta.any(
           (op) =>
-              op is Map &&
-              ((op['insert'] as String?) ?? '').trim().isNotEmpty,
+              op is Map && ((op['insert'] as String?) ?? '').trim().isNotEmpty,
         );
         if (hasText || children.length > 1) {
           summary.add('paragraph');
@@ -323,11 +322,13 @@ void main() {
         'handles malformed, empty, deeply nested markdown, and malformed JSON safely without structure leakage',
         () {
       expect(
-        NoteDocumentCodec.isEffectivelyEmpty(NoteDocumentCodec.fromMarkdown(null)),
+        NoteDocumentCodec.isEffectivelyEmpty(
+            NoteDocumentCodec.fromMarkdown(null)),
         isTrue,
       );
       expect(
-        NoteDocumentCodec.isEffectivelyEmpty(NoteDocumentCodec.fromMarkdown('')),
+        NoteDocumentCodec.isEffectivelyEmpty(
+            NoteDocumentCodec.fromMarkdown('')),
         isTrue,
       );
       expect(NoteDocumentCodec.toPlainText('  \n\n\t '), '');
@@ -351,8 +352,7 @@ void main() {
     });
   });
 
-  group('Stage N2.1 — Unified AppFlowy Reading & Editing Surface',
-      () {
+  group('Stage N2.1 — Unified AppFlowy Reading & Editing Surface', () {
     testWidgets(
       'DaywellAppFlowyNoteEditor renders all syntax safely in reading mode, stays selectable, and avoids overflow',
       (WidgetTester tester) async {

@@ -133,7 +133,8 @@ class DaywellAppFlowyNoteEditor extends StatefulWidget {
     required this.editorState,
     this.editable = true,
     this.placeholderText = '',
-    this.emptyReadMessage = 'Nothing written yet. Tap Edit text to start writing.',
+    this.emptyReadMessage =
+        'Nothing written yet. Tap Edit text to start writing.',
     this.autoFocus = false,
     this.padding,
     this.notes,
@@ -298,13 +299,16 @@ class _DaywellAppFlowyNoteEditorState extends State<DaywellAppFlowyNoteEditor> {
     final builders = DaywellAppFlowyTheme.buildBlockComponentBuilders(
       context,
       onToggleTodo: widget.onToggleTodoNode != null
-          ? (Node node) => unawaited(Future<void>.value(widget.onToggleTodoNode!(node)))
+          ? (Node node) =>
+              unawaited(Future<void>.value(widget.onToggleTodoNode!(node)))
           : null,
     );
     builders[ParagraphBlockKeys.type] = ParagraphBlockComponentBuilder(
       configuration: standardBlockComponentConfiguration.copyWith(
         placeholderText: (Node node) {
-          if (widget.editable && node.path.length == 1 && node.path.first == 0) {
+          if (widget.editable &&
+              node.path.length == 1 &&
+              node.path.first == 0) {
             return widget.placeholderText;
           }
           return '';
@@ -548,7 +552,8 @@ class _DaywellAppFlowyNoteEditorState extends State<DaywellAppFlowyNoteEditor> {
               ),
               decoration: BoxDecoration(
                 color: colorScheme.primaryContainer,
-                borderRadius: BorderRadius.circular(SharedDesignTokens.radiusSm),
+                borderRadius:
+                    BorderRadius.circular(SharedDesignTokens.radiusSm),
                 border: Border.all(
                   color: colorScheme.primary.withValues(alpha: 0.35),
                 ),
@@ -624,7 +629,8 @@ class _DaywellAppFlowyNoteEditorState extends State<DaywellAppFlowyNoteEditor> {
               ),
               decoration: BoxDecoration(
                 color: semantic.warningContainer,
-                borderRadius: BorderRadius.circular(SharedDesignTokens.radiusSm),
+                borderRadius:
+                    BorderRadius.circular(SharedDesignTokens.radiusSm),
                 border: Border.all(
                   color: semantic.warning.withValues(alpha: 0.45),
                 ),
@@ -1027,8 +1033,7 @@ class DaywellAppFlowyEditorCommands {
 
     final targets = _collectSelectedBlockNodes(editorState.document, selection)
         .where(
-          (Node n) =>
-              n.type != TableBlockKeys.type && !_isInsideTableCell(n),
+          (Node n) => n.type != TableBlockKeys.type && !_isInsideTableCell(n),
         )
         .toList();
     if (targets.isEmpty) return;
@@ -1240,8 +1245,8 @@ class DaywellAppFlowyEditorCommands {
     if (outdentedNumber != null) {
       var nextNum = outdentedNumber + 1;
       Node? parentSib = parent.next;
-      while (parentSib != null &&
-          parentSib.type == NumberedListBlockKeys.type) {
+      while (
+          parentSib != null && parentSib.type == NumberedListBlockKeys.type) {
         tx.updateNode(
           parentSib,
           <String, dynamic>{NumberedListBlockKeys.number: nextNum++},
@@ -1251,8 +1256,8 @@ class DaywellAppFlowyEditorCommands {
     } else if (parent.type == NumberedListBlockKeys.type) {
       var nextNum = 1;
       Node? parentSib = parent.next;
-      while (parentSib != null &&
-          parentSib.type == NumberedListBlockKeys.type) {
+      while (
+          parentSib != null && parentSib.type == NumberedListBlockKeys.type) {
         tx.updateNode(
           parentSib,
           <String, dynamic>{NumberedListBlockKeys.number: nextNum++},
@@ -1360,8 +1365,9 @@ class DaywellAppFlowyEditorCommands {
     final ctx = _findTableContext(startNode);
     if (ctx == null) return false;
 
-    final insertRowIdx =
-        below ? (ctx.row + 1).clamp(0, ctx.rowsLen) : ctx.row.clamp(0, ctx.rowsLen);
+    final insertRowIdx = below
+        ? (ctx.row + 1).clamp(0, ctx.rowsLen)
+        : ctx.row.clamp(0, ctx.rowsLen);
     return _rebuildTableGrid(
       editorState,
       ctx: ctx,
@@ -1385,9 +1391,8 @@ class DaywellAppFlowyEditorCommands {
     if (ctx == null || ctx.rowsLen <= 1) return false;
 
     final removedRow = ctx.row;
-    final nextRow = removedRow >= ctx.rowsLen - 1
-        ? ctx.rowsLen - 2
-        : removedRow;
+    final nextRow =
+        removedRow >= ctx.rowsLen - 1 ? ctx.rowsLen - 2 : removedRow;
     return _rebuildTableGrid(
       editorState,
       ctx: ctx,
@@ -1412,8 +1417,9 @@ class DaywellAppFlowyEditorCommands {
     final ctx = _findTableContext(startNode);
     if (ctx == null) return false;
 
-    final insertColIdx =
-        right ? (ctx.col + 1).clamp(0, ctx.colsLen) : ctx.col.clamp(0, ctx.colsLen);
+    final insertColIdx = right
+        ? (ctx.col + 1).clamp(0, ctx.colsLen)
+        : ctx.col.clamp(0, ctx.colsLen);
     return _rebuildTableGrid(
       editorState,
       ctx: ctx,
@@ -1437,9 +1443,8 @@ class DaywellAppFlowyEditorCommands {
     if (ctx == null || ctx.colsLen <= 1) return false;
 
     final removedCol = ctx.col;
-    final nextCol = removedCol >= ctx.colsLen - 1
-        ? ctx.colsLen - 2
-        : removedCol;
+    final nextCol =
+        removedCol >= ctx.colsLen - 1 ? ctx.colsLen - 2 : removedCol;
     return _rebuildTableGrid(
       editorState,
       ctx: ctx,
@@ -1788,8 +1793,7 @@ class DaywellAppFlowyEditorCommands {
       }
 
       final insertOffset = selection.start.offset.clamp(0, delta.length);
-      final insertTextValue =
-          trimmedLabel.isNotEmpty ? trimmedLabel : safeUrl;
+      final insertTextValue = trimmedLabel.isNotEmpty ? trimmedLabel : safeUrl;
       tx.insertText(
         node,
         insertOffset,
@@ -1815,7 +1819,8 @@ class DaywellAppFlowyEditorCommands {
         final preservedAttrs = <String, dynamic>{
           BuiltInAttributeKey.href: safeUrl,
         };
-        final firstSliceOp = delta.slice(start, end).whereType<TextInsert>().firstOrNull;
+        final firstSliceOp =
+            delta.slice(start, end).whereType<TextInsert>().firstOrNull;
         final sourceAttrs = firstSliceOp?.attributes;
         if (sourceAttrs != null) {
           for (final styleKey in const <String>[
@@ -1867,8 +1872,9 @@ class DaywellAppFlowyEditorCommands {
       if (d == null) continue;
       final start =
           listEquals(n.path, selection.start.path) ? selection.start.offset : 0;
-      final end =
-          listEquals(n.path, selection.end.path) ? selection.end.offset : d.length;
+      final end = listEquals(n.path, selection.end.path)
+          ? selection.end.offset
+          : d.length;
       if (end <= start) continue;
       tx.formatText(
         n,
@@ -1940,7 +1946,8 @@ class DaywellAppFlowyEditorCommands {
     if (liveNode.type != TodoListBlockKeys.type) {
       return false;
     }
-    final currentChecked = liveNode.attributes[TodoListBlockKeys.checked] == true;
+    final currentChecked =
+        liveNode.attributes[TodoListBlockKeys.checked] == true;
     final tx = editorState.transaction;
     tx.updateNode(
       liveNode,
@@ -2050,7 +2057,9 @@ class DaywellAppFlowyEditorCommands {
 
   static Node? _findRootAncestor(Document document, Node? node) {
     if (node == null) {
-      return document.root.children.isEmpty ? null : document.root.children.last;
+      return document.root.children.isEmpty
+          ? null
+          : document.root.children.last;
     }
     Node? cur = node;
     while (cur != null && cur.parent != document.root) {
@@ -2110,8 +2119,10 @@ class DaywellAppFlowyEditorCommands {
 
     final rowsLen = tableNode.attributes[TableBlockKeys.rowsLen] as int? ?? 0;
     final colsLen = tableNode.attributes[TableBlockKeys.colsLen] as int? ?? 0;
-    final row = cellNode.attributes[TableCellBlockKeys.rowPosition] as int? ?? 0;
-    final col = cellNode.attributes[TableCellBlockKeys.colPosition] as int? ?? 0;
+    final row =
+        cellNode.attributes[TableCellBlockKeys.rowPosition] as int? ?? 0;
+    final col =
+        cellNode.attributes[TableCellBlockKeys.colPosition] as int? ?? 0;
     if (rowsLen <= 0 || colsLen <= 0) return null;
     return _TableSelectionContext(
       tableNode: tableNode,
@@ -2152,8 +2163,7 @@ class DaywellAppFlowyEditorCommands {
     required _TableSelectionContext ctx,
     required int nextRowsLen,
     required int nextColsLen,
-    required (int col, int row)? Function(int col, int row)
-        sourceCoordsForCell,
+    required (int col, int row)? Function(int col, int row) sourceCoordsForCell,
     required int focusRow,
     required int focusCol,
   }) async {
@@ -2175,8 +2185,7 @@ class DaywellAppFlowyEditorCommands {
           return paragraphNode();
         }
         if (oldCell.children.length > 1) {
-          extraCellChildren[(c, r)] =
-              oldCell.children.map(_cloneNode).toList();
+          extraCellChildren[(c, r)] = oldCell.children.map(_cloneNode).toList();
         }
         return _cloneNode(oldCell.children.first);
       });
@@ -2472,8 +2481,7 @@ class DaywellAppFlowyEditorCommands {
   ) async {
     final targets = _collectSelectedBlockNodes(editorState.document, selection)
         .where(
-          (Node n) =>
-              n.type != TableBlockKeys.type && !_isInsideTableCell(n),
+          (Node n) => n.type != TableBlockKeys.type && !_isInsideTableCell(n),
         )
         .toList();
     if (targets.isEmpty) return;
@@ -2569,8 +2577,7 @@ class DaywellAppFlowyEditorCommands {
       tx.insertNode(targetPath, replacement);
 
       if (promotedChildren.isNotEmpty) {
-        final parentPrefix =
-            targetPath.sublist(0, targetPath.length - 1);
+        final parentPrefix = targetPath.sublist(0, targetPath.length - 1);
         final baseIdx = targetPath.last;
         for (var j = 0; j < promotedChildren.length; j++) {
           tx.insertNode(
