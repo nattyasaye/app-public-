@@ -193,19 +193,18 @@ Future<void> _settle(WidgetTester tester) async {
   );
 }
 
-Future<void> _disposeDbFixture(
-  WidgetTester tester,
-  AppDatabase db,
-  List<ChangeNotifier> controllers,
-) async {
-  await tester.pumpWidget(const SizedBox.shrink());
-  await tester.pump(const Duration(milliseconds: 20));
-  for (final ctrl in controllers) {
-    ctrl.dispose();
+Future<void> _flushCrossZoneDrift(WidgetTester tester) async {
+  // Drift 2.16.x Lock.synchronized retains its last completed Future without
+  // clearing _last when idle. When setup runs inside tester.runAsync (Zone.root)
+  // and a subsequent UI save runs in FakeAsync, awaiting a Drift query directly
+  // inside tester.runAsync deadlocks: Zone.root waits on the FakeAsync write's
+  // lock Completer while the write's continuation is queued on paused FakeAsync.
+  // Yielding Zone.root without acquiring the lock then pumping FakeAsync lets
+  // the in-flight write complete cleanly before any Zone.root read/dispose.
+  for (var i = 0; i < 3; i++) {
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await _settle(tester);
   }
-  await tester.runAsync(
-    () => db.close().timeout(const Duration(seconds: 10)),
-  );
 }
 
 void main() {
@@ -646,7 +645,7 @@ void main() {
         );
 
         await tester.binding.handlePopRoute();
-        await _settle(tester);
+        await _flushCrossZoneDrift(tester);
 
         final repo = DriftNotesRepository(db);
         final persistedAfterBack =
@@ -671,7 +670,7 @@ void main() {
         await tester.ensureVisible(openDestinationChip);
         await _settle(tester);
         await tester.tap(openDestinationChip);
-        await _settle(tester);
+        await _flushCrossZoneDrift(tester);
 
         final afterLink = state.notesController.state.findById(source.id);
         expect(
@@ -689,7 +688,7 @@ void main() {
         await _replaceAppFlowyBody(tester, 'Target edited before leaving tab');
 
         shellController.selectTab(DaywellTabId.today);
-        await _settle(tester);
+        await _flushCrossZoneDrift(tester);
 
         final persistedTarget =
             await tester.runAsync(() => repo.getNoteById(target.id));
@@ -700,7 +699,7 @@ void main() {
         expect(tester.takeException(), isNull);
 
         await tester.pumpWidget(const SizedBox.shrink());
-        await tester.pump();
+        await _flushCrossZoneDrift(tester);
         await tester.runAsync(() => state.disposeAsync());
       },
     );
@@ -1246,69 +1245,66 @@ void main() {
     testWidgets(
       '14. Editing note body preserves tags, folder category, projectId, primary link, pin, favorite, archive, and trash metadata in Drift',
       (WidgetTester tester) async {
-        final setup = await tester.runAsync(() async {
-          final db = AppDatabase(NativeDatabase.memory());
-          await db.ensureInitialized();
-          final repo = DriftNotesRepository(db);
-          final controller = NotesController(repository: repo);
+        final db = AppDatabase(NativeDatabase.memory());
+        await db.ensureInitialized();
+        final repo = DriftNotesRepository(db);
+        final controller = NotesController(repository: repo);
 
-          final seeded = await controller.createNote(
-            id: 'note-preserve-meta',
-            title: 'Metadata Shield',
-            content: NoteDocumentCodec.fromMarkdown('Initial body'),
-            category: 'research',
-            projectId: 'proj-42',
-            linkedModule: NoteEntity.taskLinkModule,
-            linkedId: 'task-99',
-            tags: const <String>['alpha', 'beta'],
-            isPinned: true,
-            isFavorite: true,
+        final seeded = await controller.createNote(
+          id: 'note-preserve-meta',
+          title: 'Metadata Shield',
+          content: NoteDocumentCodec.fromMarkdown('Initial body'),
+          category: 'research',
+          projectId: 'proj-42',
+          linkedModule: NoteEntity.taskLinkModule,
+          linkedId: 'task-99',
+          tags: const <String>['alpha', 'beta'],
+          isPinned: true,
+          isFavorite: true,
+        );
+        await controller.toggleArchive(seeded.id);
+        await controller.loadNotes();
+        controller.setSectionFilter('archive');
+
+        try {
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: DaywellTheme.light,
+              home: NotesView(controller: controller),
+            ),
           );
-          await controller.toggleArchive(seeded.id);
-          await controller.loadNotes();
-          controller.setSectionFilter('archive');
-          return (db: db, repo: repo, controller: controller);
-        });
-        final db = setup!.db;
-        final repo = setup.repo;
-        final controller = setup.controller;
+          await _settle(tester);
 
-        await tester.pumpWidget(
-          MaterialApp(
-            theme: DaywellTheme.light,
-            home: NotesView(controller: controller),
-          ),
-        );
-        await _settle(tester);
+          await tester.tap(find.text('Metadata Shield'));
+          await _settle(tester);
+          await tester.tap(find.text('Edit text'));
+          await _settle(tester);
+          await _replaceAppFlowyBody(tester, 'Updated body keeping metadata');
+          await tester.pump(const Duration(milliseconds: 700));
+          await _settle(tester);
 
-        await tester.tap(find.text('Metadata Shield'));
-        await _settle(tester);
-        await tester.tap(find.text('Edit text'));
-        await _settle(tester);
-        await _replaceAppFlowyBody(tester, 'Updated body keeping metadata');
-        await tester.pump(const Duration(milliseconds: 700));
-        await _settle(tester);
-
-        final stored = await tester.runAsync(
-          () => repo.getNoteById('note-preserve-meta'),
-        );
-        expect(stored, isNotNull);
-        expect(
-          NoteDocumentCodec.toPlainText(stored!.content),
-          equals('Updated body keeping metadata'),
-        );
-        expect(stored.category, equals('research'));
-        expect(stored.projectId, equals('proj-42'));
-        expect(stored.linkedModule, equals(NoteEntity.taskLinkModule));
-        expect(stored.linkedId, equals('task-99'));
-        expect(stored.tags, equals(<String>['alpha', 'beta']));
-        expect(stored.isPinned, isTrue);
-        expect(stored.isFavorite, isTrue);
-        expect(stored.isArchived, isTrue);
-        expect(stored.isTrashed, isFalse);
-        expect(tester.takeException(), isNull);
-
-        await _disposeDbFixture(tester, db, [controller]);
+          final stored = await repo.getNoteById('note-preserve-meta');
+          expect(stored, isNotNull);
+          expect(
+            NoteDocumentCodec.toPlainText(stored!.content),
+            equals('Updated body keeping metadata'),
+          );
+          expect(stored.category, equals('research'));
+          expect(stored.projectId, equals('proj-42'));
+          expect(stored.linkedModule, equals(NoteEntity.taskLinkModule));
+          expect(stored.linkedId, equals('task-99'));
+          expect(stored.tags, equals(<String>['alpha', 'beta']));
+          expect(stored.isPinned, isTrue);
+          expect(stored.isFavorite, isTrue);
+          expect(stored.isArchived, isTrue);
+          expect(stored.isTrashed, isFalse);
+          expect(tester.takeException(), isNull);
+        } finally {
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.pump(const Duration(milliseconds: 20));
+          controller.dispose();
+          await db.close();
+        }
       },
     );
   });
@@ -1403,7 +1399,7 @@ void main() {
           );
 
           shellController.selectTab(DaywellTabId.today);
-          await _settle(tester);
+          await _flushCrossZoneDrift(tester);
 
           final persistedBAfterTab = await tester.runAsync(
             () => repo.getNoteById(noteB.id),
@@ -1467,7 +1463,7 @@ void main() {
           expect(tester.takeException(), isNull);
 
           await tester.pumpWidget(const SizedBox.shrink());
-          await tester.pump();
+          await _flushCrossZoneDrift(tester);
           await tester.runAsync(() => state.disposeAsync());
         },
       );
