@@ -3022,6 +3022,22 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
     });
   }
 
+  bool _handleHardwareKeyEvent(KeyEvent event) {
+    if (event is! KeyDownEvent ||
+        event.logicalKey != LogicalKeyboardKey.escape) {
+      return false;
+    }
+    if (!mounted || _isDisposed || !_isEditingBody) {
+      return false;
+    }
+    final route = ModalRoute.of(context);
+    if (route != null && !route.isCurrent) {
+      return false;
+    }
+    _exitBodyEditing();
+    return true;
+  }
+
   void _loadFromEntity(
     NoteEntity? entity, {
     bool isFirstInit = false,
@@ -3126,6 +3142,7 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    HardwareKeyboard.instance.addHandler(_handleHardwareKeyEvent);
     _lastControllerReloadEpoch = widget.controller.reloadEpoch;
     widget.controller.addListener(_handleControllerChanged);
     _loadFromEntity(widget.existingNote, isFirstInit: true);
@@ -3205,6 +3222,7 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
   void dispose() {
     _isDisposed = true;
     WidgetsBinding.instance.removeObserver(this);
+    HardwareKeyboard.instance.removeHandler(_handleHardwareKeyEvent);
     widget.controller.removeListener(_handleControllerChanged);
     _autosaveTimer?.cancel();
     unawaited(_editorTransactionSub?.cancel());
