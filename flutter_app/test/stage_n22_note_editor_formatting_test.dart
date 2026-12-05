@@ -179,6 +179,7 @@ void main() {
             ),
             reason: SelectionUpdateReason.uiEvent,
           );
+          tester.binding.scheduleFrame();
           await tester.pump();
           await boldSelection;
           await DaywellAppFlowyEditorCommands.applyAction(
@@ -210,6 +211,7 @@ void main() {
             ),
             reason: SelectionUpdateReason.uiEvent,
           );
+          tester.binding.scheduleFrame();
           await tester.pump();
           await listRangeSelection;
           await DaywellAppFlowyEditorCommands.applyAction(
@@ -225,6 +227,7 @@ void main() {
             Selection.collapsed(Position(path: <int>[2], offset: 1)),
             reason: SelectionUpdateReason.uiEvent,
           );
+          tester.binding.scheduleFrame();
           await tester.pump();
           await nestedItemSelection;
           expect(
@@ -245,6 +248,7 @@ void main() {
             Selection.collapsed(Position(path: <int>[1], offset: 0)),
             reason: SelectionUpdateReason.uiEvent,
           );
+          tester.binding.scheduleFrame();
           await tester.pump();
           await codeBlockSelection;
           await DaywellAppFlowyEditorCommands.applyAction(

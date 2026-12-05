@@ -204,6 +204,21 @@ Future<void> _waitForPersistedMarkdown(
   }
 }
 
+void _resumeAppLifecycle(WidgetTester tester) {
+  final current = tester.binding.lifecycleState;
+  if (current == null || current == AppLifecycleState.resumed) {
+    return;
+  }
+  if (current == AppLifecycleState.paused) {
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+  }
+  if (current == AppLifecycleState.paused ||
+      current == AppLifecycleState.hidden) {
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+  }
+  tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+}
+
 void main() {
   setUpAll(configureSqliteForHostTests);
 
@@ -672,11 +687,7 @@ void main() {
         expect(repo.updateCalls, 0);
 
         // Background transitions must flush immediately & coalesce duplicates
-        addTearDown(
-          () => tester.binding.handleAppLifecycleStateChanged(
-            AppLifecycleState.resumed,
-          ),
-        );
+        addTearDown(() => _resumeAppLifecycle(tester));
         tester.binding.handleAppLifecycleStateChanged(
           AppLifecycleState.inactive,
         );
@@ -701,9 +712,7 @@ void main() {
         expect(repo.updateCalls, 1);
 
         // Resume to re-enable SchedulerBinding frames and verify Saved badge
-        tester.binding.handleAppLifecycleStateChanged(
-          AppLifecycleState.resumed,
-        );
+        _resumeAppLifecycle(tester);
         await tester.pumpAndSettle();
         expect(find.text('Saved'), findsOneWidget);
 

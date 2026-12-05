@@ -102,6 +102,11 @@ class _N63InMemoryNotesRepository implements INotesRepository {
   }
 }
 
+Future<void> _pumpFrame(WidgetTester tester) async {
+  tester.binding.scheduleFrame();
+  await tester.pump();
+}
+
 void main() {
   setUpAll(configureSqliteForHostTests);
 
@@ -121,7 +126,7 @@ void main() {
             wordSelection,
             reason: SelectionUpdateReason.uiEvent,
           );
-          await tester.pump();
+          await _pumpFrame(tester);
           await selectionUpdate;
 
           await DaywellAppFlowyEditorCommands.applyAction(
@@ -271,7 +276,7 @@ void main() {
             Selection.collapsed(Position(path: <int>[1, 0], offset: 2)),
             reason: SelectionUpdateReason.uiEvent,
           );
-          await tester.pump();
+          await _pumpFrame(tester);
           await outdentSelection;
           final outdented =
               await DaywellAppFlowyEditorCommands.outdentSelection(editorState);
@@ -291,7 +296,7 @@ void main() {
             Selection.collapsed(Position(path: <int>[3], offset: 0)),
             reason: SelectionUpdateReason.uiEvent,
           );
-          await tester.pump();
+          await _pumpFrame(tester);
           await indentSelection;
           expect(
             await DaywellAppFlowyEditorCommands.indentSelection(editorState),
@@ -307,7 +312,7 @@ void main() {
             Selection.collapsed(Position(path: <int>[1], offset: 1)),
             reason: SelectionUpdateReason.uiEvent,
           );
-          await tester.pump();
+          await _pumpFrame(tester);
           await parentSelection;
           await DaywellAppFlowyEditorCommands.applyAction(
             editorState,
@@ -328,7 +333,7 @@ void main() {
             Selection.collapsed(Position(path: <int>[2], offset: 1)),
             reason: SelectionUpdateReason.uiEvent,
           );
-          await tester.pump();
+          await _pumpFrame(tester);
           await headingSelection;
           await DaywellAppFlowyEditorCommands.applyAction(
             editorState,
@@ -347,7 +352,7 @@ void main() {
             Selection.collapsed(Position(path: <int>[3], offset: 1)),
             reason: SelectionUpdateReason.uiEvent,
           );
-          await tester.pump();
+          await _pumpFrame(tester);
           await checklistSelection;
           await DaywellAppFlowyEditorCommands.applyAction(
             editorState,
@@ -387,7 +392,7 @@ void main() {
             Selection.collapsed(Position(path: <int>[0], offset: 7)),
             reason: SelectionUpdateReason.uiEvent,
           );
-          await tester.pump();
+          await _pumpFrame(tester);
           await tableInsertSelection;
 
           expect(
@@ -425,7 +430,7 @@ void main() {
             editorState,
             forward: true,
           );
-          await tester.pump();
+          await _pumpFrame(tester);
           expect(await nextCell, isTrue);
           snap = DaywellAppFlowyEditorCommands.inspectSelection(editorState);
           expect(snap.tableRowIndex, 0);
@@ -487,13 +492,13 @@ void main() {
             editorState,
             forward: false,
           );
-          await tester.pump();
+          await _pumpFrame(tester);
           await prevCell;
           final exitTable = DaywellAppFlowyEditorCommands.navigateTableCell(
             editorState,
             forward: false,
           );
-          await tester.pump();
+          await _pumpFrame(tester);
           expect(await exitTable, isTrue);
           expect(
             DaywellAppFlowyEditorCommands.inspectSelection(editorState).inTable,
@@ -518,7 +523,7 @@ void main() {
             ),
             reason: SelectionUpdateReason.uiEvent,
           );
-          await tester.pump();
+          await _pumpFrame(tester);
           await linkSelection;
 
           // Unsafe scheme is rejected cleanly
