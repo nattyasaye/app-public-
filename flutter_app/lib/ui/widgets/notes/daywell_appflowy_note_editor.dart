@@ -127,6 +127,7 @@ class DaywellAppFlowyNoteEditor extends StatefulWidget {
   final ValueChanged<String>? onMissingInternalLink;
   final ValueChanged<String>? onOpenExternalUrl;
   final VoidCallback? onTapBodyToEdit;
+  final double? viewportHeight;
 
   const DaywellAppFlowyNoteEditor({
     super.key,
@@ -144,6 +145,7 @@ class DaywellAppFlowyNoteEditor extends StatefulWidget {
     this.onMissingInternalLink,
     this.onOpenExternalUrl,
     this.onTapBodyToEdit,
+    this.viewportHeight,
   });
 
   @override
@@ -152,14 +154,39 @@ class DaywellAppFlowyNoteEditor extends StatefulWidget {
 }
 
 class _DaywellAppFlowyNoteEditorState extends State<DaywellAppFlowyNoteEditor> {
+  final GlobalKey _editorKey = GlobalKey();
   final Map<String, TapGestureRecognizer> _externalLinkRecognizers =
       <String, TapGestureRecognizer>{};
+  late EditorScrollController _editorScrollController;
+
+  EditorScrollController _createScrollController(EditorState editorState) {
+    // AppFlowy Editor 6.2.0 registers an unremovable local `updateVisibleRange`
+    // closure on `editorState.document.root` when `shrinkWrap: true`, causing
+    // disposed `ValueNotifier<(int, int)>` errors on subsequent transactions.
+    // Using `shrinkWrap: false` here keeps disposal leak-free while
+    // `disableScrollService: true` on `AppFlowyEditor` still renders the
+    // eagerly built `SingleChildScrollView` + `Column` document layout inside
+    // our bounded viewport.
+    return EditorScrollController(
+      editorState: editorState,
+      shrinkWrap: false,
+    );
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _editorScrollController = _createScrollController(widget.editorState);
+  }
 
   @override
   void didUpdateWidget(covariant DaywellAppFlowyNoteEditor oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!identical(oldWidget.editorState, widget.editorState) ||
-        oldWidget.editable != widget.editable) {
+    if (!identical(oldWidget.editorState, widget.editorState)) {
+      _editorScrollController.dispose();
+      _editorScrollController = _createScrollController(widget.editorState);
+      _disposeRecognizers();
+    } else if (oldWidget.editable != widget.editable) {
       _disposeRecognizers();
     }
   }
@@ -167,6 +194,7 @@ class _DaywellAppFlowyNoteEditorState extends State<DaywellAppFlowyNoteEditor> {
   @override
   void dispose() {
     _disposeRecognizers();
+    _editorScrollController.dispose();
     super.dispose();
   }
 
@@ -330,50 +358,72 @@ class _DaywellAppFlowyNoteEditorState extends State<DaywellAppFlowyNoteEditor> {
       }
     }
 
-    Widget editorWidget = ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: 240),
-      child: IntrinsicHeight(
-        child: AppFlowyEditor(
-          key: ValueKey<bool>(widget.editable),
-          editorState: widget.editorState,
-          editorStyle: DaywellAppFlowyTheme.buildEditorStyle(
-            context,
-            padding: resolvedPadding,
-            textSpanDecorator: _decorateTextSpan,
+    return LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints constraints) {
+        final mediaSize = MediaQuery.sizeOf(context);
+        final double resolvedWidth = constraints.hasBoundedWidth
+            ? constraints.maxWidth
+            : mediaSize.width;
+        final double? preferredHeight = widget.viewportHeight;
+        final double resolvedHeight;
+        if (preferredHeight != null &&
+            preferredHeight.isFinite &&
+            preferredHeight > 0) {
+          resolvedHeight = constraints.hasBoundedHeight
+              ? constraints.constrainHeight(preferredHeight)
+              : preferredHeight;
+        } else if (constraints.hasBoundedHeight) {
+          resolvedHeight = constraints.maxHeight;
+        } else {
+          resolvedHeight = (mediaSize.height * 0.65).clamp(240.0, 960.0);
+        }
+
+        Widget editorWidget = SizedBox(
+          width: resolvedWidth,
+          height: resolvedHeight,
+          child: AppFlowyEditor(
+            key: _editorKey,
+            editorState: widget.editorState,
+            editorScrollController: _editorScrollController,
+            editorStyle: DaywellAppFlowyTheme.buildEditorStyle(
+              context,
+              padding: resolvedPadding,
+              textSpanDecorator: _decorateTextSpan,
+            ),
+            blockComponentBuilders: builders,
+            characterShortcutEvents: widget.editable
+                ? standardCharacterShortcutEvents
+                : const <CharacterShortcutEvent>[],
+            commandShortcutEvents: widget.editable
+                ? <CommandShortcutEvent>[
+                    ...tableCommands,
+                    ...standardCommandShortcutEvents,
+                  ]
+                : const <CommandShortcutEvent>[],
+            shrinkWrap: true,
+            disableScrollService: true,
+            disableKeyboardService: !widget.editable,
+            disableSelectionService: !widget.editable,
+            disableAutoScroll: !widget.editable,
+            autoFocus: widget.editable && widget.autoFocus,
+            editable: widget.editable,
           ),
-          blockComponentBuilders: builders,
-          characterShortcutEvents: widget.editable
-              ? standardCharacterShortcutEvents
-              : const <CharacterShortcutEvent>[],
-          commandShortcutEvents: widget.editable
-              ? <CommandShortcutEvent>[
-                  ...tableCommands,
-                  ...standardCommandShortcutEvents,
-                ]
-              : const <CommandShortcutEvent>[],
-          shrinkWrap: true,
-          disableScrollService: true,
-          disableKeyboardService: !widget.editable,
-          disableSelectionService: !widget.editable,
-          disableAutoScroll: !widget.editable,
-          autoFocus: widget.editable && widget.autoFocus,
-          editable: widget.editable,
-        ),
-      ),
-    );
-
-    if (!widget.editable) {
-      editorWidget = SelectionArea(child: editorWidget);
-      if (widget.onTapBodyToEdit != null) {
-        editorWidget = GestureDetector(
-          behavior: HitTestBehavior.translucent,
-          onTap: widget.onTapBodyToEdit,
-          child: editorWidget,
         );
-      }
-    }
 
-    return editorWidget;
+        if (!widget.editable) {
+          editorWidget = SelectionArea(child: editorWidget);
+          if (widget.onTapBodyToEdit != null) {
+            editorWidget = GestureDetector(
+              behavior: HitTestBehavior.translucent,
+              onTap: widget.onTapBodyToEdit,
+              child: editorWidget,
+            );
+          }
+        }
+
+        return editorWidget;
+      },
+    );
   }
 
   InlineSpan _decorateTextSpan(
