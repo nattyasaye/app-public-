@@ -186,16 +186,18 @@ Future<void> _waitForPersistedMarkdown(
   String expectedMarkdown,
 ) async {
   final watch = Stopwatch()..start();
+  String? last;
   while (true) {
     final note = await tester.runAsync(() async {
       await ctrl.loadNotes();
       return ctrl.state.findById(id);
     });
-    if (NoteDocumentCodec.toMarkdown(note?.content) == expectedMarkdown) {
+    last = NoteDocumentCodec.toMarkdown(note?.content);
+    if (last == expectedMarkdown) {
       return;
     }
     if (watch.elapsed > const Duration(seconds: 10)) {
-      fail('dispose() flush did not persist the updated body.');
+      fail('dispose() flush did not persist. Last seen: $last');
     }
     await tester.pump(const Duration(milliseconds: 50));
   }
@@ -367,6 +369,8 @@ void main() {
         await headingSelection;
         await tester.tap(find.byTooltip('Heading 2'));
         await tester.pumpAndSettle();
+        debugPrint('sel: ${editorState.selection}');
+        debugPrint(DaywellAppFlowyMarkdownCodec.encode(editorState.document));
         expect(
           DaywellAppFlowyMarkdownCodec.encode(editorState.document)
               .contains('## Gamma'),
@@ -374,6 +378,8 @@ void main() {
         );
         await tester.tap(find.byTooltip('Bulleted list'));
         await tester.pumpAndSettle();
+        debugPrint('sel: ${editorState.selection}');
+        debugPrint(DaywellAppFlowyMarkdownCodec.encode(editorState.document));
         expect(
           DaywellAppFlowyMarkdownCodec.encode(editorState.document)
               .contains('- Gamma'),
@@ -691,6 +697,9 @@ void main() {
           'Lifecycle background edit',
         );
         expect(repo.updateCalls, 1);
+        debugPrint('saving: ${find.text('Saving...').evaluate().length}');
+        debugPrint('failed: ${find.text('Save failed').evaluate().length}');
+        debugPrint('saved: ${find.text('Saved').evaluate().length}');
         expect(find.text('Saved'), findsOneWidget);
 
         // Unmounting after lifecycle flush must NOT double-write same revision
@@ -818,7 +827,11 @@ void main() {
         );
         await tester.pumpAndSettle();
         await tester.tap(find.text('Copy Content'));
-        await tester.pumpAndSettle();
+        await _pumpUntil(
+          tester,
+          () => copiedClipboardText != null,
+          reason: 'Copy Content never reached the clipboard.',
+        );
 
         expect(
           NoteDocumentCodec.isCanonicalDocumentJson(

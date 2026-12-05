@@ -2229,6 +2229,7 @@ class _NotesViewState extends State<NotesView> {
           action == 'trash') {
         final flushed =
             await _editorSurfaceKey.currentState?.flushPendingSaves() ?? true;
+        debugPrint('flushPendingSaves($action): $flushed');
         if (!flushed || !mounted) return;
       }
     }
