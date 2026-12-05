@@ -201,71 +201,80 @@ void main() {
 
   group('Stage N2.4 — Shared Vectors & Pure Dart Internal Links / Backlinks',
       () {
+    test('matches all shared inlineCases', () {
+      final inlineCases = (vectors['inlineCases'] as List<dynamic>)
+          .cast<Map<String, dynamic>>();
+      for (final testCase in inlineCases) {
+        final name = testCase['name'] as String;
+        final input = testCase['input'] as String;
+        final canonicalJson = NoteDocumentCodec.fromMarkdown(input);
+        final extracted = NoteLinksDomain.extractInternalLinks(canonicalJson);
+        final expected = _expectedInternalTargetsFromTokens(
+          (testCase['expectedTypes'] as List<dynamic>).cast<String>(),
+        );
+        expect(
+          extracted.map((l) => l.targetTitle).toList(),
+          expected,
+          reason: name,
+        );
+      }
+    });
+
+    test('matches all shared normalizeTitleCases', () {
+      final normalizeCases = (vectors['normalizeTitleCases'] as List<dynamic>)
+          .cast<Map<String, dynamic>>();
+      for (final testCase in normalizeCases) {
+        expect(
+          NoteLinksDomain.normalizeTitleKey(testCase['input'] as String),
+          testCase['expected'] as String,
+        );
+      }
+    });
+
+    test('matches all shared resolutionCases', () {
+      final fixtureNotes = _buildFixtureNotes();
+      final resolutionCases = (vectors['resolutionCases'] as List<dynamic>)
+          .cast<Map<String, dynamic>>();
+      for (final testCase in resolutionCases) {
+        final name = testCase['name'] as String;
+        final res = NoteLinksDomain.resolveInternalLink(
+          testCase['targetTitle'] as String,
+          fixtureNotes,
+        );
+        expect(res.status.name, testCase['expectedStatus'], reason: name);
+        expect(
+          res.matches.map((m) => m.id).toList(),
+          (testCase['expectedMatchedIds'] as List<dynamic>).cast<String>(),
+          reason: name,
+        );
+      }
+    });
+
+    test('matches all shared backlinkCases', () {
+      final fixtureNotes = _buildFixtureNotes();
+      final backlinkCases = (vectors['backlinkCases'] as List<dynamic>)
+          .cast<Map<String, dynamic>>();
+      for (final testCase in backlinkCases) {
+        final name = testCase['name'] as String;
+        final targetId = testCase['targetNoteId'] as String;
+        final target = fixtureNotes.firstWhere((n) => n.id == targetId);
+        final backlinks = NoteLinksDomain.findBacklinks(target, fixtureNotes);
+        expect(
+          backlinks.map((b) => b.note.id).toList(),
+          (testCase['expectedReferrerIds'] as List<dynamic>).cast<String>(),
+          reason: name,
+        );
+        expect(
+          backlinks.map((b) => b.linkCount).toList(),
+          (testCase['expectedCounts'] as List<dynamic>).cast<int>(),
+          reason: name,
+        );
+      }
+    });
+
     testWidgets(
-      'matches all shared inlineCases, normalizeTitleCases, resolutionCases, backlinkCases, and toolbarCases',
+      'matches all shared toolbarCases',
       (WidgetTester tester) async {
-        final inlineCases = (vectors['inlineCases'] as List<dynamic>)
-            .cast<Map<String, dynamic>>();
-        for (final testCase in inlineCases) {
-          final name = testCase['name'] as String;
-          final input = testCase['input'] as String;
-          final canonicalJson = NoteDocumentCodec.fromMarkdown(input);
-          final extracted = NoteLinksDomain.extractInternalLinks(canonicalJson);
-          final expected = _expectedInternalTargetsFromTokens(
-            (testCase['expectedTypes'] as List<dynamic>).cast<String>(),
-          );
-          expect(
-            extracted.map((l) => l.targetTitle).toList(),
-            expected,
-            reason: name,
-          );
-        }
-
-        final normalizeCases = (vectors['normalizeTitleCases'] as List<dynamic>)
-            .cast<Map<String, dynamic>>();
-        for (final testCase in normalizeCases) {
-          expect(
-            NoteLinksDomain.normalizeTitleKey(testCase['input'] as String),
-            testCase['expected'] as String,
-          );
-        }
-
-        final fixtureNotes = _buildFixtureNotes();
-        final resolutionCases = (vectors['resolutionCases'] as List<dynamic>)
-            .cast<Map<String, dynamic>>();
-        for (final testCase in resolutionCases) {
-          final name = testCase['name'] as String;
-          final res = NoteLinksDomain.resolveInternalLink(
-            testCase['targetTitle'] as String,
-            fixtureNotes,
-          );
-          expect(res.status.name, testCase['expectedStatus'], reason: name);
-          expect(
-            res.matches.map((m) => m.id).toList(),
-            (testCase['expectedMatchedIds'] as List<dynamic>).cast<String>(),
-            reason: name,
-          );
-        }
-
-        final backlinkCases = (vectors['backlinkCases'] as List<dynamic>)
-            .cast<Map<String, dynamic>>();
-        for (final testCase in backlinkCases) {
-          final name = testCase['name'] as String;
-          final targetId = testCase['targetNoteId'] as String;
-          final target = fixtureNotes.firstWhere((n) => n.id == targetId);
-          final backlinks = NoteLinksDomain.findBacklinks(target, fixtureNotes);
-          expect(
-            backlinks.map((b) => b.note.id).toList(),
-            (testCase['expectedReferrerIds'] as List<dynamic>).cast<String>(),
-            reason: name,
-          );
-          expect(
-            backlinks.map((b) => b.linkCount).toList(),
-            (testCase['expectedCounts'] as List<dynamic>).cast<int>(),
-            reason: name,
-          );
-        }
-
         final toolbarCases = (vectors['toolbarCases'] as List<dynamic>)
             .cast<Map<String, dynamic>>();
         for (final testCase in toolbarCases) {

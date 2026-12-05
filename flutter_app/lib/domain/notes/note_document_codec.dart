@@ -2364,11 +2364,26 @@ class _PureInternalLinkInlineSyntax extends md.InlineSyntax {
   _PureInternalLinkInlineSyntax() : super(r'\[\[([^\]\r\n]+?)\]\]');
 
   @override
+  bool tryMatch(md.InlineParser parser, [int? startMatchPos]) {
+    final pos = startMatchPos ?? parser.pos;
+    final startMatch = pattern.matchAsPrefix(parser.source, pos);
+    if (startMatch == null) {
+      return false;
+    }
+    final inner = startMatch.group(1) ?? '';
+    if (inner.contains('[[') || inner.trim().isEmpty) {
+      return false;
+    }
+    return super.tryMatch(parser, startMatchPos);
+  }
+
+  @override
   bool onMatch(md.InlineParser parser, Match match) {
     final inner = match.group(1) ?? '';
     final trimmed = inner.trim();
     if (inner.contains('[[') || trimmed.isEmpty) {
-      return false;
+      parser.addNode(md.Text(match.group(0) ?? ''));
+      return true;
     }
     final element = md.Element(
       'daywell-internal-link',

@@ -70,9 +70,30 @@ jobs:
             test/stage_n22_note_editor_formatting_test.dart \
             test/stage_n24_note_internal_links_test.dart; do
             echo "=== Running $test_file ==="
-            flutter test -j 1 --reporter expanded "$test_file" || failed=1
+            set +e
+            timeout --kill-after=10s 180s flutter test -j 1 --reporter expanded "$test_file"
+            status=$?
+            set -e
+            if [ "$status" -eq 124 ] || [ "$status" -eq 137 ]; then
+              echo "::error::Flutter test timed out after 180s: $test_file (exit $status)"
+              failed=1
+            elif [ "$status" -ne 0 ]; then
+              echo "::error::Flutter test failed: $test_file (exit $status)"
+              failed=1
+            fi
           done
-          flutter test -j 1 --reporter expanded || failed=1
+          echo "=== Running full Flutter test suite ==="
+          set +e
+          timeout --kill-after=10s 600s flutter test -j 1 --reporter expanded
+          suite_status=$?
+          set -e
+          if [ "$suite_status" -eq 124 ] || [ "$suite_status" -eq 137 ]; then
+            echo "::error::Full Flutter test suite timed out after 600s (exit $suite_status)"
+            failed=1
+          elif [ "$suite_status" -ne 0 ]; then
+            echo "::error::Full Flutter test suite failed (exit $suite_status)"
+            failed=1
+          fi
           exit "$failed"
 
   build-release:
