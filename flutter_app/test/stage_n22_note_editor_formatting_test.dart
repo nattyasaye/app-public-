@@ -168,7 +168,7 @@ void main() {
       (WidgetTester tester) async {
         final editorState = EditorState(
           document:
-              DaywellAppFlowyMarkdownCodec.decode('Hello world!\n\nOne\nTwo'),
+              DaywellAppFlowyMarkdownCodec.decode('Hello world!\n\nOne\n\nTwo'),
         );
         try {
           // Select "world" and apply/toggle bold
@@ -453,14 +453,20 @@ void main() {
         );
         await tester.pump();
         await quoteSelection;
-        await tester.tap(find.byTooltip('Blockquote'));
+        final blockquoteButton = find.byTooltip('Blockquote');
+        await tester.ensureVisible(blockquoteButton);
+        await tester.pump();
+        await tester.tap(blockquoteButton);
         await tester.pump();
         expect(
           DaywellAppFlowyMarkdownCodec.encode(editorState.document),
           '## First paragraph\n\n> Second paragraph',
         );
 
-        await tester.tap(find.byTooltip('Code block'));
+        final codeBlockButton = find.byTooltip('Code block');
+        await tester.ensureVisible(codeBlockButton);
+        await tester.pump();
+        await tester.tap(codeBlockButton);
         await tester.pump();
         expect(
           DaywellAppFlowyMarkdownCodec.encode(editorState.document),
