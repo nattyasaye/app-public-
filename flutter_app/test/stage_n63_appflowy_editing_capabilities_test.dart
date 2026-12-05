@@ -762,6 +762,10 @@ void main() {
           find.textContaining('is in Trash. Restore it from Trash first.'),
           findsOneWidget,
         );
+        ScaffoldMessenger.of(
+          tester.element(find.byType(AppFlowyEditor)),
+        ).clearSnackBars();
+        await tester.pumpAndSettle();
 
         // Interactive checklist toggles in Read mode and persists via autosave
         final completeTodoButton = find.byTooltip('Mark item complete');
@@ -800,13 +804,13 @@ void main() {
         await tester.ensureVisible(removeLinkButton);
         await tester.pump();
         await tester.tap(removeLinkButton);
-        await tester.pump();
+        await tester.pumpAndSettle();
         expect(find.text('Open Active Target'), findsNothing);
         final undoButton = find.byTooltip('Undo');
         await tester.ensureVisible(undoButton);
         await tester.pump();
         await tester.tap(undoButton);
-        await tester.pump();
+        await tester.pumpAndSettle();
         expect(find.text('Open Active Target'), findsOneWidget);
 
         // Structural edit (insert table) preserves existing internal links and autosaves after 600ms
