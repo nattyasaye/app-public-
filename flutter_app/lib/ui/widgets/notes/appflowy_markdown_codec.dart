@@ -350,18 +350,34 @@ class _DaywellTodoListBlockComponentWidgetState
       widget.onToggleTodo!(node);
       return;
     }
+    if (editorState.isDisposed) {
+      return;
+    }
     final currentChecked = node.attributes[TodoListBlockKeys.checked] == true;
     final tx = editorState.transaction;
     tx.updateNode(
       node,
       <String, dynamic>{TodoListBlockKeys.checked: !currentChecked},
     );
-    if (!editorState.editable) {
+    final wasEditable = editorState.editable;
+    if (!wasEditable) {
       tx.afterSelection = null;
+      editorState.editable = true;
     } else if (editorState.selection != null) {
       tx.afterSelection = editorState.selection;
     }
-    unawaited(editorState.apply(tx));
+    try {
+      unawaited(
+        editorState.apply(
+          tx,
+          withUpdateSelection: wasEditable,
+        ),
+      );
+    } finally {
+      if (!wasEditable && !editorState.isDisposed) {
+        editorState.editable = false;
+      }
+    }
   }
 
   @override
@@ -594,7 +610,6 @@ class _DaywellUnsupportedBlockComponentWidgetState
         vertical: SharedDesignTokens.spacingXs,
       ),
       child: Container(
-        key: widget.node.key,
         width: double.infinity,
         padding: const EdgeInsets.all(SharedDesignTokens.spacingCompact),
         decoration: BoxDecoration(

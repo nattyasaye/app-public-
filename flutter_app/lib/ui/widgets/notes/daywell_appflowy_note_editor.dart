@@ -1994,6 +1994,9 @@ class DaywellAppFlowyEditorCommands {
     Node node, {
     bool preserveSelection = true,
   }) async {
+    if (editorState.isDisposed) {
+      return false;
+    }
     final liveNode = editorState.document.nodeAtPath(node.path) ?? node;
     if (liveNode.type != TodoListBlockKeys.type) {
       return false;
@@ -2006,7 +2009,22 @@ class DaywellAppFlowyEditorCommands {
       <String, dynamic>{TodoListBlockKeys.checked: !currentChecked},
     );
     tx.afterSelection = preserveSelection ? editorState.selection : null;
-    await editorState.apply(tx);
+    final wasEditable = editorState.editable;
+    if (!wasEditable) {
+      editorState.editable = true;
+    }
+    final Future<void> applyFuture;
+    try {
+      applyFuture = editorState.apply(
+        tx,
+        withUpdateSelection: preserveSelection,
+      );
+    } finally {
+      if (!wasEditable && !editorState.isDisposed) {
+        editorState.editable = false;
+      }
+    }
+    await applyFuture;
     return true;
   }
 
