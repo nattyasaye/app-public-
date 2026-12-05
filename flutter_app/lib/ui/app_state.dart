@@ -272,6 +272,8 @@ class AppStateManager extends ChangeNotifier {
   BackupRestoreResult? _lastBackupResult;
   Future<void>? _initFuture;
   Future<void>? _disposeFuture;
+  int _databaseEpoch = 0;
+  Future<bool> Function()? _pendingNotesFlushHandler;
   final Set<String> _scheduledCommitmentReminders = <String>{};
 
   static const String _restoreInProgressMessage =
@@ -465,7 +467,32 @@ class AppStateManager extends ChangeNotifier {
     } catch (_) {}
     _db = newDb;
     _dbClosed = false;
+    _databaseEpoch++;
     _bindControllersForDb(newDb);
+  }
+
+  int get databaseEpoch => _databaseEpoch;
+
+  void registerPendingNotesFlushHandler(
+    Future<bool> Function()? handler, {
+    Future<bool> Function()? expectedCurrentHandler,
+  }) {
+    if (handler == null &&
+        expectedCurrentHandler != null &&
+        !identical(_pendingNotesFlushHandler, expectedCurrentHandler)) {
+      return;
+    }
+    _pendingNotesFlushHandler = handler;
+  }
+
+  Future<bool> flushPendingNotesEdits() async {
+    final handler = _pendingNotesFlushHandler;
+    if (handler == null) return true;
+    try {
+      return await handler();
+    } catch (_) {
+      return false;
+    }
   }
 
   bool get isInitializing => _isInitializing;
@@ -650,22 +677,24 @@ class AppStateManager extends ChangeNotifier {
     }
   }
 
-  Future<void> _rehydrateAllControllers() async {
+  Future<void> _rehydrateAllControllers({bool fromRestore = false}) async {
     _hasFinanceLedgerBaseline = false;
     await Future.wait([
       financeController.loadAll(),
       dailyRhythmController.loadAll(),
       tasksController.loadAll(),
       projectsController.loadAll(),
-      notesController.loadNotes(),
+      notesController.loadNotes(fromRestore: fromRestore),
       inboxController.loadItems(includeProcessed: true),
       calendarController.loadAll(),
     ]);
     _syncObservedFinanceLedgerBaseline();
   }
 
-  Future<void> _rehydrateAllControllersStrict() async {
-    await _rehydrateAllControllers();
+  Future<void> _rehydrateAllControllersStrict({
+    bool fromRestore = false,
+  }) async {
+    await _rehydrateAllControllers(fromRestore: fromRestore);
     final controllerErrors = <String>[
       if (financeController.state.errorMessage != null &&
           financeController.state.errorMessage!.isNotEmpty)
@@ -1247,6 +1276,10 @@ class AppStateManager extends ChangeNotifier {
 
     final wasInitializedBeforeRestore = _isInitialized && !_dbClosed;
 
+    if (wasInitializedBeforeRestore) {
+      await flushPendingNotesEdits();
+    }
+
     if (!_dbClosed) {
       await _closeDbSafely();
     }
@@ -1285,7 +1318,7 @@ class AppStateManager extends ChangeNotifier {
 
       await _rebindDatabase(verifiedDb);
       verifiedDb = null;
-      await _rehydrateAllControllersStrict();
+      await _rehydrateAllControllersStrict(fromRestore: true);
       await _processDueRecurringRulesStrict();
 
       if (preQuarantineDeleteHookForTesting != null) {
@@ -1321,7 +1354,7 @@ class AppStateManager extends ChangeNotifier {
           final restoredOrigDb = builder();
           await restoredOrigDb.ensureInitialized();
           await _rebindDatabase(restoredOrigDb);
-          await _rehydrateAllControllersStrict();
+          await _rehydrateAllControllersStrict(fromRestore: true);
           inboxController.startWatchingUnprocessed();
         } catch (origErr) {
           DatabaseSidecarInventory? inventory;
@@ -1655,11 +1688,27 @@ class AppStateManager extends ChangeNotifier {
 
   // --- Canonical Snapshot, Backup, Restore & Seed Purge ---
 
-  Future<Map<String, dynamic>> exportSnapshot() =>
-      _persistenceCoordinator.exportSnapshot();
+  Future<Map<String, dynamic>> exportSnapshot() async {
+    final flushed = await flushPendingNotesEdits();
+    if (!flushed) {
+      throw const BackupValidationException(
+        BackupFailureKind.databaseImportFailure,
+        'Pending note edits could not be saved before snapshot export.',
+      );
+    }
+    return _persistenceCoordinator.exportSnapshot();
+  }
 
-  Future<Map<String, dynamic>> exportWebExchangeSnapshot() =>
-      _persistenceCoordinator.exportWebExchangeSnapshot();
+  Future<Map<String, dynamic>> exportWebExchangeSnapshot() async {
+    final flushed = await flushPendingNotesEdits();
+    if (!flushed) {
+      throw const BackupValidationException(
+        BackupFailureKind.databaseImportFailure,
+        'Pending note edits could not be saved before snapshot export.',
+      );
+    }
+    return _persistenceCoordinator.exportWebExchangeSnapshot();
+  }
 
   List<Map<String, dynamic>> exportNotesForWebExchange() =>
       notesController.state.notes
@@ -1685,12 +1734,14 @@ class AppStateManager extends ChangeNotifier {
     try {
       final prepared =
           DatabasePersistenceCoordinator.validateAndPrepareSnapshot(snapshot);
+      await flushPendingNotesEdits();
       final report = await _persistenceCoordinator.importSnapshotDetailed(
         snapshot,
         prepared: prepared,
       );
-      await _rehydrateAllControllersStrict();
+      await _rehydrateAllControllersStrict(fromRestore: true);
       await _processDueRecurringRulesStrict();
+      _databaseEpoch++;
       try {
         _scheduledCommitmentReminders.clear();
         await syncFinanceDueReminders();
@@ -1725,8 +1776,10 @@ class AppStateManager extends ChangeNotifier {
   }
 
   Future<int> purgeKnownSeedData() async {
+    await flushPendingNotesEdits();
     final purged = await _persistenceCoordinator.purgeKnownSeedData();
-    await _rehydrateAllControllers();
+    await _rehydrateAllControllers(fromRestore: true);
+    _databaseEpoch++;
     try {
       await tasksController.syncTaskReminders();
       await calendarController.reconcileReminders(clearTrackedFirst: true);
@@ -1736,6 +1789,13 @@ class AppStateManager extends ChangeNotifier {
   }
 
   Future<String> exportEncryptedBackup(String passphrase) async {
+    final flushed = await flushPendingNotesEdits();
+    if (!flushed) {
+      throw const BackupValidationException(
+        BackupFailureKind.databaseImportFailure,
+        'Pending note edits could not be saved before backup creation.',
+      );
+    }
     final stateMap = await _persistenceCoordinator.exportSnapshot();
     final rawJson = jsonEncode(stateMap);
     final exchangeSchemaVersion = (stateMap['schemaVersion'] as int?) ??
@@ -1791,12 +1851,14 @@ class AppStateManager extends ChangeNotifier {
         decoded,
         expectedHeaderVersion: validatedEnvelope.schemaVersion,
       );
+      await flushPendingNotesEdits();
       final report = await _persistenceCoordinator.importSnapshotDetailed(
         decoded,
         prepared: prepared,
       );
-      await _rehydrateAllControllersStrict();
+      await _rehydrateAllControllersStrict(fromRestore: true);
       await _processDueRecurringRulesStrict();
+      _databaseEpoch++;
       final ok = BackupRestoreResult.success(
         'Database restored cleanly and verified!',
         report.warnings,

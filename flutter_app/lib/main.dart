@@ -171,6 +171,7 @@ class _MainDaywellScreenState extends State<MainDaywellScreen>
 
   bool _lastInitialized = false;
   String? _lastInitializationError;
+  int _lastDatabaseEpoch = 0;
 
   // Cold-start and duplicate-dialog guard state for Quick Capture & shared text
   bool _pendingQuickCapture = false;
@@ -204,6 +205,7 @@ class _MainDaywellScreenState extends State<MainDaywellScreen>
     _state = widget.stateManager ?? AppStateManager();
     _lastInitialized = _state.isInitialized;
     _lastInitializationError = _state.initializationError;
+    _lastDatabaseEpoch = _state.databaseEpoch;
     _state.addListener(_onInitializationStateChanged);
 
     _ownsShellController = widget.shellController == null;
@@ -232,6 +234,8 @@ class _MainDaywellScreenState extends State<MainDaywellScreen>
       final flush = _flushNotesPendingEdits;
       if (flush != null) {
         unawaited(flush());
+      } else {
+        unawaited(_state.flushPendingNotesEdits());
       }
     }
     if (state == AppLifecycleState.resumed &&
@@ -256,6 +260,7 @@ class _MainDaywellScreenState extends State<MainDaywellScreen>
       _state = widget.stateManager ?? AppStateManager();
       _lastInitialized = _state.isInitialized;
       _lastInitializationError = _state.initializationError;
+      _lastDatabaseEpoch = _state.databaseEpoch;
       _state.addListener(_onInitializationStateChanged);
       unawaited(_state.initialize());
       if (_state.isInitialized) {
@@ -296,6 +301,8 @@ class _MainDaywellScreenState extends State<MainDaywellScreen>
       final flush = _flushNotesPendingEdits;
       if (flush != null) {
         unawaited(flush());
+      } else {
+        unawaited(_state.flushPendingNotesEdits());
       }
     }
   }
@@ -318,15 +325,18 @@ class _MainDaywellScreenState extends State<MainDaywellScreen>
     super.dispose();
   }
 
-  /// Isolates shell rebuilds strictly to initialization and error transitions
-  /// so domain mutations do not rebuild navigation chrome.
+  /// Isolates shell rebuilds strictly to initialization, database rebind/restore,
+  /// and error transitions so routine domain mutations do not rebuild navigation chrome.
   void _onInitializationStateChanged() {
     final nextInitialized = _state.isInitialized;
     final nextError = _state.initializationError;
+    final nextDatabaseEpoch = _state.databaseEpoch;
     if (nextInitialized != _lastInitialized ||
-        nextError != _lastInitializationError) {
+        nextError != _lastInitializationError ||
+        nextDatabaseEpoch != _lastDatabaseEpoch) {
       _lastInitialized = nextInitialized;
       _lastInitializationError = nextError;
+      _lastDatabaseEpoch = nextDatabaseEpoch;
       if (mounted) {
         setState(() {});
       }

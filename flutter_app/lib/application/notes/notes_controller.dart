@@ -24,6 +24,7 @@ class NotesController extends ChangeNotifier {
   NotesModuleState _state;
   Future<void> _mutationQueue = Future<void>.value();
   bool _isDisposed = false;
+  int _reloadEpoch = 0;
 
   NotesController({
     required INotesRepository repository,
@@ -36,6 +37,7 @@ class NotesController extends ChangeNotifier {
         _state = initialState ?? const NotesModuleState();
 
   NotesModuleState get state => _state;
+  int get reloadEpoch => _reloadEpoch;
 
   Future<T> _enqueue<T>(Future<T> Function() action) {
     final completer = Completer<T>();
@@ -125,7 +127,7 @@ class NotesController extends ChangeNotifier {
     return List<String>.unmodifiable(out);
   }
 
-  Future<void> loadNotes() {
+  Future<void> loadNotes({bool fromRestore = false}) {
     return _enqueue(() async {
       _state = _state.copyWith(isLoading: true, clearError: true);
       notifyListeners();
@@ -150,6 +152,9 @@ class NotesController extends ChangeNotifier {
           isLoading: false,
           clearError: true,
         );
+        if (fromRestore) {
+          _reloadEpoch++;
+        }
       } catch (e) {
         _state = _state.copyWith(
           isLoading: false,
@@ -167,6 +172,7 @@ class NotesController extends ChangeNotifier {
       notes: List<NoteEntity>.unmodifiable(notes),
       clearError: true,
     );
+    _reloadEpoch++;
     notifyListeners();
   }
 

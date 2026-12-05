@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:appflowy_editor/appflowy_editor.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -219,16 +220,21 @@ class _NotesViewState extends State<NotesView> {
   final List<String> _sectionHistory = <String>['active'];
   bool _isPoppingSection = false;
   NotesController? _listeningNotesController;
+  int _lastDatabaseEpoch = 0;
+  int _lastControllerReloadEpoch = 0;
 
   @override
   void initState() {
     super.initState();
     _listeningNotesController = widget.effectiveController;
+    _lastDatabaseEpoch = widget.state?.databaseEpoch ?? 0;
+    _lastControllerReloadEpoch = _listeningNotesController!.reloadEpoch;
     _syncSectionHistory(_listeningNotesController!.state.sectionFilter);
     _listeningNotesController!.addListener(_onNotesControllerChanged);
     _searchController = TextEditingController(
       text: widget.effectiveController.state.searchQuery,
     );
+    widget.state?.registerPendingNotesFlushHandler(_flushActiveEditorEdits);
     widget.onRegisterPendingSaveFlush?.call(_flushActiveEditorEdits);
     widget.shellController?.registerTabBackHandler(
       DaywellTabId.notes,
@@ -240,8 +246,19 @@ class _NotesViewState extends State<NotesView> {
   @override
   void didUpdateWidget(covariant NotesView oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (!identical(widget.state, oldWidget.state)) {
+      oldWidget.state?.registerPendingNotesFlushHandler(
+        null,
+        expectedCurrentHandler: _flushActiveEditorEdits,
+      );
+      widget.state?.registerPendingNotesFlushHandler(_flushActiveEditorEdits);
+    }
     final nextNotesController = widget.effectiveController;
-    if (!identical(_listeningNotesController, nextNotesController)) {
+    final nextDbEpoch = widget.state?.databaseEpoch ?? _lastDatabaseEpoch;
+    final controllerChanged =
+        !identical(_listeningNotesController, nextNotesController);
+    final dbEpochChanged = nextDbEpoch != _lastDatabaseEpoch;
+    if (controllerChanged) {
       _listeningNotesController?.removeListener(_onNotesControllerChanged);
       _listeningNotesController = nextNotesController;
       _sectionHistory
@@ -249,6 +266,14 @@ class _NotesViewState extends State<NotesView> {
         ..add('active');
       _syncSectionHistory(nextNotesController.state.sectionFilter);
       nextNotesController.addListener(_onNotesControllerChanged);
+    }
+    if (controllerChanged || dbEpochChanged) {
+      _lastDatabaseEpoch = nextDbEpoch;
+      _lastControllerReloadEpoch = nextNotesController.reloadEpoch;
+      _resetEditorAfterExternalRestore(
+        nextNotesController,
+        closeActiveNarrowRoute: controllerChanged,
+      );
     }
     if (!identical(widget.shellController, oldWidget.shellController)) {
       oldWidget.shellController?.unregisterTabBackHandler(
@@ -268,11 +293,56 @@ class _NotesViewState extends State<NotesView> {
     _scheduleNoteFocusIfNeeded();
   }
 
+  void _resetEditorAfterExternalRestore(
+    NotesController ctrl, {
+    bool closeActiveNarrowRoute = false,
+  }) {
+    _editorSurfaceKey.currentState?.discardPendingEditsForWideClose();
+    if (closeActiveNarrowRoute) {
+      _activeNarrowEditorKey?.currentState?.discardPendingEditsForWideClose();
+      final staleRoute = _activeNarrowRoute;
+      if (staleRoute != null && staleRoute.isActive) {
+        _activeNarrowRoute = null;
+        _activeNarrowEditorKey = null;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          try {
+            if (staleRoute.isActive) {
+              Navigator.of(context).removeRoute(staleRoute);
+            }
+          } catch (_) {}
+        });
+      }
+    }
+    if (_searchController.text != ctrl.state.searchQuery) {
+      _searchController.text = ctrl.state.searchQuery;
+    }
+    _isNewDraftSelected = false;
+    if (_selectedNoteId != null) {
+      final restored = ctrl.state.findById(_selectedNoteId!);
+      if (restored == null || restored.isTrashed) {
+        _selectedNoteId = null;
+      }
+    }
+    _editorSessionToken++;
+  }
+
   void _onNotesControllerChanged() {
-    if (_isPoppingSection) return;
     final ctrl = _listeningNotesController;
     if (ctrl == null) return;
-    _syncSectionHistory(ctrl.state.sectionFilter);
+    if (!_isPoppingSection) {
+      _syncSectionHistory(ctrl.state.sectionFilter);
+    }
+    if (ctrl.reloadEpoch != _lastControllerReloadEpoch) {
+      _lastControllerReloadEpoch = ctrl.reloadEpoch;
+      if (mounted) {
+        setState(() {
+          _resetEditorAfterExternalRestore(ctrl);
+        });
+      } else {
+        _resetEditorAfterExternalRestore(ctrl);
+      }
+    }
   }
 
   void _syncSectionHistory(String section) {
@@ -541,6 +611,10 @@ class _NotesViewState extends State<NotesView> {
       _handleModuleBack,
     );
     _listeningNotesController?.removeListener(_onNotesControllerChanged);
+    widget.state?.registerPendingNotesFlushHandler(
+      null,
+      expectedCurrentHandler: _flushActiveEditorEdits,
+    );
     widget.onRegisterPendingSaveFlush?.call(null);
     _searchController.dispose();
     super.dispose();
@@ -743,6 +817,7 @@ class _NotesViewState extends State<NotesView> {
       ).then((confirmed) {
         if (!confirmed || !mounted) return;
         if (_selectedNoteId == note.id) {
+          _editorSurfaceKey.currentState?.discardPendingEditsForWideClose();
           setState(() {
             _selectedNoteId = null;
             _isNewDraftSelected = false;
@@ -770,6 +845,7 @@ class _NotesViewState extends State<NotesView> {
         if (_selectedNoteId != null) {
           final current = controller.state.findById(_selectedNoteId!);
           if (current == null || current.isTrashed) {
+            _editorSurfaceKey.currentState?.discardPendingEditsForWideClose();
             setState(() {
               _selectedNoteId = null;
               _isNewDraftSelected = false;
@@ -1232,20 +1308,18 @@ class _NotesViewState extends State<NotesView> {
             : null;
         if (_selectedNoteId != null &&
             (selectedWideNote == null || selectedWideNote.isTrashed)) {
-          final hasPendingInSurface =
-              _editorSurfaceKey.currentState?.hasPendingChanges ?? false;
-          if (!hasPendingInSurface) {
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              if (!mounted || _selectedNoteId == null) return;
-              final latest = controller.state.findById(_selectedNoteId!);
-              if (latest == null || latest.isTrashed) {
-                setState(() {
-                  _selectedNoteId = null;
-                  _isNewDraftSelected = false;
-                });
-              }
-            });
-          }
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted || _selectedNoteId == null) return;
+            final latest = controller.state.findById(_selectedNoteId!);
+            if (latest == null || latest.isTrashed) {
+              _editorSurfaceKey.currentState?.discardPendingEditsForWideClose();
+              setState(() {
+                _selectedNoteId = null;
+                _isNewDraftSelected = false;
+                _editorSessionToken++;
+              });
+            }
+          });
         }
 
         Widget buildMasterColumn({required bool isWide}) {
@@ -2635,6 +2709,8 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
   bool _isEditingBody = true;
   bool _showOrganizePanel = false;
   final ScrollController _editorScrollController = ScrollController();
+  int _lastControllerReloadEpoch = 0;
+  String? _lastPersistedSignature;
 
   String? get noteId => _noteId;
 
@@ -2659,6 +2735,31 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
   void discardPendingEditsForWideClose() {
     _autosaveTimer?.cancel();
     _allowDiscardOnNextPop = true;
+  }
+
+  String _buildSnapshotContentSignature({
+    required String title,
+    required String content,
+    required String category,
+    required List<String> tags,
+    required String? projectId,
+    required String? linkedModule,
+    required String? linkedId,
+  }) {
+    final normTitle = NoteDomainHelpers.normalizeTitle(title);
+    final normCategory = NoteDomainHelpers.normalizeFlutterCategory(category);
+    final normTags = NoteDomainHelpers.normalizeTags(tags);
+    final normProjectId = ProjectNotesHelper.normalizeProjectId(projectId);
+    final linkPair = NoteEntity.normalizeLinkPair(linkedModule, linkedId);
+    return jsonEncode(<Object?>[
+      normTitle,
+      content,
+      normCategory,
+      normTags,
+      normProjectId,
+      linkPair.$1,
+      linkPair.$2,
+    ]);
   }
 
   void _initializeEditorState(
@@ -2754,75 +2855,124 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
     });
   }
 
-  void _loadFromWidget() {
+  void _loadFromEntity(
+    NoteEntity? entity, {
+    bool isFirstInit = false,
+  }) {
     _autosaveTimer?.cancel();
     _showOrganizePanel = false;
     _requestBodyAutoFocus = false;
-    _noteId = widget.existingNote?.id;
-    final nextTitle = widget.existingNote?.title ?? '';
-    final nextContent = widget.existingNote?.content ?? '';
-    _isEditingBody = widget.existingNote == null ||
-        NoteDocumentCodec.isEffectivelyEmpty(nextContent);
+    _noteId = entity?.id;
+    final nextTitle = entity?.title ?? '';
+    final nextContent = entity?.content ?? '';
+    _isEditingBody =
+        entity == null || NoteDocumentCodec.isEffectivelyEmpty(nextContent);
     _isApplyingProgrammaticContentEdit = true;
     try {
-      _titleController.value = TextEditingValue(
-        text: nextTitle,
-        selection: TextSelection.collapsed(offset: nextTitle.length),
-      );
-      _initializeEditorState(nextContent);
+      if (isFirstInit) {
+        _titleController = TextEditingController(text: nextTitle);
+      } else {
+        _titleController.value = TextEditingValue(
+          text: nextTitle,
+          selection: TextSelection.collapsed(offset: nextTitle.length),
+        );
+      }
+      _initializeEditorState(nextContent, isFirstInit: isFirstInit);
     } finally {
       _isApplyingProgrammaticContentEdit = false;
     }
 
-    _category = widget.existingNote != null
-        ? NoteDomainHelpers.normalizeFlutterCategory(
-            widget.existingNote!.category,
-          )
+    _category = entity != null
+        ? NoteDomainHelpers.normalizeFlutterCategory(entity.category)
         : NoteDomainHelpers.normalizeFlutterCategory(widget.initialCategory);
     _tags =
-        NoteDomainHelpers.normalizeTags(widget.existingNote?.tags ?? const [])
-            .toList();
-    _projectId = ProjectNotesHelper.normalizeProjectId(
-      widget.existingNote?.projectId,
-    );
-    _linkedModule = widget.existingNote?.linkedModule;
-    _linkedId = widget.existingNote?.linkedId;
+        NoteDomainHelpers.normalizeTags(entity?.tags ?? const []).toList();
+    _projectId = ProjectNotesHelper.normalizeProjectId(entity?.projectId);
+    _linkedModule = entity?.linkedModule;
+    _linkedId = entity?.linkedId;
     _saveStatus = 'Saved';
     _saveErrorMessage = null;
     _editRevision = 0;
     _savedRevision = 0;
     _allowDiscardOnNextPop = false;
+    _lastPersistedSignature = entity == null
+        ? null
+        : _buildSnapshotContentSignature(
+            title: nextTitle,
+            content: _currentBodyDocumentJson,
+            category: _category,
+            tags: _tags,
+            projectId: _projectId,
+            linkedModule: _linkedModule,
+            linkedId: _linkedId,
+          );
+  }
+
+  void _loadFromWidget() {
+    _loadFromEntity(widget.existingNote);
+  }
+
+  void _handleControllerChanged() {
+    if (_isDisposed || !mounted) return;
+    final nextEpoch = widget.controller.reloadEpoch;
+    if (nextEpoch == _lastControllerReloadEpoch) return;
+    _lastControllerReloadEpoch = nextEpoch;
+    _autosaveTimer?.cancel();
+    _allowDiscardOnNextPop = true;
+
+    if (widget.isEmbedded) {
+      // Embedded wide surface reload/clearing is orchestrated by _NotesViewState
+      // incrementing editorSessionToken or unmounting deleted notes.
+      return;
+    }
+
+    if (_noteId == null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || _isDisposed || _hasPopped) return;
+        final route = ModalRoute.of(context);
+        if (route != null && route.isCurrent) {
+          _hasPopped = true;
+          Navigator.of(context).pop();
+        }
+      });
+      return;
+    }
+
+    final restored = widget.controller.state.findById(_noteId!);
+    if (restored == null || restored.isTrashed) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || _isDisposed || _hasPopped) return;
+        final route = ModalRoute.of(context);
+        if (route != null && route.isCurrent) {
+          _hasPopped = true;
+          Navigator.of(context).pop();
+        }
+      });
+      return;
+    }
+
+    setState(() {
+      _loadFromEntity(restored);
+    });
   }
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _noteId = widget.existingNote?.id;
-    final initialContent = widget.existingNote?.content ?? '';
-    _isEditingBody = widget.existingNote == null ||
-        NoteDocumentCodec.isEffectivelyEmpty(initialContent);
-    _titleController =
-        TextEditingController(text: widget.existingNote?.title ?? '');
-    _initializeEditorState(initialContent, isFirstInit: true);
-    _category = widget.existingNote != null
-        ? NoteDomainHelpers.normalizeFlutterCategory(
-            widget.existingNote!.category,
-          )
-        : NoteDomainHelpers.normalizeFlutterCategory(widget.initialCategory);
-    _tags =
-        NoteDomainHelpers.normalizeTags(widget.existingNote?.tags ?? const [])
-            .toList();
-    _projectId = ProjectNotesHelper.normalizeProjectId(
-      widget.existingNote?.projectId,
-    );
-    _linkedModule = widget.existingNote?.linkedModule;
-    _linkedId = widget.existingNote?.linkedId;
+    _lastControllerReloadEpoch = widget.controller.reloadEpoch;
+    widget.controller.addListener(_handleControllerChanged);
+    _loadFromEntity(widget.existingNote, isFirstInit: true);
   }
 
   @override
   void didUpdateWidget(covariant _NoteEditorSurface oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (!identical(widget.controller, oldWidget.controller)) {
+      oldWidget.controller.removeListener(_handleControllerChanged);
+      widget.controller.addListener(_handleControllerChanged);
+      _lastControllerReloadEpoch = widget.controller.reloadEpoch;
+    }
     if (widget.editorSessionToken != oldWidget.editorSessionToken ||
         (widget.isEmbedded &&
             widget.existingNote?.id != oldWidget.existingNote?.id &&
@@ -2835,21 +2985,36 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
         oldWidget.existingNote != null &&
         widget.existingNote!.id == _noteId &&
         !_hasPendingChanges) {
+      var metadataUpdated = false;
       if (widget.existingNote!.category != oldWidget.existingNote!.category) {
         _category = NoteDomainHelpers.normalizeFlutterCategory(
           widget.existingNote!.category,
         );
+        metadataUpdated = true;
       }
       if (widget.existingNote!.projectId != oldWidget.existingNote!.projectId) {
         _projectId = ProjectNotesHelper.normalizeProjectId(
           widget.existingNote!.projectId,
         );
+        metadataUpdated = true;
       }
       if (widget.existingNote!.linkedModule !=
               oldWidget.existingNote!.linkedModule ||
           widget.existingNote!.linkedId != oldWidget.existingNote!.linkedId) {
         _linkedModule = widget.existingNote!.linkedModule;
         _linkedId = widget.existingNote!.linkedId;
+        metadataUpdated = true;
+      }
+      if (metadataUpdated && _lastPersistedSignature != null) {
+        _lastPersistedSignature = _buildSnapshotContentSignature(
+          title: _titleController.text,
+          content: _currentBodyDocumentJson,
+          category: _category,
+          tags: _tags,
+          projectId: _projectId,
+          linkedModule: _linkedModule,
+          linkedId: _linkedId,
+        );
       }
     }
   }
@@ -2872,6 +3037,7 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
   void dispose() {
     _isDisposed = true;
     WidgetsBinding.instance.removeObserver(this);
+    widget.controller.removeListener(_handleControllerChanged);
     _autosaveTimer?.cancel();
     unawaited(_editorTransactionSub?.cancel());
     _editorState.selectionNotifier
@@ -2919,13 +3085,35 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
     }
   }
 
-  Future<bool> _flushPendingSaves({bool fromDispose = false}) {
+  Future<bool> _flushPendingSaves({bool fromDispose = false}) async {
     _autosaveTimer?.cancel();
-    if (!_hasPendingChanges && !fromDispose) {
-      return Future<bool>.value(true);
+    if (fromDispose) {
+      if (!_hasPendingChanges) {
+        await _savePipeline.catchError((Object _) {});
+        return _saveErrorMessage == null;
+      }
+      final snapshot = _captureSnapshot();
+      return _enqueueSaveSnapshot(snapshot, fromDispose: true);
     }
-    final snapshot = _captureSnapshot();
-    return _enqueueSaveSnapshot(snapshot, fromDispose: fromDispose);
+
+    var iterations = 0;
+    while (!_isDisposed && _hasPendingChanges && iterations < 16) {
+      iterations++;
+      _autosaveTimer?.cancel();
+      final snapshot = _captureSnapshot();
+      final ok = await _enqueueSaveSnapshot(
+        snapshot,
+        fromDispose: false,
+        allowCoalesce: false,
+      );
+      if (!ok) {
+        return false;
+      }
+    }
+    if (!_hasPendingChanges) {
+      return true;
+    }
+    return _saveErrorMessage == null;
   }
 
   Future<bool> _enqueueSaveSnapshot(
@@ -2981,6 +3169,30 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
     }
 
     final persistTitle = NoteDomainHelpers.normalizeTitle(snapshot.title);
+    final snapshotSignature = _buildSnapshotContentSignature(
+      title: persistTitle,
+      content: snapshot.content,
+      category: snapshot.category,
+      tags: snapshot.tags,
+      projectId: snapshot.projectId,
+      linkedModule: snapshot.linkedModule,
+      linkedId: snapshot.linkedId,
+    );
+
+    if (_noteId != null &&
+        _lastPersistedSignature != null &&
+        snapshotSignature == _lastPersistedSignature) {
+      if (snapshot.revision > _savedRevision) {
+        _savedRevision = snapshot.revision;
+      }
+      if (!fromDispose && mounted) {
+        setState(() {
+          _saveErrorMessage = null;
+          _saveStatus = _editRevision == _savedRevision ? 'Saved' : 'Saving...';
+        });
+      }
+      return true;
+    }
 
     if (_noteId == null) {
       final created = await widget.controller.createNote(
@@ -3005,6 +3217,7 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
       }
       _noteId = persisted.id;
       _savedRevision = snapshot.revision;
+      _lastPersistedSignature = snapshotSignature;
       if (!fromDispose) {
         widget.onNoteCreated?.call(persisted);
       }
@@ -3031,6 +3244,7 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
         return false;
       }
       _savedRevision = snapshot.revision;
+      _lastPersistedSignature = snapshotSignature;
     }
 
     if (!fromDispose && mounted) {
