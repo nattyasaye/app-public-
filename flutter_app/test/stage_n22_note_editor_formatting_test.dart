@@ -163,88 +163,104 @@ void main() {
       expect(coveredActions.length, 10);
     });
 
-    test(
-        'DaywellAppFlowyEditorCommands toggles inline/block formatting, indented lists, and preserves plain code blocks',
-        () async {
-      final editorState = EditorState(
-        document:
-            DaywellAppFlowyMarkdownCodec.decode('Hello world!\n\nOne\nTwo'),
-      );
-      addTearDown(editorState.dispose);
+    testWidgets(
+      'DaywellAppFlowyEditorCommands toggles inline/block formatting, indented lists, and preserves plain code blocks',
+      (WidgetTester tester) async {
+        final editorState = EditorState(
+          document:
+              DaywellAppFlowyMarkdownCodec.decode('Hello world!\n\nOne\nTwo'),
+        );
+        try {
+          // Select "world" and apply/toggle bold
+          final boldSelection = editorState.updateSelectionWithReason(
+            Selection(
+              start: Position(path: <int>[0], offset: 6),
+              end: Position(path: <int>[0], offset: 11),
+            ),
+            reason: SelectionUpdateReason.uiEvent,
+          );
+          await tester.pump();
+          await boldSelection;
+          await DaywellAppFlowyEditorCommands.applyAction(
+            editorState,
+            NoteToolbarFormatAction.bold,
+          );
+          expect(
+            DaywellAppFlowyEditorCommands.inspectSelection(editorState).bold,
+            isTrue,
+          );
+          expect(
+            DaywellAppFlowyMarkdownCodec.encode(editorState.document),
+            'Hello **world**!\n\nOne\n\nTwo',
+          );
+          await DaywellAppFlowyEditorCommands.applyAction(
+            editorState,
+            NoteToolbarFormatAction.bold,
+          );
+          expect(
+            DaywellAppFlowyEditorCommands.inspectSelection(editorState).bold,
+            isFalse,
+          );
 
-      // Select "world" and apply/toggle bold
-      await editorState.updateSelectionWithReason(
-        Selection(
-          start: Position(path: <int>[0], offset: 6),
-          end: Position(path: <int>[0], offset: 11),
-        ),
-        reason: SelectionUpdateReason.uiEvent,
-      );
-      await DaywellAppFlowyEditorCommands.applyAction(
-        editorState,
-        NoteToolbarFormatAction.bold,
-      );
-      expect(
-        DaywellAppFlowyEditorCommands.inspectSelection(editorState).bold,
-        isTrue,
-      );
-      expect(
-        DaywellAppFlowyMarkdownCodec.encode(editorState.document),
-        'Hello **world**!\n\nOne\n\nTwo',
-      );
-      await DaywellAppFlowyEditorCommands.applyAction(
-        editorState,
-        NoteToolbarFormatAction.bold,
-      );
-      expect(
-        DaywellAppFlowyEditorCommands.inspectSelection(editorState).bold,
-        isFalse,
-      );
+          // Multi-block numbered list toggle & indentation
+          final listRangeSelection = editorState.updateSelectionWithReason(
+            Selection(
+              start: Position(path: <int>[1], offset: 0),
+              end: Position(path: <int>[2], offset: 3),
+            ),
+            reason: SelectionUpdateReason.uiEvent,
+          );
+          await tester.pump();
+          await listRangeSelection;
+          await DaywellAppFlowyEditorCommands.applyAction(
+            editorState,
+            NoteToolbarFormatAction.numberedList,
+          );
+          expect(
+            DaywellAppFlowyMarkdownCodec.encode(editorState.document),
+            'Hello world!\n\n1. One\n2. Two',
+          );
 
-      // Multi-block numbered list toggle & indentation
-      await editorState.updateSelectionWithReason(
-        Selection(
-          start: Position(path: <int>[1], offset: 0),
-          end: Position(path: <int>[2], offset: 3),
-        ),
-        reason: SelectionUpdateReason.uiEvent,
-      );
-      await DaywellAppFlowyEditorCommands.applyAction(
-        editorState,
-        NoteToolbarFormatAction.numberedList,
-      );
-      expect(
-        DaywellAppFlowyMarkdownCodec.encode(editorState.document),
-        'Hello world!\n\n1. One\n2. Two',
-      );
+          final nestedItemSelection = editorState.updateSelectionWithReason(
+            Selection.collapsed(Position(path: <int>[2], offset: 1)),
+            reason: SelectionUpdateReason.uiEvent,
+          );
+          await tester.pump();
+          await nestedItemSelection;
+          expect(
+            await DaywellAppFlowyEditorCommands.indentSelection(editorState),
+            isTrue,
+          );
+          expect(
+            DaywellAppFlowyMarkdownCodec.encode(editorState.document),
+            'Hello world!\n\n1. One\n   1. Two',
+          );
+          expect(
+            await DaywellAppFlowyEditorCommands.outdentSelection(editorState),
+            isTrue,
+          );
 
-      await editorState.updateSelectionWithReason(
-        Selection.collapsed(Position(path: <int>[2], offset: 1)),
-        reason: SelectionUpdateReason.uiEvent,
-      );
-      expect(await DaywellAppFlowyEditorCommands.indentSelection(editorState),
-          isTrue);
-      expect(
-        DaywellAppFlowyMarkdownCodec.encode(editorState.document),
-        'Hello world!\n\n1. One\n   1. Two',
-      );
-      expect(await DaywellAppFlowyEditorCommands.outdentSelection(editorState),
-          isTrue);
-
-      // Convert block into fenced code block and ensure plain code stays protected
-      await editorState.updateSelectionWithReason(
-        Selection.collapsed(Position(path: <int>[1], offset: 0)),
-        reason: SelectionUpdateReason.uiEvent,
-      );
-      await DaywellAppFlowyEditorCommands.applyAction(
-        editorState,
-        NoteToolbarFormatAction.codeBlock,
-      );
-      expect(
-        DaywellAppFlowyEditorCommands.inspectSelection(editorState).codeBlock,
-        isTrue,
-      );
-    });
+          // Convert block into fenced code block and ensure plain code stays protected
+          final codeBlockSelection = editorState.updateSelectionWithReason(
+            Selection.collapsed(Position(path: <int>[1], offset: 0)),
+            reason: SelectionUpdateReason.uiEvent,
+          );
+          await tester.pump();
+          await codeBlockSelection;
+          await DaywellAppFlowyEditorCommands.applyAction(
+            editorState,
+            NoteToolbarFormatAction.codeBlock,
+          );
+          expect(
+            DaywellAppFlowyEditorCommands.inspectSelection(editorState)
+                .codeBlock,
+            isTrue,
+          );
+        } finally {
+          editorState.dispose();
+        }
+      },
+    );
   });
 
   group('Stage N2.2 — NotesView Toolbar & Smart List Continuation Widgets', () {

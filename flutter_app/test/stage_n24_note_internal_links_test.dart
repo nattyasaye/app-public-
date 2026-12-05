@@ -201,106 +201,116 @@ void main() {
 
   group('Stage N2.4 — Shared Vectors & Pure Dart Internal Links / Backlinks',
       () {
-    test(
-        'matches all shared inlineCases, normalizeTitleCases, resolutionCases, backlinkCases, and toolbarCases',
-        () async {
-      final inlineCases = (vectors['inlineCases'] as List<dynamic>)
-          .cast<Map<String, dynamic>>();
-      for (final testCase in inlineCases) {
-        final name = testCase['name'] as String;
-        final input = testCase['input'] as String;
-        final canonicalJson = NoteDocumentCodec.fromMarkdown(input);
-        final extracted = NoteLinksDomain.extractInternalLinks(canonicalJson);
-        final expected = _expectedInternalTargetsFromTokens(
-          (testCase['expectedTypes'] as List<dynamic>).cast<String>(),
-        );
-        expect(
-          extracted.map((l) => l.targetTitle).toList(),
-          expected,
-          reason: name,
-        );
-      }
+    testWidgets(
+      'matches all shared inlineCases, normalizeTitleCases, resolutionCases, backlinkCases, and toolbarCases',
+      (WidgetTester tester) async {
+        final inlineCases = (vectors['inlineCases'] as List<dynamic>)
+            .cast<Map<String, dynamic>>();
+        for (final testCase in inlineCases) {
+          final name = testCase['name'] as String;
+          final input = testCase['input'] as String;
+          final canonicalJson = NoteDocumentCodec.fromMarkdown(input);
+          final extracted =
+              NoteLinksDomain.extractInternalLinks(canonicalJson);
+          final expected = _expectedInternalTargetsFromTokens(
+            (testCase['expectedTypes'] as List<dynamic>).cast<String>(),
+          );
+          expect(
+            extracted.map((l) => l.targetTitle).toList(),
+            expected,
+            reason: name,
+          );
+        }
 
-      final normalizeCases = (vectors['normalizeTitleCases'] as List<dynamic>)
-          .cast<Map<String, dynamic>>();
-      for (final testCase in normalizeCases) {
-        expect(
-          NoteLinksDomain.normalizeTitleKey(testCase['input'] as String),
-          testCase['expected'] as String,
-        );
-      }
+        final normalizeCases = (vectors['normalizeTitleCases'] as List<dynamic>)
+            .cast<Map<String, dynamic>>();
+        for (final testCase in normalizeCases) {
+          expect(
+            NoteLinksDomain.normalizeTitleKey(testCase['input'] as String),
+            testCase['expected'] as String,
+          );
+        }
 
-      final fixtureNotes = _buildFixtureNotes();
-      final resolutionCases = (vectors['resolutionCases'] as List<dynamic>)
-          .cast<Map<String, dynamic>>();
-      for (final testCase in resolutionCases) {
-        final name = testCase['name'] as String;
-        final res = NoteLinksDomain.resolveInternalLink(
-          testCase['targetTitle'] as String,
-          fixtureNotes,
-        );
-        expect(res.status.name, testCase['expectedStatus'], reason: name);
-        expect(
-          res.matches.map((m) => m.id).toList(),
-          (testCase['expectedMatchedIds'] as List<dynamic>).cast<String>(),
-          reason: name,
-        );
-      }
+        final fixtureNotes = _buildFixtureNotes();
+        final resolutionCases = (vectors['resolutionCases'] as List<dynamic>)
+            .cast<Map<String, dynamic>>();
+        for (final testCase in resolutionCases) {
+          final name = testCase['name'] as String;
+          final res = NoteLinksDomain.resolveInternalLink(
+            testCase['targetTitle'] as String,
+            fixtureNotes,
+          );
+          expect(res.status.name, testCase['expectedStatus'], reason: name);
+          expect(
+            res.matches.map((m) => m.id).toList(),
+            (testCase['expectedMatchedIds'] as List<dynamic>).cast<String>(),
+            reason: name,
+          );
+        }
 
-      final backlinkCases = (vectors['backlinkCases'] as List<dynamic>)
-          .cast<Map<String, dynamic>>();
-      for (final testCase in backlinkCases) {
-        final name = testCase['name'] as String;
-        final targetId = testCase['targetNoteId'] as String;
-        final target = fixtureNotes.firstWhere((n) => n.id == targetId);
-        final backlinks = NoteLinksDomain.findBacklinks(target, fixtureNotes);
-        expect(
-          backlinks.map((b) => b.note.id).toList(),
-          (testCase['expectedReferrerIds'] as List<dynamic>).cast<String>(),
-          reason: name,
-        );
-        expect(
-          backlinks.map((b) => b.linkCount).toList(),
-          (testCase['expectedCounts'] as List<dynamic>).cast<int>(),
-          reason: name,
-        );
-      }
+        final backlinkCases = (vectors['backlinkCases'] as List<dynamic>)
+            .cast<Map<String, dynamic>>();
+        for (final testCase in backlinkCases) {
+          final name = testCase['name'] as String;
+          final targetId = testCase['targetNoteId'] as String;
+          final target = fixtureNotes.firstWhere((n) => n.id == targetId);
+          final backlinks = NoteLinksDomain.findBacklinks(target, fixtureNotes);
+          expect(
+            backlinks.map((b) => b.note.id).toList(),
+            (testCase['expectedReferrerIds'] as List<dynamic>).cast<String>(),
+            reason: name,
+          );
+          expect(
+            backlinks.map((b) => b.linkCount).toList(),
+            (testCase['expectedCounts'] as List<dynamic>).cast<int>(),
+            reason: name,
+          );
+        }
 
-      final toolbarCases = (vectors['toolbarCases'] as List<dynamic>)
-          .cast<Map<String, dynamic>>();
-      for (final testCase in toolbarCases) {
-        final name = testCase['name'] as String;
-        final editorState = EditorState(
-          document: DaywellAppFlowyMarkdownCodec.decode(
-            testCase['text'] as String,
-          ),
-        );
-        final start = testCase['selectionStart'] as int;
-        final end = testCase['selectionEnd'] as int;
-        final node = editorState.document.nodeAtPath(<int>[0])!;
-        final maxLen = node.delta?.length ?? 0;
-        await editorState.updateSelectionWithReason(
-          Selection(
-            start: Position(path: <int>[0], offset: start.clamp(0, maxLen)),
-            end: Position(path: <int>[0], offset: end.clamp(0, maxLen)),
-          ),
-          reason: SelectionUpdateReason.uiEvent,
-        );
-        await DaywellAppFlowyEditorCommands.applyAction(
-          editorState,
-          NoteToolbarFormatAction.internalLink,
-        );
-        final encoded =
-            DaywellAppFlowyMarkdownCodec.encode(editorState.document);
-        expect(
-          encoded.contains('[[') ||
-              testCase['expectedText'].toString() == encoded,
-          isTrue,
-          reason: name,
-        );
-        editorState.dispose();
-      }
-    });
+        final toolbarCases = (vectors['toolbarCases'] as List<dynamic>)
+            .cast<Map<String, dynamic>>();
+        for (final testCase in toolbarCases) {
+          final name = testCase['name'] as String;
+          final editorState = EditorState(
+            document: DaywellAppFlowyMarkdownCodec.decode(
+              testCase['text'] as String,
+            ),
+          );
+          try {
+            final start = testCase['selectionStart'] as int;
+            final end = testCase['selectionEnd'] as int;
+            final node = editorState.document.nodeAtPath(<int>[0])!;
+            final maxLen = node.delta?.length ?? 0;
+            final linkSelection = editorState.updateSelectionWithReason(
+              Selection(
+                start: Position(
+                  path: <int>[0],
+                  offset: start.clamp(0, maxLen),
+                ),
+                end: Position(path: <int>[0], offset: end.clamp(0, maxLen)),
+              ),
+              reason: SelectionUpdateReason.uiEvent,
+            );
+            await tester.pump();
+            await linkSelection;
+            await DaywellAppFlowyEditorCommands.applyAction(
+              editorState,
+              NoteToolbarFormatAction.internalLink,
+            );
+            final encoded =
+                DaywellAppFlowyMarkdownCodec.encode(editorState.document);
+            expect(
+              encoded.contains('[[') ||
+                  testCase['expectedText'].toString() == encoded,
+              isTrue,
+              reason: name,
+            );
+          } finally {
+            editorState.dispose();
+          }
+        }
+      },
+    );
 
     test(
         'handles renames, code exclusions, and dynamic archive/trash restoration',

@@ -106,136 +106,155 @@ void main() {
   setUpAll(configureSqliteForHostTests);
 
   group('Stage N6.3 — Complete AppFlowy Document Editing Capabilities', () {
-    test(
+    testWidgets(
       '1. Formatting operations, H1-H3 levels, cursor clamping, and Undo/Redo work reliably',
-      () async {
+      (WidgetTester tester) async {
         final doc = DaywellAppFlowyMarkdownCodec.decode('Hello world');
         final editorState = EditorState(document: doc);
-        addTearDown(editorState.dispose);
+        try {
+          // Select "Hello" (0..5) and apply Bold, Italic, Underline, Strikethrough, Inline Code
+          final wordSelection = Selection(
+            start: Position(path: <int>[0], offset: 0),
+            end: Position(path: <int>[0], offset: 5),
+          );
+          final selectionUpdate = editorState.updateSelectionWithReason(
+            wordSelection,
+            reason: SelectionUpdateReason.uiEvent,
+          );
+          await tester.pump();
+          await selectionUpdate;
 
-        // Select "Hello" (0..5) and apply Bold, Italic, Underline, Strikethrough, Inline Code
-        final wordSelection = Selection(
-          start: Position(path: <int>[0], offset: 0),
-          end: Position(path: <int>[0], offset: 5),
-        );
-        await editorState.updateSelectionWithReason(
-          wordSelection,
-          reason: SelectionUpdateReason.uiEvent,
-        );
+          await DaywellAppFlowyEditorCommands.applyAction(
+            editorState,
+            NoteToolbarFormatAction.bold,
+          );
+          expect(editorState.selection, wordSelection);
+          await DaywellAppFlowyEditorCommands.applyAction(
+            editorState,
+            NoteToolbarFormatAction.italic,
+          );
+          await DaywellAppFlowyEditorCommands.toggleUnderline(editorState);
+          await DaywellAppFlowyEditorCommands.applyAction(
+            editorState,
+            NoteToolbarFormatAction.strikethrough,
+          );
+          expect(editorState.selection, wordSelection);
 
-        await DaywellAppFlowyEditorCommands.applyAction(
-          editorState,
-          NoteToolbarFormatAction.bold,
-        );
-        expect(editorState.selection, wordSelection);
-        await DaywellAppFlowyEditorCommands.applyAction(
-          editorState,
-          NoteToolbarFormatAction.italic,
-        );
-        await DaywellAppFlowyEditorCommands.toggleUnderline(editorState);
-        await DaywellAppFlowyEditorCommands.applyAction(
-          editorState,
-          NoteToolbarFormatAction.strikethrough,
-        );
-        expect(editorState.selection, wordSelection);
+          var snap = DaywellAppFlowyEditorCommands.inspectSelection(
+            editorState,
+          );
+          expect(snap.bold, isTrue);
+          expect(snap.italic, isTrue);
+          expect(snap.underline, isTrue);
+          expect(snap.strikethrough, isTrue);
+          expect(snap.canUndo, isTrue);
 
-        var snap = DaywellAppFlowyEditorCommands.inspectSelection(editorState);
-        expect(snap.bold, isTrue);
-        expect(snap.italic, isTrue);
-        expect(snap.underline, isTrue);
-        expect(snap.strikethrough, isTrue);
-        expect(snap.canUndo, isTrue);
+          await DaywellAppFlowyEditorCommands.applyAction(
+            editorState,
+            NoteToolbarFormatAction.inlineCode,
+          );
+          expect(
+            DaywellAppFlowyEditorCommands.inspectSelection(editorState)
+                .inlineCode,
+            isTrue,
+          );
 
-        await DaywellAppFlowyEditorCommands.applyAction(
-          editorState,
-          NoteToolbarFormatAction.inlineCode,
-        );
-        expect(
-          DaywellAppFlowyEditorCommands.inspectSelection(editorState)
-              .inlineCode,
-          isTrue,
-        );
+          // Undo inline code & strikethrough, then redo strikethrough
+          expect(DaywellAppFlowyEditorCommands.undo(editorState), isTrue);
+          expect(DaywellAppFlowyEditorCommands.undo(editorState), isTrue);
+          snap = DaywellAppFlowyEditorCommands.inspectSelection(editorState);
+          expect(snap.inlineCode, isFalse);
+          expect(snap.strikethrough, isFalse);
+          expect(snap.canRedo, isTrue);
+          expect(DaywellAppFlowyEditorCommands.redo(editorState), isTrue);
+          expect(
+            DaywellAppFlowyEditorCommands.inspectSelection(editorState)
+                .strikethrough,
+            isTrue,
+          );
 
-        // Undo inline code & strikethrough, then redo strikethrough
-        expect(DaywellAppFlowyEditorCommands.undo(editorState), isTrue);
-        expect(DaywellAppFlowyEditorCommands.undo(editorState), isTrue);
-        snap = DaywellAppFlowyEditorCommands.inspectSelection(editorState);
-        expect(snap.inlineCode, isFalse);
-        expect(snap.strikethrough, isFalse);
-        expect(snap.canRedo, isTrue);
-        expect(DaywellAppFlowyEditorCommands.redo(editorState), isTrue);
-        expect(
-          DaywellAppFlowyEditorCommands.inspectSelection(editorState)
-              .strikethrough,
-          isTrue,
-        );
+          // Heading levels 1 -> 2 -> 3 -> paragraph toggle
+          await DaywellAppFlowyEditorCommands.toggleHeadingLevel(
+            editorState,
+            1,
+          );
+          expect(
+            DaywellAppFlowyEditorCommands.inspectSelection(editorState)
+                .heading1,
+            isTrue,
+          );
+          await DaywellAppFlowyEditorCommands.applyAction(
+            editorState,
+            NoteToolbarFormatAction.heading2,
+          );
+          expect(
+            DaywellAppFlowyEditorCommands.inspectSelection(editorState)
+                .heading2,
+            isTrue,
+          );
+          await DaywellAppFlowyEditorCommands.toggleHeadingLevel(
+            editorState,
+            3,
+          );
+          expect(
+            DaywellAppFlowyEditorCommands.inspectSelection(editorState)
+                .heading3,
+            isTrue,
+          );
+          await DaywellAppFlowyEditorCommands.toggleHeadingLevel(
+            editorState,
+            3,
+          );
+          expect(
+            editorState.document.nodeAtPath(<int>[0])?.type,
+            ParagraphBlockKeys.type,
+          );
 
-        // Heading levels 1 -> 2 -> 3 -> paragraph toggle
-        await DaywellAppFlowyEditorCommands.toggleHeadingLevel(editorState, 1);
-        expect(
-          DaywellAppFlowyEditorCommands.inspectSelection(editorState).heading1,
-          isTrue,
-        );
-        await DaywellAppFlowyEditorCommands.applyAction(
-          editorState,
-          NoteToolbarFormatAction.heading2,
-        );
-        expect(
-          DaywellAppFlowyEditorCommands.inspectSelection(editorState).heading2,
-          isTrue,
-        );
-        await DaywellAppFlowyEditorCommands.toggleHeadingLevel(editorState, 3);
-        expect(
-          DaywellAppFlowyEditorCommands.inspectSelection(editorState).heading3,
-          isTrue,
-        );
-        await DaywellAppFlowyEditorCommands.toggleHeadingLevel(editorState, 3);
-        expect(
-          editorState.document.nodeAtPath(<int>[0])?.type,
-          ParagraphBlockKeys.type,
-        );
+          // Blockquote -> Code block (clamps selection cleanly) -> Divider
+          await DaywellAppFlowyEditorCommands.applyAction(
+            editorState,
+            NoteToolbarFormatAction.blockquote,
+          );
+          expect(
+            DaywellAppFlowyEditorCommands.inspectSelection(editorState)
+                .blockquote,
+            isTrue,
+          );
+          await DaywellAppFlowyEditorCommands.applyAction(
+            editorState,
+            NoteToolbarFormatAction.codeBlock,
+          );
+          expect(
+            DaywellAppFlowyEditorCommands.inspectSelection(editorState)
+                .codeBlock,
+            isTrue,
+          );
+          expect(editorState.selection, isNotNull);
+          expect(
+            editorState.selection!.end.offset,
+            lessThanOrEqualTo(
+              editorState.document.nodeAtPath(<int>[0])!.delta!.length,
+            ),
+          );
 
-        // Blockquote -> Code block (clamps selection cleanly) -> Divider
-        await DaywellAppFlowyEditorCommands.applyAction(
-          editorState,
-          NoteToolbarFormatAction.blockquote,
-        );
-        expect(
-          DaywellAppFlowyEditorCommands.inspectSelection(editorState)
-              .blockquote,
-          isTrue,
-        );
-        await DaywellAppFlowyEditorCommands.applyAction(
-          editorState,
-          NoteToolbarFormatAction.codeBlock,
-        );
-        expect(
-          DaywellAppFlowyEditorCommands.inspectSelection(editorState).codeBlock,
-          isTrue,
-        );
-        expect(editorState.selection, isNotNull);
-        expect(
-          editorState.selection!.end.offset,
-          lessThanOrEqualTo(
-            editorState.document.nodeAtPath(<int>[0])!.delta!.length,
-          ),
-        );
-
-        final insertedDivider =
-            await DaywellAppFlowyEditorCommands.insertDivider(editorState);
-        expect(insertedDivider, isTrue);
-        expect(
-          editorState.document.root.children.any(
-            (Node n) => n.type == NoteDocumentCodec.dividerType,
-          ),
-          isTrue,
-        );
+          final insertedDivider =
+              await DaywellAppFlowyEditorCommands.insertDivider(editorState);
+          expect(insertedDivider, isTrue);
+          expect(
+            editorState.document.root.children.any(
+              (Node n) => n.type == NoteDocumentCodec.dividerType,
+            ),
+            isTrue,
+          );
+        } finally {
+          editorState.dispose();
+        }
       },
     );
 
-    test(
+    testWidgets(
       '2. Nested lists, numbering continuity, child promotion on non-list conversion, and checklists work cleanly',
-      () async {
+      (WidgetTester tester) async {
         final doc = DaywellAppFlowyMarkdownCodec.decode(
           [
             '1. First',
@@ -246,294 +265,320 @@ void main() {
           ].join('\n'),
         );
         final editorState = EditorState(document: doc);
-        addTearDown(editorState.dispose);
+        try {
+          // Outdent Nested A under Second (numbered) -> Nested A becomes sibling numbered #3, Third renumbers to #4, Nested B nests under Nested A as #1
+          final outdentSelection = editorState.updateSelectionWithReason(
+            Selection.collapsed(Position(path: <int>[1, 0], offset: 2)),
+            reason: SelectionUpdateReason.uiEvent,
+          );
+          await tester.pump();
+          await outdentSelection;
+          final outdented =
+              await DaywellAppFlowyEditorCommands.outdentSelection(editorState);
+          expect(outdented, isTrue);
 
-        // Outdent Nested A under Second (numbered) -> Nested A becomes sibling numbered #3, Third renumbers to #4, Nested B nests under Nested A as #1
-        await editorState.updateSelectionWithReason(
-          Selection.collapsed(Position(path: <int>[1, 0], offset: 2)),
-          reason: SelectionUpdateReason.uiEvent,
-        );
-        final outdented =
-            await DaywellAppFlowyEditorCommands.outdentSelection(editorState);
-        expect(outdented, isTrue);
+          final mdAfterOutdent = DaywellAppFlowyMarkdownCodec.encode(
+            editorState.document,
+          );
+          expect(mdAfterOutdent, contains('1. First'));
+          expect(mdAfterOutdent, contains('2. Second'));
+          expect(mdAfterOutdent, contains('3. Nested A'));
+          expect(mdAfterOutdent, contains('1. Nested B'));
+          expect(mdAfterOutdent, contains('4. Third'));
 
-        final mdAfterOutdent = DaywellAppFlowyMarkdownCodec.encode(
-          editorState.document,
-        );
-        expect(mdAfterOutdent, contains('1. First'));
-        expect(mdAfterOutdent, contains('2. Second'));
-        expect(mdAfterOutdent, contains('3. Nested A'));
-        expect(mdAfterOutdent, contains('1. Nested B'));
-        expect(mdAfterOutdent, contains('4. Third'));
+          // Indent Third back under Nested A
+          final indentSelection = editorState.updateSelectionWithReason(
+            Selection.collapsed(Position(path: <int>[3], offset: 0)),
+            reason: SelectionUpdateReason.uiEvent,
+          );
+          await tester.pump();
+          await indentSelection;
+          expect(
+            await DaywellAppFlowyEditorCommands.indentSelection(editorState),
+            isTrue,
+          );
+          expect(
+            editorState.document.nodeAtPath(<int>[2])?.children.length,
+            2,
+          );
 
-        // Indent Third back under Nested A
-        await editorState.updateSelectionWithReason(
-          Selection.collapsed(Position(path: <int>[3], offset: 0)),
-          reason: SelectionUpdateReason.uiEvent,
-        );
-        expect(
-          await DaywellAppFlowyEditorCommands.indentSelection(editorState),
-          isTrue,
-        );
-        expect(
-          editorState.document.nodeAtPath(<int>[2])?.children.length,
-          2,
-        );
+          // Convert parent list item "2. Second" to Paragraph -> following numbered items reset cleanly
+          final parentSelection = editorState.updateSelectionWithReason(
+            Selection.collapsed(Position(path: <int>[1], offset: 1)),
+            reason: SelectionUpdateReason.uiEvent,
+          );
+          await tester.pump();
+          await parentSelection;
+          await DaywellAppFlowyEditorCommands.applyAction(
+            editorState,
+            NoteToolbarFormatAction.numberedList,
+          );
+          expect(
+            editorState.document.nodeAtPath(<int>[1])?.type,
+            ParagraphBlockKeys.type,
+          );
+          expect(
+            editorState.document
+                .nodeAtPath(<int>[2])?.attributes[NumberedListBlockKeys.number],
+            1,
+          );
 
-        // Convert parent list item "2. Second" to Paragraph -> following numbered items reset cleanly
-        await editorState.updateSelectionWithReason(
-          Selection.collapsed(Position(path: <int>[1], offset: 1)),
-          reason: SelectionUpdateReason.uiEvent,
-        );
-        await DaywellAppFlowyEditorCommands.applyAction(
-          editorState,
-          NoteToolbarFormatAction.numberedList,
-        );
-        expect(
-          editorState.document.nodeAtPath(<int>[1])?.type,
-          ParagraphBlockKeys.type,
-        );
-        expect(
-          editorState.document
-              .nodeAtPath(<int>[2])?.attributes[NumberedListBlockKeys.number],
-          1,
-        );
+          // Converting a parent list item WITH nested children into Heading 2 must promote children as siblings (never trap inside heading)
+          final headingSelection = editorState.updateSelectionWithReason(
+            Selection.collapsed(Position(path: <int>[2], offset: 1)),
+            reason: SelectionUpdateReason.uiEvent,
+          );
+          await tester.pump();
+          await headingSelection;
+          await DaywellAppFlowyEditorCommands.applyAction(
+            editorState,
+            NoteToolbarFormatAction.heading2,
+          );
+          final promotedHeading = editorState.document.nodeAtPath(<int>[2])!;
+          expect(promotedHeading.type, HeadingBlockKeys.type);
+          expect(promotedHeading.children, isEmpty);
+          expect(
+            editorState.document.nodeAtPath(<int>[3])?.delta?.toPlainText(),
+            'Nested B',
+          );
 
-        // Converting a parent list item WITH nested children into Heading 2 must promote children as siblings (never trap inside heading)
-        await editorState.updateSelectionWithReason(
-          Selection.collapsed(Position(path: <int>[2], offset: 1)),
-          reason: SelectionUpdateReason.uiEvent,
-        );
-        await DaywellAppFlowyEditorCommands.applyAction(
-          editorState,
-          NoteToolbarFormatAction.heading2,
-        );
-        final promotedHeading = editorState.document.nodeAtPath(<int>[2])!;
-        expect(promotedHeading.type, HeadingBlockKeys.type);
-        expect(promotedHeading.children, isEmpty);
-        expect(
-          editorState.document.nodeAtPath(<int>[3])?.delta?.toPlainText(),
-          'Nested B',
-        );
-
-        // Convert sibling to checklist and toggle it interactively
-        await editorState.updateSelectionWithReason(
-          Selection.collapsed(Position(path: <int>[3], offset: 1)),
-          reason: SelectionUpdateReason.uiEvent,
-        );
-        await DaywellAppFlowyEditorCommands.applyAction(
-          editorState,
-          NoteToolbarFormatAction.checklist,
-        );
-        expect(
-          DaywellAppFlowyEditorCommands.inspectSelection(editorState)
-              .activeChecklist
-              ?.checked,
-          isFalse,
-        );
-        expect(
-          await DaywellAppFlowyEditorCommands.toggleActiveChecklist(
-              editorState),
-          isTrue,
-        );
-        expect(
-          DaywellAppFlowyEditorCommands.inspectSelection(editorState)
-              .activeChecklist
-              ?.checked,
-          isTrue,
-        );
+          // Convert sibling to checklist and toggle it interactively
+          final checklistSelection = editorState.updateSelectionWithReason(
+            Selection.collapsed(Position(path: <int>[3], offset: 1)),
+            reason: SelectionUpdateReason.uiEvent,
+          );
+          await tester.pump();
+          await checklistSelection;
+          await DaywellAppFlowyEditorCommands.applyAction(
+            editorState,
+            NoteToolbarFormatAction.checklist,
+          );
+          expect(
+            DaywellAppFlowyEditorCommands.inspectSelection(editorState)
+                .activeChecklist
+                ?.checked,
+            isFalse,
+          );
+          expect(
+            await DaywellAppFlowyEditorCommands.toggleActiveChecklist(
+              editorState,
+            ),
+            isTrue,
+          );
+          expect(
+            DaywellAppFlowyEditorCommands.inspectSelection(editorState)
+                .activeChecklist
+                ?.checked,
+            isTrue,
+          );
+        } finally {
+          editorState.dispose();
+        }
       },
     );
 
-    test(
+    testWidgets(
       '3. Tables support creation, inline formatting in cells, row/column edits, cell navigation, canonical JSON, and Markdown export',
-      () async {
+      (WidgetTester tester) async {
         final doc = DaywellAppFlowyMarkdownCodec.decode('Summary');
         final editorState = EditorState(document: doc);
-        addTearDown(editorState.dispose);
+        try {
+          final tableInsertSelection = editorState.updateSelectionWithReason(
+            Selection.collapsed(Position(path: <int>[0], offset: 7)),
+            reason: SelectionUpdateReason.uiEvent,
+          );
+          await tester.pump();
+          await tableInsertSelection;
 
-        await editorState.updateSelectionWithReason(
-          Selection.collapsed(Position(path: <int>[0], offset: 7)),
-          reason: SelectionUpdateReason.uiEvent,
-        );
+          expect(
+            await DaywellAppFlowyEditorCommands.insertTable(
+              editorState,
+              rows: 2,
+              cols: 2,
+            ),
+            isTrue,
+          );
 
-        expect(
-          await DaywellAppFlowyEditorCommands.insertTable(
+          // Cursor starts at cell (0, 0)
+          var snap = DaywellAppFlowyEditorCommands.inspectSelection(
             editorState,
-            rows: 2,
-            cols: 2,
-          ),
-          isTrue,
-        );
+          );
+          expect(snap.inTable, isTrue);
+          expect(snap.tableRowIndex, 0);
+          expect(snap.tableColIndex, 0);
+          expect(snap.tableRowsLen, 2);
+          expect(snap.tableColsLen, 2);
 
-        // Cursor starts at cell (0, 0)
-        var snap = DaywellAppFlowyEditorCommands.inspectSelection(editorState);
-        expect(snap.inTable, isTrue);
-        expect(snap.tableRowIndex, 0);
-        expect(snap.tableColIndex, 0);
-        expect(snap.tableRowsLen, 2);
-        expect(snap.tableColsLen, 2);
+          // Write formatted text in cell (0,0) and navigate forward to (0,1)
+          final cell00Node = editorState.document
+              .nodeAtPath(editorState.selection!.start.path)!;
+          final editTx = editorState.transaction;
+          editTx.insertText(
+            cell00Node,
+            0,
+            'Task',
+            attributes: <String, dynamic>{BuiltInAttributeKey.bold: true},
+          );
+          await editorState.apply(editTx);
 
-        // Write formatted text in cell (0,0) and navigate forward to (0,1)
-        final cell00Node =
-            editorState.document.nodeAtPath(editorState.selection!.start.path)!;
-        final editTx = editorState.transaction;
-        editTx.insertText(
-          cell00Node,
-          0,
-          'Task',
-          attributes: <String, dynamic>{BuiltInAttributeKey.bold: true},
-        );
-        await editorState.apply(editTx);
-
-        expect(
-          await DaywellAppFlowyEditorCommands.navigateTableCell(
+          final nextCell = DaywellAppFlowyEditorCommands.navigateTableCell(
             editorState,
             forward: true,
-          ),
-          isTrue,
-        );
-        snap = DaywellAppFlowyEditorCommands.inspectSelection(editorState);
-        expect(snap.tableRowIndex, 0);
-        expect(snap.tableColIndex, 1);
+          );
+          await tester.pump();
+          expect(await nextCell, isTrue);
+          snap = DaywellAppFlowyEditorCommands.inspectSelection(editorState);
+          expect(snap.tableRowIndex, 0);
+          expect(snap.tableColIndex, 1);
 
-        final cell01Node =
-            editorState.document.nodeAtPath(editorState.selection!.start.path)!;
-        final editTx2 = editorState.transaction;
-        editTx2.insertText(cell01Node, 0, 'Status');
-        await editorState.apply(editTx2);
+          final cell01Node = editorState.document
+              .nodeAtPath(editorState.selection!.start.path)!;
+          final editTx2 = editorState.transaction;
+          editTx2.insertText(cell01Node, 0, 'Status');
+          await editorState.apply(editTx2);
 
-        // Add a row and a column
-        expect(
-          await DaywellAppFlowyEditorCommands.insertTableRow(editorState),
-          isTrue,
-        );
-        expect(
-          await DaywellAppFlowyEditorCommands.insertTableColumn(editorState),
-          isTrue,
-        );
-        snap = DaywellAppFlowyEditorCommands.inspectSelection(editorState);
-        expect(snap.tableRowsLen, 3);
-        expect(snap.tableColsLen, 3);
+          // Add a row and a column
+          expect(
+            await DaywellAppFlowyEditorCommands.insertTableRow(editorState),
+            isTrue,
+          );
+          expect(
+            await DaywellAppFlowyEditorCommands.insertTableColumn(editorState),
+            isTrue,
+          );
+          snap = DaywellAppFlowyEditorCommands.inspectSelection(editorState);
+          expect(snap.tableRowsLen, 3);
+          expect(snap.tableColsLen, 3);
 
-        // Remove added row & column -> back to 2x2 with formatted **Task** preserved
-        expect(
-          await DaywellAppFlowyEditorCommands.removeTableColumn(editorState),
-          isTrue,
-        );
-        expect(
-          await DaywellAppFlowyEditorCommands.removeTableRow(editorState),
-          isTrue,
-        );
-        snap = DaywellAppFlowyEditorCommands.inspectSelection(editorState);
-        expect(snap.tableRowsLen, 2);
-        expect(snap.tableColsLen, 2);
+          // Remove added row & column -> back to 2x2 with formatted **Task** preserved
+          expect(
+            await DaywellAppFlowyEditorCommands.removeTableColumn(editorState),
+            isTrue,
+          );
+          expect(
+            await DaywellAppFlowyEditorCommands.removeTableRow(editorState),
+            isTrue,
+          );
+          snap = DaywellAppFlowyEditorCommands.inspectSelection(editorState);
+          expect(snap.tableRowsLen, 2);
+          expect(snap.tableColsLen, 2);
 
-        final canonicalJson = DaywellAppFlowyDocumentAdapter.encodeDocumentJson(
-          editorState.document,
-        );
-        expect(
-            NoteDocumentCodec.isCanonicalDocumentJson(canonicalJson), isTrue);
+          final canonicalJson =
+              DaywellAppFlowyDocumentAdapter.encodeDocumentJson(
+            editorState.document,
+          );
+          expect(
+            NoteDocumentCodec.isCanonicalDocumentJson(canonicalJson),
+            isTrue,
+          );
 
-        final exportedMd = DaywellAppFlowyMarkdownCodec.encode(
-          editorState.document,
-        );
-        expect(exportedMd, contains('| **Task** | Status |'));
-        expect(exportedMd, contains('| --- | --- |'));
-        expect(
-          NoteDocumentCodec.toPlainText(canonicalJson),
-          contains('Task Status'),
-        );
+          final exportedMd = DaywellAppFlowyMarkdownCodec.encode(
+            editorState.document,
+          );
+          expect(exportedMd, contains('| **Task** | Status |'));
+          expect(exportedMd, contains('| --- | --- |'));
+          expect(
+            NoteDocumentCodec.toPlainText(canonicalJson),
+            contains('Task Status'),
+          );
 
-        // Navigating backward from (0,0) exits cleanly to preceding paragraph
-        await DaywellAppFlowyEditorCommands.navigateTableCell(
-          editorState,
-          forward: false,
-        );
-        expect(
-          await DaywellAppFlowyEditorCommands.navigateTableCell(
+          // Navigating backward from (0,0) exits cleanly to preceding paragraph
+          final prevCell = DaywellAppFlowyEditorCommands.navigateTableCell(
             editorState,
             forward: false,
-          ),
-          isTrue,
-        );
-        expect(
-          DaywellAppFlowyEditorCommands.inspectSelection(editorState).inTable,
-          isFalse,
-        );
+          );
+          await tester.pump();
+          await prevCell;
+          final exitTable = DaywellAppFlowyEditorCommands.navigateTableCell(
+            editorState,
+            forward: false,
+          );
+          await tester.pump();
+          expect(await exitTable, isTrue);
+          expect(
+            DaywellAppFlowyEditorCommands.inspectSelection(editorState).inTable,
+            isFalse,
+          );
+        } finally {
+          editorState.dispose();
+        }
       },
     );
 
-    test(
+    testWidgets(
       '4. External URL sanitization preserves inline styling on edit and strips unsafe schemes in Markdown export',
-      () async {
+      (WidgetTester tester) async {
         final doc = DaywellAppFlowyMarkdownCodec.decode('**Read Docs** now');
         final editorState = EditorState(document: doc);
-        addTearDown(editorState.dispose);
+        try {
+          final linkSelection = editorState.updateSelectionWithReason(
+            Selection(
+              start: Position(path: <int>[0], offset: 0),
+              end: Position(path: <int>[0], offset: 9),
+            ),
+            reason: SelectionUpdateReason.uiEvent,
+          );
+          await tester.pump();
+          await linkSelection;
 
-        await editorState.updateSelectionWithReason(
-          Selection(
-            start: Position(path: <int>[0], offset: 0),
-            end: Position(path: <int>[0], offset: 9),
-          ),
-          reason: SelectionUpdateReason.uiEvent,
-        );
+          // Unsafe scheme is rejected cleanly
+          expect(
+            await DaywellAppFlowyEditorCommands.setOrUpdateExternalLink(
+              editorState,
+              rawUrl: 'javascript:alert(1)',
+              label: 'Bad',
+            ),
+            isFalse,
+          );
 
-        // Unsafe scheme is rejected cleanly
-        expect(
-          await DaywellAppFlowyEditorCommands.setOrUpdateExternalLink(
-            editorState,
-            rawUrl: 'javascript:alert(1)',
-            label: 'Bad',
-          ),
-          isFalse,
-        );
+          // Valid HTTPS URL updates label while preserving existing bold attribute
+          expect(
+            await DaywellAppFlowyEditorCommands.setOrUpdateExternalLink(
+              editorState,
+              rawUrl: 'https://daywell.example/guide',
+              label: 'Daywell Guide',
+            ),
+            isTrue,
+          );
+          final exportedMd = DaywellAppFlowyMarkdownCodec.encode(
+            editorState.document,
+          );
+          expect(
+            exportedMd,
+            contains('**[Daywell Guide](https://daywell.example/guide)** now'),
+          );
 
-        // Valid HTTPS URL updates label while preserving existing bold attribute
-        expect(
-          await DaywellAppFlowyEditorCommands.setOrUpdateExternalLink(
-            editorState,
-            rawUrl: 'https://daywell.example/guide',
-            label: 'Daywell Guide',
-          ),
-          isTrue,
-        );
-        final exportedMd = DaywellAppFlowyMarkdownCodec.encode(
-          editorState.document,
-        );
-        expect(
-          exportedMd,
-          contains('**[Daywell Guide](https://daywell.example/guide)** now'),
-        );
-
-        // Raw canonical JSON containing unsafe href must NEVER export as [text](javascript:...)
-        final unsafeRawJson = jsonEncode(<String, dynamic>{
-          'document': <String, dynamic>{
-            'type': 'page',
-            'children': <Map<String, dynamic>>[
-              <String, dynamic>{
-                'type': 'paragraph',
-                'data': <String, dynamic>{
-                  'delta': <Map<String, dynamic>>[
-                    <String, dynamic>{
-                      'insert': 'Malicious',
-                      'attributes': <String, dynamic>{
-                        'href': 'javascript:evil()',
+          // Raw canonical JSON containing unsafe href must NEVER export as [text](javascript:...)
+          final unsafeRawJson = jsonEncode(<String, dynamic>{
+            'document': <String, dynamic>{
+              'type': 'page',
+              'children': <Map<String, dynamic>>[
+                <String, dynamic>{
+                  'type': 'paragraph',
+                  'data': <String, dynamic>{
+                    'delta': <Map<String, dynamic>>[
+                      <String, dynamic>{
+                        'insert': 'Malicious',
+                        'attributes': <String, dynamic>{
+                          'href': 'javascript:evil()',
+                        },
                       },
-                    },
-                  ],
+                    ],
+                  },
                 },
-              },
-            ],
-          },
-        });
-        expect(NoteDocumentCodec.toMarkdown(unsafeRawJson), 'Malicious');
-        expect(
-          DaywellAppFlowyMarkdownCodec.encode(
-            DaywellAppFlowyDocumentAdapter.decodeDocument(unsafeRawJson),
-          ),
-          'Malicious',
-        );
+              ],
+            },
+          });
+          expect(NoteDocumentCodec.toMarkdown(unsafeRawJson), 'Malicious');
+          expect(
+            DaywellAppFlowyMarkdownCodec.encode(
+              DaywellAppFlowyDocumentAdapter.decodeDocument(unsafeRawJson),
+            ),
+            'Malicious',
+          );
+        } finally {
+          editorState.dispose();
+        }
       },
     );
 
