@@ -179,6 +179,28 @@ Future<void> _pumpUntil(
   await _settle(tester);
 }
 
+Future<void> _waitForPersistedMarkdown(
+  WidgetTester tester,
+  NotesController ctrl,
+  String id,
+  String expectedMarkdown,
+) async {
+  final watch = Stopwatch()..start();
+  while (true) {
+    final note = await tester.runAsync(() async {
+      await ctrl.loadNotes();
+      return ctrl.state.findById(id);
+    });
+    if (NoteDocumentCodec.toMarkdown(note?.content) == expectedMarkdown) {
+      return;
+    }
+    if (watch.elapsed > const Duration(seconds: 10)) {
+      fail('dispose() flush did not persist the updated body.');
+    }
+    await tester.pump(const Duration(milliseconds: 50));
+  }
+}
+
 void main() {
   setUpAll(configureSqliteForHostTests);
 
@@ -578,20 +600,13 @@ void main() {
         await tester.pump(const Duration(milliseconds: 100));
         await tester.pumpWidget(const SizedBox.shrink());
         await _flushCrossZoneDrift(tester);
-        await _pumpUntil(
+        await _waitForPersistedMarkdown(
           tester,
-          () {
-            final note = data.notesCtrl.state.findById(created.id);
-            return NoteDocumentCodec.toMarkdown(note?.content) ==
-                '## Milestones\n\n- [x] Flushed on unmount';
-          },
-          reason: 'dispose() flush did not persist updated body.',
+          data.notesCtrl,
+          created.id,
+          '## Milestones\n\n- [x] Flushed on unmount',
         );
-
-        final flushed = await tester.runAsync(() async {
-          await data.notesCtrl.loadNotes();
-          return data.notesCtrl.state.findById(created.id);
-        });
+        final flushed = data.notesCtrl.state.findById(created.id);
         expect(
           NoteDocumentCodec.isCanonicalDocumentJson(flushed?.content),
           isTrue,
@@ -795,7 +810,12 @@ void main() {
 
         // Edit Empty Beta & immediately trigger card Copy Content before 600ms
         await _replaceAppFlowyBody(tester, 'Beta flushed on copy');
-        await tester.tap(find.byTooltip('Note actions').last);
+        await tester.tap(
+          find.descendant(
+            of: find.byKey(const ValueKey('note-card-note-empty-b')),
+            matching: find.byTooltip('Note actions'),
+          ),
+        );
         await tester.pumpAndSettle();
         await tester.tap(find.text('Copy Content'));
         await tester.pumpAndSettle();

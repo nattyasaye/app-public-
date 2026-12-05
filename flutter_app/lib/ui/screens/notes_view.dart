@@ -2360,6 +2360,7 @@ class _NotesViewState extends State<NotesView> {
     );
 
     return DaywellCard(
+      key: ValueKey('note-card-${note.id}'),
       padding: EdgeInsets.zero,
       borderRadius: SharedDesignTokens.radiusLg,
       color: isSelected

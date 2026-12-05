@@ -63,15 +63,17 @@ jobs:
           dart run build_runner build --delete-conflicting-outputs
           dart format --output=none --set-exit-if-changed lib test
           flutter analyze
+          failed=0
           for test_file in \
             test/stage_n6c1_appflowy_editor_integration_test.dart \
             test/stage_n63_appflowy_editing_capabilities_test.dart \
             test/stage_n22_note_editor_formatting_test.dart \
             test/stage_n24_note_internal_links_test.dart; do
             echo "=== Running $test_file ==="
-            flutter test -j 1 --reporter expanded "$test_file"
+            flutter test -j 1 --reporter expanded "$test_file" || failed=1
           done
-          flutter test -j 1 --reporter expanded
+          flutter test -j 1 --reporter expanded || failed=1
+          exit "$failed"
 
   build-release:
     name: Build & Package Signed ARM64 Release APK
