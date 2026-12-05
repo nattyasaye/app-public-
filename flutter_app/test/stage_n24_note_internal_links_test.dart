@@ -409,6 +409,10 @@ void main() {
         await tester.tap(find.text('Does Not Exist', findRichText: true));
         await tester.pumpAndSettle();
         expect(repo.store.length, countBefore);
+        ScaffoldMessenger.of(
+          tester.element(find.byType(AppFlowyEditor)),
+        ).clearSnackBars();
+        await tester.pumpAndSettle();
 
         // Tap ambiguous link: opens chooser dialog rather than picking silently
         await tester.tap(find.text('Weekly Review (2)', findRichText: true));

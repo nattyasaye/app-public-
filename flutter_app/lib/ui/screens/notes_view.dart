@@ -4463,6 +4463,8 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
       return;
     }
 
+    ScaffoldMessenger.of(context).clearSnackBars();
+
     if (widget.onSelectInternalNote != null) {
       await widget.onSelectInternalNote!(freshTarget);
       return;
