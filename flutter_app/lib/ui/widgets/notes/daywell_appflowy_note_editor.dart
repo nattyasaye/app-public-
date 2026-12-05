@@ -332,31 +332,33 @@ class _DaywellAppFlowyNoteEditorState extends State<DaywellAppFlowyNoteEditor> {
 
     Widget editorWidget = ConstrainedBox(
       constraints: const BoxConstraints(minHeight: 240),
-      child: AppFlowyEditor(
-        key: ValueKey<bool>(widget.editable),
-        editorState: widget.editorState,
-        editorStyle: DaywellAppFlowyTheme.buildEditorStyle(
-          context,
-          padding: resolvedPadding,
-          textSpanDecorator: _decorateTextSpan,
+      child: IntrinsicHeight(
+        child: AppFlowyEditor(
+          key: ValueKey<bool>(widget.editable),
+          editorState: widget.editorState,
+          editorStyle: DaywellAppFlowyTheme.buildEditorStyle(
+            context,
+            padding: resolvedPadding,
+            textSpanDecorator: _decorateTextSpan,
+          ),
+          blockComponentBuilders: builders,
+          characterShortcutEvents: widget.editable
+              ? standardCharacterShortcutEvents
+              : const <CharacterShortcutEvent>[],
+          commandShortcutEvents: widget.editable
+              ? <CommandShortcutEvent>[
+                  ...tableCommands,
+                  ...standardCommandShortcutEvents,
+                ]
+              : const <CommandShortcutEvent>[],
+          shrinkWrap: true,
+          disableScrollService: true,
+          disableKeyboardService: !widget.editable,
+          disableSelectionService: !widget.editable,
+          disableAutoScroll: !widget.editable,
+          autoFocus: widget.editable && widget.autoFocus,
+          editable: widget.editable,
         ),
-        blockComponentBuilders: builders,
-        characterShortcutEvents: widget.editable
-            ? standardCharacterShortcutEvents
-            : const <CharacterShortcutEvent>[],
-        commandShortcutEvents: widget.editable
-            ? <CommandShortcutEvent>[
-                ...tableCommands,
-                ...standardCommandShortcutEvents,
-              ]
-            : const <CommandShortcutEvent>[],
-        shrinkWrap: true,
-        disableScrollService: true,
-        disableKeyboardService: !widget.editable,
-        disableSelectionService: !widget.editable,
-        disableAutoScroll: !widget.editable,
-        autoFocus: widget.editable && widget.autoFocus,
-        editable: widget.editable,
       ),
     );
 
