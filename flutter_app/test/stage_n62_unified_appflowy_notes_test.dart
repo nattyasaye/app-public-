@@ -686,9 +686,11 @@ void main() {
           start: Position(path: <int>[0], offset: 7),
           end: Position(path: <int>[0], offset: 13),
         );
-        await editorState.updateSelectionWithReason(
-          initialSelection,
-          reason: SelectionUpdateReason.uiEvent,
+        unawaited(
+          editorState.updateSelectionWithReason(
+            initialSelection,
+            reason: SelectionUpdateReason.uiEvent,
+          ),
         );
         await tester.pump();
 
