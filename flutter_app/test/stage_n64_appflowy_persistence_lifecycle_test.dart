@@ -171,13 +171,14 @@ Future<void> _replaceAppFlowyBody(
   final editor = tester.widget<AppFlowyEditor>(find.byType(AppFlowyEditor));
   final editorState = editor.editorState;
   final nextDoc = DaywellAppFlowyMarkdownCodec.decode(markdown);
-  final tx = editorState.transaction;
-  for (final node in editorState.document.root.children.toList().reversed) {
-    tx.deleteNode(node);
-  }
+  final oldNodes = editorState.document.root.children.toList();
   final nodes = nextDoc.root.children.toList();
-  for (var i = 0; i < nodes.length; i++) {
-    tx.insertNode(<int>[i], nodes[i]);
+  final tx = editorState.transaction;
+  if (nodes.isNotEmpty) {
+    tx.insertNodes(<int>[0], nodes);
+  }
+  for (final node in oldNodes.reversed) {
+    tx.deleteNode(node);
   }
   await editorState.apply(tx);
   await tester.pump();
@@ -669,7 +670,10 @@ void main() {
           'Edited before internal link [[Destination Note]]',
         );
 
-        await tester.tap(find.text('Open Destination Note'));
+        final openDestinationChip = find.text('Open Destination Note');
+        await tester.ensureVisible(openDestinationChip);
+        await _settle(tester);
+        await tester.tap(openDestinationChip);
         await _settle(tester);
 
         final afterLink = state.notesController.state.findById(source.id);
@@ -792,7 +796,10 @@ void main() {
         );
 
         // Switch to Trash and delete permanently -> zero resurrection / errors
-        await tester.tap(find.text('Trash').first);
+        final trashChip = find.text('Trash').first;
+        await tester.ensureVisible(trashChip);
+        await _settle(tester);
+        await tester.tap(trashChip);
         await _settle(tester);
         await tester.tap(find.text('Empty Trash'));
         await _settle(tester);
@@ -831,6 +838,12 @@ void main() {
         await tester.tap(find.text('Edit text'));
         await _settle(tester);
 
+        addTearDown(
+          () => tester.binding.handleAppLifecycleStateChanged(
+            AppLifecycleState.resumed,
+          ),
+        );
+
         for (final lifecycle in const [
           AppLifecycleState.inactive,
           AppLifecycleState.hidden,
@@ -847,6 +860,13 @@ void main() {
             equals(targetText),
           );
         }
+
+        // Re-enable frame scheduling after `detached` so pumpWidget unmounts
+        // the tree and runs dispose(). `resumed` does not flush pending edits.
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await tester.pump();
 
         // Finally edit and dispose widget tree without waiting 600ms -> dispose flushes
         await _replaceAppFlowyBody(tester, 'Saved on widget dispose');
@@ -1074,16 +1094,19 @@ void main() {
           }
         });
 
-        final state = AppStateManager(
-          databaseBuilder: () => AppDatabase(NativeDatabase(dbFile)),
-          recoveryExporter: RawDatabaseRecoveryExporter(
-            documentsDirProvider: () async => docsDir,
-            supportDirProvider: () async => supportDir,
-            dbFileName: 'daywell_n64.sqlite',
-          ),
-          notificationService: _NoOpNotificationService(),
-        );
-        await tester.runAsync(() => state.initialize());
+        final state = (await tester.runAsync(() async {
+          final manager = AppStateManager(
+            databaseBuilder: () => AppDatabase(NativeDatabase(dbFile)),
+            recoveryExporter: RawDatabaseRecoveryExporter(
+              documentsDirProvider: () async => docsDir,
+              supportDirProvider: () async => supportDir,
+              dbFileName: 'daywell_n64.sqlite',
+            ),
+            notificationService: _NoOpNotificationService(),
+          );
+          await manager.initialize();
+          return manager;
+        }))!;
         final shellController = DaywellShellController();
         addTearDown(shellController.dispose);
 
@@ -1217,7 +1240,9 @@ void main() {
 
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pump();
-        await tester.runAsync(() => state.disposeAsync());
+        await tester.runAsync(
+          () => state.disposeAsync().timeout(const Duration(seconds: 10)),
+        );
       },
     );
 

@@ -653,77 +653,81 @@ void main() {
           );
           final ctrl = NotesController(repository: repo);
           await ctrl.loadNotes();
-          return (db: db, ctrl: ctrl);
+          return (db: db, repo: repo, ctrl: ctrl);
         });
         final data = fixture!;
-        addTearDown(() async {
-          await tester.runAsync(() async {
-            data.ctrl.dispose();
-            await data.db.close();
-          });
-        });
 
         await tester.binding.setSurfaceSize(const Size(1100, 800));
         addTearDown(() => tester.binding.setSurfaceSize(null));
 
-        await tester.pumpWidget(
-          MaterialApp(
-            theme: DaywellTheme.light,
-            home: NotesView(controller: data.ctrl),
-          ),
-        );
-        await tester.pumpAndSettle();
+        try {
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: DaywellTheme.light,
+              home: NotesView(controller: data.ctrl),
+            ),
+          );
+          await tester.pumpAndSettle();
 
-        await tester.tap(find.text('Toolbar Preservation'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Edit text'));
-        await tester.pumpAndSettle();
+          await tester.tap(find.text('Toolbar Preservation'));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('Edit text'));
+          await tester.pumpAndSettle();
 
-        final editorState = tester
-            .widget<AppFlowyEditor>(find.byType(AppFlowyEditor))
-            .editorState;
-        final initialSelection = Selection(
-          start: Position(path: <int>[0], offset: 7),
-          end: Position(path: <int>[0], offset: 13),
-        );
-        unawaited(
-          editorState.updateSelectionWithReason(
-            initialSelection,
-            reason: SelectionUpdateReason.uiEvent,
-          ),
-        );
-        await tester.pump();
+          final editorState = tester
+              .widget<AppFlowyEditor>(find.byType(AppFlowyEditor))
+              .editorState;
+          final initialSelection = Selection(
+            start: Position(path: <int>[0], offset: 7),
+            end: Position(path: <int>[0], offset: 13),
+          );
+          unawaited(
+            editorState.updateSelectionWithReason(
+              initialSelection,
+              reason: SelectionUpdateReason.uiEvent,
+            ),
+          );
+          await tester.pump();
 
-        await tester.tap(find.byTooltip('Bold'));
-        await tester.pump();
-        expect(editorState.selection, initialSelection);
+          await tester.tap(find.byTooltip('Bold'));
+          await tester.pump();
+          expect(editorState.selection, initialSelection);
 
-        await tester.tap(find.byTooltip('Strikethrough'));
-        await tester.pump();
-        expect(editorState.selection, initialSelection);
+          await tester.tap(find.byTooltip('Strikethrough'));
+          await tester.pump();
+          expect(editorState.selection, initialSelection);
 
-        await tester.tap(find.byTooltip('Blockquote'));
-        await tester.pump();
-        expect(editorState.selection, initialSelection);
+          await tester.tap(find.byTooltip('Blockquote'));
+          await tester.pump();
+          expect(editorState.selection, initialSelection);
 
-        final encoded =
-            DaywellAppFlowyMarkdownCodec.encode(editorState.document);
-        expect(encoded, contains('> Select **~~target~~** word'));
+          final encoded =
+              DaywellAppFlowyMarkdownCodec.encode(editorState.document);
+          expect(encoded, contains('> Select **~~target~~** word'));
 
-        // Immediately Archive before 600ms debounce expires -> pending edit flushes first
-        await tester.tap(find.byTooltip('Archive note'));
-        await tester.pumpAndSettle();
+          // Immediately Archive before 600ms debounce expires -> pending edit flushes first
+          await tester.tap(find.byTooltip('Archive note'));
+          await tester.pumpAndSettle();
 
-        final archived = await tester.runAsync(() async {
-          await data.ctrl.loadNotes();
-          return data.ctrl.state.findById('note-toolbar-test');
-        });
-        expect(archived?.isArchived, isTrue);
-        expect(
-          NoteDocumentCodec.toMarkdown(archived?.content),
-          contains('> Select **~~target~~** word'),
-        );
-        expect(tester.takeException(), isNull);
+          final archived = await tester.runAsync(
+            () => data.repo
+                .getNoteById('note-toolbar-test')
+                .timeout(const Duration(seconds: 10)),
+          );
+          expect(archived?.isArchived, isTrue);
+          expect(
+            NoteDocumentCodec.toMarkdown(archived?.content),
+            contains('> Select **~~target~~** word'),
+          );
+          expect(tester.takeException(), isNull);
+        } finally {
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.pump(const Duration(milliseconds: 20));
+          data.ctrl.dispose();
+          await tester.runAsync(
+            () => data.db.close().timeout(const Duration(seconds: 10)),
+          );
+        }
       },
     );
   });

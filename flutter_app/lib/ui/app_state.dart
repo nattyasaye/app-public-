@@ -461,10 +461,10 @@ class AppStateManager extends ChangeNotifier {
   }
 
   Future<void> _rebindDatabase(AppDatabase newDb) async {
-    _disposeControllersOnly();
     try {
-      await inboxController.disposeAsync();
+      await inboxController.disposeAsync().timeout(const Duration(seconds: 3));
     } catch (_) {}
+    _disposeControllersOnly();
     _db = newDb;
     _dbClosed = false;
     _databaseEpoch++;
@@ -909,7 +909,7 @@ class AppStateManager extends ChangeNotifier {
       } catch (_) {}
     }
     try {
-      await inboxController.disposeAsync();
+      await inboxController.disposeAsync().timeout(const Duration(seconds: 3));
     } catch (_) {}
     if (!_dbClosed) {
       await _closeDbSafely();
