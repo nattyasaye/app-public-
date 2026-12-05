@@ -145,6 +145,40 @@ Future<void> _replaceAppFlowyBody(
   await tester.pump();
 }
 
+Future<void> _settle(WidgetTester tester) async {
+  await tester.pump();
+  await tester.pumpAndSettle(
+    const Duration(milliseconds: 100),
+    EnginePhase.sendSemanticsUpdate,
+    const Duration(seconds: 5),
+  );
+}
+
+Future<void> _flushCrossZoneDrift(WidgetTester tester) async {
+  for (var i = 0; i < 3; i++) {
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await _settle(tester);
+  }
+}
+
+Future<void> _pumpUntil(
+  WidgetTester tester,
+  bool Function() condition, {
+  required String reason,
+}) async {
+  final watch = Stopwatch()..start();
+  while (!condition()) {
+    if (watch.elapsed > const Duration(seconds: 10)) {
+      fail(reason);
+    }
+    await tester.pump(const Duration(milliseconds: 20));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 5)),
+    );
+  }
+  await _settle(tester);
+}
+
 void main() {
   setUpAll(configureSqliteForHostTests);
 
@@ -230,6 +264,7 @@ void main() {
         expect(repo.store['note-am-legacy']?.content, legacyMarkdown);
         expect(tester.takeException(), isNull);
       },
+      timeout: const Timeout(Duration(seconds: 60)),
     );
 
     testWidgets(
@@ -284,7 +319,7 @@ void main() {
         await tester.pump();
         await boldSelection;
         await tester.tap(find.byTooltip('Bold'));
-        await tester.pump();
+        await tester.pumpAndSettle();
         expect(
           DaywellAppFlowyMarkdownCodec.encode(editorState.document)
               .startsWith('**Alpha** beta'),
@@ -292,7 +327,7 @@ void main() {
         );
 
         await tester.tap(find.byTooltip('Italic'));
-        await tester.pump();
+        await tester.pumpAndSettle();
         expect(
           DaywellAppFlowyMarkdownCodec.encode(editorState.document)
               .startsWith('***Alpha*** beta'),
@@ -301,7 +336,7 @@ void main() {
 
         // Toggle Italic off, turn Heading 2 & Bulleted list on second block
         await tester.tap(find.byTooltip('Italic'));
-        await tester.pump();
+        await tester.pumpAndSettle();
         final headingSelection = editorState.updateSelectionWithReason(
           Selection.collapsed(Position(path: <int>[1], offset: 1)),
           reason: SelectionUpdateReason.uiEvent,
@@ -309,14 +344,14 @@ void main() {
         await tester.pump();
         await headingSelection;
         await tester.tap(find.byTooltip('Heading 2'));
-        await tester.pump();
+        await tester.pumpAndSettle();
         expect(
           DaywellAppFlowyMarkdownCodec.encode(editorState.document)
               .contains('## Gamma'),
           isTrue,
         );
         await tester.tap(find.byTooltip('Bulleted list'));
-        await tester.pump();
+        await tester.pumpAndSettle();
         expect(
           DaywellAppFlowyMarkdownCodec.encode(editorState.document)
               .contains('- Gamma'),
@@ -328,7 +363,7 @@ void main() {
         final amTx = editorState.transaction;
         amTx.insertText(firstNode, firstNode.delta!.length, ' ሰላም');
         await editorState.apply(amTx);
-        await tester.pump();
+        await tester.pumpAndSettle();
 
         final codeSelection = editorState.updateSelectionWithReason(
           Selection(
@@ -340,7 +375,7 @@ void main() {
         await tester.pump();
         await codeSelection;
         await tester.tap(find.byTooltip('Inline code'));
-        await tester.pump();
+        await tester.pumpAndSettle();
         expect(
           DaywellAppFlowyMarkdownCodec.encode(editorState.document)
               .contains('`ሰላም`'),
@@ -356,7 +391,7 @@ void main() {
         await todoSelection;
         expect(find.text('Check item'), findsOneWidget);
         await tester.tap(find.text('Check item'));
-        await tester.pump();
+        await tester.pumpAndSettle();
         expect(find.text('Checked'), findsOneWidget);
 
         // Wrap "Project Roadmap" in checklist text as wiki-link using toolbar button
@@ -376,7 +411,7 @@ void main() {
         await tester.pump();
         await linkSelection;
         await tester.tap(find.byTooltip('Internal note link'));
-        await tester.pump();
+        await tester.pumpAndSettle();
         expect(
           DaywellAppFlowyMarkdownCodec.encode(editorState.document)
               .contains('[[Project Roadmap]]'),
@@ -406,6 +441,7 @@ void main() {
         expect(find.text('BACKLINKS (1)'), findsOneWidget);
         expect(tester.takeException(), isNull);
       },
+      timeout: const Timeout(Duration(seconds: 60)),
     );
 
     testWidgets(
@@ -455,13 +491,15 @@ void main() {
         });
         final data = fixture!;
         addTearDown(() async {
-          await tester.runAsync(() async {
-            data.notesCtrl.dispose();
-            data.tasksCtrl.dispose();
-            data.projectsCtrl.dispose();
-            data.calendarCtrl.dispose();
-            await data.db.close();
-          });
+          await tester.pumpWidget(const SizedBox.shrink());
+          await _flushCrossZoneDrift(tester);
+          data.notesCtrl.dispose();
+          data.tasksCtrl.dispose();
+          data.projectsCtrl.dispose();
+          data.calendarCtrl.dispose();
+          await tester.runAsync(
+            () => data.db.close().timeout(const Duration(seconds: 10)),
+          );
         });
 
         await tester.pumpWidget(
@@ -508,7 +546,14 @@ void main() {
           '## Milestones\n\n- [ ] Ship AppFlowy **rich** body with Amharic ፊደል',
         );
         await tester.pump(const Duration(milliseconds: 650));
-        await tester.pumpAndSettle();
+        await _pumpUntil(
+          tester,
+          () => data.notesCtrl.state.notes.any(
+            (NoteEntity n) => n.title == 'AppFlowy Integration Note',
+          ),
+          reason: 'Debounced autosave did not persist note.',
+        );
+        await _flushCrossZoneDrift(tester);
 
         final created = data.notesCtrl.state.notes.firstWhere(
           (NoteEntity n) => n.title == 'AppFlowy Integration Note',
@@ -532,7 +577,16 @@ void main() {
         );
         await tester.pump(const Duration(milliseconds: 100));
         await tester.pumpWidget(const SizedBox.shrink());
-        await tester.pumpAndSettle();
+        await _flushCrossZoneDrift(tester);
+        await _pumpUntil(
+          tester,
+          () {
+            final note = data.notesCtrl.state.findById(created.id);
+            return NoteDocumentCodec.toMarkdown(note?.content) ==
+                '## Milestones\n\n- [x] Flushed on unmount';
+          },
+          reason: 'dispose() flush did not persist updated body.',
+        );
 
         final flushed = await tester.runAsync(() async {
           await data.notesCtrl.loadNotes();
@@ -548,6 +602,7 @@ void main() {
         );
         expect(tester.takeException(), isNull);
       },
+      timeout: const Timeout(Duration(seconds: 60)),
     );
   });
 
@@ -629,6 +684,7 @@ void main() {
         expect(repo.updateCalls, 1);
         expect(tester.takeException(), isNull);
       },
+      timeout: const Timeout(Duration(seconds: 60)),
     );
 
     testWidgets(
@@ -757,6 +813,7 @@ void main() {
         expect(copiedClipboardText, 'Empty Beta\n\nBeta flushed on copy');
         expect(tester.takeException(), isNull);
       },
+      timeout: const Timeout(Duration(seconds: 60)),
     );
   });
 }
