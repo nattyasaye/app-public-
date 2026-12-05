@@ -1438,9 +1438,14 @@ void main() {
             NoteDocumentCodec.toPlainText(persistedBAfterTab!.content),
             equals('Note B edited before shell tab switch'),
           );
+          final noteAContent = persistedAAfterTab!.content;
           expect(
-            NoteDocumentCodec.toPlainText(persistedAAfterTab!.content),
+            NoteDocumentCodec.toMarkdown(noteAContent),
             equals('Jump to [[Note B]]'),
+          );
+          expect(
+            NoteDocumentCodec.toPlainText(noteAContent),
+            equals('Jump to Note B'),
           );
 
           // Edit Note B again while still visible and trigger explicit pending-Notes flush
