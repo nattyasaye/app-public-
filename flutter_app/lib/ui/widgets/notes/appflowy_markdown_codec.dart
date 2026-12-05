@@ -976,6 +976,8 @@ class DaywellAppFlowyMarkdownCodec {
   static final RegExp _clampH4H6Re = RegExp(r'^( {0,3})#{4,6}([ \t]+.*)$');
   static final RegExp _taskMarkerRe =
       RegExp(r'^([ \t]*)[-*][ \t]+\[([ xX])\]([ \t]+.*)?$');
+  static final RegExp _footnoteDefLineRe =
+      RegExp(r'^( {0,3})(\[\^[^\]\s]+\]:.*)$');
   static final RegExp _backslashInternalLinkRe =
       RegExp(r'\\\[\\\[([^\]\r\n]+?)\\\]\\\]');
   static final RegExp _internalLinkRe = RegExp(r'\[\[([^\]\r\n]+?)\]\]');
@@ -1013,6 +1015,11 @@ class DaywellAppFlowyMarkdownCodec {
           final mark = taskMatch.group(2)!.toLowerCase() == 'x' ? 'x' : ' ';
           final tail = taskMatch.group(3) ?? ' ';
           out.add('${taskMatch.group(1)}- [$mark]$tail');
+          continue;
+        }
+        final footnoteMatch = _footnoteDefLineRe.firstMatch(line);
+        if (footnoteMatch != null) {
+          out.add('${footnoteMatch.group(1)}\\${footnoteMatch.group(2)}');
           continue;
         }
         out.add(line);

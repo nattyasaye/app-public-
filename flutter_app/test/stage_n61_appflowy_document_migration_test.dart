@@ -420,6 +420,29 @@ Reference note[^1]
         expect(preservedPlain, contains('Architecture Diagram'));
         expect(preservedPlain, contains('Legacy HTML wrapper'));
         expect(preservedPlain, contains('Preserved footnote explanation.'));
+        expect(
+          preservedPlain,
+          contains('[^1]: Preserved footnote explanation.'),
+        );
+        expect(
+          preservedPlain,
+          contains('![Architecture Diagram](https://example.com/arch.png)'),
+        );
+        expect(
+          preservedPlain,
+          isNot(contains('([https://example.com/arch.png]')),
+        );
+        expect(
+          NoteDocumentCodec.inspectContent('<!-- comment -->')
+              .unsupportedMarkdownConstructs,
+          contains('raw_html_block'),
+        );
+        expect(
+          NoteDocumentCodec.inspectContent(
+            '<u>Underline</u>\n\n<https://example.com>\n\n```html\n<div>ok</div>\n```',
+          ).unsupportedMarkdownConstructs,
+          isNot(contains('raw_html_block')),
+        );
 
         // Unsafe link schemes are stripped in DaywellAppFlowyDocumentAdapter while
         // safe https links are preserved.
@@ -619,9 +642,17 @@ SELECT id FROM notes;
 
         final unsupported =
             allNotes.firstWhere((n) => n.id == 'note-unsupported');
+        final unsupportedPlain =
+            NoteDocumentCodec.toPlainText(unsupported.content);
+        expect(unsupportedPlain, contains('Keep footnote text'));
+        expect(unsupportedPlain, contains('[^f1]: Keep footnote text'));
         expect(
-          NoteDocumentCodec.toPlainText(unsupported.content),
-          contains('Keep footnote text'),
+          unsupportedPlain,
+          contains('![Chart](https://example.com/chart.png)'),
+        );
+        expect(
+          unsupportedPlain,
+          isNot(contains('([https://example.com/chart.png]')),
         );
 
         final trashed = allNotes.firstWhere((n) => n.id == 'note-trashed');

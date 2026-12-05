@@ -141,6 +141,8 @@ class NoteDocumentCodec {
   static final RegExp _clampH4H6Re = RegExp(r'^( {0,3})#{4,6}([ \t]+.*)$');
   static final RegExp _taskMarkerRe =
       RegExp(r'^([ \t]*)[-*][ \t]+\[([ xX])\]([ \t]+.*)?$');
+  static final RegExp _footnoteDefLineRe =
+      RegExp(r'^( {0,3})(\[\^[^\]\s]+\]:.*)$');
   static final RegExp _backslashInternalLinkRe =
       RegExp(r'\\\[\\\[([^\]\r\n]+?)\\\]\\\]');
   static final RegExp _internalLinkRe = RegExp(r'\[\[([^\]\r\n]+?)\]\]');
@@ -529,6 +531,11 @@ class NoteDocumentCodec {
           final mark = taskMatch.group(2)!.toLowerCase() == 'x' ? 'x' : ' ';
           final tail = taskMatch.group(3) ?? ' ';
           out.add('${taskMatch.group(1)}- [$mark]$tail');
+          continue;
+        }
+        final footnoteMatch = _footnoteDefLineRe.firstMatch(line);
+        if (footnoteMatch != null) {
+          out.add('${footnoteMatch.group(1)}\\${footnoteMatch.group(2)}');
           continue;
         }
         out.add(line);
@@ -2089,7 +2096,7 @@ class NoteDocumentCodec {
 
   static final RegExp _markdownImageRe = RegExp(r'!\[[^\]]*\]\([^)]+\)');
   static final RegExp _htmlBlockLineRe = RegExp(
-    r'^\s*</?[a-zA-Z][a-zA-Z0-9-]*(?:\s[^>]*)?>\s*$',
+    r'^ {0,3}(?:<!--|</?([a-zA-Z][a-zA-Z0-9-]*)(?:\s[^>]*)?/?>)',
   );
   static final RegExp _footnoteDefRe = RegExp(r'^\s*\[\^[^\]\s]+\]:');
 
@@ -2278,10 +2285,12 @@ class NoteDocumentCodec {
         if (_markdownImageRe.hasMatch(line)) {
           found.add('images');
         }
-        if (_htmlBlockLineRe.hasMatch(line) &&
-            !line.contains('<u>') &&
-            !line.contains('</u>')) {
-          found.add('raw_html_block');
+        final htmlMatch = _htmlBlockLineRe.firstMatch(line);
+        if (htmlMatch != null) {
+          final tagName = htmlMatch.group(1)?.toLowerCase();
+          if (tagName != 'u') {
+            found.add('raw_html_block');
+          }
         }
         if (_footnoteDefRe.hasMatch(line)) {
           found.add('footnotes');

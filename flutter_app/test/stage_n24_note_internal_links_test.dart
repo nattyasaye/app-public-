@@ -440,7 +440,10 @@ void main() {
         expect(find.text('Trashed Draft'), findsNothing);
 
         // Clicking a backlink opens that referring note cleanly
-        await tester.tap(find.text('Sprint Checklist'));
+        final sprintBacklink = find.text('Sprint Checklist');
+        await tester.ensureVisible(sprintBacklink);
+        await tester.pumpAndSettle();
+        await tester.tap(sprintBacklink);
         await tester.pumpAndSettle();
         expect(
           find.text('Sprint Checklist', findRichText: true),
@@ -450,7 +453,10 @@ void main() {
         // Enter inline editing and verify Internal note link toolbar button inserts [[]]
         await tester.tap(find.text('Edit text'));
         await tester.pumpAndSettle();
-        await tester.tap(find.byTooltip('Internal note link'));
+        final internalLinkButton = find.byTooltip('Internal note link');
+        await tester.ensureVisible(internalLinkButton);
+        await tester.pump();
+        await tester.tap(internalLinkButton);
         await tester.pumpAndSettle();
         final sprintEditor = tester
             .widget<AppFlowyEditor>(find.byType(AppFlowyEditor))

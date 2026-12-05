@@ -481,7 +481,20 @@ void main() {
           tester.widget<AppFlowyEditor>(find.byType(AppFlowyEditor)).editable,
           isTrue,
         );
-        expect(find.byType(VerticalDivider), findsNWidgets(2));
+        final toolbarScrollView = find
+            .ancestor(
+              of: find.byTooltip('Bold'),
+              matching: find.byType(SingleChildScrollView),
+            )
+            .first;
+        // 5 toolbar groups: History | Headings/Inline | Lists/Quote | Code/Table | Links
+        expect(
+          find.descendant(
+            of: toolbarScrollView,
+            matching: find.byType(VerticalDivider),
+          ),
+          findsNWidgets(4),
+        );
 
         // Finish editing back to reading layout: 1 title TextField, DaywellAppFlowyNoteEditor (read-only), BACKLINKS (1)
         await tester.tap(find.text('Finish editing'));
