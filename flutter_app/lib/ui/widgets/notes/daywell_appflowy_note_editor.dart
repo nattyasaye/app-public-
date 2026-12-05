@@ -1138,11 +1138,16 @@ class DaywellAppFlowyEditorCommands {
     if (isEmptyRootParagraph) {
       final targetPath = <int>[rootIdx];
       final nextSibling = rootAnchor.next;
+      tx.insertNodes(
+        targetPath,
+        <Node>[
+          dividerNode(),
+          if (nextSibling == null) paragraphNode(),
+        ],
+      );
       tx.deleteNode(rootAnchor);
-      tx.insertNode(targetPath, dividerNode());
       if (nextSibling == null) {
         final nextPath = <int>[rootIdx + 1];
-        tx.insertNode(nextPath, paragraphNode());
         tx.afterSelection = Selection.collapsed(
           Position(path: nextPath, offset: 0),
         );
@@ -1379,11 +1384,14 @@ class DaywellAppFlowyEditorCommands {
 
     if (isEmptyRootParagraph) {
       final tablePath = <int>[rootIdx];
+      tx.insertNodes(
+        tablePath,
+        <Node>[
+          tableNode,
+          if (rootAnchor.next == null) paragraphNode(),
+        ],
+      );
       tx.deleteNode(rootAnchor);
-      tx.insertNode(tablePath, tableNode);
-      if (rootAnchor.next == null) {
-        tx.insertNode(<int>[rootIdx + 1], paragraphNode());
-      }
       if (firstCellIdx >= 0) {
         tx.afterSelection = Selection.collapsed(
           Position(path: <int>[...tablePath, firstCellIdx, 0], offset: 0),
@@ -1526,8 +1534,8 @@ class DaywellAppFlowyEditorCommands {
 
     if (tableNode.parent == editorState.document.root &&
         editorState.document.root.children.length <= 1) {
-      tx.deleteNode(tableNode);
       tx.insertNode(tablePath, paragraphNode());
+      tx.deleteNode(tableNode);
       tx.afterSelection = Selection.collapsed(
         Position(path: tablePath, offset: 0),
       );
@@ -2291,8 +2299,8 @@ class DaywellAppFlowyEditorCommands {
 
     final tablePath = List<int>.from(ctx.tableNode.path);
     final tx = editorState.transaction;
-    tx.deleteNode(ctx.tableNode);
     tx.insertNode(tablePath, finalTable);
+    tx.deleteNode(ctx.tableNode);
 
     final clampedRow = focusRow.clamp(0, nextRowsLen - 1);
     final clampedCol = focusCol.clamp(0, nextColsLen - 1);
@@ -2642,20 +2650,18 @@ class DaywellAppFlowyEditorCommands {
         _normalizeNumberedListSequence(promotedChildren);
       }
 
-      // Delete before inserting at targetPath so node.path never shifts to
-      // point at the newly inserted sibling.
+      // Insert replacement and promoted children at targetPath before deleting
+      // the old node so DeleteOperation path transformation never shifts the
+      // newly inserted block onto the preceding sibling's index.
+      tx.insertNodes(
+        targetPath,
+        <Node>[replacement, ...promotedChildren],
+      );
       tx.deleteNode(node);
-      tx.insertNode(targetPath, replacement);
 
       if (promotedChildren.isNotEmpty) {
         final parentPrefix = targetPath.sublist(0, targetPath.length - 1);
         final baseIdx = targetPath.last;
-        for (var j = 0; j < promotedChildren.length; j++) {
-          tx.insertNode(
-            <int>[...parentPrefix, baseIdx + 1 + j],
-            promotedChildren[j],
-          );
-        }
         if (i < targets.length - 1 &&
             listEquals(parentPrefix, endParentPath) &&
             baseIdx < selection.end.path.last) {

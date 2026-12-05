@@ -1854,6 +1854,16 @@ class _NotesViewState extends State<NotesView> {
             masterList = LayoutBuilder(
               builder: (context, listConstraints) {
                 final bottomPad = isWide ? SharedDesignTokens.spacingMd : 88.0;
+                int? findNoteCardChildIndex(Key key) {
+                  if (key is ValueKey<String> &&
+                      key.value.startsWith('note-card-')) {
+                    final id = key.value.substring('note-card-'.length);
+                    final idx = notes.indexWhere((NoteEntity n) => n.id == id);
+                    return idx >= 0 ? idx : null;
+                  }
+                  return null;
+                }
+
                 if (moduleState.isGridView) {
                   final double availableWidth = listConstraints.maxWidth;
                   final int crossAxisCount;
@@ -1881,9 +1891,11 @@ class _NotesViewState extends State<NotesView> {
                       mainAxisExtent: cardExtent,
                     ),
                     itemCount: notes.length,
+                    findChildIndexCallback: findNoteCardChildIndex,
                     itemBuilder: (_, i) => _buildNoteCard(
                       notes[i],
                       true,
+                      key: ValueKey('note-card-${notes[i].id}'),
                       isSelected: isWide &&
                           !_isNewDraftSelected &&
                           _selectedNoteId == notes[i].id,
@@ -1899,7 +1911,9 @@ class _NotesViewState extends State<NotesView> {
                     bottomPad,
                   ),
                   itemCount: notes.length,
+                  findChildIndexCallback: findNoteCardChildIndex,
                   itemBuilder: (_, i) => Center(
+                    key: ValueKey('note-card-${notes[i].id}'),
                     child: ConstrainedBox(
                       constraints: const BoxConstraints(
                         maxWidth: SharedDesignTokens.breakpointMaxContentWidth,
@@ -2229,7 +2243,6 @@ class _NotesViewState extends State<NotesView> {
           action == 'trash') {
         final flushed =
             await _editorSurfaceKey.currentState?.flushPendingSaves() ?? true;
-        debugPrint('flushPendingSaves($action): $flushed');
         if (!flushed || !mounted) return;
       }
     }
@@ -2322,6 +2335,7 @@ class _NotesViewState extends State<NotesView> {
   Widget _buildNoteCard(
     NoteEntity note,
     bool isGridView, {
+    Key? key,
     bool isSelected = false,
   }) {
     final controller = widget.effectiveController;
@@ -2361,7 +2375,7 @@ class _NotesViewState extends State<NotesView> {
     );
 
     return DaywellCard(
-      key: ValueKey('note-card-${note.id}'),
+      key: key,
       padding: EdgeInsets.zero,
       borderRadius: SharedDesignTokens.radiusLg,
       color: isSelected
@@ -3182,6 +3196,8 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
         _hasPendingChanges &&
         !_allowDiscardOnNextPop) {
       unawaited(_flushPendingSaves());
+    } else if (state == AppLifecycleState.resumed && mounted && !_isDisposed) {
+      setState(() {});
     }
   }
 

@@ -130,13 +130,14 @@ Future<void> _replaceAppFlowyBody(
   final editor = tester.widget<AppFlowyEditor>(find.byType(AppFlowyEditor));
   final editorState = editor.editorState;
   final nextDoc = DaywellAppFlowyMarkdownCodec.decode(markdown);
-  final tx = editorState.transaction;
-  for (final node in editorState.document.root.children.toList().reversed) {
-    tx.deleteNode(node);
-  }
+  final oldNodes = editorState.document.root.children.toList();
   final nodes = nextDoc.root.children.toList();
-  for (var i = 0; i < nodes.length; i++) {
-    tx.insertNode(<int>[i], nodes[i]);
+  final tx = editorState.transaction;
+  if (nodes.isNotEmpty) {
+    tx.insertNodes(<int>[0], nodes);
+  }
+  for (final node in oldNodes.reversed) {
+    tx.deleteNode(node);
   }
   if (selection != null) {
     tx.afterSelection = selection;
@@ -369,8 +370,6 @@ void main() {
         await headingSelection;
         await tester.tap(find.byTooltip('Heading 2'));
         await tester.pumpAndSettle();
-        debugPrint('sel: ${editorState.selection}');
-        debugPrint(DaywellAppFlowyMarkdownCodec.encode(editorState.document));
         expect(
           DaywellAppFlowyMarkdownCodec.encode(editorState.document)
               .contains('## Gamma'),
@@ -378,8 +377,6 @@ void main() {
         );
         await tester.tap(find.byTooltip('Bulleted list'));
         await tester.pumpAndSettle();
-        debugPrint('sel: ${editorState.selection}');
-        debugPrint(DaywellAppFlowyMarkdownCodec.encode(editorState.document));
         expect(
           DaywellAppFlowyMarkdownCodec.encode(editorState.document)
               .contains('- Gamma'),
@@ -675,6 +672,11 @@ void main() {
         expect(repo.updateCalls, 0);
 
         // Background transitions must flush immediately & coalesce duplicates
+        addTearDown(
+          () => tester.binding.handleAppLifecycleStateChanged(
+            AppLifecycleState.resumed,
+          ),
+        );
         tester.binding.handleAppLifecycleStateChanged(
           AppLifecycleState.inactive,
         );
@@ -697,9 +699,12 @@ void main() {
           'Lifecycle background edit',
         );
         expect(repo.updateCalls, 1);
-        debugPrint('saving: ${find.text('Saving...').evaluate().length}');
-        debugPrint('failed: ${find.text('Save failed').evaluate().length}');
-        debugPrint('saved: ${find.text('Saved').evaluate().length}');
+
+        // Resume to re-enable SchedulerBinding frames and verify Saved badge
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await tester.pumpAndSettle();
         expect(find.text('Saved'), findsOneWidget);
 
         // Unmounting after lifecycle flush must NOT double-write same revision
@@ -825,7 +830,8 @@ void main() {
             matching: find.byTooltip('Note actions'),
           ),
         );
-        await tester.pumpAndSettle();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
         await tester.tap(find.text('Copy Content'));
         await _pumpUntil(
           tester,
