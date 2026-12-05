@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:convert';
 
 import 'package:appflowy_editor/appflowy_editor.dart';
@@ -10,7 +9,6 @@ import 'package:personal_management_app/core/theme/daywell_theme.dart';
 import 'package:personal_management_app/data/repositories/notes_repository.dart';
 import 'package:personal_management_app/domain/notes/note_document_codec.dart';
 import 'package:personal_management_app/domain/notes/note_links.dart';
-import 'package:personal_management_app/domain/notes/note_models.dart';
 import 'package:personal_management_app/ui/screens/notes_view.dart';
 import 'package:personal_management_app/ui/widgets/notes/appflowy_markdown_codec.dart';
 import 'package:personal_management_app/ui/widgets/notes/daywell_appflowy_note_editor.dart';
@@ -228,7 +226,7 @@ void main() {
         expect(insertedDivider, isTrue);
         expect(
           editorState.document.root.children.any(
-            (Node n) => n.type == DaywellAppFlowyMarkdownCodec.dividerType,
+            (Node n) => n.type == NoteDocumentCodec.dividerType,
           ),
           isTrue,
         );
@@ -384,7 +382,7 @@ void main() {
           cell00Node,
           0,
           'Task',
-          attributes: const <String, dynamic>{BuiltInAttributeKey.bold: true},
+          attributes: <String, dynamic>{BuiltInAttributeKey.bold: true},
         );
         await editorState.apply(editTx);
 

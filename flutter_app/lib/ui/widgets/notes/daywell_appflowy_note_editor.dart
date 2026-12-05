@@ -1536,7 +1536,7 @@ class DaywellAppFlowyEditorCommands {
           ? _firstEditableLeaf(cell.children.first)
           : cell;
       final targetLen = targetLeaf.delta?.length ?? 0;
-      editorState.updateSelectionWithReason(
+      await editorState.updateSelectionWithReason(
         Selection.collapsed(
           Position(path: List<int>.from(targetLeaf.path), offset: targetLen),
         ),
@@ -1549,7 +1549,7 @@ class DaywellAppFlowyEditorCommands {
       final nextSibling = ctx.tableNode.next;
       if (nextSibling != null) {
         final leaf = _firstEditableLeaf(nextSibling);
-        editorState.updateSelectionWithReason(
+        await editorState.updateSelectionWithReason(
           Selection.collapsed(
             Position(path: List<int>.from(leaf.path), offset: 0),
           ),
@@ -1571,7 +1571,7 @@ class DaywellAppFlowyEditorCommands {
     final prevSibling = ctx.tableNode.previous;
     if (prevSibling != null) {
       final leaf = _lastEditableLeaf(prevSibling);
-      editorState.updateSelectionWithReason(
+      await editorState.updateSelectionWithReason(
         Selection.collapsed(
           Position(
             path: List<int>.from(leaf.path),
@@ -1823,7 +1823,7 @@ class DaywellAppFlowyEditorCommands {
             delta.slice(start, end).whereType<TextInsert>().firstOrNull;
         final sourceAttrs = firstSliceOp?.attributes;
         if (sourceAttrs != null) {
-          for (final styleKey in const <String>[
+          for (final styleKey in <String>[
             BuiltInAttributeKey.bold,
             BuiltInAttributeKey.italic,
             BuiltInAttributeKey.underline,
@@ -1910,7 +1910,7 @@ class DaywellAppFlowyEditorCommands {
         node,
         span.start,
         span.end - span.start,
-        const <String, dynamic>{BuiltInAttributeKey.href: null},
+        <String, dynamic>{BuiltInAttributeKey.href: null},
       );
       tx.afterSelection = selection;
       await editorState.apply(tx);
@@ -1925,7 +1925,7 @@ class DaywellAppFlowyEditorCommands {
           node,
           start,
           end - start,
-          const <String, dynamic>{BuiltInAttributeKey.href: null},
+          <String, dynamic>{BuiltInAttributeKey.href: null},
         );
         tx.afterSelection = selection;
         await editorState.apply(tx);

@@ -22,7 +22,6 @@ import 'package:personal_management_app/domain/notes/note_document_codec.dart';
 import 'package:personal_management_app/domain/notes/note_helpers.dart';
 import 'package:personal_management_app/domain/notes/note_links.dart';
 import 'package:personal_management_app/domain/notes/note_markdown_export.dart';
-import 'package:personal_management_app/domain/notes/note_models.dart';
 import 'package:personal_management_app/domain/notes/task_notes_helpers.dart';
 import 'package:personal_management_app/domain/tasks/task_models.dart';
 import 'package:personal_management_app/services/backup/encryption_backup_service.dart';

@@ -13,16 +13,13 @@ import 'package:personal_management_app/core/theme/daywell_theme.dart';
 import 'package:personal_management_app/data/database/app_database.dart';
 import 'package:personal_management_app/data/database/raw_database_recovery_exporter.dart';
 import 'package:personal_management_app/data/repositories/notes_repository.dart';
-import 'package:personal_management_app/domain/notes/note_contracts.dart';
 import 'package:personal_management_app/domain/notes/note_document_codec.dart';
-import 'package:personal_management_app/domain/notes/note_models.dart';
 import 'package:personal_management_app/main.dart';
 import 'package:personal_management_app/services/export/note_markdown_io_service.dart';
 import 'package:personal_management_app/ui/app_state.dart';
 import 'package:personal_management_app/ui/screens/notes_view.dart';
 import 'package:personal_management_app/ui/shell/daywell_shell_routes.dart';
 import 'package:personal_management_app/ui/widgets/notes/appflowy_markdown_codec.dart';
-import 'package:personal_management_app/ui/widgets/shared_ui_widgets.dart';
 
 import 'support/sqlite_test_helper.dart';
 
@@ -653,12 +650,12 @@ void main() {
         await tester.binding.handlePopRoute();
         await _settle(tester);
 
-        final afterBack =
-            await tester.runAsync(() => db.getNotes()) ?? const <Note>[];
+        final repo = DriftNotesRepository(db);
         final persistedAfterBack =
-            afterBack.firstWhere((n) => n.id == source.id);
+            await tester.runAsync(() => repo.getNoteById(source.id));
+        expect(persistedAfterBack, isNotNull);
         expect(
-          NoteDocumentCodec.toPlainText(persistedAfterBack.content),
+          NoteDocumentCodec.toPlainText(persistedAfterBack!.content),
           contains('Edited before back'),
         );
 
@@ -675,8 +672,7 @@ void main() {
         await tester.tap(find.text('Open Destination Note'));
         await _settle(tester);
 
-        final afterLink = await tester
-            .runAsync(() => state.notesController.state.findById(source.id));
+        final afterLink = state.notesController.state.findById(source.id);
         expect(
           NoteDocumentCodec.toPlainText(afterLink!.content),
           contains('Edited before internal link'),
@@ -694,7 +690,6 @@ void main() {
         shellController.selectTab(DaywellTabId.today);
         await _settle(tester);
 
-        final repo = DriftNotesRepository(db);
         final persistedTarget =
             await tester.runAsync(() => repo.getNoteById(target.id));
         expect(
@@ -1072,7 +1067,7 @@ void main() {
         final docsDir = Directory(p.join(tempDir.path, 'docs'))..createSync();
         final supportDir = Directory(p.join(tempDir.path, 'support'))
           ..createSync();
-        final dbFile = File(p.join(supportDir.path, 'daywell_n64.sqlite'));
+        final dbFile = File(p.join(docsDir.path, 'daywell_n64.sqlite'));
         addTearDown(() {
           if (tempDir.existsSync()) {
             tempDir.deleteSync(recursive: true);
@@ -1084,7 +1079,7 @@ void main() {
           recoveryExporter: RawDatabaseRecoveryExporter(
             documentsDirProvider: () async => docsDir,
             supportDirProvider: () async => supportDir,
-            databaseFileProvider: () async => dbFile,
+            dbFileName: 'daywell_n64.sqlite',
           ),
           notificationService: _NoOpNotificationService(),
         );

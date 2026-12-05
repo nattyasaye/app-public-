@@ -11,9 +11,7 @@ import 'package:personal_management_app/application/notes/notes_controller.dart'
 import 'package:personal_management_app/core/theme/daywell_theme.dart';
 import 'package:personal_management_app/data/database/app_database.dart';
 import 'package:personal_management_app/data/repositories/notes_repository.dart';
-import 'package:personal_management_app/domain/notes/note_contracts.dart';
 import 'package:personal_management_app/domain/notes/note_document_codec.dart';
-import 'package:personal_management_app/domain/notes/note_models.dart';
 import 'package:personal_management_app/ui/screens/notes_view.dart';
 import 'package:personal_management_app/ui/widgets/notes/appflowy_markdown_codec.dart';
 import 'package:personal_management_app/ui/widgets/notes/daywell_appflowy_note_editor.dart';
@@ -715,7 +713,7 @@ void main() {
         await tester.pumpAndSettle();
 
         final archived = await tester.runAsync(() async {
-          await data.ctrl.loadNotes(includeArchived: true);
+          await data.ctrl.loadNotes();
           return data.ctrl.state.findById('note-toolbar-test');
         });
         expect(archived?.isArchived, isTrue);
