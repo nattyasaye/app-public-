@@ -16,12 +16,13 @@ Future<void> _replaceAppFlowyBody(
   final editor = tester.widget<AppFlowyEditor>(find.byType(AppFlowyEditor));
   final editorState = editor.editorState;
   final nextDoc = DaywellAppFlowyMarkdownCodec.decode(markdown);
+  final existingNodes = editorState.document.root.children.toList();
+  final nodes = nextDoc.root.children.toList();
   final tx = editorState.transaction;
-  for (final node in editorState.document.root.children.toList().reversed) {
+  tx.insertNodes(<int>[0], nodes);
+  for (final node in existingNodes.reversed) {
     tx.deleteNode(node);
   }
-  final nodes = nextDoc.root.children.toList();
-  tx.insertNodes(<int>[0], nodes);
   await editorState.apply(tx);
   await tester.pump();
 }

@@ -3937,6 +3937,34 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
     }
   }
 
+  bool _isLayoutOnlyTableMeasurementTransaction(Transaction transaction) {
+    final ops = transaction.operations;
+    if (ops.isEmpty) return false;
+    for (final op in ops) {
+      if (op is! UpdateOperation || op.attributes.isEmpty) {
+        return false;
+      }
+      final node = _editorState.document.nodeAtPath(op.path);
+      if (node == null) {
+        return false;
+      }
+      final String allowedKey;
+      if (node.type == TableCellBlockKeys.type) {
+        allowedKey = TableCellBlockKeys.height;
+      } else if (node.type == TableBlockKeys.type) {
+        allowedKey = TableBlockKeys.colsHeight;
+      } else {
+        return false;
+      }
+      for (final key in op.attributes.keys) {
+        if (key != allowedKey) {
+          return false;
+        }
+      }
+    }
+    return true;
+  }
+
   void _handleEditorTransaction(EditorTransactionValue event) {
     if (_isDisposed || _isApplyingProgrammaticContentEdit) return;
     if (event.$1 != TransactionTime.after || event.$2.operations.isEmpty) {
@@ -3944,6 +3972,10 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
     }
     final encodedJson = DaywellAppFlowyDocumentAdapter.encodeDocumentJson(
         _editorState.document);
+    if (_isLayoutOnlyTableMeasurementTransaction(event.$2)) {
+      _lastNormalizedEditorDocumentJson = encodedJson;
+      return;
+    }
     final nextSnapshot =
         DaywellAppFlowyEditorCommands.inspectSelection(_editorState);
     if (encodedJson != _lastNormalizedEditorDocumentJson) {
