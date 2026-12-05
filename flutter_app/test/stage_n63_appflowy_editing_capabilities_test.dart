@@ -264,8 +264,8 @@ void main() {
           [
             '1. First',
             '2. Second',
-            '  1. Nested A',
-            '  2. Nested B',
+            '   1. Nested A',
+            '   2. Nested B',
             '3. Third',
           ].join('\n'),
         );
@@ -487,13 +487,20 @@ void main() {
             contains('Task Status'),
           );
 
-          // Navigating backward from (0,0) exits cleanly to preceding paragraph
-          final prevCell = DaywellAppFlowyEditorCommands.navigateTableCell(
-            editorState,
-            forward: false,
-          );
-          await _pumpFrame(tester);
-          await prevCell;
+          // After removing the inserted row/col, cursor sits at (1,1);
+          // step backward to (0,0), then exit cleanly to preceding paragraph.
+          for (var step = 0; step < 3; step++) {
+            final prevCell = DaywellAppFlowyEditorCommands.navigateTableCell(
+              editorState,
+              forward: false,
+            );
+            await _pumpFrame(tester);
+            expect(await prevCell, isTrue);
+          }
+          snap = DaywellAppFlowyEditorCommands.inspectSelection(editorState);
+          expect(snap.inTable, isTrue);
+          expect(snap.tableRowIndex, 0);
+          expect(snap.tableColIndex, 0);
           final exitTable = DaywellAppFlowyEditorCommands.navigateTableCell(
             editorState,
             forward: false,
@@ -757,7 +764,9 @@ void main() {
         );
 
         // Interactive checklist toggles in Read mode and persists via autosave
-        await tester.tap(find.byType(Checkbox).first);
+        final completeTodoButton = find.byTooltip('Mark item complete');
+        expect(completeTodoButton, findsOneWidget);
+        await tester.tap(completeTodoButton);
         await tester.pump(const Duration(milliseconds: 650));
         await tester.pumpAndSettle();
         expect(
@@ -787,10 +796,16 @@ void main() {
         expect(find.byTooltip('Remove internal link'), findsOneWidget);
 
         // Unlink and Undo back to preserve target link, then navigate directly to Active Target
-        await tester.tap(find.byTooltip('Remove internal link'));
+        final removeLinkButton = find.byTooltip('Remove internal link');
+        await tester.ensureVisible(removeLinkButton);
+        await tester.pump();
+        await tester.tap(removeLinkButton);
         await tester.pump();
         expect(find.text('Open Active Target'), findsNothing);
-        await tester.tap(find.byTooltip('Undo'));
+        final undoButton = find.byTooltip('Undo');
+        await tester.ensureVisible(undoButton);
+        await tester.pump();
+        await tester.tap(undoButton);
         await tester.pump();
         expect(find.text('Open Active Target'), findsOneWidget);
 
@@ -803,7 +818,10 @@ void main() {
         );
         await tester.pump();
         await tableSelection;
-        await tester.tap(find.byTooltip('Insert table'));
+        final insertTableButton = find.byTooltip('Insert table');
+        await tester.ensureVisible(insertTableButton);
+        await tester.pump();
+        await tester.tap(insertTableButton);
         await tester.pump(const Duration(milliseconds: 650));
         await tester.pumpAndSettle();
 

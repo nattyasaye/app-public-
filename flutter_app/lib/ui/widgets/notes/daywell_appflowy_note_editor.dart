@@ -2550,7 +2550,7 @@ class DaywellAppFlowyEditorCommands {
     }
     if (!mutated) return;
     tx.afterSelection = selection;
-    await editorState.apply(tx);
+    await editorState.apply(tx, skipHistoryDebounce: true);
   }
 
   static Future<void> _toggleBlockType(

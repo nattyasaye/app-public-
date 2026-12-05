@@ -414,7 +414,10 @@ void main() {
         );
         await tester.pump();
         await codeSelection;
-        await tester.tap(find.byTooltip('Inline code'));
+        final inlineCodeButton = find.byTooltip('Inline code');
+        await tester.ensureVisible(inlineCodeButton);
+        await tester.pump();
+        await tester.tap(inlineCodeButton);
         await tester.pumpAndSettle();
         expect(
           DaywellAppFlowyMarkdownCodec.encode(editorState.document)
@@ -429,8 +432,11 @@ void main() {
         );
         await tester.pump();
         await todoSelection;
-        expect(find.text('Check item'), findsOneWidget);
-        await tester.tap(find.text('Check item'));
+        final checkItemChip = find.text('Check item');
+        expect(checkItemChip, findsOneWidget);
+        await tester.ensureVisible(checkItemChip);
+        await tester.pump();
+        await tester.tap(checkItemChip);
         await tester.pumpAndSettle();
         expect(find.text('Checked'), findsOneWidget);
 
@@ -450,7 +456,10 @@ void main() {
         );
         await tester.pump();
         await linkSelection;
-        await tester.tap(find.byTooltip('Internal note link'));
+        final internalLinkButton = find.byTooltip('Internal note link');
+        await tester.ensureVisible(internalLinkButton);
+        await tester.pump();
+        await tester.tap(internalLinkButton);
         await tester.pumpAndSettle();
         expect(
           DaywellAppFlowyMarkdownCodec.encode(editorState.document)
@@ -459,8 +468,11 @@ void main() {
         );
 
         // Edit-mode contextual jump chip opens Project Roadmap & flushes pending edits first
-        expect(find.text('Open Project Roadmap'), findsOneWidget);
-        await tester.tap(find.text('Open Project Roadmap'));
+        final openRoadmapChip = find.text('Open Project Roadmap');
+        expect(openRoadmapChip, findsOneWidget);
+        await tester.ensureVisible(openRoadmapChip);
+        await tester.pump();
+        await tester.tap(openRoadmapChip);
         await tester.pumpAndSettle();
 
         expect(
