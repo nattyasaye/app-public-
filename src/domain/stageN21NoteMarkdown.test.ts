@@ -302,9 +302,9 @@ describe('Stage N2.1 — Lightweight Markdown Parser & Preview Renderer', () => 
     assert.equal(emptyHtml.includes('note-markdown-preview-empty'), true);
   });
 
-  it('maintains Dart parser purity, token-only unified Flutter editor surface, and matching Flutter test coverage', () => {
-    const dartParser = fs.readFileSync(
-      path.join(repoRoot, 'flutter_app/lib/domain/notes/note_markdown.dart'),
+  it('maintains Dart domain codec purity, token-only unified Flutter editor surface, and matching Flutter test coverage', () => {
+    const dartDocumentCodec = fs.readFileSync(
+      path.join(repoRoot, 'flutter_app/lib/domain/notes/note_document_codec.dart'),
       'utf8'
     );
     const dartUnifiedEditor = fs.readFileSync(
@@ -331,8 +331,9 @@ describe('Stage N2.1 — Lightweight Markdown Parser & Preview Renderer', () => 
     );
 
     // Domain purity
-    assert.equal(dartParser.includes('package:flutter/'), false);
-    assert.equal(dartParser.includes('package:drift/'), false);
+    assert.equal(dartDocumentCodec.includes('package:flutter/'), false);
+    assert.equal(dartDocumentCodec.includes('package:drift/'), false);
+    assert.equal(dartDocumentCodec.includes('package:appflowy_editor/'), false);
 
     // UI token compliance
     assert.equal(/Color\(0x[0-9A-Fa-f]+\)/.test(dartUnifiedEditor), false);
@@ -342,8 +343,9 @@ describe('Stage N2.1 — Lightweight Markdown Parser & Preview Renderer', () => 
     assert.equal(webPreview.includes('dangerouslySetInnerHTML'), false);
     assert.equal(/#[0-9A-Fa-f]{3,8}\b/.test(webPreview), false);
 
-    // Flutter test reads the shared vectors and tests DaywellAppFlowyNoteEditor & NotesView
+    // Flutter test reads the shared vectors and tests NoteDocumentCodec, DaywellAppFlowyNoteEditor & NotesView
     assert.equal(dartTest.includes('note_markdown_vectors.json'), true);
+    assert.equal(dartTest.includes('NoteDocumentCodec'), true);
     assert.equal(dartTest.includes('DaywellAppFlowyNoteEditor'), true);
     assert.equal(dartTest.includes('NotesView'), true);
   });

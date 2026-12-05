@@ -9,10 +9,8 @@ import '../../core/theme/daywell_theme.dart';
 import '../../domain/calendar/calendar_models.dart';
 import '../../domain/notes/calendar_notes_helpers.dart';
 import '../../domain/notes/note_document_codec.dart';
-import '../../domain/notes/note_editor_formatting.dart';
 import '../../domain/notes/note_helpers.dart';
 import '../../domain/notes/note_links.dart';
-import '../../domain/notes/note_markdown.dart';
 import '../../domain/notes/note_models.dart';
 import '../../domain/notes/project_notes_helpers.dart';
 import '../../domain/notes/task_notes_helpers.dart';
@@ -38,6 +36,11 @@ typedef _NoteDraftSnapshot = ({
   String? projectId,
   String? linkedModule,
   String? linkedId,
+});
+
+typedef _NarrowEditorRouteEntry = ({
+  ModalRoute<void> route,
+  GlobalKey<_NoteEditorSurfaceState> editorKey,
 });
 
 String _formatFolderLabel(String category) {
@@ -215,8 +218,33 @@ class _NotesViewState extends State<NotesView> {
   bool _isWideLayout = false;
   final GlobalKey<_NoteEditorSurfaceState> _editorSurfaceKey =
       GlobalKey<_NoteEditorSurfaceState>();
-  GlobalKey<_NoteEditorSurfaceState>? _activeNarrowEditorKey;
-  ModalRoute<void>? _activeNarrowRoute;
+  final List<_NarrowEditorRouteEntry> _narrowEditorStack =
+      <_NarrowEditorRouteEntry>[];
+  int _narrowSwitchSeq = 0;
+  Future<void> _narrowOperationQueue = Future<void>.value();
+  bool _isNarrowOperationRunning = false;
+
+  _NarrowEditorRouteEntry? get _topActiveNarrowEntry {
+    for (var i = _narrowEditorStack.length - 1; i >= 0; i--) {
+      final entry = _narrowEditorStack[i];
+      if (entry.route.isActive && entry.route.isCurrent) {
+        return entry;
+      }
+    }
+    for (var i = _narrowEditorStack.length - 1; i >= 0; i--) {
+      final entry = _narrowEditorStack[i];
+      if (entry.route.isActive) {
+        return entry;
+      }
+    }
+    return null;
+  }
+
+  GlobalKey<_NoteEditorSurfaceState>? get _activeNarrowEditorKey =>
+      _topActiveNarrowEntry?.editorKey;
+
+  ModalRoute<void>? get _activeNarrowRoute => _topActiveNarrowEntry?.route;
+
   final List<String> _sectionHistory = <String>['active'];
   bool _isPoppingSection = false;
   NotesController? _listeningNotesController;
@@ -298,21 +326,25 @@ class _NotesViewState extends State<NotesView> {
     bool closeActiveNarrowRoute = false,
   }) {
     _editorSurfaceKey.currentState?.discardPendingEditsForWideClose();
-    if (closeActiveNarrowRoute) {
-      _activeNarrowEditorKey?.currentState?.discardPendingEditsForWideClose();
-      final staleRoute = _activeNarrowRoute;
-      if (staleRoute != null && staleRoute.isActive) {
-        _activeNarrowRoute = null;
-        _activeNarrowEditorKey = null;
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (!mounted) return;
+    if (closeActiveNarrowRoute && _narrowEditorStack.isNotEmpty) {
+      final staleEntries = List<_NarrowEditorRouteEntry>.from(
+        _narrowEditorStack,
+      );
+      _narrowEditorStack.clear();
+      for (final entry in staleEntries) {
+        entry.editorKey.currentState?.discardPendingEditsForWideClose();
+      }
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        final navigator = Navigator.of(context);
+        for (final entry in staleEntries.reversed) {
           try {
-            if (staleRoute.isActive) {
-              Navigator.of(context).removeRoute(staleRoute);
+            if (entry.route.isActive) {
+              navigator.removeRoute(entry.route);
             }
           } catch (_) {}
-        });
-      }
+        }
+      });
     }
     if (_searchController.text != ctrl.state.searchQuery) {
       _searchController.text = ctrl.state.searchQuery;
@@ -427,9 +459,17 @@ class _NotesViewState extends State<NotesView> {
       wideOk = await wideSurface.flushPendingSaves();
     }
     var narrowOk = true;
-    final narrowSurface = _activeNarrowEditorKey?.currentState;
-    if (narrowSurface != null && !identical(narrowSurface, wideSurface)) {
-      narrowOk = await narrowSurface.flushPendingSaves();
+    for (final entry in List<_NarrowEditorRouteEntry>.from(
+      _narrowEditorStack.reversed,
+    )) {
+      if (!entry.route.isActive) continue;
+      final narrowSurface = entry.editorKey.currentState;
+      if (narrowSurface != null && !identical(narrowSurface, wideSurface)) {
+        final ok = await narrowSurface.flushPendingSaves();
+        if (!ok) {
+          narrowOk = false;
+        }
+      }
     }
     return wideOk && narrowOk;
   }
@@ -591,7 +631,7 @@ class _NotesViewState extends State<NotesView> {
       return;
     }
     _alignFiltersForNote(latest);
-    _openNarrowNoteEditor(latest, replaceActiveRoute: true);
+    await _openNarrowNoteEditor(latest, replaceActiveRoute: true);
   }
 
   void _scheduleNoteFocusIfNeeded() {
@@ -730,10 +770,11 @@ class _NotesViewState extends State<NotesView> {
     return completer.future;
   }
 
-  void _openNarrowNoteEditor(
+  void _pushNarrowRouteImmediate(
     NoteEntity? existingNote, {
-    bool replaceActiveRoute = false,
+    required bool replaceActiveRoute,
   }) {
+    if (!mounted) return;
     final activeCategoryFilter =
         widget.effectiveController.state.categoryFilter;
     final defaultNewCategory =
@@ -750,26 +791,132 @@ class _NotesViewState extends State<NotesView> {
         existingNote: existingNote,
         initialCategory: defaultNewCategory,
         editorSurfaceKey: surfaceKey,
+        onSelectInternalNote: (NoteEntity targetNote) =>
+            _openNarrowNoteEditor(targetNote),
       ),
     );
-    final previousRoute = _activeNarrowRoute;
-    _activeNarrowEditorKey = surfaceKey;
-    _activeNarrowRoute = route;
+    final previousEntry = _topActiveNarrowEntry;
+    final shouldReplace = replaceActiveRoute &&
+        previousEntry != null &&
+        previousEntry.route.isCurrent;
+    final newEntry = (route: route, editorKey: surfaceKey);
+
+    if (shouldReplace) {
+      final prevIdx = _narrowEditorStack.indexWhere(
+        (entry) => identical(entry.route, previousEntry.route),
+      );
+      if (prevIdx >= 0) {
+        _narrowEditorStack[prevIdx] = newEntry;
+      } else {
+        _narrowEditorStack.add(newEntry);
+      }
+    } else {
+      _narrowEditorStack.add(newEntry);
+    }
 
     final navigator = Navigator.of(context);
-    final Future<void> routeFuture =
-        (replaceActiveRoute && previousRoute != null && previousRoute.isCurrent)
-            ? navigator.pushReplacement<void, void>(route)
-            : navigator.push<void>(route);
+    final Future<void> routeFuture = shouldReplace
+        ? navigator.pushReplacement<void, void>(route)
+        : navigator.push<void>(route);
 
     unawaited(
       routeFuture.whenComplete(() {
-        if (identical(_activeNarrowRoute, route)) {
-          _activeNarrowRoute = null;
-          _activeNarrowEditorKey = null;
-        }
+        _narrowEditorStack.removeWhere(
+          (entry) => identical(entry.route, route),
+        );
       }),
     );
+  }
+
+  Future<void> _openNarrowNoteEditor(
+    NoteEntity? existingNote, {
+    bool replaceActiveRoute = false,
+  }) {
+    final currentTop = _topActiveNarrowEntry;
+    if (!_isNarrowOperationRunning && currentTop == null) {
+      if (existingNote != null && existingNote.isTrashed) {
+        _promptRestoreTrashedNote(existingNote);
+        return Future<void>.value();
+      }
+      _pushNarrowRouteImmediate(
+        existingNote,
+        replaceActiveRoute: replaceActiveRoute,
+      );
+      return Future<void>.value();
+    }
+
+    final seq = ++_narrowSwitchSeq;
+    final completer = Completer<void>();
+    final previousOp = _narrowOperationQueue;
+    _narrowOperationQueue = completer.future;
+
+    () async {
+      _isNarrowOperationRunning = true;
+      try {
+        await previousOp.catchError((Object _) {});
+        if (!mounted || seq != _narrowSwitchSeq) return;
+
+        if (existingNote != null && existingNote.isTrashed) {
+          _promptRestoreTrashedNote(existingNote);
+          return;
+        }
+
+        final activeEntry = _topActiveNarrowEntry;
+        final currentSurface = activeEntry?.editorKey.currentState;
+        if (activeEntry != null &&
+            activeEntry.route.isActive &&
+            currentSurface != null) {
+          if (existingNote == null &&
+              currentSurface.noteId == null &&
+              currentSurface.isNewBlankDraft) {
+            return;
+          }
+          if (existingNote != null &&
+              currentSurface.noteId == existingNote.id) {
+            return;
+          }
+          final flushed = await currentSurface.flushPendingSaves();
+          if (!mounted || seq != _narrowSwitchSeq) return;
+          if (!flushed) {
+            ScaffoldMessenger.of(context).clearSnackBars();
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text(
+                  'Could not save current note changes. Retry before switching notes.',
+                ),
+              ),
+            );
+            return;
+          }
+        }
+
+        final NoteEntity? resolvedNote;
+        if (existingNote == null) {
+          resolvedNote = null;
+        } else {
+          final fresh =
+              widget.effectiveController.state.findById(existingNote.id) ??
+                  existingNote;
+          if (fresh.isTrashed) {
+            _promptRestoreTrashedNote(fresh);
+            return;
+          }
+          resolvedNote = fresh;
+        }
+
+        _pushNarrowRouteImmediate(
+          resolvedNote,
+          replaceActiveRoute: replaceActiveRoute,
+        );
+      } finally {
+        _isNarrowOperationRunning = false;
+        if (!completer.isCompleted) {
+          completer.complete();
+        }
+      }
+    }();
+
+    return completer.future;
   }
 
   void _openNoteEditor([NoteEntity? existingNote]) {
@@ -785,7 +932,7 @@ class _NotesViewState extends State<NotesView> {
       );
       return;
     }
-    _openNarrowNoteEditor(existingNote);
+    unawaited(_openNarrowNoteEditor(existingNote));
   }
 
   void _promptRestoreTrashedNote(NoteEntity note) {
@@ -2604,6 +2751,7 @@ class _NoteEditorScreen extends StatelessWidget {
   final NoteEntity? existingNote;
   final String initialCategory;
   final Key? editorSurfaceKey;
+  final Future<void> Function(NoteEntity targetNote)? onSelectInternalNote;
 
   const _NoteEditorScreen({
     required this.controller,
@@ -2615,6 +2763,7 @@ class _NoteEditorScreen extends StatelessWidget {
     required this.existingNote,
     this.initialCategory = 'reflection',
     this.editorSurfaceKey,
+    this.onSelectInternalNote,
   });
 
   @override
@@ -2630,6 +2779,7 @@ class _NoteEditorScreen extends StatelessWidget {
       existingNote: existingNote,
       initialCategory: initialCategory,
       isEmbedded: false,
+      onSelectInternalNote: onSelectInternalNote,
     );
   }
 }
@@ -2702,6 +2852,7 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
   int _editRevision = 0;
   int _savedRevision = 0;
   Future<void> _savePipeline = Future<void>.value();
+  Future<bool>? _disposeSaveFuture;
   bool _isDisposed = false;
   bool _allowDiscardOnNextPop = false;
   bool _isHandlingPop = false;
@@ -3044,7 +3195,9 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
         .removeListener(_handleEditorSelectionChanged);
     if (_hasPendingChanges && !_allowDiscardOnNextPop) {
       final finalSnapshot = _captureSnapshot();
-      unawaited(_enqueueSaveSnapshot(finalSnapshot, fromDispose: true));
+      final future = _enqueueSaveSnapshot(finalSnapshot, fromDispose: true);
+      _disposeSaveFuture = future;
+      unawaited(future);
     }
     _titleController.dispose();
     _editorState.dispose();
@@ -3088,14 +3241,21 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
   Future<bool> _flushPendingSaves({bool fromDispose = false}) async {
     _autosaveTimer?.cancel();
     if (fromDispose) {
+      if (_allowDiscardOnNextPop) {
+        await _savePipeline.catchError((Object _) {});
+        return !_hasPendingChanges && _saveErrorMessage == null;
+      }
       if (!_hasPendingChanges) {
         await _savePipeline.catchError((Object _) {});
         return _saveErrorMessage == null;
       }
       final snapshot = _captureSnapshot();
-      return _enqueueSaveSnapshot(snapshot, fromDispose: true);
+      final future = _enqueueSaveSnapshot(snapshot, fromDispose: true);
+      _disposeSaveFuture = future;
+      return future;
     }
 
+    var lastEnqueueOk = true;
     var iterations = 0;
     while (!_isDisposed && _hasPendingChanges && iterations < 16) {
       iterations++;
@@ -3106,14 +3266,33 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
         fromDispose: false,
         allowCoalesce: false,
       );
+      lastEnqueueOk = ok;
       if (!ok) {
+        if (_isDisposed) {
+          break;
+        }
         return false;
       }
     }
-    if (!_hasPendingChanges) {
-      return true;
+
+    if (_isDisposed) {
+      final disposeFuture = _disposeSaveFuture;
+      if (disposeFuture != null) {
+        final disposeOk = await disposeFuture;
+        if (!disposeOk) {
+          return false;
+        }
+      } else {
+        await _savePipeline.catchError((Object _) {});
+        if (!lastEnqueueOk) {
+          return false;
+        }
+      }
+      return !_hasPendingChanges && _saveErrorMessage == null;
     }
-    return _saveErrorMessage == null;
+
+    await _savePipeline.catchError((Object _) {});
+    return !_hasPendingChanges && _saveErrorMessage == null;
   }
 
   Future<bool> _enqueueSaveSnapshot(
@@ -3159,11 +3338,10 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
       if (snapshot.revision > _savedRevision) {
         _savedRevision = snapshot.revision;
       }
+      _saveErrorMessage = null;
+      _saveStatus = _editRevision == _savedRevision ? 'Saved' : 'Saving...';
       if (!fromDispose && mounted && _editRevision == _savedRevision) {
-        setState(() {
-          _saveErrorMessage = null;
-          _saveStatus = 'Saved';
-        });
+        setState(() {});
       }
       return true;
     }
@@ -3185,11 +3363,10 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
       if (snapshot.revision > _savedRevision) {
         _savedRevision = snapshot.revision;
       }
+      _saveErrorMessage = null;
+      _saveStatus = _editRevision == _savedRevision ? 'Saved' : 'Saving...';
       if (!fromDispose && mounted) {
-        setState(() {
-          _saveErrorMessage = null;
-          _saveStatus = _editRevision == _savedRevision ? 'Saved' : 'Saving...';
-        });
+        setState(() {});
       }
       return true;
     }
@@ -3207,11 +3384,10 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
       final persisted = widget.controller.state.findById(created.id);
       if (persisted == null) {
         final err = widget.controller.state.errorMessage;
+        _saveStatus = 'Save failed';
+        _saveErrorMessage = err ?? 'Unable to save note.';
         if (!fromDispose && mounted) {
-          setState(() {
-            _saveStatus = 'Save failed';
-            _saveErrorMessage = err ?? 'Unable to save note.';
-          });
+          setState(() {});
         }
         return false;
       }
@@ -3235,11 +3411,10 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
         clearLink: snapshot.linkedModule == null || snapshot.linkedId == null,
       );
       if (!result.saved) {
+        _saveStatus = 'Save failed';
+        _saveErrorMessage = result.errorMessage ?? 'Unable to save note.';
         if (!fromDispose && mounted) {
-          setState(() {
-            _saveStatus = 'Save failed';
-            _saveErrorMessage = result.errorMessage ?? 'Unable to save note.';
-          });
+          setState(() {});
         }
         return false;
       }
@@ -3247,11 +3422,10 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
       _lastPersistedSignature = snapshotSignature;
     }
 
+    _saveErrorMessage = null;
+    _saveStatus = _editRevision == _savedRevision ? 'Saved' : 'Saving...';
     if (!fromDispose && mounted) {
-      setState(() {
-        _saveErrorMessage = null;
-        _saveStatus = _editRevision == _savedRevision ? 'Saved' : 'Saving...';
-      });
+      setState(() {});
     }
     return true;
   }
@@ -3825,7 +3999,7 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
 
   void _handleOpenExternalUrl(String safeUrl) {
     if (!mounted || _isDisposed) return;
-    final verified = NoteMarkdownParser.sanitizeUrl(safeUrl);
+    final verified = NoteDocumentCodec.sanitizeUrl(safeUrl);
     if (verified == null) return;
     ScaffoldMessenger.of(context).clearSnackBars();
     ScaffoldMessenger.of(context).showSnackBar(
@@ -6768,7 +6942,10 @@ class _NoteInternalLinkPickerSheetState
     final q = _query.trim().toLowerCase();
     final filtered = widget.notes.where((NoteEntity note) {
       if (q.isEmpty) return true;
-      final plain = NoteDocumentCodec.toPlainText(note.content).toLowerCase();
+      final plain = NoteDocumentCodec.toPlainText(note.content)
+          .replaceAll(RegExp(r'\s+'), ' ')
+          .trim()
+          .toLowerCase();
       return note.displayTitle.toLowerCase().contains(q) || plain.contains(q);
     }).toList();
     filtered.sort((NoteEntity a, NoteEntity b) {
@@ -6917,7 +7094,7 @@ class _NoteExternalLinkDialogState extends State<_NoteExternalLinkDialog> {
   }
 
   void _handleSave() {
-    final safeUrl = NoteMarkdownParser.sanitizeUrl(_urlCtrl.text);
+    final safeUrl = NoteDocumentCodec.sanitizeUrl(_urlCtrl.text);
     if (safeUrl == null) {
       setState(() {
         _urlError = 'Enter a valid http://, https://, or mailto: URL.';

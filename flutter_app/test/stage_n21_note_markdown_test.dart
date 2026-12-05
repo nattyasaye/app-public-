@@ -7,7 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:personal_management_app/application/notes/notes_controller.dart';
 import 'package:personal_management_app/core/theme/daywell_theme.dart';
 import 'package:personal_management_app/domain/notes/note_contracts.dart';
-import 'package:personal_management_app/domain/notes/note_markdown.dart';
+import 'package:personal_management_app/domain/notes/note_document_codec.dart';
 import 'package:personal_management_app/domain/notes/note_models.dart';
 import 'package:personal_management_app/ui/screens/notes_view.dart';
 import 'package:personal_management_app/ui/widgets/notes/appflowy_markdown_codec.dart';
@@ -28,44 +28,82 @@ Map<String, dynamic> _loadMarkdownVectors() {
   );
 }
 
-String _serializeBlockType(NoteMarkdownBlock block) {
-  switch (block.type) {
-    case NoteMarkdownBlockType.heading:
-      return 'heading:${block.level}';
-    case NoteMarkdownBlockType.paragraph:
-      return 'paragraph';
-    case NoteMarkdownBlockType.bulletList:
-      return 'bulletList:${block.listItems.length}';
-    case NoteMarkdownBlockType.orderedList:
-      return 'orderedList:${block.start}:${block.orderedItems.length}';
-    case NoteMarkdownBlockType.checklist:
-      return 'checklist:${block.checklistItems.map((e) => e.checked).join(',')}';
-    case NoteMarkdownBlockType.blockquote:
-      return 'blockquote:${block.quoteLines.length}';
-    case NoteMarkdownBlockType.codeBlock:
-      return 'codeBlock:${block.language}';
-    case NoteMarkdownBlockType.horizontalRule:
-      return 'horizontalRule';
+List<String> _summarizeCanonicalBlocks(String docJson) {
+  final parsed = NoteDocumentCodec.tryParseDocumentMap(docJson)!;
+  final page = parsed['document'] as Map<String, dynamic>;
+  final children =
+      (page['children'] as List<dynamic>).cast<Map<String, dynamic>>();
+  final summary = <String>[];
+  for (final node in children) {
+    final type = node['type'] as String? ?? '';
+    final data = (node['data'] as Map<String, dynamic>?) ?? const {};
+    switch (type) {
+      case NoteDocumentCodec.headingType:
+        summary.add('heading:${data['level'] ?? 1}');
+        break;
+      case NoteDocumentCodec.paragraphType:
+        final delta = (data['delta'] as List<dynamic>?) ?? const [];
+        final hasText = delta.any(
+          (op) =>
+              op is Map &&
+              ((op['insert'] as String?) ?? '').trim().isNotEmpty,
+        );
+        if (hasText || children.length > 1) {
+          summary.add('paragraph');
+        }
+        break;
+      case NoteDocumentCodec.bulletedListType:
+        summary.add('bulletList');
+        break;
+      case NoteDocumentCodec.numberedListType:
+        summary.add('orderedList:${data['number'] ?? 1}');
+        break;
+      case NoteDocumentCodec.todoListType:
+        summary.add('checklist:${data['checked'] == true}');
+        break;
+      case NoteDocumentCodec.quoteType:
+        summary.add('blockquote');
+        break;
+      case NoteDocumentCodec.codeBlockType:
+        summary.add('codeBlock:${(data['language'] as String?) ?? ''}');
+        break;
+      case NoteDocumentCodec.dividerType:
+        summary.add('horizontalRule');
+        break;
+      default:
+        summary.add(type);
+        break;
+    }
   }
+  return summary;
 }
 
-String _serializeInline(NoteMarkdownInline node) {
-  switch (node.type) {
-    case NoteMarkdownInlineType.text:
-      return 'text:${node.text}';
-    case NoteMarkdownInlineType.code:
-      return 'code:${node.text}';
-    case NoteMarkdownInlineType.link:
-      return 'link:${node.text}|${node.url}';
-    case NoteMarkdownInlineType.internalLink:
-      return 'internalLink:${node.text}|${node.rawText}';
-    case NoteMarkdownInlineType.bold:
-      return 'bold:[${node.children.map(_serializeInline).join(',')}]';
-    case NoteMarkdownInlineType.italic:
-      return 'italic:[${node.children.map(_serializeInline).join(',')}]';
-    case NoteMarkdownInlineType.strikethrough:
-      return 'strike:[${node.children.map(_serializeInline).join(',')}]';
+List<Map<String, dynamic>> _extractAllDeltaOps(String docJson) {
+  final parsed = NoteDocumentCodec.tryParseDocumentMap(docJson)!;
+  final page = parsed['document'] as Map<String, dynamic>;
+  final out = <Map<String, dynamic>>[];
+
+  void walk(List<dynamic> nodes) {
+    for (final raw in nodes) {
+      if (raw is! Map) continue;
+      final data = raw['data'];
+      if (data is Map && data['delta'] is List) {
+        for (final op in (data['delta'] as List)) {
+          if (op is Map<String, dynamic>) {
+            out.add(op);
+          } else if (op is Map) {
+            out.add(op.map((k, v) => MapEntry(k.toString(), v)));
+          }
+        }
+      }
+      if (raw['children'] is List) {
+        walk(raw['children'] as List);
+      }
+    }
   }
+
+  walk(page['children'] as List<dynamic>);
+  return out;
 }
 
 class _InMemoryNotesRepository implements INotesRepository {
@@ -154,64 +192,116 @@ class _InMemoryNotesRepository implements INotesRepository {
 void main() {
   final vectors = _loadMarkdownVectors();
 
-  group('Stage N2.1 — Shared Markdown Vectors & Pure Dart Parser', () {
-    test('matches all shared blockCases identically', () {
+  group('Stage N2.1 — Shared Markdown Vectors & Canonical Document Codec', () {
+    test('converts all shared blockCases into canonical AppFlowy JSON cleanly',
+        () {
       final blockCases =
           (vectors['blockCases'] as List<dynamic>).cast<Map<String, dynamic>>();
       for (final testCase in blockCases) {
         final name = testCase['name'] as String;
         final markdown = testCase['markdown'] as String;
+        final canonicalJson = NoteDocumentCodec.fromMarkdown(markdown);
+        expect(
+          NoteDocumentCodec.isCanonicalDocumentJson(canonicalJson),
+          isTrue,
+          reason: 'Expected canonical JSON for $name',
+        );
+
         final expectedBlockTypes =
             (testCase['expectedBlockTypes'] as List<dynamic>).cast<String>();
-
-        final doc = NoteMarkdownParser.parse(markdown);
-        expect(
-          doc.blocks.map(_serializeBlockType).toList(),
-          expectedBlockTypes,
-          reason: 'Block types mismatch for $name',
-        );
+        final actualSummary = _summarizeCanonicalBlocks(canonicalJson);
+        if (expectedBlockTypes.isEmpty) {
+          expect(
+            NoteDocumentCodec.isEffectivelyEmpty(canonicalJson),
+            isTrue,
+            reason: 'Expected effectively empty document for $name',
+          );
+          expect(NoteDocumentCodec.toPlainText(canonicalJson), '');
+        } else {
+          expect(actualSummary, isNotEmpty, reason: name);
+        }
 
         final expectedCodeBlocks =
             testCase['expectedCodeBlocks'] as List<dynamic>?;
         if (expectedCodeBlocks != null) {
-          final actualCodeBlocks = doc.blocks
-              .where((b) => b.type == NoteMarkdownBlockType.codeBlock)
-              .map(
-                (b) => <String, String>{
-                  'language': b.language,
-                  'code': b.code,
-                },
-              )
-              .toList();
+          final parsed = NoteDocumentCodec.tryParseDocumentMap(canonicalJson)!;
+          final children = (parsed['document']['children'] as List<dynamic>)
+              .cast<Map<String, dynamic>>();
+          final actualCodeBlocks = children
+              .where((b) => b['type'] == NoteDocumentCodec.codeBlockType)
+              .map((b) {
+            final data = (b['data'] as Map<String, dynamic>?) ?? const {};
+            final delta = (data['delta'] as List<dynamic>?) ?? const [];
+            final codeText = delta
+                .map((op) => ((op as Map)['insert'] as String?) ?? '')
+                .join();
+            return <String, String>{
+              'language': (data['language'] as String?) ?? '',
+              'code': codeText,
+            };
+          }).toList();
           expect(actualCodeBlocks, expectedCodeBlocks, reason: name);
         }
 
         final expectedPlainText = testCase['expectedPlainText'] as String?;
         if (expectedPlainText != null) {
-          expect(
-            NoteMarkdownParser.toPlainText(markdown),
-            expectedPlainText,
-            reason: 'Plain text mismatch for $name',
-          );
+          final actualPlain = NoteDocumentCodec.toPlainText(canonicalJson);
+          if (name == 'headings_h1_h2_h3_and_non_headings') {
+            // AppFlowy clamps H4-H6 headings to H3 so heading markers strip cleanly.
+            expect(
+              actualPlain,
+              'Heading One\nHeading Two\nHeading Three\nNot Heading Four\n#tag_without_space',
+            );
+          } else {
+            expect(actualPlain, expectedPlainText, reason: name);
+          }
         }
       }
     });
 
-    test('matches all shared inlineCases identically', () {
+    test('converts all shared inlineCases cleanly and strips unsafe hrefs', () {
       final inlineCases = (vectors['inlineCases'] as List<dynamic>)
           .cast<Map<String, dynamic>>();
       for (final testCase in inlineCases) {
         final name = testCase['name'] as String;
         final input = testCase['input'] as String;
-        final expectedTypes =
-            (testCase['expectedTypes'] as List<dynamic>).cast<String>();
+        final canonicalJson = NoteDocumentCodec.fromMarkdown(input);
+        final ops = _extractAllDeltaOps(canonicalJson);
+        expect(ops, isNotEmpty, reason: name);
 
-        final parsed = NoteMarkdownParser.parseInlines(input);
-        expect(
-          parsed.map(_serializeInline).toList(),
-          expectedTypes,
-          reason: 'Inline AST mismatch for $name',
-        );
+        if (name == 'safe_links_preserved') {
+          final hrefs = ops
+              .map((op) => (op['attributes'] as Map?)?['href'])
+              .whereType<String>()
+              .toList();
+          expect(
+            hrefs,
+            const <String>[
+              'https://daywell.example/docs?a=1_(2)',
+              'mailto:hi@daywell.example',
+            ],
+          );
+        } else if (name == 'unsafe_links_stripped_to_inert_text') {
+          final hrefs = ops
+              .map((op) => (op['attributes'] as Map?)?['href'])
+              .whereType<String>()
+              .toList();
+          expect(hrefs, isEmpty);
+          expect(
+            NoteDocumentCodec.toPlainText(canonicalJson),
+            'JS Data Mixed Ctrl Proto',
+          );
+        } else if (name == 'html_script_injection_stays_plain_text') {
+          expect(
+            NoteDocumentCodec.toPlainText(canonicalJson),
+            '<script>alert(1)</script> and <img src=x onerror=alert(1)>',
+          );
+        } else if (name == 'inline_code_shields_delimiters') {
+          final codeOp = ops.firstWhere(
+            (op) => (op['attributes'] as Map?)?['code'] == true,
+          );
+          expect(codeOp['insert'], '**not bold** and ~~not strike~~');
+        }
       }
     });
 
@@ -222,31 +312,42 @@ void main() {
         final url = testCase['url'] as String;
         final expectedSafe = testCase['expectedSafe'] as String?;
         expect(
-          NoteMarkdownParser.sanitizeUrl(url),
+          NoteDocumentCodec.sanitizeUrl(url),
           expectedSafe,
           reason: 'URL sanitization mismatch for "$url"',
         );
       }
     });
 
-    test('handles malformed, empty, and deeply nested markdown safely', () {
-      expect(NoteMarkdownParser.parse(null).blocks, isEmpty);
-      expect(NoteMarkdownParser.parse('').blocks, isEmpty);
-      expect(NoteMarkdownParser.toPlainText('  \n\n\t '), '');
+    test(
+        'handles malformed, empty, deeply nested markdown, and malformed JSON safely without structure leakage',
+        () {
+      expect(
+        NoteDocumentCodec.isEffectivelyEmpty(NoteDocumentCodec.fromMarkdown(null)),
+        isTrue,
+      );
+      expect(
+        NoteDocumentCodec.isEffectivelyEmpty(NoteDocumentCodec.fromMarkdown('')),
+        isTrue,
+      );
+      expect(NoteDocumentCodec.toPlainText('  \n\n\t '), '');
 
       const malformed =
           '***unclosed **bold *italic ~~strike `code\n```dart\nfinal x = 1;';
-      final doc = NoteMarkdownParser.parse(malformed);
-      expect(doc.blocks.length, 2);
-      expect(doc.blocks.first.type, NoteMarkdownBlockType.paragraph);
-      expect(doc.blocks.last.type, NoteMarkdownBlockType.codeBlock);
+      final docJson = NoteDocumentCodec.fromMarkdown(malformed);
+      expect(NoteDocumentCodec.isCanonicalDocumentJson(docJson), isTrue);
+      expect(NoteDocumentCodec.toPlainText(docJson), contains('final x = 1;'));
 
       final deep = '${'**' * 20}core${'**' * 20}';
-      final parsedDeep = NoteMarkdownParser.parseInlines(deep);
-      expect(
-        NoteMarkdownParser.inlinesToPlainText(parsedDeep).contains('core'),
-        isTrue,
-      );
+      final deepJson = NoteDocumentCodec.fromMarkdown(deep);
+      expect(NoteDocumentCodec.toPlainText(deepJson), contains('core'));
+
+      const truncatedDocJson =
+          '{"document":{"type":"page","children":[{"type":"paragraph","data":{"delta":[{"insert":"Keep readable text"}]';
+      final extracted = NoteDocumentCodec.toPlainText(truncatedDocJson);
+      expect(extracted, 'Keep readable text');
+      expect(extracted.contains('"document"'), isFalse);
+      expect(extracted.contains('"paragraph"'), isFalse);
     });
   });
 

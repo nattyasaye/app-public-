@@ -1,6 +1,5 @@
 import 'note_document_codec.dart';
 import 'note_helpers.dart';
-import 'note_markdown.dart';
 import 'note_models.dart';
 
 /// Pure domain internal note link (`[[Note Title]]`) resolution and backlink
@@ -85,94 +84,11 @@ class NoteLinksDomain {
     return trimmed.replaceAll(_multiWhitespaceRe, ' ').toLowerCase();
   }
 
-  static void _collectInternalLinksFromInlines(
-    List<NoteMarkdownInline> inlines,
-    List<ParsedNoteInternalLink> out,
-  ) {
-    for (final node in inlines) {
-      switch (node.type) {
-        case NoteMarkdownInlineType.internalLink:
-          final key = normalizeTitleKey(node.text);
-          if (key.isNotEmpty) {
-            out.add(
-              ParsedNoteInternalLink(
-                targetTitle: node.text,
-                rawText: node.rawText,
-                normalizedKey: key,
-              ),
-            );
-          }
-          break;
-        case NoteMarkdownInlineType.bold:
-        case NoteMarkdownInlineType.italic:
-        case NoteMarkdownInlineType.strikethrough:
-          _collectInternalLinksFromInlines(node.children, out);
-          break;
-        case NoteMarkdownInlineType.text:
-        case NoteMarkdownInlineType.code:
-        case NoteMarkdownInlineType.link:
-          break;
-      }
-    }
-  }
-
-  static bool _inlineListContainsTargetKey(
-    List<NoteMarkdownInline> inlines,
-    String targetKey,
-  ) {
-    final found = <ParsedNoteInternalLink>[];
-    _collectInternalLinksFromInlines(inlines, found);
-    return found.any((link) => link.normalizedKey == targetKey);
-  }
-
-  static void _collectFromDocument(
-    NoteMarkdownDocument doc,
-    List<ParsedNoteInternalLink> links,
-  ) {
-    for (final block in doc.blocks) {
-      switch (block.type) {
-        case NoteMarkdownBlockType.heading:
-        case NoteMarkdownBlockType.paragraph:
-          _collectInternalLinksFromInlines(block.inlines, links);
-          break;
-        case NoteMarkdownBlockType.bulletList:
-          for (final item in block.listItems) {
-            _collectInternalLinksFromInlines(item, links);
-          }
-          break;
-        case NoteMarkdownBlockType.orderedList:
-          for (final item in block.orderedItems) {
-            _collectInternalLinksFromInlines(item.inlines, links);
-          }
-          break;
-        case NoteMarkdownBlockType.checklist:
-          for (final item in block.checklistItems) {
-            _collectInternalLinksFromInlines(item.inlines, links);
-          }
-          break;
-        case NoteMarkdownBlockType.blockquote:
-          for (final line in block.quoteLines) {
-            _collectInternalLinksFromInlines(line, links);
-          }
-          break;
-        case NoteMarkdownBlockType.codeBlock:
-        case NoteMarkdownBlockType.horizontalRule:
-          break;
-      }
-    }
-  }
-
   /// Extracts all valid `[[Note Title]]` internal links from canonical
-  /// AppFlowy Document JSON or parsed Markdown outside inline code and fenced
-  /// code blocks.
+  /// AppFlowy Document JSON (or legacy Markdown normalized through
+  /// [NoteDocumentCodec]) outside inline code and fenced code blocks.
   static List<ParsedNoteInternalLink> extractInternalLinks(String? source) {
-    if (NoteDocumentCodec.isCanonicalDocumentJson(source)) {
-      return NoteDocumentCodec.extractInternalLinks(source);
-    }
-    final doc = NoteMarkdownParser.parse(source);
-    final links = <ParsedNoteInternalLink>[];
-    _collectFromDocument(doc, links);
-    return List<ParsedNoteInternalLink>.unmodifiable(links);
+    return NoteDocumentCodec.extractInternalLinks(source);
   }
 
   /// Resolves an internal link target dynamically against active notes only.
@@ -267,71 +183,6 @@ class NoteLinksDomain {
     );
   }
 
-  static String _truncateSnippet(String raw) {
-    final collapsed = raw.replaceAll(_multiWhitespaceRe, ' ').trim();
-    if (collapsed.isEmpty) return '';
-    if (collapsed.length <= _maxBacklinkSnippetLength) {
-      return collapsed;
-    }
-    return '${collapsed.substring(0, _maxBacklinkSnippetLength - 3).trimRight()}...';
-  }
-
-  static String _extractMatchingLineSnippet(
-    NoteMarkdownDocument doc,
-    String targetKey,
-    String fallbackContent,
-  ) {
-    final candidateInlineLists = <List<NoteMarkdownInline>>[];
-    for (final block in doc.blocks) {
-      switch (block.type) {
-        case NoteMarkdownBlockType.heading:
-        case NoteMarkdownBlockType.paragraph:
-          candidateInlineLists.add(block.inlines);
-          break;
-        case NoteMarkdownBlockType.bulletList:
-          candidateInlineLists.addAll(block.listItems);
-          break;
-        case NoteMarkdownBlockType.orderedList:
-          for (final item in block.orderedItems) {
-            candidateInlineLists.add(item.inlines);
-          }
-          break;
-        case NoteMarkdownBlockType.checklist:
-          for (final item in block.checklistItems) {
-            candidateInlineLists.add(item.inlines);
-          }
-          break;
-        case NoteMarkdownBlockType.blockquote:
-          candidateInlineLists.addAll(block.quoteLines);
-          break;
-        case NoteMarkdownBlockType.codeBlock:
-        case NoteMarkdownBlockType.horizontalRule:
-          break;
-      }
-    }
-
-    for (final inlineList in candidateInlineLists) {
-      if (!_inlineListContainsTargetKey(inlineList, targetKey)) continue;
-      final plain = NoteMarkdownParser.inlinesToPlainText(inlineList);
-      final subLines = plain
-          .split('\n')
-          .map((line) => line.trim())
-          .where((line) => line.isNotEmpty);
-      for (final subLine in subLines) {
-        if (subLine
-            .replaceAll(_multiWhitespaceRe, ' ')
-            .toLowerCase()
-            .contains(targetKey)) {
-          return _truncateSnippet(subLine);
-        }
-      }
-      final truncated = _truncateSnippet(plain);
-      if (truncated.isNotEmpty) return truncated;
-    }
-
-    return _truncateSnippet(NoteMarkdownParser.toPlainText(fallbackContent));
-  }
-
   /// Finds active notes containing at least one valid `[[Note Title]]` link
   /// referencing [targetNote]. Excludes self, archived, and trashed notes.
   static List<NoteBacklinkEntry> findBacklinks(
@@ -354,45 +205,23 @@ class NoteLinksDomain {
       if (seenIds.contains(candidate.id)) continue;
       if (!NoteDomainHelpers.isActive(candidate)) continue;
 
-      if (NoteDocumentCodec.isCanonicalDocumentJson(candidate.content)) {
-        final links = NoteDocumentCodec.extractInternalLinks(candidate.content);
-        final matchingCount =
-            links.where((link) => link.normalizedKey == targetKey).length;
-        if (matchingCount == 0) continue;
+      final links = NoteDocumentCodec.extractInternalLinks(candidate.content);
+      final matchingCount =
+          links.where((link) => link.normalizedKey == targetKey).length;
+      if (matchingCount == 0) continue;
 
-        seenIds.add(candidate.id);
-        backlinks.add(
-          NoteBacklinkEntry(
-            note: candidate,
-            snippet: NoteDocumentCodec.extractBacklinkSnippet(
-              candidate.content,
-              targetKey,
-              maxLength: _maxBacklinkSnippetLength,
-            ),
-            linkCount: matchingCount,
+      seenIds.add(candidate.id);
+      backlinks.add(
+        NoteBacklinkEntry(
+          note: candidate,
+          snippet: NoteDocumentCodec.extractBacklinkSnippet(
+            candidate.content,
+            targetKey,
+            maxLength: _maxBacklinkSnippetLength,
           ),
-        );
-      } else {
-        final doc = NoteMarkdownParser.parse(candidate.content);
-        final links = <ParsedNoteInternalLink>[];
-        _collectFromDocument(doc, links);
-        final matchingCount =
-            links.where((link) => link.normalizedKey == targetKey).length;
-        if (matchingCount == 0) continue;
-
-        seenIds.add(candidate.id);
-        backlinks.add(
-          NoteBacklinkEntry(
-            note: candidate,
-            snippet: _extractMatchingLineSnippet(
-              doc,
-              targetKey,
-              candidate.content,
-            ),
-            linkCount: matchingCount,
-          ),
-        );
-      }
+          linkCount: matchingCount,
+        ),
+      );
     }
 
     backlinks.sort(

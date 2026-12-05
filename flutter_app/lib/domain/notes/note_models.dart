@@ -204,3 +204,19 @@ class NoteEntity {
     );
   }
 }
+
+/// Supported formatting actions exposed in Daywell's Notes editor toolbar.
+enum NoteToolbarFormatAction {
+  heading2,
+  bold,
+  italic,
+  strikethrough,
+  bulletList,
+  numberedList,
+  checklist,
+  blockquote,
+  inlineCode,
+  codeBlock,
+  internalLink,
+}
+

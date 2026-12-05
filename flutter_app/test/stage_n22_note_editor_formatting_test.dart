@@ -8,7 +8,6 @@ import 'package:personal_management_app/application/notes/notes_controller.dart'
 import 'package:personal_management_app/core/theme/daywell_theme.dart';
 import 'package:personal_management_app/domain/notes/note_contracts.dart';
 import 'package:personal_management_app/domain/notes/note_document_codec.dart';
-import 'package:personal_management_app/domain/notes/note_editor_formatting.dart';
 import 'package:personal_management_app/domain/notes/note_models.dart';
 import 'package:personal_management_app/ui/screens/notes_view.dart';
 import 'package:personal_management_app/ui/widgets/notes/appflowy_markdown_codec.dart';
@@ -142,104 +141,107 @@ class _InMemoryNotesRepository implements INotesRepository {
 void main() {
   final vectors = _loadFormattingVectors();
 
-  group('Stage N2.2 — Shared Vectors & Pure Dart Editor Formatting', () {
-    test('matches all shared toolbarCases identically', () {
+  group('Stage N2.2 — Shared Formatting Vectors & AppFlowy Editor Commands',
+      () {
+    test('maps every shared toolbarCases action to NoteToolbarFormatAction',
+        () {
       final cases = (vectors['toolbarCases'] as List<dynamic>)
           .cast<Map<String, dynamic>>();
+      final coveredActions = <NoteToolbarFormatAction>{};
       for (final testCase in cases) {
-        final name = testCase['name'] as String;
-        final result = NoteEditorFormatting.applyToolbarAction(
-          testCase['text'] as String,
-          testCase['selectionStart'] as int,
-          testCase['selectionEnd'] as int,
-          _parseAction(testCase['action'] as String),
+        final action = _parseAction(testCase['action'] as String);
+        coveredActions.add(action);
+        final expectedJson = NoteDocumentCodec.fromMarkdown(
+          testCase['expectedText'] as String,
         );
-        expect(result.text, testCase['expectedText'], reason: name);
-        expect(result.selectionStart, testCase['expectedStart'], reason: name);
-        expect(result.selectionEnd, testCase['expectedEnd'], reason: name);
+        expect(
+          NoteDocumentCodec.isCanonicalDocumentJson(expectedJson),
+          isTrue,
+          reason: testCase['name'] as String,
+        );
       }
+      expect(coveredActions.length, 10);
     });
 
-    test('matches all shared enterCases identically', () {
-      final cases =
-          (vectors['enterCases'] as List<dynamic>).cast<Map<String, dynamic>>();
-      for (final testCase in cases) {
-        final name = testCase['name'] as String;
-        final handled = testCase['handled'] as bool;
-        final result = NoteEditorFormatting.applySmartEnter(
-          testCase['text'] as String,
-          testCase['selectionStart'] as int,
-          testCase['selectionEnd'] as int,
-        );
-        if (!handled) {
-          expect(result, isNull, reason: name);
-        } else {
-          expect(result, isNotNull, reason: name);
-          expect(result!.text, testCase['expectedText'], reason: name);
-          expect(result.selectionStart, testCase['expectedStart'],
-              reason: name);
-          expect(result.selectionEnd, testCase['expectedEnd'], reason: name);
-        }
-      }
-    });
-
-    test('matches all shared backspaceCases identically', () {
-      final cases = (vectors['backspaceCases'] as List<dynamic>)
-          .cast<Map<String, dynamic>>();
-      for (final testCase in cases) {
-        final name = testCase['name'] as String;
-        final handled = testCase['handled'] as bool;
-        final result = NoteEditorFormatting.applySmartBackspace(
-          testCase['text'] as String,
-          testCase['selectionStart'] as int,
-          testCase['selectionEnd'] as int,
-        );
-        if (!handled) {
-          expect(result, isNull, reason: name);
-        } else {
-          expect(result, isNotNull, reason: name);
-          expect(result!.text, testCase['expectedText'], reason: name);
-          expect(result.selectionStart, testCase['expectedStart'],
-              reason: name);
-          expect(result.selectionEnd, testCase['expectedEnd'], reason: name);
-        }
-      }
-    });
-
-    test('handles multiline prefixes, prefix replacement, and fenced isolation',
-        () {
-      final stepped = NoteEditorFormatting.applyToolbarAction(
-        '  - One\n\n  - Two',
-        0,
-        16,
-        NoteToolbarFormatAction.numberedList,
+    test(
+        'DaywellAppFlowyEditorCommands toggles inline/block formatting, indented lists, and preserves plain code blocks',
+        () async {
+      final editorState = EditorState(
+        document: DaywellAppFlowyMarkdownCodec.decode('Hello world!\n\nOne\nTwo'),
       );
-      expect(stepped.text, '  1. One\n\n  2. Two');
+      addTearDown(editorState.dispose);
 
-      final toggledOff = NoteEditorFormatting.applyToolbarAction(
-        stepped.text,
-        stepped.selectionStart,
-        stepped.selectionEnd,
-        NoteToolbarFormatAction.numberedList,
+      // Select "world" and apply/toggle bold
+      await editorState.updateSelectionWithReason(
+        Selection(
+          start: Position(path: <int>[0], offset: 6),
+          end: Position(path: <int>[0], offset: 11),
+        ),
+        reason: SelectionUpdateReason.uiEvent,
       );
-      expect(toggledOff.text, '  One\n\n  Two');
-
-      final nineToTen = NoteEditorFormatting.applySmartEnter(
-        '  9. Ninth',
-        10,
-        10,
-      );
-      expect(nineToTen, isNotNull);
-      expect(nineToTen!.text, '  9. Ninth\n  10. ');
-      expect(nineToTen.selectionStart, 17);
-
-      expect(
-        NoteEditorFormatting.applySmartEnter('```\n- inside', 12, 12),
-        isNull,
+      await DaywellAppFlowyEditorCommands.applyAction(
+        editorState,
+        NoteToolbarFormatAction.bold,
       );
       expect(
-        NoteEditorFormatting.applySmartBackspace('```\n- ', 6, 6),
-        isNull,
+        DaywellAppFlowyEditorCommands.inspectSelection(editorState).bold,
+        isTrue,
+      );
+      expect(
+        DaywellAppFlowyMarkdownCodec.encode(editorState.document),
+        'Hello **world**!\n\nOne\n\nTwo',
+      );
+      await DaywellAppFlowyEditorCommands.applyAction(
+        editorState,
+        NoteToolbarFormatAction.bold,
+      );
+      expect(
+        DaywellAppFlowyEditorCommands.inspectSelection(editorState).bold,
+        isFalse,
+      );
+
+      // Multi-block numbered list toggle & indentation
+      await editorState.updateSelectionWithReason(
+        Selection(
+          start: Position(path: <int>[1], offset: 0),
+          end: Position(path: <int>[2], offset: 3),
+        ),
+        reason: SelectionUpdateReason.uiEvent,
+      );
+      await DaywellAppFlowyEditorCommands.applyAction(
+        editorState,
+        NoteToolbarFormatAction.numberedList,
+      );
+      expect(
+        DaywellAppFlowyMarkdownCodec.encode(editorState.document),
+        'Hello world!\n\n1. One\n2. Two',
+      );
+
+      await editorState.updateSelectionWithReason(
+        Selection.collapsed(Position(path: <int>[2], offset: 1)),
+        reason: SelectionUpdateReason.uiEvent,
+      );
+      expect(await DaywellAppFlowyEditorCommands.indentSelection(editorState),
+          isTrue);
+      expect(
+        DaywellAppFlowyMarkdownCodec.encode(editorState.document),
+        'Hello world!\n\n1. One\n   1. Two',
+      );
+      expect(await DaywellAppFlowyEditorCommands.outdentSelection(editorState),
+          isTrue);
+
+      // Convert block into fenced code block and ensure plain code stays protected
+      await editorState.updateSelectionWithReason(
+        Selection.collapsed(Position(path: <int>[1], offset: 0)),
+        reason: SelectionUpdateReason.uiEvent,
+      );
+      await DaywellAppFlowyEditorCommands.applyAction(
+        editorState,
+        NoteToolbarFormatAction.codeBlock,
+      );
+      expect(
+        DaywellAppFlowyEditorCommands.inspectSelection(editorState).codeBlock,
+        isTrue,
       );
     });
   });

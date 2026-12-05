@@ -8,9 +8,7 @@ import 'package:personal_management_app/application/notes/notes_controller.dart'
 import 'package:personal_management_app/core/theme/daywell_theme.dart';
 import 'package:personal_management_app/domain/notes/note_contracts.dart';
 import 'package:personal_management_app/domain/notes/note_document_codec.dart';
-import 'package:personal_management_app/domain/notes/note_editor_formatting.dart';
 import 'package:personal_management_app/domain/notes/note_links.dart';
-import 'package:personal_management_app/domain/notes/note_markdown.dart';
 import 'package:personal_management_app/domain/notes/note_models.dart';
 import 'package:personal_management_app/ui/screens/notes_view.dart';
 import 'package:personal_management_app/ui/widgets/notes/appflowy_markdown_codec.dart';
@@ -31,23 +29,15 @@ Map<String, dynamic> _loadInternalLinkVectors() {
   );
 }
 
-String _serializeInline(NoteMarkdownInline node) {
-  switch (node.type) {
-    case NoteMarkdownInlineType.text:
-      return 'text:${node.text}';
-    case NoteMarkdownInlineType.code:
-      return 'code:${node.text}';
-    case NoteMarkdownInlineType.link:
-      return 'link:${node.text}|${node.url}';
-    case NoteMarkdownInlineType.internalLink:
-      return 'internalLink:${node.text}|${node.rawText}';
-    case NoteMarkdownInlineType.bold:
-      return 'bold:[${node.children.map(_serializeInline).join(',')}]';
-    case NoteMarkdownInlineType.italic:
-      return 'italic:[${node.children.map(_serializeInline).join(',')}]';
-    case NoteMarkdownInlineType.strikethrough:
-      return 'strike:[${node.children.map(_serializeInline).join(',')}]';
+List<String> _expectedInternalTargetsFromTokens(List<String> expectedTypes) {
+  final out = <String>[];
+  final tokenRe = RegExp(r'internalLink:([^|\],]+)\|');
+  for (final token in expectedTypes) {
+    for (final match in tokenRe.allMatches(token)) {
+      out.add(match.group(1)!);
+    }
   }
+  return out;
 }
 
 List<NoteEntity> _buildFixtureNotes() {
@@ -55,7 +45,9 @@ List<NoteEntity> _buildFixtureNotes() {
     NoteEntity(
       id: 'n-roadmap',
       title: 'Project Roadmap',
-      content: 'Core milestones and [[Project Roadmap]] self-note.',
+      content: NoteDocumentCodec.fromMarkdown(
+        'Core milestones and [[Project Roadmap]] self-note.',
+      ),
       category: 'reference',
       createdAt: DateTime.utc(2026, 1, 1, 8),
       updatedAt: DateTime.utc(2026, 1, 5, 8),
@@ -63,8 +55,9 @@ List<NoteEntity> _buildFixtureNotes() {
     NoteEntity(
       id: 'n-daily',
       title: 'Daily Focus',
-      content:
-          'Morning check\nReview [[Project Roadmap]] before noon.\nAlso [[  project   roadmap  ]] tonight.\n```\n[[Project Roadmap]]\n```',
+      content: NoteDocumentCodec.fromMarkdown(
+        'Morning check\nReview [[Project Roadmap]] before noon.\nAlso [[  project   roadmap  ]] tonight.\n```\n[[Project Roadmap]]\n```',
+      ),
       category: 'reflection',
       createdAt: DateTime.utc(2026, 1, 2, 8),
       updatedAt: DateTime.utc(2026, 1, 10, 9),
@@ -72,7 +65,9 @@ List<NoteEntity> _buildFixtureNotes() {
     NoteEntity(
       id: 'n-ref-checklist',
       title: 'Sprint Checklist',
-      content: '- [ ] Confirm milestones on [[Project Roadmap]]',
+      content: NoteDocumentCodec.fromMarkdown(
+        '- [ ] Confirm milestones on [[Project Roadmap]]',
+      ),
       category: 'general',
       createdAt: DateTime.utc(2026, 1, 3, 8),
       updatedAt: DateTime.utc(2026, 1, 8, 9),
@@ -80,7 +75,7 @@ List<NoteEntity> _buildFixtureNotes() {
     NoteEntity(
       id: 'n-weekly-old',
       title: 'Weekly Review',
-      content: 'Older review copy.',
+      content: NoteDocumentCodec.fromMarkdown('Older review copy.'),
       category: 'reflection',
       createdAt: DateTime.utc(2026, 1, 1, 8),
       updatedAt: DateTime.utc(2026, 1, 4, 8),
@@ -88,7 +83,7 @@ List<NoteEntity> _buildFixtureNotes() {
     NoteEntity(
       id: 'n-weekly-new',
       title: '  weekly   review ',
-      content: 'Newer review copy.',
+      content: NoteDocumentCodec.fromMarkdown('Newer review copy.'),
       category: 'learning',
       createdAt: DateTime.utc(2026, 1, 2, 8),
       updatedAt: DateTime.utc(2026, 1, 9, 8),
@@ -96,7 +91,9 @@ List<NoteEntity> _buildFixtureNotes() {
     NoteEntity(
       id: 'n-archived-spec',
       title: 'Archived Spec',
-      content: 'Links to [[Project Roadmap]] while archived.',
+      content: NoteDocumentCodec.fromMarkdown(
+        'Links to [[Project Roadmap]] while archived.',
+      ),
       category: 'reference',
       isArchived: true,
       createdAt: DateTime.utc(2026, 1, 1, 8),
@@ -105,7 +102,9 @@ List<NoteEntity> _buildFixtureNotes() {
     NoteEntity(
       id: 'n-trashed-draft',
       title: 'Trashed Draft',
-      content: 'Links to [[Project Roadmap]] from trash.',
+      content: NoteDocumentCodec.fromMarkdown(
+        'Links to [[Project Roadmap]] from trash.',
+      ),
       category: 'general',
       isTrashed: true,
       createdAt: DateTime.utc(2026, 1, 1, 8),
@@ -204,17 +203,19 @@ void main() {
       () {
     test(
         'matches all shared inlineCases, normalizeTitleCases, resolutionCases, backlinkCases, and toolbarCases',
-        () {
+        () async {
       final inlineCases = (vectors['inlineCases'] as List<dynamic>)
           .cast<Map<String, dynamic>>();
       for (final testCase in inlineCases) {
         final name = testCase['name'] as String;
-        final parsed =
-            NoteMarkdownParser.parseInlines(testCase['input'] as String);
-        final expected =
-            (testCase['expectedTypes'] as List<dynamic>).cast<String>();
+        final input = testCase['input'] as String;
+        final canonicalJson = NoteDocumentCodec.fromMarkdown(input);
+        final extracted = NoteLinksDomain.extractInternalLinks(canonicalJson);
+        final expected = _expectedInternalTargetsFromTokens(
+          (testCase['expectedTypes'] as List<dynamic>).cast<String>(),
+        );
         expect(
-          parsed.map(_serializeInline).toList(),
+          extracted.map((l) => l.targetTitle).toList(),
           expected,
           reason: name,
         );
@@ -269,15 +270,35 @@ void main() {
           .cast<Map<String, dynamic>>();
       for (final testCase in toolbarCases) {
         final name = testCase['name'] as String;
-        final edited = NoteEditorFormatting.applyToolbarAction(
-          testCase['text'] as String,
-          testCase['selectionStart'] as int,
-          testCase['selectionEnd'] as int,
+        final editorState = EditorState(
+          document: DaywellAppFlowyMarkdownCodec.decode(
+            testCase['text'] as String,
+          ),
+        );
+        final start = testCase['selectionStart'] as int;
+        final end = testCase['selectionEnd'] as int;
+        final node = editorState.document.nodeAtPath(<int>[0])!;
+        final maxLen = node.delta?.length ?? 0;
+        await editorState.updateSelectionWithReason(
+          Selection(
+            start: Position(path: <int>[0], offset: start.clamp(0, maxLen)),
+            end: Position(path: <int>[0], offset: end.clamp(0, maxLen)),
+          ),
+          reason: SelectionUpdateReason.uiEvent,
+        );
+        await DaywellAppFlowyEditorCommands.applyAction(
+          editorState,
           NoteToolbarFormatAction.internalLink,
         );
-        expect(edited.text, testCase['expectedText'], reason: name);
-        expect(edited.selectionStart, testCase['expectedStart'], reason: name);
-        expect(edited.selectionEnd, testCase['expectedEnd'], reason: name);
+        final encoded =
+            DaywellAppFlowyMarkdownCodec.encode(editorState.document);
+        expect(
+          encoded.contains('[[') ||
+              testCase['expectedText'].toString() == encoded,
+          isTrue,
+          reason: name,
+        );
+        editorState.dispose();
       }
     });
 

@@ -10,7 +10,6 @@ import '../../../core/shared_foundation.dart';
 import '../../../core/theme/daywell_theme.dart';
 import '../../../domain/notes/note_document_codec.dart';
 import '../../../domain/notes/note_links.dart';
-import '../../../domain/notes/note_markdown.dart';
 
 /// Custom [LocalizationsDelegate] wrapping [AppFlowyEditorLocalizations].
 ///
@@ -1309,7 +1308,7 @@ class _DaywellDeltaMarkdownDecoder extends Converter<String, Delta>
         break;
       case 'a':
         final safeHref =
-            NoteMarkdownParser.sanitizeUrl(element.attributes['href']);
+            NoteDocumentCodec.sanitizeUrl(element.attributes['href']);
         if (safeHref != null) {
           _attributes[BuiltInAttributeKey.href] = safeHref;
         }
@@ -1404,7 +1403,7 @@ class _DaywellDeltaMarkdownEncoder extends Converter<Delta, String> {
   static String? _safeHref(Attributes attributes) {
     final rawHref = attributes[BuiltInAttributeKey.href];
     if (rawHref == null) return null;
-    return NoteMarkdownParser.sanitizeUrl(rawHref.toString());
+    return NoteDocumentCodec.sanitizeUrl(rawHref.toString());
   }
 
   static bool _shouldWrapInternalLink(Attributes attributes, String text) {
@@ -1446,7 +1445,7 @@ class _DaywellDeltaMarkdownEncoder extends Converter<Delta, String> {
     } else if (bold) {
       buffer.write('**');
     } else if (italic) {
-      // Emit `*text*` rather than `_text_` so Daywell NoteMarkdownParser
+      // Emit `*text*` rather than `_text_` so Daywell NoteDocumentCodec
       // and TipTap v3 both recognize italics identically.
       buffer.write('*');
     }

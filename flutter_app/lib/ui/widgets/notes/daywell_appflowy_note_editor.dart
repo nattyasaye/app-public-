@@ -8,9 +8,7 @@ import 'package:flutter/material.dart';
 import '../../../core/shared_foundation.dart';
 import '../../../core/theme/daywell_theme.dart';
 import '../../../domain/notes/note_document_codec.dart';
-import '../../../domain/notes/note_editor_formatting.dart';
 import '../../../domain/notes/note_links.dart';
-import '../../../domain/notes/note_markdown.dart';
 import '../../../domain/notes/note_models.dart';
 import 'appflowy_markdown_codec.dart';
 
@@ -395,7 +393,7 @@ class _DaywellAppFlowyNoteEditorState extends State<DaywellAppFlowyNoteEditor> {
 
     final rawHref = text.attributes?[BuiltInAttributeKey.href];
     if (rawHref != null) {
-      final safeHref = NoteMarkdownParser.sanitizeUrl(rawHref.toString());
+      final safeHref = NoteDocumentCodec.sanitizeUrl(rawHref.toString());
       if (safeHref == null) {
         return TextSpan(
           text: after.text ?? text.text,
@@ -870,7 +868,7 @@ class DaywellAppFlowyEditorCommands {
           )
         : null;
     final String? activeExternalUrl = externalLinkSpan != null
-        ? NoteMarkdownParser.sanitizeUrl(externalLinkSpan.value?.toString())
+        ? NoteDocumentCodec.sanitizeUrl(externalLinkSpan.value?.toString())
         : null;
     final String? activeExternalText =
         activeExternalUrl != null ? externalLinkSpan?.text : null;
@@ -1735,13 +1733,13 @@ class DaywellAppFlowyEditorCommands {
 
   /// Creates or updates a sanitized external hyperlink (`BuiltInAttributeKey.href`).
   ///
-  /// Strictly rejects unsafe or malformed URLs via [NoteMarkdownParser.sanitizeUrl].
+  /// Strictly rejects unsafe or malformed URLs via [NoteDocumentCodec.sanitizeUrl].
   static Future<bool> setOrUpdateExternalLink(
     EditorState editorState, {
     required String rawUrl,
     String? label,
   }) async {
-    final safeUrl = NoteMarkdownParser.sanitizeUrl(rawUrl);
+    final safeUrl = NoteDocumentCodec.sanitizeUrl(rawUrl);
     if (safeUrl == null) return false;
 
     final selection = _ensureSelection(editorState);

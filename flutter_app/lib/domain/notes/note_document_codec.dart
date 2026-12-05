@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'package:markdown/markdown.dart' as md;
 
 import 'note_links.dart';
-import 'note_markdown.dart';
 
 /// Classification of raw persisted or imported note content inspected by
 /// [NoteDocumentCodec.inspectContent].
@@ -45,6 +44,17 @@ class NoteChecklistSummary {
   bool get hasChecklists => items.isNotEmpty;
 }
 
+/// Selection/cursor status for an active checklist block inside the editor.
+class NoteChecklistLineStatus {
+  final int lineIndex;
+  final bool checked;
+
+  const NoteChecklistLineStatus({
+    required this.lineIndex,
+    required this.checked,
+  });
+}
+
 /// Pure-Dart structural and capability inspection report for Note content.
 class NoteDocumentInspection {
   final NoteDocumentFormatKind format;
@@ -84,9 +94,8 @@ class NoteDocumentInspection {
 /// Daywell Notes (Stage N6.1+).
 ///
 /// Strict domain-layer isolation: depends ONLY on `dart:convert`,
-/// `package:markdown`, and pure-Dart sibling helpers (`note_links.dart`,
-/// `note_markdown.dart`) — zero Flutter, Drift SQLite, or `appflowy_editor`
-/// imports.
+/// `package:markdown`, and pure-Dart sibling `note_links.dart` — zero
+/// Flutter, Drift SQLite, or `appflowy_editor` imports.
 ///
 /// Canonical persisted Notes body schema (SQLite v15+, compatible with
 /// `appflowy_editor ^6.2.0` `Document.fromJson` / `Document.toJson`):
@@ -128,14 +137,79 @@ class NoteDocumentCodec {
   static final RegExp _clampH4H6Re = RegExp(r'^( {0,3})#{4,6}([ \t]+.*)$');
   static final RegExp _taskMarkerRe =
       RegExp(r'^([ \t]*)[-*][ \t]+\[([ xX])\]([ \t]*.*)$');
-  static final RegExp _checklistToggleRe =
-      RegExp(r'^(\s*[-*][ \t]+\[)([ xX])(\](?:[ \t].*)?)$');
   static final RegExp _backslashInternalLinkRe =
       RegExp(r'\\\[\\\[([^\]\r\n]+?)\\\]\\\]');
   static final RegExp _internalLinkRe = RegExp(r'\[\[([^\]\r\n]+?)\]\]');
   static final RegExp _escapedSpecialsInLinkRe = RegExp(r'\\([\\`*_[\]~<>&])');
   static final RegExp _backtickRunRe = RegExp(r'`+');
   static final RegExp _multiWhitespaceRe = RegExp(r'\s+');
+  static final RegExp _whitespaceRe = RegExp(r'\s');
+  static final RegExp _schemeRe = RegExp(r'^[a-z][a-z0-9+.-]*$');
+  static final RegExp _authorityDelimRe = RegExp(r'[/?#]');
+  static final RegExp _mailtoForbiddenRe = RegExp(r'''[<>"']''');
+  static final RegExp _insertJsonLiteralRe = RegExp(
+    r'"insert"\s*:\s*("(?:\\.|[^"\\])*")',
+  );
+  static const Set<String> _allowedUrlSchemes = <String>{
+    'http',
+    'https',
+    'mailto',
+  };
+
+  static bool _hasControlChars(String value) {
+    for (var i = 0; i < value.length; i++) {
+      final code = value.codeUnitAt(i);
+      if (code <= 0x1f || code == 0x7f) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /// Validates a link URL using a strict fail-closed scheme allowlist.
+  /// Permits only explicit `http:`, `https:`, and `mailto:` URLs with no control
+  /// characters or whitespace. Returns null for unsafe or malformed URLs.
+  static String? sanitizeUrl(String? rawUrl) {
+    if (rawUrl == null) return null;
+    final trimmed = rawUrl.trim();
+    if (trimmed.isEmpty ||
+        _hasControlChars(trimmed) ||
+        _whitespaceRe.hasMatch(trimmed)) {
+      return null;
+    }
+    if (trimmed.startsWith('//')) {
+      return null;
+    }
+    final colonIdx = trimmed.indexOf(':');
+    if (colonIdx <= 0) {
+      return null;
+    }
+    final scheme = trimmed.substring(0, colonIdx).toLowerCase();
+    if (!_schemeRe.hasMatch(scheme) || !_allowedUrlSchemes.contains(scheme)) {
+      return null;
+    }
+
+    if (scheme == 'http' || scheme == 'https') {
+      final prefix = '$scheme://';
+      if (!trimmed.toLowerCase().startsWith(prefix)) {
+        return null;
+      }
+      final rest = trimmed.substring(prefix.length);
+      final authorityEnd = rest.indexOf(_authorityDelimRe);
+      final authority =
+          authorityEnd == -1 ? rest : rest.substring(0, authorityEnd);
+      if (authority.isEmpty || authority.startsWith('@')) {
+        return null;
+      }
+      return trimmed;
+    }
+
+    final target = trimmed.substring('mailto:'.length);
+    if (target.isEmpty || _mailtoForbiddenRe.hasMatch(target)) {
+      return null;
+    }
+    return trimmed;
+  }
 
   /// Canonical blank AppFlowy document map (`type: 'page'` with one empty paragraph).
   static Map<String, dynamic> blankDocumentMap() {
@@ -907,6 +981,10 @@ class NoteDocumentCodec {
     }
     final parsed = tryParseDocumentMap(rawContent);
     if (parsed == null) {
+      final trimmed = rawContent.trim();
+      if (_looksLikeDocumentJsonPayload(trimmed)) {
+        return _extractInsertTextFromMalformedDocumentPayload(trimmed);
+      }
       return rawContent;
     }
     final page = parsed[rootDocumentKey] as Map<String, dynamic>;
@@ -1197,7 +1275,7 @@ class NoteDocumentCodec {
   static String? _safeHref(Map<String, dynamic> attrs) {
     final rawHref = attrs['href'];
     if (rawHref == null) return null;
-    return NoteMarkdownParser.sanitizeUrl(rawHref.toString());
+    return sanitizeUrl(rawHref.toString());
   }
 
   static bool _shouldWrapInternalLink(Map<String, dynamic> attrs, String text) {
@@ -1422,19 +1500,105 @@ class NoteDocumentCodec {
   /// JSON or legacy Markdown without leaking JSON structure keys (`document`,
   /// `page`, `paragraph`, `delta`, `type`, `table/cell`) or Markdown markers.
   static String toPlainText(String? rawContent) {
-    if (rawContent == null || rawContent.isEmpty) {
+    if (rawContent == null || rawContent.trim().isEmpty) {
       return '';
     }
     final parsed = tryParseDocumentMap(rawContent);
-    if (parsed == null) {
-      return NoteMarkdownParser.toPlainText(rawContent);
+    if (parsed != null) {
+      return _plainTextFromDocumentMap(parsed);
     }
+    final trimmed = rawContent.trim();
+    if (_looksLikeDocumentJsonPayload(trimmed)) {
+      return _extractInsertTextFromMalformedDocumentPayload(trimmed);
+    }
+    final normalizedMap = tryParseDocumentMap(fromMarkdown(rawContent));
+    if (normalizedMap == null) {
+      return '';
+    }
+    return _plainTextFromDocumentMap(normalizedMap);
+  }
+
+  static String _plainTextFromDocumentMap(Map<String, dynamic> parsed) {
     final page = parsed[rootDocumentKey] as Map<String, dynamic>;
     final children =
         (page['children'] as List<dynamic>).cast<Map<String, dynamic>>();
     final parts = <String>[];
     _collectPlainTextParts(children, parts);
     return parts.join('\n');
+  }
+
+  static String _extractInsertTextFromMalformedDocumentPayload(String trimmed) {
+    final parts = <String>[];
+    try {
+      final decoded = jsonDecode(trimmed);
+      _collectDeltaInsertTextRecursively(decoded, parts);
+      return parts.join('\n');
+    } catch (_) {
+      for (final match in _insertJsonLiteralRe.allMatches(trimmed)) {
+        final rawLiteral = match.group(1);
+        if (rawLiteral == null) continue;
+        try {
+          final decoded = jsonDecode(rawLiteral);
+          if (decoded is String && decoded.trim().isNotEmpty) {
+            parts.add(decoded.trim());
+          }
+        } catch (_) {
+          // Skip incomplete or invalid JSON string fragment.
+        }
+      }
+      return parts.join('\n');
+    }
+  }
+
+  static void _collectDeltaInsertTextRecursively(
+    dynamic value,
+    List<String> parts,
+  ) {
+    if (value is List) {
+      for (final item in value) {
+        _collectDeltaInsertTextRecursively(item, parts);
+      }
+      return;
+    }
+    if (value is! Map) {
+      return;
+    }
+
+    final rawDelta = value['delta'];
+    if (rawDelta is List) {
+      final deltaBuf = StringBuffer();
+      for (final rawOp in rawDelta) {
+        if (rawOp is Map) {
+          final insertVal = rawOp['insert'];
+          if (insertVal is String) {
+            deltaBuf.write(insertVal);
+          }
+        }
+      }
+      final extracted = deltaBuf.toString().trim();
+      if (extracted.isNotEmpty) {
+        parts.add(extracted);
+      }
+    }
+
+    for (final entry in value.entries) {
+      final key = entry.key;
+      if (key == 'delta' ||
+          key == 'type' ||
+          key == 'attributes' ||
+          key == 'level' ||
+          key == 'checked' ||
+          key == 'language' ||
+          key == 'colsLen' ||
+          key == 'rowsLen' ||
+          key == 'colDefaultWidth' ||
+          key == 'rowDefaultHeight' ||
+          key == 'colPosition' ||
+          key == 'rowPosition') {
+        continue;
+      }
+      _collectDeltaInsertTextRecursively(entry.value, parts);
+    }
   }
 
   static void _collectPlainTextParts(
@@ -1532,9 +1696,16 @@ class NoteDocumentCodec {
   /// Extracts all `[[Note Title]]` internal links from either canonical AppFlowy
   /// Document JSON or legacy Markdown outside code blocks and inline code.
   static List<ParsedNoteInternalLink> extractInternalLinks(String? rawContent) {
-    final parsed = tryParseDocumentMap(rawContent);
+    if (rawContent == null || rawContent.trim().isEmpty) {
+      return const <ParsedNoteInternalLink>[];
+    }
+    final direct = tryParseDocumentMap(rawContent);
+    if (direct == null && _looksLikeDocumentJsonPayload(rawContent.trim())) {
+      return const <ParsedNoteInternalLink>[];
+    }
+    final parsed = direct ?? tryParseDocumentMap(fromMarkdown(rawContent));
     if (parsed == null) {
-      return NoteLinksDomain.extractInternalLinks(rawContent);
+      return const <ParsedNoteInternalLink>[];
     }
     final page = parsed[rootDocumentKey] as Map<String, dynamic>;
     final children =
@@ -1633,12 +1804,19 @@ class NoteDocumentCodec {
     String normalizedTargetKey, {
     int maxLength = 110,
   }) {
-    final parsed = tryParseDocumentMap(rawContent);
-    if (parsed == null) {
+    if (rawContent == null || rawContent.trim().isEmpty) {
+      return '';
+    }
+    final direct = tryParseDocumentMap(rawContent);
+    if (direct == null && _looksLikeDocumentJsonPayload(rawContent.trim())) {
       return _truncateSnippet(
-        NoteMarkdownParser.toPlainText(rawContent),
+        _extractInsertTextFromMalformedDocumentPayload(rawContent.trim()),
         maxLength: maxLength,
       );
+    }
+    final parsed = direct ?? tryParseDocumentMap(fromMarkdown(rawContent));
+    if (parsed == null) {
+      return '';
     }
 
     final page = parsed[rootDocumentKey] as Map<String, dynamic>;
@@ -1670,7 +1848,10 @@ class NoteDocumentCodec {
       }
     }
 
-    return _truncateSnippet(toPlainText(rawContent), maxLength: maxLength);
+    return _truncateSnippet(
+      _plainTextFromDocumentMap(parsed),
+      maxLength: maxLength,
+    );
   }
 
   static void _collectMatchingBlockSnippets(
@@ -1706,25 +1887,21 @@ class NoteDocumentCodec {
   }
 
   /// Toggles the 0-based [checklistIndex]-th `todo_list` block in canonical
-  /// AppFlowy Document JSON (preserving all inline delta formatting, nested
-  /// lists, tables, code blocks, and document attributes), or falls back cleanly
-  /// for legacy Markdown inputs.
+  /// AppFlowy Document JSON (or legacy Markdown normalized into canonical JSON),
+  /// preserving all inline delta formatting, nested lists, tables, code blocks,
+  /// and document attributes.
   static ({String content, bool checked})? toggleChecklistAtIndex(
     String? rawContent,
     int checklistIndex,
   ) {
     if (rawContent == null || checklistIndex < 0) return null;
-    final parsed = tryParseDocumentMap(rawContent);
+    final direct = tryParseDocumentMap(rawContent);
+    if (direct == null && _looksLikeDocumentJsonPayload(rawContent.trim())) {
+      return null;
+    }
+    final parsed = direct ?? tryParseDocumentMap(fromMarkdown(rawContent));
     if (parsed == null) {
-      final lineIndex = _markdownLineIndexForChecklistIndex(
-        rawContent,
-        checklistIndex,
-      );
-      if (lineIndex == null) return null;
-      final toggled =
-          NoteMarkdownParser.toggleChecklistAtLine(rawContent, lineIndex);
-      if (toggled == null) return null;
-      return (content: toggled.text, checked: toggled.checked);
+      return null;
     }
 
     final page = parsed[rootDocumentKey] as Map<String, dynamic>;
@@ -1767,92 +1944,6 @@ class NoteDocumentCodec {
           counter,
         );
         if (hit != null) return hit;
-      }
-    }
-    return null;
-  }
-
-  /// Maps a Markdown checklist [lineIndex] (outside fenced code blocks) to its
-  /// 0-based depth-first checklist item index inside the equivalent document.
-  static int? checklistIndexForMarkdownLine(String markdown, int lineIndex) {
-    if (markdown.isEmpty || lineIndex < 0) return null;
-    final lf = markdown.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
-    final lines = lf.split('\n');
-    if (lineIndex >= lines.length) return null;
-
-    String? fenceChar;
-    var fenceLen = 0;
-    var checklistCount = 0;
-
-    for (var i = 0; i < lines.length; i++) {
-      final line = lines[i];
-      if (fenceChar == null) {
-        final fenceMatch = _fenceOpenRe.firstMatch(line);
-        if (fenceMatch != null) {
-          final marker = fenceMatch.group(1)!;
-          final rest = fenceMatch.group(2) ?? '';
-          if (marker[0] != '`' || !rest.contains('`')) {
-            fenceChar = marker[0];
-            fenceLen = marker.length;
-            if (i == lineIndex) return null;
-            continue;
-          }
-        }
-        final isTask = _checklistToggleRe.hasMatch(line);
-        if (i == lineIndex) {
-          return isTask ? checklistCount : null;
-        }
-        if (isTask) {
-          checklistCount += 1;
-        }
-      } else {
-        if (i == lineIndex) return null;
-        final closeRe = RegExp('^ {0,3}$fenceChar{$fenceLen,}\\s*\$');
-        if (closeRe.hasMatch(line)) {
-          fenceChar = null;
-          fenceLen = 0;
-        }
-      }
-    }
-    return null;
-  }
-
-  static int? _markdownLineIndexForChecklistIndex(
-    String markdown,
-    int checklistIndex,
-  ) {
-    if (markdown.isEmpty || checklistIndex < 0) return null;
-    final lf = markdown.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
-    final lines = lf.split('\n');
-    String? fenceChar;
-    var fenceLen = 0;
-    var seen = 0;
-
-    for (var i = 0; i < lines.length; i++) {
-      final line = lines[i];
-      if (fenceChar == null) {
-        final fenceMatch = _fenceOpenRe.firstMatch(line);
-        if (fenceMatch != null) {
-          final marker = fenceMatch.group(1)!;
-          final rest = fenceMatch.group(2) ?? '';
-          if (marker[0] != '`' || !rest.contains('`')) {
-            fenceChar = marker[0];
-            fenceLen = marker.length;
-            continue;
-          }
-        }
-        if (_checklistToggleRe.hasMatch(line)) {
-          if (seen == checklistIndex) {
-            return i;
-          }
-          seen += 1;
-        }
-      } else {
-        final closeRe = RegExp('^ {0,3}$fenceChar{$fenceLen,}\\s*\$');
-        if (closeRe.hasMatch(line)) {
-          fenceChar = null;
-          fenceLen = 0;
-        }
       }
     }
     return null;
@@ -2081,14 +2172,19 @@ class NoteDocumentCodec {
   }
 
   /// Extracts ordered checklist item states (`index`, `checked`, `text`,
-  /// `indentLevel`) from canonical AppFlowy Document JSON or legacy Markdown.
+  /// `indentLevel`) from canonical AppFlowy Document JSON (or legacy Markdown
+  /// normalized via [fromMarkdown]).
   static NoteChecklistSummary inspectChecklists(String? rawContent) {
     if (rawContent == null || rawContent.trim().isEmpty) {
       return const NoteChecklistSummary();
     }
-    final parsed = tryParseDocumentMap(rawContent);
+    final direct = tryParseDocumentMap(rawContent);
+    if (direct == null && _looksLikeDocumentJsonPayload(rawContent.trim())) {
+      return const NoteChecklistSummary();
+    }
+    final parsed = direct ?? tryParseDocumentMap(fromMarkdown(rawContent));
     if (parsed == null) {
-      return _inspectChecklistsInMarkdown(rawContent);
+      return const NoteChecklistSummary();
     }
 
     final page = parsed[rootDocumentKey] as Map<String, dynamic>;
@@ -2129,55 +2225,6 @@ class NoteDocumentCodec {
         );
       }
     }
-  }
-
-  static NoteChecklistSummary _inspectChecklistsInMarkdown(String markdown) {
-    final lf = markdown.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
-    final lines = lf.split('\n');
-    final items = <NoteChecklistItemState>[];
-    String? fenceChar;
-    var fenceLen = 0;
-
-    for (final line in lines) {
-      if (fenceChar == null) {
-        final fenceMatch = _fenceOpenRe.firstMatch(line);
-        if (fenceMatch != null) {
-          final marker = fenceMatch.group(1)!;
-          final rest = fenceMatch.group(2) ?? '';
-          if (marker[0] != '`' || !rest.contains('`')) {
-            fenceChar = marker[0];
-            fenceLen = marker.length;
-            continue;
-          }
-        }
-        final match = _checklistToggleRe.firstMatch(line);
-        if (match != null) {
-          final rawPrefix = match.group(1) ?? '';
-          final leadingSpaces =
-              rawPrefix.length - rawPrefix.trimLeft().length;
-          final checked = (match.group(2) ?? '').toLowerCase() == 'x';
-          final rest = (match.group(3) ?? '').replaceFirst(RegExp(r'^\]\s*'), '');
-          items.add(
-            NoteChecklistItemState(
-              index: items.length,
-              checked: checked,
-              text: rest,
-              indentLevel: leadingSpaces ~/ 2,
-            ),
-          );
-        }
-      } else {
-        final closeRe = RegExp('^ {0,3}$fenceChar{$fenceLen,}\\s*\$');
-        if (closeRe.hasMatch(line)) {
-          fenceChar = null;
-          fenceLen = 0;
-        }
-      }
-    }
-
-    return NoteChecklistSummary(
-      items: List<NoteChecklistItemState>.unmodifiable(items),
-    );
   }
 }
 
@@ -2296,7 +2343,7 @@ class _PureDeltaBuilder implements md.NodeVisitor {
         break;
       case 'a':
         final safeHref =
-            NoteMarkdownParser.sanitizeUrl(element.attributes['href']);
+            NoteDocumentCodec.sanitizeUrl(element.attributes['href']);
         if (safeHref != null) {
           _attributes['href'] = safeHref;
         }

@@ -243,8 +243,8 @@ describe('Stage N2.3 — Interactive Checklists', () => {
       path.join(repoRoot, 'src/components/notes/NoteMarkdownPreview.tsx'),
       'utf8'
     );
-    const dartParser = fs.readFileSync(
-      path.join(repoRoot, 'flutter_app/lib/domain/notes/note_markdown.dart'),
+    const dartDocumentCodec = fs.readFileSync(
+      path.join(repoRoot, 'flutter_app/lib/domain/notes/note_document_codec.dart'),
       'utf8'
     );
     const dartUnifiedEditor = fs.readFileSync(
@@ -280,8 +280,9 @@ describe('Stage N2.3 — Interactive Checklists', () => {
     assert.equal(webPreview.includes('Mark item incomplete'), true);
 
     // Dart purity & token hygiene
-    assert.equal(dartParser.includes('package:flutter/'), false);
-    assert.equal(dartParser.includes('package:drift/'), false);
+    assert.equal(dartDocumentCodec.includes('package:flutter/'), false);
+    assert.equal(dartDocumentCodec.includes('package:drift/'), false);
+    assert.equal(dartDocumentCodec.includes('package:appflowy_editor/'), false);
     assert.equal(/Color\(0x[0-9A-Fa-f]+\)/.test(dartUnifiedEditor), false);
     assert.equal(/Colors\.[a-zA-Z0-9_]+/.test(dartUnifiedEditor), false);
     assert.equal(/Color\(0x[0-9A-Fa-f]+\)/.test(dartCodec), false);
@@ -296,6 +297,7 @@ describe('Stage N2.3 — Interactive Checklists', () => {
 
     // Matching Flutter test covers vectors & NotesView widget interactions
     assert.equal(flutterTest.includes('note_checklist_vectors.json'), true);
+    assert.equal(flutterTest.includes('NoteDocumentCodec'), true);
     assert.equal(flutterTest.includes('DaywellAppFlowyNoteEditor'), true);
     assert.equal(flutterTest.includes('NotesView'), true);
   });

@@ -1,7 +1,6 @@
 import '../../core/date/shared_date.dart';
 import '../../core/shared_foundation_core.dart';
 import 'note_document_codec.dart';
-import 'note_markdown.dart';
 import 'note_models.dart';
 
 /// Pure domain helpers for Daywell Notes rules.
@@ -528,10 +527,6 @@ class NoteDomainHelpers {
     final query = rawQuery.trim().toLowerCase();
     if (query.isEmpty) return true;
     if (title.toLowerCase().contains(query)) return true;
-    final isCanonicalJson = NoteDocumentCodec.isCanonicalDocumentJson(content);
-    if (!isCanonicalJson && content.toLowerCase().contains(query)) {
-      return true;
-    }
     final plainContent = NoteDocumentCodec.toPlainText(content)
         .replaceAll(RegExp(r'\s+'), ' ')
         .trim()

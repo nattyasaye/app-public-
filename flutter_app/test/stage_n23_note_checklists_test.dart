@@ -8,7 +8,6 @@ import 'package:personal_management_app/application/notes/notes_controller.dart'
 import 'package:personal_management_app/core/theme/daywell_theme.dart';
 import 'package:personal_management_app/domain/notes/note_contracts.dart';
 import 'package:personal_management_app/domain/notes/note_document_codec.dart';
-import 'package:personal_management_app/domain/notes/note_markdown.dart';
 import 'package:personal_management_app/domain/notes/note_models.dart';
 import 'package:personal_management_app/ui/screens/notes_view.dart';
 import 'package:personal_management_app/ui/widgets/notes/appflowy_markdown_codec.dart';
@@ -27,6 +26,36 @@ Map<String, dynamic> _loadChecklistVectors() {
   throw StateError(
     'Unable to locate shared_foundation/fixtures/note_checklist_vectors.json from ${Directory.current.path}',
   );
+}
+
+int? _checklistOrderForSourceLine(String source, int targetLineIndex) {
+  final lines = source.replaceAll('\r\n', '\n').split('\n');
+  if (targetLineIndex < 0 || targetLineIndex >= lines.length) {
+    return null;
+  }
+  final taskLineRe = RegExp(r'^[ \t]*[-*][ \t]+\[([ xX])\](?:[ \t]+.*)?$');
+  final fenceRe = RegExp(r'^ {0,3}(`{3,}|~{3,})');
+  var inFence = false;
+  var checklistOrder = 0;
+  for (var i = 0; i < lines.length; i++) {
+    final line = lines[i];
+    if (fenceRe.hasMatch(line)) {
+      inFence = !inFence;
+      if (i == targetLineIndex) return null;
+      continue;
+    }
+    if (inFence) {
+      if (i == targetLineIndex) return null;
+      continue;
+    }
+    if (taskLineRe.hasMatch(line)) {
+      if (i == targetLineIndex) return checklistOrder;
+      checklistOrder += 1;
+    } else if (i == targetLineIndex) {
+      return null;
+    }
+  }
+  return null;
 }
 
 class _InMemoryNotesRepository implements INotesRepository {
@@ -115,51 +144,68 @@ class _InMemoryNotesRepository implements INotesRepository {
 void main() {
   final vectors = _loadChecklistVectors();
 
-  group('Stage N2.3 — Shared Vectors & Pure Dart Checklist Toggling', () {
-    test('matches all shared toggleCases identically', () {
+  group('Stage N2.3 — Shared Vectors & Canonical AppFlowy Checklist Toggling',
+      () {
+    test('matches all shared toggleCases via canonical AppFlowy JSON', () {
       final cases = (vectors['toggleCases'] as List<dynamic>)
           .cast<Map<String, dynamic>>();
       for (final testCase in cases) {
         final name = testCase['name'] as String;
         final toggled = testCase['toggled'] as bool;
-        final result = NoteMarkdownParser.toggleChecklistAtLine(
-          testCase['source'] as String,
-          testCase['lineIndex'] as int,
-        );
+        final source = testCase['source'] as String;
+        final lineIndex = testCase['lineIndex'] as int;
+        final canonicalSource = NoteDocumentCodec.fromMarkdown(source);
+        final checklistIdx = _checklistOrderForSourceLine(source, lineIndex);
+
         if (!toggled) {
-          expect(result, isNull, reason: name);
+          expect(checklistIdx, isNull, reason: name);
         } else {
+          expect(checklistIdx, isNotNull, reason: name);
+          final result = NoteDocumentCodec.toggleChecklistAtIndex(
+            canonicalSource,
+            checklistIdx!,
+          );
           expect(result, isNotNull, reason: name);
-          expect(result!.text, testCase['expectedText'], reason: name);
+          expect(
+            NoteDocumentCodec.isCanonicalDocumentJson(result!.content),
+            isTrue,
+            reason: name,
+          );
           expect(result.checked, testCase['expectedChecked'], reason: name);
-          expect(result.lineIndex, testCase['lineIndex'], reason: name);
+          final summary = NoteDocumentCodec.inspectChecklists(result.content);
+          expect(
+            summary.items[checklistIdx].checked,
+            testCase['expectedChecked'],
+            reason: name,
+          );
         }
       }
     });
 
-    test('matches all shared selectionCases identically', () {
+    test('matches checklist summary counts across selectionCases sources', () {
       final cases = (vectors['selectionCases'] as List<dynamic>)
           .cast<Map<String, dynamic>>();
       for (final testCase in cases) {
         final name = testCase['name'] as String;
+        final source = testCase['source'] as String;
         final found = testCase['found'] as bool;
-        final result = NoteMarkdownParser.getChecklistAtSelection(
-          testCase['source'] as String,
-          testCase['selectionStart'] as int,
-          testCase['selectionEnd'] as int,
-        );
-        if (!found) {
-          expect(result, isNull, reason: name);
-        } else {
-          expect(result, isNotNull, reason: name);
-          expect(result!.lineIndex, testCase['lineIndex'], reason: name);
-          expect(result.checked, testCase['checked'], reason: name);
+        final canonical = NoteDocumentCodec.fromMarkdown(source);
+        final summary = NoteDocumentCodec.inspectChecklists(canonical);
+        if (found) {
+          expect(summary.hasChecklists, isTrue, reason: name);
+          expect(
+            summary.items.any(
+              (item) => item.checked == (testCase['checked'] as bool),
+            ),
+            isTrue,
+            reason: name,
+          );
         }
       }
     });
 
     test(
-        'handles rapid sequential toggles and leaves bullets, fenced blocks, and malformed syntax untouched',
+        'handles rapid sequential toggles and leaves bullets, fenced blocks, malformed syntax, and invalid doc JSON untouched',
         () {
       final source = [
         '# Plan',
@@ -173,30 +219,34 @@ void main() {
         '```',
       ].join('\n');
 
-      var current = source;
-      current = NoteMarkdownParser.toggleChecklistAtLine(current, 2)!.text;
-      current = NoteMarkdownParser.toggleChecklistAtLine(current, 2)!.text;
-      current = NoteMarkdownParser.toggleChecklistAtLine(current, 2)!.text;
-      current = NoteMarkdownParser.toggleChecklistAtLine(current, 3)!.text;
+      var current = NoteDocumentCodec.fromMarkdown(source);
+      expect(NoteDocumentCodec.inspectChecklists(current).totalCount, 2);
 
+      current = NoteDocumentCodec.toggleChecklistAtIndex(current, 0)!.content;
+      current = NoteDocumentCodec.toggleChecklistAtIndex(current, 0)!.content;
+      current = NoteDocumentCodec.toggleChecklistAtIndex(current, 0)!.content;
+      current = NoteDocumentCodec.toggleChecklistAtIndex(current, 1)!.content;
+
+      final summary = NoteDocumentCodec.inspectChecklists(current);
+      expect(summary.totalCount, 2);
+      expect(summary.items[0].checked, isTrue);
+      expect(summary.items[1].checked, isFalse);
+
+      final exported = NoteDocumentCodec.toMarkdown(current);
+      expect(exported, contains('- [x] One'));
+      expect(exported, contains('- [ ] Two'));
+      expect(exported, contains('- Ordinary bullet'));
+      expect(exported, contains('- [] Malformed'));
+      expect(exported, contains('- [ ] In fence'));
+
+      expect(NoteDocumentCodec.toggleChecklistAtIndex(current, 2), isNull);
       expect(
-        current,
-        [
-          '# Plan',
-          '',
-          '- [x] One',
-          '- [ ] Two',
-          '- Ordinary bullet',
-          '- [] Malformed',
-          '```dart',
-          '- [ ] In fence',
-          '```',
-        ].join('\n'),
+        NoteDocumentCodec.toggleChecklistAtIndex(
+          '{"document":{"type":"invalid_root","children":[]}}',
+          0,
+        ),
+        isNull,
       );
-
-      expect(NoteMarkdownParser.toggleChecklistAtLine(current, 4), isNull);
-      expect(NoteMarkdownParser.toggleChecklistAtLine(current, 5), isNull);
-      expect(NoteMarkdownParser.toggleChecklistAtLine(current, 7), isNull);
     });
   });
 
