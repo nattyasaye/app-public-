@@ -385,11 +385,15 @@ void main() {
             .editorState;
 
         // On Intro block -> contextual button absent
-        await editorState.updateSelectionWithReason(
+        // In appflowy_editor 6.2.0, updateSelectionWithReason(uiEvent) completes
+        // its returned Future inside WidgetsBinding.addPostFrameCallback, so a
+        // frame must be pumped before awaiting it under FakeAsync.
+        final selectionUpdate = editorState.updateSelectionWithReason(
           Selection.collapsed(Position(path: <int>[0], offset: 2)),
           reason: SelectionUpdateReason.uiEvent,
         );
         await tester.pump();
+        await selectionUpdate;
         expect(find.text('Check item'), findsNothing);
         expect(find.text('Checked'), findsNothing);
 
