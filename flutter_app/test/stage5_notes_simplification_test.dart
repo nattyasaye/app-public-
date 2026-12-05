@@ -21,9 +21,7 @@ Future<void> _replaceAppFlowyBody(
     tx.deleteNode(node);
   }
   final nodes = nextDoc.root.children.toList();
-  for (var i = 0; i < nodes.length; i++) {
-    tx.insertNode(<int>[i], nodes[i]);
-  }
+  tx.insertNodes(<int>[0], nodes);
   await editorState.apply(tx);
   await tester.pump();
 }

@@ -4831,6 +4831,83 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
             ),
             child: Column(
               children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    SharedDesignTokens.spacingMd,
+                    2,
+                    SharedDesignTokens.spacingMd,
+                    2,
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          _isEditingBody
+                              ? 'Editing Rich Text'
+                              : 'Tap text to edit',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: DaywellTypography.caption(
+                            color: semantic.textMuted,
+                          ),
+                        ),
+                      ),
+                      if (_isEditingBody)
+                        Tooltip(
+                          message: 'Finish editing',
+                          child: TextButton.icon(
+                            onPressed: _exitBodyEditing,
+                            style: TextButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: SharedDesignTokens.spacingSm,
+                                vertical: SharedDesignTokens.spacingXs,
+                              ),
+                            ),
+                            icon: Icon(
+                              Icons.check_rounded,
+                              size: DaywellIconSize.xs,
+                              color: colorScheme.primary,
+                            ),
+                            label: Text(
+                              'Finish editing',
+                              style: DaywellTypography.label(
+                                color: colorScheme.primary,
+                              ),
+                            ),
+                          ),
+                        )
+                      else
+                        Tooltip(
+                          message: 'Edit text',
+                          child: TextButton.icon(
+                            onPressed: _enterBodyEditing,
+                            style: TextButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: SharedDesignTokens.spacingSm,
+                                vertical: SharedDesignTokens.spacingXs,
+                              ),
+                            ),
+                            icon: Icon(
+                              Icons.edit_outlined,
+                              size: DaywellIconSize.xs,
+                              color: colorScheme.primary,
+                            ),
+                            label: Text(
+                              'Edit text',
+                              style: DaywellTypography.label(
+                                color: colorScheme.primary,
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                const Divider(height: 1),
                 Expanded(
                   child: LayoutBuilder(
                     builder: (
@@ -5341,88 +5418,6 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
                                 ),
                               ),
                             const Divider(height: 1),
-                            Padding(
-                              padding: const EdgeInsets.fromLTRB(
-                                SharedDesignTokens.spacingMd,
-                                2,
-                                SharedDesignTokens.spacingMd,
-                                0,
-                              ),
-                              child: Row(
-                                children: [
-                                  Expanded(
-                                    child: Text(
-                                      _isEditingBody
-                                          ? 'Editing Rich Text'
-                                          : 'Tap text to edit',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: DaywellTypography.caption(
-                                        color: semantic.textMuted,
-                                      ),
-                                    ),
-                                  ),
-                                  if (_isEditingBody)
-                                    Tooltip(
-                                      message: 'Finish editing',
-                                      child: TextButton.icon(
-                                        onPressed: _exitBodyEditing,
-                                        style: TextButton.styleFrom(
-                                          visualDensity: VisualDensity.compact,
-                                          tapTargetSize:
-                                              MaterialTapTargetSize.shrinkWrap,
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal:
-                                                SharedDesignTokens.spacingSm,
-                                            vertical:
-                                                SharedDesignTokens.spacingXs,
-                                          ),
-                                        ),
-                                        icon: Icon(
-                                          Icons.check_rounded,
-                                          size: DaywellIconSize.xs,
-                                          color: colorScheme.primary,
-                                        ),
-                                        label: Text(
-                                          'Finish editing',
-                                          style: DaywellTypography.label(
-                                            color: colorScheme.primary,
-                                          ),
-                                        ),
-                                      ),
-                                    )
-                                  else
-                                    Tooltip(
-                                      message: 'Edit text',
-                                      child: TextButton.icon(
-                                        onPressed: _enterBodyEditing,
-                                        style: TextButton.styleFrom(
-                                          visualDensity: VisualDensity.compact,
-                                          tapTargetSize:
-                                              MaterialTapTargetSize.shrinkWrap,
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal:
-                                                SharedDesignTokens.spacingSm,
-                                            vertical:
-                                                SharedDesignTokens.spacingXs,
-                                          ),
-                                        ),
-                                        icon: Icon(
-                                          Icons.edit_outlined,
-                                          size: DaywellIconSize.xs,
-                                          color: colorScheme.primary,
-                                        ),
-                                        label: Text(
-                                          'Edit text',
-                                          style: DaywellTypography.label(
-                                            color: colorScheme.primary,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                ],
-                              ),
-                            ),
                             Builder(
                               builder: (BuildContext shortcutContext) {
                                 final editorSurface = DaywellAppFlowyNoteEditor(
