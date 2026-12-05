@@ -20,6 +20,7 @@ import 'package:personal_management_app/ui/app_state.dart';
 import 'package:personal_management_app/ui/screens/notes_view.dart';
 import 'package:personal_management_app/ui/shell/daywell_shell_routes.dart';
 import 'package:personal_management_app/ui/widgets/notes/appflowy_markdown_codec.dart';
+import 'package:personal_management_app/ui/widgets/notes/daywell_appflowy_note_editor.dart';
 
 import 'support/sqlite_test_helper.dart';
 
@@ -665,6 +666,17 @@ void main() {
           tester,
           'Edited before internal link [[Destination Note]]',
         );
+        final sourceEditorState = tester
+            .widget<AppFlowyEditor>(find.byType(AppFlowyEditor))
+            .editorState;
+        final linkSelection = sourceEditorState.updateSelectionWithReason(
+          DaywellAppFlowyEditorCommands.buildEndSelection(
+            sourceEditorState.document,
+          ),
+          reason: SelectionUpdateReason.uiEvent,
+        );
+        await tester.pump();
+        await linkSelection;
 
         final openDestinationChip = find.text('Open Destination Note');
         await tester.ensureVisible(openDestinationChip);
@@ -1173,9 +1185,17 @@ void main() {
         expect(restoreResult!.success, isTrue);
         await _settle(tester);
 
-        // Open editor must display restored Backup A text (NOT stale pre-restore draft or v2)
+        // Open editor must display restored Backup A text (NOT stale pre-restore draft or v2).
+        // Scope to DaywellAppFlowyNoteEditor because wide layout (1280x820) also displays
+        // the restored note's truncated preview snippet in the left-pane list card.
         expect(
-          find.textContaining('Version 1 from Backup A', findRichText: true),
+          find.descendant(
+            of: find.byType(DaywellAppFlowyNoteEditor),
+            matching: find.textContaining(
+              'Version 1 from Backup A',
+              findRichText: true,
+            ),
+          ),
           findsOneWidget,
         );
         expect(
@@ -1247,6 +1267,13 @@ void main() {
       (WidgetTester tester) async {
         final db = AppDatabase(NativeDatabase.memory());
         await db.ensureInitialized();
+        await db.into(db.projects).insert(
+              ProjectsCompanion.insert(
+                id: 'proj-42',
+                title: 'Metadata Test Project',
+                createdAt: DateTime.utc(2026, 1, 1),
+              ),
+            );
         final repo = DriftNotesRepository(db);
         final controller = NotesController(repository: repo);
 

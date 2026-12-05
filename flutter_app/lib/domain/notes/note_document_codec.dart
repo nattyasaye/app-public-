@@ -140,7 +140,7 @@ class NoteDocumentCodec {
   static final RegExp _fenceOpenRe = RegExp(r'^ {0,3}(`{3,}|~{3,})(.*)$');
   static final RegExp _clampH4H6Re = RegExp(r'^( {0,3})#{4,6}([ \t]+.*)$');
   static final RegExp _taskMarkerRe =
-      RegExp(r'^([ \t]*)[-*][ \t]+\[([ xX])\]([ \t]*.*)$');
+      RegExp(r'^([ \t]*)[-*][ \t]+\[([ xX])\]([ \t]+.*)?$');
   static final RegExp _backslashInternalLinkRe =
       RegExp(r'\\\[\\\[([^\]\r\n]+?)\\\]\\\]');
   static final RegExp _internalLinkRe = RegExp(r'\[\[([^\]\r\n]+?)\]\]');
@@ -527,7 +527,8 @@ class NoteDocumentCodec {
         final taskMatch = _taskMarkerRe.firstMatch(line);
         if (taskMatch != null) {
           final mark = taskMatch.group(2)!.toLowerCase() == 'x' ? 'x' : ' ';
-          out.add('${taskMatch.group(1)}- [$mark]${taskMatch.group(3)}');
+          final tail = taskMatch.group(3) ?? ' ';
+          out.add('${taskMatch.group(1)}- [$mark]$tail');
           continue;
         }
         out.add(line);

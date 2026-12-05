@@ -406,6 +406,7 @@ class _DaywellAppFlowyNoteEditorState extends State<DaywellAppFlowyNoteEditor> {
             disableSelectionService: !widget.editable,
             disableAutoScroll: !widget.editable,
             autoFocus: widget.editable && widget.autoFocus,
+            focusedSelection: widget.editorState.selection,
             editable: widget.editable,
           ),
         );

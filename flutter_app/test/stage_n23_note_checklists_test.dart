@@ -409,7 +409,10 @@ void main() {
         expect(find.text('Check item'), findsOneWidget);
 
         // Toggle via contextual Write toolbar button
-        await tester.tap(find.text('Check item'));
+        final checkItemChip = find.text('Check item');
+        await tester.ensureVisible(checkItemChip);
+        await tester.pump();
+        await tester.tap(checkItemChip);
         await tester.pump();
         expect(
           DaywellAppFlowyMarkdownCodec.encode(editorState.document),
