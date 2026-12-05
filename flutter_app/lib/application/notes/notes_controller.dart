@@ -22,7 +22,7 @@ class NotesController extends ChangeNotifier {
   final Future<List<String>> Function()? _loadCustomFolders;
   final Future<void> Function(List<String> folders)? _saveCustomFolders;
   NotesModuleState _state;
-  Future<void> _mutationQueue = Future<void>.value();
+  Future<void>? _mutationQueue;
   bool _isDisposed = false;
   int _reloadEpoch = 0;
 
@@ -40,16 +40,29 @@ class NotesController extends ChangeNotifier {
   int get reloadEpoch => _reloadEpoch;
 
   Future<T> _enqueue<T>(Future<T> Function() action) {
-    final completer = Completer<T>();
-    _mutationQueue = _mutationQueue.catchError((Object _) {}).then((_) async {
-      try {
-        final result = await action();
-        completer.complete(result);
-      } catch (error, stackTrace) {
-        completer.completeError(error, stackTrace);
-      }
-    });
-    return completer.future;
+    final previous = _mutationQueue;
+    final turnCompleted = Completer<void>();
+    final turnFuture = turnCompleted.future;
+    _mutationQueue = turnFuture;
+
+    Future<T> runAction() {
+      return Future<T>.sync(action).whenComplete(() {
+        if (!turnCompleted.isCompleted) {
+          turnCompleted.complete();
+        }
+        if (identical(_mutationQueue, turnFuture)) {
+          _mutationQueue = null;
+        }
+      });
+    }
+
+    if (previous == null) {
+      return runAction();
+    }
+    return previous.then(
+      (_) => runAction(),
+      onError: (Object _) => runAction(),
+    );
   }
 
   // --- Presentation / Filter Controls ---

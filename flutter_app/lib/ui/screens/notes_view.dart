@@ -2851,7 +2851,7 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
   String? _saveErrorMessage;
   int _editRevision = 0;
   int _savedRevision = 0;
-  Future<void> _savePipeline = Future<void>.value();
+  Future<void>? _savePipeline;
   Future<bool>? _disposeSaveFuture;
   bool _isDisposed = false;
   bool _allowDiscardOnNextPop = false;
@@ -3232,20 +3232,32 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
     if (scheduleTimer) {
       _autosaveTimer = Timer(
         const Duration(milliseconds: 600),
-        () => unawaited(_flushPendingSaves()),
+        _runDebouncedAutosave,
       );
     }
+  }
+
+  void _runDebouncedAutosave() {
+    if (_isDisposed || !_hasPendingChanges) return;
+    final snapshot = _captureSnapshot();
+    unawaited(_enqueueSaveSnapshot(snapshot, fromDispose: false));
+  }
+
+  Future<void> _awaitIdleSavePipeline() async {
+    final active = _savePipeline;
+    if (active == null) return;
+    await active.catchError((Object _) {});
   }
 
   Future<bool> _flushPendingSaves({bool fromDispose = false}) async {
     _autosaveTimer?.cancel();
     if (fromDispose) {
       if (_allowDiscardOnNextPop) {
-        await _savePipeline.catchError((Object _) {});
+        await _awaitIdleSavePipeline();
         return !_hasPendingChanges && _saveErrorMessage == null;
       }
       if (!_hasPendingChanges) {
-        await _savePipeline.catchError((Object _) {});
+        await _awaitIdleSavePipeline();
         return _saveErrorMessage == null;
       }
       final snapshot = _captureSnapshot();
@@ -3282,7 +3294,7 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
           return false;
         }
       } else {
-        await _savePipeline.catchError((Object _) {});
+        await _awaitIdleSavePipeline();
         if (!lastEnqueueOk) {
           return false;
         }
@@ -3290,7 +3302,7 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
       return !_hasPendingChanges && _saveErrorMessage == null;
     }
 
-    await _savePipeline.catchError((Object _) {});
+    await _awaitIdleSavePipeline();
     return !_hasPendingChanges && _saveErrorMessage == null;
   }
 
@@ -3299,23 +3311,37 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
     required bool fromDispose,
     bool allowCoalesce = true,
   }) {
-    final completer = Completer<bool>();
-    _savePipeline = _savePipeline.catchError((Object _) {}).then((_) async {
-      var ok = false;
+    final previous = _savePipeline;
+    final turnCompleted = Completer<void>();
+    final turnFuture = turnCompleted.future;
+    _savePipeline = turnFuture;
+
+    Future<bool> runSnapshot() async {
       try {
-        ok = await _persistSnapshot(
+        return await _persistSnapshot(
           snapshot,
           fromDispose: fromDispose,
           allowCoalesce: allowCoalesce,
         );
       } catch (_) {
-        ok = false;
+        return false;
+      } finally {
+        if (!turnCompleted.isCompleted) {
+          turnCompleted.complete();
+        }
+        if (identical(_savePipeline, turnFuture)) {
+          _savePipeline = null;
+        }
       }
-      if (!completer.isCompleted) {
-        completer.complete(ok);
-      }
-    });
-    return completer.future;
+    }
+
+    if (previous == null) {
+      return runSnapshot();
+    }
+    return previous.then(
+      (_) => runSnapshot(),
+      onError: (Object _) => runSnapshot(),
+    );
   }
 
   Future<bool> _persistSnapshot(
