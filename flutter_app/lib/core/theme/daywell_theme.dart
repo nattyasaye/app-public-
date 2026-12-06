@@ -109,12 +109,28 @@ class DaywellTheme {
         ? const DaywellSemanticColors.dark()
         : const DaywellSemanticColors.light();
     final textTheme = DaywellTypography.buildTextTheme(brightness);
-    final resolvedTextTheme = ThemeData(
-      useMaterial3: true,
-      brightness: brightness,
-      colorScheme: colorScheme,
-      textTheme: textTheme,
-    ).textTheme;
+    final typography = Typography.material2021(colorScheme: colorScheme);
+    final baseMaterialTextTheme = typography.englishLike.merge(
+      isDark ? typography.white : typography.black,
+    );
+    final mergedTextTheme = baseMaterialTextTheme.merge(textTheme);
+    final resolvedTextTheme = mergedTextTheme.copyWith(
+      displayLarge: mergedTextTheme.displayLarge?.copyWith(inherit: false),
+      displayMedium: mergedTextTheme.displayMedium?.copyWith(inherit: false),
+      displaySmall: mergedTextTheme.displaySmall?.copyWith(inherit: false),
+      headlineLarge: mergedTextTheme.headlineLarge?.copyWith(inherit: false),
+      headlineMedium: mergedTextTheme.headlineMedium?.copyWith(inherit: false),
+      headlineSmall: mergedTextTheme.headlineSmall?.copyWith(inherit: false),
+      titleLarge: mergedTextTheme.titleLarge?.copyWith(inherit: false),
+      titleMedium: mergedTextTheme.titleMedium?.copyWith(inherit: false),
+      titleSmall: mergedTextTheme.titleSmall?.copyWith(inherit: false),
+      bodyLarge: mergedTextTheme.bodyLarge?.copyWith(inherit: false),
+      bodyMedium: mergedTextTheme.bodyMedium?.copyWith(inherit: false),
+      bodySmall: mergedTextTheme.bodySmall?.copyWith(inherit: false),
+      labelLarge: mergedTextTheme.labelLarge?.copyWith(inherit: false),
+      labelMedium: mergedTextTheme.labelMedium?.copyWith(inherit: false),
+      labelSmall: mergedTextTheme.labelSmall?.copyWith(inherit: false),
+    );
 
     return ThemeData(
       useMaterial3: true,
