@@ -1,4 +1,8 @@
 @import "tailwindcss";
+@source not "../flutter_app";
+@source not "../design_assets";
+@source not "../docs";
+@source not "../public";
 @import "./styles/daywellTokens.css";
 @custom-variant dark (&:where(.dark, .dark *));
 

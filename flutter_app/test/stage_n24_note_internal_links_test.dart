@@ -454,20 +454,23 @@ void main() {
           findsOneWidget,
         );
 
-        // Enter inline editing and verify Internal note link toolbar button inserts [[]]
+        // Enter inline editing and verify consolidated Link note button opens picker when collapsed
         await tester.tap(find.text('Edit text'));
         await tester.pumpAndSettle();
-        final internalLinkButton = find.byTooltip('Internal note link');
+        final internalLinkButton = find.byTooltip('Link note');
         await tester.ensureVisible(internalLinkButton);
         await tester.pump();
         await tester.tap(internalLinkButton);
+        await tester.pumpAndSettle();
+        expect(find.text('Link Existing Note'), findsOneWidget);
+        await tester.tap(find.text('Daily Focus').last);
         await tester.pumpAndSettle();
         final sprintEditor = tester
             .widget<AppFlowyEditor>(find.byType(AppFlowyEditor))
             .editorState;
         final updatedBody =
             DaywellAppFlowyMarkdownCodec.encode(sprintEditor.document);
-        expect(updatedBody.contains('[[]]'), isTrue);
+        expect(updatedBody.contains('[[Daily Focus]]'), isTrue);
       },
     );
   });

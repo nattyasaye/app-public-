@@ -118,6 +118,7 @@ class DaywellAppFlowyNoteEditor extends StatefulWidget {
   final String placeholderText;
   final String emptyReadMessage;
   final bool autoFocus;
+  final int focusRequestToken;
   final EdgeInsets? padding;
   final List<NoteEntity>? notes;
   final FutureOr<void> Function(Node node)? onToggleTodoNode;
@@ -127,6 +128,7 @@ class DaywellAppFlowyNoteEditor extends StatefulWidget {
   final ValueChanged<String>? onMissingInternalLink;
   final ValueChanged<String>? onOpenExternalUrl;
   final VoidCallback? onTapBodyToEdit;
+  final VoidCallback? onEditableSurfaceTapped;
   final double? viewportHeight;
 
   const DaywellAppFlowyNoteEditor({
@@ -137,6 +139,7 @@ class DaywellAppFlowyNoteEditor extends StatefulWidget {
     this.emptyReadMessage =
         'Nothing written yet. Tap Edit text to start writing.',
     this.autoFocus = false,
+    this.focusRequestToken = 0,
     this.padding,
     this.notes,
     this.onToggleTodoNode,
@@ -145,6 +148,7 @@ class DaywellAppFlowyNoteEditor extends StatefulWidget {
     this.onMissingInternalLink,
     this.onOpenExternalUrl,
     this.onTapBodyToEdit,
+    this.onEditableSurfaceTapped,
     this.viewportHeight,
   });
 
@@ -158,6 +162,17 @@ class _DaywellAppFlowyNoteEditorState extends State<DaywellAppFlowyNoteEditor> {
   final Map<String, TapGestureRecognizer> _externalLinkRecognizers =
       <String, TapGestureRecognizer>{};
   late EditorScrollController _editorScrollController;
+  late FocusScopeNode _editorFocusScopeNode;
+  int _activationTicket = 0;
+  int? _activePointerId;
+  Offset? _pointerDownPosition;
+  bool _pointerMovedBeyondSlop = false;
+  bool _handledBlankCanvasTap = false;
+
+  bool get _isMobilePlatform =>
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.android ||
+          defaultTargetPlatform == TargetPlatform.iOS);
 
   EditorScrollController _createScrollController(EditorState editorState) {
     // AppFlowy Editor 6.2.0 registers an unremovable local `updateVisibleRange`
@@ -173,27 +188,64 @@ class _DaywellAppFlowyNoteEditorState extends State<DaywellAppFlowyNoteEditor> {
     );
   }
 
+  FocusScopeNode _createFocusScopeNode() {
+    return FocusScopeNode(
+      debugLabel: 'daywell_note_editor_scope',
+      canRequestFocus: widget.editable,
+    );
+  }
+
   @override
   void initState() {
     super.initState();
     _editorScrollController = _createScrollController(widget.editorState);
+    _editorFocusScopeNode = _createFocusScopeNode();
+    if (widget.editable && (widget.autoFocus || widget.focusRequestToken > 0)) {
+      _scheduleActivateEditorSession();
+    }
   }
 
   @override
   void didUpdateWidget(covariant DaywellAppFlowyNoteEditor oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (!identical(oldWidget.editorState, widget.editorState)) {
+      _activationTicket++;
+      _releaseEditorFocusAndKeyboard(oldWidget.editorState);
       _editorScrollController.dispose();
       _editorScrollController = _createScrollController(widget.editorState);
       _disposeRecognizers();
+      final oldFocusScopeNode = _editorFocusScopeNode;
+      oldFocusScopeNode.unfocus();
+      _editorFocusScopeNode = _createFocusScopeNode();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        oldFocusScopeNode.dispose();
+      });
+      if (widget.editable &&
+          (widget.autoFocus || widget.focusRequestToken > 0)) {
+        _scheduleActivateEditorSession();
+      }
     } else if (oldWidget.editable != widget.editable) {
       _disposeRecognizers();
+      _editorFocusScopeNode.canRequestFocus = widget.editable;
+      if (widget.editable) {
+        _scheduleActivateEditorSession();
+      } else {
+        _activationTicket++;
+        _releaseEditorFocusAndKeyboard(widget.editorState);
+      }
+    } else if (widget.editable &&
+        (widget.focusRequestToken != oldWidget.focusRequestToken ||
+            (widget.autoFocus && !oldWidget.autoFocus))) {
+      _scheduleActivateEditorSession();
     }
   }
 
   @override
   void dispose() {
+    _activationTicket++;
     _disposeRecognizers();
+    _releaseEditorFocusAndKeyboard(widget.editorState);
+    _editorFocusScopeNode.dispose();
     _editorScrollController.dispose();
     super.dispose();
   }
@@ -203,6 +255,179 @@ class _DaywellAppFlowyNoteEditorState extends State<DaywellAppFlowyNoteEditor> {
       recognizer.dispose();
     }
     _externalLinkRecognizers.clear();
+  }
+
+  void _releaseEditorFocusAndKeyboard(EditorState editorState) {
+    if (!editorState.isDisposed) {
+      final keyboardService = editorState.service.keyboardService;
+      if (keyboardService != null) {
+        try {
+          keyboardService.closeKeyboard();
+        } on UnimplementedError catch (_) {
+          // Mobile-only on some desktop AppFlowy implementations.
+        }
+        keyboardService.disable();
+      }
+    }
+    _editorFocusScopeNode.unfocus();
+  }
+
+  void _focusEditorDescendant() {
+    if (!mounted || !widget.editable) return;
+    _editorFocusScopeNode.canRequestFocus = true;
+    final currentFocus = FocusManager.instance.primaryFocus;
+    if (currentFocus != null &&
+        _editorFocusScopeNode.descendants.contains(currentFocus)) {
+      return;
+    }
+    final focusedChild = _editorFocusScopeNode.focusedChild;
+    if (focusedChild != null && focusedChild.canRequestFocus) {
+      focusedChild.requestFocus();
+      return;
+    }
+    for (final child in _editorFocusScopeNode.descendants) {
+      if (child is! FocusScopeNode && child.canRequestFocus) {
+        child.requestFocus();
+        return;
+      }
+    }
+    _editorFocusScopeNode.requestFocus();
+  }
+
+  void _scheduleActivateEditorSession({
+    Selection? preferredSelection,
+    bool preserveExistingSelection = true,
+  }) {
+    final ticket = ++_activationTicket;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted ||
+          ticket != _activationTicket ||
+          !widget.editable ||
+          widget.editorState.isDisposed) {
+        return;
+      }
+      _activateEditorSessionNow(
+        preferredSelection: preferredSelection,
+        preserveExistingSelection: preserveExistingSelection,
+      );
+    });
+  }
+
+  void _activateEditorSessionNow({
+    Selection? preferredSelection,
+    bool preserveExistingSelection = true,
+  }) {
+    if (!mounted || !widget.editable || widget.editorState.isDisposed) {
+      return;
+    }
+    final Selection? existingSelection = widget.editorState.selection;
+    final Selection? targetSelection = preferredSelection ??
+        (preserveExistingSelection ? existingSelection : null) ??
+        DaywellAppFlowyEditorCommands.buildEndSelection(
+          widget.editorState.document,
+        );
+
+    final keyboardService = widget.editorState.service.keyboardService;
+    keyboardService?.enable();
+    _focusEditorDescendant();
+
+    if (targetSelection != null && existingSelection != targetSelection) {
+      unawaited(
+        widget.editorState.updateSelectionWithReason(
+          targetSelection,
+          reason: SelectionUpdateReason.uiEvent,
+        ),
+      );
+    }
+
+    if (targetSelection != null &&
+        keyboardService != null &&
+        _isMobilePlatform) {
+      try {
+        keyboardService.enableKeyBoard(targetSelection);
+      } on UnimplementedError catch (_) {
+        // Ignore on platforms where mobile IME service is stubbed.
+      }
+    }
+  }
+
+  void _handleEditablePointerDown(PointerDownEvent event) {
+    if (!widget.editable) return;
+    _activePointerId = event.pointer;
+    _pointerDownPosition = event.position;
+    _pointerMovedBeyondSlop = false;
+    _handledBlankCanvasTap = false;
+  }
+
+  void _handleEditablePointerMove(PointerMoveEvent event) {
+    if (_activePointerId != event.pointer || _pointerDownPosition == null) {
+      return;
+    }
+    if ((event.position - _pointerDownPosition!).distance > kTouchSlop) {
+      _pointerMovedBeyondSlop = true;
+    }
+  }
+
+  void _handleEditablePointerUp(PointerUpEvent event) {
+    if (_activePointerId != event.pointer) {
+      return;
+    }
+    final movedBeyondSlop = _pointerMovedBeyondSlop ||
+        (_pointerDownPosition != null &&
+            (event.position - _pointerDownPosition!).distance > kTouchSlop);
+    _activePointerId = null;
+    _pointerDownPosition = null;
+    _pointerMovedBeyondSlop = false;
+    if (movedBeyondSlop || !widget.editable || widget.editorState.isDisposed) {
+      return;
+    }
+    final ticket = ++_activationTicket;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted ||
+          ticket != _activationTicket ||
+          !widget.editable ||
+          widget.editorState.isDisposed) {
+        return;
+      }
+      if (_handledBlankCanvasTap) {
+        _handledBlankCanvasTap = false;
+        return;
+      }
+      widget.onEditableSurfaceTapped?.call();
+      _activateEditorSessionNow(preserveExistingSelection: true);
+    });
+  }
+
+  void _handleEditablePointerCancel(PointerCancelEvent event) {
+    if (_activePointerId != event.pointer) {
+      return;
+    }
+    _activePointerId = null;
+    _pointerDownPosition = null;
+    _pointerMovedBeyondSlop = false;
+    _handledBlankCanvasTap = false;
+  }
+
+  void _handleEditableBlankCanvasTap(Offset globalPosition) {
+    if (!mounted || !widget.editable || widget.editorState.isDisposed) {
+      return;
+    }
+    _handledBlankCanvasTap = true;
+    widget.onEditableSurfaceTapped?.call();
+    final tappedPosition =
+        widget.editorState.service.selectionService?.getPositionInOffset(
+      globalPosition,
+    );
+    final Selection? targetSelection = tappedPosition != null
+        ? Selection.collapsed(tappedPosition)
+        : (DaywellAppFlowyEditorCommands.buildEndSelection(
+              widget.editorState.document,
+            ) ??
+            widget.editorState.selection);
+    _activateEditorSessionNow(
+      preferredSelection: targetSelection,
+      preserveExistingSelection: false,
+    );
   }
 
   TapGestureRecognizer? _obtainExternalLinkRecognizer(String safeUrl) {
@@ -284,44 +509,45 @@ class _DaywellAppFlowyNoteEditorState extends State<DaywellAppFlowyNoteEditor> {
   Widget _buildLocalizedSurface(BuildContext context) {
     final resolvedPadding = widget.padding ??
         const EdgeInsets.symmetric(
-          horizontal: SharedDesignTokens.spacingMd,
-          vertical: SharedDesignTokens.spacingCompact,
+          horizontal: SharedDesignTokens.spacingMd + SharedDesignTokens.spacingXs,
+          vertical: SharedDesignTokens.spacingSm,
         );
 
     if (!widget.editable &&
         _isDocumentEffectivelyEmpty(widget.editorState.document)) {
       final semantic = context.daywellColors;
-      final emptyBox = Padding(
+      final emptyCanvas = Padding(
         padding: resolvedPadding,
-        child: Container(
-          width: double.infinity,
-          padding: const EdgeInsets.symmetric(
-            horizontal: SharedDesignTokens.spacingMd,
-            vertical: SharedDesignTokens.spacingLg,
+        child: Padding(
+          padding: const EdgeInsets.only(
+            top: SharedDesignTokens.spacingSm,
+            bottom: SharedDesignTokens.spacingXl,
           ),
-          decoration: BoxDecoration(
-            color: semantic.surfaceSubtle,
-            borderRadius: BorderRadius.circular(SharedDesignTokens.radiusMd),
-            border: Border.all(color: semantic.border),
-          ),
-          child: Text(
-            widget.emptyReadMessage,
-            textAlign: TextAlign.center,
-            style: DaywellTypography.fromToken(
-              SharedDesignTokens.typeBodyCompact,
-              color: semantic.textMuted,
+          child: SizedBox(
+            width: double.infinity,
+            child: Text(
+              widget.emptyReadMessage,
+              style: DaywellTypography.fromToken(
+                SharedDesignTokens.typeBody,
+                color: semantic.textMuted,
+              ).copyWith(fontStyle: FontStyle.italic),
             ),
           ),
         ),
       );
-      if (widget.onTapBodyToEdit != null) {
-        return GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: widget.onTapBodyToEdit,
-          child: emptyBox,
-        );
-      }
-      return emptyBox;
+      final Widget tappableEmptyCanvas = widget.onTapBodyToEdit != null
+          ? GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: widget.onTapBodyToEdit,
+              child: emptyCanvas,
+            )
+          : emptyCanvas;
+      return FocusScope(
+        node: _editorFocusScopeNode,
+        canRequestFocus: false,
+        descendantsAreFocusable: false,
+        child: tappableEmptyCanvas,
+      );
     }
 
     final builders = DaywellAppFlowyTheme.buildBlockComponentBuilders(
@@ -378,9 +604,21 @@ class _DaywellAppFlowyNoteEditorState extends State<DaywellAppFlowyNoteEditor> {
           resolvedHeight = (mediaSize.height * 0.65).clamp(240.0, 960.0);
         }
 
-        Widget editorWidget = SizedBox(
-          width: resolvedWidth,
-          height: resolvedHeight,
+        final bool shouldAutoFocusOnMount =
+            widget.editable && widget.autoFocus;
+        final Selection? mountFocusedSelection = shouldAutoFocusOnMount
+            ? (widget.editorState.selection ??
+                DaywellAppFlowyEditorCommands.buildEndSelection(
+                  widget.editorState.document,
+                ))
+            : null;
+
+        Widget editorWidget = ConstrainedBox(
+          constraints: BoxConstraints(
+            minWidth: resolvedWidth,
+            maxWidth: resolvedWidth,
+            minHeight: resolvedHeight,
+          ),
           child: AppFlowyEditor(
             key: _editorKey,
             editorState: widget.editorState,
@@ -405,24 +643,43 @@ class _DaywellAppFlowyNoteEditorState extends State<DaywellAppFlowyNoteEditor> {
             disableKeyboardService: !widget.editable,
             disableSelectionService: !widget.editable,
             disableAutoScroll: !widget.editable,
-            autoFocus: widget.editable && widget.autoFocus,
-            focusedSelection: widget.editorState.selection,
+            autoFocus: shouldAutoFocusOnMount,
+            focusedSelection: mountFocusedSelection,
             editable: widget.editable,
           ),
         );
 
         if (!widget.editable) {
-          editorWidget = SelectionArea(child: editorWidget);
           if (widget.onTapBodyToEdit != null) {
             editorWidget = GestureDetector(
-              behavior: HitTestBehavior.translucent,
+              behavior: HitTestBehavior.opaque,
               onTap: widget.onTapBodyToEdit,
               child: editorWidget,
             );
           }
+          editorWidget = SelectionArea(child: editorWidget);
+        } else {
+          editorWidget = Listener(
+            behavior: HitTestBehavior.translucent,
+            onPointerDown: _handleEditablePointerDown,
+            onPointerMove: _handleEditablePointerMove,
+            onPointerUp: _handleEditablePointerUp,
+            onPointerCancel: _handleEditablePointerCancel,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTapUp: (TapUpDetails details) =>
+                  _handleEditableBlankCanvasTap(details.globalPosition),
+              child: editorWidget,
+            ),
+          );
         }
 
-        return editorWidget;
+        return FocusScope(
+          node: _editorFocusScopeNode,
+          canRequestFocus: widget.editable,
+          descendantsAreFocusable: widget.editable,
+          child: editorWidget,
+        );
       },
     );
   }

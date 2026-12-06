@@ -383,6 +383,8 @@ void main() {
         );
         await tester.pump();
         await headingSelection;
+        await tester.tap(find.byTooltip('More formatting'));
+        await tester.pumpAndSettle();
         await tester.tap(find.byTooltip('Heading 2'));
         await tester.pumpAndSettle();
         expect(
@@ -456,7 +458,7 @@ void main() {
         );
         await tester.pump();
         await linkSelection;
-        final internalLinkButton = find.byTooltip('Internal note link');
+        final internalLinkButton = find.byTooltip('Link note');
         await tester.ensureVisible(internalLinkButton);
         await tester.pump();
         await tester.tap(internalLinkButton);

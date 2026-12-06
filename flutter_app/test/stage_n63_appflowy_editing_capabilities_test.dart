@@ -822,6 +822,11 @@ void main() {
         );
         await tester.pump();
         await tableSelection;
+        final moreFormattingButton = find.byTooltip('More formatting');
+        await tester.ensureVisible(moreFormattingButton);
+        await tester.pump();
+        await tester.tap(moreFormattingButton);
+        await tester.pumpAndSettle();
         final insertTableButton = find.byTooltip('Insert table');
         await tester.ensureVisible(insertTableButton);
         await tester.pump();

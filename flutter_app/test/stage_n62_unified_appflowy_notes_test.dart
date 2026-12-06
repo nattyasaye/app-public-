@@ -689,6 +689,10 @@ void main() {
           await tester.pump();
           expect(editorState.selection, initialSelection);
 
+          await tester.tap(find.byTooltip('More formatting'));
+          await tester.pumpAndSettle();
+          expect(editorState.selection, initialSelection);
+
           await tester.tap(find.byTooltip('Strikethrough'));
           await tester.pump();
           expect(editorState.selection, initialSelection);

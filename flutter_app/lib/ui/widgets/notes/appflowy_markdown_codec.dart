@@ -63,12 +63,12 @@ class DaywellAppFlowyTheme {
     final bodyStyle = DaywellTypography.fromToken(
       SharedDesignTokens.typeBody,
       color: colors.textPrimary,
-    );
+    ).copyWith(height: 1.55);
     final monoStyle = DaywellTypography.mono(color: colors.textPrimary)
-        .copyWith(backgroundColor: colors.surfaceSubtle);
+        .copyWith(backgroundColor: colors.surfaceSubtle, height: 1.5);
 
     const defaultPadding = EdgeInsets.symmetric(
-      horizontal: SharedDesignTokens.spacingMd,
+      horizontal: SharedDesignTokens.spacingMd + SharedDesignTokens.spacingXs,
       vertical: SharedDesignTokens.spacingSm,
     );
 
@@ -91,6 +91,7 @@ class DaywellAppFlowyTheme {
         href: bodyStyle.copyWith(
           color: colorScheme.primary,
           decoration: TextDecoration.underline,
+          decorationColor: colorScheme.primary.withValues(alpha: 0.45),
         ),
         code: monoStyle,
         autoComplete: bodyStyle.copyWith(color: colors.textMuted),
@@ -149,14 +150,36 @@ class DaywellAppFlowyTheme {
 
     final codeBlockBuilder = _DaywellCodeBlockComponentBuilder(
       backgroundColor: colors.surfaceSubtle,
-      borderColor: colors.border,
-      textStyle: DaywellTypography.mono(color: colors.textPrimary),
+      borderColor: colors.divider,
+      textStyle: DaywellTypography.mono(
+        color: colors.textPrimary,
+      ).copyWith(height: 1.5),
     );
 
     return <String, BlockComponentBuilder>{
       ...standardBlockComponentBuilderMap,
       HeadingBlockKeys.type: HeadingBlockComponentBuilder(
         configuration: standardBlockComponentConfiguration.copyWith(
+          padding: (Node node) {
+            final level =
+                (node.attributes[HeadingBlockKeys.level] as int?) ?? 1;
+            if (level <= 1) {
+              return const EdgeInsets.only(
+                top: SharedDesignTokens.spacingMd,
+                bottom: SharedDesignTokens.spacingXs,
+              );
+            }
+            if (level == 2) {
+              return const EdgeInsets.only(
+                top: SharedDesignTokens.spacingCompact,
+                bottom: SharedDesignTokens.spacingXs,
+              );
+            }
+            return const EdgeInsets.only(
+              top: SharedDesignTokens.spacingSm,
+              bottom: 2,
+            );
+          },
           placeholderText: (Node node) =>
               'Heading ${node.attributes[HeadingBlockKeys.level] ?? 1}',
         ),
@@ -165,13 +188,16 @@ class DaywellAppFlowyTheme {
       DividerBlockKeys.type: DividerBlockComponentBuilder(
         configuration: standardBlockComponentConfiguration.copyWith(
           padding: (Node node) => const EdgeInsets.symmetric(
-            vertical: SharedDesignTokens.spacingSm,
+            vertical: SharedDesignTokens.spacingCompact,
           ),
         ),
         lineColor: colors.divider,
       ),
       QuoteBlockKeys.type: QuoteBlockComponentBuilder(
         configuration: standardBlockComponentConfiguration.copyWith(
+          padding: (Node node) => const EdgeInsets.symmetric(
+            vertical: SharedDesignTokens.spacingXs,
+          ),
           placeholderText: (Node node) => 'Quote',
         ),
         iconBuilder: (BuildContext ctx, Node node) {
@@ -183,7 +209,7 @@ class DaywellAppFlowyTheme {
               right: SharedDesignTokens.spacingCompact,
             ),
             decoration: BoxDecoration(
-              color: colorScheme.primary,
+              color: colorScheme.primary.withValues(alpha: 0.7),
               borderRadius: BorderRadius.circular(SharedDesignTokens.radiusSm),
             ),
           );
@@ -200,7 +226,7 @@ class DaywellAppFlowyTheme {
       ),
       TableBlockKeys.type: TableBlockComponentBuilder(
         tableStyle: TableStyle(
-          borderColor: colors.border,
+          borderColor: colors.divider,
           borderHoverColor: colorScheme.primary,
         ),
       ),
@@ -748,7 +774,7 @@ class _DaywellCodeBlockComponentWidgetState
 
     Widget child = Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(SharedDesignTokens.spacingCompact),
+      padding: const EdgeInsets.all(SharedDesignTokens.spacingMd),
       decoration: BoxDecoration(
         color: widget.backgroundColor,
         border: Border.all(color: widget.borderColor),

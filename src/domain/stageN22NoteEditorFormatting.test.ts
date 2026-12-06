@@ -303,10 +303,19 @@ describe('Stage N2.2 — Practical Formatting Toolbar & Smart List Continuation'
       path.join(repoRoot, 'flutter_app/lib/ui/screens/notes_view.dart'),
       'utf8'
     );
+    const flutterNotesToolbar = fs.readFileSync(
+      path.join(
+        repoRoot,
+        'flutter_app/lib/ui/widgets/notes/daywell_notes_formatting_toolbar.dart'
+      ),
+      'utf8'
+    );
     const flutterTest = fs.readFileSync(
       path.join(repoRoot, 'flutter_app/test/stage_n22_note_editor_formatting_test.dart'),
       'utf8'
     );
+
+    assert.equal(flutterNotesView.includes('DaywellNotesFormattingToolbar'), true);
 
     const actions: NoteToolbarFormatAction[] = [
       'heading2',
@@ -327,7 +336,7 @@ describe('Stage N2.2 — Practical Formatting Toolbar & Smart List Continuation'
         `Web toolbar missing action ${action}`
       );
       assert.equal(
-        flutterNotesView.includes(`NoteToolbarFormatAction.${action}`),
+        flutterNotesToolbar.includes(`NoteToolbarFormatAction.${action}`),
         true,
         `Flutter toolbar missing action ${action}`
       );

@@ -11,6 +11,9 @@ export default defineConfig(() => {
         '@': path.resolve(import.meta.dirname || process.cwd(), '.'),
       },
     },
+    optimizeDeps: {
+      entries: ['index.html'],
+    },
     server: {
       port: 3000,
       host: '0.0.0.0',
@@ -20,7 +23,15 @@ export default defineConfig(() => {
       hmr: process.env.DISABLE_HMR !== 'true',
       // Disable file watching when DISABLE_HMR is true to save CPU during agent edits.
       watch: process.env.DISABLE_HMR === 'true' ? null : {
-        ignored: ['**/flutter_app/**', '**/design_assets/**', '**/dist/**'],
+        ignored: [
+          '**/flutter_app/**',
+          '**/design_assets/**',
+          '**/docs/**',
+          '**/public/**',
+          '**/scripts/**',
+          '**/shared_foundation/**',
+          '**/dist/**',
+        ],
       },
     },
   };

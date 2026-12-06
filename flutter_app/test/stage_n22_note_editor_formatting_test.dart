@@ -298,19 +298,38 @@ void main() {
         await tester.tap(find.text('Edit text'));
         await tester.pumpAndSettle();
 
-        const expectedTooltips = <String>[
-          'Heading 2',
+        const primaryTooltips = <String>[
+          'Undo',
+          'Redo',
           'Bold',
           'Italic',
-          'Strikethrough',
+          'Checklist',
           'Bulleted list',
           'Numbered list',
-          'Checklist',
-          'Blockquote',
-          'Inline code',
-          'Code block',
+          'Link note',
+          'External link',
+          'More formatting',
         ];
-        for (final tooltip in expectedTooltips) {
+        for (final tooltip in primaryTooltips) {
+          expect(find.byTooltip(tooltip), findsOneWidget);
+        }
+
+        await tester.tap(find.byTooltip('More formatting'));
+        await tester.pumpAndSettle();
+
+        const secondaryTooltips = <String>[
+          'Heading 1',
+          'Heading 2',
+          'Heading 3',
+          'Underline',
+          'Strikethrough',
+          'Inline code',
+          'Blockquote',
+          'Code block',
+          'Divider',
+          'Insert table',
+        ];
+        for (final tooltip in secondaryTooltips) {
           expect(find.byTooltip(tooltip), findsOneWidget);
         }
 
@@ -439,6 +458,8 @@ void main() {
         );
         await tester.pump();
         await headingSelection;
+        await tester.tap(find.byTooltip('More formatting'));
+        await tester.pumpAndSettle();
         await tester.tap(find.byTooltip('Heading 2'));
         await tester.pump();
         expect(
