@@ -267,7 +267,7 @@ Future<void> _seedMixedCurrencyDatabase(
         DebtsTableCompanion.insert(
           id: 'debt-usd-1',
           originEntryId: 'je-usd-debt-origin',
-          partyId: 'party-usd-1',
+          partyId: const Value('party-usd-1'),
           debtType: 'receivable',
           principalCents: 30000,
           outstandingCents: 20000,

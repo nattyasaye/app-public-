@@ -5,9 +5,6 @@ import 'package:personal_management_app/core/date/shared_date.dart';
 import 'package:personal_management_app/data/database/app_database.dart';
 import 'package:personal_management_app/data/database/database_persistence_coordinator.dart';
 import 'package:personal_management_app/data/repositories/finance_repository.dart';
-import 'package:personal_management_app/domain/finance/double_entry_engine.dart';
-import 'package:personal_management_app/domain/finance/finance_sms_models.dart';
-import 'package:personal_management_app/domain/finance/finance_sms_parsers.dart';
 
 void main() {
   group('Flexible SMS Transaction Splitting & Optional Receivables', () {
@@ -173,7 +170,7 @@ void main() {
       () async {
         final f = await createFixture();
         try {
-          final rawSms =
+          const rawSms =
               'Dear Customer, your Account 1000****4567 has been debited with ETB 3,000.00. '
               'Service charge of ETB 5.00 and VAT of ETB 0.75. Ref FT26099SPLIT1.';
           final imported = await f.repo.importSmsDrafts(
@@ -187,7 +184,7 @@ void main() {
           final entriesBeforeSave = await f.repo.getJournalEntries();
           final debtsBeforeSave = await f.repo.getDebts();
 
-          final splitRows = const [
+          const splitRows = [
             SmsSplitAllocationModel(
               id: 's1',
               type: SmsSplitAllocationType.personalExpense,
@@ -228,7 +225,7 @@ void main() {
             draftId: draft.id,
             finalType: SmsSuggestedTransactionType.expense,
             accountId: f.cbe.id,
-            occurrenceDate: CalendarDate(2026, 4, 5),
+            occurrenceDate: CalendarDate(year: 2026, month: 4, day: 5),
             description: 'Group supermarket run',
             splitAllocations: splitRows,
           );

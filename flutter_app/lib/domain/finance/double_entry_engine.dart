@@ -3729,12 +3729,22 @@ class DoubleEntryEngine {
     final effectiveMovementDate = movementDate ?? occurrenceDate;
     final cleanPayee =
         (payee != null && payee.trim().isNotEmpty) ? payee.trim() : null;
+    final cleanDesc = description.trim();
+    var effectiveDescription = cleanDesc;
+    if (cleanPayee != null) {
+      if (cleanDesc.isEmpty) {
+        effectiveDescription = cleanPayee;
+      } else if (!cleanDesc.toLowerCase().contains(cleanPayee.toLowerCase())) {
+        effectiveDescription = '$cleanPayee — $cleanDesc';
+      }
+    } else if (cleanDesc.isEmpty) {
+      effectiveDescription = 'Split Expense';
+    }
     final entry = JournalEntryModel(
       id: entryId,
       entryType: EntryType.splitExpense,
-      description: description,
+      description: effectiveDescription,
       occurrenceDate: occurrenceDate,
-      payee: cleanPayee,
     );
 
     final postings = <PostingModel>[];
