@@ -3823,10 +3823,9 @@ class DoubleEntryEngine {
           amountCents: feeCents,
           direction: PostingDirection.debit,
           accountMovementDate: effectiveMovementDate,
-          categoryId:
-              (feeCategoryId != null && feeCategoryId.trim().isNotEmpty)
-                  ? feeCategoryId.trim()
-                  : null,
+          categoryId: (feeCategoryId != null && feeCategoryId.trim().isNotEmpty)
+              ? feeCategoryId.trim()
+              : null,
           note: cleanFeeNote,
         ),
       );

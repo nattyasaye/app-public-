@@ -1853,7 +1853,8 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                                     final rows =
                                         List<SmsSplitAllocationModel>.from(
                                       currentSplit,
-                                    )..removeAt(idx);
+                                    );
+                                    rows.removeAt(idx);
                                     _editSessionNonce++;
                                     updateSplitRows(rows);
                                   },
@@ -1884,19 +1885,21 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                                       ? categoryItems.first.value
                                       : SystemControlAccounts
                                           .canonicalDefaultExpenseCategoryId);
-                              rows[idx] = nextType ==
-                                      SmsSplitAllocationType.personalExpense
-                                  ? rows[idx].copyWith(
-                                      type: nextType,
-                                      categoryId:
-                                          rows[idx].categoryId ?? defaultCat,
-                                      clearPartyId: true,
-                                      clearDueDate: true,
-                                    )
-                                  : rows[idx].copyWith(
-                                      type: nextType,
-                                      clearCategoryId: true,
-                                    );
+                              if (nextType ==
+                                  SmsSplitAllocationType.personalExpense) {
+                                rows[idx] = rows[idx].copyWith(
+                                  type: nextType,
+                                  categoryId:
+                                      rows[idx].categoryId ?? defaultCat,
+                                  clearPartyId: true,
+                                  clearDueDate: true,
+                                );
+                              } else {
+                                rows[idx] = rows[idx].copyWith(
+                                  type: nextType,
+                                  clearCategoryId: true,
+                                );
+                              }
                               updateSplitRows(rows);
                             },
                           ),
@@ -2002,16 +2005,15 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                                   variant: DaywellButtonVariant.text,
                                   size: DaywellButtonSize.compact,
                                   onPressed: () async {
+                                    final rawDue = currentSplit[idx].dueDate;
+                                    final parsedDue = rawDue != null
+                                        ? CalendarDate.tryParse(rawDue)
+                                        : null;
                                     final picked = await FinanceUiFormatters
                                         .pickCalendarDate(
                                       context,
-                                      initialDate: currentSplit[idx].dueDate !=
-                                              null
-                                          ? (CalendarDate.tryParse(
-                                                currentSplit[idx].dueDate!,
-                                              ) ??
-                                              working.occurrenceDate)
-                                          : working.occurrenceDate,
+                                      initialDate:
+                                          parsedDue ?? working.occurrenceDate,
                                     );
                                     if (picked != null && mounted) {
                                       final rows =
@@ -2071,14 +2073,15 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                         final stamp = DateTime.now().microsecondsSinceEpoch;
                         final rows = List<SmsSplitAllocationModel>.from(
                           currentSplit,
-                        )..add(
-                            SmsSplitAllocationModel(
-                              id: 'split-$nextIndex-$stamp',
-                              type: SmsSplitAllocationType.personalExpense,
-                              amountCents: nextAmt,
-                              categoryId: defaultCat,
-                            ),
-                          );
+                        );
+                        rows.add(
+                          SmsSplitAllocationModel(
+                            id: 'split-$nextIndex-$stamp',
+                            type: SmsSplitAllocationType.personalExpense,
+                            amountCents: nextAmt,
+                            categoryId: defaultCat,
+                          ),
+                        );
                         _editSessionNonce++;
                         updateSplitRows(rows);
                       },
