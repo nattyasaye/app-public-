@@ -222,8 +222,13 @@ void main() {
         );
         final editorBox =
             tester.getRect(find.byType(DaywellAppFlowyNoteEditor));
-        // Tap blank area near bottom of the open writing surface
-        await tester.tapAt(Offset(editorBox.center.dx, editorBox.bottom - 40));
+        final scrollBox =
+            tester.getRect(find.byType(SingleChildScrollView).first);
+        final visibleBottom = editorBox.bottom < scrollBox.bottom
+            ? editorBox.bottom
+            : scrollBox.bottom;
+        // Tap blank area near bottom of the visible open writing surface
+        await tester.tapAt(Offset(editorBox.center.dx, visibleBottom - 40));
         await tester.pumpAndSettle();
 
         final editorState = tester
@@ -447,7 +452,10 @@ void main() {
         );
 
         await tester.tap(
-          find.textContaining('Paragraph line 2', findRichText: true),
+          find.text(
+            'Paragraph line 2 with enough content to scroll.',
+            findRichText: true,
+          ),
         );
         await tester.pumpAndSettle();
         expect(
@@ -579,9 +587,12 @@ void main() {
 
         // Tapping Note A text opens fresh editable session cleanly
         await tester.tap(
-          find.textContaining(
-            'Updated Alpha initial body.',
-            findRichText: true,
+          find.descendant(
+            of: find.byType(AppFlowyEditor),
+            matching: find.textContaining(
+              'Updated Alpha initial body.',
+              findRichText: true,
+            ),
           ),
         );
         await tester.pumpAndSettle();
@@ -667,11 +678,7 @@ void main() {
           isTrue,
         );
 
-        // Intentionally dismiss keyboard, trigger another edit + autosave -> must NOT reopen keyboard
-        tester.testTextInput.hide();
-        await tester.pump();
-        expect(tester.testTextInput.isVisible, isFalse);
-
+        // Edit text, then intentionally dismiss keyboard before 600ms debounced autosave fires -> autosave must NOT reopen keyboard
         final tx2 = editorState.transaction;
         tx2.insertText(
           editorState.document.nodeAtPath(<int>[0])!,
@@ -679,6 +686,10 @@ void main() {
           'Quiet ',
         );
         await editorState.apply(tx2);
+        tester.testTextInput.hide();
+        await tester.pump();
+        expect(tester.testTextInput.isVisible, isFalse);
+
         await tester.pump(const Duration(milliseconds: 700));
         await tester.pumpAndSettle();
         expect(

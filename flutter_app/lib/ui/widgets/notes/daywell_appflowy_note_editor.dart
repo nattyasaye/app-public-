@@ -210,10 +210,9 @@ class _DaywellAppFlowyNoteEditorState extends State<DaywellAppFlowyNoteEditor> {
     // AppFlowy Editor 6.2.0 registers an unremovable local `updateVisibleRange`
     // closure on `editorState.document.root` when `shrinkWrap: true`, causing
     // disposed `ValueNotifier<(int, int)>` errors on subsequent transactions.
-    // Using `shrinkWrap: false` here keeps disposal leak-free while
-    // `disableScrollService: true` on `AppFlowyEditor` still renders the
-    // eagerly built `SingleChildScrollView` + `Column` document layout inside
-    // our bounded viewport.
+    // Using `shrinkWrap: false` here and keeping `disableScrollService: false`
+    // inside our bounded viewport keeps disposal leak-free while exposing
+    // `Provider<EditorScrollController>` and live item positions for selection.
     return EditorScrollController(
       editorState: editorState,
       shrinkWrap: false,
@@ -800,8 +799,8 @@ class _DaywellAppFlowyNoteEditorState extends State<DaywellAppFlowyNoteEditor> {
                 commandShortcutEvents: widget.editable
                     ? _editableCommandShortcutEvents
                     : const <CommandShortcutEvent>[],
-                shrinkWrap: true,
-                disableScrollService: true,
+                shrinkWrap: false,
+                disableScrollService: false,
                 disableKeyboardService: !widget.editable,
                 disableSelectionService: !widget.editable,
                 disableAutoScroll: !widget.editable,

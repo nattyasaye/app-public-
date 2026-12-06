@@ -221,23 +221,25 @@ class DaywellAppFlowyTheme {
               DaywellNoteBlockMetrics.checkboxIconSize(ctx, bodyStyle);
           final depth = _listNestingDepth(node);
           final markerSize = depth % 3 == 2 ? 5.0 : 6.0;
+          final palette = ctx.daywellColors;
+          final markerColor = palette.textSecondary;
           final BoxDecoration decoration;
           if (depth % 3 == 0) {
             decoration = BoxDecoration(
-              color: colors.textSecondary,
+              color: markerColor,
               shape: BoxShape.circle,
             );
           } else if (depth % 3 == 1) {
             decoration = BoxDecoration(
               shape: BoxShape.circle,
               border: Border.all(
-                color: colors.textSecondary,
+                color: markerColor,
                 width: 1.4,
               ),
             );
           } else {
             decoration = BoxDecoration(
-              color: colors.textSecondary,
+              color: markerColor,
               borderRadius: BorderRadius.circular(1.5),
             );
           }
@@ -292,7 +294,7 @@ class DaywellAppFlowyTheme {
               right: SharedDesignTokens.spacingCompact,
             ),
             decoration: BoxDecoration(
-              color: colorScheme.primary.withValues(alpha: 0.7),
+              color: Theme.of(ctx).colorScheme.primary.withValues(alpha: 0.7),
               borderRadius: BorderRadius.circular(SharedDesignTokens.radiusSm),
             ),
           );
@@ -305,9 +307,6 @@ class DaywellAppFlowyTheme {
           ),
           placeholderText: (Node node) => 'To-do',
         ),
-        checkedIconColor: colorScheme.primary,
-        uncheckedIconColor: colors.textMuted,
-        checkedTextColor: colors.textMuted,
         onToggleTodo: onToggleTodo,
       ),
       TableBlockKeys.type: TableBlockComponentBuilder(
@@ -337,9 +336,23 @@ class DaywellNoteBlockMetrics {
   ) {
     final baseFontSize =
         baseTextStyle.fontSize ?? SharedDesignTokens.typeBody.fontSize;
-    final lineHeightFactor = baseTextStyle.height ?? 1.55;
-    final scaledFontSize = MediaQuery.textScalerOf(context).scale(baseFontSize);
-    return scaledFontSize * lineHeightFactor;
+    final painter = TextPainter(
+      text: TextSpan(
+        text: 'Ag',
+        style: TextStyle(
+          fontSize: baseFontSize,
+          fontFamily: baseTextStyle.fontFamily,
+          fontFamilyFallback: baseTextStyle.fontFamilyFallback,
+          fontWeight: baseTextStyle.fontWeight,
+        ),
+      ),
+      textDirection: Directionality.maybeOf(context) ?? TextDirection.ltr,
+      textScaler: MediaQuery.textScalerOf(context),
+      maxLines: 1,
+    )..layout();
+    final height = painter.height;
+    painter.dispose();
+    return height;
   }
 
   static double checkboxIconSize(
@@ -410,15 +423,9 @@ TextSpan _applyTextStylePreservingWidgets(TextSpan span, TextStyle style) {
 class _DaywellTodoListBlockComponentBuilder extends BlockComponentBuilder {
   _DaywellTodoListBlockComponentBuilder({
     super.configuration,
-    required this.checkedIconColor,
-    required this.uncheckedIconColor,
-    required this.checkedTextColor,
     this.onToggleTodo,
   });
 
-  final Color checkedIconColor;
-  final Color uncheckedIconColor;
-  final Color checkedTextColor;
   final void Function(Node node)? onToggleTodo;
 
   @override
@@ -427,9 +434,6 @@ class _DaywellTodoListBlockComponentBuilder extends BlockComponentBuilder {
     return _DaywellTodoListBlockComponentWidget(
       key: node.key,
       node: node,
-      checkedIconColor: checkedIconColor,
-      uncheckedIconColor: uncheckedIconColor,
-      checkedTextColor: checkedTextColor,
       onToggleTodo: onToggleTodo,
       configuration: configuration,
       showActions: showActions(node),
@@ -453,9 +457,6 @@ class _DaywellTodoListBlockComponentWidget
   const _DaywellTodoListBlockComponentWidget({
     super.key,
     required super.node,
-    required this.checkedIconColor,
-    required this.uncheckedIconColor,
-    required this.checkedTextColor,
     this.onToggleTodo,
     super.showActions,
     super.actionBuilder,
@@ -463,9 +464,6 @@ class _DaywellTodoListBlockComponentWidget
     super.configuration = const BlockComponentConfiguration(),
   });
 
-  final Color checkedIconColor;
-  final Color uncheckedIconColor;
-  final Color checkedTextColor;
   final void Function(Node node)? onToggleTodo;
 
   @override
@@ -561,6 +559,9 @@ class _DaywellTodoListBlockComponentWidgetState
             ? 'Mark item complete: $plainLabel'
             : 'Mark item complete');
 
+    final checkedIconColor = Theme.of(context).colorScheme.primary;
+    final colors = context.daywellColors;
+    final mutedColor = colors.textMuted;
     final baseTextStyle = editorState.editorStyle.textStyleConfiguration.text;
     final firstLineHeight =
         DaywellNoteBlockMetrics.firstLineHeight(context, baseTextStyle);
@@ -605,9 +606,7 @@ class _DaywellTodoListBlockComponentWidgetState
                           ? Icons.check_box_rounded
                           : Icons.check_box_outline_blank_rounded,
                       size: iconSize,
-                      color: isChecked
-                          ? widget.checkedIconColor
-                          : widget.uncheckedIconColor,
+                      color: isChecked ? checkedIconColor : mutedColor,
                     ),
                   ),
                 ),
@@ -630,9 +629,9 @@ class _DaywellTodoListBlockComponentWidgetState
                 return _applyTextStylePreservingWidgets(
                   textSpan,
                   TextStyle(
-                    color: widget.checkedTextColor,
+                    color: mutedColor,
                     decoration: TextDecoration.lineThrough,
-                    decorationColor: widget.checkedTextColor,
+                    decorationColor: mutedColor,
                   ),
                 );
               },

@@ -413,7 +413,10 @@ void main() {
         await tester.pump();
 
         // Expanding drawer and tapping secondary format actions does not steal selection
-        await tester.tap(find.byTooltip('More formatting'));
+        final moreFormattingButton = find.byTooltip('More formatting');
+        await tester.ensureVisible(moreFormattingButton);
+        await tester.pumpAndSettle();
+        await tester.tap(moreFormattingButton);
         await tester.pumpAndSettle();
         expect(find.byTooltip('Heading 1'), findsOneWidget);
         expect(find.byTooltip('Strikethrough'), findsOneWidget);
@@ -429,7 +432,10 @@ void main() {
         );
 
         // Smart Link note button wraps non-collapsed selection in [[target]]
-        await tester.tap(find.byTooltip('Link note'));
+        final linkNoteButton = find.byTooltip('Link note');
+        await tester.ensureVisible(linkNoteButton);
+        await tester.pumpAndSettle();
+        await tester.tap(linkNoteButton);
         await tester.pumpAndSettle();
         expect(
           DaywellAppFlowyMarkdownCodec.encode(editorState.document),
