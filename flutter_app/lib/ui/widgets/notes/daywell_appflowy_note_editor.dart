@@ -660,9 +660,8 @@ class _DaywellAppFlowyNoteEditorState extends State<DaywellAppFlowyNoteEditor> {
       baseKnownTypes,
       unknownTypes,
     );
-    final sortedUnknownKey = unknownTypes.isEmpty
-        ? ''
-        : (unknownTypes.toList()..sort()).join(',');
+    final sortedUnknownKey =
+        unknownTypes.isEmpty ? '' : (unknownTypes.toList()..sort()).join(',');
 
     final buildersSignature = Object.hash(
       theme.brightness,

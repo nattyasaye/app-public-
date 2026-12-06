@@ -2377,9 +2377,8 @@ class _NotesViewState extends State<NotesView> {
         color: semantic.textSecondary,
       ).copyWith(height: 1.45),
     );
-    final hasAnyLinkedEntity = note.isLinkedToTask ||
-        note.isLinkedToCalendarEvent ||
-        hasProjectRef;
+    final hasAnyLinkedEntity =
+        note.isLinkedToTask || note.isLinkedToCalendarEvent || hasProjectRef;
 
     return DaywellCard(
       key: key,
