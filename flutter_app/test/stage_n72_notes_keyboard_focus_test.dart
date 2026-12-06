@@ -693,8 +693,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(
           editorState.document
-              .nodeAtPath(<int>[1])
-              ?.attributes[TodoListBlockKeys.checked],
+              .nodeAtPath(<int>[1])?.attributes[TodoListBlockKeys.checked],
           isTrue,
         );
         expect(tester.testTextInput.isVisible, isFalse);
@@ -707,7 +706,9 @@ void main() {
       (WidgetTester tester) async {
         // Pure helper check: trailing divider skipped in favor of last text block
         final docWithDivider = Document.blank()
-          ..insert(<int>[0], <Node>[
+          ..insert(<int>[
+            0
+          ], <Node>[
             paragraphNode(text: 'Final editable line'),
             dividerNode(),
           ]);
