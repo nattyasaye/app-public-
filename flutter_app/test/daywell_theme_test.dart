@@ -285,23 +285,23 @@ void main() {
         expect(theme.snackBarTheme.behavior, SnackBarBehavior.floating);
         expect(theme.appBarTheme.titleTextStyle?.inherit, isFalse);
         expect(
-          theme.textButtonTheme.style?.textStyle?.resolve(<WidgetState>{})
-              ?.inherit,
+          theme.textButtonTheme.style?.textStyle
+              ?.resolve(<WidgetState>{})?.inherit,
           isFalse,
         );
         expect(
-          theme.elevatedButtonTheme.style?.textStyle?.resolve(<WidgetState>{})
-              ?.inherit,
+          theme.elevatedButtonTheme.style?.textStyle
+              ?.resolve(<WidgetState>{})?.inherit,
           isFalse,
         );
         expect(
-          theme.filledButtonTheme.style?.textStyle?.resolve(<WidgetState>{})
-              ?.inherit,
+          theme.filledButtonTheme.style?.textStyle
+              ?.resolve(<WidgetState>{})?.inherit,
           isFalse,
         );
         expect(
-          theme.outlinedButtonTheme.style?.textStyle?.resolve(<WidgetState>{})
-              ?.inherit,
+          theme.outlinedButtonTheme.style?.textStyle
+              ?.resolve(<WidgetState>{})?.inherit,
           isFalse,
         );
       }

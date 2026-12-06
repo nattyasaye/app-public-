@@ -404,8 +404,8 @@ class _DaywellAppFlowyNoteEditorState extends State<DaywellAppFlowyNoteEditor> {
     }
 
     if (!visibleRect.isEmpty && visibleRect.height > 8.0) {
-      final double probeX = visibleRect.left +
-          math.min(48.0, visibleRect.width * 0.5);
+      final double probeX =
+          visibleRect.left + math.min(48.0, visibleRect.width * 0.5);
       final selectionService = widget.editorState.service.selectionService;
 
       // Preserve cursor-at-end ergonomics for short notes that leave blank
