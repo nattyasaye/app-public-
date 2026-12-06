@@ -64,7 +64,7 @@ jobs:
           if ! dart format --output=none --set-exit-if-changed lib test; then
             echo "=== dart format diff ==="
             dart format lib test >/dev/null
-            git diff -- lib test
+            git diff -- lib test ':(exclude)*.g.dart'
             exit 1
           fi
           flutter analyze
