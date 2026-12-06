@@ -786,6 +786,7 @@ class _DaywellAppFlowyNoteEditorState extends State<DaywellAppFlowyNoteEditor> {
                 minWidth: resolvedWidth,
                 maxWidth: resolvedWidth,
                 minHeight: resolvedHeight,
+                maxHeight: resolvedHeight,
               ),
               child: AppFlowyEditor(
                 key: _editorKey,
