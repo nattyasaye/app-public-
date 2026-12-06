@@ -900,52 +900,57 @@ SELECT id FROM notes;
       (WidgetTester tester) async {
         final db = AppDatabase(NativeDatabase.memory());
         await db.ensureInitialized();
-        addTearDown(db.close);
-
         final ctrl = NotesController(repository: DriftNotesRepository(db));
-        addTearDown(ctrl.dispose);
 
-        await ctrl.createNote(
-          id: 'note-ui-n61',
-          title: 'Widget Migration Check',
-          content: '- [ ] Toggle me in reading view',
-        );
+        try {
+          await ctrl.createNote(
+            id: 'note-ui-n61',
+            title: 'Widget Migration Check',
+            content: '- [ ] Toggle me in reading view',
+          );
 
-        await tester.pumpWidget(
-          MaterialApp(
-            theme: DaywellTheme.light,
-            home: NotesView(controller: ctrl),
-          ),
-        );
-        await tester.pumpAndSettle();
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: DaywellTheme.light,
+              home: NotesView(controller: ctrl),
+            ),
+          );
+          await tester.pumpAndSettle();
 
-        await tester.tap(find.text('Widget Migration Check'));
-        await tester.pumpAndSettle();
-        expect(find.byType(DaywellAppFlowyNoteEditor), findsOneWidget);
-        expect(
-          tester.widget<AppFlowyEditor>(find.byType(AppFlowyEditor)).editable,
-          isFalse,
-        );
+          await tester.tap(find.text('Widget Migration Check'));
+          await tester.pumpAndSettle();
+          expect(find.byType(DaywellAppFlowyNoteEditor), findsOneWidget);
+          expect(
+            tester.widget<AppFlowyEditor>(find.byType(AppFlowyEditor)).editable,
+            isFalse,
+          );
 
-        await tester.tap(find.byTooltip('Mark item complete'));
-        await tester.pump(const Duration(milliseconds: 700));
-        await tester.pumpAndSettle();
+          await tester.tap(find.byTooltip('Mark item complete'));
+          await tester.pump(const Duration(milliseconds: 700));
+          await tester.pumpAndSettle();
 
-        final persisted =
-            await DriftNotesRepository(db).getNoteById('note-ui-n61');
-        expect(
-          NoteDocumentCodec.isCanonicalDocumentJson(persisted?.content),
-          isTrue,
-        );
-        expect(
-          NoteDocumentCodec.inspectChecklists(persisted?.content).checkedCount,
-          1,
-        );
+          final persisted =
+              await DriftNotesRepository(db).getNoteById('note-ui-n61');
+          expect(
+            NoteDocumentCodec.isCanonicalDocumentJson(persisted?.content),
+            isTrue,
+          );
+          expect(
+            NoteDocumentCodec.inspectChecklists(persisted?.content)
+                .checkedCount,
+            1,
+          );
 
-        await tester.tap(find.text('Edit text'));
-        await tester.pumpAndSettle();
-        expect(find.byType(AppFlowyEditor), findsOneWidget);
-        expect(tester.takeException(), isNull);
+          await tester.tap(find.text('Edit text'));
+          await tester.pumpAndSettle();
+          expect(find.byType(AppFlowyEditor), findsOneWidget);
+          expect(tester.takeException(), isNull);
+        } finally {
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.pump(const Duration(milliseconds: 20));
+          ctrl.dispose();
+          await db.close();
+        }
       },
     );
   });
