@@ -377,8 +377,20 @@ class _DaywellAppFlowyNoteEditorState extends State<DaywellAppFlowyNoteEditor> {
     });
   }
 
+  Node? _firstEditableDescendant(Node node) {
+    if (node.delta != null) return node;
+    for (final child in node.children) {
+      final found = _firstEditableDescendant(child);
+      if (found != null) return found;
+    }
+    return null;
+  }
+
   Selection? _resolveVisibleOrStartSelection() {
     final Document doc = widget.editorState.document;
+    final List<Node> rootChildren = doc.root.children;
+    if (rootChildren.isEmpty) return null;
+
     final BuildContext? editorContext = _editorKey.currentContext;
     final RenderObject? editorRenderObj = editorContext?.findRenderObject();
     if (editorContext == null ||
@@ -404,28 +416,56 @@ class _DaywellAppFlowyNoteEditorState extends State<DaywellAppFlowyNoteEditor> {
     }
 
     if (!visibleRect.isEmpty && visibleRect.height > 8.0) {
-      final double probeX =
-          visibleRect.left + math.min(48.0, visibleRect.width * 0.5);
-      final selectionService = widget.editorState.service.selectionService;
+      final Node firstNode = rootChildren.first;
+      final Node lastNode = rootChildren.last;
+      final RenderObject? firstRenderObj =
+          firstNode.key.currentContext?.findRenderObject();
+      final RenderObject? lastRenderObj =
+          lastNode.key.currentContext?.findRenderObject();
 
-      // Preserve cursor-at-end ergonomics for short notes that leave blank
-      // space at the bottom of the visible editor viewport.
-      Position? bottomProbe;
-      for (final double inset in const <double>[20.0, 36.0]) {
-        final double probeY = visibleRect.bottom - inset;
-        if (probeY <= visibleRect.top) continue;
-        bottomProbe = selectionService.getPositionInOffset(
-          Offset(probeX, probeY),
-        );
-        if (bottomProbe != null) break;
+      bool firstVisibleFromTop = false;
+      if (firstRenderObj is RenderBox && firstRenderObj.hasSize) {
+        final double firstTop = firstRenderObj.localToGlobal(Offset.zero).dy;
+        firstVisibleFromTop = firstTop >= visibleRect.top - 8.0;
       }
-      if (bottomProbe == null) {
+      bool lastFitsInViewport = false;
+      if (lastRenderObj is RenderBox && lastRenderObj.hasSize) {
+        final double lastTop = lastRenderObj.localToGlobal(Offset.zero).dy;
+        final double lastBottom = lastTop + lastRenderObj.size.height;
+        lastFitsInViewport = lastBottom <= visibleRect.bottom + 8.0;
+      }
+
+      // Only place the cursor at the end of the document when we have verified
+      // from live RenderBoxes that the entire document fits inside visibleRect.
+      if (firstVisibleFromTop && lastFitsInViewport) {
         return DaywellAppFlowyEditorCommands.buildEndSelection(doc);
       }
 
-      // Long notes fill/exceed the viewport: target the top visible block so
-      // entering Edit mode via toolbar/button does not jump-scroll away from
-      // the reader's current viewport.
+      // Otherwise, pick the first mounted editable block overlapping the
+      // visible viewport so entering Edit mode never jump-scrolls away.
+      for (final node in rootChildren) {
+        final RenderObject? nodeRenderObj =
+            node.key.currentContext?.findRenderObject();
+        if (nodeRenderObj is! RenderBox || !nodeRenderObj.hasSize) continue;
+        final double nodeTop = nodeRenderObj.localToGlobal(Offset.zero).dy;
+        final double nodeBottom = nodeTop + nodeRenderObj.size.height;
+        if (nodeBottom > visibleRect.top + 4.0 &&
+            nodeTop < visibleRect.bottom) {
+          final Node? editable = _firstEditableDescendant(node);
+          if (editable != null) {
+            return Selection.collapsed(
+              Position(
+                path: List<int>.from(editable.path),
+                offset: 0,
+              ),
+            );
+          }
+        }
+      }
+
+      final double probeX =
+          visibleRect.left + math.min(48.0, visibleRect.width * 0.5);
+      final selectionService = widget.editorState.service.selectionService;
       for (final double inset in const <double>[20.0, 36.0, 56.0, 80.0]) {
         final double probeY = visibleRect.top + inset;
         if (probeY >= visibleRect.bottom) continue;
