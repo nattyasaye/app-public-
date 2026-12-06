@@ -89,15 +89,17 @@ describe('STAGE N3.1 — FLUTTER NOTES UI DESIGN-SYSTEM COMPLIANCE', () => {
     );
   });
 
-  it('4. Unified AppFlowy surface uses canonical tokens and padded checklist targets', () => {
+  it('4. Unified AppFlowy surface uses canonical tokens and accessible checklist tap targets', () => {
     const editorSrc = readRepoFile(unifiedEditorPath);
     const codecSrc = readRepoFile(codecPath);
     assert.ok(editorSrc.includes('DaywellTypography'), 'DaywellAppFlowyNoteEditor must use DaywellTypography');
     assert.ok(editorSrc.includes('context.daywellColors'), 'DaywellAppFlowyNoteEditor must use context.daywellColors');
     assert.ok(codecSrc.includes('DaywellTypography'), 'appflowy_markdown_codec.dart must use DaywellTypography');
     assert.ok(
-      codecSrc.includes('MaterialTapTargetSize.padded'),
-      'Interactive checklist checkboxes must retain padded tap targets'
+      codecSrc.includes('DaywellNoteBlockMetrics.minCheckboxTouchHeight') &&
+        codecSrc.includes('checked: isChecked') &&
+        codecSrc.includes('canRequestFocus: false'),
+      'Interactive checklist checkboxes must retain dedicated, accessible, non-focusable tap targets'
     );
   });
 
