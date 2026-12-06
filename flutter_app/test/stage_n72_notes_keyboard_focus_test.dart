@@ -357,11 +357,16 @@ void main() {
           start: Position(path: <int>[1], offset: 5),
           end: Position(path: <int>[1], offset: 14),
         );
-        await editorState.updateSelectionWithReason(
+        // In appflowy_editor 6.2.0, updateSelectionWithReason(uiEvent) completes
+        // its returned Future inside WidgetsBinding.addPostFrameCallback, so a
+        // frame must be pumped before awaiting it under FakeAsync.
+        final selectionUpdate = editorState.updateSelectionWithReason(
           wordSelection,
           reason: SelectionUpdateReason.uiEvent,
         );
+        tester.binding.scheduleFrame();
         await tester.pump();
+        await selectionUpdate;
 
         await tester.tap(find.byTooltip('Bold'));
         await tester.pumpAndSettle();
