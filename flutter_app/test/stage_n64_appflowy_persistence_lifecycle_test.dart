@@ -675,6 +675,7 @@ void main() {
           ),
           reason: SelectionUpdateReason.uiEvent,
         );
+        tester.binding.scheduleFrame();
         await tester.pump();
         await linkSelection;
 

@@ -392,6 +392,7 @@ void main() {
           Selection.collapsed(Position(path: <int>[0], offset: 2)),
           reason: SelectionUpdateReason.uiEvent,
         );
+        tester.binding.scheduleFrame();
         await tester.pump();
         await selectionUpdate;
         expect(find.text('Check item'), findsNothing);

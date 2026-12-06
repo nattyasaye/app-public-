@@ -84,7 +84,7 @@ jobs:
           done
           echo "=== Running full Flutter test suite ==="
           set +e
-          timeout --kill-after=10s 600s flutter test -j 1 --reporter github
+          timeout --kill-after=10s 600s flutter test -j 4 --timeout 60s --reporter github
           suite_status=$?
           set -e
           if [ "$suite_status" -eq 124 ] || [ "$suite_status" -eq 137 ]; then
