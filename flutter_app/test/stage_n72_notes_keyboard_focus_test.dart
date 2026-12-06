@@ -16,6 +16,8 @@ import 'package:personal_management_app/ui/widgets/notes/daywell_notes_formattin
 
 class _N72InMemoryNotesRepository implements INotesRepository {
   final Map<String, NoteEntity> store = <String, NoteEntity>{};
+  Completer<void>? nextUpdateBlocker;
+  int updateCallCount = 0;
 
   void seed(NoteEntity note) {
     store[note.id] = note;
@@ -94,6 +96,12 @@ class _N72InMemoryNotesRepository implements INotesRepository {
 
   @override
   Future<NoteEntity> updateNote(NoteEntity note) async {
+    updateCallCount++;
+    final blocker = nextUpdateBlocker;
+    if (blocker != null) {
+      nextUpdateBlocker = null;
+      await blocker.future;
+    }
     store[note.id] = note;
     return note;
   }
@@ -236,6 +244,20 @@ void main() {
         await editorState.apply(tx);
         await tester.pump();
 
+        // Dismiss Android soft keyboard via hide() only (connection remains attached)
+        tester.testTextInput.hide();
+        await tester.pump();
+        expect(tester.testTextInput.isVisible, isFalse);
+
+        // Re-tapping document restores soft keyboard without exiting note
+        await tester.tap(
+          find.textContaining('First line typed', findRichText: true),
+        );
+        await tester.pumpAndSettle();
+        expect(_editorHasFocus(tester), isTrue);
+        expect(tester.testTextInput.hasAnyClients, isTrue);
+        expect(tester.testTextInput.isVisible, isTrue);
+
         // Dismiss Android soft keyboard (hide + connection closed)
         tester.testTextInput.hide();
         tester.testTextInput.closeConnection();
@@ -344,6 +366,16 @@ void main() {
         expect(
           DaywellAppFlowyMarkdownCodec.encode(editorState.document),
           contains('**paragraph**'),
+        );
+
+        // Toggle block formatting (Bulleted list) and verify active session stays focused
+        await tester.tap(find.byTooltip('Bulleted list'));
+        await tester.pumpAndSettle();
+        expect(_editorHasFocus(tester), isTrue);
+        expect(tester.testTextInput.isVisible, isTrue);
+        expect(
+          editorState.document.nodeAtPath(<int>[1])?.type,
+          BulletedListBlockKeys.type,
         );
         expect(tester.takeException(), isNull);
       },
@@ -553,6 +585,308 @@ void main() {
           tester.widget<AppFlowyEditor>(find.byType(AppFlowyEditor)).editable,
           isTrue,
         );
+        expect(_editorHasFocus(tester), isTrue);
+        expect(tester.testTextInput.isVisible, isTrue);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      '6. Autosave while editing persists latest content without losing focus or reopening a dismissed keyboard; checklist checkbox tap does not reopen dismissed keyboard',
+      (WidgetTester tester) async {
+        final repo = _N72InMemoryNotesRepository()
+          ..seed(
+            NoteEntity(
+              id: 'n-autosave',
+              title: 'Autosave Focus Note',
+              content: NoteDocumentCodec.fromMarkdown(
+                'Initial text.\n\n- [ ] Check me quietly',
+              ),
+              category: 'general',
+            ),
+          );
+        final controller = NotesController(repository: repo);
+        addTearDown(controller.dispose);
+        await controller.loadNotes();
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: DaywellTheme.light,
+            home: NotesView(controller: controller),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('Autosave Focus Note'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Edit text'));
+        await tester.pumpAndSettle();
+
+        final editorBefore = tester.widget<AppFlowyEditor>(
+          find.byType(AppFlowyEditor),
+        );
+        final editorState = editorBefore.editorState;
+        expect(_editorHasFocus(tester), isTrue);
+        expect(tester.testTextInput.isVisible, isTrue);
+
+        // Edit body and let 600ms debounced autosave run while focused
+        final tx = editorState.transaction;
+        tx.insertText(
+          editorState.document.nodeAtPath(<int>[0])!,
+          0,
+          'Live ',
+        );
+        await editorState.apply(tx);
+        await tester.pump(const Duration(milliseconds: 700));
+        await tester.pumpAndSettle();
+
+        expect(
+          NoteDocumentCodec.toPlainText(repo.store['n-autosave']?.content),
+          contains('Live Initial text.'),
+        );
+        expect(_editorHasFocus(tester), isTrue);
+        expect(tester.testTextInput.isVisible, isTrue);
+
+        // Cached blockComponentBuilders & editorStyle stay identical across autosave rebuilds
+        final editorAfter = tester.widget<AppFlowyEditor>(
+          find.byType(AppFlowyEditor),
+        );
+        expect(
+          identical(
+            editorBefore.blockComponentBuilders,
+            editorAfter.blockComponentBuilders,
+          ),
+          isTrue,
+        );
+        expect(identical(editorBefore.editorStyle, editorAfter.editorStyle), isTrue);
+
+        // Intentionally dismiss keyboard, trigger another edit + autosave -> must NOT reopen keyboard
+        tester.testTextInput.hide();
+        await tester.pump();
+        expect(tester.testTextInput.isVisible, isFalse);
+
+        final tx2 = editorState.transaction;
+        tx2.insertText(
+          editorState.document.nodeAtPath(<int>[0])!,
+          0,
+          'Quiet ',
+        );
+        await editorState.apply(tx2);
+        await tester.pump(const Duration(milliseconds: 700));
+        await tester.pumpAndSettle();
+        expect(
+          NoteDocumentCodec.toPlainText(repo.store['n-autosave']?.content),
+          contains('Quiet Live Initial text.'),
+        );
+        expect(tester.testTextInput.isVisible, isFalse);
+
+        // Tapping a checklist checkbox while keyboard is dismissed toggles item without reopening keyboard
+        await tester.tap(find.byTooltip('Mark item complete'));
+        await tester.pumpAndSettle();
+        expect(
+          editorState.document
+              .nodeAtPath(<int>[1])
+              ?.attributes[TodoListBlockKeys.checked],
+          isTrue,
+        );
+        expect(tester.testTextInput.isVisible, isFalse);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      '7. Disposing during a pending async save preserves latest edits; read-only empty surface is non-focusable; buildEndSelection targets last text block before trailing divider',
+      (WidgetTester tester) async {
+        // Pure helper check: trailing divider skipped in favor of last text block
+        final docWithDivider = Document.blank()
+          ..insert(<int>[0], <Node>[
+            paragraphNode(text: 'Final editable line'),
+            dividerNode(),
+          ]);
+        final endSel = DaywellAppFlowyEditorCommands.buildEndSelection(
+          docWithDivider,
+        );
+        expect(endSel, isNotNull);
+        expect(endSel!.start.path, <int>[0]);
+        expect(endSel.start.offset, 'Final editable line'.length);
+
+        // Read-only empty note surface exposes no focusable target
+        final emptyState = EditorState.blank(withInitialText: true);
+        addTearDown(emptyState.dispose);
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: DaywellTheme.light,
+            home: Scaffold(
+              body: DaywellAppFlowyNoteEditor(
+                editorState: emptyState,
+                editable: false,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final emptyScope = tester.widget<FocusScope>(
+          find.descendant(
+            of: find.byType(DaywellAppFlowyNoteEditor),
+            matching: find.byType(FocusScope),
+          ),
+        );
+        expect(emptyScope.canRequestFocus, isFalse);
+        expect(emptyScope.descendantsAreFocusable, isFalse);
+
+        // Pending async save during widget disposal preserves latest edits
+        final repo = _N72InMemoryNotesRepository()
+          ..seed(
+            NoteEntity(
+              id: 'n-pending-dispose',
+              title: 'Pending Save Note',
+              content: NoteDocumentCodec.fromMarkdown('Before edit.'),
+              category: 'general',
+            ),
+          );
+        final controller = NotesController(repository: repo);
+        addTearDown(controller.dispose);
+        await controller.loadNotes();
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: DaywellTheme.light,
+            home: NotesView(controller: controller),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('Pending Save Note'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Edit text'));
+        await tester.pumpAndSettle();
+
+        final blocker = Completer<void>();
+        repo.nextUpdateBlocker = blocker;
+
+        final editorState = tester
+            .widget<AppFlowyEditor>(find.byType(AppFlowyEditor))
+            .editorState;
+        final tx1 = editorState.transaction;
+        tx1.insertText(
+          editorState.document.nodeAtPath(<int>[0])!,
+          0,
+          'First ',
+        );
+        await editorState.apply(tx1);
+        // Trigger debounced autosave (now blocked on `blocker`)
+        await tester.pump(const Duration(milliseconds: 650));
+
+        // Make a second edit while first save is still in-flight
+        final tx2 = editorState.transaction;
+        tx2.insertText(
+          editorState.document.nodeAtPath(<int>[0])!,
+          0,
+          'Latest ',
+        );
+        await editorState.apply(tx2);
+        await tester.pump();
+
+        // Dispose entire NotesView while save is still pending
+        await tester.pumpWidget(
+          const MaterialApp(home: Scaffold(body: SizedBox.shrink())),
+        );
+        blocker.complete();
+        await tester.pumpAndSettle();
+
+        expect(
+          NoteDocumentCodec.toPlainText(
+            repo.store['n-pending-dispose']?.content,
+          ),
+          contains('Latest First Before edit.'),
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      '8. Narrow route navigation between notes preserves clean focus/controller ownership and edits',
+      (WidgetTester tester) async {
+        await tester.binding.setSurfaceSize(const Size(420, 820));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        final repo = _N72InMemoryNotesRepository()
+          ..seed(
+            NoteEntity(
+              id: 'n-narrow-a',
+              title: 'Narrow Alpha',
+              content: NoteDocumentCodec.fromMarkdown('Alpha body.'),
+              category: 'general',
+            ),
+          )
+          ..seed(
+            NoteEntity(
+              id: 'n-narrow-b',
+              title: 'Narrow Beta',
+              content: NoteDocumentCodec.fromMarkdown('Beta body.'),
+              category: 'general',
+            ),
+          );
+        final controller = NotesController(repository: repo);
+        addTearDown(controller.dispose);
+        await controller.loadNotes();
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: DaywellTheme.light,
+            home: NotesView(controller: controller),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Open Alpha, edit, and return
+        await tester.tap(find.text('Narrow Alpha'));
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.textContaining('Alpha body.', findRichText: true),
+        );
+        await tester.pumpAndSettle();
+        expect(_editorHasFocus(tester), isTrue);
+
+        final alphaState = tester
+            .widget<AppFlowyEditor>(find.byType(AppFlowyEditor))
+            .editorState;
+        final tx = alphaState.transaction;
+        tx.insertText(
+          alphaState.document.nodeAtPath(<int>[0])!,
+          0,
+          'Edited ',
+        );
+        await alphaState.apply(tx);
+        await tester.pump();
+
+        await tester.tap(find.byType(BackButton));
+        await tester.pumpAndSettle();
+
+        // Open Beta -> clean read-only state with no stale focus
+        await tester.tap(find.text('Narrow Beta'));
+        await tester.pumpAndSettle();
+        expect(
+          tester.widget<AppFlowyEditor>(find.byType(AppFlowyEditor)).editable,
+          isFalse,
+        );
+        expect(_editorHasFocus(tester), isFalse);
+        await tester.tap(find.byType(BackButton));
+        await tester.pumpAndSettle();
+
+        // Reopen Alpha -> latest edit preserved, tapping body starts fresh focus session
+        await tester.tap(find.text('Narrow Alpha'));
+        await tester.pumpAndSettle();
+        expect(
+          find.textContaining('Edited Alpha body.', findRichText: true),
+          findsOneWidget,
+        );
+        expect(_editorHasFocus(tester), isFalse);
+
+        await tester.tap(
+          find.textContaining('Edited Alpha body.', findRichText: true),
+        );
+        await tester.pumpAndSettle();
         expect(_editorHasFocus(tester), isTrue);
         expect(tester.testTextInput.isVisible, isTrue);
         expect(tester.takeException(), isNull);

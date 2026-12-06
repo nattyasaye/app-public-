@@ -2873,6 +2873,7 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
     with WidgetsBindingObserver {
   late TextEditingController _titleController;
   late EditorState _editorState;
+  final List<EditorState> _pendingDisposedEditorStates = <EditorState>[];
   StreamSubscription<EditorTransactionValue>? _editorTransactionSub;
   String _currentBodyDocumentJson = NoteDocumentCodec.blankDocumentJson();
   String _lastNormalizedEditorDocumentJson =
@@ -2965,10 +2966,22 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
     bool isFirstInit = false,
   }) {
     if (!isFirstInit) {
+      final previousEditorState = _editorState;
       unawaited(_editorTransactionSub?.cancel());
-      _editorState.selectionNotifier
+      previousEditorState.selectionNotifier
           .removeListener(_handleEditorSelectionChanged);
-      _editorState.dispose();
+      // Defer disposal until after the rebuild unmounts the outgoing
+      // DaywellAppFlowyNoteEditor so its dispose() can cleanly disable and
+      // detach the AppFlowy keyboard service on a live EditorState.
+      if (!previousEditorState.isDisposed) {
+        _pendingDisposedEditorStates.add(previousEditorState);
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          _pendingDisposedEditorStates.remove(previousEditorState);
+          if (!previousEditorState.isDisposed) {
+            previousEditorState.dispose();
+          }
+        });
+      }
     }
     _contentInspection = NoteDocumentCodec.inspectContent(rawContent);
     _currentBodyDocumentJson = NoteDocumentCodec.ensureDocumentJson(rawContent);
@@ -2986,27 +2999,15 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
   }
 
   void _handleBodySurfaceTapped() {
+    // Runs after the editor requests focus directly; only unfocus the title if
+    // it somehow retained primary focus (avoids dropping through null focus).
     if (_titleFocusNode.hasFocus) {
       _titleFocusNode.unfocus();
     }
   }
 
   void _enterBodyEditing() {
-    if (_titleFocusNode.hasFocus) {
-      _titleFocusNode.unfocus();
-    }
     if (_isEditingBody) {
-      if (_editorState.selection == null) {
-        final endSel = DaywellAppFlowyEditorCommands.buildEndSelection(
-          _editorState.document,
-        );
-        if (endSel != null) {
-          _editorState.updateSelectionWithReason(
-            endSel,
-            reason: SelectionUpdateReason.uiEvent,
-          );
-        }
-      }
       setState(() {
         _requestBodyAutoFocus = true;
         _bodyFocusRequestNonce++;
@@ -3020,17 +3021,10 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
     final double? savedOffset = _editorScrollController.hasClients
         ? _editorScrollController.offset
         : null;
-    if (_editorState.selection == null) {
-      final endSel = DaywellAppFlowyEditorCommands.buildEndSelection(
-        _editorState.document,
-      );
-      if (endSel != null) {
-        _editorState.updateSelectionWithReason(
-          endSel,
-          reason: SelectionUpdateReason.uiEvent,
-        );
-      }
-    }
+    // Do not pre-set _editorState.selection while editable is false and
+    // AppFlowy's keyboard/selection services are disabled. Instead, let
+    // DaywellAppFlowyNoteEditor resolve the tapped position (or end of the
+    // last editable node) once editable: true mounts on the next frame.
     setState(() {
       _isEditingBody = true;
       _requestBodyAutoFocus = true;
@@ -3304,7 +3298,15 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
     }
     _titleFocusNode.dispose();
     _titleController.dispose();
-    _editorState.dispose();
+    for (final staleState in _pendingDisposedEditorStates) {
+      if (!staleState.isDisposed) {
+        staleState.dispose();
+      }
+    }
+    _pendingDisposedEditorStates.clear();
+    if (!_editorState.isDisposed) {
+      _editorState.dispose();
+    }
     _editorScrollController.dispose();
     super.dispose();
   }
@@ -4229,9 +4231,6 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
 
   void _restoreBodyFocusIfEditing() {
     if (!mounted || _isDisposed || !_isEditingBody) return;
-    if (_titleFocusNode.hasFocus) {
-      _titleFocusNode.unfocus();
-    }
     setState(() => _bodyFocusRequestNonce++);
   }
 
@@ -5793,6 +5792,7 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
                       ).then((_) {
                         if (mounted && !_isDisposed) {
                           _syncToolbarSnapshot();
+                          _restoreBodyFocusIfEditing();
                         }
                       }),
                     ),

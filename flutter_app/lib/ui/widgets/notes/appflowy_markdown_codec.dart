@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:appflowy_editor/appflowy_editor.dart';
 import 'package:flutter/material.dart';
@@ -149,6 +150,11 @@ class DaywellAppFlowyTheme {
     }
 
     final codeBlockBuilder = _DaywellCodeBlockComponentBuilder(
+      configuration: standardBlockComponentConfiguration.copyWith(
+        padding: (Node node) => const EdgeInsets.symmetric(
+          vertical: SharedDesignTokens.spacingSm,
+        ),
+      ),
       backgroundColor: colors.surfaceSubtle,
       borderColor: colors.divider,
       textStyle: DaywellTypography.mono(
@@ -156,34 +162,110 @@ class DaywellAppFlowyTheme {
       ).copyWith(height: 1.5),
     );
 
+    final bodyStyle = DaywellTypography.fromToken(
+      SharedDesignTokens.typeBody,
+      color: colors.textPrimary,
+    ).copyWith(height: 1.55);
+
     return <String, BlockComponentBuilder>{
       ...standardBlockComponentBuilderMap,
       HeadingBlockKeys.type: HeadingBlockComponentBuilder(
         configuration: standardBlockComponentConfiguration.copyWith(
           padding: (Node node) {
+            final isFirstTopLevelBlock =
+                node.path.length == 1 && node.path.first == 0;
             final level =
                 (node.attributes[HeadingBlockKeys.level] as int?) ?? 1;
+            if (isFirstTopLevelBlock) {
+              return const EdgeInsets.only(
+                top: SharedDesignTokens.spacingXs,
+                bottom: SharedDesignTokens.spacingXs,
+              );
+            }
             if (level <= 1) {
               return const EdgeInsets.only(
-                top: SharedDesignTokens.spacingMd,
+                top: SharedDesignTokens.spacingMd + SharedDesignTokens.spacingXs,
                 bottom: SharedDesignTokens.spacingXs,
               );
             }
             if (level == 2) {
               return const EdgeInsets.only(
-                top: SharedDesignTokens.spacingCompact,
+                top: SharedDesignTokens.spacingMd,
                 bottom: SharedDesignTokens.spacingXs,
               );
             }
             return const EdgeInsets.only(
-              top: SharedDesignTokens.spacingSm,
-              bottom: 2,
+              top: SharedDesignTokens.spacingCompact,
+              bottom: SharedDesignTokens.spacingXs,
             );
           },
           placeholderText: (Node node) =>
               'Heading ${node.attributes[HeadingBlockKeys.level] ?? 1}',
         ),
         textStyleBuilder: headingStyleForLevel,
+      ),
+      BulletedListBlockKeys.type: BulletedListBlockComponentBuilder(
+        configuration: standardBlockComponentConfiguration.copyWith(
+          padding: (Node node) => const EdgeInsets.symmetric(
+            vertical: 3.0,
+          ),
+          placeholderText: (Node node) => 'List',
+        ),
+        iconBuilder: (BuildContext ctx, Node node) {
+          final lineHeight =
+              DaywellNoteBlockMetrics.firstLineHeight(ctx, bodyStyle);
+          final leadingWidth =
+              DaywellNoteBlockMetrics.listLeadingWidth(ctx, bodyStyle);
+          final iconSize =
+              DaywellNoteBlockMetrics.checkboxIconSize(ctx, bodyStyle);
+          final depth = _listNestingDepth(node);
+          final markerSize = depth % 3 == 2 ? 5.0 : 6.0;
+          final BoxDecoration decoration;
+          if (depth % 3 == 0) {
+            decoration = BoxDecoration(
+              color: colors.textSecondary,
+              shape: BoxShape.circle,
+            );
+          } else if (depth % 3 == 1) {
+            decoration = BoxDecoration(
+              shape: BoxShape.circle,
+              border: Border.all(
+                color: colors.textSecondary,
+                width: 1.4,
+              ),
+            );
+          } else {
+            decoration = BoxDecoration(
+              color: colors.textSecondary,
+              borderRadius: BorderRadius.circular(1.5),
+            );
+          }
+          return SizedBox(
+            width: leadingWidth,
+            height: lineHeight,
+            child: Padding(
+              padding: EdgeInsetsDirectional.only(
+                start: (iconSize - markerSize) / 2.0,
+              ),
+              child: Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: Container(
+                  width: markerSize,
+                  height: markerSize,
+                  decoration: decoration,
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+      NumberedListBlockKeys.type: NumberedListBlockComponentBuilder(
+        configuration: standardBlockComponentConfiguration.copyWith(
+          padding: (Node node) => const EdgeInsets.symmetric(
+            vertical: 3.0,
+          ),
+          placeholderText: (Node node) => 'List',
+        ),
       ),
       DividerBlockKeys.type: DividerBlockComponentBuilder(
         configuration: standardBlockComponentConfiguration.copyWith(
@@ -196,7 +278,7 @@ class DaywellAppFlowyTheme {
       QuoteBlockKeys.type: QuoteBlockComponentBuilder(
         configuration: standardBlockComponentConfiguration.copyWith(
           padding: (Node node) => const EdgeInsets.symmetric(
-            vertical: SharedDesignTokens.spacingXs,
+            vertical: SharedDesignTokens.spacingSm,
           ),
           placeholderText: (Node node) => 'Quote',
         ),
@@ -204,8 +286,8 @@ class DaywellAppFlowyTheme {
           return Container(
             width: 3,
             margin: const EdgeInsets.only(
-              top: 4,
-              bottom: 4,
+              top: 2,
+              bottom: 2,
               right: SharedDesignTokens.spacingCompact,
             ),
             decoration: BoxDecoration(
@@ -217,6 +299,9 @@ class DaywellAppFlowyTheme {
       ),
       TodoListBlockKeys.type: _DaywellTodoListBlockComponentBuilder(
         configuration: standardBlockComponentConfiguration.copyWith(
+          padding: (Node node) => const EdgeInsets.symmetric(
+            vertical: 2.0,
+          ),
           placeholderText: (Node node) => 'To-do',
         ),
         checkedIconColor: colorScheme.primary,
@@ -233,6 +318,57 @@ class DaywellAppFlowyTheme {
       DaywellAppFlowyMarkdownCodec.codeBlockType: codeBlockBuilder,
     };
   }
+}
+
+/// Pure layout metric helpers shared by checklist and list block components
+/// so leading markers align optically with the first line of text at every
+/// accessibility text scale and share one consistent text start column.
+class DaywellNoteBlockMetrics {
+  const DaywellNoteBlockMetrics._();
+
+  /// Minimum interactive height for checklist checkbox hit targets without
+  /// bloating consecutive single-line rows to Material's 48dp padded height.
+  static const double minCheckboxTouchHeight = 32.0;
+
+  static double firstLineHeight(
+    BuildContext context,
+    TextStyle baseTextStyle,
+  ) {
+    final baseFontSize =
+        baseTextStyle.fontSize ?? SharedDesignTokens.typeBody.fontSize;
+    final lineHeightFactor = baseTextStyle.height ?? 1.55;
+    final scaledFontSize = MediaQuery.textScalerOf(context).scale(baseFontSize);
+    return scaledFontSize * lineHeightFactor;
+  }
+
+  static double checkboxIconSize(
+    BuildContext context,
+    TextStyle baseTextStyle,
+  ) {
+    final baseFontSize =
+        baseTextStyle.fontSize ?? SharedDesignTokens.typeBody.fontSize;
+    final scaledFontSize = MediaQuery.textScalerOf(context).scale(baseFontSize);
+    final scaleRatio = (scaledFontSize / baseFontSize).clamp(1.0, 1.3);
+    return DaywellIconSize.md * scaleRatio;
+  }
+
+  static double listLeadingWidth(
+    BuildContext context,
+    TextStyle baseTextStyle,
+  ) {
+    return checkboxIconSize(context, baseTextStyle) +
+        SharedDesignTokens.spacingSm;
+  }
+}
+
+int _listNestingDepth(Node node) {
+  var depth = 0;
+  var current = node.parent;
+  while (current != null && current.type == node.type) {
+    depth++;
+    current = current.parent;
+  }
+  return depth;
 }
 
 TextSpan _applyTextStylePreservingWidgets(TextSpan span, TextStyle style) {
@@ -424,44 +560,63 @@ class _DaywellTodoListBlockComponentWidgetState
             ? 'Mark item complete: $plainLabel'
             : 'Mark item complete');
 
+    final baseTextStyle = editorState.editorStyle.textStyleConfiguration.text;
+    final firstLineHeight =
+        DaywellNoteBlockMetrics.firstLineHeight(context, baseTextStyle);
+    final iconSize =
+        DaywellNoteBlockMetrics.checkboxIconSize(context, baseTextStyle);
+    final leadingWidth =
+        DaywellNoteBlockMetrics.listLeadingWidth(context, baseTextStyle);
+    final checkboxTouchHeight = math.max(
+      DaywellNoteBlockMetrics.minCheckboxTouchHeight,
+      firstLineHeight,
+    );
+    final textVerticalInset = math.max(
+      0.0,
+      (checkboxTouchHeight - firstLineHeight) / 2.0,
+    );
+
     Widget child = Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Padding(
-          padding: const EdgeInsets.only(right: 4),
-          child: Semantics(
-            button: true,
-            checked: isChecked,
-            label: semanticsLabel,
-            child: IconButton(
-              focusNode: _checkboxFocusNode,
-              onPressed: _handleCheckboxPressed,
-              tooltip:
-                  isChecked ? 'Mark item incomplete' : 'Mark item complete',
-              style: IconButton.styleFrom(
-                tapTargetSize: MaterialTapTargetSize.padded,
-              ),
-              visualDensity: VisualDensity.compact,
-              padding: EdgeInsets.zero,
-              constraints: const BoxConstraints(
-                minWidth: 36,
-                minHeight: 36,
-              ),
-              iconSize: 20,
-              color: isChecked
-                  ? widget.checkedIconColor
-                  : widget.uncheckedIconColor,
-              icon: Icon(
-                isChecked
-                    ? Icons.check_box_rounded
-                    : Icons.check_box_outline_blank_rounded,
+        SizedBox(
+          width: leadingWidth,
+          height: checkboxTouchHeight,
+          child: Tooltip(
+            message: isChecked ? 'Mark item incomplete' : 'Mark item complete',
+            child: Semantics(
+              button: true,
+              checked: isChecked,
+              label: semanticsLabel,
+              child: Material(
+                type: MaterialType.transparency,
+                child: InkWell(
+                  focusNode: _checkboxFocusNode,
+                  canRequestFocus: false,
+                  onTap: _handleCheckboxPressed,
+                  borderRadius: BorderRadius.circular(
+                    SharedDesignTokens.radiusSm,
+                  ),
+                  child: Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: Icon(
+                      isChecked
+                          ? Icons.check_box_rounded
+                          : Icons.check_box_outline_blank_rounded,
+                      size: iconSize,
+                      color: isChecked
+                          ? widget.checkedIconColor
+                          : widget.uncheckedIconColor,
+                    ),
+                  ),
+                ),
               ),
             ),
           ),
         ),
         Expanded(
           child: Padding(
-            padding: const EdgeInsets.only(top: 6),
+            padding: EdgeInsets.symmetric(vertical: textVerticalInset),
             child: AppFlowyRichText(
               key: forwardKey,
               delegate: this,
@@ -679,6 +834,7 @@ class _DaywellUnsupportedBlockComponentWidgetState
 
 class _DaywellCodeBlockComponentBuilder extends BlockComponentBuilder {
   _DaywellCodeBlockComponentBuilder({
+    super.configuration,
     required this.backgroundColor,
     required this.borderColor,
     required this.textStyle,
@@ -774,7 +930,7 @@ class _DaywellCodeBlockComponentWidgetState
 
     Widget child = Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(SharedDesignTokens.spacingMd),
+      padding: const EdgeInsets.all(SharedDesignTokens.spacingCompact),
       decoration: BoxDecoration(
         color: widget.backgroundColor,
         border: Border.all(color: widget.borderColor),
