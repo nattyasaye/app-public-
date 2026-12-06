@@ -715,13 +715,23 @@ class _DaywellAppFlowyNoteEditorState extends State<DaywellAppFlowyNoteEditor> {
       _cachedBuildersSignature = buildersSignature;
     }
 
+    final horizontalEditorPadding = EdgeInsets.only(
+      left: resolvedPadding.left,
+      right: resolvedPadding.right,
+    );
+    final verticalOuterPadding = EdgeInsets.only(
+      top: resolvedPadding.top,
+      bottom: resolvedPadding.bottom,
+    );
+    final textScaler = MediaQuery.textScalerOf(context);
     final styleSignature = Object.hash(
       theme.brightness,
       colorScheme.primary,
       semantic.textPrimary,
       semantic.textMuted,
       semantic.surfaceSubtle,
-      resolvedPadding,
+      horizontalEditorPadding,
+      textScaler,
     );
     final EditorStyle editorStyle;
     if (_cachedEditorStyle != null && _cachedStyleSignature == styleSignature) {
@@ -729,7 +739,7 @@ class _DaywellAppFlowyNoteEditorState extends State<DaywellAppFlowyNoteEditor> {
     } else {
       editorStyle = DaywellAppFlowyTheme.buildEditorStyle(
         context,
-        padding: resolvedPadding,
+        padding: horizontalEditorPadding,
         textSpanDecorator: _decorateTextSpan,
       );
       _cachedEditorStyle = editorStyle;
@@ -789,26 +799,29 @@ class _DaywellAppFlowyNoteEditorState extends State<DaywellAppFlowyNoteEditor> {
                 minHeight: resolvedHeight,
                 maxHeight: resolvedHeight,
               ),
-              child: AppFlowyEditor(
-                key: _editorKey,
-                editorState: widget.editorState,
-                editorScrollController: _editorScrollController,
-                editorStyle: editorStyle,
-                blockComponentBuilders: builders,
-                characterShortcutEvents: widget.editable
-                    ? standardCharacterShortcutEvents
-                    : const <CharacterShortcutEvent>[],
-                commandShortcutEvents: widget.editable
-                    ? _editableCommandShortcutEvents
-                    : const <CommandShortcutEvent>[],
-                shrinkWrap: !widget.editable,
-                disableScrollService: !widget.editable,
-                disableKeyboardService: !widget.editable,
-                disableSelectionService: !widget.editable,
-                disableAutoScroll: !widget.editable,
-                autoFocus: shouldAutoFocusOnMount,
-                focusedSelection: mountFocusedSelection,
-                editable: widget.editable,
+              child: Padding(
+                padding: verticalOuterPadding,
+                child: AppFlowyEditor(
+                  key: _editorKey,
+                  editorState: widget.editorState,
+                  editorScrollController: _editorScrollController,
+                  editorStyle: editorStyle,
+                  blockComponentBuilders: builders,
+                  characterShortcutEvents: widget.editable
+                      ? standardCharacterShortcutEvents
+                      : const <CharacterShortcutEvent>[],
+                  commandShortcutEvents: widget.editable
+                      ? _editableCommandShortcutEvents
+                      : const <CommandShortcutEvent>[],
+                  shrinkWrap: !widget.editable,
+                  disableScrollService: !widget.editable,
+                  disableKeyboardService: !widget.editable,
+                  disableSelectionService: !widget.editable,
+                  disableAutoScroll: !widget.editable,
+                  autoFocus: shouldAutoFocusOnMount,
+                  focusedSelection: mountFocusedSelection,
+                  editable: widget.editable,
+                ),
               ),
             ),
           ),

@@ -61,16 +61,26 @@ class DaywellAppFlowyTheme {
     final colorScheme = theme.colorScheme;
     final colors = context.daywellColors;
 
-    final bodyStyle = DaywellTypography.fromToken(
+    final textScaler = MediaQuery.textScalerOf(context);
+    final rawBodyStyle = DaywellTypography.fromToken(
       SharedDesignTokens.typeBody,
       color: colors.textPrimary,
-    ).copyWith(height: 1.55);
+    );
+    final scaledBodyFontSize = textScaler.scale(
+      rawBodyStyle.fontSize ?? SharedDesignTokens.typeBody.fontSize,
+    );
+    final bodyStyle = rawBodyStyle.copyWith(
+      fontSize: scaledBodyFontSize,
+      height: 1.55,
+    );
     final monoStyle = DaywellTypography.mono(color: colors.textPrimary)
         .copyWith(backgroundColor: colors.surfaceSubtle, height: 1.5);
 
+    // AppFlowy's PageBlockComponent applies editorStyle.padding to every
+    // top-level block item, so keep its default padding horizontal-only and
+    // let each block's own configuration control vertical spacing.
     const defaultPadding = EdgeInsets.symmetric(
       horizontal: SharedDesignTokens.spacingMd + SharedDesignTokens.spacingXs,
-      vertical: SharedDesignTokens.spacingSm,
     );
 
     return EditorStyle.mobile(
@@ -213,8 +223,15 @@ class DaywellAppFlowyTheme {
           placeholderText: (Node node) => 'List',
         ),
         iconBuilder: (BuildContext ctx, Node node) {
-          final lineHeight =
-              DaywellNoteBlockMetrics.firstLineHeight(ctx, bodyStyle);
+          final scaledBulletStyle = bodyStyle.copyWith(
+            fontSize: MediaQuery.textScalerOf(ctx).scale(
+              bodyStyle.fontSize ?? SharedDesignTokens.typeBody.fontSize,
+            ),
+          );
+          final lineHeight = DaywellNoteBlockMetrics.firstLineHeight(
+            ctx,
+            scaledBulletStyle,
+          );
           final leadingWidth =
               DaywellNoteBlockMetrics.listLeadingWidth(ctx, bodyStyle);
           final iconSize =
@@ -336,6 +353,10 @@ class DaywellNoteBlockMetrics {
   ) {
     final baseFontSize =
         baseTextStyle.fontSize ?? SharedDesignTokens.typeBody.fontSize;
+    // AppFlowyRichText renders a Flutter RichText widget using the default
+    // TextScaler.noScaling (scaling is applied directly to baseTextStyle in
+    // DaywellAppFlowyTheme.buildEditorStyle), so measure with noScaling to
+    // match the exact rendered first-line glyph height at every text scale.
     final painter = TextPainter(
       text: TextSpan(
         text: 'Ag',
@@ -347,7 +368,7 @@ class DaywellNoteBlockMetrics {
         ),
       ),
       textDirection: Directionality.maybeOf(context) ?? TextDirection.ltr,
-      textScaler: MediaQuery.textScalerOf(context),
+      textScaler: TextScaler.noScaling,
       maxLines: 1,
     )..layout();
     final height = painter.height;
