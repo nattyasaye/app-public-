@@ -446,9 +446,8 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
       reviewedDescription: cleanDesc,
       reviewedPayee: includePayee ? cleanPayee : null,
       clearReviewedPayee: clearPayee,
-      reviewedSplitAllocations: values.isSplitActive
-          ? values.splitAllocations
-          : null,
+      reviewedSplitAllocations:
+          values.isSplitActive ? values.splitAllocations : null,
       clearReviewedSplitAllocations:
           !values.isSplitActive || (values.splitAllocations?.isEmpty ?? true),
     );
@@ -1669,427 +1668,435 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
               },
             ),
           ],
-          if (working.finalType == SmsSuggestedTransactionType.expense) ...() {
-            final activeParties = widget.controller.state.parties
-                .where((p) => !p.isArchived)
-                .toList(growable: false);
-            final currentSplit = working.splitAllocations;
-            final splitValidation = currentSplit != null
-                ? FinanceSmsParsers.validateSmsSplitAllocations(
-                    originalCents: draft.principalCents,
-                    allocations: currentSplit,
-                    categories: widget.controller.state.categories,
-                    parties: widget.controller.state.parties,
-                  )
-                : null;
-            void updateSplitRows(List<SmsSplitAllocationModel> nextRows) {
-              setState(() {
-                _workingEdit = working.copyWith(splitAllocations: nextRows);
-                _draftErrors.remove(draft.id);
-              });
-            }
+          if (working.finalType == SmsSuggestedTransactionType.expense)
+            ...() {
+              final activeParties = widget.controller.state.parties
+                  .where((p) => !p.isArchived)
+                  .toList(growable: false);
+              final currentSplit = working.splitAllocations;
+              final splitValidation = currentSplit != null
+                  ? FinanceSmsParsers.validateSmsSplitAllocations(
+                      originalCents: draft.principalCents,
+                      allocations: currentSplit,
+                      categories: widget.controller.state.categories,
+                      parties: widget.controller.state.parties,
+                    )
+                  : null;
+              void updateSplitRows(List<SmsSplitAllocationModel> nextRows) {
+                setState(() {
+                  _workingEdit = working.copyWith(splitAllocations: nextRows);
+                  _draftErrors.remove(draft.id);
+                });
+              }
 
-            Future<void> promptInlineNewParty(int rowIndex) async {
-              final ctrl = TextEditingController();
-              final created = await showDialog<PartyModel?>(
-                context: context,
-                builder: (dlgCtx) => AlertDialog(
-                  title: const Text('New person'),
-                  content: DaywellTextField(
-                    controller: ctrl,
-                    label: 'Name',
-                    hintText: 'e.g. Sara',
+              Future<void> promptInlineNewParty(int rowIndex) async {
+                final ctrl = TextEditingController();
+                final created = await showDialog<PartyModel?>(
+                  context: context,
+                  builder: (dlgCtx) => AlertDialog(
+                    title: const Text('New person'),
+                    content: DaywellTextField(
+                      controller: ctrl,
+                      label: 'Name',
+                      hintText: 'e.g. Sara',
+                    ),
+                    actions: [
+                      DaywellButton(
+                        label: 'Cancel',
+                        variant: DaywellButtonVariant.text,
+                        size: DaywellButtonSize.compact,
+                        onPressed: () => Navigator.of(dlgCtx).pop(null),
+                      ),
+                      DaywellButton(
+                        label: 'Add',
+                        variant: DaywellButtonVariant.primary,
+                        size: DaywellButtonSize.compact,
+                        onPressed: () async {
+                          final clean = ctrl.text.trim();
+                          if (clean.isEmpty) return;
+                          final party = await widget.controller.createParty(
+                            name: clean,
+                          );
+                          if (dlgCtx.mounted) Navigator.of(dlgCtx).pop(party);
+                        },
+                      ),
+                    ],
                   ),
-                  actions: [
-                    DaywellButton(
-                      label: 'Cancel',
-                      variant: DaywellButtonVariant.text,
-                      size: DaywellButtonSize.compact,
-                      onPressed: () => Navigator.of(dlgCtx).pop(null),
-                    ),
-                    DaywellButton(
-                      label: 'Add',
-                      variant: DaywellButtonVariant.primary,
-                      size: DaywellButtonSize.compact,
-                      onPressed: () async {
-                        final clean = ctrl.text.trim();
-                        if (clean.isEmpty) return;
-                        final party = await widget.controller.createParty(
-                          name: clean,
-                        );
-                        if (dlgCtx.mounted) Navigator.of(dlgCtx).pop(party);
-                      },
-                    ),
-                  ],
-                ),
-              );
-              ctrl.dispose();
-              if (created != null && mounted && _workingEdit?.splitAllocations != null) {
-                final rows = List<SmsSplitAllocationModel>.from(
-                  _workingEdit!.splitAllocations!,
                 );
-                if (rowIndex < rows.length) {
-                  rows[rowIndex] = rows[rowIndex].copyWith(partyId: created.id);
-                  updateSplitRows(rows);
+                ctrl.dispose();
+                if (created != null &&
+                    mounted &&
+                    _workingEdit?.splitAllocations != null) {
+                  final rows = List<SmsSplitAllocationModel>.from(
+                    _workingEdit!.splitAllocations!,
+                  );
+                  if (rowIndex < rows.length) {
+                    rows[rowIndex] =
+                        rows[rowIndex].copyWith(partyId: created.id);
+                    updateSplitRows(rows);
+                  }
                 }
               }
-            }
 
-            return <Widget>[
-              const SizedBox(height: SharedDesignTokens.spacingSm),
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      currentSplit != null
-                          ? 'Split portions (${currentSplit.length})'
-                          : 'Optional: divide across categories or people',
-                      style: textTheme.bodySmall?.copyWith(
-                        color: semantic.textSecondary,
-                        fontWeight:
-                            currentSplit != null ? FontWeight.w600 : null,
+              return <Widget>[
+                const SizedBox(height: SharedDesignTokens.spacingSm),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        currentSplit != null
+                            ? 'Split portions (${currentSplit.length})'
+                            : 'Optional: divide across categories or people',
+                        style: textTheme.bodySmall?.copyWith(
+                          color: semantic.textSecondary,
+                          fontWeight:
+                              currentSplit != null ? FontWeight.w600 : null,
+                        ),
                       ),
                     ),
-                  ),
-                  const SizedBox(width: SharedDesignTokens.spacingSm),
-                  DaywellButton(
-                    label: currentSplit != null
-                        ? 'Cancel split'
-                        : 'Split transaction',
-                    leadingIcon:
-                        currentSplit != null ? Icons.close : Icons.call_split,
-                    variant: DaywellButtonVariant.outlined,
-                    size: DaywellButtonSize.compact,
-                    onPressed: _isBusy
-                        ? null
-                        : () {
-                            setState(() {
-                              if (currentSplit != null) {
-                                _workingEdit = working.copyWith(
-                                  clearSplitAllocations: true,
-                                );
-                              } else {
-                                final defaultCat = working.categoryId ??
-                                    (categoryItems.isNotEmpty
-                                        ? categoryItems.first.value
-                                        : SystemControlAccounts
-                                            .canonicalDefaultExpenseCategoryId);
-                                _workingEdit = working.copyWith(
-                                  splitAllocations: <SmsSplitAllocationModel>[
-                                    SmsSplitAllocationModel(
-                                      id: 'split-1',
-                                      type: SmsSplitAllocationType
-                                          .personalExpense,
-                                      amountCents: draft.principalCents,
-                                      categoryId: defaultCat,
-                                    ),
-                                  ],
-                                );
-                              }
-                              _editSessionNonce++;
-                              _draftErrors.remove(draft.id);
-                            });
-                          },
-                  ),
-                ],
-              ),
-              if (currentSplit != null && splitValidation != null) ...[
-                const SizedBox(height: SharedDesignTokens.spacingSm),
-                Wrap(
-                  spacing: SharedDesignTokens.spacingSm,
-                  runSpacing: SharedDesignTokens.spacingXs,
-                  children: [
-                    DaywellStatusBadge(
-                      label:
-                          'Original: ${FinanceUiFormatters.formatCurrencyCents(splitValidation.originalCents)}',
-                      tone: DaywellStatusTone.info,
-                      showIcon: false,
-                    ),
-                    DaywellStatusBadge(
-                      label:
-                          'Allocated: ${FinanceUiFormatters.formatCurrencyCents(splitValidation.allocatedCents)}',
-                      tone: splitValidation.remainingCents == 0
-                          ? DaywellStatusTone.success
-                          : DaywellStatusTone.warning,
-                      showIcon: false,
-                    ),
-                    DaywellStatusBadge(
-                      label:
-                          'Remaining: ${FinanceUiFormatters.formatCurrencyCents(splitValidation.remainingCents)}',
-                      tone: splitValidation.remainingCents == 0
-                          ? DaywellStatusTone.success
-                          : DaywellStatusTone.error,
-                      showIcon: false,
+                    const SizedBox(width: SharedDesignTokens.spacingSm),
+                    DaywellButton(
+                      label: currentSplit != null
+                          ? 'Cancel split'
+                          : 'Split transaction',
+                      leadingIcon:
+                          currentSplit != null ? Icons.close : Icons.call_split,
+                      variant: DaywellButtonVariant.outlined,
+                      size: DaywellButtonSize.compact,
+                      onPressed: _isBusy
+                          ? null
+                          : () {
+                              setState(() {
+                                if (currentSplit != null) {
+                                  _workingEdit = working.copyWith(
+                                    clearSplitAllocations: true,
+                                  );
+                                } else {
+                                  const fallbackCat = SystemControlAccounts
+                                      .canonicalDefaultExpenseCategoryId;
+                                  final defaultCat = working.categoryId ??
+                                      (categoryItems.isNotEmpty
+                                          ? categoryItems.first.value
+                                          : fallbackCat);
+                                  _workingEdit = working.copyWith(
+                                    splitAllocations: <SmsSplitAllocationModel>[
+                                      SmsSplitAllocationModel(
+                                        id: 'split-1',
+                                        type: SmsSplitAllocationType
+                                            .personalExpense,
+                                        amountCents: draft.principalCents,
+                                        categoryId: defaultCat,
+                                      ),
+                                    ],
+                                  );
+                                }
+                                _editSessionNonce++;
+                                _draftErrors.remove(draft.id);
+                              });
+                            },
                     ),
                   ],
                 ),
-                const SizedBox(height: SharedDesignTokens.spacingSm),
-                for (var idx = 0; idx < currentSplit.length; idx++) ...[
-                  DaywellCard(
-                    padding: const EdgeInsets.all(SharedDesignTokens.spacingSm),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text(
-                              'Portion ${idx + 1}',
-                              style: textTheme.labelMedium?.copyWith(
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                            if (currentSplit.length > 1)
-                              DaywellButton(
-                                label: 'Remove',
-                                variant: DaywellButtonVariant.text,
-                                size: DaywellButtonSize.compact,
-                                onPressed: () {
-                                  final rows =
-                                      List<SmsSplitAllocationModel>.from(
-                                    currentSplit,
-                                  )..removeAt(idx);
-                                  _editSessionNonce++;
-                                  updateSplitRows(rows);
-                                },
-                              ),
-                          ],
-                        ),
-                        const SizedBox(height: SharedDesignTokens.spacingXs),
-                        DaywellDropdownField<SmsSplitAllocationType>(
-                          label: 'Type',
-                          value: currentSplit[idx].type,
-                          items: const [
-                            DropdownMenuItem(
-                              value: SmsSplitAllocationType.personalExpense,
-                              child: Text('Personal expense'),
-                            ),
-                            DropdownMenuItem(
-                              value: SmsSplitAllocationType.receivable,
-                              child: Text('Money to collect'),
-                            ),
-                          ],
-                          onChanged: (nextType) {
-                            if (nextType == null) return;
-                            final rows = List<SmsSplitAllocationModel>.from(
-                              currentSplit,
-                            );
-                            final defaultCat = working.categoryId ??
-                                (categoryItems.isNotEmpty
-                                    ? categoryItems.first.value
-                                    : SystemControlAccounts
-                                        .canonicalDefaultExpenseCategoryId);
-                            rows[idx] = nextType ==
-                                    SmsSplitAllocationType.personalExpense
-                                ? rows[idx].copyWith(
-                                    type: nextType,
-                                    categoryId:
-                                        rows[idx].categoryId ?? defaultCat,
-                                    clearPartyId: true,
-                                    clearDueDate: true,
-                                  )
-                                : rows[idx].copyWith(
-                                    type: nextType,
-                                    clearCategoryId: true,
-                                  );
-                            updateSplitRows(rows);
-                          },
-                        ),
-                        const SizedBox(height: SharedDesignTokens.spacingXs),
-                        DaywellTextField(
-                          key: ValueKey(
-                            '${draft.id}-split-amt-${currentSplit[idx].id}-$_editSessionNonce',
-                          ),
-                          initialValue: currentSplit[idx].amountCents > 0
-                              ? (currentSplit[idx].amountCents / 100)
-                                  .toStringAsFixed(2)
-                              : '',
-                          label: 'Amount (ETB)',
-                          keyboardType: const TextInputType.numberWithOptions(
-                            decimal: true,
-                          ),
-                          onChanged: (raw) {
-                            final parsed =
-                                FinanceSmsParsers.parseSmsAmountToCents(raw) ??
-                                    0;
-                            final rows = List<SmsSplitAllocationModel>.from(
-                              currentSplit,
-                            );
-                            rows[idx] =
-                                rows[idx].copyWith(amountCents: parsed);
-                            updateSplitRows(rows);
-                          },
-                        ),
-                        const SizedBox(height: SharedDesignTokens.spacingXs),
-                        if (currentSplit[idx].type ==
-                            SmsSplitAllocationType.personalExpense)
-                          DaywellDropdownField<String>(
-                            label: 'Category',
-                            value: categoryItems.any(
-                              (i) => i.value == currentSplit[idx].categoryId,
-                            )
-                                ? currentSplit[idx].categoryId
-                                : null,
-                            items: categoryItems,
-                            onChanged: (catId) {
-                              final rows = List<SmsSplitAllocationModel>.from(
-                                currentSplit,
-                              );
-                              rows[idx] = rows[idx].copyWith(
-                                categoryId: catId,
-                                clearCategoryId: catId == null,
-                              );
-                              updateSplitRows(rows);
-                            },
-                          )
-                        else ...[
-                          DaywellDropdownField<String>(
-                            label: 'Person (optional)',
-                            value: activeParties.any(
-                              (p) => p.id == currentSplit[idx].partyId,
-                            )
-                                ? currentSplit[idx].partyId
-                                : '',
-                            items: [
-                              const DropdownMenuItem(
-                                value: '',
-                                child: Text(
-                                  'Leave unassigned (identify later)',
-                                ),
-                              ),
-                              for (final p in activeParties)
-                                DropdownMenuItem(
-                                  value: p.id,
-                                  child: Text(
-                                    p.name,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                            ],
-                            onChanged: (partyId) {
-                              final rows = List<SmsSplitAllocationModel>.from(
-                                currentSplit,
-                              );
-                              final clean =
-                                  (partyId == null || partyId.isEmpty)
-                                      ? null
-                                      : partyId;
-                              rows[idx] = rows[idx].copyWith(
-                                partyId: clean,
-                                clearPartyId: clean == null,
-                              );
-                              updateSplitRows(rows);
-                            },
-                          ),
-                          Wrap(
-                            spacing: SharedDesignTokens.spacingSm,
+                if (currentSplit != null && splitValidation != null) ...[
+                  const SizedBox(height: SharedDesignTokens.spacingSm),
+                  Wrap(
+                    spacing: SharedDesignTokens.spacingSm,
+                    runSpacing: SharedDesignTokens.spacingXs,
+                    children: [
+                      DaywellStatusBadge(
+                        label:
+                            'Original: ${FinanceUiFormatters.formatCurrencyCents(splitValidation.originalCents)}',
+                        tone: DaywellStatusTone.info,
+                        showIcon: false,
+                      ),
+                      DaywellStatusBadge(
+                        label:
+                            'Allocated: ${FinanceUiFormatters.formatCurrencyCents(splitValidation.allocatedCents)}',
+                        tone: splitValidation.remainingCents == 0
+                            ? DaywellStatusTone.success
+                            : DaywellStatusTone.warning,
+                        showIcon: false,
+                      ),
+                      DaywellStatusBadge(
+                        label:
+                            'Remaining: ${FinanceUiFormatters.formatCurrencyCents(splitValidation.remainingCents)}',
+                        tone: splitValidation.remainingCents == 0
+                            ? DaywellStatusTone.success
+                            : DaywellStatusTone.error,
+                        showIcon: false,
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: SharedDesignTokens.spacingSm),
+                  for (var idx = 0; idx < currentSplit.length; idx++) ...[
+                    DaywellCard(
+                      padding:
+                          const EdgeInsets.all(SharedDesignTokens.spacingSm),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
-                              DaywellButton(
-                                label: '+ New person',
-                                variant: DaywellButtonVariant.text,
-                                size: DaywellButtonSize.compact,
-                                onPressed: () => promptInlineNewParty(idx),
+                              Text(
+                                'Portion ${idx + 1}',
+                                style: textTheme.labelMedium?.copyWith(
+                                  fontWeight: FontWeight.bold,
+                                ),
                               ),
-                              DaywellButton(
-                                label: currentSplit[idx].dueDate != null
-                                    ? 'Due: ${currentSplit[idx].dueDate}'
-                                    : 'Set due date',
-                                variant: DaywellButtonVariant.text,
-                                size: DaywellButtonSize.compact,
-                                onPressed: () async {
-                                  final picked = await FinanceUiFormatters
-                                      .pickCalendarDate(
-                                    context,
-                                    initialDate: currentSplit[idx].dueDate !=
-                                            null
-                                        ? (CalendarDate.tryParse(
-                                              currentSplit[idx].dueDate!,
-                                            ) ??
-                                            working.occurrenceDate)
-                                        : working.occurrenceDate,
-                                  );
-                                  if (picked != null && mounted) {
+                              if (currentSplit.length > 1)
+                                DaywellButton(
+                                  label: 'Remove',
+                                  variant: DaywellButtonVariant.text,
+                                  size: DaywellButtonSize.compact,
+                                  onPressed: () {
                                     final rows =
                                         List<SmsSplitAllocationModel>.from(
                                       currentSplit,
-                                    );
-                                    rows[idx] = rows[idx].copyWith(
-                                      dueDate: picked.toIsoString(),
-                                    );
+                                    )..removeAt(idx);
+                                    _editSessionNonce++;
                                     updateSplitRows(rows);
-                                  }
-                                },
-                              ),
+                                  },
+                                ),
                             ],
                           ),
+                          const SizedBox(height: SharedDesignTokens.spacingXs),
+                          DaywellDropdownField<SmsSplitAllocationType>(
+                            label: 'Type',
+                            value: currentSplit[idx].type,
+                            items: const [
+                              DropdownMenuItem(
+                                value: SmsSplitAllocationType.personalExpense,
+                                child: Text('Personal expense'),
+                              ),
+                              DropdownMenuItem(
+                                value: SmsSplitAllocationType.receivable,
+                                child: Text('Money to collect'),
+                              ),
+                            ],
+                            onChanged: (nextType) {
+                              if (nextType == null) return;
+                              final rows = List<SmsSplitAllocationModel>.from(
+                                currentSplit,
+                              );
+                              final defaultCat = working.categoryId ??
+                                  (categoryItems.isNotEmpty
+                                      ? categoryItems.first.value
+                                      : SystemControlAccounts
+                                          .canonicalDefaultExpenseCategoryId);
+                              rows[idx] = nextType ==
+                                      SmsSplitAllocationType.personalExpense
+                                  ? rows[idx].copyWith(
+                                      type: nextType,
+                                      categoryId:
+                                          rows[idx].categoryId ?? defaultCat,
+                                      clearPartyId: true,
+                                      clearDueDate: true,
+                                    )
+                                  : rows[idx].copyWith(
+                                      type: nextType,
+                                      clearCategoryId: true,
+                                    );
+                              updateSplitRows(rows);
+                            },
+                          ),
+                          const SizedBox(height: SharedDesignTokens.spacingXs),
+                          DaywellTextField(
+                            key: ValueKey(
+                              '${draft.id}-split-amt-${currentSplit[idx].id}-$_editSessionNonce',
+                            ),
+                            initialValue: currentSplit[idx].amountCents > 0
+                                ? (currentSplit[idx].amountCents / 100)
+                                    .toStringAsFixed(2)
+                                : '',
+                            label: 'Amount (ETB)',
+                            keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true,
+                            ),
+                            onChanged: (raw) {
+                              final rawCents =
+                                  FinanceSmsParsers.parseSmsAmountToCents(raw);
+                              final parsed = rawCents ?? 0;
+                              final rows = List<SmsSplitAllocationModel>.from(
+                                currentSplit,
+                              );
+                              rows[idx] =
+                                  rows[idx].copyWith(amountCents: parsed);
+                              updateSplitRows(rows);
+                            },
+                          ),
+                          const SizedBox(height: SharedDesignTokens.spacingXs),
+                          if (currentSplit[idx].type ==
+                              SmsSplitAllocationType.personalExpense)
+                            DaywellDropdownField<String>(
+                              label: 'Category',
+                              value: categoryItems.any(
+                                (i) => i.value == currentSplit[idx].categoryId,
+                              )
+                                  ? currentSplit[idx].categoryId
+                                  : null,
+                              items: categoryItems,
+                              onChanged: (catId) {
+                                final rows = List<SmsSplitAllocationModel>.from(
+                                  currentSplit,
+                                );
+                                rows[idx] = rows[idx].copyWith(
+                                  categoryId: catId,
+                                  clearCategoryId: catId == null,
+                                );
+                                updateSplitRows(rows);
+                              },
+                            )
+                          else ...[
+                            DaywellDropdownField<String>(
+                              label: 'Person (optional)',
+                              value: activeParties.any(
+                                (p) => p.id == currentSplit[idx].partyId,
+                              )
+                                  ? currentSplit[idx].partyId
+                                  : '',
+                              items: [
+                                const DropdownMenuItem(
+                                  value: '',
+                                  child: Text(
+                                    'Leave unassigned (identify later)',
+                                  ),
+                                ),
+                                for (final p in activeParties)
+                                  DropdownMenuItem(
+                                    value: p.id,
+                                    child: Text(
+                                      p.name,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                              ],
+                              onChanged: (partyId) {
+                                final rows = List<SmsSplitAllocationModel>.from(
+                                  currentSplit,
+                                );
+                                final clean =
+                                    (partyId == null || partyId.isEmpty)
+                                        ? null
+                                        : partyId;
+                                rows[idx] = rows[idx].copyWith(
+                                  partyId: clean,
+                                  clearPartyId: clean == null,
+                                );
+                                updateSplitRows(rows);
+                              },
+                            ),
+                            Wrap(
+                              spacing: SharedDesignTokens.spacingSm,
+                              children: [
+                                DaywellButton(
+                                  label: '+ New person',
+                                  variant: DaywellButtonVariant.text,
+                                  size: DaywellButtonSize.compact,
+                                  onPressed: () => promptInlineNewParty(idx),
+                                ),
+                                DaywellButton(
+                                  label: currentSplit[idx].dueDate != null
+                                      ? 'Due: ${currentSplit[idx].dueDate}'
+                                      : 'Set due date',
+                                  variant: DaywellButtonVariant.text,
+                                  size: DaywellButtonSize.compact,
+                                  onPressed: () async {
+                                    final picked = await FinanceUiFormatters
+                                        .pickCalendarDate(
+                                      context,
+                                      initialDate: currentSplit[idx].dueDate !=
+                                              null
+                                          ? (CalendarDate.tryParse(
+                                                currentSplit[idx].dueDate!,
+                                              ) ??
+                                              working.occurrenceDate)
+                                          : working.occurrenceDate,
+                                    );
+                                    if (picked != null && mounted) {
+                                      final rows =
+                                          List<SmsSplitAllocationModel>.from(
+                                        currentSplit,
+                                      );
+                                      rows[idx] = rows[idx].copyWith(
+                                        dueDate: picked.toIsoString(),
+                                      );
+                                      updateSplitRows(rows);
+                                    }
+                                  },
+                                ),
+                              ],
+                            ),
+                          ],
+                          const SizedBox(height: SharedDesignTokens.spacingXs),
+                          DaywellTextField(
+                            key: ValueKey(
+                              '${draft.id}-split-desc-${currentSplit[idx].id}-$_editSessionNonce',
+                            ),
+                            initialValue: currentSplit[idx].description ?? '',
+                            label: 'Portion note (optional)',
+                            onChanged: (val) {
+                              final rows = List<SmsSplitAllocationModel>.from(
+                                currentSplit,
+                              );
+                              rows[idx] = rows[idx].copyWith(
+                                description: val,
+                                clearDescription: val.trim().isEmpty,
+                              );
+                              _workingEdit =
+                                  working.copyWith(splitAllocations: rows);
+                            },
+                          ),
                         ],
-                        const SizedBox(height: SharedDesignTokens.spacingXs),
-                        DaywellTextField(
-                          key: ValueKey(
-                            '${draft.id}-split-desc-${currentSplit[idx].id}-$_editSessionNonce',
-                          ),
-                          initialValue: currentSplit[idx].description ?? '',
-                          label: 'Portion note (optional)',
-                          onChanged: (val) {
-                            final rows = List<SmsSplitAllocationModel>.from(
-                              currentSplit,
-                            );
-                            rows[idx] = rows[idx].copyWith(
-                              description: val,
-                              clearDescription: val.trim().isEmpty,
-                            );
-                            _workingEdit =
-                                working.copyWith(splitAllocations: rows);
-                          },
-                        ),
-                      ],
+                      ),
+                    ),
+                    const SizedBox(height: SharedDesignTokens.spacingXs),
+                  ],
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: DaywellButton(
+                      label: '+ Add portion',
+                      variant: DaywellButtonVariant.secondary,
+                      size: DaywellButtonSize.compact,
+                      onPressed: () {
+                        final nextAmt = splitValidation.remainingCents > 0
+                            ? splitValidation.remainingCents
+                            : 0;
+                        final defaultCat = working.categoryId ??
+                            (categoryItems.isNotEmpty
+                                ? categoryItems.first.value
+                                : SystemControlAccounts
+                                    .canonicalDefaultExpenseCategoryId);
+                        final nextIndex = currentSplit.length + 1;
+                        final stamp = DateTime.now().microsecondsSinceEpoch;
+                        final rows = List<SmsSplitAllocationModel>.from(
+                          currentSplit,
+                        )..add(
+                            SmsSplitAllocationModel(
+                              id: 'split-$nextIndex-$stamp',
+                              type: SmsSplitAllocationType.personalExpense,
+                              amountCents: nextAmt,
+                              categoryId: defaultCat,
+                            ),
+                          );
+                        _editSessionNonce++;
+                        updateSplitRows(rows);
+                      },
                     ),
                   ),
-                  const SizedBox(height: SharedDesignTokens.spacingXs),
-                ],
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: DaywellButton(
-                    label: '+ Add portion',
-                    variant: DaywellButtonVariant.secondary,
-                    size: DaywellButtonSize.compact,
-                    onPressed: () {
-                      final nextAmt = splitValidation.remainingCents > 0
-                          ? splitValidation.remainingCents
-                          : 0;
-                      final defaultCat = working.categoryId ??
-                          (categoryItems.isNotEmpty
-                              ? categoryItems.first.value
-                              : SystemControlAccounts
-                                  .canonicalDefaultExpenseCategoryId);
-                      final rows = List<SmsSplitAllocationModel>.from(
-                        currentSplit,
-                      )..add(
-                          SmsSplitAllocationModel(
-                            id: 'split-${currentSplit.length + 1}-${DateTime.now().microsecondsSinceEpoch}',
-                            type: SmsSplitAllocationType.personalExpense,
-                            amountCents: nextAmt,
-                            categoryId: defaultCat,
-                          ),
-                        );
-                      _editSessionNonce++;
-                      updateSplitRows(rows);
-                    },
-                  ),
-                ),
-                if (!splitValidation.isValid &&
-                    splitValidation.errors.isNotEmpty) ...[
-                  const SizedBox(height: SharedDesignTokens.spacingXs),
-                  Text(
-                    splitValidation.errors.first,
-                    style: textTheme.bodySmall?.copyWith(
-                      color: semantic.error,
+                  if (!splitValidation.isValid &&
+                      splitValidation.errors.isNotEmpty) ...[
+                    const SizedBox(height: SharedDesignTokens.spacingXs),
+                    Text(
+                      splitValidation.errors.first,
+                      style: textTheme.bodySmall?.copyWith(
+                        color: semantic.error,
+                      ),
                     ),
-                  ),
+                  ],
                 ],
-              ],
-            ];
-          }(),
+              ];
+            }(),
           if (matchedApprovedInEdit != null) ...[
             const SizedBox(height: SharedDesignTokens.spacingSm),
             Text(

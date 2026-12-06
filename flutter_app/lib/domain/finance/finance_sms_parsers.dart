@@ -2279,7 +2279,9 @@ class FinanceSmsParsers {
           } else if (cat.isArchived) {
             errors.add('$label: category "${cat.name}" is archived.');
           } else if (cat.type != 'expense') {
-            errors.add('$label: category "${cat.name}" must be an expense category.');
+            errors.add(
+              '$label: category "${cat.name}" must be an expense category.',
+            );
           }
         }
       } else {

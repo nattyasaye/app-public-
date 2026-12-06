@@ -1038,382 +1038,392 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
             message: 'No active receivables or payables',
             subtitle: 'Use Lend Money or Borrow Money above to track IOUs.',
           )
-        else ...() {
-          final entryById = {for (final e in state.journalEntries) e.id: e};
-          final activeParties = state.parties
-              .where((p) => !p.isArchived)
-              .toList(growable: false);
-          final unassignedReceivables = visibleDebts
-              .where((d) => d.isUnassignedReceivable)
-              .toList(growable: false);
-          final assignedDebts = visibleDebts
-              .where((d) => !d.isUnassignedReceivable)
-              .toList(growable: false);
+        else
+          ...() {
+            final entryById = {for (final e in state.journalEntries) e.id: e};
+            final activeParties = state.parties
+                .where((p) => !p.isArchived)
+                .toList(growable: false);
+            final unassignedReceivables = visibleDebts
+                .where((d) => d.isUnassignedReceivable)
+                .toList(growable: false);
+            final assignedDebts = visibleDebts
+                .where((d) => !d.isUnassignedReceivable)
+                .toList(growable: false);
 
-          Future<void> openAssignPersonDialog(DebtModel debt) async {
-            String? selectedPartyId =
-                activeParties.isNotEmpty ? activeParties.first.id : null;
-            var creatingNew = activeParties.isEmpty;
-            final nameCtrl = TextEditingController();
-            String? dialogError;
-            await showDialog<void>(
-              context: context,
-              builder: (dlgCtx) => StatefulBuilder(
-                builder: (dlgCtx, setDlgState) => AlertDialog(
-                  title: const Text('Assign person'),
-                  content: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      if (!creatingNew && activeParties.isNotEmpty) ...[
-                        DaywellDropdownField<String>(
-                          label: 'Person',
-                          value: selectedPartyId,
-                          items: [
-                            for (final p in activeParties)
-                              DropdownMenuItem(
-                                value: p.id,
-                                child: Text(
-                                  p.name,
-                                  overflow: TextOverflow.ellipsis,
+            Future<void> openAssignPersonDialog(DebtModel debt) async {
+              String? selectedPartyId =
+                  activeParties.isNotEmpty ? activeParties.first.id : null;
+              var creatingNew = activeParties.isEmpty;
+              final nameCtrl = TextEditingController();
+              String? dialogError;
+              await showDialog<void>(
+                context: context,
+                builder: (dlgCtx) => StatefulBuilder(
+                  builder: (dlgCtx, setDlgState) => AlertDialog(
+                    title: const Text('Assign person'),
+                    content: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (!creatingNew && activeParties.isNotEmpty) ...[
+                          DaywellDropdownField<String>(
+                            label: 'Person',
+                            value: selectedPartyId,
+                            items: [
+                              for (final p in activeParties)
+                                DropdownMenuItem(
+                                  value: p.id,
+                                  child: Text(
+                                    p.name,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
                                 ),
-                              ),
-                          ],
-                          onChanged: (val) =>
-                              setDlgState(() => selectedPartyId = val),
-                        ),
-                        const SizedBox(height: SharedDesignTokens.spacingXs),
-                        DaywellButton(
-                          label: '+ Create new person',
-                          variant: DaywellButtonVariant.text,
-                          size: DaywellButtonSize.compact,
-                          onPressed: () =>
-                              setDlgState(() => creatingNew = true),
-                        ),
-                      ] else ...[
-                        DaywellTextField(
-                          controller: nameCtrl,
-                          label: 'New person name',
-                          hintText: 'e.g. Dawit',
-                        ),
-                        if (activeParties.isNotEmpty) ...[
+                            ],
+                            onChanged: (val) =>
+                                setDlgState(() => selectedPartyId = val),
+                          ),
                           const SizedBox(height: SharedDesignTokens.spacingXs),
                           DaywellButton(
-                            label: 'Choose existing person',
+                            label: '+ Create new person',
                             variant: DaywellButtonVariant.text,
                             size: DaywellButtonSize.compact,
                             onPressed: () =>
-                                setDlgState(() => creatingNew = false),
+                                setDlgState(() => creatingNew = true),
+                          ),
+                        ] else ...[
+                          DaywellTextField(
+                            controller: nameCtrl,
+                            label: 'New person name',
+                            hintText: 'e.g. Dawit',
+                          ),
+                          if (activeParties.isNotEmpty) ...[
+                            const SizedBox(
+                              height: SharedDesignTokens.spacingXs,
+                            ),
+                            DaywellButton(
+                              label: 'Choose existing person',
+                              variant: DaywellButtonVariant.text,
+                              size: DaywellButtonSize.compact,
+                              onPressed: () =>
+                                  setDlgState(() => creatingNew = false),
+                            ),
+                          ],
+                        ],
+                        if (dialogError != null) ...[
+                          const SizedBox(height: SharedDesignTokens.spacingXs),
+                          Text(
+                            dialogError!,
+                            style: textTheme.bodySmall?.copyWith(
+                              color: semantic.error,
+                            ),
                           ),
                         ],
                       ],
-                      if (dialogError != null) ...[
-                        const SizedBox(height: SharedDesignTokens.spacingXs),
-                        Text(
-                          dialogError!,
-                          style: textTheme.bodySmall?.copyWith(
-                            color: semantic.error,
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                  actions: [
-                    DaywellButton(
-                      label: 'Cancel',
-                      variant: DaywellButtonVariant.text,
-                      size: DaywellButtonSize.compact,
-                      onPressed: () => Navigator.of(dlgCtx).pop(),
                     ),
-                    DaywellButton(
-                      label: 'Assign',
-                      variant: DaywellButtonVariant.primary,
-                      size: DaywellButtonSize.compact,
-                      onPressed: () async {
-                        String? targetId = selectedPartyId;
-                        if (creatingNew) {
-                          final clean = nameCtrl.text.trim();
-                          if (clean.isEmpty) {
+                    actions: [
+                      DaywellButton(
+                        label: 'Cancel',
+                        variant: DaywellButtonVariant.text,
+                        size: DaywellButtonSize.compact,
+                        onPressed: () => Navigator.of(dlgCtx).pop(),
+                      ),
+                      DaywellButton(
+                        label: 'Assign',
+                        variant: DaywellButtonVariant.primary,
+                        size: DaywellButtonSize.compact,
+                        onPressed: () async {
+                          String? targetId = selectedPartyId;
+                          if (creatingNew) {
+                            final clean = nameCtrl.text.trim();
+                            if (clean.isEmpty) {
+                              setDlgState(
+                                () => dialogError = 'Enter a person name.',
+                              );
+                              return;
+                            }
+                            final created = await widget.controller.createParty(
+                              name: clean,
+                            );
+                            if (created == null) {
+                              setDlgState(
+                                () => dialogError =
+                                    widget.controller.state.errorMessage ??
+                                        'Could not create person.',
+                              );
+                              return;
+                            }
+                            targetId = created.id;
+                          }
+                          if (targetId == null || targetId.isEmpty) {
                             setDlgState(
-                              () => dialogError = 'Enter a person name.',
+                              () => dialogError = 'Select a person first.',
                             );
                             return;
                           }
-                          final created = await widget.controller.createParty(
-                            name: clean,
+                          final updated =
+                              await widget.controller.assignDebtParty(
+                            debtId: debt.id,
+                            partyId: targetId,
                           );
-                          if (created == null) {
+                          if (!dlgCtx.mounted) return;
+                          if (updated == null) {
                             setDlgState(
                               () => dialogError =
                                   widget.controller.state.errorMessage ??
-                                      'Could not create person.',
+                                      'Could not assign person.',
                             );
                             return;
                           }
-                          targetId = created.id;
-                        }
-                        if (targetId == null || targetId.isEmpty) {
-                          setDlgState(
-                            () => dialogError = 'Select a person first.',
-                          );
-                          return;
-                        }
-                        final updated = await widget.controller.assignDebtParty(
-                          debtId: debt.id,
-                          partyId: targetId,
-                        );
-                        if (!dlgCtx.mounted) return;
-                        if (updated == null) {
-                          setDlgState(
-                            () => dialogError =
-                                widget.controller.state.errorMessage ??
-                                    'Could not assign person.',
-                          );
-                          return;
-                        }
-                        Navigator.of(dlgCtx).pop();
-                      },
-                    ),
-                  ],
+                          Navigator.of(dlgCtx).pop();
+                        },
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-            );
-            nameCtrl.dispose();
-          }
+              );
+              nameCtrl.dispose();
+            }
 
-          Widget buildDebtCard(DebtModel debt) {
-            final isUnassigned = debt.isUnassignedReceivable;
-            final partyName = isUnassigned
-                ? 'Unassigned'
-                : (partyById[debt.partyId]?.name ?? 'Unassigned');
-            final isReceivable = debt.debtType == DebtType.receivable;
-            final debtCls = state.classifyDebt(debt);
-            final debtEligible = state.isDebtEligibleEtb(debt);
-            final nativeCurrency = debtEligible
-                ? 'ETB'
-                : (debtCls != null && debtCls.isExcludedNonEtb
-                    ? debtCls.nativeCurrencyCode
-                    : null);
-            final originEntry = entryById[debt.originEntryId];
-            final activeRepayments = state.settlementAllocations
-                .where(
-                  (a) =>
-                      a.debtId == debt.id &&
-                      entryById[a.settlementEntryId]?.isVoided == false,
-                )
-                .toList(growable: false);
+            Widget buildDebtCard(DebtModel debt) {
+              final isUnassigned = debt.isUnassignedReceivable;
+              final partyName = isUnassigned
+                  ? 'Unassigned'
+                  : (partyById[debt.partyId]?.name ?? 'Unassigned');
+              final isReceivable = debt.debtType == DebtType.receivable;
+              final debtCls = state.classifyDebt(debt);
+              final debtEligible = state.isDebtEligibleEtb(debt);
+              final nativeCurrency = debtEligible
+                  ? 'ETB'
+                  : (debtCls != null && debtCls.isExcludedNonEtb
+                      ? debtCls.nativeCurrencyCode
+                      : null);
+              final originEntry = entryById[debt.originEntryId];
+              final activeRepayments = state.settlementAllocations
+                  .where(
+                    (a) =>
+                        a.debtId == debt.id &&
+                        entryById[a.settlementEntryId]?.isVoided == false,
+                  )
+                  .toList(growable: false);
 
-            return DaywellCard(
-              padding: const EdgeInsets.all(SharedDesignTokens.spacingCompact),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          isUnassigned && debt.description != null
-                              ? debt.description!
-                              : partyName,
-                          style: textTheme.titleSmall?.copyWith(
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ),
-                      Text(
-                        FinanceUiFormatters.formatCurrencyCents(
-                          debt.outstandingCents,
-                          currencyCode: nativeCurrency,
-                        ),
-                        style: textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.bold,
-                          color: !debtEligible
-                              ? semantic.warning
-                              : (isReceivable
-                                  ? semantic.income
-                                  : semantic.expense),
-                        ),
-                      ),
-                    ],
-                  ),
-                  if (!isUnassigned && debt.description != null) ...[
-                    const SizedBox(height: SharedDesignTokens.spacingXs),
-                    Text(
-                      debt.description!,
-                      style: textTheme.bodySmall?.copyWith(
-                        color: semantic.textSecondary,
-                      ),
-                    ),
-                  ],
-                  if (originEntry != null) ...[
-                    const SizedBox(height: SharedDesignTokens.spacingXs),
-                    Text(
-                      'From: ${originEntry.description} (${originEntry.occurrenceDate})',
-                      style: textTheme.bodySmall?.copyWith(
-                        color: semantic.textMuted,
-                      ),
-                    ),
-                  ],
-                  const SizedBox(height: SharedDesignTokens.spacingXs),
-                  Wrap(
-                    spacing: SharedDesignTokens.spacingSm,
-                    runSpacing: SharedDesignTokens.spacingXs,
-                    children: [
-                      if (isUnassigned)
-                        const DaywellStatusBadge(
-                          label: 'Unassigned',
-                          tone: DaywellStatusTone.warning,
-                          showIcon: false,
-                        ),
-                      DaywellStatusBadge(
-                        label: isReceivable ? 'Owed to Me' : 'I Owe',
-                        tone: isReceivable
-                            ? DaywellStatusTone.info
-                            : DaywellStatusTone.warning,
-                        showIcon: false,
-                      ),
-                      DaywellStatusBadge(
-                        label: debt.status.name.toUpperCase(),
-                        tone: debt.status == DebtStatus.settled
-                            ? DaywellStatusTone.success
-                            : (debt.status == DebtStatus.writtenOff
-                                ? DaywellStatusTone.error
-                                : DaywellStatusTone.info),
-                        showIcon: false,
-                      ),
-                      if (!debtEligible)
-                        DaywellStatusBadge(
-                          label: debtCls != null && debtCls.isExcludedNonEtb
-                              ? 'Legacy (${nativeCurrency ?? 'Non-ETB'}) · Read-only'
-                              : 'Legacy · Read-only',
-                          tone: DaywellStatusTone.warning,
-                          showIcon: false,
-                        ),
-                      Text(
-                        'Principal: ${FinanceUiFormatters.formatCurrencyCents(debt.principalCents, currencyCode: nativeCurrency)}',
-                        style: textTheme.bodySmall?.copyWith(
-                          color: semantic.textSecondary,
-                        ),
-                      ),
-                      if (debt.dueDate != null)
-                        Text(
-                          'Due: ${debt.dueDate}',
-                          style: textTheme.bodySmall?.copyWith(
-                            color: semantic.textSecondary,
-                          ),
-                        ),
-                    ],
-                  ),
-                  if (activeRepayments.isNotEmpty) ...[
-                    const SizedBox(height: SharedDesignTokens.spacingXs),
-                    Text(
-                      'Repayments (${activeRepayments.length}): '
-                      '${activeRepayments.map((a) => '${FinanceUiFormatters.formatCurrencyCents(a.allocatedCents, currencyCode: nativeCurrency)} on ${a.settlementDate}').join(' · ')}',
-                      style: textTheme.bodySmall?.copyWith(
-                        color: semantic.textSecondary,
-                      ),
-                    ),
-                  ],
-                  if ((debt.status == DebtStatus.active ||
-                          debt.status == DebtStatus.settled) &&
-                      debtEligible) ...[
-                    const SizedBox(height: SharedDesignTokens.spacingSm),
-                    Wrap(
-                      spacing: SharedDesignTokens.spacingSm,
-                      runSpacing: SharedDesignTokens.spacingXs,
-                      children: [
-                        if (isUnassigned && debt.status != DebtStatus.voided)
-                          DaywellButton(
-                            label: 'Assign person',
-                            leadingIcon: Icons.person_add_outlined,
-                            variant: DaywellButtonVariant.primary,
-                            size: DaywellButtonSize.compact,
-                            onPressed: () => openAssignPersonDialog(debt),
-                          ),
-                        if (debt.status == DebtStatus.active) ...[
-                          DaywellButton(
-                            label: 'Settle',
-                            leadingIcon: Icons.payments_outlined,
-                            variant: DaywellButtonVariant.secondary,
-                            size: DaywellButtonSize.compact,
-                            onPressed: () =>
-                                _openSettleDebtSheet(context, debt, partyName),
-                          ),
-                          DaywellButton(
-                            label: 'Write Off',
-                            variant: DaywellButtonVariant.destructive,
-                            size: DaywellButtonSize.compact,
-                            onPressed: () =>
-                                _promptWriteOffDebt(context, debt, partyName),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ],
-                ],
-              ),
-            );
-          }
-
-          final totalUnassignedOutstanding = unassignedReceivables.fold<int>(
-            0,
-            (sum, d) =>
-                sum + (d.status == DebtStatus.active ? d.outstandingCents : 0),
-          );
-
-          return <Widget>[
-            if (unassignedReceivables.isNotEmpty) ...[
-              DaywellCard(
+              return DaywellCard(
                 padding:
                     const EdgeInsets.all(SharedDesignTokens.spacingCompact),
                 child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Row(
                       children: [
                         Expanded(
                           child: Text(
-                            'Unassigned / To Identify (${unassignedReceivables.length})',
+                            isUnassigned && debt.description != null
+                                ? debt.description!
+                                : partyName,
                             style: textTheme.titleSmall?.copyWith(
                               fontWeight: FontWeight.bold,
-                              color: semantic.warning,
                             ),
                           ),
                         ),
                         Text(
                           FinanceUiFormatters.formatCurrencyCents(
-                            totalUnassignedOutstanding,
+                            debt.outstandingCents,
+                            currencyCode: nativeCurrency,
                           ),
                           style: textTheme.titleSmall?.copyWith(
                             fontWeight: FontWeight.bold,
-                            color: semantic.warning,
+                            color: !debtEligible
+                                ? semantic.warning
+                                : (isReceivable
+                                    ? semantic.income
+                                    : semantic.expense),
                           ),
                         ),
                       ],
                     ),
-                    const SizedBox(height: SharedDesignTokens.spacingXs),
-                    Text(
-                      'Money paid for someone not identified yet. Record repayments or assign a person anytime.',
-                      style: textTheme.bodySmall?.copyWith(
-                        color: semantic.textSecondary,
+                    if (!isUnassigned && debt.description != null) ...[
+                      const SizedBox(height: SharedDesignTokens.spacingXs),
+                      Text(
+                        debt.description!,
+                        style: textTheme.bodySmall?.copyWith(
+                          color: semantic.textSecondary,
+                        ),
                       ),
+                    ],
+                    if (originEntry != null) ...[
+                      const SizedBox(height: SharedDesignTokens.spacingXs),
+                      Text(
+                        'From: ${originEntry.description} (${originEntry.occurrenceDate})',
+                        style: textTheme.bodySmall?.copyWith(
+                          color: semantic.textMuted,
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: SharedDesignTokens.spacingXs),
+                    Wrap(
+                      spacing: SharedDesignTokens.spacingSm,
+                      runSpacing: SharedDesignTokens.spacingXs,
+                      children: [
+                        if (isUnassigned)
+                          const DaywellStatusBadge(
+                            label: 'Unassigned',
+                            tone: DaywellStatusTone.warning,
+                            showIcon: false,
+                          ),
+                        DaywellStatusBadge(
+                          label: isReceivable ? 'Owed to Me' : 'I Owe',
+                          tone: isReceivable
+                              ? DaywellStatusTone.info
+                              : DaywellStatusTone.warning,
+                          showIcon: false,
+                        ),
+                        DaywellStatusBadge(
+                          label: debt.status.name.toUpperCase(),
+                          tone: debt.status == DebtStatus.settled
+                              ? DaywellStatusTone.success
+                              : (debt.status == DebtStatus.writtenOff
+                                  ? DaywellStatusTone.error
+                                  : DaywellStatusTone.info),
+                          showIcon: false,
+                        ),
+                        if (!debtEligible)
+                          DaywellStatusBadge(
+                            label: debtCls != null && debtCls.isExcludedNonEtb
+                                ? 'Legacy (${nativeCurrency ?? 'Non-ETB'}) · Read-only'
+                                : 'Legacy · Read-only',
+                            tone: DaywellStatusTone.warning,
+                            showIcon: false,
+                          ),
+                        Text(
+                          'Principal: ${FinanceUiFormatters.formatCurrencyCents(debt.principalCents, currencyCode: nativeCurrency)}',
+                          style: textTheme.bodySmall?.copyWith(
+                            color: semantic.textSecondary,
+                          ),
+                        ),
+                        if (debt.dueDate != null)
+                          Text(
+                            'Due: ${debt.dueDate}',
+                            style: textTheme.bodySmall?.copyWith(
+                              color: semantic.textSecondary,
+                            ),
+                          ),
+                      ],
                     ),
-                    const SizedBox(height: SharedDesignTokens.spacingSm),
-                    for (final debt in unassignedReceivables) ...[
-                      buildDebtCard(debt),
+                    if (activeRepayments.isNotEmpty) ...[
+                      const SizedBox(height: SharedDesignTokens.spacingXs),
+                      Text(
+                        'Repayments (${activeRepayments.length}): '
+                        '${activeRepayments.map((a) => '${FinanceUiFormatters.formatCurrencyCents(a.allocatedCents, currencyCode: nativeCurrency)} on ${a.settlementDate}').join(' · ')}',
+                        style: textTheme.bodySmall?.copyWith(
+                          color: semantic.textSecondary,
+                        ),
+                      ),
+                    ],
+                    if ((debt.status == DebtStatus.active ||
+                            debt.status == DebtStatus.settled) &&
+                        debtEligible) ...[
                       const SizedBox(height: SharedDesignTokens.spacingSm),
+                      Wrap(
+                        spacing: SharedDesignTokens.spacingSm,
+                        runSpacing: SharedDesignTokens.spacingXs,
+                        children: [
+                          if (isUnassigned && debt.status != DebtStatus.voided)
+                            DaywellButton(
+                              label: 'Assign person',
+                              leadingIcon: Icons.person_add_outlined,
+                              variant: DaywellButtonVariant.primary,
+                              size: DaywellButtonSize.compact,
+                              onPressed: () => openAssignPersonDialog(debt),
+                            ),
+                          if (debt.status == DebtStatus.active) ...[
+                            DaywellButton(
+                              label: 'Settle',
+                              leadingIcon: Icons.payments_outlined,
+                              variant: DaywellButtonVariant.secondary,
+                              size: DaywellButtonSize.compact,
+                              onPressed: () => _openSettleDebtSheet(
+                                context,
+                                debt,
+                                partyName,
+                              ),
+                            ),
+                            DaywellButton(
+                              label: 'Write Off',
+                              variant: DaywellButtonVariant.destructive,
+                              size: DaywellButtonSize.compact,
+                              onPressed: () =>
+                                  _promptWriteOffDebt(context, debt, partyName),
+                            ),
+                          ],
+                        ],
+                      ),
                     ],
                   ],
                 ),
-              ),
-              const SizedBox(height: SharedDesignTokens.spacingCompact),
-            ],
-            for (final debt in assignedDebts) ...[
-              buildDebtCard(debt),
-              const SizedBox(height: SharedDesignTokens.spacingSm),
-            ],
-          ];
-        }(),
+              );
+            }
+
+            final totalUnassignedOutstanding = unassignedReceivables.fold<int>(
+              0,
+              (sum, d) {
+                if (d.status != DebtStatus.active) return sum;
+                return sum + d.outstandingCents;
+              },
+            );
+
+            return <Widget>[
+              if (unassignedReceivables.isNotEmpty) ...[
+                DaywellCard(
+                  padding:
+                      const EdgeInsets.all(SharedDesignTokens.spacingCompact),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              'Unassigned / To Identify (${unassignedReceivables.length})',
+                              style: textTheme.titleSmall?.copyWith(
+                                fontWeight: FontWeight.bold,
+                                color: semantic.warning,
+                              ),
+                            ),
+                          ),
+                          Text(
+                            FinanceUiFormatters.formatCurrencyCents(
+                              totalUnassignedOutstanding,
+                            ),
+                            style: textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.bold,
+                              color: semantic.warning,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: SharedDesignTokens.spacingXs),
+                      Text(
+                        'Money paid for someone not identified yet. Record repayments or assign a person anytime.',
+                        style: textTheme.bodySmall?.copyWith(
+                          color: semantic.textSecondary,
+                        ),
+                      ),
+                      const SizedBox(height: SharedDesignTokens.spacingSm),
+                      for (final debt in unassignedReceivables) ...[
+                        buildDebtCard(debt),
+                        const SizedBox(height: SharedDesignTokens.spacingSm),
+                      ],
+                    ],
+                  ),
+                ),
+                const SizedBox(height: SharedDesignTokens.spacingCompact),
+              ],
+              for (final debt in assignedDebts) ...[
+                buildDebtCard(debt),
+                const SizedBox(height: SharedDesignTokens.spacingSm),
+              ],
+            ];
+          }(),
         const SizedBox(height: SharedDesignTokens.spacingSm),
         if (state.parties.isNotEmpty)
           DaywellCard(

@@ -3812,8 +3812,9 @@ class DoubleEntryEngine {
     }
 
     if (feeCents > 0) {
-      final cleanFeeNote =
-          (feeNote != null && feeNote.trim().isNotEmpty) ? feeNote.trim() : null;
+      final cleanFeeNote = (feeNote != null && feeNote.trim().isNotEmpty)
+          ? feeNote.trim()
+          : null;
       postings.add(
         PostingModel(
           id: '$entryId-dr-fee',
