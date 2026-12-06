@@ -360,7 +360,7 @@ class _DaywellAppFlowyNoteEditorState extends State<DaywellAppFlowyNoteEditor> {
       Selection? resolvedSelection = preferredSelection;
       if (resolvedSelection == null && pendingGlobalTapPosition != null) {
         final tappedPosition =
-            widget.editorState.service.selectionService?.getPositionInOffset(
+            widget.editorState.service.selectionService.getPositionInOffset(
           pendingGlobalTapPosition,
         );
         if (tappedPosition != null) {
@@ -502,7 +502,7 @@ class _DaywellAppFlowyNoteEditorState extends State<DaywellAppFlowyNoteEditor> {
     }
     _handledBlankCanvasTap = true;
     final tappedPosition =
-        widget.editorState.service.selectionService?.getPositionInOffset(
+        widget.editorState.service.selectionService.getPositionInOffset(
       globalPosition,
     );
     final Selection? targetSelection = tappedPosition != null

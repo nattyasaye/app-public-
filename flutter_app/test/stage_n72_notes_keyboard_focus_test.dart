@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:appflowy_editor/appflowy_editor.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:personal_management_app/application/notes/notes_controller.dart';
 import 'package:personal_management_app/core/theme/daywell_theme.dart';
@@ -349,7 +348,7 @@ void main() {
         expect(tester.testTextInput.isVisible, isTrue);
 
         // Apply Bold formatting on a word range and verify selection & focus remain intact
-        const wordSelection = Selection(
+        final wordSelection = Selection(
           start: Position(path: <int>[1], offset: 5),
           end: Position(path: <int>[1], offset: 14),
         );

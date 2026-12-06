@@ -280,7 +280,7 @@ void main() {
         addTearDown(notesController.dispose);
         addTearDown(tasksController.dispose);
         await notesController.loadNotes();
-        await tasksController.loadTasks();
+        await tasksController.loadAll();
 
         await tester.pumpWidget(
           MaterialApp(
@@ -400,7 +400,7 @@ void main() {
         final editorState = tester
             .widget<AppFlowyEditor>(find.byType(AppFlowyEditor))
             .editorState;
-        const selection = Selection(
+        final selection = Selection(
           start: Position(path: <int>[0], offset: 7),
           end: Position(path: <int>[0], offset: 13),
         );

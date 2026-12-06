@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/shared_foundation.dart';
 import '../../../core/theme/daywell_theme.dart';
+import '../../../domain/notes/note_document_codec.dart';
 import '../../../domain/notes/note_links.dart';
 import '../../../domain/notes/note_models.dart';
 import '../constants/daywell_icon_size.dart';
