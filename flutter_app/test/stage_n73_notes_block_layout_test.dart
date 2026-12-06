@@ -426,7 +426,8 @@ void main() {
 
         // Trailing divider is still skipped by buildEndSelection (N7.2 invariant).
         final endSel = DaywellAppFlowyEditorCommands.buildEndSelection(doc);
-        final endNode = doc.nodeAtPath(endSel.end.path);
+        expect(endSel, isNotNull);
+        final endNode = doc.nodeAtPath(endSel!.end.path);
         expect(endNode?.type, isNot(equals(DividerBlockKeys.type)));
       },
     );

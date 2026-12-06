@@ -61,7 +61,12 @@ jobs:
           cd flutter_app
           flutter pub get
           dart run build_runner build --delete-conflicting-outputs
-          dart format --output=none --set-exit-if-changed lib test
+          if ! dart format --output=none --set-exit-if-changed lib test; then
+            echo "=== dart format diff ==="
+            dart format lib test >/dev/null
+            git diff -- lib test
+            exit 1
+          fi
           flutter analyze
           failed=0
           for test_file in \
