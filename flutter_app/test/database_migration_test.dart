@@ -1376,7 +1376,7 @@ void main() {
         );
         expect(
           NoteDocumentCodec.toPlainText(notes.single.content),
-          'v9 baseline note',
+          'Stage 3.4.3 forward migration baseline note',
         );
 
         final events = await DriftCalendarRepository(reopened).getEvents();
