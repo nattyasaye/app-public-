@@ -812,9 +812,7 @@ void main() {
         await tester.pump();
 
         // Dispose entire NotesView while save is still pending
-        await tester.pumpWidget(
-          const MaterialApp(home: Scaffold(body: SizedBox.shrink())),
-        );
+        await tester.pumpWidget(const SizedBox.shrink());
         blocker.complete();
         await tester.pumpAndSettle();
 

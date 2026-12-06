@@ -283,8 +283,79 @@ void main() {
         expect(theme.dividerTheme.thickness, 1.0);
         expect(theme.popupMenuTheme.shape, isA<RoundedRectangleBorder>());
         expect(theme.snackBarTheme.behavior, SnackBarBehavior.floating);
+        expect(theme.appBarTheme.titleTextStyle?.inherit, isFalse);
+        expect(
+          theme.textButtonTheme.style?.textStyle?.resolve(<WidgetState>{})
+              ?.inherit,
+          isFalse,
+        );
+        expect(
+          theme.elevatedButtonTheme.style?.textStyle?.resolve(<WidgetState>{})
+              ?.inherit,
+          isFalse,
+        );
+        expect(
+          theme.filledButtonTheme.style?.textStyle?.resolve(<WidgetState>{})
+              ?.inherit,
+          isFalse,
+        );
+        expect(
+          theme.outlinedButtonTheme.style?.textStyle?.resolve(<WidgetState>{})
+              ?.inherit,
+          isFalse,
+        );
       }
     });
+
+    testWidgets(
+      'Theme transitions with MaterialApp AnimatedTheme and buttons do not throw TextStyle inherit mismatch',
+      (tester) async {
+        Widget buildHarness(ThemeData theme) {
+          return MaterialApp(
+            theme: theme,
+            home: Scaffold(
+              appBar: AppBar(title: const Text('Transition')),
+              body: Column(
+                children: [
+                  TextButton(onPressed: () {}, child: const Text('Text')),
+                  ElevatedButton(
+                    onPressed: () {},
+                    child: const Text('Elevated'),
+                  ),
+                  FilledButton(onPressed: () {}, child: const Text('Filled')),
+                  OutlinedButton(
+                    onPressed: () {},
+                    child: const Text('Outlined'),
+                  ),
+                ],
+              ),
+            ),
+          );
+        }
+
+        await tester.pumpWidget(buildHarness(DaywellTheme.light));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+
+        await tester.pumpWidget(buildHarness(ThemeData.light()));
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(tester.takeException(), isNull);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+
+        await tester.pumpWidget(buildHarness(DaywellTheme.dark));
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(tester.takeException(), isNull);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+
+        await tester.pumpWidget(buildHarness(ThemeData.dark()));
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(tester.takeException(), isNull);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      },
+    );
 
     test('Foreground/background contrast meets WCAG AA requirements', () {
       for (final theme in [DaywellTheme.light, DaywellTheme.dark]) {

@@ -109,6 +109,12 @@ class DaywellTheme {
         ? const DaywellSemanticColors.dark()
         : const DaywellSemanticColors.light();
     final textTheme = DaywellTypography.buildTextTheme(brightness);
+    final resolvedTextTheme = ThemeData(
+      useMaterial3: true,
+      brightness: brightness,
+      colorScheme: colorScheme,
+      textTheme: textTheme,
+    ).textTheme;
 
     return ThemeData(
       useMaterial3: true,
@@ -119,58 +125,61 @@ class DaywellTheme {
       cardColor: semantic.card,
       dividerColor: semantic.divider,
       disabledColor: semantic.textDisabled,
-      textTheme: textTheme,
-      appBarTheme: DaywellComponentThemes.appBarTheme(semantic: semantic),
+      textTheme: resolvedTextTheme,
+      appBarTheme: DaywellComponentThemes.appBarTheme(
+        semantic: semantic,
+        textTheme: resolvedTextTheme,
+      ),
       cardTheme: DaywellComponentThemes.cardTheme(semantic: semantic),
       elevatedButtonTheme: DaywellComponentThemes.elevatedButtonTheme(
         colorScheme: colorScheme,
         semantic: semantic,
-        textTheme: textTheme,
+        textTheme: resolvedTextTheme,
       ),
       filledButtonTheme: DaywellComponentThemes.filledButtonTheme(
         colorScheme: colorScheme,
         semantic: semantic,
-        textTheme: textTheme,
+        textTheme: resolvedTextTheme,
       ),
       outlinedButtonTheme: DaywellComponentThemes.outlinedButtonTheme(
         colorScheme: colorScheme,
         semantic: semantic,
-        textTheme: textTheme,
+        textTheme: resolvedTextTheme,
       ),
       textButtonTheme: DaywellComponentThemes.textButtonTheme(
         colorScheme: colorScheme,
         semantic: semantic,
-        textTheme: textTheme,
+        textTheme: resolvedTextTheme,
       ),
       inputDecorationTheme: DaywellComponentThemes.inputDecorationTheme(
         colorScheme: colorScheme,
         semantic: semantic,
-        textTheme: textTheme,
+        textTheme: resolvedTextTheme,
       ),
       dialogTheme: DaywellComponentThemes.dialogTheme(
         semantic: semantic,
-        textTheme: textTheme,
+        textTheme: resolvedTextTheme,
       ),
       bottomSheetTheme:
           DaywellComponentThemes.bottomSheetTheme(semantic: semantic),
       navigationBarTheme: DaywellComponentThemes.navigationBarTheme(
         colorScheme: colorScheme,
         semantic: semantic,
-        textTheme: textTheme,
+        textTheme: resolvedTextTheme,
       ),
       chipTheme: DaywellComponentThemes.chipTheme(
         colorScheme: colorScheme,
         semantic: semantic,
-        textTheme: textTheme,
+        textTheme: resolvedTextTheme,
       ),
       dividerTheme: DaywellComponentThemes.dividerTheme(semantic: semantic),
       popupMenuTheme: DaywellComponentThemes.popupMenuTheme(
         semantic: semantic,
-        textTheme: textTheme,
+        textTheme: resolvedTextTheme,
       ),
       snackBarTheme: DaywellComponentThemes.snackBarTheme(
         brightness: brightness,
-        textTheme: textTheme,
+        textTheme: resolvedTextTheme,
       ),
       extensions: <ThemeExtension<dynamic>>[
         semantic,

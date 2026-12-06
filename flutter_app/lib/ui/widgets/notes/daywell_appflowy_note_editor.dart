@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:appflowy_editor/appflowy_editor.dart';
 import 'package:flutter/foundation.dart';
@@ -376,6 +377,71 @@ class _DaywellAppFlowyNoteEditorState extends State<DaywellAppFlowyNoteEditor> {
     });
   }
 
+  Selection? _resolveVisibleOrStartSelection() {
+    final Document doc = widget.editorState.document;
+    final BuildContext? editorContext = _editorKey.currentContext;
+    final RenderObject? editorRenderObj = editorContext?.findRenderObject();
+    if (editorContext == null ||
+        editorRenderObj is! RenderBox ||
+        !editorRenderObj.hasSize) {
+      return DaywellAppFlowyEditorCommands.buildStartSelection(doc) ??
+          DaywellAppFlowyEditorCommands.buildEndSelection(doc);
+    }
+
+    final Offset editorOrigin = editorRenderObj.localToGlobal(Offset.zero);
+    Rect visibleRect = editorOrigin & editorRenderObj.size;
+
+    final ScrollableState? ancestorScrollable =
+        Scrollable.maybeOf(editorContext);
+    final RenderObject? scrollRenderObj =
+        ancestorScrollable?.context.findRenderObject();
+    if (scrollRenderObj is RenderBox && scrollRenderObj.hasSize) {
+      final Offset scrollOrigin = scrollRenderObj.localToGlobal(Offset.zero);
+      visibleRect = visibleRect.intersect(scrollOrigin & scrollRenderObj.size);
+    } else {
+      final Size mediaSize = MediaQuery.sizeOf(editorContext);
+      visibleRect = visibleRect.intersect(Offset.zero & mediaSize);
+    }
+
+    if (!visibleRect.isEmpty && visibleRect.height > 8.0) {
+      final double probeX = visibleRect.left +
+          math.min(48.0, visibleRect.width * 0.5);
+      final selectionService = widget.editorState.service.selectionService;
+
+      // Preserve cursor-at-end ergonomics for short notes that leave blank
+      // space at the bottom of the visible editor viewport.
+      Position? bottomProbe;
+      for (final double inset in const <double>[20.0, 36.0]) {
+        final double probeY = visibleRect.bottom - inset;
+        if (probeY <= visibleRect.top) continue;
+        bottomProbe = selectionService.getPositionInOffset(
+          Offset(probeX, probeY),
+        );
+        if (bottomProbe != null) break;
+      }
+      if (bottomProbe == null) {
+        return DaywellAppFlowyEditorCommands.buildEndSelection(doc);
+      }
+
+      // Long notes fill/exceed the viewport: target the top visible block so
+      // entering Edit mode via toolbar/button does not jump-scroll away from
+      // the reader's current viewport.
+      for (final double inset in const <double>[20.0, 36.0, 56.0, 80.0]) {
+        final double probeY = visibleRect.top + inset;
+        if (probeY >= visibleRect.bottom) continue;
+        final Position? topProbe = selectionService.getPositionInOffset(
+          Offset(probeX, probeY),
+        );
+        if (topProbe != null) {
+          return Selection.collapsed(topProbe);
+        }
+      }
+    }
+
+    return DaywellAppFlowyEditorCommands.buildStartSelection(doc) ??
+        DaywellAppFlowyEditorCommands.buildEndSelection(doc);
+  }
+
   void _activateEditorSessionNow({
     Selection? preferredSelection,
     bool preserveExistingSelection = true,
@@ -387,9 +453,7 @@ class _DaywellAppFlowyNoteEditorState extends State<DaywellAppFlowyNoteEditor> {
     final Selection? existingSelection = widget.editorState.selection;
     final Selection? targetSelection = preferredSelection ??
         (preserveExistingSelection ? existingSelection : null) ??
-        DaywellAppFlowyEditorCommands.buildEndSelection(
-          widget.editorState.document,
-        );
+        _resolveVisibleOrStartSelection();
 
     final keyboardService = widget.editorState.service.keyboardService;
     keyboardService?.enable();
@@ -767,12 +831,8 @@ class _DaywellAppFlowyNoteEditorState extends State<DaywellAppFlowyNoteEditor> {
         }
 
         final bool shouldAutoFocusOnMount = widget.editable && widget.autoFocus;
-        final Selection? mountFocusedSelection = shouldAutoFocusOnMount
-            ? (widget.editorState.selection ??
-                DaywellAppFlowyEditorCommands.buildEndSelection(
-                  widget.editorState.document,
-                ))
-            : null;
+        final Selection? mountFocusedSelection =
+            shouldAutoFocusOnMount ? widget.editorState.selection : null;
 
         Widget editorWidget = Listener(
           behavior: HitTestBehavior.translucent,
@@ -2461,6 +2521,34 @@ class DaywellAppFlowyEditorCommands {
       return false;
     }
     return toggleTodoNode(editorState, node, preserveSelection: true);
+  }
+
+  /// Builds a collapsed selection at the start of the first text-editable node
+  /// in [document], falling back to the first node if none carries a [Delta].
+  static Selection? buildStartSelection(Document document) {
+    final children = document.root.children;
+    if (children.isEmpty) return null;
+
+    Node? findFirstEditable(List<Node> nodes) {
+      for (final node in nodes) {
+        if (node.delta != null) {
+          return node;
+        }
+        if (node.children.isNotEmpty) {
+          final nested = findFirstEditable(node.children);
+          if (nested != null) return nested;
+        }
+      }
+      return null;
+    }
+
+    final Node target = findFirstEditable(children) ?? children.first;
+    return Selection.collapsed(
+      Position(
+        path: List<int>.from(target.path),
+        offset: 0,
+      ),
+    );
   }
 
   /// Builds a collapsed selection at the end of the last text-editable node in

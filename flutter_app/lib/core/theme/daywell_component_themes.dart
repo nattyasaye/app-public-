@@ -11,7 +11,13 @@ class DaywellComponentThemes {
 
   static AppBarTheme appBarTheme({
     required DaywellSemanticColors semantic,
+    TextTheme? textTheme,
   }) {
+    final baseTitleStyle = textTheme?.titleMedium ??
+        DaywellTypography.fromToken(
+          SharedDesignTokens.typeTitle,
+          color: semantic.textPrimary,
+        );
     return AppBarTheme(
       backgroundColor: semantic.canvas,
       foregroundColor: semantic.textPrimary,
@@ -19,9 +25,9 @@ class DaywellComponentThemes {
       elevation: SharedDesignTokens.elevationNone,
       scrolledUnderElevation: SharedDesignTokens.elevationLow,
       centerTitle: false,
-      titleTextStyle: DaywellTypography.fromToken(
-        SharedDesignTokens.typeTitle,
+      titleTextStyle: baseTitleStyle.copyWith(
         color: semantic.textPrimary,
+        inherit: false,
       ),
     );
   }
