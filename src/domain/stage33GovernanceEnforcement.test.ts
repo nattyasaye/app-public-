@@ -122,6 +122,19 @@ function createGitFoundationTestRepo(): string {
     'src/domain/financeStageF2WebParity.test.ts',
     'docs/architecture/decisions/ADR-007-mandatory-backward-compatibility.md',
     'docs/architecture/decisions/ADR-008-retire-account-isactive-and-schema-v8.md',
+    'docs/architecture/decisions/ADR-011-flexible-sms-splitting-and-schema-v16.md',
+    'src/domain/financeSms.ts',
+    'src/services/dataPortabilityService.ts',
+    'src/components/finance/FinancePlanTab.tsx',
+    'src/components/finance/FinanceSmsDraftsModal.tsx',
+    'src/domain/financeSmsSplit.test.ts',
+    'flutter_app/lib/data/database/database_persistence_coordinator.dart',
+    'flutter_app/lib/domain/finance/double_entry_engine.dart',
+    'flutter_app/lib/data/repositories/finance_repository.dart',
+    'flutter_app/lib/ui/screens/finance/finance_plan_tab.dart',
+    'flutter_app/lib/ui/screens/finance/finance_sms_drafts_sheet.dart',
+    'flutter_app/test/finance_sms_split_test.dart',
+    'flutter_app/test/database_migration_test.dart',
   ]) {
     copyRepoFile(REPO_ROOT, tmpDir, relPath);
   }
@@ -142,8 +155,8 @@ describe('GOVERNANCE STAGE 3.3: ARCHITECTURE BOUNDARIES, MIGRATION COMPATIBILITY
 
     const migRes = checkMigrationCompatibility({ rootDir: REPO_ROOT, silent: true });
     assert.strictEqual(migRes.passed, true);
-    assert.strictEqual(migRes.schemaVersion, 15);
-    assert.deepStrictEqual(migRes.upgradeSteps, [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]);
+    assert.strictEqual(migRes.schemaVersion, 16);
+    assert.deepStrictEqual(migRes.upgradeSteps, [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]);
     assert.strictEqual(migRes.downgradeMode, 'on-upgrade-explicit-throw-fail-closed');
 
     const foundRes = checkFoundation({ rootDir: REPO_ROOT, silent: true });
@@ -366,12 +379,12 @@ describe('GOVERNANCE STAGE 3.3: ARCHITECTURE BOUNDARIES, MIGRATION COMPATIBILITY
       const dbPath = path.join(decDir, 'flutter_app/lib/data/database/app_database.dart');
       fs.writeFileSync(
         dbPath,
-        fs.readFileSync(dbPath, 'utf8').replace('int get schemaVersion => 15;', 'int get schemaVersion => 14;'),
+        fs.readFileSync(dbPath, 'utf8').replace('int get schemaVersion => 16;', 'int get schemaVersion => 15;'),
         'utf8'
       );
       assert.throws(
         () => checkMigrationCompatibility({ rootDir: decDir, silent: true }),
-        /below minimumSchemaVersion=15/
+        /below minimumSchemaVersion=16/
       );
     } finally {
       fs.rmSync(decDir, { recursive: true, force: true });
@@ -410,34 +423,34 @@ describe('GOVERNANCE STAGE 3.3: ARCHITECTURE BOUNDARIES, MIGRATION COMPATIBILITY
       fs.rmSync(orderDir, { recursive: true, force: true });
     }
 
-    // 4d. Bumping schemaVersion => 16 without `if (from < 16)` fails, and adding `if (from < 16)` passes
+    // 4d. Bumping schemaVersion => 17 without `if (from < 17)` fails, and adding `if (from < 17)` passes
     const bumpDir = createMigrationTestRepo();
     try {
       const dbPath = path.join(bumpDir, 'flutter_app/lib/data/database/app_database.dart');
       const orig = fs.readFileSync(dbPath, 'utf8');
       fs.writeFileSync(
         dbPath,
-        orig.replace('int get schemaVersion => 15;', 'int get schemaVersion => 16;'),
+        orig.replace('int get schemaVersion => 16;', 'int get schemaVersion => 17;'),
         'utf8'
       );
       assert.throws(
         () => checkMigrationCompatibility({ rootDir: bumpDir, silent: true }),
-        /missing required sequential upgrade branch "if \(from < 16\)"/
+        /missing required sequential upgrade branch "if \(from < 17\)"/
       );
 
       fs.writeFileSync(
         dbPath,
         orig
-          .replace('int get schemaVersion => 15;', 'int get schemaVersion => 16;')
+          .replace('int get schemaVersion => 16;', 'int get schemaVersion => 17;')
           .replace(
             '        }\n      },\n      beforeOpen: (details) async {',
-            '        }\n        if (from < 16) {\n          await customStatement("SELECT 1;");\n        }\n      },\n      beforeOpen: (details) async {'
+            '        }\n        if (from < 17) {\n          await customStatement("SELECT 1;");\n        }\n      },\n      beforeOpen: (details) async {'
           ),
         'utf8'
       );
       const res = checkMigrationCompatibility({ rootDir: bumpDir, silent: true });
-      assert.strictEqual(res.schemaVersion, 16);
-      assert.deepStrictEqual(res.upgradeSteps, [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]);
+      assert.strictEqual(res.schemaVersion, 17);
+      assert.deepStrictEqual(res.upgradeSteps, [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]);
     } finally {
       fs.rmSync(bumpDir, { recursive: true, force: true });
     }
@@ -597,6 +610,7 @@ describe('GOVERNANCE STAGE 3.3: ARCHITECTURE BOUNDARIES, MIGRATION COMPATIBILITY
           verificationTests: ['src/domain/sharedFoundationParity.test.ts'],
           approvedBy: 'Architecture Governance Approval',
         },
+        ...(baseline.intentionalRemovals ?? []),
       ];
       fs.writeFileSync(baselinePath, JSON.stringify(baseline, null, 2), 'utf8');
 

@@ -359,7 +359,7 @@ describe('STAGE 0.2C: CROSS-PLATFORM TASK PERSISTENCE, BACKUP & RESTORE (WEB)', 
       const exported = JSON.parse(exportedRaw);
       assert.strictEqual(exported.schemaVersion, 5);
       assert.strictEqual(exported.snapshotFormatVersion, 2);
-      assert.strictEqual(exported.databaseSchemaVersion, 15);
+      assert.strictEqual(exported.databaseSchemaVersion, 16);
       assert.strictEqual(exported.financeSchemaVersion, 7);
 
       // Re-import into a completely cleared store
@@ -441,7 +441,7 @@ describe('STAGE 0.2C: CROSS-PLATFORM TASK PERSISTENCE, BACKUP & RESTORE (WEB)', 
 
         // Subsequent export upgrades cleanly to v15
         const upgraded = JSON.parse(SharedStateBridge.exportToAndroidJson());
-        assert.strictEqual(upgraded.databaseSchemaVersion, 15);
+        assert.strictEqual(upgraded.databaseSchemaVersion, 16);
       }
     });
   });
@@ -494,7 +494,7 @@ describe('STAGE 0.2C: CROSS-PLATFORM TASK PERSISTENCE, BACKUP & RESTORE (WEB)', 
       const financeExportStr = SharedStateBridge.exportFinanceOnlyJson();
       const financeExport = JSON.parse(financeExportStr);
       assert.strictEqual(financeExport.financeOnly, true);
-      assert.strictEqual(financeExport.databaseSchemaVersion, 15);
+      assert.strictEqual(financeExport.databaseSchemaVersion, 16);
       assert.strictEqual('tasks' in financeExport, false);
       assert.strictEqual('dailyPlanningEntries' in financeExport, false);
 
@@ -628,8 +628,8 @@ describe('STAGE 0.2C: CROSS-PLATFORM TASK PERSISTENCE, BACKUP & RESTORE (WEB)', 
       const futureVersions = [
         { schemaVersion: 10 },
         { snapshotFormatVersion: 3 },
-        { snapshotFormatVersion: 2, databaseSchemaVersion: 16 },
-        { snapshotFormatVersion: 1, databaseSchemaVersion: 16 },
+        { snapshotFormatVersion: 2, databaseSchemaVersion: 17 },
+        { snapshotFormatVersion: 1, databaseSchemaVersion: 17 },
       ];
       for (const fv of futureVersions) {
         const res = SharedStateBridge.importFromAndroidJson(

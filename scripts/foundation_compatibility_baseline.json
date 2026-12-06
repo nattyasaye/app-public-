@@ -511,6 +511,35 @@
         "flutter_app/test/stage344_snapshot_fidelity_restore_test.dart"
       ],
       "approvedBy": "Daywell Governance Stage 3.4.4.1 (User Approved)"
+    },
+    {
+      "target": "schema_contracts.entities.Debt.fields.partyId.required",
+      "adrOrDoc": "docs/architecture/decisions/ADR-011-flexible-sms-splitting-and-schema-v16.md",
+      "justification": "Flexible SMS transaction splitting requires optional unassigned receivables (money to collect where the person is not yet identified) without fabricating fake placeholder Party rows. Payables continue to require a valid partyId at validation boundaries.",
+      "migrationStrategy": "SQLite schema v15 -> v16 rebuilds debts_table with nullable party_id and adds nullable description. All historical backups/snapshots with non-null partyId remain 100% valid and backward compatible; non-null partyId values remain strictly foreign-key validated.",
+      "coordinatedConsumers": [
+        "shared_foundation/schema_contracts.json",
+        "src/domain/doubleEntryFinance.ts",
+        "src/domain/financeSms.ts",
+        "src/services/sharedStateBridge.ts",
+        "src/services/dataPortabilityService.ts",
+        "src/components/finance/FinancePlanTab.tsx",
+        "src/components/finance/FinanceSmsDraftsModal.tsx",
+        "flutter_app/lib/data/database/tables.dart",
+        "flutter_app/lib/data/database/app_database.dart",
+        "flutter_app/lib/data/database/database_persistence_coordinator.dart",
+        "flutter_app/lib/domain/finance/double_entry_engine.dart",
+        "flutter_app/lib/data/repositories/finance_repository.dart",
+        "flutter_app/lib/ui/screens/finance/finance_plan_tab.dart",
+        "flutter_app/lib/ui/screens/finance/finance_sms_drafts_sheet.dart"
+      ],
+      "verificationTests": [
+        "src/domain/financeSmsSplit.test.ts",
+        "src/domain/sharedFoundationParity.test.ts",
+        "flutter_app/test/finance_sms_split_test.dart",
+        "flutter_app/test/database_migration_test.dart"
+      ],
+      "approvedBy": "Daywell Finance Flexible SMS Transaction Splitting & Optional Receivables (User Approved)"
     }
   ]
 }

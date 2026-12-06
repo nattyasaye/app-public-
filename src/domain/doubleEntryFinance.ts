@@ -224,11 +224,14 @@ export interface Posting {
 export interface Debt {
   id: string;
   originEntryId: string;
-  partyId: string;
+  /** Optional for receivables (undefined = Unassigned / To Identify without creating a fake party). */
+  partyId?: string;
   debtType: DebtType; // 'receivable' (they owe me) | 'payable' (I owe them)
   principalCents: number;
   outstandingCents: number;
   dueDate?: string; // YYYY-MM-DD
+  /** Optional portion description (preserved across multi-receivable splits & later assignment). */
+  description?: string;
   status: DebtStatus;
   writeOffEntryId?: string;
   createdAt: string;
@@ -2657,6 +2660,212 @@ export function buildSplitExpense(params: {
   };
 
   return { entry, postings, debt };
+}
+
+export type SplitAllocationTreatment = 'personal_expense' | 'receivable';
+
+export interface MultiAllocationSplitItem {
+  id: string;
+  type: SplitAllocationTreatment;
+  /** Strictly positive integer minor units (1 ETB = 100 cents). */
+  amountCents: number;
+  /** Required for `personal_expense` portions; ignored for `receivable`. */
+  categoryId?: string;
+  /** Optional for `receivable` portions; omit/undefined for unassigned receivables. */
+  partyId?: string;
+  /** Optional canonical YYYY-MM-DD due date for `receivable` portions. */
+  dueDate?: string;
+  /** Optional human-readable label for this portion. */
+  description?: string;
+}
+
+/**
+ * General-purpose balanced split transaction builder reusing `split_expense`.
+ *
+ * Accounting guarantees:
+ * - Credits `paidAssetAccountId` ONCE for `sum(allocations) + feeCents`.
+ * - Debits `expenseAccountId` once per `personal_expense` allocation (with its own `categoryId`).
+ * - Debits `receivableAccountId` once per `receivable` allocation and emits a matching `Debt`
+ *   record whose `partyId` may be undefined (Unassigned — never requires a fake person).
+ * - Optionally debits `feeExpenseAccountId` when separate bank fees accompany the payment.
+ */
+export function buildMultiAllocationSplitExpense(params: {
+  entryId: string;
+  paidAssetAccountId: string;
+  expenseAccountId: string;
+  receivableAccountId: string;
+  allocations: MultiAllocationSplitItem[];
+  expectedTotalPrincipalCents: number;
+  feeCents?: number;
+  feeExpenseAccountId?: string;
+  feeCategoryId?: string;
+  feeNote?: string;
+  occurrenceDate: string;
+  movementDate?: string;
+  description: string;
+  nowIso?: string;
+}): { entry: JournalEntry; postings: Posting[]; debts: Debt[] } {
+  if (!Number.isInteger(params.expectedTotalPrincipalCents) || params.expectedTotalPrincipalCents <= 0) {
+    throw new DoubleEntryValidationError('Original payment amount must be a positive integer in cents.');
+  }
+  if (!params.allocations || params.allocations.length === 0) {
+    throw new DoubleEntryValidationError('Add at least one allocation portion.');
+  }
+  const feeCents = params.feeCents ?? 0;
+  if (!Number.isInteger(feeCents) || feeCents < 0) {
+    throw new DoubleEntryValidationError('Transaction fee must be a non-negative integer in cents.');
+  }
+
+  let sumCents = 0;
+  for (let i = 0; i < params.allocations.length; i += 1) {
+    const item = params.allocations[i];
+    if (!Number.isInteger(item.amountCents) || item.amountCents <= 0) {
+      throw new DoubleEntryValidationError(
+        `Allocation #${i + 1} must have a positive amount greater than 0.00 ETB.`
+      );
+    }
+    if (item.type !== 'personal_expense' && item.type !== 'receivable') {
+      throw new DoubleEntryValidationError(
+        `Allocation #${i + 1} has an invalid treatment type.`
+      );
+    }
+    if (item.type === 'personal_expense' && (!item.categoryId || !item.categoryId.trim())) {
+      throw new DoubleEntryValidationError(
+        `Personal expense allocation #${i + 1} requires an expense category.`
+      );
+    }
+    if (item.type === 'receivable' && item.dueDate && item.dueDate.trim().length > 0) {
+      if (!CalendarDate.tryParse(item.dueDate.trim())) {
+        throw new DoubleEntryValidationError(
+          `Receivable allocation #${i + 1} has an invalid due date (expected YYYY-MM-DD).`
+        );
+      }
+    }
+    sumCents += item.amountCents;
+  }
+
+  if (sumCents !== params.expectedTotalPrincipalCents) {
+    throw new DoubleEntryValidationError(
+      `Allocated total (${(sumCents / 100).toFixed(2)} ETB) must equal the original payment amount (${(params.expectedTotalPrincipalCents / 100).toFixed(2)} ETB).`
+    );
+  }
+
+  const nowIso = params.nowIso ?? EthiopiaClock.nowUtc().toISOString();
+  const effectiveMovementDate = params.movementDate ?? params.occurrenceDate;
+  const entry: JournalEntry = {
+    id: params.entryId,
+    entryType: 'split_expense',
+    description: params.description,
+    occurrenceDate: params.occurrenceDate,
+    isVoided: false,
+    createdAt: nowIso,
+  };
+
+  const postings: Posting[] = [];
+  const debts: Debt[] = [];
+  let expIdx = 0;
+  let recIdx = 0;
+
+  for (const item of params.allocations) {
+    const cleanItemDesc = item.description?.trim() || undefined;
+    if (item.type === 'personal_expense') {
+      expIdx += 1;
+      postings.push({
+        id: `${params.entryId}-post-dr-exp-${expIdx}`,
+        entryId: params.entryId,
+        accountId: params.expenseAccountId,
+        amountCents: item.amountCents,
+        direction: 'debit',
+        accountMovementDate: params.occurrenceDate,
+        categoryId: item.categoryId!.trim(),
+        ...(cleanItemDesc ? { note: cleanItemDesc } : {}),
+      });
+    } else {
+      recIdx += 1;
+      const cleanPartyId = item.partyId?.trim() || undefined;
+      const cleanDueDate = item.dueDate?.trim()
+        ? CalendarDate.tryParse(item.dueDate.trim())?.toIsoString()
+        : undefined;
+      postings.push({
+        id: `${params.entryId}-post-dr-rec-${recIdx}`,
+        entryId: params.entryId,
+        accountId: params.receivableAccountId,
+        amountCents: item.amountCents,
+        direction: 'debit',
+        accountMovementDate: effectiveMovementDate,
+        ...(cleanItemDesc ? { note: cleanItemDesc } : {}),
+      });
+      debts.push({
+        id: `debt-${params.entryId}-${recIdx}`,
+        originEntryId: params.entryId,
+        ...(cleanPartyId ? { partyId: cleanPartyId } : {}),
+        debtType: 'receivable',
+        principalCents: item.amountCents,
+        outstandingCents: item.amountCents,
+        ...(cleanDueDate ? { dueDate: cleanDueDate } : {}),
+        ...(cleanItemDesc ? { description: cleanItemDesc } : { description: params.description }),
+        status: 'active',
+        createdAt: nowIso,
+      });
+    }
+  }
+
+  if (feeCents > 0) {
+    if (!params.feeExpenseAccountId) {
+      throw new DoubleEntryValidationError('feeExpenseAccountId is required when feeCents > 0.');
+    }
+    postings.push({
+      id: `${params.entryId}-post-dr-fee`,
+      entryId: params.entryId,
+      accountId: params.feeExpenseAccountId,
+      amountCents: feeCents,
+      direction: 'debit',
+      accountMovementDate: params.occurrenceDate,
+      categoryId: params.feeCategoryId,
+      note: params.feeNote?.trim() || 'Bank / transaction fee',
+    });
+  }
+
+  // Single bank/payment account credit for the full original payment (+ any bank fee).
+  postings.push({
+    id: `${params.entryId}-post-cr-asset`,
+    entryId: params.entryId,
+    accountId: params.paidAssetAccountId,
+    amountCents: sumCents + feeCents,
+    direction: 'credit',
+    accountMovementDate: effectiveMovementDate,
+  });
+
+  validateBalancedEntry(postings);
+
+  return { entry, postings, debts };
+}
+
+/**
+ * Assigns an existing receivable's optional `partyId` without creating any new
+ * debt, journal entry, or balance change. Preserves principal, outstanding balance,
+ * settlement history, description, due date, and originEntryId verbatim.
+ */
+export function assignDebtParty(params: {
+  debt: Debt;
+  partyId: string;
+  parties: Party[];
+}): Debt {
+  const cleanPartyId = params.partyId.trim();
+  if (!cleanPartyId) {
+    throw new DoubleEntryValidationError('Select a valid person to assign this receivable.');
+  }
+  if (params.debt.status === 'voided') {
+    throw new DoubleEntryValidationError('Cannot assign a person to a voided debt.');
+  }
+  const party = params.parties.find((p) => p.id === cleanPartyId);
+  if (!party || party.isArchived) {
+    throw new DoubleEntryValidationError('Selected person does not exist or is archived.');
+  }
+  return {
+    ...params.debt,
+    partyId: cleanPartyId,
+  };
 }
 
 /**

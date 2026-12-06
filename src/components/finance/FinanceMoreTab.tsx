@@ -101,6 +101,8 @@ export interface FinanceMoreTabProps {
   onWriteOffDebt: (debtId: string, reason: string) => void;
   onVoidDebtWriteOff: (debtId: string) => { ok: boolean; error?: string } | void;
   onVoidDebtOrigin: (debtId: string) => { ok: boolean; error?: string };
+  onAssignDebtParty?: (debtId: string, partyId: string) => { ok: boolean; error?: string };
+  onCreateParty?: (name: string) => Party;
   onAddSavingsGoal: (g: Omit<SharedSavingsGoal, 'id' | 'currentAllocatedCents' | 'status'>) => { ok: boolean; error?: string } | void;
   onFundSavingsGoal: (payload: {
     goalId: string;
@@ -171,6 +173,8 @@ export function FinanceMoreTab({
   onWriteOffDebt,
   onVoidDebtWriteOff,
   onVoidDebtOrigin,
+  onAssignDebtParty,
+  onCreateParty,
   onAddSavingsGoal,
   onFundSavingsGoal,
   onReleaseAndArchiveGoal,
@@ -468,6 +472,8 @@ export function FinanceMoreTab({
               onWriteOffDebt={onWriteOffDebt}
               onVoidDebtWriteOff={onVoidDebtWriteOff}
               onVoidDebtOrigin={onVoidDebtOrigin}
+              onAssignDebtParty={onAssignDebtParty}
+              onCreateParty={onCreateParty}
               onAddSavingsGoal={onAddSavingsGoal}
               onFundSavingsGoal={onFundSavingsGoal}
               onReleaseAndArchiveGoal={onReleaseAndArchiveGoal}

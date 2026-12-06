@@ -2224,6 +2224,7 @@ class FinanceSmsParsers {
       reviewedOccurrenceDateIso: existing.reviewedOccurrenceDateIso,
       reviewedDescription: existing.reviewedDescription,
       reviewedPayee: existing.reviewedPayee,
+      reviewedSplitAllocations: existing.reviewedSplitAllocations,
       approvedEntryId: existing.approvedEntryId,
       rawSmsText: existing.rawSmsText,
       createdAt: existing.createdAt,
@@ -2231,5 +2232,97 @@ class FinanceSmsParsers {
     );
 
     return (draft: repairedDraft, changed: true, unrecoverableReason: null);
+  }
+
+  /// Validates SMS transaction split allocations in strict integer ETB cents.
+  /// Missing `partyId` on `receivable` portions is intentionally valid
+  /// (saved as an unassigned receivable to identify later).
+  static SmsSplitValidationResult validateSmsSplitAllocations({
+    required int originalCents,
+    required List<SmsSplitAllocationModel> allocations,
+    List<TransactionCategoryModel>? categories,
+    List<PartyModel>? parties,
+  }) {
+    final errors = <String>[];
+    if (originalCents <= 0) {
+      errors.add('Original SMS transaction amount must be greater than zero.');
+    }
+    if (allocations.isEmpty) {
+      errors.add('Add at least one portion to split this transaction.');
+    }
+
+    final categoryById = categories != null
+        ? {for (final c in categories) c.id: c}
+        : const <String, TransactionCategoryModel>{};
+    final partyById = parties != null
+        ? {for (final p in parties) p.id: p}
+        : const <String, PartyModel>{};
+
+    var allocatedCents = 0;
+    for (var i = 0; i < allocations.length; i++) {
+      final item = allocations[i];
+      final label = 'Portion ${i + 1}';
+      if (item.amountCents <= 0) {
+        errors.add('$label: amount must be greater than zero.');
+      } else {
+        allocatedCents += item.amountCents;
+      }
+
+      if (item.type == SmsSplitAllocationType.personalExpense) {
+        final catId = item.categoryId?.trim();
+        if (catId == null || catId.isEmpty) {
+          errors.add('$label: select an expense category.');
+        } else if (categories != null) {
+          final cat = categoryById[catId];
+          if (cat == null) {
+            errors.add('$label: selected expense category was not found.');
+          } else if (cat.isArchived) {
+            errors.add('$label: category "${cat.name}" is archived.');
+          } else if (cat.type != 'expense') {
+            errors.add('$label: category "${cat.name}" must be an expense category.');
+          }
+        }
+      } else {
+        final partyId = item.partyId?.trim();
+        if (partyId != null && partyId.isNotEmpty && parties != null) {
+          final party = partyById[partyId];
+          if (party == null) {
+            errors.add('$label: selected person was not found.');
+          } else if (party.isArchived) {
+            errors.add('$label: person "${party.name}" is archived.');
+          }
+        }
+        final dueDate = item.dueDate?.trim();
+        if (dueDate != null &&
+            dueDate.isNotEmpty &&
+            CalendarDate.tryParse(dueDate) == null) {
+          errors.add('$label: due date must be YYYY-MM-DD.');
+        }
+      }
+    }
+
+    final remainingCents = originalCents - allocatedCents;
+    if (allocations.isNotEmpty) {
+      if (remainingCents > 0) {
+        errors.add(
+          'Remaining ETB ${(remainingCents / 100).toStringAsFixed(2)} must be allocated before approval.',
+        );
+      } else if (remainingCents < 0) {
+        errors.add(
+          'Allocated total exceeds original amount by ETB ${(-remainingCents / 100).toStringAsFixed(2)}.',
+        );
+      }
+    }
+
+    return SmsSplitValidationResult(
+      isValid: errors.isEmpty &&
+          allocations.isNotEmpty &&
+          remainingCents == 0 &&
+          originalCents > 0,
+      originalCents: originalCents,
+      allocatedCents: allocatedCents,
+      remainingCents: remainingCents,
+      errors: errors,
+    );
   }
 }

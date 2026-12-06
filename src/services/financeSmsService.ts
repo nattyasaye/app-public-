@@ -11,8 +11,10 @@
 import { EthiopiaClock } from '../domain/date';
 import {
   Account,
+  Debt,
   DoubleEntryValidationError,
   JournalEntry,
+  Party,
   Posting,
   SimpleTransaction,
   TransactionCategory,
@@ -32,6 +34,7 @@ import {
   SmsDraftStatus,
   SmsImportBatchSummary,
   SmsProvider,
+  SmsSplitAllocation,
   SmsSuggestedTransactionType,
 } from '../domain/financeSms';
 import { findMatchedApprovedTransferCounterpart } from '../domain/financeReconciliation';
@@ -569,6 +572,8 @@ export class FinanceSmsService {
     clearReviewedDescription?: boolean;
     reviewedPayee?: string;
     clearReviewedPayee?: boolean;
+    reviewedSplitAllocations?: SmsSplitAllocation[];
+    clearReviewedSplitAllocations?: boolean;
     parseNotes?: string;
     storage?: SmsDraftStorageLike;
   }): { drafts: FinanceSmsDraft[]; updatedDraft: FinanceSmsDraft } {
@@ -620,6 +625,11 @@ export class FinanceSmsService {
         : params.reviewedPayee !== undefined
           ? params.reviewedPayee
           : current.reviewedPayee,
+      reviewedSplitAllocations: params.clearReviewedSplitAllocations
+        ? undefined
+        : params.reviewedSplitAllocations !== undefined
+          ? params.reviewedSplitAllocations
+          : current.reviewedSplitAllocations,
       ...(params.parseNotes !== undefined ? { parseNotes: params.parseNotes } : {}),
       updatedAt: EthiopiaClock.nowUtc().toISOString(),
     };
@@ -776,12 +786,15 @@ export class FinanceSmsService {
     destinationAccountId?: string;
     categoryId?: string;
     feeCategoryId?: string;
+    splitAllocations?: SmsSplitAllocation[];
     occurrenceDate: string;
     movementDate?: string;
     description: string;
     payee?: string;
     accounts: Account[];
     categories: TransactionCategory[];
+    parties?: Party[];
+    debts?: Debt[];
     entries: JournalEntry[];
     postings: Posting[];
     simpleTransactions: SimpleTransaction[];
@@ -794,6 +807,7 @@ export class FinanceSmsService {
     categories: TransactionCategory[];
     entries: JournalEntry[];
     postings: Posting[];
+    debts: Debt[];
     simpleTransactions: SimpleTransaction[];
     savingsGoals: SharedSavingsGoal[];
   } {
@@ -859,6 +873,7 @@ export class FinanceSmsService {
       destinationAccountId: params.destinationAccountId,
       categoryId: params.categoryId,
       feeCategoryId: params.feeCategoryId,
+      splitAllocations: params.splitAllocations,
       occurrenceDate: params.occurrenceDate,
       movementDate: params.movementDate,
       description: params.description,
@@ -866,6 +881,7 @@ export class FinanceSmsService {
       entryId,
       accounts: params.accounts,
       categories: params.categories,
+      parties: params.parties,
       nowIso,
     });
 
@@ -879,6 +895,9 @@ export class FinanceSmsService {
       : params.categories;
     const nextEntries = [result.entry, ...baseEntries];
     const nextPostings = [...result.postings, ...basePostings];
+    const baseDebts = params.debts ?? [];
+    const nextDebts =
+      result.debts.length > 0 ? [...result.debts, ...baseDebts] : baseDebts;
     const nextSimpleTransactions = [result.simpleTx, ...baseSimpleTransactions];
     const nextSavingsGoals = syncVaultSavingsGoalsV7({
       accounts: params.accounts,
@@ -897,6 +916,9 @@ export class FinanceSmsService {
         ['daywell_categories', JSON.stringify(nextCategories)],
         ['daywell_journal_entries', JSON.stringify(nextEntries)],
         ['daywell_postings', JSON.stringify(nextPostings)],
+        ...(result.debts.length > 0
+          ? ([['daywell_debts', JSON.stringify(nextDebts)]] as Array<[string, string]>)
+          : []),
         ['daywell_finance_transactions', JSON.stringify(nextSimpleTransactions)],
         ['daywell_transactions', JSON.stringify(nextSimpleTransactions)],
         ['daywell_savings_goals', JSON.stringify(nextSavingsGoals)],
@@ -962,6 +984,7 @@ export class FinanceSmsService {
       categories: nextCategories,
       entries: nextEntries,
       postings: nextPostings,
+      debts: nextDebts,
       simpleTransactions: nextSimpleTransactions,
       savingsGoals: nextSavingsGoals,
     };

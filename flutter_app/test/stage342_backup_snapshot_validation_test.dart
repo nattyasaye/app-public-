@@ -790,17 +790,17 @@ void main() {
           kind: BackupFailureKind.invalidSnapshotVersion,
         ),
         (
-          name: 'future databaseSchemaVersion 16 (format-2)',
+          name: 'future databaseSchemaVersion 17 (format-2)',
           snap: _minimalValidSnapshot(schemaVersion: 5)
             ..['snapshotFormatVersion'] = 2
-            ..['databaseSchemaVersion'] = 16,
+            ..['databaseSchemaVersion'] = 17,
           kind: BackupFailureKind.unsupportedFutureSchema,
         ),
         (
-          name: 'future databaseSchemaVersion 16 (format-1)',
+          name: 'future databaseSchemaVersion 17 (format-1)',
           snap: _minimalValidSnapshot(schemaVersion: 5)
             ..['snapshotFormatVersion'] = 1
-            ..['databaseSchemaVersion'] = 16,
+            ..['databaseSchemaVersion'] = 17,
           kind: BackupFailureKind.unsupportedFutureSchema,
         ),
         (
@@ -1191,7 +1191,7 @@ void main() {
       ) as Map<String, dynamic>;
       expect(decryptedPayload['schemaVersion'], 5);
       expect(decryptedPayload['snapshotFormatVersion'], 2);
-      expect(decryptedPayload['databaseSchemaVersion'], 15);
+      expect(decryptedPayload['databaseSchemaVersion'], 16);
       final quarantineDir =
           Directory(p.join(docsDir.path, 'recovery_quarantine'));
 

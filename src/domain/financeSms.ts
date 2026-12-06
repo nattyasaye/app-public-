@@ -12,12 +12,17 @@ import {
   assertEtbPostingAccounts,
   buildDirectExpense,
   buildDirectIncome,
+  buildMultiAllocationSplitExpense,
   buildTransfer,
+  Debt,
   DEFAULT_EXPENSE_CATEGORIES,
   DoubleEntryValidationError,
   JournalEntry,
+  MultiAllocationSplitItem,
+  Party,
   Posting,
   SimpleTransaction,
+  SplitAllocationTreatment,
   TransactionCategory,
 } from './doubleEntryFinance';
 import { getAccountSubType, isActiveVerifiedEtbAccount } from './financeV7Engine';
@@ -65,11 +70,133 @@ export interface FinanceSmsDraft {
   reviewedOccurrenceDate?: string;
   reviewedDescription?: string;
   reviewedPayee?: string;
+  /** Optional saved split allocation portions prior to explicit approval (never posted until Approve). */
+  reviewedSplitAllocations?: SmsSplitAllocation[];
   approvedEntryId?: string;
   /** Local-only raw SMS text for review/troubleshooting; excluded from portable backups & exports. */
   rawSmsText: string;
   createdAt: string;
   updatedAt: string;
+}
+
+export type SmsSplitAllocationType = SplitAllocationTreatment;
+export type SmsSplitAllocation = MultiAllocationSplitItem;
+
+export interface SmsSplitValidationResult {
+  ok: boolean;
+  error?: string;
+  originalCents: number;
+  allocatedCents: number;
+  remainingCents: number;
+}
+
+/**
+ * Validates an optional flexible split allocation list against an SMS draft's
+ * original integer `principalCents`.
+ *
+ * Rules:
+ * - Only positive integer allocations (`amountCents > 0`).
+ * - `personal_expense` requires an existing non-archived expense category.
+ * - `receivable` may omit `partyId` (unassigned receivable without a fake person).
+ *   If `partyId` is provided and `parties` context is supplied, it must be an active party.
+ * - Optional `dueDate` on `receivable` must be a valid canonical `YYYY-MM-DD`.
+ * - Sum of allocations must equal `originalCents` exactly.
+ */
+export function validateSmsSplitAllocations(params: {
+  originalCents: number;
+  allocations: SmsSplitAllocation[];
+  categories?: TransactionCategory[];
+  parties?: Party[];
+}): SmsSplitValidationResult {
+  const originalCents = params.originalCents;
+  if (!Number.isInteger(originalCents) || originalCents <= 0) {
+    return {
+      ok: false,
+      error: 'Original SMS amount must be greater than 0.00 ETB to split.',
+      originalCents: 0,
+      allocatedCents: 0,
+      remainingCents: 0,
+    };
+  }
+  const items = params.allocations ?? [];
+  let allocatedCents = 0;
+  let firstError: string | undefined;
+
+  for (let i = 0; i < items.length; i += 1) {
+    const item = items[i];
+    const amt = item.amountCents;
+    if (Number.isInteger(amt) && amt > 0) {
+      allocatedCents += amt;
+    } else if (!firstError) {
+      firstError = `Portion #${i + 1} must be greater than 0.00 ETB.`;
+    }
+    if (item.type !== 'personal_expense' && item.type !== 'receivable') {
+      if (!firstError) firstError = `Portion #${i + 1} has an invalid type.`;
+      continue;
+    }
+    if (item.type === 'personal_expense') {
+      const catId = item.categoryId?.trim();
+      if (!catId) {
+        if (!firstError) firstError = `Select an expense category for portion #${i + 1}.`;
+      } else if (params.categories && params.categories.length > 0) {
+        const cat = params.categories.find((c) => c.id === catId);
+        if (!cat || cat.isArchived || cat.type !== 'expense') {
+          if (!firstError) {
+            firstError = `Portion #${i + 1} must use an active expense category.`;
+          }
+        }
+      }
+    } else {
+      const partyId = item.partyId?.trim();
+      if (partyId && params.parties && params.parties.length > 0) {
+        const party = params.parties.find((p) => p.id === partyId);
+        if (!party || party.isArchived) {
+          if (!firstError) {
+            firstError = `Selected person for portion #${i + 1} is unavailable.`;
+          }
+        }
+      }
+      const due = item.dueDate?.trim();
+      if (due && !CalendarDate.tryParse(due)) {
+        if (!firstError) {
+          firstError = `Due date for portion #${i + 1} must be YYYY-MM-DD.`;
+        }
+      }
+    }
+  }
+
+  const remainingCents = originalCents - allocatedCents;
+  if (items.length === 0) {
+    return {
+      ok: false,
+      error: 'Add at least one allocation portion to split this transaction.',
+      originalCents,
+      allocatedCents: 0,
+      remainingCents: originalCents,
+    };
+  }
+  if (firstError) {
+    return { ok: false, error: firstError, originalCents, allocatedCents, remainingCents };
+  }
+  if (remainingCents > 0) {
+    return {
+      ok: false,
+      error: `Allocate the remaining ${(remainingCents / 100).toFixed(2)} ETB before approving.`,
+      originalCents,
+      allocatedCents,
+      remainingCents,
+    };
+  }
+  if (remainingCents < 0) {
+    return {
+      ok: false,
+      error: `Allocations exceed the original amount by ${(Math.abs(remainingCents) / 100).toFixed(2)} ETB.`,
+      originalCents,
+      allocatedCents,
+      remainingCents,
+    };
+  }
+  return { ok: true, originalCents, allocatedCents, remainingCents: 0 };
 }
 
 export interface SmsParseOutcome {
@@ -2274,6 +2401,8 @@ export interface SmsDraftApprovalInput {
   destinationAccountId?: string;
   categoryId?: string;
   feeCategoryId?: string;
+  /** Optional flexible split allocations (valid only when `finalType === 'expense'`). */
+  splitAllocations?: SmsSplitAllocation[];
   occurrenceDate: string;
   movementDate?: string;
   description: string;
@@ -2281,6 +2410,7 @@ export interface SmsDraftApprovalInput {
   entryId: string;
   accounts: Account[];
   categories: TransactionCategory[];
+  parties?: Party[];
   nowIso?: string;
 }
 
@@ -2288,6 +2418,7 @@ export interface SmsDraftApprovalBuildResult {
   updatedDraft: FinanceSmsDraft;
   entry: JournalEntry;
   postings: Posting[];
+  debts: Debt[];
   simpleTx: SimpleTransaction;
   feeCategoryToAdd?: TransactionCategory;
 }
@@ -2394,8 +2525,15 @@ export function buildApprovedSmsLedgerEntry(
 
   let entry: JournalEntry;
   let postings: Posting[];
+  let debts: Debt[] = [];
   let simpleTx: SimpleTransaction;
   let updatedCategoryId: string | undefined = input.categoryId;
+  const hasSplit = Boolean(input.splitAllocations && input.splitAllocations.length > 0);
+  if (hasSplit && input.finalType !== 'expense') {
+    throw new DoubleEntryValidationError(
+      'Transaction splitting is only supported for expense SMS drafts.'
+    );
+  }
 
   if (input.finalType === 'transfer') {
     if (!input.destinationAccountId) {
@@ -2493,6 +2631,66 @@ export function buildApprovedSmsLedgerEntry(
       updatedAt: nowIso,
       journalEntryId: input.entryId,
     };
+  } else if (hasSplit) {
+    assertEtbPostingAccounts({
+      accounts: input.accounts,
+      accountIds: [input.accountId],
+      roleLabels: ['Paid account'],
+    });
+    assertSpendableEtbAccount(primaryAcc, 'Paid account');
+    const splitCheck = validateSmsSplitAllocations({
+      originalCents: draft.principalCents,
+      allocations: input.splitAllocations!,
+      categories: input.categories,
+      parties: input.parties,
+    });
+    if (!splitCheck.ok) {
+      throw new DoubleEntryValidationError(
+        splitCheck.error || 'Split allocations are invalid.'
+      );
+    }
+
+    const built = buildMultiAllocationSplitExpense({
+      entryId: input.entryId,
+      paidAssetAccountId: input.accountId,
+      expenseAccountId: SYSTEM_CONTROL_ACCOUNT_IDS.expense,
+      receivableAccountId: SYSTEM_CONTROL_ACCOUNT_IDS.receivable,
+      allocations: input.splitAllocations!,
+      expectedTotalPrincipalCents: draft.principalCents,
+      feeCents: feesCents,
+      feeExpenseAccountId: feesCents > 0 ? SYSTEM_CONTROL_ACCOUNT_IDS.expense : undefined,
+      feeCategoryId: effectiveFeeCategoryId,
+      feeNote:
+        feesCents > 0 ? formatSmsFeeBreakdownNote(draft, 'Bank / transaction fee') : undefined,
+      occurrenceDate: occurrenceIso,
+      movementDate: movementIso,
+      description: formattedDesc,
+      nowIso,
+    });
+    entry = {
+      ...built.entry,
+      legacySourceTxId: `tx-${input.entryId}`,
+    };
+    postings = built.postings;
+    debts = built.debts;
+    const firstExpCat = input.splitAllocations!.find(
+      (a) => a.type === 'personal_expense' && a.categoryId?.trim()
+    )?.categoryId?.trim();
+    const mirrorCatId = firstExpCat || input.categoryId?.trim() || 'cat-other-exp';
+    updatedCategoryId = mirrorCatId;
+    simpleTx = {
+      id: `tx-${input.entryId}`,
+      type: 'expense',
+      amountCents: draft.principalCents,
+      accountId: input.accountId,
+      categoryId: mirrorCatId,
+      description: formattedDesc,
+      payee: cleanPayee,
+      transactionDate: occurrenceIso,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+      journalEntryId: input.entryId,
+    };
   } else {
     assertEtbPostingAccounts({
       accounts: input.accounts,
@@ -2548,6 +2746,7 @@ export function buildApprovedSmsLedgerEntry(
     suggestedType: input.finalType,
     suggestedAccountId: input.accountId,
     ...(updatedCategoryId ? { suggestedCategoryId: updatedCategoryId } : {}),
+    ...(hasSplit ? { reviewedSplitAllocations: input.splitAllocations } : {}),
     status: 'approved',
     approvedEntryId: entry.id,
     updatedAt: nowIso,
@@ -2557,6 +2756,7 @@ export function buildApprovedSmsLedgerEntry(
     updatedDraft,
     entry,
     postings,
+    debts,
     simpleTx,
     ...(feeCategoryToAdd ? { feeCategoryToAdd } : {}),
   };

@@ -1626,9 +1626,10 @@ export function voidJournalEntryGuardedV7(params: {
 
   const voidedIds = new Set(params.entries.filter((e) => e.isVoided).map((e) => e.id));
 
-  // Guard 1: Debt origin cannot be voided while active settlements or active write-off exist.
-  const linkedOriginDebt = params.debts.find((d) => d.originEntryId === target.id);
-  if (linkedOriginDebt) {
+  // Guard 1: Debt origin cannot be voided while active settlements or active write-off exist
+  // (checks ALL debts sharing originEntryId for multi-receivable split_expense entries).
+  const linkedOriginDebts = params.debts.filter((d) => d.originEntryId === target.id);
+  for (const linkedOriginDebt of linkedOriginDebts) {
     const hasActiveSettlement = params.allocations.some(
       (a) => a.debtId === linkedOriginDebt.id && !voidedIds.has(a.settlementEntryId)
     );

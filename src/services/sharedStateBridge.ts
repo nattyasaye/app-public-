@@ -2229,8 +2229,8 @@ export class SharedStateBridge {
   public static readonly LEGACY_OMITTED_SNAPSHOT_FORMAT_VERSION = 1;
   public static readonly MIN_SUPPORTED_SNAPSHOT_FORMAT_VERSION = 1;
   public static readonly MAX_SUPPORTED_SNAPSHOT_FORMAT_VERSION = 2;
-  public static readonly SUPPORTED_DATABASE_SCHEMA_VERSION = 15;
-  public static readonly MAX_SUPPORTED_DATABASE_SCHEMA_VERSION = 15;
+  public static readonly SUPPORTED_DATABASE_SCHEMA_VERSION = 16;
+  public static readonly MAX_SUPPORTED_DATABASE_SCHEMA_VERSION = 16;
   public static readonly MIN_SUPPORTED_CANONICAL_SCHEMA_VERSION = 4;
   public static readonly MAX_SUPPORTED_CANONICAL_SCHEMA_VERSION = 9;
   public static readonly SUPPORTED_FINANCE_SCHEMA_VERSION = 7;
@@ -4050,15 +4050,34 @@ export class SharedStateBridge {
             `Invalid foreign key "${ctx}.originEntryId": journal entry "${originEntryId}" does not exist.`
           );
         }
-        const partyId = this.requireBoundedString(d, 'partyId', ctx, 200);
-        if (!partySeenIds.has(partyId)) {
+        const debtType =
+          this.optionalEnum(d, 'debtType', this.VALID_DEBT_TYPES, ctx) ?? 'payable';
+        const rawPartyId = this.optionalString(d, 'partyId', ctx, {
+          allowEmpty: true,
+        });
+        const partyId = rawPartyId && rawPartyId.trim().length > 0 ? rawPartyId.trim() : undefined;
+        if (!partyId && debtType !== 'receivable') {
+          throw new BackupValidationError(
+            'invalid_payload',
+            `Missing required field "${ctx}.partyId" for ${debtType} debt.`
+          );
+        }
+        if (partyId && !partySeenIds.has(partyId)) {
           throw new BackupValidationError(
             'invalid_payload',
             `Invalid foreign key "${ctx}.partyId": party "${partyId}" does not exist.`
           );
         }
-        const debtType =
-          this.optionalEnum(d, 'debtType', this.VALID_DEBT_TYPES, ctx) ?? 'payable';
+        const rawDescription = this.optionalString(d, 'description', ctx, {
+          allowEmpty: true,
+        })?.trim();
+        if (rawDescription && rawDescription.length > 500) {
+          throw new BackupValidationError(
+            'invalid_payload',
+            `Field "${ctx}.description" exceeds maximum length of 500 characters.`
+          );
+        }
+        const description = rawDescription || undefined;
         const rawStatus = this.optionalString(d, 'status', ctx, {
           allowEmpty: true,
         });
@@ -4079,16 +4098,17 @@ export class SharedStateBridge {
         const dueDate = normalizeOptionalDate(d.dueDate, `${ctx}.dueDate`);
         const createdAt =
           normalizeOptionalInstant(d.createdAt, `${ctx}.createdAt`) ?? nowIso;
-        const { writeOffEntryId: _droppedWo, ...rest } = d;
+        const { writeOffEntryId: _droppedWo, partyId: _droppedParty, description: _droppedDesc, ...rest } = d;
         return {
           ...rest,
           id,
           originEntryId,
-          partyId,
+          ...(partyId !== undefined ? { partyId } : {}),
           debtType,
           principalCents,
           ...(outstandingCents !== undefined ? { outstandingCents } : {}),
           ...(dueDate !== undefined ? { dueDate } : {}),
+          ...(description !== undefined ? { description } : {}),
           status: normalizedStatus,
           ...(safeWriteOff !== undefined ? { writeOffEntryId: safeWriteOff } : {}),
           createdAt,
@@ -5060,15 +5080,34 @@ export class SharedStateBridge {
             `Invalid foreign key "${ctx}.originEntryId": journal entry "${originEntryId}" does not exist.`
           );
         }
-        const partyId = this.requireBoundedString(d, 'partyId', ctx, 200);
-        if (!partySeenIds.has(partyId)) {
+        const debtType =
+          this.optionalEnum(d, 'debtType', this.VALID_DEBT_TYPES, ctx) ?? 'payable';
+        const rawPartyId = this.optionalString(d, 'partyId', ctx, {
+          allowEmpty: true,
+        });
+        const partyId = rawPartyId && rawPartyId.trim().length > 0 ? rawPartyId.trim() : undefined;
+        if (!partyId && debtType !== 'receivable') {
+          throw new BackupValidationError(
+            'invalid_payload',
+            `Missing required field "${ctx}.partyId" for ${debtType} debt.`
+          );
+        }
+        if (partyId && !partySeenIds.has(partyId)) {
           throw new BackupValidationError(
             'invalid_payload',
             `Invalid foreign key "${ctx}.partyId": party "${partyId}" does not exist.`
           );
         }
-        const debtType =
-          this.optionalEnum(d, 'debtType', this.VALID_DEBT_TYPES, ctx) ?? 'payable';
+        const rawDescription = this.optionalString(d, 'description', ctx, {
+          allowEmpty: true,
+        })?.trim();
+        if (rawDescription && rawDescription.length > 500) {
+          throw new BackupValidationError(
+            'invalid_payload',
+            `Field "${ctx}.description" exceeds maximum length of 500 characters.`
+          );
+        }
+        const description = rawDescription || undefined;
         const rawStatus = this.optionalString(d, 'status', ctx, { allowEmpty: true });
         let normalizedStatus: DebtStatus;
         try {
@@ -5084,16 +5123,17 @@ export class SharedStateBridge {
           rawWriteOff && entrySeenIds.has(rawWriteOff) ? rawWriteOff : undefined;
         const dueDate = normalizeOptionalDate(d.dueDate, `${ctx}.dueDate`);
         const createdAt = normalizeOptionalInstant(d.createdAt, `${ctx}.createdAt`) ?? nowIso;
-        const { writeOffEntryId: _droppedWo, ...rest } = d;
+        const { writeOffEntryId: _droppedWo, partyId: _droppedParty, description: _droppedDesc, ...rest } = d;
         return {
           ...rest,
           id,
           originEntryId,
-          partyId,
+          ...(partyId !== undefined ? { partyId } : {}),
           debtType,
           principalCents,
           ...(outstandingCents !== undefined ? { outstandingCents } : {}),
           ...(dueDate !== undefined ? { dueDate } : {}),
+          ...(description !== undefined ? { description } : {}),
           status: normalizedStatus,
           ...(safeWriteOff !== undefined ? { writeOffEntryId: safeWriteOff } : {}),
           createdAt,

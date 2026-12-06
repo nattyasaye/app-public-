@@ -739,11 +739,12 @@ class PostingModel {
 class DebtModel {
   final String id;
   final String originEntryId;
-  final String partyId;
+  final String? partyId;
   final DebtType debtType;
   final int principalCents;
   final int outstandingCents;
   final String? dueDate;
+  final String? description;
   final DebtStatus status;
   final String? writeOffEntryId;
   final DateTime createdAt;
@@ -751,26 +752,47 @@ class DebtModel {
   DebtModel({
     required this.id,
     required this.originEntryId,
-    required this.partyId,
+    String? partyId,
     required this.debtType,
     required this.principalCents,
     required this.outstandingCents,
     String? dueDate,
+    String? description,
     this.status = DebtStatus.active,
     this.writeOffEntryId,
     DateTime? createdAt,
-  })  : dueDate = _normalizeOptionalDueDate(dueDate),
+  })  : partyId = _normalizeOptionalPartyId(partyId),
+        dueDate = _normalizeOptionalDueDate(dueDate),
+        description = _normalizeOptionalDescription(description),
         createdAt = (createdAt ?? EthiopiaClock.nowUtc()).toUtc();
+
+  static String? _normalizeOptionalPartyId(String? raw) {
+    if (raw == null || raw.trim().isEmpty) return null;
+    return raw.trim();
+  }
+
+  static String? _normalizeOptionalDescription(String? raw) {
+    if (raw == null || raw.trim().isEmpty) return null;
+    final trimmed = raw.trim();
+    return trimmed.length > 500 ? trimmed.substring(0, 500) : trimmed;
+  }
 
   static String? _normalizeOptionalDueDate(String? raw) {
     if (raw == null || raw.trim().isEmpty) return null;
     return SharedDateFormatter.parseFlexibleToCalendarDate(raw).toIsoString();
   }
 
+  bool get isUnassignedReceivable =>
+      debtType == DebtType.receivable && partyId == null;
+
   DebtModel copyWith({
+    String? partyId,
+    bool clearPartyId = false,
     int? outstandingCents,
     String? dueDate,
     bool clearDueDate = false,
+    String? description,
+    bool clearDescription = false,
     DebtStatus? status,
     String? writeOffEntryId,
     bool clearWriteOffEntryId = false,
@@ -778,11 +800,12 @@ class DebtModel {
     return DebtModel(
       id: id,
       originEntryId: originEntryId,
-      partyId: partyId,
+      partyId: clearPartyId ? null : (partyId ?? this.partyId),
       debtType: debtType,
       principalCents: principalCents,
       outstandingCents: outstandingCents ?? this.outstandingCents,
       dueDate: clearDueDate ? null : (dueDate ?? this.dueDate),
+      description: clearDescription ? null : (description ?? this.description),
       status: status ?? this.status,
       writeOffEntryId: clearWriteOffEntryId
           ? null
@@ -799,6 +822,7 @@ class DebtModel {
         'principalCents': principalCents,
         'outstandingCents': outstandingCents,
         'dueDate': dueDate,
+        'description': description,
         'status': status.dbValue,
         'writeOffEntryId': writeOffEntryId,
         'createdAt': EthiopiaClock.toUtcIsoString(createdAt),
@@ -819,17 +843,43 @@ class DebtModel {
     return DebtModel(
       id: json['id'],
       originEntryId: json['originEntryId'],
-      partyId: json['partyId'],
+      partyId: json['partyId']?.toString(),
       debtType: DebtType.values.firstWhere((e) => e.name == json['debtType']),
       principalCents: json['principalCents'],
       outstandingCents: json['outstandingCents'],
       dueDate: json['dueDate']?.toString(),
+      description: json['description']?.toString(),
       status: parsedStatus,
       writeOffEntryId: json['writeOffEntryId']?.toString(),
       createdAt:
           EthiopiaClock.tryParseInstantUtc(json['createdAt']?.toString()),
     );
   }
+}
+
+enum SplitAllocationTreatment {
+  personalExpense,
+  receivable,
+}
+
+class MultiAllocationSplitItem {
+  final SplitAllocationTreatment treatment;
+  final int amountCents;
+  final String? categoryId;
+  final String? partyId;
+  final String? dueDate;
+  final String? description;
+  final String? debtId;
+
+  const MultiAllocationSplitItem({
+    required this.treatment,
+    required this.amountCents,
+    this.categoryId,
+    this.partyId,
+    this.dueDate,
+    this.description,
+    this.debtId,
+  });
 }
 
 class SettlementAllocationModel {
@@ -3638,6 +3688,198 @@ class DoubleEntryEngine {
     );
 
     return {'entry': entry, 'postings': postings, 'debt': debt};
+  }
+
+  /// Flexible multi-allocation split expense.
+  ///
+  /// Credits [paidAssetAccountId] ONCE for `sum(allocations) + feeCents`,
+  /// debits [expenseAccountId] per personal expense allocation (with its own
+  /// category and optional note), debits [receivableAccountId] per receivable
+  /// allocation (creating a matching [DebtModel] with optional nullable
+  /// `partyId` and optional `description`), and optionally debits separate
+  /// bank fees to [expenseAccountId] under [feeCategoryId].
+  static ({
+    JournalEntryModel entry,
+    List<PostingModel> postings,
+    List<DebtModel> debts,
+  }) buildMultiAllocationSplitExpense({
+    required String entryId,
+    required String expenseAccountId,
+    required String receivableAccountId,
+    required String paidAssetAccountId,
+    required List<MultiAllocationSplitItem> allocations,
+    required String occurrenceDate,
+    String? movementDate,
+    required String description,
+    String? payee,
+    int feeCents = 0,
+    String? feeCategoryId,
+    String? feeNote,
+  }) {
+    if (allocations.isEmpty) {
+      throw DoubleEntryValidationError(
+        'Split transaction requires at least one allocation portion.',
+      );
+    }
+    if (feeCents < 0) {
+      throw DoubleEntryValidationError(
+        'Transaction fee cannot be negative.',
+      );
+    }
+    final effectiveMovementDate = movementDate ?? occurrenceDate;
+    final cleanPayee =
+        (payee != null && payee.trim().isNotEmpty) ? payee.trim() : null;
+    final entry = JournalEntryModel(
+      id: entryId,
+      entryType: EntryType.splitExpense,
+      description: description,
+      occurrenceDate: occurrenceDate,
+      payee: cleanPayee,
+    );
+
+    final postings = <PostingModel>[];
+    final debts = <DebtModel>[];
+    var principalTotalCents = 0;
+
+    for (var i = 0; i < allocations.length; i++) {
+      final item = allocations[i];
+      if (item.amountCents <= 0) {
+        throw DoubleEntryValidationError(
+          'Split portion #${i + 1} must be a positive integer amount in cents.',
+        );
+      }
+      final cleanDesc =
+          (item.description != null && item.description!.trim().isNotEmpty)
+              ? item.description!.trim()
+              : null;
+      principalTotalCents += item.amountCents;
+
+      if (item.treatment == SplitAllocationTreatment.personalExpense) {
+        final cleanCat =
+            (item.categoryId != null && item.categoryId!.trim().isNotEmpty)
+                ? item.categoryId!.trim()
+                : null;
+        if (cleanCat == null) {
+          throw DoubleEntryValidationError(
+            'Personal expense portion #${i + 1} requires an expense category.',
+          );
+        }
+        postings.add(
+          PostingModel(
+            id: '$entryId-dr-exp-$i',
+            entryId: entryId,
+            accountId: expenseAccountId,
+            amountCents: item.amountCents,
+            direction: PostingDirection.debit,
+            accountMovementDate: occurrenceDate,
+            categoryId: cleanCat,
+            note: cleanDesc,
+          ),
+        );
+      } else {
+        final cleanPartyId =
+            (item.partyId != null && item.partyId!.trim().isNotEmpty)
+                ? item.partyId!.trim()
+                : null;
+        final debtId = (item.debtId != null && item.debtId!.trim().isNotEmpty)
+            ? item.debtId!.trim()
+            : 'debt-$entryId-$i';
+        postings.add(
+          PostingModel(
+            id: '$entryId-dr-rec-$i',
+            entryId: entryId,
+            accountId: receivableAccountId,
+            amountCents: item.amountCents,
+            direction: PostingDirection.debit,
+            accountMovementDate: effectiveMovementDate,
+            note: cleanDesc,
+          ),
+        );
+        debts.add(
+          DebtModel(
+            id: debtId,
+            originEntryId: entryId,
+            partyId: cleanPartyId,
+            debtType: DebtType.receivable,
+            principalCents: item.amountCents,
+            outstandingCents: item.amountCents,
+            dueDate: item.dueDate,
+            description: cleanDesc,
+            status: DebtStatus.active,
+          ),
+        );
+      }
+    }
+
+    if (feeCents > 0) {
+      final cleanFeeNote =
+          (feeNote != null && feeNote.trim().isNotEmpty) ? feeNote.trim() : null;
+      postings.add(
+        PostingModel(
+          id: '$entryId-dr-fee',
+          entryId: entryId,
+          accountId: expenseAccountId,
+          amountCents: feeCents,
+          direction: PostingDirection.debit,
+          accountMovementDate: effectiveMovementDate,
+          categoryId:
+              (feeCategoryId != null && feeCategoryId.trim().isNotEmpty)
+                  ? feeCategoryId.trim()
+                  : null,
+          note: cleanFeeNote,
+        ),
+      );
+    }
+
+    postings.add(
+      PostingModel(
+        id: '$entryId-cr-cash',
+        entryId: entryId,
+        accountId: paidAssetAccountId,
+        amountCents: principalTotalCents + feeCents,
+        direction: PostingDirection.credit,
+        accountMovementDate: effectiveMovementDate,
+      ),
+    );
+
+    validateBalancedEntry(postings);
+
+    return (entry: entry, postings: postings, debts: debts);
+  }
+
+  /// Assigns (or reassigns) a person (`partyId`) to an existing debt record
+  /// without mutating principal, outstanding balance, status, originEntryId,
+  /// dueDate, description, or journal entries.
+  static DebtModel assignDebtParty({
+    required DebtModel debt,
+    required String partyId,
+    required List<PartyModel> parties,
+  }) {
+    if (debt.status == DebtStatus.voided) {
+      throw DoubleEntryValidationError(
+        'Cannot assign a person to a voided debt record.',
+      );
+    }
+    final cleanPartyId = partyId.trim();
+    if (cleanPartyId.isEmpty) {
+      throw DoubleEntryValidationError('A valid person must be selected.');
+    }
+    PartyModel? party;
+    for (final p in parties) {
+      if (p.id == cleanPartyId) {
+        party = p;
+        break;
+      }
+    }
+    if (party == null) {
+      throw DoubleEntryValidationError('Selected person was not found.');
+    }
+    if (party.isArchived) {
+      throw DoubleEntryValidationError(
+        'Cannot assign debt to archived person "${party.name}".',
+      );
+    }
+    return debt.copyWith(partyId: cleanPartyId);
   }
 
   /// Account Transfer with optional transaction fee

@@ -52,7 +52,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase([QueryExecutor? e]) : super(e ?? _openConnection());
 
   @override
-  int get schemaVersion => 15;
+  int get schemaVersion => 16;
 
   @override
   MigrationStrategy get migration {
@@ -424,7 +424,10 @@ class AppDatabase extends _$AppDatabase {
           await m.alterTable(
             TableMigration(
               debtsTable,
-              newColumns: [debtsTable.writeOffEntryId],
+              newColumns: [
+                debtsTable.writeOffEntryId,
+                debtsTable.description,
+              ],
             ),
           );
           await m.alterTable(
@@ -710,6 +713,41 @@ class AppDatabase extends _$AppDatabase {
           if (fkViolations.isNotEmpty) {
             throw LedgerMigrationException(
               'Schema v15 upgrade aborted due to foreign key violations '
+              '(${fkViolations.length} row(s)).',
+            );
+          }
+        }
+        if (from < 16) {
+          // Schema v15 -> v16: Allow nullable debts_table.party_id for
+          // unassigned receivables and add optional nullable description column.
+          final debtCols = await customSelect(
+            "PRAGMA table_info('debts_table')",
+          ).get();
+          final hasDescription = debtCols.any(
+            (row) => row.read<String>('name') == 'description',
+          );
+          final partyNotNull = debtCols.any(
+            (row) =>
+                row.read<String>('name') == 'party_id' &&
+                row.read<int>('notnull') != 0,
+          );
+          if (partyNotNull || !hasDescription) {
+            await m.alterTable(
+              TableMigration(
+                debtsTable,
+                newColumns: hasDescription
+                    ? const <GeneratedColumn>[]
+                    : <GeneratedColumn>[debtsTable.description],
+              ),
+            );
+            await createPerformanceIndices();
+          }
+
+          final fkViolations =
+              await customSelect('PRAGMA foreign_key_check').get();
+          if (fkViolations.isNotEmpty) {
+            throw LedgerMigrationException(
+              'Schema v16 upgrade aborted due to foreign key violations '
               '(${fkViolations.length} row(s)).',
             );
           }

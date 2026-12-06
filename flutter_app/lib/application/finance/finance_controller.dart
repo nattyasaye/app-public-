@@ -1499,6 +1499,25 @@ class FinanceController extends ChangeNotifier {
     }
   }
 
+  Future<DebtModel?> assignDebtParty({
+    required String debtId,
+    required String partyId,
+  }) async {
+    _state = _state.copyWith(clearError: true);
+    try {
+      final updated = await _repository.assignDebtParty(
+        debtId: debtId,
+        partyId: partyId,
+      );
+      await _refreshAccountsAndLedger();
+      return updated;
+    } catch (e) {
+      _state = _state.copyWith(errorMessage: e.toString());
+      notifyListeners();
+      return null;
+    }
+  }
+
   // --- Budgets & Recurring Rules Workflows ---
 
   Future<void> upsertBudget(BudgetModel budget) async {
@@ -1739,6 +1758,8 @@ class FinanceController extends ChangeNotifier {
     bool clearReviewedDescription = false,
     String? reviewedPayee,
     bool clearReviewedPayee = false,
+    List<SmsSplitAllocationModel>? reviewedSplitAllocations,
+    bool clearReviewedSplitAllocations = false,
     String? parseNotes,
   }) async {
     _state = _state.copyWith(clearError: true);
@@ -1760,6 +1781,8 @@ class FinanceController extends ChangeNotifier {
         clearReviewedDescription: clearReviewedDescription,
         reviewedPayee: reviewedPayee,
         clearReviewedPayee: clearReviewedPayee,
+        reviewedSplitAllocations: reviewedSplitAllocations,
+        clearReviewedSplitAllocations: clearReviewedSplitAllocations,
         parseNotes: parseNotes,
       );
       await _refreshAccountsAndLedger();
@@ -1808,6 +1831,7 @@ class FinanceController extends ChangeNotifier {
     CalendarDate? movementDate,
     required String description,
     String? payee,
+    List<SmsSplitAllocationModel>? splitAllocations,
   }) async {
     _state = _state.copyWith(clearError: true);
     try {
@@ -1843,6 +1867,7 @@ class FinanceController extends ChangeNotifier {
         movementDate: movementDate,
         description: description,
         payee: payee,
+        splitAllocations: splitAllocations,
       );
       await _refreshAccountsAndLedger();
       return res.entry;

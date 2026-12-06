@@ -1,7 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "version": "2.0.0",
-  "schemaVersion": 15,
+  "schemaVersion": 16,
   "timeConvention": {
     "id": "Africa/Addis_Ababa",
     "fixedUtcOffsetMinutes": 180,
@@ -271,11 +271,12 @@
       "fields": {
         "id": { "type": "string", "required": true },
         "originEntryId": { "type": "string", "required": true },
-        "partyId": { "type": "string", "required": true },
+        "partyId": { "type": "string", "required": false },
         "debtType": { "type": "string", "enum": ["receivable", "payable"], "required": true },
         "principalCents": { "type": "integer", "minimum": 1, "required": true },
         "outstandingCents": { "type": "integer", "minimum": 0, "required": true },
         "dueDate": { "type": "string", "format": "date", "required": false },
+        "description": { "type": "string", "required": false },
         "status": {
           "type": "string",
           "enum": ["active", "settled", "written_off", "voided"],

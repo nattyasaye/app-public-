@@ -642,6 +642,18 @@ class _FakeFinanceRepository implements IFinanceRepository {
           );
 
   @override
+  Future<DebtModel> assignDebtParty({
+    required String debtId,
+    required String partyId,
+  }) async {
+    final idx = debts.indexWhere((d) => d.id == debtId);
+    if (idx == -1) throw StateError('Debt not found: $debtId');
+    final updated = debts[idx].copyWith(partyId: partyId);
+    debts = List<DebtModel>.from(debts)..[idx] = updated;
+    return updated;
+  }
+
+  @override
   Future<MigrationDiagnosticReport?> getLatestMigrationReport() async => null;
 
   @override
@@ -748,6 +760,8 @@ class _FakeFinanceRepository implements IFinanceRepository {
     bool clearReviewedDescription = false,
     String? reviewedPayee,
     bool clearReviewedPayee = false,
+    List<SmsSplitAllocationModel>? reviewedSplitAllocations,
+    bool clearReviewedSplitAllocations = false,
     String? parseNotes,
   }) async {
     final idx = smsDrafts.indexWhere((d) => d.id == draftId);
@@ -768,6 +782,8 @@ class _FakeFinanceRepository implements IFinanceRepository {
       clearReviewedDescription: clearReviewedDescription,
       reviewedPayee: reviewedPayee,
       clearReviewedPayee: clearReviewedPayee,
+      reviewedSplitAllocations: reviewedSplitAllocations,
+      clearReviewedSplitAllocations: clearReviewedSplitAllocations,
       parseNotes: parseNotes,
     );
     smsDrafts = List<FinanceSmsDraftModel>.from(smsDrafts)..[idx] = updated;
@@ -819,6 +835,7 @@ class _FakeFinanceRepository implements IFinanceRepository {
     CalendarDate? movementDate,
     required String description,
     String? payee,
+    List<SmsSplitAllocationModel>? splitAllocations,
   }) async {
     final idx = smsDrafts.indexWhere((d) => d.id == draftId);
     if (idx == -1) throw StateError('SMS draft not found: $draftId');

@@ -228,6 +228,13 @@ abstract class IDebtRepositoryContract {
     required String reason,
   });
 
+  /// Assigns (or reassigns) a person (`partyId`) to an existing receivable/debt
+  /// without mutating principal, outstanding balance, or ledger entries.
+  Future<DebtModel> assignDebtParty({
+    required String debtId,
+    required String partyId,
+  });
+
   /// Commitments & Partial Settlements
   Future<List<CommitmentModel>> getCommitments({bool? isPaid});
   Future<List<CommitmentSettlementModel>> getCommitmentSettlements({
@@ -347,6 +354,8 @@ abstract class ISmsDraftRepositoryContract {
     bool clearReviewedDescription = false,
     String? reviewedPayee,
     bool clearReviewedPayee = false,
+    List<SmsSplitAllocationModel>? reviewedSplitAllocations,
+    bool clearReviewedSplitAllocations = false,
     String? parseNotes,
   });
 
@@ -366,6 +375,7 @@ abstract class ISmsDraftRepositoryContract {
     CalendarDate? movementDate,
     required String description,
     String? payee,
+    List<SmsSplitAllocationModel>? splitAllocations,
   });
 
   // --- Stage 6: Device-Local Inbox Checkpoint & Reliable Batch Import ---

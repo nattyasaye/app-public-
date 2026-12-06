@@ -61,6 +61,7 @@ import {
   voidJournalEntryGuardedV7,
 } from '../domain/financeV7Engine';
 import {
+  assignDebtParty,
   DEFAULT_EXPENSE_CATEGORIES,
   DoubleEntryValidationError,
   FOUNDATION_DEFAULT_EXPENSE_CATEGORIES,
@@ -1338,6 +1339,8 @@ export function DaywellFinanceModule({
     clearReviewedDescription?: boolean;
     reviewedPayee?: string;
     clearReviewedPayee?: boolean;
+    reviewedSplitAllocations?: import('../domain/financeSms').SmsSplitAllocation[];
+    clearReviewedSplitAllocations?: boolean;
   }): { ok: boolean; error?: string } => {
     try {
       const res = FinanceSmsService.updateDraftReview({
@@ -1357,6 +1360,8 @@ export function DaywellFinanceModule({
         clearReviewedDescription: payload.clearReviewedDescription,
         reviewedPayee: payload.reviewedPayee,
         clearReviewedPayee: payload.clearReviewedPayee,
+        reviewedSplitAllocations: payload.reviewedSplitAllocations,
+        clearReviewedSplitAllocations: payload.clearReviewedSplitAllocations,
       });
       setSmsDrafts(res.drafts);
       return { ok: true };
@@ -1403,6 +1408,7 @@ export function DaywellFinanceModule({
     destinationAccountId?: string;
     categoryId?: string;
     feeCategoryId?: string;
+    splitAllocations?: import('../domain/financeSms').SmsSplitAllocation[];
     occurrenceDate: string;
     description: string;
     payee?: string;
@@ -1415,11 +1421,14 @@ export function DaywellFinanceModule({
         destinationAccountId: payload.destinationAccountId,
         categoryId: payload.categoryId,
         feeCategoryId: payload.feeCategoryId,
+        splitAllocations: payload.splitAllocations,
         occurrenceDate: payload.occurrenceDate,
         description: payload.description,
         payee: payload.payee,
         accounts,
         categories,
+        parties,
+        debts,
         entries,
         postings,
         simpleTransactions,
@@ -1429,6 +1438,9 @@ export function DaywellFinanceModule({
       setCategories(committed.categories);
       setEntries(committed.entries);
       setPostings(committed.postings);
+      if (committed.result.debts.length > 0) {
+        setDebts(committed.debts);
+      }
       setSimpleTransactions(committed.simpleTransactions);
       setSavingsGoals(committed.savingsGoals);
       setSmsDrafts(committed.drafts);
@@ -1833,6 +1845,27 @@ export function DaywellFinanceModule({
       return { ok: true };
     } catch (err: unknown) {
       return { ok: false, error: err instanceof Error ? err.message : 'Debt settlement failed.' };
+    }
+  };
+
+  const handleAssignDebtParty = (
+    debtId: string,
+    partyId: string
+  ): { ok: boolean; error?: string } => {
+    const target = debts.find((d) => d.id === debtId);
+    if (!target) return { ok: false, error: 'Receivable not found.' };
+    try {
+      const updated = assignDebtParty({ debt: target, partyId, parties });
+      setDebts((prev) => prev.map((d) => (d.id === debtId ? updated : d)));
+      const partyName = parties.find((p) => p.id === updated.partyId)?.name || 'person';
+      showToast(`Assigned receivable to ${partyName}. Balances and ledger unchanged.`);
+      setTimeout(notifyCanonicalSynced, 0);
+      return { ok: true };
+    } catch (err: unknown) {
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : 'Failed to assign person.',
+      };
     }
   };
 
@@ -2712,6 +2745,8 @@ export function DaywellFinanceModule({
           onMarkLegacyUnpaid={handleMarkLegacyUnpaid}
           onOpenComposer={openComposer}
           onSettleDebt={handleSettleDebt}
+          onAssignDebtParty={handleAssignDebtParty}
+          onCreateParty={handleCreateParty}
           onWriteOffDebt={handleWriteOffDebt}
           onVoidDebtWriteOff={handleVoidDebtWriteOff}
           onVoidDebtOrigin={handleVoidDebtOrigin}
@@ -2759,9 +2794,11 @@ export function DaywellFinanceModule({
         drafts={smsDrafts}
         accounts={accounts}
         categories={categories}
+        parties={parties}
         entries={entries}
         postings={postings}
         onClose={() => setSmsDraftsOpen(false)}
+        onCreateParty={handleCreateParty}
         onImportMessages={handleImportSmsMessages}
         onUpdateDraftReview={handleUpdateSmsDraftReview}
         onDismissDraft={handleDismissSmsDraft}

@@ -227,14 +227,20 @@ class DriftSearchRepository implements ISearchRepository {
       final partyById = {for (final p in parties) p.id: p};
       final debts = await _db.select(_db.debtsTable).get();
       for (final d in debts) {
-        final partyName = partyById[d.partyId]?.name ?? 'Unknown Party';
+        final partyName = d.partyId == null
+            ? 'Unassigned'
+            : (partyById[d.partyId]?.name ?? 'Unassigned');
+        final desc = d.description ?? '';
         if (partyName.toLowerCase().contains(cleanQuery) ||
+            desc.toLowerCase().contains(cleanQuery) ||
             d.debtType.toLowerCase().contains(cleanQuery) ||
             d.status.toLowerCase().contains(cleanQuery)) {
           results.add(
             SearchResultItem(
               id: d.id,
-              title: '$partyName (${d.debtType})',
+              title: desc.isNotEmpty
+                  ? '$partyName — $desc (${d.debtType})'
+                  : '$partyName (${d.debtType})',
               snippet:
                   'Outstanding: ${(d.outstandingCents / 100).toStringAsFixed(2)} ETB • ${d.status}',
               entityType: 'debt',

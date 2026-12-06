@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import '../../core/date/shared_date.dart';
 
 /// Pure domain models for Finance SMS Drafts (Stage 5).
@@ -130,6 +132,144 @@ enum SmsDateSource {
   const SmsDateSource(this.dbValue);
 }
 
+enum SmsSplitAllocationType {
+  personalExpense('personal_expense'),
+  receivable('receivable');
+
+  final String dbValue;
+  const SmsSplitAllocationType(this.dbValue);
+
+  static SmsSplitAllocationType fromDbValue(String? value) {
+    switch (value?.trim().toLowerCase()) {
+      case 'receivable':
+        return SmsSplitAllocationType.receivable;
+      default:
+        return SmsSplitAllocationType.personalExpense;
+    }
+  }
+}
+
+class SmsSplitAllocationModel {
+  final String id;
+  final SmsSplitAllocationType type;
+  final int amountCents;
+  final String? categoryId;
+  final String? partyId;
+  final String? dueDate;
+  final String? description;
+
+  const SmsSplitAllocationModel({
+    required this.id,
+    required this.type,
+    required this.amountCents,
+    this.categoryId,
+    this.partyId,
+    this.dueDate,
+    this.description,
+  });
+
+  SmsSplitAllocationModel copyWith({
+    String? id,
+    SmsSplitAllocationType? type,
+    int? amountCents,
+    String? categoryId,
+    bool clearCategoryId = false,
+    String? partyId,
+    bool clearPartyId = false,
+    String? dueDate,
+    bool clearDueDate = false,
+    String? description,
+    bool clearDescription = false,
+  }) {
+    return SmsSplitAllocationModel(
+      id: id ?? this.id,
+      type: type ?? this.type,
+      amountCents: amountCents ?? this.amountCents,
+      categoryId: clearCategoryId ? null : (categoryId ?? this.categoryId),
+      partyId: clearPartyId ? null : (partyId ?? this.partyId),
+      dueDate: clearDueDate ? null : (dueDate ?? this.dueDate),
+      description: clearDescription ? null : (description ?? this.description),
+    );
+  }
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'id': id,
+        'type': type.dbValue,
+        'amountCents': amountCents,
+        if (categoryId != null && categoryId!.trim().isNotEmpty)
+          'categoryId': categoryId!.trim(),
+        if (partyId != null && partyId!.trim().isNotEmpty)
+          'partyId': partyId!.trim(),
+        if (dueDate != null && dueDate!.trim().isNotEmpty)
+          'dueDate': dueDate!.trim(),
+        if (description != null && description!.trim().isNotEmpty)
+          'description': description!.trim(),
+      };
+
+  factory SmsSplitAllocationModel.fromJson(Map<String, dynamic> json) {
+    final rawAmount = json['amountCents'];
+    final int parsedAmount = rawAmount is int
+        ? rawAmount
+        : int.tryParse(rawAmount?.toString() ?? '') ?? 0;
+    return SmsSplitAllocationModel(
+      id: (json['id']?.toString().trim().isNotEmpty ?? false)
+          ? json['id'].toString().trim()
+          : 'alloc-0',
+      type: SmsSplitAllocationType.fromDbValue(json['type']?.toString()),
+      amountCents: parsedAmount,
+      categoryId: _optTrimmed(json['categoryId']),
+      partyId: _optTrimmed(json['partyId']),
+      dueDate: _optTrimmed(json['dueDate']),
+      description: _optTrimmed(json['description']),
+    );
+  }
+
+  static String? _optTrimmed(Object? raw) {
+    if (raw == null) return null;
+    final s = raw.toString().trim();
+    return s.isEmpty ? null : s;
+  }
+
+  static String encodeListJson(List<SmsSplitAllocationModel> items) {
+    return jsonEncode(items.map((e) => e.toJson()).toList());
+  }
+
+  static List<SmsSplitAllocationModel>? decodeListJson(String? raw) {
+    if (raw == null || raw.trim().isEmpty) return null;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return null;
+      final out = <SmsSplitAllocationModel>[];
+      for (final item in decoded) {
+        if (item is Map) {
+          out.add(
+            SmsSplitAllocationModel.fromJson(Map<String, dynamic>.from(item)),
+          );
+        }
+      }
+      return out.isEmpty ? null : out;
+    } catch (_) {
+      return null;
+    }
+  }
+}
+
+class SmsSplitValidationResult {
+  final bool isValid;
+  final int originalCents;
+  final int allocatedCents;
+  final int remainingCents;
+  final List<String> errors;
+
+  const SmsSplitValidationResult({
+    required this.isValid,
+    required this.originalCents,
+    required this.allocatedCents,
+    required this.remainingCents,
+    required this.errors,
+  });
+}
+
 class FinanceSmsDraftModel {
   final String id;
   final SmsProvider provider;
@@ -164,6 +304,7 @@ class FinanceSmsDraftModel {
   final String? reviewedOccurrenceDateIso;
   final String? reviewedDescription;
   final String? reviewedPayee;
+  final List<SmsSplitAllocationModel>? reviewedSplitAllocations;
   final String? approvedEntryId;
   final String rawSmsText;
   final DateTime createdAt;
@@ -203,6 +344,7 @@ class FinanceSmsDraftModel {
     this.reviewedOccurrenceDateIso,
     this.reviewedDescription,
     this.reviewedPayee,
+    this.reviewedSplitAllocations,
     this.approvedEntryId,
     required this.rawSmsText,
     DateTime? createdAt,
@@ -267,6 +409,8 @@ class FinanceSmsDraftModel {
     bool clearReviewedDescription = false,
     String? reviewedPayee,
     bool clearReviewedPayee = false,
+    List<SmsSplitAllocationModel>? reviewedSplitAllocations,
+    bool clearReviewedSplitAllocations = false,
     String? approvedEntryId,
     String? parseNotes,
     bool clearParseNotes = false,
@@ -323,6 +467,9 @@ class FinanceSmsDraftModel {
           : (reviewedDescription ?? this.reviewedDescription),
       reviewedPayee:
           clearReviewedPayee ? null : (reviewedPayee ?? this.reviewedPayee),
+      reviewedSplitAllocations: clearReviewedSplitAllocations
+          ? null
+          : (reviewedSplitAllocations ?? this.reviewedSplitAllocations),
       approvedEntryId: approvedEntryId ?? this.approvedEntryId,
       rawSmsText: rawSmsText,
       createdAt: createdAt,

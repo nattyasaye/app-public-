@@ -347,6 +347,7 @@ class DatabasePersistenceCoordinator {
                 'principalCents': d.principalCents,
                 'outstandingCents': d.outstandingCents,
                 'dueDate': d.dueDate,
+                'description': d.description,
                 'status': DebtStatus.tryParse(d.status)?.dbValue ?? d.status,
                 'writeOffEntryId': d.writeOffEntryId,
                 'createdAt': EthiopiaClock.toUtcIsoString(d.createdAt),
@@ -813,6 +814,7 @@ class DatabasePersistenceCoordinator {
                 'principalCents': d.principalCents,
                 'outstandingCents': d.outstandingCents,
                 'dueDate': d.dueDate,
+                'description': d.description,
                 'status': DebtStatus.tryParse(d.status)?.dbValue ?? d.status,
                 'writeOffEntryId': d.writeOffEntryId,
                 'createdAt': EthiopiaClock.toUtcIsoString(d.createdAt),
@@ -835,7 +837,7 @@ class DatabasePersistenceCoordinator {
   static const int legacyOmittedSnapshotFormatVersion = 1;
   static const int minSupportedSnapshotFormatVersion = 1;
   static const int maxSupportedSnapshotFormatVersion = 2;
-  static const int maxSupportedDatabaseSchemaVersion = 15;
+  static const int maxSupportedDatabaseSchemaVersion = 16;
   static const int minSupportedCanonicalSnapshotVersion = 4;
   static const int maxSupportedCanonicalSnapshotVersion = 9;
   static const int legacyOmittedSnapshotVersion = 5;
@@ -2886,17 +2888,34 @@ class DatabasePersistenceCoordinator {
           'Invalid foreign key "$ctx.originEntryId": journal entry "$originEntryId" does not exist.',
         );
       }
-      final partyId = _reqString(d, 'partyId', ctx).trim();
-      if (!targetPartyIds.contains(partyId)) {
+      final debtType = _optEnum(d, 'debtType', _debtTypes, ctx) ?? 'payable';
+      final rawPartyId =
+          _optString(d, 'partyId', ctx, allowEmpty: true)?.trim();
+      final String? partyId =
+          (rawPartyId != null && rawPartyId.isNotEmpty) ? rawPartyId : null;
+      if (partyId == null && debtType != 'receivable') {
+        throw BackupValidationException(
+          BackupFailureKind.invalidPayload,
+          'Missing required field "$ctx.partyId" for $debtType debt.',
+        );
+      }
+      if (partyId != null && !targetPartyIds.contains(partyId)) {
         throw BackupValidationException(
           BackupFailureKind.invalidPayload,
           'Invalid foreign key "$ctx.partyId": party "$partyId" does not exist.',
         );
       }
-      final debtType = _optEnum(d, 'debtType', _debtTypes, ctx) ?? 'payable';
       final principalCents = _reqInt(d, 'principalCents', ctx, min: 1);
       final outstandingCents = _optInt(d, 'outstandingCents', ctx, min: 0) ?? 0;
       final dueDate = _optCanonicalDate(d, 'dueDate', ctx);
+      final rawDescription =
+          _optString(d, 'description', ctx, allowEmpty: true)?.trim();
+      final String? description =
+          (rawDescription != null && rawDescription.isNotEmpty)
+              ? (rawDescription.length > 500
+                  ? rawDescription.substring(0, 500)
+                  : rawDescription)
+              : null;
       final rawStatus = _optString(d, 'status', ctx, allowEmpty: true);
       final String normalizedStatus;
       if (rawStatus == null) {
@@ -2937,11 +2956,12 @@ class DatabasePersistenceCoordinator {
         DebtsTableCompanion.insert(
           id: id,
           originEntryId: originEntryId,
-          partyId: partyId,
+          partyId: Value(partyId),
           debtType: debtType,
           principalCents: principalCents,
           outstandingCents: outstandingCents,
           dueDate: Value(dueDate),
+          description: Value(description),
           status: Value(normalizedStatus),
           writeOffEntryId: Value(safeWriteOffId),
           createdAt: createdAt,

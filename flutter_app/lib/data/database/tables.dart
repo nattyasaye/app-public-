@@ -448,12 +448,14 @@ class DebtsTable extends Table {
   TextColumn get id => text()(); // UUID v4
   TextColumn get originEntryId => text()
       .references(JournalEntriesTable, #id, onDelete: KeyAction.restrict)();
-  TextColumn get partyId =>
-      text().references(PartiesTable, #id, onDelete: KeyAction.restrict)();
+  TextColumn get partyId => text()
+      .nullable()
+      .references(PartiesTable, #id, onDelete: KeyAction.restrict)();
   TextColumn get debtType => text()(); // 'receivable' | 'payable'
   IntColumn get principalCents => integer()(); // Minor units > 0
   IntColumn get outstandingCents => integer()(); // Remaining balance
   TextColumn get dueDate => text().nullable()(); // ISO Date YYYY-MM-DD
+  TextColumn get description => text().nullable()(); // Optional item note
   // active, settled, written_off, voided
   TextColumn get status => text().withDefault(const Constant('active'))();
   // Schema v7 addition: explicit link to write-off journal entry

@@ -299,6 +299,7 @@ class V7LedgerHardener {
             principalCents: d.principalCents,
             outstandingCents: d.outstandingCents,
             dueDate: d.dueDate,
+            description: d.description,
             status: DebtStatus.fromDbValue(d.status),
             writeOffEntryId: d.writeOffEntryId,
             createdAt: d.createdAt,

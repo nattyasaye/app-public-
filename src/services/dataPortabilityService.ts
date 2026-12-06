@@ -776,7 +776,7 @@ export class DataPortabilityService {
     const debtsRows = [
       ['Debt ID', 'Party Name', 'Debt Type', 'Currency', 'Reporting Status', 'Principal (Native)', 'Outstanding (Native)', 'Due Date', 'Status', 'Created At'],
       ...payload.debts.map((d) => {
-        const party = partyMap.get(d.partyId);
+        const party = d.partyId ? partyMap.get(d.partyId) : undefined;
         const originCls = classifications.get(d.originEntryId);
         const eligible = isDebtEligibleEtb(d, entryMap, classifications);
         const curLabel =
@@ -1186,7 +1186,7 @@ export class DataPortabilityService {
 
     for (const d of payload.debts) {
       lines.push(
-        `INSERT INTO debts (id, origin_entry_id, party_id, debt_type, principal_cents, outstanding_cents, due_date, status, created_at) VALUES ('${d.id}', '${d.originEntryId}', '${d.partyId}', '${d.debtType}', ${d.principalCents}, ${d.outstandingCents}, ${sqlStr(d.dueDate)}, '${d.status}', '${d.createdAt}');`
+        `INSERT INTO debts (id, origin_entry_id, party_id, debt_type, principal_cents, outstanding_cents, due_date, description, status, created_at) VALUES ('${d.id}', '${d.originEntryId}', ${sqlStr(d.partyId)}, '${d.debtType}', ${d.principalCents}, ${d.outstandingCents}, ${sqlStr(d.dueDate)}, ${sqlStr(d.description)}, '${d.status}', '${d.createdAt}');`
       );
     }
 

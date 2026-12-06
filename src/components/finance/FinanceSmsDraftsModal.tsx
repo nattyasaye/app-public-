@@ -8,7 +8,10 @@ import {
   Edit3,
   Link2,
   MessageSquareText,
+  Plus,
   RotateCcw,
+  Split,
+  Trash2,
   Upload,
   X,
 } from 'lucide-react';
@@ -19,11 +22,17 @@ import {
   isActiveVerifiedEtbAccount,
   TransactionCategory,
 } from '../../domain/financeV7Engine';
-import { DEFAULT_EXPENSE_CATEGORIES, JournalEntry, Posting } from '../../domain/doubleEntryFinance';
+import {
+  DEFAULT_EXPENSE_CATEGORIES,
+  JournalEntry,
+  Party,
+  Posting,
+} from '../../domain/doubleEntryFinance';
 import {
   buildConciseDraftHeadline,
   buildDefaultDraftDescription,
   FinanceSmsDraft,
+  parseSmsAmountToCents,
   resolveDefaultDraftOccurrenceDate,
   resolveDraftDateSource,
   SMS_FEE_DEFAULT_CATEGORY_ID,
@@ -31,7 +40,10 @@ import {
   SmsDraftStatus,
   SmsImportBatchSummary,
   SmsProvider,
+  SmsSplitAllocation,
+  SmsSplitAllocationType,
   totalDraftFeesCents,
+  validateSmsSplitAllocations,
 } from '../../domain/financeSms';
 import {
   buildMatchedPendingTransferPairs,
@@ -57,6 +69,16 @@ import {
 
 type DraftFilterTab = 'needs_review' | 'unrecognized' | 'approved' | 'dismissed';
 
+interface SplitRowDraft {
+  id: string;
+  type: SmsSplitAllocationType;
+  amountInput: string;
+  categoryId: string;
+  partyId: string;
+  dueDate: string;
+  description: string;
+}
+
 interface DraftEditState {
   sourceUpdatedAt: string;
   finalType: 'expense' | 'income' | 'transfer' | '';
@@ -67,6 +89,8 @@ interface DraftEditState {
   occurrenceDate: string;
   description: string;
   payee: string;
+  splitEnabled: boolean;
+  splitRows: SplitRowDraft[];
 }
 
 interface InModalBannerState {
@@ -82,9 +106,11 @@ export interface FinanceSmsDraftsModalProps {
   drafts: FinanceSmsDraft[];
   accounts: Account[];
   categories: TransactionCategory[];
+  parties?: Party[];
   entries?: JournalEntry[];
   postings?: Posting[];
   onClose: () => void;
+  onCreateParty?: (name: string) => Party;
   onImportMessages: (payload: {
     rawMessages: string[];
     providerHint?: SmsProvider;
@@ -106,6 +132,8 @@ export interface FinanceSmsDraftsModalProps {
     clearReviewedDescription?: boolean;
     reviewedPayee?: string;
     clearReviewedPayee?: boolean;
+    reviewedSplitAllocations?: SmsSplitAllocation[];
+    clearReviewedSplitAllocations?: boolean;
   }) => { ok: boolean; error?: string };
   onDismissDraft: (draftId: string) => { ok: boolean; error?: string };
   onRestoreDraft?: (draftId: string) => { ok: boolean; error?: string };
@@ -116,6 +144,7 @@ export interface FinanceSmsDraftsModalProps {
     destinationAccountId?: string;
     categoryId?: string;
     feeCategoryId?: string;
+    splitAllocations?: SmsSplitAllocation[];
     occurrenceDate: string;
     description: string;
     payee?: string;
@@ -160,9 +189,11 @@ export function FinanceSmsDraftsModal({
   drafts,
   accounts,
   categories,
+  parties = [],
   entries,
   postings,
   onClose,
+  onCreateParty,
   onImportMessages,
   onUpdateDraftReview,
   onDismissDraft,
@@ -180,6 +211,12 @@ export function FinanceSmsDraftsModal({
   const [editingDraftId, setEditingDraftId] = useState<string | null>(null);
   const [workingEdit, setWorkingEdit] = useState<DraftEditState | null>(null);
   const [confirmDuplicateDraftId, setConfirmDuplicateDraftId] = useState<string | null>(null);
+  const [newPersonByRowId, setNewPersonByRowId] = useState<Record<string, string>>({});
+
+  const activeParties = useMemo(
+    () => parties.filter((p) => !p.isArchived),
+    [parties]
+  );
 
   const activeEtbAccounts = useMemo(
     () => accounts.filter((a) => isActiveVerifiedEtbAccount(a)),
@@ -322,6 +359,17 @@ export function FinanceSmsDraftsModal({
         ? draft.reviewedFeeCategoryId
         : SMS_FEE_DEFAULT_CATEGORY_ID;
 
+    const savedSplits =
+      finalType === 'expense' &&
+      draft.reviewedSplitAllocations &&
+      draft.reviewedSplitAllocations.length > 0
+        ? draft.reviewedSplitAllocations
+        : [];
+    const defaultExpCat =
+      expenseCategories.find((c) => c.id === validCatId)?.id ||
+      expenseCategories[0]?.id ||
+      'cat-other-exp';
+
     return {
       sourceUpdatedAt: draft.updatedAt,
       finalType,
@@ -339,8 +387,36 @@ export function FinanceSmsDraftsModal({
         draft.reviewedPayee !== undefined
           ? draft.reviewedPayee
           : draft.counterpartyName || '',
+      splitEnabled: savedSplits.length > 0,
+      splitRows: savedSplits.map((s) => ({
+        id: s.id,
+        type: s.type,
+        amountInput: s.amountCents > 0 ? (s.amountCents / 100).toFixed(2) : '',
+        categoryId: s.categoryId || defaultExpCat,
+        partyId: s.partyId || '',
+        dueDate: s.dueDate || '',
+        description: s.description || '',
+      })),
     };
   };
+
+  const splitRowsToAllocations = (rows: SplitRowDraft[]): SmsSplitAllocation[] =>
+    rows.map((r) => {
+      const parsed = parseSmsAmountToCents(r.amountInput);
+      const amountCents = parsed !== null ? parsed : -1;
+      return {
+        id: r.id,
+        type: r.type,
+        amountCents: r.amountInput.trim() === '' ? 0 : amountCents,
+        ...(r.type === 'personal_expense'
+          ? { categoryId: r.categoryId }
+          : {
+              ...(r.partyId.trim() ? { partyId: r.partyId.trim() } : {}),
+              ...(r.dueDate.trim() ? { dueDate: r.dueDate.trim() } : {}),
+            }),
+        ...(r.description.trim() ? { description: r.description.trim() } : {}),
+      };
+    });
 
   const getEffectiveValuesForDraft = (draft: FinanceSmsDraft): DraftEditState => {
     if (editingDraftId === draft.id && workingEdit) {
@@ -485,6 +561,9 @@ export function FinanceSmsDraftsModal({
           ? { reviewedPayee: state.payee.trim() }
           : { clearReviewedPayee: true }
         : {}),
+      ...(state.finalType === 'expense' && state.splitEnabled && state.splitRows.length > 0
+        ? { reviewedSplitAllocations: splitRowsToAllocations(state.splitRows) }
+        : { clearReviewedSplitAllocations: true }),
     });
   };
 
@@ -549,6 +628,27 @@ export function FinanceSmsDraftsModal({
       }
     }
 
+    const isSplitApproval =
+      values.finalType === 'expense' && values.splitEnabled && values.splitRows.length > 0;
+    const splitAllocations = isSplitApproval
+      ? splitRowsToAllocations(values.splitRows)
+      : undefined;
+    if (isSplitApproval && splitAllocations) {
+      const splitCheck = validateSmsSplitAllocations({
+        originalCents: draft.principalCents,
+        allocations: splitAllocations,
+        categories,
+        parties,
+      });
+      if (!splitCheck.ok) {
+        setErrorByDraftId((prev) => ({
+          ...prev,
+          [draft.id]: splitCheck.error || 'Complete split allocations before approving.',
+        }));
+        return;
+      }
+    }
+
     const feesCents = totalDraftFeesCents(draft);
     const res = onApproveDraft({
       draftId: draft.id,
@@ -558,6 +658,7 @@ export function FinanceSmsDraftsModal({
         values.finalType === 'transfer' ? values.destinationAccountId : undefined,
       categoryId: values.finalType === 'transfer' ? undefined : values.categoryId,
       feeCategoryId: feesCents > 0 ? values.feeCategoryId : undefined,
+      splitAllocations,
       occurrenceDate: values.occurrenceDate.trim() || resolveDefaultDraftOccurrenceDate(draft),
       description: values.description.trim() || buildDefaultDraftDescription(draft),
       payee: values.finalType !== 'transfer' ? values.payee.trim() || undefined : undefined,
@@ -886,6 +987,12 @@ export function FinanceSmsDraftsModal({
                   ))}
               </select>
             </div>
+          ) : workingEdit.finalType === 'expense' && workingEdit.splitEnabled ? (
+            <div className="flex items-end">
+              <div className="w-full min-h-[44px] px-2.5 py-2 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-surface-muted)] text-[11px] text-[var(--dw-text-secondary)] flex items-center">
+                Categories set per portion below
+              </div>
+            </div>
           ) : (
             <div>
               <label
@@ -1020,6 +1127,329 @@ export function FinanceSmsDraftsModal({
           )}
         </div>
 
+        {/* Optional Flexible Split Transaction Section (Expense drafts only) */}
+        {workingEdit.finalType === 'expense' && draft.principalCents > 0 && (() => {
+          const defaultExpCat =
+            expenseCategories.find((c) => c.id === workingEdit.categoryId)?.id ||
+            expenseCategories[0]?.id ||
+            'cat-other-exp';
+          const splitAllocs = workingEdit.splitEnabled
+            ? splitRowsToAllocations(workingEdit.splitRows)
+            : [];
+          const splitValidation = workingEdit.splitEnabled
+            ? validateSmsSplitAllocations({
+                originalCents: draft.principalCents,
+                allocations: splitAllocs,
+                categories,
+                parties,
+              })
+            : null;
+
+          const startSplit = () => {
+            setWorkingEdit({
+              ...workingEdit,
+              splitEnabled: true,
+              splitRows: [
+                {
+                  id: `split-${Date.now()}-1`,
+                  type: 'personal_expense',
+                  amountInput: '',
+                  categoryId: defaultExpCat,
+                  partyId: '',
+                  dueDate: '',
+                  description: '',
+                },
+                {
+                  id: `split-${Date.now()}-2`,
+                  type: 'personal_expense',
+                  amountInput: '',
+                  categoryId: defaultExpCat,
+                  partyId: '',
+                  dueDate: '',
+                  description: '',
+                },
+              ],
+            });
+          };
+
+          const updateRow = (rowId: string, patch: Partial<SplitRowDraft>) => {
+            setWorkingEdit({
+              ...workingEdit,
+              splitRows: workingEdit.splitRows.map((r) =>
+                r.id === rowId ? { ...r, ...patch } : r
+              ),
+            });
+          };
+
+          const addPortion = () => {
+            const rem = splitValidation ? splitValidation.remainingCents : 0;
+            setWorkingEdit({
+              ...workingEdit,
+              splitRows: [
+                ...workingEdit.splitRows,
+                {
+                  id: `split-${Date.now()}-${workingEdit.splitRows.length + 1}`,
+                  type: 'personal_expense',
+                  amountInput: rem > 0 ? (rem / 100).toFixed(2) : '',
+                  categoryId: defaultExpCat,
+                  partyId: '',
+                  dueDate: '',
+                  description: '',
+                },
+              ],
+            });
+          };
+
+          const removePortion = (rowId: string) => {
+            setWorkingEdit({
+              ...workingEdit,
+              splitRows: workingEdit.splitRows.filter((r) => r.id !== rowId),
+            });
+          };
+
+          if (!workingEdit.splitEnabled) {
+            return (
+              <div className="pt-1 flex items-center justify-between gap-2">
+                <span className="text-[11px] text-[var(--dw-text-muted)]">
+                  Multiple purchases or paid for someone else?
+                </span>
+                <DaywellButton
+                  label="Split transaction"
+                  variant="outlined"
+                  size="compact"
+                  leadingIcon={<Split className="w-3.5 h-3.5" />}
+                  onClick={startSplit}
+                />
+              </div>
+            );
+          }
+
+          return (
+            <div className="rounded-[var(--dw-radius-md)] border border-[var(--dw-border)] bg-[var(--dw-surface-muted)]/50 p-3 space-y-2.5 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="font-semibold text-[var(--dw-text-primary)] flex items-center gap-1.5">
+                  <Split className="w-3.5 h-3.5" />
+                  <span>Split transaction</span>
+                </div>
+                <DaywellButton
+                  label="Cancel split"
+                  variant="text"
+                  size="compact"
+                  onClick={() =>
+                    setWorkingEdit({
+                      ...workingEdit,
+                      splitEnabled: false,
+                      splitRows: [],
+                    })
+                  }
+                />
+              </div>
+
+              <div className="grid grid-cols-3 gap-2 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-card)] p-2 text-[11px]">
+                <div>
+                  <div className="text-[var(--dw-text-muted)]">Original</div>
+                  <div className="font-mono font-semibold text-[var(--dw-text-primary)] tabular-nums">
+                    {formatCurrencyCents(draft.principalCents, 'ETB')}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[var(--dw-text-muted)]">Allocated</div>
+                  <div className="font-mono font-semibold text-[var(--dw-text-primary)] tabular-nums">
+                    {formatCurrencyCents(splitValidation?.allocatedCents ?? 0, 'ETB')}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[var(--dw-text-muted)]">Remaining</div>
+                  <div
+                    className={`font-mono font-semibold tabular-nums ${
+                      (splitValidation?.remainingCents ?? 0) === 0
+                        ? 'text-[var(--dw-success)]'
+                        : 'text-[var(--dw-error)]'
+                    }`}
+                  >
+                    {formatCurrencyCents(splitValidation?.remainingCents ?? 0, 'ETB')}
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                {workingEdit.splitRows.map((row, idx) => (
+                  <div
+                    key={row.id}
+                    className="rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-card)] p-2.5 space-y-2"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-semibold text-[var(--dw-text-secondary)]">
+                        Portion {idx + 1}
+                      </span>
+                      {workingEdit.splitRows.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => removePortion(row.id)}
+                          aria-label={`Remove portion ${idx + 1}`}
+                          className="text-[11px] text-[var(--dw-error)] inline-flex items-center gap-1 hover:underline"
+                        >
+                          <Trash2 className="w-3 h-3" /> Remove
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <div>
+                        <label className="block text-[11px] text-[var(--dw-text-muted)] mb-0.5">
+                          Type
+                        </label>
+                        <select
+                          value={row.type}
+                          onChange={(e) =>
+                            updateRow(row.id, {
+                              type: e.target.value as SmsSplitAllocationType,
+                              categoryId: row.categoryId || defaultExpCat,
+                            })
+                          }
+                          className="w-full min-h-[38px] px-2 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-card)] text-[var(--dw-text-primary)]"
+                        >
+                          <option value="personal_expense">Personal expense</option>
+                          <option value="receivable">Money to collect</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-[11px] text-[var(--dw-text-muted)] mb-0.5">
+                          Amount (ETB)
+                        </label>
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          value={row.amountInput}
+                          placeholder="0.00"
+                          onChange={(e) => updateRow(row.id, { amountInput: e.target.value })}
+                          className="w-full min-h-[38px] px-2 font-mono rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-card)] text-[var(--dw-text-primary)]"
+                        />
+                      </div>
+                    </div>
+
+                    {row.type === 'personal_expense' ? (
+                      <div>
+                        <label className="block text-[11px] text-[var(--dw-text-muted)] mb-0.5">
+                          Expense category
+                        </label>
+                        <select
+                          value={row.categoryId}
+                          onChange={(e) => updateRow(row.id, { categoryId: e.target.value })}
+                          className="w-full min-h-[38px] px-2 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-card)] text-[var(--dw-text-primary)]"
+                        >
+                          {expenseCategories.map((cat) => (
+                            <option key={cat.id} value={cat.id}>
+                              {cat.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <div>
+                          <label className="block text-[11px] text-[var(--dw-text-muted)] mb-0.5">
+                            Person (optional)
+                          </label>
+                          <select
+                            value={row.partyId}
+                            onChange={(e) => updateRow(row.id, { partyId: e.target.value })}
+                            className="w-full min-h-[38px] px-2 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-card)] text-[var(--dw-text-primary)]"
+                          >
+                            <option value="">Leave unassigned (identify later)</option>
+                            {activeParties.map((p) => (
+                              <option key={p.id} value={p.id}>
+                                {p.name}
+                              </option>
+                            ))}
+                          </select>
+                          {onCreateParty && !row.partyId && (
+                            <div className="mt-1 flex items-center gap-1">
+                              <input
+                                type="text"
+                                value={newPersonByRowId[row.id] || ''}
+                                onChange={(e) =>
+                                  setNewPersonByRowId((prev) => ({
+                                    ...prev,
+                                    [row.id]: e.target.value,
+                                  }))
+                                }
+                                placeholder="Or add new person"
+                                className="flex-1 min-h-[32px] px-2 text-[11px] rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-card)] text-[var(--dw-text-primary)]"
+                              />
+                              <DaywellButton
+                                label="Add"
+                                variant="outlined"
+                                size="compact"
+                                disabled={!(newPersonByRowId[row.id] || '').trim()}
+                                onClick={() => {
+                                  const name = (newPersonByRowId[row.id] || '').trim();
+                                  if (!name) return;
+                                  const created = onCreateParty(name);
+                                  updateRow(row.id, { partyId: created.id });
+                                  setNewPersonByRowId((prev) => ({ ...prev, [row.id]: '' }));
+                                }}
+                              />
+                            </div>
+                          )}
+                        </div>
+                        <div>
+                          <label className="block text-[11px] text-[var(--dw-text-muted)] mb-0.5">
+                            Due date (optional)
+                          </label>
+                          <input
+                            type="date"
+                            value={row.dueDate}
+                            onChange={(e) => updateRow(row.id, { dueDate: e.target.value })}
+                            className="w-full min-h-[38px] px-2 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-card)] text-[var(--dw-text-primary)]"
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    <div>
+                      <label className="block text-[11px] text-[var(--dw-text-muted)] mb-0.5">
+                        Description (optional)
+                      </label>
+                      <input
+                        type="text"
+                        value={row.description}
+                        placeholder={
+                          row.type === 'personal_expense'
+                            ? 'e.g. Lunch, household item'
+                            : "e.g. Friend's share"
+                        }
+                        onChange={(e) => updateRow(row.id, { description: e.target.value })}
+                        className="w-full min-h-[36px] px-2 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-card)] text-[var(--dw-text-primary)]"
+                      />
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <DaywellButton
+                  label="Add portion"
+                  variant="outlined"
+                  size="compact"
+                  leadingIcon={<Plus className="w-3.5 h-3.5" />}
+                  onClick={addPortion}
+                />
+                {splitValidation && !splitValidation.ok && splitValidation.error && (
+                  <span className="text-[11px] font-medium text-[var(--dw-error)]">
+                    {splitValidation.error}
+                  </span>
+                )}
+                {splitValidation?.ok && (
+                  <span className="text-[11px] font-medium text-[var(--dw-success)]">
+                    Ready to approve
+                  </span>
+                )}
+              </div>
+            </div>
+          );
+        })()}
+
         {matchedApprovedInEdit && (
           <div className="text-[11px] text-[var(--dw-text-secondary)] pt-1">
             Linked to approved transfer{' '}
@@ -1062,7 +1492,17 @@ export function FinanceSmsDraftsModal({
             label="Save & Approve"
             variant="primary"
             size="compact"
-            disabled={Boolean(matchedApprovedInEdit)}
+            disabled={
+              Boolean(matchedApprovedInEdit) ||
+              (workingEdit.finalType === 'expense' &&
+                workingEdit.splitEnabled &&
+                !validateSmsSplitAllocations({
+                  originalCents: draft.principalCents,
+                  allocations: splitRowsToAllocations(workingEdit.splitRows),
+                  categories,
+                  parties,
+                }).ok)
+            }
             leadingIcon={<Check className="w-3.5 h-3.5" />}
             onClick={() =>
               executeApprove(draft, workingEdit, {

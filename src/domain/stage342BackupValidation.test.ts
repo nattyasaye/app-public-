@@ -255,13 +255,13 @@ describe('Governance Stage 3.4.2: Web Fail-Closed Version Bounds & Backup Valida
           expectedKind: 'invalid_snapshot_version',
         },
         {
-          name: 'future databaseSchemaVersion 16 (format-2)',
-          overrides: { snapshotFormatVersion: 2, databaseSchemaVersion: 16 },
+          name: 'future databaseSchemaVersion 17 (format-2)',
+          overrides: { snapshotFormatVersion: 2, databaseSchemaVersion: 17 },
           expectedKind: 'unsupported_future_schema',
         },
         {
-          name: 'future databaseSchemaVersion 16 (format-1)',
-          overrides: { snapshotFormatVersion: 1, databaseSchemaVersion: 16 },
+          name: 'future databaseSchemaVersion 17 (format-1)',
+          overrides: { snapshotFormatVersion: 1, databaseSchemaVersion: 17 },
           expectedKind: 'unsupported_future_schema',
         },
         {

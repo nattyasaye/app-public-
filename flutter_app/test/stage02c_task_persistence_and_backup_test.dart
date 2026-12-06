@@ -157,7 +157,7 @@ void main() {
         final exported = await coordinator.exportSnapshot();
         expect(exported['schemaVersion'], 5);
         expect(exported['snapshotFormatVersion'], 2);
-        expect(exported['databaseSchemaVersion'], 15);
+        expect(exported['databaseSchemaVersion'], 16);
 
         // Encrypt & decrypt through EncryptionBackupService (.daywell)
         final backupService = EncryptionBackupService();
@@ -313,7 +313,7 @@ void main() {
         final coordinator = DatabasePersistenceCoordinator(db);
         final finExport = await coordinator.exportFinanceOnlySnapshot();
         expect(finExport['financeOnly'], isTrue);
-        expect(finExport['databaseSchemaVersion'], 15);
+        expect(finExport['databaseSchemaVersion'], 16);
         expect(finExport.containsKey('tasks'), isFalse);
         expect(finExport.containsKey('dailyPlanningEntries'), isFalse);
 
@@ -367,12 +367,12 @@ void main() {
 
         final coordinator = DatabasePersistenceCoordinator(db);
 
-        // Future databaseSchemaVersion 16 fails closed
+        // Future databaseSchemaVersion 17 fails closed
         expect(
           () => DatabasePersistenceCoordinator.validateAndPrepareSnapshot({
             'schemaVersion': 5,
             'snapshotFormatVersion': 2,
-            'databaseSchemaVersion': 16,
+            'databaseSchemaVersion': 17,
             'accounts': const [],
             'transactions': const [],
           }),

@@ -51,6 +51,19 @@ function createIsolatedFoundationRoot(): string {
     'src/domain/financeStageF2WebParity.test.ts',
     'docs/architecture/decisions/ADR-007-mandatory-backward-compatibility.md',
     'docs/architecture/decisions/ADR-008-retire-account-isactive-and-schema-v8.md',
+    'docs/architecture/decisions/ADR-011-flexible-sms-splitting-and-schema-v16.md',
+    'src/domain/financeSms.ts',
+    'src/services/dataPortabilityService.ts',
+    'src/components/finance/FinancePlanTab.tsx',
+    'src/components/finance/FinanceSmsDraftsModal.tsx',
+    'src/domain/financeSmsSplit.test.ts',
+    'flutter_app/lib/data/database/database_persistence_coordinator.dart',
+    'flutter_app/lib/domain/finance/double_entry_engine.dart',
+    'flutter_app/lib/data/repositories/finance_repository.dart',
+    'flutter_app/lib/ui/screens/finance/finance_plan_tab.dart',
+    'flutter_app/lib/ui/screens/finance/finance_sms_drafts_sheet.dart',
+    'flutter_app/test/finance_sms_split_test.dart',
+    'flutter_app/test/database_migration_test.dart',
   ];
 
   for (const relPath of filesToCopy) {
@@ -337,6 +350,7 @@ describe('GOVERNANCE STAGE 3.2: FOUNDATION FRESHNESS, VALIDATION & COMPATIBILITY
           verificationTests: ['src/domain/sharedFoundationParity.test.ts'],
           approvedBy: 'Test Approval',
         },
+        ...(baseline.intentionalRemovals ?? []),
       ];
       fs.writeFileSync(baselinePath, JSON.stringify(baseline, null, 2), 'utf8');
       assert.throws(
@@ -387,7 +401,7 @@ Keep nullable upcaster defaults during import of pre-v8 snapshots.
         fs.readFileSync(path.join(tmpDir, 'shared_foundation/schema_contracts.json'), 'utf8')
       );
       assert.strictEqual(seed.schemaVersion, 5);
-      assert.strictEqual(contracts.schemaVersion, 15);
+      assert.strictEqual(contracts.schemaVersion, 16);
       assert.strictEqual(contracts.version, '2.0.0');
       assert.strictEqual(checkFoundation({ rootDir: tmpDir, silent: true }).fresh, true);
 
@@ -395,12 +409,12 @@ Keep nullable upcaster defaults during import of pre-v8 snapshots.
       const appDbPath = path.join(tmpDir, 'flutter_app/lib/data/database/app_database.dart');
       const appDbSource = fs
         .readFileSync(appDbPath, 'utf8')
-        .replace('int get schemaVersion => 15;', 'int get schemaVersion => 9;');
+        .replace('int get schemaVersion => 16;', 'int get schemaVersion => 9;');
       fs.writeFileSync(appDbPath, appDbSource, 'utf8');
 
       assert.throws(
         () => checkFoundation({ rootDir: tmpDir, silent: true }),
-        /Schema version mismatch: shared_foundation\/schema_contracts\.json declares schemaVersion=15, while flutter_app\/lib\/data\/database\/app_database\.dart declares schemaVersion=9/
+        /Schema version mismatch: shared_foundation\/schema_contracts\.json declares schemaVersion=16, while flutter_app\/lib\/data\/database\/app_database\.dart declares schemaVersion=9/
       );
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
