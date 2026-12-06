@@ -184,7 +184,8 @@ class DaywellAppFlowyTheme {
             }
             if (level <= 1) {
               return const EdgeInsets.only(
-                top: SharedDesignTokens.spacingMd + SharedDesignTokens.spacingXs,
+                top:
+                    SharedDesignTokens.spacingMd + SharedDesignTokens.spacingXs,
                 bottom: SharedDesignTokens.spacingXs,
               );
             }

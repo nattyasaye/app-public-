@@ -185,8 +185,7 @@ class _DaywellNotesFormattingToolbarState
             isSelected: snapshot.bold,
             colorScheme: colorScheme,
             semantic: semantic,
-            onPressed: () =>
-                widget.onApplyFormat(NoteToolbarFormatAction.bold),
+            onPressed: () => widget.onApplyFormat(NoteToolbarFormatAction.bold),
           ),
           _ToolbarIconButton(
             icon: Icons.format_italic,
@@ -417,7 +416,8 @@ class _DaywellNotesFormattingToolbarState
     required DaywellSemanticColors semantic,
   }) {
     final dims = '${snapshot.tableRowsLen}×${snapshot.tableColsLen}';
-    final cellPos = '${snapshot.tableRowIndex + 1},${snapshot.tableColIndex + 1}';
+    final cellPos =
+        '${snapshot.tableRowIndex + 1},${snapshot.tableColIndex + 1}';
     return Container(
       decoration: BoxDecoration(
         color: semantic.surfaceSubtle,
@@ -440,7 +440,8 @@ class _DaywellNotesFormattingToolbarState
               ),
               decoration: BoxDecoration(
                 color: colorScheme.primaryContainer,
-                borderRadius: BorderRadius.circular(SharedDesignTokens.radiusSm),
+                borderRadius:
+                    BorderRadius.circular(SharedDesignTokens.radiusSm),
               ),
               child: Text(
                 'Table $cellPos ($dims)',
@@ -481,7 +482,8 @@ class _DaywellNotesFormattingToolbarState
               isSelected: false,
               colorScheme: colorScheme,
               semantic: semantic,
-              onPressed: snapshot.tableRowsLen > 1 ? widget.onRemoveTableRow : null,
+              onPressed:
+                  snapshot.tableRowsLen > 1 ? widget.onRemoveTableRow : null,
             ),
             _ToolbarTextButton(
               label: '+Col',

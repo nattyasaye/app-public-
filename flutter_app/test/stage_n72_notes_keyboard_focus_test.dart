@@ -221,7 +221,8 @@ void main() {
           tester.widget<AppFlowyEditor>(find.byType(AppFlowyEditor)).editable,
           isTrue,
         );
-        final editorBox = tester.getRect(find.byType(DaywellAppFlowyNoteEditor));
+        final editorBox =
+            tester.getRect(find.byType(DaywellAppFlowyNoteEditor));
         // Tap blank area near bottom of the open writing surface
         await tester.tapAt(Offset(editorBox.center.dx, editorBox.bottom - 40));
         await tester.pumpAndSettle();
@@ -389,7 +390,8 @@ void main() {
 
         final longLines = List<String>.generate(
           24,
-          (int idx) => 'Paragraph line ${idx + 1} with enough content to scroll.',
+          (int idx) =>
+              'Paragraph line ${idx + 1} with enough content to scroll.',
         ).join('\n\n');
 
         final repo = _N72InMemoryNotesRepository()
@@ -578,7 +580,10 @@ void main() {
 
         // Tapping Note A text opens fresh editable session cleanly
         await tester.tap(
-          find.textContaining('Updated Alpha initial body.', findRichText: true),
+          find.textContaining(
+            'Updated Alpha initial body.',
+            findRichText: true,
+          ),
         );
         await tester.pumpAndSettle();
         expect(
@@ -658,7 +663,10 @@ void main() {
           ),
           isTrue,
         );
-        expect(identical(editorBefore.editorStyle, editorAfter.editorStyle), isTrue);
+        expect(
+          identical(editorBefore.editorStyle, editorAfter.editorStyle),
+          isTrue,
+        );
 
         // Intentionally dismiss keyboard, trigger another edit + autosave -> must NOT reopen keyboard
         tester.testTextInput.hide();

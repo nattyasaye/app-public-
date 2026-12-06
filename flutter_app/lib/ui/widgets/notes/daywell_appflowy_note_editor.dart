@@ -598,7 +598,8 @@ class _DaywellAppFlowyNoteEditorState extends State<DaywellAppFlowyNoteEditor> {
   Widget _buildLocalizedSurface(BuildContext context) {
     final resolvedPadding = widget.padding ??
         const EdgeInsets.symmetric(
-          horizontal: SharedDesignTokens.spacingMd + SharedDesignTokens.spacingXs,
+          horizontal:
+              SharedDesignTokens.spacingMd + SharedDesignTokens.spacingXs,
           vertical: SharedDesignTokens.spacingSm,
         );
 
@@ -723,8 +724,7 @@ class _DaywellAppFlowyNoteEditorState extends State<DaywellAppFlowyNoteEditor> {
       resolvedPadding,
     );
     final EditorStyle editorStyle;
-    if (_cachedEditorStyle != null &&
-        _cachedStyleSignature == styleSignature) {
+    if (_cachedEditorStyle != null && _cachedStyleSignature == styleSignature) {
       editorStyle = _cachedEditorStyle!;
     } else {
       editorStyle = DaywellAppFlowyTheme.buildEditorStyle(
@@ -756,8 +756,7 @@ class _DaywellAppFlowyNoteEditorState extends State<DaywellAppFlowyNoteEditor> {
           resolvedHeight = (mediaSize.height * 0.65).clamp(240.0, 960.0);
         }
 
-        final bool shouldAutoFocusOnMount =
-            widget.editable && widget.autoFocus;
+        final bool shouldAutoFocusOnMount = widget.editable && widget.autoFocus;
         final Selection? mountFocusedSelection = shouldAutoFocusOnMount
             ? (widget.editorState.selection ??
                 DaywellAppFlowyEditorCommands.buildEndSelection(

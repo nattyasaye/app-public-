@@ -136,8 +136,7 @@ Finder _richTextFinderContaining(String snippet) {
 }
 
 void main() {
-  group('Stage N7.3 — AppFlowy Document Blocks & Checklist Layout Refinement',
-      () {
+  group('Stage N7.3 — Document Blocks & Checklist Layout', () {
     testWidgets(
       '1. Checklist checkbox and single-line text align optically, flush with paragraphs, with compact row pitch',
       (WidgetTester tester) async {
@@ -162,8 +161,7 @@ void main() {
 
         final paragraphRect =
             tester.getRect(_richTextFinderContaining('Lead paragraph line'));
-        final checkboxes =
-            find.byIcon(Icons.check_box_outline_blank_rounded);
+        final checkboxes = find.byIcon(Icons.check_box_outline_blank_rounded);
         expect(checkboxes, findsNWidgets(3));
 
         final box1 = tester.getRect(checkboxes.at(0));
@@ -186,9 +184,18 @@ void main() {
         expect(horizontalGap, lessThanOrEqualTo(12.0));
 
         // Vertical optical alignment between checkbox center and first-line text center.
-        expect((box1.center.dy - text1.center.dy).abs(), lessThanOrEqualTo(2.0));
-        expect((box2.center.dy - text2.center.dy).abs(), lessThanOrEqualTo(2.0));
-        expect((box3.center.dy - text3.center.dy).abs(), lessThanOrEqualTo(2.0));
+        expect(
+          (box1.center.dy - text1.center.dy).abs(),
+          lessThanOrEqualTo(2.0),
+        );
+        expect(
+          (box2.center.dy - text2.center.dy).abs(),
+          lessThanOrEqualTo(2.0),
+        );
+        expect(
+          (box3.center.dy - text3.center.dy).abs(),
+          lessThanOrEqualTo(2.0),
+        );
 
         // Consistent vertical spacing across consecutive single-line checklist rows
         // and no Material 48dp padded bloat (row pitch well under 46dp).
@@ -222,8 +229,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
 
-        final checkboxes =
-            find.byIcon(Icons.check_box_outline_blank_rounded);
+        final checkboxes = find.byIcon(Icons.check_box_outline_blank_rounded);
         final shortTextRect =
             tester.getRect(_richTextFinderContaining('Short item'));
         final longTextRect =
@@ -280,8 +286,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
 
-        final checkboxes =
-            find.byIcon(Icons.check_box_outline_blank_rounded);
+        final checkboxes = find.byIcon(Icons.check_box_outline_blank_rounded);
         expect(checkboxes, findsNWidgets(3));
 
         final parentBox = tester.getRect(checkboxes.at(0));
@@ -310,7 +315,10 @@ void main() {
     testWidgets(
       '4. Checked and unchecked states render distinct icons, colors, and strikethrough in light and dark themes',
       (WidgetTester tester) async {
-        for (final theme in <ThemeData>[DaywellTheme.light, DaywellTheme.dark]) {
+        for (final theme in <ThemeData>[
+          DaywellTheme.light,
+          DaywellTheme.dark,
+        ]) {
           final doc = DaywellAppFlowyDocumentAdapter.fromMarkdown(
             '- [ ] Open task\n- [x] Done task',
           );
@@ -340,15 +348,18 @@ void main() {
           final doneRichText = tester.widget<AppFlowyRichText>(
             _richTextFinderContaining('Done task'),
           );
-          final decorated =
-              doneRichText.textSpanDecorator?.call(const TextSpan(text: 'Done task'));
-          expect(decorated?.style?.decoration, equals(TextDecoration.lineThrough));
+          final decorated = doneRichText.textSpanDecorator
+              ?.call(const TextSpan(text: 'Done task'));
+          expect(
+            decorated?.style?.decoration,
+            equals(TextDecoration.lineThrough),
+          );
 
           final openRichText = tester.widget<AppFlowyRichText>(
             _richTextFinderContaining('Open task'),
           );
-          final openDecorated =
-              openRichText.textSpanDecorator?.call(const TextSpan(text: 'Open task'));
+          final openDecorated = openRichText.textSpanDecorator
+              ?.call(const TextSpan(text: 'Open task'));
           expect(
             openDecorated?.style?.decoration,
             isNot(equals(TextDecoration.lineThrough)),
@@ -401,7 +412,10 @@ void main() {
         expect((h2Rect.left - paraRect.left).abs(), lessThanOrEqualTo(1.0));
 
         // Section heading has clear separation above it relative to below it.
-        expect(h2Rect.top - paraRect.bottom, greaterThan(bulletRect.top - h2Rect.bottom));
+        expect(
+          h2Rect.top - paraRect.bottom,
+          greaterThan(bulletRect.top - h2Rect.bottom),
+        );
 
         // Bulleted list text and checklist text share the exact same starting column.
         expect((bulletRect.left - todoRect.left).abs(), lessThanOrEqualTo(1.0));
@@ -506,8 +520,9 @@ void main() {
           final singleText =
               tester.getRect(_richTextFinderContaining('Single'));
           final longBox = tester.getRect(boxes.at(1));
-          final longText =
-              tester.getRect(_richTextFinderContaining('graceful text wrapping'));
+          final longText = tester.getRect(
+            _richTextFinderContaining('graceful text wrapping'),
+          );
 
           // No overlap between checkbox and text.
           expect(singleText.left, greaterThan(singleBox.right));
