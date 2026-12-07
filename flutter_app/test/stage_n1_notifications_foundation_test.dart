@@ -48,8 +48,11 @@ typedef _ShownCall = ({
 void main() {
   configureSqliteForHostTests();
 
-  group('N1 Unified Android Notification Foundation — Pure Domain & Policy', () {
-    test('channel catalog preserves legacy IDs and covers all 5 categories calmly', () {
+  group('N1 Unified Android Notification Foundation — Pure Domain & Policy',
+      () {
+    test(
+        'channel catalog preserves legacy IDs and covers all 5 categories calmly',
+        () {
       expect(NotificationChannelCatalog.allChannels.length, 6);
       expect(
         NotificationChannelCatalog.tasksChannel.id,
@@ -85,7 +88,9 @@ void main() {
       expect(NotificationChannelCatalog.smsDraftsChannel.playSound, isFalse);
     });
 
-    test('permission resolution accurately maps all 5 Android permission states', () {
+    test(
+        'permission resolution accurately maps all 5 Android permission states',
+        () {
       final now = DateTime.utc(2026, 12, 1, 10, 0);
 
       final notRequested = NotificationPolicyEngine.resolvePermissionSnapshot(
@@ -185,7 +190,9 @@ void main() {
       );
     });
 
-    test('quiet hours respect Ethiopia UTC+3 midnight boundaries without catch-up flood', () {
+    test(
+        'quiet hours respect Ethiopia UTC+3 midnight boundaries without catch-up flood',
+        () {
       const prefs = NotificationPreferences(
         quietHoursEnabled: true,
         quietHoursStart: '22:00',
@@ -248,7 +255,9 @@ void main() {
       );
     });
 
-    test('deterministic IDs, stable key prefixes, and tap payload routing contracts stay consistent', () {
+    test(
+        'deterministic IDs, stable key prefixes, and tap payload routing contracts stay consistent',
+        () {
       final firstId = NotificationPolicyEngine.deterministicNotificationId(
         NotificationPolicyEngine.stableNotificationKey(
           NotificationCategory.calendar,
@@ -299,7 +308,9 @@ void main() {
   });
 
   group('N1 Service, Controller, Drift Persistence & Backup Policy', () {
-    test('controller persists preferences across DB reload, preserves Finance 20:00 EAT default, and enforces backup policy', () async {
+    test(
+        'controller persists preferences across DB reload, preserves Finance 20:00 EAT default, and enforces backup policy',
+        () async {
       final db = AppDatabase(NativeDatabase.memory());
       await db.ensureInitialized();
       addTearDown(db.close);
@@ -362,7 +373,8 @@ void main() {
       expect(requestCalls, 1);
 
       // Update categories, quiet hours, and Finance reminder time.
-      await controller.setCategoryEnabled(NotificationCategory.smsDrafts, false);
+      await controller.setCategoryEnabled(
+          NotificationCategory.smsDrafts, false);
       await controller.setQuietHours(
         enabled: true,
         startTime: '21:15',
@@ -387,7 +399,8 @@ void main() {
       // Export & restore into a fresh in-memory DB verifying preferences round-trip cleanly.
       await db.writeAppSetting(
         NotificationPreferences.scheduledMetadataSettingsKey,
-        ScheduledNotificationMetadata.encodeList(<ScheduledNotificationMetadata>[
+        ScheduledNotificationMetadata
+            .encodeList(<ScheduledNotificationMetadata>[
           ScheduledNotificationMetadata(
             notificationKey: 'rem-task-t1',
             platformId: 101,
@@ -443,7 +456,9 @@ void main() {
       expect(reloadedController.preferences.financeReminderTime, '19:30');
     });
 
-    test('central manager prevents duplicate scheduling, cancels disabled category notifications, and updates cleanly', () async {
+    test(
+        'central manager prevents duplicate scheduling, cancels disabled category notifications, and updates cleanly',
+        () async {
       final db = AppDatabase(NativeDatabase.memory());
       await db.ensureInitialized();
       addTearDown(db.close);
@@ -455,7 +470,8 @@ void main() {
 
       final service = LocalNotificationService(
         nowUtcProvider: () => DateTime.utc(2026, 12, 1, 10, 0),
-        diagnosticsOverride: () async => const NotificationPermissionDiagnostics(
+        diagnosticsOverride: () async =>
+            const NotificationPermissionDiagnostics(
           sdkInt: 34,
           areNotificationsEnabled: true,
           postNotificationsGranted: true,
@@ -586,11 +602,12 @@ void main() {
       }
     }
 
-    Future<({
-      AppStateManager state,
-      LocalNotificationService service,
-      Directory tempDir,
-    })> createIsolatedApp(
+    Future<
+        ({
+          AppStateManager state,
+          LocalNotificationService service,
+          Directory tempDir,
+        })> createIsolatedApp(
       WidgetTester tester, {
       required NotificationPermissionDiagnostics Function() diagnosticsBuilder,
       NotificationPermissionDiagnostics Function()? onRequest,
@@ -697,7 +714,10 @@ void main() {
         expect(find.text('Permission not requested'), findsOneWidget);
         expect(find.text('Request permission'), findsOneWidget);
         expect(find.text('Open Task Reminders'), findsOneWidget);
-        expect(find.text('20:00 (08:00 PM) · Africa/Addis_Ababa (UTC+3). Used for daily Finance check-ins once enabled.'), findsOneWidget);
+        expect(
+            find.text(
+                '20:00 (08:00 PM) · Africa/Addis_Ababa (UTC+3). Used for daily Finance check-ins once enabled.'),
+            findsOneWidget);
 
         // Request permission -> transitions to permanentlyDenied -> shows Open Android settings.
         await tester.tap(find.text('Request permission'));

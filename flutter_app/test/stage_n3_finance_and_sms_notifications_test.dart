@@ -219,7 +219,8 @@ void main() {
   }
 
   group('N3 — Pure Domain FinanceNotificationEngine', () {
-    test('defaults to 20:00 Africa/Addis_Ababa and respects custom user times', () {
+    test('defaults to 20:00 Africa/Addis_Ababa and respects custom user times',
+        () {
       const defaultPrefs = NotificationPreferences();
       expect(defaultPrefs.financeReminderTime, '20:00');
       expect(
@@ -249,7 +250,9 @@ void main() {
       expect(customSpecs.first.triggerUtc, DateTime.utc(2026, 12, 7, 15, 30));
     });
 
-    test('suppresses closed_with_transactions, closed_no_transactions, and closed while allowing open and needs_reconfirmation', () {
+    test(
+        'suppresses closed_with_transactions, closed_no_transactions, and closed while allowing open and needs_reconfirmation',
+        () {
       final nowUtc = DateTime.utc(2026, 12, 7, 12, 0); // 15:00 EAT
       const prefs = NotificationPreferences();
 
@@ -290,7 +293,8 @@ void main() {
       }
     });
 
-    test('skips past reminder times and schedules next day with zero catch-up', () {
+    test('skips past reminder times and schedules next day with zero catch-up',
+        () {
       // 20:15 EAT on Dec 7 (17:15 UTC) — after 20:00 EAT default
       final lateNowUtc = DateTime.utc(2026, 12, 7, 17, 15);
       final specs = FinanceNotificationEngine.buildDailyReminderSpecs(
@@ -302,7 +306,8 @@ void main() {
       expect(specs.every((s) => s.triggerUtc.isAfter(lateNowUtc)), isTrue);
     });
 
-    test('device_sms_notified_draft_ids_v1 is excluded from canonical backups', () {
+    test('device_sms_notified_draft_ids_v1 is excluded from canonical backups',
+        () {
       expect(
         AppSettingsBackupPolicy.isExcludedFromAppSettingsArray(
           FinanceNotificationEngine.notifiedDraftMarkersSettingsKey,

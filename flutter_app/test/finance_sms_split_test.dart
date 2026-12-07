@@ -2415,7 +2415,8 @@ void main() {
           final corrected = await controller.correctJournalEntry(
             originalEntryId: ids[1],
             replacementEntry: replacementP2['entry'] as JournalEntryModel,
-            replacementPostings: replacementP2['postings'] as List<PostingModel>,
+            replacementPostings:
+                replacementP2['postings'] as List<PostingModel>,
             correctionReason: 'Reclassified taxi to utilities',
           );
           expect(corrected, isNotNull);
@@ -2591,7 +2592,8 @@ void main() {
             ),
             throwsA(isA<DoubleEntryValidationError>()),
           );
-          expect((await f.repo.getJournalEntries()).length, baselineEntries.length);
+          expect((await f.repo.getJournalEntries()).length,
+              baselineEntries.length);
           expect((await f.repo.getPostings()).length, baselinePostings.length);
 
           // Approve ETB 200.00 into 4 independent portions with Portion 3 (receivable) bearing the ETB 5.00 fee.
@@ -2641,16 +2643,14 @@ void main() {
           );
 
           final draftsAfter = await f.repo.getSmsDrafts();
-          final approvedDraft =
-              draftsAfter.firstWhere((d) => d.id == draft.id);
+          final approvedDraft = draftsAfter.firstWhere((d) => d.id == draft.id);
           final splitIds = approvedDraft.allApprovedEntryIds;
           expect(splitIds.length, 4);
 
           final allEntries = await f.repo.getJournalEntries();
           final allPostings = await f.repo.getPostings();
           final splitEntries = [
-            for (final id in splitIds)
-              allEntries.firstWhere((e) => e.id == id),
+            for (final id in splitIds) allEntries.firstWhere((e) => e.id == id),
           ];
           expect(
             splitEntries.map((e) => e.occurrenceDate).toList(),
@@ -2658,7 +2658,12 @@ void main() {
           );
           expect(
             splitEntries.map((e) => e.description).toList(),
-            ['Market groceries', 'Bus fare', 'Sara lunch share', 'Telebirr refill'],
+            [
+              'Market groceries',
+              'Bus fare',
+              'Sara lunch share',
+              'Telebirr refill'
+            ],
           );
           for (final id in splitIds) {
             DoubleEntryEngine.validateBalancedEntry(
@@ -2726,7 +2731,8 @@ void main() {
           await f.repo.correctJournalEntry(
             originalEntryId: splitIds[1],
             replacementEntry: replacementP2['entry'] as JournalEntryModel,
-            replacementPostings: replacementP2['postings'] as List<PostingModel>,
+            replacementPostings:
+                replacementP2['postings'] as List<PostingModel>,
             correctionReason: 'Reclassify portion 2',
           );
           await f.repo.voidJournalEntry(
@@ -2743,7 +2749,8 @@ void main() {
             description: 'Sara partial settle',
           );
           await f.repo.recordSettlement(
-            allocation: settlementRes['allocation'] as SettlementAllocationModel,
+            allocation:
+                settlementRes['allocation'] as SettlementAllocationModel,
             settlementEntry: settlementRes['entry'] as JournalEntryModel,
             settlementPostings: settlementRes['postings'] as List<PostingModel>,
             updatedDebt: settlementRes['updatedDebt'] as DebtModel,
@@ -2803,7 +2810,8 @@ void main() {
             ),
             throwsA(isA<DoubleEntryValidationError>()),
           );
-          expect((await f.repo.getJournalEntries()).length, entriesFinal.length);
+          expect(
+              (await f.repo.getJournalEntries()).length, entriesFinal.length);
           expect((await f.repo.getPostings()).length, postingsFinal.length);
         } finally {
           await f.db.close();

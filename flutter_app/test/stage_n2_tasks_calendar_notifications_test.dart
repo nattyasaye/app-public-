@@ -633,7 +633,9 @@ void main() {
     });
   });
 
-  group('N2 — Tap Routing Integration Tests (Tasks & Calendar + Deleted Fallback)', () {
+  group(
+      'N2 — Tap Routing Integration Tests (Tasks & Calendar + Deleted Fallback)',
+      () {
     Future<void> disposeTestState(
       WidgetTester tester,
       AppStateManager state, {
