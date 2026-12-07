@@ -400,8 +400,8 @@ class NotificationsSettingsScreen extends StatelessWidget {
                 ),
                 const SizedBox(height: SharedDesignTokens.spacingSm),
                 DaywellCard(
-                  padding: const EdgeInsets.all(
-                      SharedDesignTokens.spacingCompact),
+                  padding:
+                      const EdgeInsets.all(SharedDesignTokens.spacingCompact),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -437,10 +437,10 @@ class NotificationsSettingsScreen extends StatelessWidget {
                                                 .low
                                         ? 'Quiet'
                                         : 'Standard',
-                                tone: snapshot.blockedChannelIds
-                                        .contains(spec.id)
-                                    ? DaywellStatusTone.warning
-                                    : DaywellStatusTone.neutral,
+                                tone:
+                                    snapshot.blockedChannelIds.contains(spec.id)
+                                        ? DaywellStatusTone.warning
+                                        : DaywellStatusTone.neutral,
                                 showIcon: false,
                               ),
                             ],
