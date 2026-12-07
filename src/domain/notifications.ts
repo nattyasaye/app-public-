@@ -11,6 +11,7 @@ export const NOTIFICATION_PREFERENCES_SETTING_KEY = 'notification_preferences_v1
 export const DEFAULT_QUIET_HOURS_START = '22:00';
 export const DEFAULT_QUIET_HOURS_END = '07:00';
 export const DEFAULT_FINANCE_REMINDER_TIME = '20:00';
+export const DEFAULT_DAILY_RHYTHM_REMINDER_TIME = '08:00';
 export const FINANCE_REMINDER_TIMEZONE = 'Africa/Addis_Ababa';
 
 export const NOTIFICATION_CATEGORY_METADATA: ReadonlyArray<{
@@ -80,6 +81,7 @@ export interface NotificationPreferences {
   quietHoursStart: string;
   quietHoursEnd: string;
   financeReminderTime: string;
+  dailyRhythmReminderTime: string;
   financeReminderTimeZone: string;
 }
 
@@ -108,6 +110,7 @@ export function createDefaultNotificationPreferences(): NotificationPreferences 
     quietHoursStart: DEFAULT_QUIET_HOURS_START,
     quietHoursEnd: DEFAULT_QUIET_HOURS_END,
     financeReminderTime: DEFAULT_FINANCE_REMINDER_TIME,
+    dailyRhythmReminderTime: DEFAULT_DAILY_RHYTHM_REMINDER_TIME,
     financeReminderTimeZone: FINANCE_REMINDER_TIMEZONE,
   };
 }
@@ -145,6 +148,10 @@ export function normalizeNotificationPreferences(raw: unknown): NotificationPref
     financeReminderTime: normalizeHhMm(
       obj.financeReminderTime,
       DEFAULT_FINANCE_REMINDER_TIME
+    ),
+    dailyRhythmReminderTime: normalizeHhMm(
+      obj.dailyRhythmReminderTime,
+      DEFAULT_DAILY_RHYTHM_REMINDER_TIME
     ),
     financeReminderTimeZone: FINANCE_REMINDER_TIMEZONE,
   };

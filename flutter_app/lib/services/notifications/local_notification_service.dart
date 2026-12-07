@@ -841,6 +841,57 @@ class LocalNotificationService
     }
   }
 
+  @override
+  Future<void> cancelStaleDailyRhythmReminders(
+    Set<String> activeNotificationKeys,
+  ) async {
+    final pending = await _getPendingRequestsSafe();
+    final activePlatformIds =
+        activeNotificationKeys.map(deterministicNotificationId).toSet();
+    var metadataChanged = false;
+    final cancelledIds = <int>{};
+
+    for (final request in pending) {
+      final payload = request.payload?.trim().toLowerCase();
+      if (payload == null ||
+          (payload != 'daily_rhythm' && !payload.startsWith('daily_rhythm:'))) {
+        continue;
+      }
+      if (!activePlatformIds.contains(request.id)) {
+        await _cancelByIntId(request.id);
+        cancelledIds.add(request.id);
+      }
+    }
+
+    final staleMetaKeys = <String>[];
+    for (final entry in _trackedMetadata.entries) {
+      if (entry.value.category != NotificationCategory.dailyRhythm) continue;
+      final key = entry.key;
+      final isDailyRhythmKey =
+          key == 'daily-rhythm' || key.startsWith('daily-rhythm-');
+      final payload = entry.value.payload?.trim().toLowerCase();
+      final isDailyRhythmPayload = payload == 'daily_rhythm' ||
+          (payload != null && payload.startsWith('daily_rhythm:'));
+      if (!isDailyRhythmKey && !isDailyRhythmPayload) continue;
+      if (!activeNotificationKeys.contains(key)) {
+        staleMetaKeys.add(key);
+      }
+    }
+    for (final key in staleMetaKeys) {
+      final removed = _trackedMetadata.remove(key);
+      if (removed != null) {
+        metadataChanged = true;
+        if (!cancelledIds.contains(removed.platformId)) {
+          await _cancelByIntId(removed.platformId);
+        }
+      }
+    }
+
+    if (metadataChanged) {
+      _emitMetadataChanged();
+    }
+  }
+
   Future<void> scheduleFinanceDueReminder({
     required String id,
     required String title,

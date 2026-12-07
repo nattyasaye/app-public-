@@ -355,6 +355,47 @@ class NotificationsSettingsScreen extends StatelessWidget {
                 ),
                 const SizedBox(height: SharedDesignTokens.spacingLg),
                 const DaywellSectionHeader(
+                  title: 'Daily Rhythm reminder',
+                ),
+                const SizedBox(height: SharedDesignTokens.spacingSm),
+                DaywellCard(
+                  padding: EdgeInsets.zero,
+                  child: ListTile(
+                    leading: Icon(
+                      Icons.wb_twilight_rounded,
+                      size: DaywellIconSize.lg,
+                      color: prefs.dailyRhythmEnabled
+                          ? colorScheme.primary
+                          : semantic.textMuted,
+                    ),
+                    title: Text(
+                      'Daily reminder time',
+                      style: textTheme.bodyMedium?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    subtitle: Text(
+                      '${_formatHhMmDisplay(prefs.dailyRhythmReminderTime)} · Africa/Addis_Ababa (UTC+3). Default 08:00; skipped once today is complete.',
+                      style: textTheme.bodySmall?.copyWith(
+                        color: semantic.textSecondary,
+                      ),
+                    ),
+                    trailing: Icon(
+                      Icons.chevron_right,
+                      size: DaywellIconSize.md,
+                      color: semantic.textMuted,
+                    ),
+                    onTap: () => unawaited(
+                      _pickTime(
+                        context: context,
+                        currentHhMm: prefs.dailyRhythmReminderTime,
+                        onSelected: controller.setDailyRhythmReminderTime,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: SharedDesignTokens.spacingLg),
+                const DaywellSectionHeader(
                   title: 'Android channels',
                 ),
                 const SizedBox(height: SharedDesignTokens.spacingSm),

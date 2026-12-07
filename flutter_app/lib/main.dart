@@ -197,6 +197,8 @@ class _MainDaywellScreenState extends State<MainDaywellScreen>
   int? _requestedFinanceVoidedNonce;
   int? _requestedFinanceSmsDraftsNonce;
   int _financeSmsDraftsNonce = 0;
+  int? _requestedDailyRhythmFocusNonce;
+  int _dailyRhythmFocusNonce = 0;
   int _financeVoidedNonceCounter = 0;
   ({String filter, int nonce})? _requestedProjectsFilter;
   int _projectsFilterNonce = 0;
@@ -253,6 +255,7 @@ class _MainDaywellScreenState extends State<MainDaywellScreen>
       unawaited(_state.notificationsController.refreshPermissionStatus());
       unawaited(_state.calendarController.reconcileReminders());
       unawaited(_state.syncFinanceDailyReminder());
+      unawaited(_state.syncDailyRhythmReminder());
       unawaited(
         _state.financeController.runForegroundCatchUpSmsScanIfNeeded(),
       );
@@ -428,6 +431,9 @@ class _MainDaywellScreenState extends State<MainDaywellScreen>
         });
         _shellController.selectTab(DaywellTabId.finance);
       case NotificationCategory.dailyRhythm:
+        setState(() {
+          _requestedDailyRhythmFocusNonce = ++_dailyRhythmFocusNonce;
+        });
         _shellController.selectTab(DaywellTabId.today);
     }
   }
@@ -565,6 +571,7 @@ class _MainDaywellScreenState extends State<MainDaywellScreen>
       case DaywellTabId.today:
         return DashboardView(
           state: _state,
+          requestedDailyRhythmFocusNonce: _requestedDailyRhythmFocusNonce,
           onOpenQuickCapture: () => _openQuickCapture(),
           onSelectTab: _shellController.selectTab,
           onOpenTasksSubTab: (int tabIndex) {

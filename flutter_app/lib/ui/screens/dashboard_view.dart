@@ -37,6 +37,7 @@ class DashboardView extends StatefulWidget {
   final VoidCallback? onOpenBackup;
   final VoidCallback? onOpenProjects;
   final VoidCallback? onOpenMore;
+  final int? requestedDailyRhythmFocusNonce;
 
   const DashboardView({
     super.key,
@@ -50,6 +51,7 @@ class DashboardView extends StatefulWidget {
     this.onOpenBackup,
     this.onOpenProjects,
     this.onOpenMore,
+    this.requestedDailyRhythmFocusNonce,
   });
 
   @override
@@ -58,6 +60,42 @@ class DashboardView extends StatefulWidget {
 
 class _DashboardViewState extends State<DashboardView> {
   Future<void>? _activeRefreshFuture;
+  final GlobalKey _dailyRhythmSectionKey = GlobalKey();
+  int? _lastHandledDailyRhythmFocusNonce;
+
+  @override
+  void initState() {
+    super.initState();
+    _maybeScheduleDailyRhythmFocus();
+  }
+
+  @override
+  void didUpdateWidget(covariant DashboardView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.requestedDailyRhythmFocusNonce !=
+        oldWidget.requestedDailyRhythmFocusNonce) {
+      _maybeScheduleDailyRhythmFocus();
+    }
+  }
+
+  void _maybeScheduleDailyRhythmFocus() {
+    final nonce = widget.requestedDailyRhythmFocusNonce;
+    if (nonce == null || nonce == _lastHandledDailyRhythmFocusNonce) return;
+    _lastHandledDailyRhythmFocusNonce = nonce;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final sectionContext = _dailyRhythmSectionKey.currentContext;
+      if (sectionContext == null || !sectionContext.mounted) return;
+      unawaited(
+        Scrollable.ensureVisible(
+          sectionContext,
+          duration: const Duration(milliseconds: 260),
+          curve: Curves.easeOutCubic,
+          alignment: 0.08,
+        ),
+      );
+    });
+  }
 
   void _goToTab(DaywellTabId tab) {
     if (widget.onSelectTab != null) {
@@ -198,6 +236,7 @@ class _DashboardViewState extends State<DashboardView> {
                 ),
                 const SizedBox(height: SharedDesignTokens.spacingMd),
                 DashboardDailyRhythmSection(
+                  key: _dailyRhythmSectionKey,
                   state: widget.state,
                   onOpenFaith: widget.onOpenMore ?? () {},
                   onOpenTasksReview: () {

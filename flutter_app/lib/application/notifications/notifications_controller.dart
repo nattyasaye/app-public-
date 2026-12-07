@@ -253,6 +253,16 @@ class NotificationsController extends ChangeNotifier {
     await _persistPreferences(nextPrefs);
   }
 
+  Future<void> setDailyRhythmReminderTime(String hhMm) async {
+    final nextPrefs = _state.preferences.copyWith(
+      dailyRhythmReminderTime: hhMm,
+    );
+    if (nextPrefs == _state.preferences) return;
+    _setState(_state.copyWith(preferences: nextPrefs, clearError: true));
+    _syncPolicyToService();
+    await _persistPreferences(nextPrefs);
+  }
+
   Future<void> updatePreferences(NotificationPreferences nextPrefs) async {
     _setState(_state.copyWith(preferences: nextPrefs, clearError: true));
     _syncPolicyToService();

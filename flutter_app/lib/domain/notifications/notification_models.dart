@@ -404,6 +404,7 @@ class NotificationPreferences {
   static const String defaultQuietHoursStart = '22:00';
   static const String defaultQuietHoursEnd = '07:00';
   static const String defaultFinanceReminderTime = '20:00';
+  static const String defaultDailyRhythmReminderTime = '08:00';
   static const String financeReminderTimeZone = 'Africa/Addis_Ababa';
 
   final int schemaVersion;
@@ -416,6 +417,7 @@ class NotificationPreferences {
   final String quietHoursStart;
   final String quietHoursEnd;
   final String financeReminderTime;
+  final String dailyRhythmReminderTime;
   final String financeReminderTimeZoneValue;
 
   const NotificationPreferences({
@@ -429,6 +431,7 @@ class NotificationPreferences {
     this.quietHoursStart = defaultQuietHoursStart,
     this.quietHoursEnd = defaultQuietHoursEnd,
     this.financeReminderTime = defaultFinanceReminderTime,
+    this.dailyRhythmReminderTime = defaultDailyRhythmReminderTime,
     this.financeReminderTimeZoneValue = financeReminderTimeZone,
   });
 
@@ -441,6 +444,10 @@ class NotificationPreferences {
   DayTimeOfDay get financeReminderTimeOfDay =>
       DayTimeOfDay.tryParse(financeReminderTime) ??
       DayTimeOfDay(hour: 20, minute: 0);
+
+  DayTimeOfDay get dailyRhythmReminderTimeOfDay =>
+      DayTimeOfDay.tryParse(dailyRhythmReminderTime) ??
+      DayTimeOfDay(hour: 8, minute: 0);
 
   int get enabledCategoryCount {
     var count = 0;
@@ -496,6 +503,7 @@ class NotificationPreferences {
     String? quietHoursStart,
     String? quietHoursEnd,
     String? financeReminderTime,
+    String? dailyRhythmReminderTime,
     String? financeReminderTimeZoneValue,
   }) {
     return NotificationPreferences(
@@ -515,6 +523,12 @@ class NotificationPreferences {
       financeReminderTime: financeReminderTime != null
           ? normalizeHhMm(financeReminderTime, this.financeReminderTime)
           : this.financeReminderTime,
+      dailyRhythmReminderTime: dailyRhythmReminderTime != null
+          ? normalizeHhMm(
+              dailyRhythmReminderTime,
+              this.dailyRhythmReminderTime,
+            )
+          : this.dailyRhythmReminderTime,
       financeReminderTimeZoneValue:
           financeReminderTimeZoneValue ?? this.financeReminderTimeZoneValue,
     );
@@ -533,6 +547,10 @@ class NotificationPreferences {
       'quietHoursEnd': normalizeHhMm(quietHoursEnd, defaultQuietHoursEnd),
       'financeReminderTime':
           normalizeHhMm(financeReminderTime, defaultFinanceReminderTime),
+      'dailyRhythmReminderTime': normalizeHhMm(
+        dailyRhythmReminderTime,
+        defaultDailyRhythmReminderTime,
+      ),
       'financeReminderTimeZone': financeReminderTimeZoneValue,
     };
   }
@@ -560,6 +578,10 @@ class NotificationPreferences {
       financeReminderTime: normalizeHhMm(
         json['financeReminderTime']?.toString(),
         defaultFinanceReminderTime,
+      ),
+      dailyRhythmReminderTime: normalizeHhMm(
+        json['dailyRhythmReminderTime']?.toString(),
+        defaultDailyRhythmReminderTime,
       ),
       financeReminderTimeZoneValue: financeReminderTimeZone,
     );
@@ -604,6 +626,7 @@ class NotificationPreferences {
             quietHoursStart == other.quietHoursStart &&
             quietHoursEnd == other.quietHoursEnd &&
             financeReminderTime == other.financeReminderTime &&
+            dailyRhythmReminderTime == other.dailyRhythmReminderTime &&
             financeReminderTimeZoneValue == other.financeReminderTimeZoneValue);
   }
 
@@ -619,6 +642,7 @@ class NotificationPreferences {
         quietHoursStart,
         quietHoursEnd,
         financeReminderTime,
+        dailyRhythmReminderTime,
         financeReminderTimeZoneValue,
       );
 }

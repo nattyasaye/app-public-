@@ -24,6 +24,7 @@ import '../data/repositories/notes_repository.dart';
 import '../data/repositories/projects_repository.dart';
 import '../data/repositories/search_repository.dart';
 import '../data/repositories/tasks_repository.dart';
+import '../domain/daily_rhythm/daily_rhythm_notification_engine.dart';
 import '../domain/finance/finance_notification_engine.dart';
 import '../domain/notes/note_document_codec.dart';
 import '../domain/notifications/notification_contracts.dart';
@@ -287,6 +288,9 @@ class AppStateManager extends ChangeNotifier {
   bool _lastObservedFinanceNotifEnabled = true;
   String _lastObservedFinanceReminderTime =
       NotificationPreferences.defaultFinanceReminderTime;
+  bool _lastObservedDailyRhythmNotifEnabled = true;
+  String _lastObservedDailyRhythmReminderTime =
+      NotificationPreferences.defaultDailyRhythmReminderTime;
   bool _lastObservedQuietHoursEnabled = false;
   String _lastObservedQuietHoursStart = '';
   String _lastObservedQuietHoursEnd = '';
@@ -294,6 +298,7 @@ class AppStateManager extends ChangeNotifier {
   bool _hasObservedDailyRhythmClose = false;
   String? _lastObservedTodayFinanceCloseDateIso;
   String? _lastObservedTodayFinanceCloseStatus;
+  bool? _lastObservedTodayDailyRhythmQualifies;
 
   static const String _restoreInProgressMessage =
       'A database restore or import operation is already in progress.';
@@ -429,6 +434,7 @@ class AppStateManager extends ChangeNotifier {
     _hasObservedDailyRhythmClose = false;
     _lastObservedTodayFinanceCloseDateIso = null;
     _lastObservedTodayFinanceCloseStatus = null;
+    _lastObservedTodayDailyRhythmQualifies = null;
 
     financeController.addListener(_onFinanceStateChanged);
     dailyRhythmController.addListener(_onDailyRhythmStateChanged);
@@ -447,6 +453,8 @@ class AppStateManager extends ChangeNotifier {
     _lastObservedCalendarNotifEnabled = prefs.calendarEnabled;
     _lastObservedFinanceNotifEnabled = prefs.financeEnabled;
     _lastObservedFinanceReminderTime = prefs.financeReminderTime;
+    _lastObservedDailyRhythmNotifEnabled = prefs.dailyRhythmEnabled;
+    _lastObservedDailyRhythmReminderTime = prefs.dailyRhythmReminderTime;
     _lastObservedQuietHoursEnabled = prefs.quietHoursEnabled;
     _lastObservedQuietHoursStart = prefs.quietHoursStart;
     _lastObservedQuietHoursEnd = prefs.quietHoursEnd;
@@ -459,9 +467,10 @@ class AppStateManager extends ChangeNotifier {
     final todayIso =
         CalendarDate.fromUtcInstantInEthiopia(_nowUtcProvider().toUtc())
             .toIsoString();
+    final todayDay = dailyRhythmController.state.dayFor(todayIso);
     _lastObservedTodayFinanceCloseDateIso = todayIso;
-    _lastObservedTodayFinanceCloseStatus =
-        dailyRhythmController.state.dayFor(todayIso)?.financeCloseStatus;
+    _lastObservedTodayFinanceCloseStatus = todayDay.financeCloseStatus;
+    _lastObservedTodayDailyRhythmQualifies = todayDay.qualifies;
     _hasObservedDailyRhythmClose = true;
   }
 
@@ -472,15 +481,27 @@ class AppStateManager extends ChangeNotifier {
       final todayIso =
           CalendarDate.fromUtcInstantInEthiopia(_nowUtcProvider().toUtc())
               .toIsoString();
-      final nextStatus = drState.dayFor(todayIso)?.financeCloseStatus;
-      final changed = !_hasObservedDailyRhythmClose ||
-          todayIso != _lastObservedTodayFinanceCloseDateIso ||
+      final todayDay = drState.dayFor(todayIso);
+      final nextStatus = todayDay.financeCloseStatus;
+      final nextQualifies = todayDay.qualifies;
+      final dateChanged = todayIso != _lastObservedTodayFinanceCloseDateIso;
+      final financeCloseChanged = !_hasObservedDailyRhythmClose ||
+          dateChanged ||
           nextStatus != _lastObservedTodayFinanceCloseStatus;
+      final rhythmCompletionChanged = !_hasObservedDailyRhythmClose ||
+          dateChanged ||
+          nextQualifies != _lastObservedTodayDailyRhythmQualifies;
       _lastObservedTodayFinanceCloseDateIso = todayIso;
       _lastObservedTodayFinanceCloseStatus = nextStatus;
+      _lastObservedTodayDailyRhythmQualifies = nextQualifies;
       _hasObservedDailyRhythmClose = true;
-      if (changed && _isInitialized && !_isRestoreInProgress) {
-        unawaited(syncFinanceDailyReminder());
+      if (_isInitialized && !_isRestoreInProgress) {
+        if (financeCloseChanged) {
+          unawaited(syncFinanceDailyReminder());
+        }
+        if (rhythmCompletionChanged) {
+          unawaited(syncDailyRhythmReminder());
+        }
       }
     }
     notifyListeners();
@@ -507,11 +528,17 @@ class AppStateManager extends ChangeNotifier {
           prefs.financeEnabled != _lastObservedFinanceNotifEnabled;
       final financeTimeChanged =
           prefs.financeReminderTime != _lastObservedFinanceReminderTime;
+      final dailyRhythmPrefChanged =
+          prefs.dailyRhythmEnabled != _lastObservedDailyRhythmNotifEnabled;
+      final dailyRhythmTimeChanged =
+          prefs.dailyRhythmReminderTime != _lastObservedDailyRhythmReminderTime;
 
       _lastObservedTasksNotifEnabled = prefs.tasksEnabled;
       _lastObservedCalendarNotifEnabled = prefs.calendarEnabled;
       _lastObservedFinanceNotifEnabled = prefs.financeEnabled;
       _lastObservedFinanceReminderTime = prefs.financeReminderTime;
+      _lastObservedDailyRhythmNotifEnabled = prefs.dailyRhythmEnabled;
+      _lastObservedDailyRhythmReminderTime = prefs.dailyRhythmReminderTime;
       _lastObservedQuietHoursEnabled = prefs.quietHoursEnabled;
       _lastObservedQuietHoursStart = prefs.quietHoursStart;
       _lastObservedQuietHoursEnd = prefs.quietHoursEnd;
@@ -536,6 +563,13 @@ class AppStateManager extends ChangeNotifier {
             permBecameEnabled ||
             permRevoked) {
           unawaited(syncFinanceDailyReminder());
+        }
+        if (dailyRhythmPrefChanged ||
+            dailyRhythmTimeChanged ||
+            quietChanged ||
+            permBecameEnabled ||
+            permRevoked) {
+          unawaited(syncDailyRhythmReminder());
         }
       }
     }
@@ -734,6 +768,7 @@ class AppStateManager extends ChangeNotifier {
       await _recoveryExporter.clearFailureDiagnostic();
       _syncObservedDailyRhythmCloseBaseline();
       await syncFinanceDailyReminder();
+      await syncDailyRhythmReminder();
       unawaited(syncFinanceDueReminders());
       unawaited(financeController.runForegroundCatchUpSmsScanIfNeeded());
       notifyListeners();
@@ -1627,6 +1662,7 @@ class AppStateManager extends ChangeNotifier {
       _scheduledCommitmentReminders.clear();
       _syncObservedDailyRhythmCloseBaseline();
       await syncFinanceDailyReminder(clearTrackedFirst: true);
+      await syncDailyRhythmReminder(clearTrackedFirst: true);
       await syncFinanceDueReminders();
       await tasksController.syncTaskReminders(clearTrackedFirst: true);
       await calendarController.reconcileReminders(clearTrackedFirst: true);
@@ -1731,6 +1767,74 @@ class AppStateManager extends ChangeNotifier {
           NotificationScheduleRequest(
             notificationKey: spec.notificationKey,
             category: NotificationCategory.finance,
+            title: spec.title,
+            body: spec.body,
+            scheduledAtUtc: spec.triggerUtc,
+            payload: spec.payload,
+            quietHoursHandling: QuietHoursHandling.suppressDuringQuietHours,
+            requirePermissionGranted: explicitlyDenied,
+          ),
+        );
+      }
+    } catch (_) {
+      // Safe no-op in headless/test environments without plugin bindings.
+    }
+  }
+
+  /// Reconciles the single consolidated Daily Rhythm reminder for the current
+  /// eligible Ethiopia civil day (`08:00` `Africa/Addis_Ababa` default).
+  ///
+  /// - Uses existing [DailyRhythmEngine] completion & 15-qualifying-day freeze
+  ///   rules as the single source of truth.
+  /// - Suppresses & immediately cancels pending reminders when today is
+  ///   complete (`qualifies == true`), frozen/ineligible, past reminder time,
+  ///   category disabled, quiet-hours overlapping, or permission denied.
+  /// - Cancels any previous-date reminder on civil date rollover.
+  /// - Does not touch Tasks, Calendar, Finance, or SMS draft reminders.
+  Future<void> syncDailyRhythmReminder({
+    bool clearTrackedFirst = false,
+    DateTime? nowUtc,
+  }) async {
+    if (_isDisposed) return;
+    final service = _notificationService;
+    if (service is! INotificationCoordinator) return;
+
+    try {
+      if (!_notificationServiceReady) {
+        await service.initialize();
+        _notificationServiceReady = true;
+      }
+
+      final effectiveNow = (nowUtc ?? _nowUtcProvider()).toUtc();
+      final prefs = notificationsController.preferences;
+      final snap = await service.getPermissionSnapshot();
+      final explicitlyDenied =
+          snap.status == NotificationPermissionStatus.denied ||
+              snap.status == NotificationPermissionStatus.permanentlyDenied ||
+              snap.status == NotificationPermissionStatus.disabledInSettings;
+
+      if (clearTrackedFirst || !prefs.dailyRhythmEnabled || explicitlyDenied) {
+        await service.cancelStaleDailyRhythmReminders(const <String>{});
+        if (!prefs.dailyRhythmEnabled || explicitlyDenied) {
+          return;
+        }
+      }
+
+      final spec = DailyRhythmNotificationEngine.buildTodayReminderSpec(
+        preferences: prefs,
+        records: dailyRhythmController.state.days,
+        nowUtc: effectiveNow,
+      );
+      final desiredKeys =
+          spec == null ? const <String>{} : <String>{spec.notificationKey};
+
+      await service.cancelStaleDailyRhythmReminders(desiredKeys);
+
+      if (spec != null) {
+        await service.scheduleCategorizedNotification(
+          NotificationScheduleRequest(
+            notificationKey: spec.notificationKey,
+            category: NotificationCategory.dailyRhythm,
             title: spec.title,
             body: spec.body,
             scheduledAtUtc: spec.triggerUtc,
@@ -2153,6 +2257,7 @@ class AppStateManager extends ChangeNotifier {
         _scheduledCommitmentReminders.clear();
         _syncObservedDailyRhythmCloseBaseline();
         await syncFinanceDailyReminder(clearTrackedFirst: true);
+        await syncDailyRhythmReminder(clearTrackedFirst: true);
         await syncFinanceDueReminders();
         await tasksController.syncTaskReminders(clearTrackedFirst: true);
         await calendarController.reconcileReminders(clearTrackedFirst: true);
@@ -2192,6 +2297,7 @@ class AppStateManager extends ChangeNotifier {
     try {
       _syncObservedDailyRhythmCloseBaseline();
       await syncFinanceDailyReminder(clearTrackedFirst: true);
+      await syncDailyRhythmReminder(clearTrackedFirst: true);
       await tasksController.syncTaskReminders(clearTrackedFirst: true);
       await calendarController.reconcileReminders(clearTrackedFirst: true);
     } catch (_) {}
@@ -2280,6 +2386,7 @@ class AppStateManager extends ChangeNotifier {
         _scheduledCommitmentReminders.clear();
         _syncObservedDailyRhythmCloseBaseline();
         await syncFinanceDailyReminder(clearTrackedFirst: true);
+        await syncDailyRhythmReminder(clearTrackedFirst: true);
         await syncFinanceDueReminders();
         await tasksController.syncTaskReminders(clearTrackedFirst: true);
         await calendarController.reconcileReminders(clearTrackedFirst: true);

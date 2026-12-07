@@ -4084,6 +4084,27 @@ export default function App() {
                         className="px-2 py-1.5 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-card)] text-[var(--dw-text-primary)] text-xs"
                       />
                     </label>
+                    <label className="flex items-center justify-between gap-2 pt-1 border-t border-[var(--dw-border)]">
+                      <div>
+                        <p className="font-bold text-[var(--dw-text-primary)]">
+                          Daily Rhythm reminder
+                        </p>
+                        <p className="text-[11px] text-[var(--dw-text-muted)]">
+                          Default 08:00 (Africa/Addis_Ababa) · Synced preference; Android notification delivery is unavailable in Web Preview
+                        </p>
+                      </div>
+                      <input
+                        type="time"
+                        value={notificationPreferences.dailyRhythmReminderTime}
+                        onChange={(e) =>
+                          handleUpdateNotificationPreferences((prev) => ({
+                            ...prev,
+                            dailyRhythmReminderTime: e.target.value,
+                          }))
+                        }
+                        className="px-2 py-1.5 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-card)] text-[var(--dw-text-primary)] text-xs"
+                      />
+                    </label>
                   </div>
 
                   <p className="text-[11px] text-[var(--dw-text-muted)] leading-relaxed">
