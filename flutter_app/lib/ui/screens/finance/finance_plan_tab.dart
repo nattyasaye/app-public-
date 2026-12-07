@@ -1059,9 +1059,12 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
               String? dialogError;
               await showDialog<void>(
                 context: context,
-                builder: (dlgCtx) => StatefulBuilder(
-                  builder: (dlgCtx, setDlgState) => AlertDialog(
-                    title: const Text('Assign person'),
+                builder: (dlgCtx) => _RouteOwnedDisposables(
+                  disposables: [nameCtrl],
+                  child: StatefulBuilder(
+                    builder: (dlgCtx, setDlgState) => AlertDialog(
+                      scrollable: true,
+                      title: const Text('Assign person'),
                     content: Column(
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1179,10 +1182,10 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
                         },
                       ),
                     ],
+                    ),
                   ),
                 ),
               );
-              nameCtrl.dispose();
             }
 
             Widget buildDebtCard(DebtModel debt) {
@@ -1528,8 +1531,10 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      builder: (sheetCtx) => StatefulBuilder(
-        builder: (ctx, setModalState) {
+      builder: (sheetCtx) => _RouteOwnedDisposables(
+        disposables: [limitCtrl],
+        child: StatefulBuilder(
+          builder: (ctx, setModalState) {
           updateModal = setModalState;
 
           Future<void> submitBudget() async {
@@ -1655,10 +1660,10 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
             ),
           );
         },
+        ),
       ),
     );
     updateModal = null;
-    limitCtrl.dispose();
   }
 
   Future<void> _openCommitmentEditorSheet(
@@ -1736,8 +1741,10 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      builder: (sheetCtx) => StatefulBuilder(
-        builder: (ctx, setModalState) {
+      builder: (sheetCtx) => _RouteOwnedDisposables(
+        disposables: [titleCtrl, amountCtrl],
+        child: StatefulBuilder(
+          builder: (ctx, setModalState) {
           updateModal = setModalState;
 
           Future<void> submitCommitment() async {
@@ -1949,11 +1956,10 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
             ),
           );
         },
+        ),
       ),
     );
     updateModal = null;
-    titleCtrl.dispose();
-    amountCtrl.dispose();
   }
 
   Future<void> _promptLinkCommitmentAccount(
@@ -2238,8 +2244,10 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      builder: (sheetCtx) => StatefulBuilder(
-        builder: (ctx, setModalState) {
+      builder: (sheetCtx) => _RouteOwnedDisposables(
+        disposables: [titleCtrl, amountCtrl, intervalCtrl],
+        child: StatefulBuilder(
+          builder: (ctx, setModalState) {
           final accounts = eligibleFor(ruleType);
           if (accountId == null || !accounts.any((a) => a.id == accountId)) {
             accountId = accounts.isNotEmpty ? accounts.first.id : null;
@@ -2517,11 +2525,9 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
             ),
           );
         },
+        ),
       ),
     );
-    titleCtrl.dispose();
-    amountCtrl.dispose();
-    intervalCtrl.dispose();
   }
 
   Future<void> _openSavingsGoalEditorSheet(
@@ -2544,8 +2550,10 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      builder: (sheetCtx) => StatefulBuilder(
-        builder: (ctx, setModalState) => Padding(
+      builder: (sheetCtx) => _RouteOwnedDisposables(
+        disposables: [titleCtrl, targetCtrl],
+        child: StatefulBuilder(
+          builder: (ctx, setModalState) => Padding(
           padding: EdgeInsets.only(
             left: SharedDesignTokens.spacingMd,
             right: SharedDesignTokens.spacingMd,
@@ -2678,10 +2686,9 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
             ),
           ),
         ),
+        ),
       ),
     );
-    titleCtrl.dispose();
-    targetCtrl.dispose();
   }
 
   Future<void> _openFundSavingsGoalSheet(
@@ -2699,8 +2706,10 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      builder: (sheetCtx) => StatefulBuilder(
-        builder: (ctx, setModalState) => Padding(
+      builder: (sheetCtx) => _RouteOwnedDisposables(
+        disposables: [amountCtrl],
+        child: StatefulBuilder(
+          builder: (ctx, setModalState) => Padding(
           padding: EdgeInsets.only(
             left: SharedDesignTokens.spacingMd,
             right: SharedDesignTokens.spacingMd,
@@ -2807,9 +2816,9 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
             ),
           ),
         ),
+        ),
       ),
     );
-    amountCtrl.dispose();
   }
 
   Future<void> _openPartyEditorSheet(
@@ -2825,8 +2834,10 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      builder: (sheetCtx) => StatefulBuilder(
-        builder: (ctx, setModalState) => Padding(
+      builder: (sheetCtx) => _RouteOwnedDisposables(
+        disposables: [nameCtrl, phoneCtrl, notesCtrl],
+        child: StatefulBuilder(
+          builder: (ctx, setModalState) => Padding(
           padding: EdgeInsets.only(
             left: SharedDesignTokens.spacingMd,
             right: SharedDesignTokens.spacingMd,
@@ -2915,11 +2926,9 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
             ),
           ),
         ),
+        ),
       ),
     );
-    nameCtrl.dispose();
-    phoneCtrl.dispose();
-    notesCtrl.dispose();
   }
 
   Future<void> _openLendOrBorrowSheet(
@@ -2944,8 +2953,10 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      builder: (sheetCtx) => StatefulBuilder(
-        builder: (ctx, setModalState) => Padding(
+      builder: (sheetCtx) => _RouteOwnedDisposables(
+        disposables: [amountCtrl, descCtrl, newPartyCtrl],
+        child: StatefulBuilder(
+          builder: (ctx, setModalState) => Padding(
           padding: EdgeInsets.only(
             left: SharedDesignTokens.spacingMd,
             right: SharedDesignTokens.spacingMd,
@@ -3168,11 +3179,9 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
             ),
           ),
         ),
+        ),
       ),
     );
-    amountCtrl.dispose();
-    descCtrl.dispose();
-    newPartyCtrl.dispose();
   }
 
   Future<void> _openSettleDebtSheet(
@@ -3194,8 +3203,10 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      builder: (sheetCtx) => StatefulBuilder(
-        builder: (ctx, setModalState) => Padding(
+      builder: (sheetCtx) => _RouteOwnedDisposables(
+        disposables: [principalCtrl, interestCtrl],
+        child: StatefulBuilder(
+          builder: (ctx, setModalState) => Padding(
           padding: EdgeInsets.only(
             left: SharedDesignTokens.spacingMd,
             right: SharedDesignTokens.spacingMd,
@@ -3348,10 +3359,9 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
             ),
           ),
         ),
+        ),
       ),
     );
-    principalCtrl.dispose();
-    interestCtrl.dispose();
   }
 
   Future<void> _promptWriteOffDebt(
@@ -3362,8 +3372,11 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
     final reasonCtrl = TextEditingController();
     await showDialog<void>(
       context: context,
-      builder: (dialogCtx) => AlertDialog(
-        title: Text('Write Off Debt ($partyName)?'),
+      builder: (dialogCtx) => _RouteOwnedDisposables(
+        disposables: [reasonCtrl],
+        child: AlertDialog(
+          scrollable: true,
+          title: Text('Write Off Debt ($partyName)?'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -3401,8 +3414,38 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
             },
           ),
         ],
+        ),
       ),
     );
-    reasonCtrl.dispose();
   }
 }
+
+/// Owns modal [ChangeNotifier] controllers for the full mounted lifetime of a
+/// dialog or bottom-sheet route, disposing each exactly once in [State.dispose]
+/// only after the route's exit transition finishes and descendant fields unmount.
+class _RouteOwnedDisposables extends StatefulWidget {
+  final List<ChangeNotifier> disposables;
+  final Widget child;
+
+  const _RouteOwnedDisposables({
+    required this.disposables,
+    required this.child,
+  });
+
+  @override
+  State<_RouteOwnedDisposables> createState() => _RouteOwnedDisposablesState();
+}
+
+class _RouteOwnedDisposablesState extends State<_RouteOwnedDisposables> {
+  @override
+  void dispose() {
+    for (final item in widget.disposables) {
+      item.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
+}
+

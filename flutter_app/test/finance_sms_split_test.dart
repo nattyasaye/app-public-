@@ -574,7 +574,8 @@ void main() {
           expect(feePostings.length, 1);
           expect(feePostings.single.entryId, entry.id);
           expect(feePostings.single.amountCents, 575);
-          expect(feePostings.single.note, contains('Service charge'));
+          expect(feePostings.single.note, contains('Service fee: ETB 5.00'));
+          expect(feePostings.single.note, contains('VAT: ETB 0.75'));
 
           // Receivable issuance reduces liquid cash by full cash outflow (never increases cash),
           // excludes receivables from available-to-spend, and counts receivables once in net position.

@@ -2048,40 +2048,13 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
               }
 
               Future<void> promptInlineNewParty(int rowIndex) async {
-                final ctrl = TextEditingController();
                 final created = await showDialog<PartyModel?>(
                   context: context,
-                  builder: (dlgCtx) => AlertDialog(
-                    title: const Text('New person'),
-                    content: DaywellTextField(
-                      controller: ctrl,
-                      label: 'Name',
-                      hintText: 'e.g. Sara',
-                    ),
-                    actions: [
-                      DaywellButton(
-                        label: 'Cancel',
-                        variant: DaywellButtonVariant.text,
-                        size: DaywellButtonSize.compact,
-                        onPressed: () => Navigator.of(dlgCtx).pop(null),
-                      ),
-                      DaywellButton(
-                        label: 'Add',
-                        variant: DaywellButtonVariant.primary,
-                        size: DaywellButtonSize.compact,
-                        onPressed: () async {
-                          final clean = ctrl.text.trim();
-                          if (clean.isEmpty) return;
-                          final party = await widget.controller.createParty(
-                            name: clean,
-                          );
-                          if (dlgCtx.mounted) Navigator.of(dlgCtx).pop(party);
-                        },
-                      ),
-                    ],
+                  builder: (_) => _InlineNewPartyDialog(
+                    onCreateParty: (name) =>
+                        widget.controller.createParty(name: name),
                   ),
                 );
-                ctrl.dispose();
                 if (created != null &&
                     mounted &&
                     _workingEdit?.splitAllocations != null) {
@@ -3878,3 +3851,63 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
     );
   }
 }
+
+class _InlineNewPartyDialog extends StatefulWidget {
+  final Future<PartyModel?> Function(String name) onCreateParty;
+
+  const _InlineNewPartyDialog({required this.onCreateParty});
+
+  @override
+  State<_InlineNewPartyDialog> createState() => _InlineNewPartyDialogState();
+}
+
+class _InlineNewPartyDialogState extends State<_InlineNewPartyDialog> {
+  final TextEditingController _nameCtrl = TextEditingController();
+  bool _isSaving = false;
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (_isSaving) return;
+    final clean = _nameCtrl.text.trim();
+    if (clean.isEmpty) return;
+    setState(() => _isSaving = true);
+    final party = await widget.onCreateParty(clean);
+    if (!mounted) return;
+    Navigator.of(context).pop(party);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      scrollable: true,
+      title: const Text('New person'),
+      content: DaywellTextField(
+        controller: _nameCtrl,
+        label: 'Name',
+        hintText: 'e.g. Sara',
+        enabled: !_isSaving,
+        onFieldSubmitted: (_) => _submit(),
+      ),
+      actions: [
+        DaywellButton(
+          label: 'Cancel',
+          variant: DaywellButtonVariant.text,
+          size: DaywellButtonSize.compact,
+          onPressed: _isSaving ? null : () => Navigator.of(context).pop(null),
+        ),
+        DaywellButton(
+          label: 'Add',
+          variant: DaywellButtonVariant.primary,
+          size: DaywellButtonSize.compact,
+          onPressed: _isSaving ? null : _submit,
+        ),
+      ],
+    );
+  }
+}
+
