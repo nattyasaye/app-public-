@@ -3227,8 +3227,7 @@ void main() {
           final debts = await repo.getDebts();
           expect(debts.length, 2);
 
-          final preservedRec =
-              debts.firstWhere((d) => d.id == 'debt-v15-rec');
+          final preservedRec = debts.firstWhere((d) => d.id == 'debt-v15-rec');
           expect(preservedRec.debtType, DebtType.receivable);
           expect(preservedRec.partyId, 'party-v15-sara');
           expect(preservedRec.principalCents, 120000);
@@ -3237,8 +3236,7 @@ void main() {
           expect(preservedRec.description, isNull);
           expect(preservedRec.status, DebtStatus.active);
 
-          final preservedPay =
-              debts.firstWhere((d) => d.id == 'debt-v15-pay');
+          final preservedPay = debts.firstWhere((d) => d.id == 'debt-v15-pay');
           expect(preservedPay.debtType, DebtType.payable);
           expect(preservedPay.partyId, 'party-v15-dawit');
           expect(preservedPay.principalCents, 50000);

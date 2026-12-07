@@ -537,8 +537,8 @@ void main() {
           );
           expect(entry, isNotNull);
           expect(entry!.entryType, EntryType.standard);
-          final approvedDraft = controller.state.smsDrafts
-              .firstWhere((d) => d.id == draft.id);
+          final approvedDraft =
+              controller.state.smsDrafts.firstWhere((d) => d.id == draft.id);
           final approvedIds = approvedDraft.allApprovedEntryIds.toSet();
           expect(approvedIds.length, 4);
 
@@ -591,8 +591,8 @@ void main() {
 
           // Repaying a receivable reduces outstanding receivable & increases receiving account,
           // without classifying repayment as new income or altering net financial position.
-          final saraDebt = controller.state.debts
-              .firstWhere((d) => d.partyId == f.sara.id);
+          final saraDebt =
+              controller.state.debts.firstWhere((d) => d.partyId == f.sara.id);
           await controller.recordDoubleEntrySettlement(
             debt: saraDebt,
             settlementAssetAccountId: f.telebirr.id,
