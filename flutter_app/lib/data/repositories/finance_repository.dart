@@ -5319,8 +5319,7 @@ class DriftFinanceRepository implements IFinanceRepository {
             other.id != draft.id &&
             other.status == SmsDraftStatus.approved &&
             other.suggestedType == SmsSuggestedTransactionType.transfer &&
-            other.approvedEntryId != null &&
-            other.approvedEntryId!.trim().isNotEmpty,
+            other.allApprovedEntryIds.isNotEmpty,
       );
       if (hasApprovedTransferCandidate) {
         final allAccounts =
@@ -5329,7 +5328,10 @@ class DriftFinanceRepository implements IFinanceRepository {
         final allPostings = await getPostings();
         final matchedApproved =
             FinanceReconciliationHelper.findMatchedApprovedTransferCounterpart(
-          draft: draft,
+          draft: draft.copyWith(
+            reviewedPrincipalCents: effectivePrincipalCents,
+            reviewedFeeCents: feesCents,
+          ),
           allDrafts: allDrafts,
           accounts: allAccounts,
           entries: allEntries,
@@ -5370,7 +5372,7 @@ class DriftFinanceRepository implements IFinanceRepository {
       final formattedDesc = _formatDescription(cleanDesc, payee: cleanPayee);
 
       late final JournalEntryModel entry;
-      late final List<PostingModel> postings;
+      final createdEntries = <JournalEntryModel>[];
       String? persistedCategoryId;
 
       final hasSplitAllocations =
@@ -5404,7 +5406,7 @@ class DriftFinanceRepository implements IFinanceRepository {
         entry = (built['entry'] as JournalEntryModel)
             .copyWith(legacySourceTxId: txId);
         final rawPostings = built['postings'] as List<PostingModel>;
-        postings = feesCents > 0
+        final postings = feesCents > 0
             ? rawPostings
                 .map(
                   (p) => DoubleEntryEngine.isExpenseFeePosting(p)
@@ -5420,6 +5422,7 @@ class DriftFinanceRepository implements IFinanceRepository {
             : rawPostings;
         DoubleEntryEngine.validateBalancedEntry(postings);
         await _insertEntryAndPostingsInTx(entry, postings);
+        createdEntries.add(entry);
         await _db.into(_db.financialTransactions).insertOnConflictUpdate(
               FinancialTransactionsCompanion.insert(
                 id: txId,
@@ -5459,9 +5462,10 @@ class DriftFinanceRepository implements IFinanceRepository {
         );
         entry = (built['entry'] as JournalEntryModel)
             .copyWith(legacySourceTxId: txId);
-        postings = built['postings'] as List<PostingModel>;
+        final postings = built['postings'] as List<PostingModel>;
         DoubleEntryEngine.validateBalancedEntry(postings);
         await _insertEntryAndPostingsInTx(entry, postings);
+        createdEntries.add(entry);
         await _db.into(_db.financialTransactions).insertOnConflictUpdate(
               FinancialTransactionsCompanion.insert(
                 id: txId,
@@ -5490,11 +5494,19 @@ class DriftFinanceRepository implements IFinanceRepository {
           );
         }
         if (hasSplitAllocations) {
+          final allAccounts = await getAccounts(
+            includeArchived: true,
+            includeSystem: true,
+          );
           final categories = await getCategories(includeArchived: true);
           final parties = await getParties(includeArchived: true);
+          final targetOutflowCents = effectivePrincipalCents + feesCents;
           final splitValidation = FinanceSmsParsers.validateSmsSplitAllocations(
-            originalCents: effectivePrincipalCents,
+            originalCents: targetOutflowCents,
+            feeCents: feesCents,
             allocations: splitAllocations,
+            sourceAccountId: accountId,
+            accounts: allAccounts,
             categories: categories,
             parties: parties,
           );
@@ -5502,63 +5514,184 @@ class DriftFinanceRepository implements IFinanceRepository {
             throw DoubleEntryValidationError(splitValidation.errors.first);
           }
 
-          final items = splitAllocations
-              .map(
-                (item) => MultiAllocationSplitItem(
-                  treatment: item.type == SmsSplitAllocationType.receivable
-                      ? SplitAllocationTreatment.receivable
-                      : SplitAllocationTreatment.personalExpense,
-                  amountCents: item.amountCents,
-                  categoryId: item.categoryId,
-                  partyId: item.partyId,
-                  dueDate: item.dueDate,
-                  description: item.description,
-                  debtId: item.type == SmsSplitAllocationType.receivable
-                      ? 'debt-sms-${_uuid.v4()}'
-                      : null,
-                ),
-              )
-              .toList(growable: false);
-          final built = DoubleEntryEngine.buildMultiAllocationSplitExpense(
-            entryId: entryId,
-            expenseAccountId: SystemControlAccounts.expense,
-            receivableAccountId: SystemControlAccounts.receivable,
-            paidAssetAccountId: accountId,
-            allocations: items,
-            occurrenceDate: occurrenceDate.toIsoString(),
-            movementDate: movementDate?.toIsoString(),
-            description: formattedDesc,
-            payee: cleanPayee,
-            feeCents: feesCents,
-            feeCategoryId: effectiveFeeCategoryId,
-            feeNote: feesCents > 0
-                ? FinanceSmsParsers.formatFeeBreakdownNote(
-                    noteDraft,
-                    'Bank / transaction fee',
-                  )
-                : null,
-          );
-          entry = built.entry;
-          postings = built.postings;
-          DoubleEntryEngine.validateBalancedEntry(postings);
-          await _insertEntryAndPostingsInTx(entry, postings);
-          for (final debt in built.debts) {
-            await _db.into(_db.debtsTable).insert(
-                  DebtsTableCompanion.insert(
-                    id: debt.id,
-                    originEntryId: debt.originEntryId,
-                    partyId: Value(debt.partyId),
-                    debtType: debt.debtType.name,
-                    principalCents: debt.principalCents,
-                    outstandingCents: debt.outstandingCents,
-                    dueDate: Value(debt.dueDate),
-                    description: Value(debt.description),
-                    status: Value(debt.status.dbValue),
-                    writeOffEntryId: Value(debt.writeOffEntryId),
-                    createdAt: debt.createdAt,
-                  ),
-                );
+          final feeNoteText = feesCents > 0
+              ? FinanceSmsParsers.formatFeeBreakdownNote(
+                  noteDraft,
+                  'Bank / transaction fee',
+                )
+              : null;
+
+          for (var i = 0; i < splitAllocations.length; i++) {
+            final portion = splitAllocations[i];
+            final portionEntryId =
+                splitAllocations.length == 1 ? entryId : '$entryId-p${i + 1}';
+            final portionTxId = 'tx-$portionEntryId';
+            final portionOccStr = portion.occurrenceDate?.trim();
+            final portionOccDate =
+                (portionOccStr != null && portionOccStr.isNotEmpty)
+                    ? CalendarDate.parse(portionOccStr)
+                    : occurrenceDate;
+            final portionFeeCents =
+                (feesCents > 0 && portion.feeAssigned) ? feesCents : 0;
+            final netPrincipalCents = portion.amountCents - portionFeeCents;
+            final customPortionDesc = portion.description?.trim();
+            final portionDesc =
+                (customPortionDesc != null && customPortionDesc.isNotEmpty)
+                    ? customPortionDesc
+                    : formattedDesc;
+            final portionNote =
+                (customPortionDesc != null && customPortionDesc.isNotEmpty)
+                    ? customPortionDesc
+                    : null;
+
+            if (portion.type == SmsSplitAllocationType.personalExpense) {
+              final portionCatId = portion.categoryId!.trim();
+              await _ensureCategoryExists(
+                portionCatId,
+                DoubleEntryEngine.canonicalCategoryNameForSeed(portionCatId),
+                'expense',
+              );
+              final built = DoubleEntryEngine.buildDirectExpense(
+                entryId: portionEntryId,
+                paidAccountId: accountId,
+                categoryId: portionCatId,
+                amountCents: netPrincipalCents,
+                feeCents: portionFeeCents,
+                feeCategoryId:
+                    portionFeeCents > 0 ? effectiveFeeCategoryId : null,
+                date: portionOccDate.toIsoString(),
+                movementDate: movementDate?.toIsoString(),
+                description: portionDesc,
+                note: portionNote,
+              );
+              final portionEntry = (built['entry'] as JournalEntryModel)
+                  .copyWith(legacySourceTxId: portionTxId);
+              final rawPostings = built['postings'] as List<PostingModel>;
+              final portionPostings = portionFeeCents > 0
+                  ? rawPostings
+                      .map(
+                        (p) => DoubleEntryEngine.isExpenseFeePosting(p)
+                            ? p.copyWith(note: feeNoteText ?? p.note)
+                            : p,
+                      )
+                      .toList(growable: false)
+                  : rawPostings;
+              DoubleEntryEngine.validateBalancedEntry(portionPostings);
+              await _insertEntryAndPostingsInTx(portionEntry, portionPostings);
+              await _db.into(_db.financialTransactions).insertOnConflictUpdate(
+                    FinancialTransactionsCompanion.insert(
+                      id: portionTxId,
+                      categoryId: portionCatId,
+                      amountCents: netPrincipalCents,
+                      type: 'expense',
+                      transactionDate: portionOccDate.toIsoString(),
+                      payee: Value(cleanPayee),
+                      accountId: Value(accountId),
+                      isSuperseded: const Value(false),
+                      createdAt: portionEntry.createdAt,
+                    ),
+                  );
+              createdEntries.add(portionEntry);
+            } else if (portion.type == SmsSplitAllocationType.receivable) {
+              final built = DoubleEntryEngine.buildDirectReceivableWithFee(
+                entryId: portionEntryId,
+                debtId: 'debt-$portionEntryId',
+                partyId: (portion.partyId != null &&
+                        portion.partyId!.trim().isNotEmpty)
+                    ? portion.partyId!.trim()
+                    : null,
+                receivableAccountId: SystemControlAccounts.receivable,
+                sourceAssetAccountId: accountId,
+                amountCents: netPrincipalCents,
+                feeCents: portionFeeCents,
+                feeExpenseAccountId:
+                    portionFeeCents > 0 ? SystemControlAccounts.expense : null,
+                feeCategoryId:
+                    portionFeeCents > 0 ? effectiveFeeCategoryId : null,
+                feeNote: feeNoteText,
+                occurrenceDate: portionOccDate.toIsoString(),
+                movementDate: movementDate?.toIsoString(),
+                dueDate: (portion.dueDate != null &&
+                        portion.dueDate!.trim().isNotEmpty)
+                    ? portion.dueDate!.trim()
+                    : null,
+                description: portionDesc,
+                note: portionNote,
+                createdAt: nowUtc,
+              );
+              DoubleEntryEngine.validateBalancedEntry(built.postings);
+              await _insertEntryAndPostingsInTx(built.entry, built.postings);
+              await _db.into(_db.debtsTable).insert(
+                    DebtsTableCompanion.insert(
+                      id: built.debt.id,
+                      originEntryId: built.debt.originEntryId,
+                      partyId: Value(built.debt.partyId),
+                      debtType: built.debt.debtType.name,
+                      principalCents: built.debt.principalCents,
+                      outstandingCents: built.debt.outstandingCents,
+                      dueDate: Value(built.debt.dueDate),
+                      description: Value(built.debt.description),
+                      status: Value(built.debt.status.dbValue),
+                      writeOffEntryId: Value(built.debt.writeOffEntryId),
+                      createdAt: built.debt.createdAt,
+                    ),
+                  );
+              createdEntries.add(built.entry);
+            } else {
+              final destId = portion.destinationAccountId!.trim();
+              await _assertTransferEtbAccountsInTx([accountId, destId]);
+              final mirrorCategoryId =
+                  await _resolveTransferMirrorCategoryIdInTx(
+                feeCategoryId:
+                    portionFeeCents > 0 ? effectiveFeeCategoryId : null,
+              );
+              final built = DoubleEntryEngine.buildTransfer(
+                entryId: portionEntryId,
+                fromAssetAccountId: accountId,
+                toAssetAccountId: destId,
+                amountCents: netPrincipalCents,
+                date: portionOccDate.toIsoString(),
+                movementDate: movementDate?.toIsoString(),
+                description: portionDesc,
+                transferFeeCents: portionFeeCents,
+                feeExpenseAccountId:
+                    portionFeeCents > 0 ? SystemControlAccounts.expense : null,
+                feeCategoryId:
+                    portionFeeCents > 0 ? effectiveFeeCategoryId : null,
+                note: portionNote,
+              );
+              final portionEntry = (built['entry'] as JournalEntryModel)
+                  .copyWith(legacySourceTxId: portionTxId);
+              final rawPostings = built['postings'] as List<PostingModel>;
+              final portionPostings = portionFeeCents > 0
+                  ? rawPostings
+                      .map(
+                        (p) => DoubleEntryEngine.isExpenseFeePosting(p)
+                            ? p.copyWith(note: feeNoteText ?? p.note)
+                            : p,
+                      )
+                      .toList(growable: false)
+                  : rawPostings;
+              DoubleEntryEngine.validateBalancedEntry(portionPostings);
+              await _insertEntryAndPostingsInTx(portionEntry, portionPostings);
+              await _db.into(_db.financialTransactions).insertOnConflictUpdate(
+                    FinancialTransactionsCompanion.insert(
+                      id: portionTxId,
+                      categoryId: mirrorCategoryId,
+                      amountCents: netPrincipalCents,
+                      type: 'transfer',
+                      transactionDate: portionOccDate.toIsoString(),
+                      accountId: Value(accountId),
+                      destinationAccountId: Value(destId),
+                      isSuperseded: const Value(false),
+                      createdAt: portionEntry.createdAt,
+                    ),
+                  );
+              createdEntries.add(portionEntry);
+            }
           }
+
+          entry = createdEntries.first;
           final firstExpense = splitAllocations
               .where((a) => a.type == SmsSplitAllocationType.personalExpense)
               .firstOrNull;
@@ -5590,7 +5723,7 @@ class DriftFinanceRepository implements IFinanceRepository {
           entry = (built['entry'] as JournalEntryModel)
               .copyWith(legacySourceTxId: txId);
           final rawPostings = built['postings'] as List<PostingModel>;
-          postings = feesCents > 0
+          final postings = feesCents > 0
               ? rawPostings
                   .map(
                     (p) => DoubleEntryEngine.isExpenseFeePosting(p)
@@ -5606,6 +5739,7 @@ class DriftFinanceRepository implements IFinanceRepository {
               : rawPostings;
           DoubleEntryEngine.validateBalancedEntry(postings);
           await _insertEntryAndPostingsInTx(entry, postings);
+          createdEntries.add(entry);
           await _db.into(_db.financialTransactions).insertOnConflictUpdate(
                 FinancialTransactionsCompanion.insert(
                   id: txId,
@@ -5641,7 +5775,9 @@ class DriftFinanceRepository implements IFinanceRepository {
 
       if (principalCentsOverride != null ||
           feeCentsOverride != null ||
-          effectiveFeeCategoryId != null) {
+          effectiveFeeCategoryId != null ||
+          hasSplitAllocations ||
+          createdEntries.length > 1) {
         final nextEdit = Map<String, String>.from(
           reviewEdits[draftId] ?? const <String, String>{},
         );
@@ -5672,6 +5808,25 @@ class DriftFinanceRepository implements IFinanceRepository {
             editsChanged = true;
           }
         } else if (nextEdit.remove('feeCategoryId') != null) {
+          editsChanged = true;
+        }
+        if (hasSplitAllocations) {
+          final encodedSplit =
+              SmsSplitAllocationModel.encodeListJson(splitAllocations);
+          if (nextEdit['splitAllocationsJson'] != encodedSplit) {
+            nextEdit['splitAllocationsJson'] = encodedSplit;
+            editsChanged = true;
+          }
+        }
+        if (createdEntries.length > 1) {
+          final encodedIds = jsonEncode(
+            createdEntries.map((e) => e.id).toList(growable: false),
+          );
+          if (nextEdit['approvedEntryIdsJson'] != encodedIds) {
+            nextEdit['approvedEntryIdsJson'] = encodedIds;
+            editsChanged = true;
+          }
+        } else if (nextEdit.remove('approvedEntryIdsJson') != null) {
           editsChanged = true;
         }
         if (editsChanged) {
@@ -6270,6 +6425,24 @@ class DriftFinanceRepository implements IFinanceRepository {
     );
   }
 
+  List<String>? _decodeApprovedEntryIdsJson(String? raw) {
+    if (raw == null || raw.trim().isEmpty) return null;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is List) {
+        final ids = decoded
+            .whereType<String>()
+            .map((e) => e.trim())
+            .where((e) => e.isNotEmpty)
+            .toList(growable: false);
+        return ids.isNotEmpty ? ids : null;
+      }
+    } catch (_) {
+      // Ignore malformed local metadata
+    }
+    return null;
+  }
+
   FinanceSmsDraftModel _mapSmsDraftRow(
     SmsDraftsTableData row, {
     bool isDateEstimated = false,
@@ -6319,6 +6492,8 @@ class DriftFinanceRepository implements IFinanceRepository {
         reviewEdit?['splitAllocationsJson'],
       ),
       approvedEntryId: row.approvedEntryId,
+      approvedEntryIds:
+          _decodeApprovedEntryIdsJson(reviewEdit?['approvedEntryIdsJson']),
       rawSmsText: row.rawSmsText,
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,

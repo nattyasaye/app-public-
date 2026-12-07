@@ -22,6 +22,7 @@ import {
   getAccountSubType,
   getExpenseRefundSummaryV7,
   isActiveVerifiedEtbAccount,
+  isExpenseFeePosting,
   isRefundEntry,
   JournalEntry,
   normalizeCurrencyCode,
@@ -299,31 +300,63 @@ export function FinanceTransactionsTab({
             .join(' / ')
         : `${centsToInputText(maxAmount)} (${classification!.touchedCurrencies.join('/')})`
       : formatCurrencyCents(maxAmount, effectiveCurrency);
+    const receivableDebits =
+      entry.entryType === 'debt_issuance'
+        ? list.filter(
+            (p) =>
+              p.direction === 'debit' &&
+              p.accountId === SYSTEM_CONTROL_ACCOUNT_IDS.receivable
+          )
+        : [];
+    const receivableFeeDebits =
+      entry.entryType === 'debt_issuance' && receivableDebits.length > 0
+        ? list.filter((p) => p.direction === 'debit' && isExpenseFeePosting(p))
+        : [];
+    const isReceivableWithFee =
+      !expenseSummary.isDirectExpense &&
+      !transferSummary.isTransfer &&
+      receivableDebits.length > 0 &&
+      receivableFeeDebits.length > 0;
+    const receivablePrincipalCents = receivableDebits.reduce(
+      (sum, p) => sum + p.amountCents,
+      0
+    );
+    const receivableFeeCents = receivableFeeDebits.reduce(
+      (sum, p) => sum + p.amountCents,
+      0
+    );
     const feeCents = expenseSummary.isDirectExpense
       ? expenseSummary.feeCents
       : transferSummary.isTransfer
         ? transferSummary.feeCents
-        : 0;
+        : isReceivableWithFee
+          ? receivableFeeCents
+          : 0;
     const principalCents = expenseSummary.isDirectExpense
       ? expenseSummary.principalCents
       : transferSummary.isTransfer
         ? transferSummary.principalCents
-        : maxAmount;
+        : isReceivableWithFee
+          ? receivablePrincipalCents
+          : maxAmount;
     const totalOutflowCents = transferSummary.isTransfer
       ? transferSummary.totalOutflowCents
-      : maxAmount;
+      : isReceivableWithFee
+        ? receivablePrincipalCents + receivableFeeCents
+        : maxAmount;
     const formattedFee =
       feeCents > 0 && !isMixed ? formatCurrencyCents(feeCents, effectiveCurrency) : undefined;
     const formattedPrincipal =
       feeCents > 0 && !isMixed ? formatCurrencyCents(principalCents, effectiveCurrency) : undefined;
     const formattedTotalOutflow =
-      transferSummary.isTransfer && feeCents > 0 && !isMixed
+      (transferSummary.isTransfer || isReceivableWithFee) && feeCents > 0 && !isMixed
         ? formatCurrencyCents(totalOutflowCents, effectiveCurrency)
         : undefined;
     return {
       amountCents: maxAmount,
       principalCents,
       feeCents,
+      isReceivableWithFee,
       formattedAmount,
       formattedFee,
       formattedPrincipal,
@@ -854,7 +887,9 @@ export function FinanceTransactionsTab({
                         <span>
                           {info.transferSummary.isTransfer && info.formattedTotalOutflow
                             ? `Source debited ${info.formattedTotalOutflow} · Includes ${info.formattedFee} fee${info.transferSummary.feeNote ? ` · ${info.transferSummary.feeNote}` : ''}`
-                            : `Includes ${info.formattedFee} fee (Principal ${info.formattedPrincipal})`}
+                            : info.isReceivableWithFee && info.formattedTotalOutflow
+                              ? `Receivable ${info.formattedPrincipal} + ${info.formattedFee} personal fee · Bank debited ${info.formattedTotalOutflow}`
+                              : `Includes ${info.formattedFee} fee (Principal ${info.formattedPrincipal})`}
                         </span>
                       </>
                     )}
@@ -1121,6 +1156,13 @@ export function FinanceTransactionsTab({
                   tone="info"
                   title="Transfer Fee Breakdown"
                   message={`Destination credited ${formatCurrencyCents(inspectTransferSummary.principalCents, 'ETB')} + Fees ${formatCurrencyCents(inspectTransferSummary.feeCents, 'ETB')} = Source debited ${formatCurrencyCents(inspectTransferSummary.totalOutflowCents, 'ETB')}.${inspectTransferSummary.feeNote ? ` ${inspectTransferSummary.feeNote}.` : ''}`}
+                />
+              )}
+              {inspectInfo.isReceivableWithFee && inspectInfo.formattedPrincipal && inspectInfo.formattedFee && inspectInfo.formattedTotalOutflow && (
+                <DaywellStatusBanner
+                  tone="info"
+                  title="Receivable & Transfer Fee Breakdown"
+                  message={`Friend owes ${inspectInfo.formattedPrincipal} (fee excluded) + Your bank fee ${inspectInfo.formattedFee} = Bank debited ${inspectInfo.formattedTotalOutflow}.`}
                 />
               )}
               {refundSum.eligible && refundSum.refundedCents > 0 && (

@@ -1549,19 +1549,19 @@ class FinanceSmsParsers {
       }
 
       final serviceRaw = RegExp(
-        r'(?:the\s+)?service\s+fee\s+(?:is|of)\s+ETB\s+([0-9,]+(?:\.[0-9]{1,2})?)',
+        r'(?:the\s+)?(?:service|transfer)\s+(?:fee|charge)\s*(?::|is|of)\s*(?:ETB\s*)?([0-9,]+(?:\.[0-9]{1,2})?)',
         caseSensitive: false,
       ).firstMatch(trimmed)?.group(1);
       final vatRaw = RegExp(
-        r'(?:\d+(?:\.\d+)?%\s+)?VAT(?:\s+on\s+(?:the\s+)?service\s+fee)?\s+(?:is|of)\s+ETB\s+([0-9,]+(?:\.[0-9]{1,2})?)',
+        r'(?:\d+(?:\.\d+)?%\s+)?VAT(?:\s*\(\s*\d+(?:\.\d+)?%\s*\))?(?:\s+on\s+(?:the\s+)?(?:service|transfer)\s+(?:fee|charge))?\s*(?::|is|of)\s*(?:ETB\s*)?([0-9,]+(?:\.[0-9]{1,2})?)',
         caseSensitive: false,
       ).firstMatch(trimmed)?.group(1);
       final totalPaidRaw = RegExp(
-        r'(?:with\s+)?(?:the\s+)?total(?:\s+(?:paid|deducted|amount))?(?:\s+is|\s+of)\s+ETB\s+([0-9,]+(?:\.[0-9]{1,2})?)',
+        r'(?:with\s+(?:(?:the|a)\s+)?)?(?:the\s+)?total(?:\s+(?:paid|deducted|amount))?\s*(?::|is|of)\s*(?:ETB\s*)?([0-9,]+(?:\.[0-9]{1,2})?)',
         caseSensitive: false,
       ).firstMatch(trimmed)?.group(1);
       final balanceRaw = RegExp(
-        r'your\s+current\s+(?:E-Money\s+Account\s+)?balance\s+is\s+ETB\s+([0-9,]+(?:\.[0-9]{1,2})?)',
+        r'your\s+current\s+(?:E-Money\s+Account\s+)?balance\s*(?::|is)\s*(?:ETB\s*)?([0-9,]+(?:\.[0-9]{1,2})?)',
         caseSensitive: false,
       ).firstMatch(trimmed)?.group(1);
 
@@ -1926,6 +1926,74 @@ class FinanceSmsParsers {
     return CalendarDate(year: addis.year, month: addis.month, day: addis.day);
   }
 
+  static final RegExp _feeInclusiveCueRe = RegExp(
+    r'(?:including\s+(?:a\s+)?(?:(?:service|transfer)\s+)?(?:charge|fee)|(?:service|transfer)\s+(?:charge|fee)\s+included)',
+    caseSensitive: false,
+  );
+
+  static final RegExp _explicitTotalRe = RegExp(
+    r'(?:with\s+(?:(?:the|a)\s+)?total(?:\s+(?:paid|deducted|amount))?|(?:the\s+)?total(?:\s+(?:paid|deducted|amount))?)\s*(?::|is|of)\s*(?:ETB\s*)?([0-9,]+(?:\.[0-9]{1,2})?)',
+    caseSensitive: false,
+  );
+
+  static final RegExp _outgoingHeadlineRe = RegExp(
+    r'(?:was\s+debited\s+with|has\s+been\s+debited\s+with|(?:have\s+(?:successfully\s+)?)?(?:transferred|paid))\s+ETB\s+([0-9,]+(?:\.[0-9]{1,2})?)',
+    caseSensitive: false,
+  );
+
+  static bool hasSmsFeeInclusiveCue(String rawSmsText) =>
+      _feeInclusiveCueRe.hasMatch(rawSmsText.trim());
+
+  static int? extractExplicitSmsReportedTotalCents(String rawSmsText) {
+    final raw = _explicitTotalRe.firstMatch(rawSmsText.trim())?.group(1);
+    return raw != null ? parseSmsAmountToCents(raw) : null;
+  }
+
+  static int? extractOutgoingSmsHeadlineCents(String rawSmsText) {
+    final raw = _outgoingHeadlineRe.firstMatch(rawSmsText.trim())?.group(1);
+    return raw != null ? parseSmsAmountToCents(raw) : null;
+  }
+
+  static int resolveFeeIncludedBaseCents(FinanceSmsDraftModel draft) {
+    final parsedFees = draft.totalFeesCents;
+    final explicitTotal = extractExplicitSmsReportedTotalCents(draft.rawSmsText);
+    final hasCue = hasSmsFeeInclusiveCue(draft.rawSmsText);
+    final headlineCents = extractOutgoingSmsHeadlineCents(draft.rawSmsText);
+    if (parsedFees > 0 &&
+        explicitTotal == null &&
+        !hasCue &&
+        headlineCents != null &&
+        headlineCents == draft.principalCents &&
+        draft.totalAmountCents == draft.principalCents + parsedFees) {
+      return draft.principalCents;
+    }
+    return draft.smsOriginalDeductionCents;
+  }
+
+  static bool wasParsedFeeIncluded(FinanceSmsDraftModel draft) {
+    final parsedFees = draft.totalFeesCents;
+    if (parsedFees <= 0 || draft.principalCents <= 0) return false;
+    if (hasSmsFeeInclusiveCue(draft.rawSmsText)) return true;
+    final explicitTotal = extractExplicitSmsReportedTotalCents(draft.rawSmsText);
+    final headlineCents = extractOutgoingSmsHeadlineCents(draft.rawSmsText);
+    return explicitTotal != null &&
+        headlineCents != null &&
+        explicitTotal == headlineCents &&
+        draft.principalCents == headlineCents - parsedFees;
+  }
+
+  static bool shouldInitialFeeIncludedInSmsAmount(FinanceSmsDraftModel draft) {
+    final effectiveFee = draft.effectiveFeeCents;
+    final effectivePrincipal = draft.effectivePrincipalCents;
+    final baseTotal = resolveFeeIncludedBaseCents(draft);
+    if (draft.reviewedPrincipalCents != null || draft.reviewedFeeCents != null) {
+      return effectivePrincipal + effectiveFee == baseTotal &&
+          (effectivePrincipal < draft.principalCents ||
+              wasParsedFeeIncluded(draft));
+    }
+    return wasParsedFeeIncluded(draft);
+  }
+
   static ({
     int principalCents,
     int serviceFeeCents,
@@ -1936,25 +2004,19 @@ class FinanceSmsParsers {
     String? mismatchNote,
   }) _resolveDebitFeesAndPrincipal(String trimmed, int headlineCents) {
     final serviceChargeRaw = RegExp(
-      r'(?:the\s+)?(?:transfer|service)\s+(?:charge|fee)\s+(?:of|is|:)\s*(?:ETB\s*)?([0-9,]+(?:\.[0-9]{1,2})?)',
+      r'(?:the\s+)?(?:transfer|service)\s+(?:charge|fee)\s*(?::|is|of)\s*(?:ETB\s*)?([0-9,]+(?:\.[0-9]{1,2})?)',
       caseSensitive: false,
     ).firstMatch(trimmed)?.group(1);
     final vatRaw = RegExp(
-      r'(?:\d+(?:\.\d+)?%\s+)?VAT(?:\s*\(\s*\d+(?:\.\d+)?%\s*\))?(?:\s+on\s+(?:the\s+)?(?:service|transfer)\s+(?:charge|fee))?\s+(?:of|is|:)\s*(?:ETB\s*)?([0-9,]+(?:\.[0-9]{1,2})?)',
+      r'(?:\d+(?:\.\d+)?%\s+)?VAT(?:\s*\(\s*\d+(?:\.\d+)?%\s*\))?(?:\s+on\s+(?:the\s+)?(?:service|transfer)\s+(?:charge|fee))?\s*(?::|is|of)\s*(?:ETB\s*)?([0-9,]+(?:\.[0-9]{1,2})?)',
       caseSensitive: false,
     ).firstMatch(trimmed)?.group(1);
     final disasterRaw = RegExp(
-      r'Disaster\s+Recovery(?:\s+Fund)?(?:\s*\(\s*\d+(?:\.\d+)?%\s*\))?\s+(?:of|is|:)\s*(?:ETB\s*)?([0-9,]+(?:\.[0-9]{1,2})?)',
+      r'Disaster\s+Recovery(?:\s+Fund)?(?:\s*\(\s*\d+(?:\.\d+)?%\s*\))?\s*(?::|is|of)\s*(?:ETB\s*)?([0-9,]+(?:\.[0-9]{1,2})?)',
       caseSensitive: false,
     ).firstMatch(trimmed)?.group(1);
-    final totalRaw = RegExp(
-      r'(?:with\s+(?:the\s+)?total(?:\s+(?:paid|deducted|amount))?|(?:the\s+)?total\s+(?:paid|deducted|amount))(?:\s+of|\s+is|:)\s*(?:ETB\s*)?([0-9,]+(?:\.[0-9]{1,2})?)',
-      caseSensitive: false,
-    ).firstMatch(trimmed)?.group(1);
-    final hasFeeInclusiveCue = RegExp(
-      r'(?:including\s+(?:a\s+)?(?:(?:service|transfer)\s+)?(?:charge|fee)|(?:service|transfer)\s+(?:charge|fee)\s+included)',
-      caseSensitive: false,
-    ).hasMatch(trimmed);
+    final totalRaw = _explicitTotalRe.firstMatch(trimmed)?.group(1);
+    final hasFeeInclusiveCue = _feeInclusiveCueRe.hasMatch(trimmed);
 
     final serviceFeeCents = serviceChargeRaw != null
         ? (parseSmsAmountToCents(serviceChargeRaw) ?? 0)
@@ -2015,7 +2077,7 @@ class FinanceSmsParsers {
     }
 
     if (feeIncludedInSmsAmount) {
-      final originalDeductionCents = draft.smsOriginalDeductionCents;
+      final originalDeductionCents = resolveFeeIncludedBaseCents(draft);
       if (originalDeductionCents <= feeCents) {
         return (
           principalCents: 0,
@@ -2370,6 +2432,7 @@ class FinanceSmsParsers {
       reviewedPrincipalCents: existing.reviewedPrincipalCents,
       reviewedFeeCents: existing.reviewedFeeCents,
       approvedEntryId: existing.approvedEntryId,
+      approvedEntryIds: existing.approvedEntryIds,
       rawSmsText: existing.rawSmsText,
       createdAt: existing.createdAt,
       updatedAt: (nowUtc ?? EthiopiaClock.nowUtc()).toUtc(),
@@ -2378,12 +2441,235 @@ class FinanceSmsParsers {
     return (draft: repairedDraft, changed: true, unrecoverableReason: null);
   }
 
+  static List<SmsSplitAllocationModel> ensureDefaultSplitFeeAssignment(
+    List<SmsSplitAllocationModel> allocations,
+    int feeCents,
+  ) {
+    if (feeCents <= 0) {
+      return allocations
+          .map(
+            (item) => item.feeAssigned ? item.copyWith(feeAssigned: false) : item,
+          )
+          .toList(growable: false);
+    }
+    if (allocations.isEmpty) return allocations;
+
+    final assignedIndices = <int>[];
+    for (var i = 0; i < allocations.length; i++) {
+      if (allocations[i].feeAssigned) assignedIndices.add(i);
+    }
+
+    int chosenIdx;
+    if (assignedIndices.isNotEmpty) {
+      chosenIdx = assignedIndices.first;
+    } else {
+      final expIdx = allocations.indexWhere(
+        (item) => item.type == SmsSplitAllocationType.personalExpense,
+      );
+      chosenIdx = expIdx >= 0 ? expIdx : 0;
+    }
+
+    return [
+      for (var i = 0; i < allocations.length; i++)
+        if (i == chosenIdx)
+          allocations[i].feeAssigned
+              ? allocations[i]
+              : allocations[i].copyWith(feeAssigned: true)
+        else
+          allocations[i].feeAssigned
+              ? allocations[i].copyWith(feeAssigned: false)
+              : allocations[i],
+    ];
+  }
+
+  static List<SmsSplitAllocationModel> initializeSmsSplitAllocations({
+    required int totalAmountCents,
+    String? defaultCategoryId,
+    String? defaultOccurrenceDate,
+    int feeCents = 0,
+  }) {
+    final total = totalAmountCents < 0 ? 0 : totalAmountCents;
+    final catId =
+        (defaultCategoryId != null && defaultCategoryId.trim().isNotEmpty)
+            ? defaultCategoryId.trim()
+            : SystemControlAccounts.canonicalDefaultExpenseCategoryId;
+    final occDate =
+        (defaultOccurrenceDate != null && defaultOccurrenceDate.trim().isNotEmpty)
+            ? defaultOccurrenceDate.trim()
+            : null;
+    final hasFee = feeCents > 0;
+    return [
+      SmsSplitAllocationModel(
+        id: 'split-1',
+        type: SmsSplitAllocationType.personalExpense,
+        amountCents: total,
+        occurrenceDate: occDate,
+        categoryId: catId,
+        feeAssigned: hasFee,
+      ),
+      SmsSplitAllocationModel(
+        id: 'split-2',
+        type: SmsSplitAllocationType.personalExpense,
+        amountCents: 0,
+        occurrenceDate: occDate,
+        categoryId: catId,
+        feeAssigned: false,
+      ),
+    ];
+  }
+
+  static ({
+    List<SmsSplitAllocationModel> allocations,
+    bool finalPortionManualOverride,
+  }) recalculateSplitPortionsOnAmountEdit({
+    required List<SmsSplitAllocationModel> allocations,
+    required int editedIndex,
+    required int newAmountCents,
+    required int targetTotalCents,
+    required bool finalPortionManualOverride,
+  }) {
+    if (editedIndex < 0 || editedIndex >= allocations.length) {
+      return (
+        allocations: allocations,
+        finalPortionManualOverride: finalPortionManualOverride,
+      );
+    }
+    final clamped = newAmountCents < 0 ? 0 : newAmountCents;
+    final next = [
+      for (var i = 0; i < allocations.length; i++)
+        i == editedIndex
+            ? allocations[i].copyWith(amountCents: clamped)
+            : allocations[i],
+    ];
+    final lastIdx = next.length - 1;
+    if (editedIndex == lastIdx) {
+      return (
+        allocations: next,
+        finalPortionManualOverride: true,
+      );
+    }
+    if (!finalPortionManualOverride && next.length >= 2) {
+      var othersSum = 0;
+      for (var i = 0; i < next.length - 1; i++) {
+        othersSum += next[i].amountCents < 0 ? 0 : next[i].amountCents;
+      }
+      final remainder = targetTotalCents - othersSum;
+      next[lastIdx] = next[lastIdx].copyWith(
+        amountCents: remainder < 0 ? 0 : remainder,
+      );
+      return (
+        allocations: next,
+        finalPortionManualOverride: false,
+      );
+    }
+    return (
+      allocations: next,
+      finalPortionManualOverride: finalPortionManualOverride,
+    );
+  }
+
+  static String _nextUniqueSplitId(List<SmsSplitAllocationModel> allocations) {
+    var maxIdx = allocations.length;
+    final pattern = RegExp(r'^split-(\d+)$');
+    for (final item in allocations) {
+      final m = pattern.firstMatch(item.id);
+      if (m != null) {
+        final parsed = int.tryParse(m.group(1)!);
+        if (parsed != null && parsed > maxIdx) maxIdx = parsed;
+      }
+    }
+    return 'split-${maxIdx + 1}';
+  }
+
+  static ({
+    List<SmsSplitAllocationModel> allocations,
+    bool finalPortionManualOverride,
+  }) addSmsSplitPortion({
+    required List<SmsSplitAllocationModel> allocations,
+    required int targetTotalCents,
+    String? defaultCategoryId,
+    String? defaultOccurrenceDate,
+    int feeCents = 0,
+    String? nextId,
+  }) {
+    var existingSum = 0;
+    for (final item in allocations) {
+      existingSum += item.amountCents < 0 ? 0 : item.amountCents;
+    }
+    final remainder = targetTotalCents - existingSum;
+    final catId =
+        (defaultCategoryId != null && defaultCategoryId.trim().isNotEmpty)
+            ? defaultCategoryId.trim()
+            : SystemControlAccounts.canonicalDefaultExpenseCategoryId;
+    final occDate =
+        (defaultOccurrenceDate != null && defaultOccurrenceDate.trim().isNotEmpty)
+            ? defaultOccurrenceDate.trim()
+            : null;
+    final resolvedId = (nextId != null && nextId.trim().isNotEmpty)
+        ? nextId.trim()
+        : _nextUniqueSplitId(allocations);
+    final appended = [
+      ...allocations,
+      SmsSplitAllocationModel(
+        id: resolvedId,
+        type: SmsSplitAllocationType.personalExpense,
+        amountCents: remainder < 0 ? 0 : remainder,
+        occurrenceDate: occDate,
+        categoryId: catId,
+      ),
+    ];
+    return (
+      allocations: ensureDefaultSplitFeeAssignment(appended, feeCents),
+      finalPortionManualOverride: false,
+    );
+  }
+
+  static ({
+    List<SmsSplitAllocationModel> allocations,
+    bool finalPortionManualOverride,
+  }) removeSmsSplitPortion({
+    required List<SmsSplitAllocationModel> allocations,
+    required int index,
+    required int targetTotalCents,
+    required bool finalPortionManualOverride,
+    int feeCents = 0,
+  }) {
+    if (allocations.length <= 1 || index < 0 || index >= allocations.length) {
+      return (
+        allocations: allocations,
+        finalPortionManualOverride: finalPortionManualOverride,
+      );
+    }
+    final remaining = <SmsSplitAllocationModel>[
+      for (var i = 0; i < allocations.length; i++)
+        if (i != index) allocations[i],
+    ];
+    if (!finalPortionManualOverride && remaining.length >= 2) {
+      var othersSum = 0;
+      for (var i = 0; i < remaining.length - 1; i++) {
+        othersSum += remaining[i].amountCents < 0 ? 0 : remaining[i].amountCents;
+      }
+      final remainder = targetTotalCents - othersSum;
+      remaining[remaining.length - 1] = remaining.last.copyWith(
+        amountCents: remainder < 0 ? 0 : remainder,
+      );
+    }
+    return (
+      allocations: ensureDefaultSplitFeeAssignment(remaining, feeCents),
+      finalPortionManualOverride: finalPortionManualOverride,
+    );
+  }
+
   /// Validates SMS transaction split allocations in strict integer ETB cents.
-  /// Missing `partyId` on `receivable` portions is intentionally valid
-  /// (saved as an unassigned receivable to identify later).
+  /// - Supports `personal_expense`, `receivable` (optional `partyId`), and `transfer`.
+  /// - When `feeCents > 0`, enforces that **exactly ONE** portion carries `feeAssigned == true`
+  ///   and its gross `amountCents` exceeds `feeCents` so net principal > 0.
   static SmsSplitValidationResult validateSmsSplitAllocations({
     required int originalCents,
     required List<SmsSplitAllocationModel> allocations,
+    int feeCents = 0,
+    String? sourceAccountId,
+    List<AccountModel>? accounts,
     List<TransactionCategoryModel>? categories,
     List<PartyModel>? parties,
   }) {
@@ -2391,10 +2677,16 @@ class FinanceSmsParsers {
     if (originalCents <= 0) {
       errors.add('Original SMS transaction amount must be greater than zero.');
     }
+    if (feeCents < 0) {
+      errors.add('Transfer fee cannot be negative.');
+    }
     if (allocations.isEmpty) {
       errors.add('Add at least one portion to split this transaction.');
     }
 
+    final accountById = accounts != null
+        ? {for (final a in accounts) a.id: a}
+        : const <String, AccountModel>{};
     final categoryById = categories != null
         ? {for (final c in categories) c.id: c}
         : const <String, TransactionCategoryModel>{};
@@ -2403,16 +2695,43 @@ class FinanceSmsParsers {
         : const <String, PartyModel>{};
 
     var allocatedCents = 0;
+    var personalPrincipalCents = 0;
+    var receivablePrincipalCents = 0;
+    var transferPrincipalCents = 0;
+    var feeAssignedCount = 0;
+
     for (var i = 0; i < allocations.length; i++) {
       final item = allocations[i];
       final label = 'Portion ${i + 1}';
-      if (item.amountCents <= 0) {
-        errors.add('$label: amount must be greater than zero.');
-      } else {
+      final validAmount = item.amountCents > 0;
+      if (validAmount) {
         allocatedCents += item.amountCents;
+      } else {
+        errors.add('$label: amount must be greater than zero.');
       }
 
+      final occDate = item.occurrenceDate?.trim();
+      if (occDate != null &&
+          occDate.isNotEmpty &&
+          CalendarDate.tryParse(occDate) == null) {
+        errors.add('$label: date must be YYYY-MM-DD.');
+      }
+
+      final carriesFee = feeCents > 0 && item.feeAssigned;
+      if (carriesFee) {
+        feeAssignedCount += 1;
+        if (validAmount && item.amountCents <= feeCents) {
+          errors.add(
+            '$label: carries the ETB ${(feeCents / 100).toStringAsFixed(2)} fee and must exceed the fee amount.',
+          );
+        }
+      }
+      final netAmt =
+          validAmount ? (item.amountCents - (carriesFee ? feeCents : 0)) : 0;
+      final safeNetAmt = netAmt < 0 ? 0 : netAmt;
+
       if (item.type == SmsSplitAllocationType.personalExpense) {
+        personalPrincipalCents += safeNetAmt;
         final catId = item.categoryId?.trim();
         if (catId == null || catId.isEmpty) {
           errors.add('$label: select an expense category.');
@@ -2428,7 +2747,8 @@ class FinanceSmsParsers {
             );
           }
         }
-      } else {
+      } else if (item.type == SmsSplitAllocationType.receivable) {
+        receivablePrincipalCents += safeNetAmt;
         final partyId = item.partyId?.trim();
         if (partyId != null && partyId.isNotEmpty && parties != null) {
           final party = partyById[partyId];
@@ -2444,6 +2764,40 @@ class FinanceSmsParsers {
             CalendarDate.tryParse(dueDate) == null) {
           errors.add('$label: due date must be YYYY-MM-DD.');
         }
+      } else {
+        transferPrincipalCents += safeNetAmt;
+        final destId = item.destinationAccountId?.trim();
+        if (destId == null || destId.isEmpty) {
+          errors.add('$label: select a destination account for this transfer.');
+        } else if (sourceAccountId != null &&
+            destId == sourceAccountId.trim()) {
+          errors.add(
+            '$label: destination account must differ from the source account.',
+          );
+        } else if (accounts != null) {
+          final destAcc = accountById[destId];
+          final isTransferable = destAcc != null &&
+              !destAcc.isArchived &&
+              destAcc.currencyCode.trim().toUpperCase() == 'ETB' &&
+              destAcc.subType != AccountSubType.receivable &&
+              destAcc.subType != AccountSubType.payable &&
+              (destAcc.type == AccountType.asset ||
+                  (destAcc.type == AccountType.liability &&
+                      destAcc.subType == AccountSubType.creditCard));
+          if (!isTransferable) {
+            errors.add(
+              '$label: destination account must be an active ETB account.',
+            );
+          }
+        }
+      }
+    }
+
+    if (feeCents > 0 && allocations.isNotEmpty) {
+      if (feeAssignedCount == 0) {
+        errors.add('Select which portion covers the bank transfer fee.');
+      } else if (feeAssignedCount > 1) {
+        errors.add('Only one split portion can cover the bank transfer fee.');
       }
     }
 
@@ -2455,7 +2809,7 @@ class FinanceSmsParsers {
         );
       } else if (remainingCents < 0) {
         errors.add(
-          'Allocated total exceeds original amount by ETB ${(-remainingCents / 100).toStringAsFixed(2)}.',
+          'Allocated total exceeds bank deduction by ETB ${(-remainingCents / 100).toStringAsFixed(2)}.',
         );
       }
     }
@@ -2464,10 +2818,17 @@ class FinanceSmsParsers {
       isValid: errors.isEmpty &&
           allocations.isNotEmpty &&
           remainingCents == 0 &&
-          originalCents > 0,
+          originalCents > 0 &&
+          feeCents >= 0,
       originalCents: originalCents,
       allocatedCents: allocatedCents,
       remainingCents: remainingCents,
+      personalPrincipalCents: personalPrincipalCents,
+      receivablePrincipalCents: receivablePrincipalCents,
+      transferPrincipalCents: transferPrincipalCents,
+      feeCents: feeCents < 0 ? 0 : feeCents,
+      totalPersonalExpenseCents:
+          personalPrincipalCents + (feeCents < 0 ? 0 : feeCents),
       errors: errors,
     );
   }

@@ -3432,6 +3432,149 @@ class DoubleEntryEngine {
     return {'entry': entry, 'postings': postings, 'debt': debt};
   }
 
+  /// Independent receivable issuance (e.g. a split SMS portion advanced/lent)
+  /// with optional bank transfer fee borne strictly by the user (`cat-fees`).
+  ///
+  /// Accounting invariant:
+  /// - Friend's receivable (`DebtModel.principalCents`) == `amountCents` (NEVER includes `feeCents`).
+  /// - Source bank asset is credited ONCE for `amountCents + feeCents`.
+  /// - Transfer fee (when > 0) is debited to `feeExpenseAccountId` under `cat-fees`.
+  static ({
+    JournalEntryModel entry,
+    List<PostingModel> postings,
+    DebtModel debt,
+  }) buildDirectReceivableWithFee({
+    required String entryId,
+    required String debtId,
+    String? partyId,
+    required String receivableAccountId,
+    required String sourceAssetAccountId,
+    required int amountCents,
+    int feeCents = 0,
+    String? feeExpenseAccountId,
+    String? feeCategoryId,
+    String? feeNote,
+    required String occurrenceDate,
+    String? movementDate,
+    String? dueDate,
+    required String description,
+    String? note,
+    DateTime? createdAt,
+  }) {
+    if (amountCents <= 0) {
+      throw DoubleEntryValidationError(
+        'Receivable principal must be greater than zero.',
+      );
+    }
+    if (feeCents < 0) {
+      throw DoubleEntryValidationError(
+        'Transaction fee cannot be negative.',
+      );
+    }
+    final occCal = CalendarDate.tryParse(occurrenceDate.trim());
+    if (occCal == null) {
+      throw DoubleEntryValidationError(
+        'Occurrence date must be a valid YYYY-MM-DD date.',
+      );
+    }
+    final movCal = (movementDate != null && movementDate.trim().isNotEmpty)
+        ? CalendarDate.tryParse(movementDate.trim())
+        : occCal;
+    if (movCal == null) {
+      throw DoubleEntryValidationError(
+        'Movement date must be a valid YYYY-MM-DD date.',
+      );
+    }
+    String? cleanDueDate;
+    if (dueDate != null && dueDate.trim().isNotEmpty) {
+      final parsedDue = CalendarDate.tryParse(dueDate.trim());
+      if (parsedDue == null) {
+        throw DoubleEntryValidationError(
+          'Receivable due date must be a valid YYYY-MM-DD date.',
+        );
+      }
+      cleanDueDate = parsedDue.toIsoString();
+    }
+
+    final occIso = occCal.toIsoString();
+    final movIso = movCal.toIsoString();
+    final cleanPartyId =
+        (partyId != null && partyId.trim().isNotEmpty) ? partyId.trim() : null;
+    final cleanNote =
+        (note != null && note.trim().isNotEmpty) ? note.trim() : null;
+
+    final entry = JournalEntryModel(
+      id: entryId,
+      entryType: EntryType.debtIssuance,
+      description: description,
+      occurrenceDate: occIso,
+      createdAt: createdAt,
+    );
+
+    final postings = <PostingModel>[
+      PostingModel(
+        id: '$entryId-dr-rec',
+        entryId: entryId,
+        accountId: receivableAccountId,
+        amountCents: amountCents,
+        direction: PostingDirection.debit,
+        accountMovementDate: movIso,
+        note: cleanNote,
+      ),
+    ];
+
+    if (feeCents > 0) {
+      final resolvedFeeCat =
+          (feeCategoryId != null && feeCategoryId.trim().isNotEmpty)
+              ? feeCategoryId.trim()
+              : SystemControlAccounts.feeCategoryId;
+      final cleanFeeNote = (feeNote != null && feeNote.trim().isNotEmpty)
+          ? feeNote.trim()
+          : 'Bank / transaction fee';
+      postings.add(
+        PostingModel(
+          id: '$entryId-dr-fee',
+          entryId: entryId,
+          accountId: feeExpenseAccountId ?? SystemControlAccounts.expense,
+          amountCents: feeCents,
+          direction: PostingDirection.debit,
+          accountMovementDate: occIso,
+          categoryId: resolvedFeeCat,
+          note: cleanFeeNote,
+        ),
+      );
+    }
+
+    postings.add(
+      PostingModel(
+        id: '$entryId-cr-cash',
+        entryId: entryId,
+        accountId: sourceAssetAccountId,
+        amountCents: amountCents + feeCents,
+        direction: PostingDirection.credit,
+        accountMovementDate: movIso,
+        note: cleanNote,
+      ),
+    );
+
+    validateBalancedEntry(postings);
+
+    final debt = DebtModel(
+      id: debtId,
+      originEntryId: entryId,
+      partyId: cleanPartyId,
+      debtType: DebtType.receivable,
+      principalCents: amountCents,
+      outstandingCents: amountCents,
+      dueDate: cleanDueDate,
+      description: cleanNote,
+      status: DebtStatus.active,
+      createdAt: createdAt,
+    );
+
+    return (entry: entry, postings: postings, debt: debt);
+  }
+
   /// Resolves a legacy category ID alias to its canonical category ID without mutating stored data.
   static String resolveCanonicalCategoryId(String categoryId) {
     final trimmed = categoryId.trim();

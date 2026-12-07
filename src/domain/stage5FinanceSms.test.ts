@@ -644,7 +644,7 @@ describe('STAGE 5 — FINANCE SMS DRAFT FOUNDATION & PROVIDER PARSERS', () => {
       // Ensure rawSmsText & receipt URL are NEVER leaked into ledger entries or postings
       assert.ok(!approvedResult.entry.description.includes('Service charge of ETB'));
       assert.ok(!approvedResult.entry.description.includes('apps.cbe.com.et'));
-      assert.ok(!(approvedResult.simpleTx.description ?? '').includes('Service charge of ETB'));
+      assert.ok(!(approvedResult.simpleTx!.description ?? '').includes('Service charge of ETB'));
 
       // Double approval must fail closed
       assert.throws(() => {
@@ -687,8 +687,8 @@ describe('STAGE 5 — FINANCE SMS DRAFT FOUNDATION & PROVIDER PARSERS', () => {
         accounts,
         categories: [...categories, approvedResult.feeCategoryToAdd!],
       });
-      assert.strictEqual(tbApproval.result.simpleTx.type, 'income');
-      assert.strictEqual(tbApproval.result.simpleTx.amountCents, 300000);
+      assert.strictEqual(tbApproval.result.simpleTx!.type, 'income');
+      assert.strictEqual(tbApproval.result.simpleTx!.amountCents, 300000);
 
       // Outgoing CBE draft approved as Internal Transfer (Liquid -> Vault with fee)
       const xferImport = FinanceSmsService.importSmsMessages({
@@ -749,9 +749,9 @@ describe('STAGE 5 — FINANCE SMS DRAFT FOUNDATION & PROVIDER PARSERS', () => {
         categories: [...categories, approvedResult.feeCategoryToAdd!],
         reservedSavingsCents: 0,
         transactions: [
-          approvedResult.simpleTx,
-          tbApproval.result.simpleTx,
-          xferApproval.result.simpleTx,
+          approvedResult.simpleTx!,
+          tbApproval.result.simpleTx!,
+          xferApproval.result.simpleTx!,
         ],
       });
       const zip = await JSZip.loadAsync(await blob.arrayBuffer());

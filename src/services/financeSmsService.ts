@@ -52,8 +52,11 @@ export interface PendingSmsApprovalIntent {
   version: 1;
   draftId: string;
   entryId: string;
+  entryIds?: string[];
   postingIds: string[];
+  debtIds?: string[];
   simpleTxId: string;
+  simpleTxIds?: string[];
   addedFeeCategoryId?: string;
   previousSavingsGoals?: SharedSavingsGoal[];
   previousDraft: FinanceSmsDraft;
@@ -65,8 +68,11 @@ export interface SmsApprovalRecoveryResult {
   outcome?: 'rolled_back' | 'finalized_completed';
   draftId?: string;
   entryId?: string;
+  entryIds?: string[];
   postingIds?: string[];
+  debtIds?: string[];
   simpleTxId?: string;
+  simpleTxIds?: string[];
   addedFeeCategoryId?: string;
 }
 
@@ -112,16 +118,35 @@ function readStoredArraySafe<T>(
 function isValidPendingIntent(value: unknown): value is PendingSmsApprovalIntent {
   if (!value || typeof value !== 'object') return false;
   const candidate = value as Record<string, unknown>;
+  const hasEntryIds =
+    candidate.entryIds === undefined ||
+    (Array.isArray(candidate.entryIds) &&
+      candidate.entryIds.every((id) => typeof id === 'string' && id.length > 0));
+  const hasDebtIds =
+    candidate.debtIds === undefined ||
+    (Array.isArray(candidate.debtIds) &&
+      candidate.debtIds.every((id) => typeof id === 'string' && id.length > 0));
+  const hasSimpleTxIds =
+    candidate.simpleTxIds === undefined ||
+    (Array.isArray(candidate.simpleTxIds) &&
+      candidate.simpleTxIds.every((id) => typeof id === 'string' && id.length > 0));
+  const hasSimpleTxIdentity =
+    typeof candidate.simpleTxId === 'string' &&
+    (candidate.simpleTxId.length > 0 ||
+      (Array.isArray(candidate.debtIds) && candidate.debtIds.length > 0) ||
+      Array.isArray(candidate.simpleTxIds));
   return (
     candidate.version === 1 &&
     typeof candidate.draftId === 'string' &&
     candidate.draftId.length > 0 &&
     typeof candidate.entryId === 'string' &&
     candidate.entryId.length > 0 &&
+    hasEntryIds &&
+    hasDebtIds &&
+    hasSimpleTxIds &&
     Array.isArray(candidate.postingIds) &&
     candidate.postingIds.every((id) => typeof id === 'string' && id.length > 0) &&
-    typeof candidate.simpleTxId === 'string' &&
-    candidate.simpleTxId.length > 0 &&
+    hasSimpleTxIdentity &&
     Boolean(
       candidate.previousDraft &&
         typeof candidate.previousDraft === 'object' &&
@@ -192,10 +217,23 @@ export class FinanceSmsService {
     }
 
     const intent = parsedIntent;
+    const targetEntryIds =
+      intent.entryIds && intent.entryIds.length > 0 ? intent.entryIds : [intent.entryId];
+    const targetEntryIdSet = new Set(targetEntryIds);
     const postingIdSet = new Set(intent.postingIds);
+    const targetSimpleTxIds =
+      intent.simpleTxIds !== undefined
+        ? intent.simpleTxIds
+        : intent.simpleTxId
+          ? [intent.simpleTxId]
+          : [];
+    const targetSimpleTxIdSet = new Set(targetSimpleTxIds);
+    const targetDebtIds = intent.debtIds ?? [];
+    const targetDebtIdSet = new Set(targetDebtIds);
 
     const storedEntries = readStoredArraySafe<JournalEntry>(store, 'daywell_journal_entries');
     const storedPostings = readStoredArraySafe<Posting>(store, 'daywell_postings');
+    const storedDebts = readStoredArraySafe<Debt>(store, 'daywell_debts');
     const storedFinanceTxs = readStoredArraySafe<SimpleTransaction>(
       store,
       'daywell_finance_transactions'
@@ -206,33 +244,47 @@ export class FinanceSmsService {
       FINANCE_SMS_DRAFTS_STORAGE_KEY
     );
 
-    const hasEntry = storedEntries.items.some((e) => e && e.id === intent.entryId);
+    const hasEntries = targetEntryIds.every((eid) =>
+      storedEntries.items.some((e) => e && e.id === eid)
+    );
     const entryPostings = storedPostings.items.filter(
-      (p) => p && p.entryId === intent.entryId
+      (p) => p && targetEntryIdSet.has(p.entryId)
     );
     const hasAllPostings =
       intent.postingIds.length > 0 &&
       intent.postingIds.every((pid) => entryPostings.some((p) => p.id === pid));
-    const hasFinanceTx = storedFinanceTxs.items.some(
-      (t) => t && (t.id === intent.simpleTxId || t.journalEntryId === intent.entryId)
+    const hasFinanceTxs = targetSimpleTxIds.every((tid) =>
+      storedFinanceTxs.items.some((t) => t && t.id === tid)
     );
-    const hasLegacyTx = storedLegacyTxs.items.some(
-      (t) => t && (t.id === intent.simpleTxId || t.journalEntryId === intent.entryId)
+    const hasLegacyTxs = targetSimpleTxIds.every((tid) =>
+      storedLegacyTxs.items.some((t) => t && t.id === tid)
+    );
+    const hasDebts = targetDebtIds.every((did) =>
+      storedDebts.items.some((d) => d && d.id === did)
     );
     const currentDraft = storedDrafts.items.find((d) => d && d.id === intent.draftId);
     const isDraftApproved = Boolean(
       currentDraft &&
         currentDraft.status === 'approved' &&
-        currentDraft.approvedEntryId === intent.entryId
+        (currentDraft.approvedEntryId === intent.entryId ||
+          targetEntryIds.every((eid) => currentDraft.approvedEntryIds?.includes(eid)))
     );
 
-    if (hasEntry && hasAllPostings && hasFinanceTx && hasLegacyTx && isDraftApproved) {
+    if (
+      hasEntries &&
+      hasAllPostings &&
+      hasFinanceTxs &&
+      hasLegacyTxs &&
+      hasDebts &&
+      isDraftApproved
+    ) {
       clearStorageKey(store, FINANCE_SMS_PENDING_APPROVAL_KEY);
       return {
         recovered: true,
         outcome: 'finalized_completed',
         draftId: intent.draftId,
         entryId: intent.entryId,
+        entryIds: targetEntryIds,
       };
     }
 
@@ -245,6 +297,8 @@ export class FinanceSmsService {
         const needsDraftRestore =
           existingDraft.status !== intent.previousDraft.status ||
           existingDraft.approvedEntryId !== intent.previousDraft.approvedEntryId ||
+          JSON.stringify(existingDraft.approvedEntryIds ?? []) !==
+            JSON.stringify(intent.previousDraft.approvedEntryIds ?? []) ||
           existingDraft.updatedAt !== intent.previousDraft.updatedAt;
         if (needsDraftRestore) {
           const restoredDrafts = [...storedDrafts.items];
@@ -260,7 +314,10 @@ export class FinanceSmsService {
     let cleanedFinanceTxs = storedFinanceTxs.items;
     if (storedFinanceTxs.exists) {
       cleanedFinanceTxs = storedFinanceTxs.items.filter(
-        (t) => t && t.id !== intent.simpleTxId && t.journalEntryId !== intent.entryId
+        (t) =>
+          t &&
+          !targetSimpleTxIdSet.has(t.id) &&
+          !(t.journalEntryId && targetEntryIdSet.has(t.journalEntryId))
       );
       if (cleanedFinanceTxs.length !== storedFinanceTxs.items.length) {
         store.setItem('daywell_finance_transactions', JSON.stringify(cleanedFinanceTxs));
@@ -269,17 +326,30 @@ export class FinanceSmsService {
 
     if (storedLegacyTxs.exists) {
       const cleanedLegacyTxs = storedLegacyTxs.items.filter(
-        (t) => t && t.id !== intent.simpleTxId && t.journalEntryId !== intent.entryId
+        (t) =>
+          t &&
+          !targetSimpleTxIdSet.has(t.id) &&
+          !(t.journalEntryId && targetEntryIdSet.has(t.journalEntryId))
       );
       if (cleanedLegacyTxs.length !== storedLegacyTxs.items.length) {
         store.setItem('daywell_transactions', JSON.stringify(cleanedLegacyTxs));
       }
     }
 
+    if (storedDebts.exists) {
+      const cleanedDebts = storedDebts.items.filter(
+        (d) =>
+          d && !targetDebtIdSet.has(d.id) && !targetEntryIdSet.has(d.originEntryId)
+      );
+      if (cleanedDebts.length !== storedDebts.items.length) {
+        store.setItem('daywell_debts', JSON.stringify(cleanedDebts));
+      }
+    }
+
     let cleanedPostings = storedPostings.items;
     if (storedPostings.exists) {
       cleanedPostings = storedPostings.items.filter(
-        (p) => p && p.entryId !== intent.entryId && !postingIdSet.has(p.id)
+        (p) => p && !targetEntryIdSet.has(p.entryId) && !postingIdSet.has(p.id)
       );
       if (cleanedPostings.length !== storedPostings.items.length) {
         store.setItem('daywell_postings', JSON.stringify(cleanedPostings));
@@ -288,7 +358,7 @@ export class FinanceSmsService {
 
     let cleanedEntries = storedEntries.items;
     if (storedEntries.exists) {
-      cleanedEntries = storedEntries.items.filter((e) => e && e.id !== intent.entryId);
+      cleanedEntries = storedEntries.items.filter((e) => e && !targetEntryIdSet.has(e.id));
       if (cleanedEntries.length !== storedEntries.items.length) {
         store.setItem('daywell_journal_entries', JSON.stringify(cleanedEntries));
       }
@@ -342,8 +412,11 @@ export class FinanceSmsService {
       outcome: 'rolled_back',
       draftId: intent.draftId,
       entryId: intent.entryId,
+      entryIds: targetEntryIds,
       postingIds: intent.postingIds,
+      debtIds: targetDebtIds,
       simpleTxId: intent.simpleTxId,
+      simpleTxIds: targetSimpleTxIds,
       ...(intent.addedFeeCategoryId ? { addedFeeCategoryId: intent.addedFeeCategoryId } : {}),
     };
   }
@@ -755,8 +828,17 @@ export class FinanceSmsService {
       throw new DoubleEntryValidationError(`SMS draft "${params.draftId}" not found.`);
     }
     const current = existing[idx];
+    const effectiveDraftForMatch: FinanceSmsDraft = {
+      ...current,
+      ...(params.principalCentsOverride !== undefined
+        ? { reviewedPrincipalCents: params.principalCentsOverride }
+        : {}),
+      ...(params.feeCentsOverride !== undefined
+        ? { reviewedFeeCents: params.feeCentsOverride }
+        : {}),
+    };
     const matchedApproved = findMatchedApprovedTransferCounterpart({
-      draft: current,
+      draft: effectiveDraftForMatch,
       allDrafts: existing,
       accounts: params.accounts,
       selectedAccountId: params.accountId,
@@ -849,23 +931,43 @@ export class FinanceSmsService {
     savingsGoals: SharedSavingsGoal[];
   } {
     const recovery = this.recoverPendingApproval(params.storage);
+    const rolledBackEntryIds = new Set(
+      recovery.recovered && recovery.outcome === 'rolled_back'
+        ? (recovery.entryIds ?? (recovery.entryId ? [recovery.entryId] : []))
+        : []
+    );
+    const rolledBackPostingIds = new Set(
+      recovery.recovered && recovery.outcome === 'rolled_back'
+        ? (recovery.postingIds ?? [])
+        : []
+    );
+    const rolledBackDebtIds = new Set(
+      recovery.recovered && recovery.outcome === 'rolled_back'
+        ? (recovery.debtIds ?? [])
+        : []
+    );
+    const rolledBackSimpleTxIds = new Set(
+      recovery.recovered && recovery.outcome === 'rolled_back'
+        ? (recovery.simpleTxIds ?? (recovery.simpleTxId ? [recovery.simpleTxId] : []))
+        : []
+    );
     const baseEntries =
-      recovery.recovered && recovery.outcome === 'rolled_back' && recovery.entryId
-        ? params.entries.filter((e) => e.id !== recovery.entryId)
+      rolledBackEntryIds.size > 0
+        ? params.entries.filter((e) => !rolledBackEntryIds.has(e.id))
         : params.entries;
     const basePostings =
-      recovery.recovered && recovery.outcome === 'rolled_back' && recovery.entryId
+      rolledBackEntryIds.size > 0 || rolledBackPostingIds.size > 0
         ? params.postings.filter(
             (p) =>
-              p.entryId !== recovery.entryId &&
-              !(recovery.postingIds?.includes(p.id) ?? false)
+              !rolledBackEntryIds.has(p.entryId) && !rolledBackPostingIds.has(p.id)
           )
         : params.postings;
     const baseSimpleTransactions =
-      recovery.recovered && recovery.outcome === 'rolled_back' && recovery.entryId
+      rolledBackEntryIds.size > 0 || rolledBackSimpleTxIds.size > 0
         ? params.simpleTransactions.filter(
             (t) =>
-              t.id !== recovery.simpleTxId && t.journalEntryId !== recovery.entryId
+              !rolledBackSimpleTxIds.has(t.id) &&
+              !(t.journalEntryId && rolledBackEntryIds.has(t.journalEntryId))
           )
         : params.simpleTransactions;
 
@@ -875,8 +977,17 @@ export class FinanceSmsService {
       throw new DoubleEntryValidationError(`SMS draft "${params.draftId}" not found.`);
     }
     const current = existing[idx];
+    const effectiveDraftForMatch: FinanceSmsDraft = {
+      ...current,
+      ...(params.principalCentsOverride !== undefined
+        ? { reviewedPrincipalCents: params.principalCentsOverride }
+        : {}),
+      ...(params.feeCentsOverride !== undefined
+        ? { reviewedFeeCents: params.feeCentsOverride }
+        : {}),
+    };
     const matchedApproved = findMatchedApprovedTransferCounterpart({
-      draft: current,
+      draft: effectiveDraftForMatch,
       allDrafts: existing,
       accounts: params.accounts,
       entries: baseEntries,
@@ -924,6 +1035,15 @@ export class FinanceSmsService {
       nowIso,
     });
 
+    const baseEntryIdSet = new Set(baseEntries.map((e) => e.id));
+    for (const createdEntry of result.entries) {
+      if (baseEntryIdSet.has(createdEntry.id)) {
+        throw new DoubleEntryValidationError(
+          `Journal entry "${createdEntry.id}" already exists in the ledger.`
+        );
+      }
+    }
+
     const addedFeeCategoryId =
       result.feeCategoryToAdd &&
       !params.categories.some((c) => c.id === result.feeCategoryToAdd!.id)
@@ -932,12 +1052,23 @@ export class FinanceSmsService {
     const nextCategories = addedFeeCategoryId
       ? [...params.categories, result.feeCategoryToAdd!]
       : params.categories;
-    const nextEntries = [result.entry, ...baseEntries];
+    const nextEntries = [...result.entries, ...baseEntries];
     const nextPostings = [...result.postings, ...basePostings];
-    const baseDebts = params.debts ?? [];
+    const rawBaseDebts = params.debts ?? [];
+    const baseDebts =
+      rolledBackEntryIds.size > 0 || rolledBackDebtIds.size > 0
+        ? rawBaseDebts.filter(
+            (d) =>
+              !rolledBackDebtIds.has(d.id) &&
+              !rolledBackEntryIds.has(d.originEntryId)
+          )
+        : rawBaseDebts;
     const nextDebts =
       result.debts.length > 0 ? [...result.debts, ...baseDebts] : baseDebts;
-    const nextSimpleTransactions = [result.simpleTx, ...baseSimpleTransactions];
+    const nextSimpleTransactions =
+      result.simpleTxs.length > 0
+        ? [...result.simpleTxs, ...baseSimpleTransactions]
+        : baseSimpleTransactions;
     const nextSavingsGoals = syncVaultSavingsGoalsV7({
       accounts: params.accounts,
       entries: nextEntries,
@@ -955,7 +1086,9 @@ export class FinanceSmsService {
         ['daywell_categories', JSON.stringify(nextCategories)],
         ['daywell_journal_entries', JSON.stringify(nextEntries)],
         ['daywell_postings', JSON.stringify(nextPostings)],
-        ...(result.debts.length > 0
+        ...(result.debts.length > 0 ||
+        rolledBackDebtIds.size > 0 ||
+        rolledBackEntryIds.size > 0
           ? ([['daywell_debts', JSON.stringify(nextDebts)]] as Array<[string, string]>)
           : []),
         ['daywell_finance_transactions', JSON.stringify(nextSimpleTransactions)],
@@ -974,8 +1107,11 @@ export class FinanceSmsService {
         version: 1,
         draftId: current.id,
         entryId: result.entry.id,
+        entryIds: result.entries.map((e) => e.id),
         postingIds: result.postings.map((p) => p.id),
-        simpleTxId: result.simpleTx.id,
+        ...(result.debts.length > 0 ? { debtIds: result.debts.map((d) => d.id) } : {}),
+        simpleTxId: result.simpleTx?.id ?? '',
+        simpleTxIds: result.simpleTxs.map((t) => t.id),
         ...(addedFeeCategoryId ? { addedFeeCategoryId } : {}),
         ...(savingsGoalsChanged ? { previousSavingsGoals: params.savingsGoals } : {}),
         previousDraft: current,

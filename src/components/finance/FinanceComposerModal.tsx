@@ -570,7 +570,7 @@ export function FinanceComposerModal({
                   {formatCurrencyCents(parsedFeeCents, 'ETB')}
                 </span>
                 <span className="font-semibold font-mono tabular-nums text-[var(--dw-text-primary)]">
-                  Total bank deduction:{' '}
+                  Total deduction:{' '}
                   {formatCurrencyCents(principalCents + parsedFeeCents, 'ETB')}
                 </span>
               </div>

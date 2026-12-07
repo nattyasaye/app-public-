@@ -12,17 +12,15 @@ import {
   assertEtbPostingAccounts,
   buildDirectExpense,
   buildDirectIncome,
-  buildMultiAllocationSplitExpense,
+  buildDirectReceivableWithFee,
   buildTransfer,
   Debt,
   DEFAULT_EXPENSE_CATEGORIES,
   DoubleEntryValidationError,
   JournalEntry,
-  MultiAllocationSplitItem,
   Party,
   Posting,
   SimpleTransaction,
-  SplitAllocationTreatment,
   TransactionCategory,
 } from './doubleEntryFinance';
 import { getAccountSubType, isActiveVerifiedEtbAccount } from './financeV7Engine';
@@ -75,14 +73,43 @@ export interface FinanceSmsDraft {
   /** Optional saved split allocation portions prior to explicit approval (never posted until Approve). */
   reviewedSplitAllocations?: SmsSplitAllocation[];
   approvedEntryId?: string;
+  /** All independent journal entry IDs created when an SMS is split across N transactions. */
+  approvedEntryIds?: string[];
   /** Local-only raw SMS text for review/troubleshooting; excluded from portable backups & exports. */
   rawSmsText: string;
   createdAt: string;
   updatedAt: string;
 }
 
-export type SmsSplitAllocationType = SplitAllocationTreatment;
-export type SmsSplitAllocation = MultiAllocationSplitItem;
+export function getApprovedSmsEntryIds(draft: Pick<FinanceSmsDraft, 'approvedEntryId' | 'approvedEntryIds'>): string[] {
+  const ids = (draft.approvedEntryIds ?? []).map((id) => id.trim()).filter(Boolean);
+  if (ids.length > 0) return Array.from(new Set(ids));
+  const single = draft.approvedEntryId?.trim();
+  return single ? [single] : [];
+}
+
+export type SmsSplitAllocationType = 'personal_expense' | 'receivable' | 'transfer';
+
+export interface SmsSplitAllocation {
+  id: string;
+  type: SmsSplitAllocationType;
+  /** Strictly positive integer minor units (1 ETB = 100 cents). */
+  amountCents: number;
+  /** Independent canonical YYYY-MM-DD date for this resulting transaction. */
+  occurrenceDate?: string;
+  /** Required for `personal_expense` portions. */
+  categoryId?: string;
+  /** Optional for `receivable` portions; omit/undefined for unassigned receivables. */
+  partyId?: string;
+  /** Optional canonical YYYY-MM-DD due date for `receivable` portions. */
+  dueDate?: string;
+  /** Required for `transfer` portions; distinct active ETB transferable account. */
+  destinationAccountId?: string;
+  /** Optional human-readable label for this resulting transaction. */
+  description?: string;
+  /** Marks the single portion that absorbs the SMS transfer fee when `feeCents > 0`. */
+  feeAssigned?: boolean;
+}
 
 export interface SmsSplitValidationResult {
   ok: boolean;
@@ -90,27 +117,243 @@ export interface SmsSplitValidationResult {
   originalCents: number;
   allocatedCents: number;
   remainingCents: number;
+  personalPrincipalCents: number;
+  receivablePrincipalCents: number;
+  transferPrincipalCents: number;
+  feeCents: number;
+  totalPersonalExpenseCents: number;
+}
+
+export function ensureDefaultSplitFeeAssignment(
+  allocations: SmsSplitAllocation[],
+  feeCents: number
+): SmsSplitAllocation[] {
+  if (!Number.isInteger(feeCents) || feeCents <= 0) {
+    return allocations.map((item) => {
+      if (!item.feeAssigned) return item;
+      const copy = { ...item };
+      delete copy.feeAssigned;
+      return copy;
+    });
+  }
+  if (allocations.length === 0) return allocations;
+
+  const assignedIndices = allocations
+    .map((item, idx) => (item.feeAssigned ? idx : -1))
+    .filter((idx) => idx >= 0);
+
+  let chosenIdx: number;
+  if (assignedIndices.length === 1) {
+    chosenIdx = assignedIndices[0];
+  } else if (assignedIndices.length > 1) {
+    chosenIdx = assignedIndices[0];
+  } else {
+    const firstExpenseIdx = allocations.findIndex((item) => item.type === 'personal_expense');
+    chosenIdx = firstExpenseIdx >= 0 ? firstExpenseIdx : 0;
+  }
+
+  return allocations.map((item, idx) => {
+    if (idx === chosenIdx) {
+      return item.feeAssigned ? item : { ...item, feeAssigned: true };
+    }
+    if (!item.feeAssigned) return item;
+    const copy = { ...item };
+    delete copy.feeAssigned;
+    return copy;
+  });
+}
+
+export function initializeSmsSplitAllocations(params: {
+  totalAmountCents: number;
+  defaultCategoryId?: string;
+  defaultOccurrenceDate?: string;
+  feeCents?: number;
+}): SmsSplitAllocation[] {
+  const total = Math.max(0, Math.trunc(params.totalAmountCents));
+  const categoryId = params.defaultCategoryId?.trim() || 'cat-other-exp';
+  const occDate = params.defaultOccurrenceDate?.trim() || undefined;
+  const hasFee = (params.feeCents ?? 0) > 0;
+  return [
+    {
+      id: 'split-1',
+      type: 'personal_expense',
+      amountCents: total,
+      categoryId,
+      ...(occDate ? { occurrenceDate: occDate } : {}),
+      ...(hasFee ? { feeAssigned: true } : {}),
+    },
+    {
+      id: 'split-2',
+      type: 'personal_expense',
+      amountCents: 0,
+      categoryId,
+      ...(occDate ? { occurrenceDate: occDate } : {}),
+    },
+  ];
+}
+
+export function recalculateSplitPortionsOnAmountEdit(params: {
+  allocations: SmsSplitAllocation[];
+  editedIndex: number;
+  newAmountCents: number;
+  targetTotalCents: number;
+  finalPortionManualOverride: boolean;
+}): {
+  allocations: SmsSplitAllocation[];
+  finalPortionManualOverride: boolean;
+} {
+  const { allocations, editedIndex, targetTotalCents } = params;
+  if (editedIndex < 0 || editedIndex >= allocations.length) {
+    return {
+      allocations,
+      finalPortionManualOverride: params.finalPortionManualOverride,
+    };
+  }
+
+  const clampedAmount = Math.max(0, Math.trunc(params.newAmountCents));
+  const next = allocations.map((item, idx) =>
+    idx === editedIndex ? { ...item, amountCents: clampedAmount } : item
+  );
+
+  const lastIdx = next.length - 1;
+  if (editedIndex === lastIdx) {
+    return {
+      allocations: next,
+      finalPortionManualOverride: true,
+    };
+  }
+
+  if (!params.finalPortionManualOverride && next.length >= 2) {
+    const othersSum = next.reduce(
+      (sum, item, idx) => (idx === lastIdx ? sum : sum + Math.max(0, item.amountCents)),
+      0
+    );
+    const remainder = Math.max(0, Math.trunc(targetTotalCents) - othersSum);
+    next[lastIdx] = { ...next[lastIdx], amountCents: remainder };
+    return {
+      allocations: next,
+      finalPortionManualOverride: false,
+    };
+  }
+
+  return {
+    allocations: next,
+    finalPortionManualOverride: params.finalPortionManualOverride,
+  };
+}
+
+function nextUniqueSplitId(allocations: SmsSplitAllocation[]): string {
+  let maxIdx = allocations.length;
+  for (const item of allocations) {
+    const m = /^split-(\d+)$/.exec(item.id);
+    if (m) {
+      const n = Number(m[1]);
+      if (Number.isFinite(n) && n > maxIdx) maxIdx = n;
+    }
+  }
+  return `split-${maxIdx + 1}`;
+}
+
+export function addSmsSplitPortion(params: {
+  allocations: SmsSplitAllocation[];
+  targetTotalCents: number;
+  defaultCategoryId?: string;
+  defaultOccurrenceDate?: string;
+  feeCents?: number;
+  nextId?: string;
+}): {
+  allocations: SmsSplitAllocation[];
+  finalPortionManualOverride: boolean;
+} {
+  const existingSum = params.allocations.reduce(
+    (sum, item) => sum + Math.max(0, item.amountCents),
+    0
+  );
+  const remainder = Math.max(0, Math.trunc(params.targetTotalCents) - existingSum);
+  const categoryId = params.defaultCategoryId?.trim() || 'cat-other-exp';
+  const occDate = params.defaultOccurrenceDate?.trim() || undefined;
+  const id = params.nextId?.trim() || nextUniqueSplitId(params.allocations);
+  const appended: SmsSplitAllocation[] = [
+    ...params.allocations,
+    {
+      id,
+      type: 'personal_expense',
+      amountCents: remainder,
+      categoryId,
+      ...(occDate ? { occurrenceDate: occDate } : {}),
+    },
+  ];
+  return {
+    allocations: ensureDefaultSplitFeeAssignment(appended, params.feeCents ?? 0),
+    finalPortionManualOverride: false,
+  };
+}
+
+export function removeSmsSplitPortion(params: {
+  allocations: SmsSplitAllocation[];
+  index: number;
+  targetTotalCents: number;
+  finalPortionManualOverride: boolean;
+  feeCents?: number;
+}): {
+  allocations: SmsSplitAllocation[];
+  finalPortionManualOverride: boolean;
+} {
+  if (params.allocations.length <= 1) {
+    return {
+      allocations: params.allocations,
+      finalPortionManualOverride: params.finalPortionManualOverride,
+    };
+  }
+  if (params.index < 0 || params.index >= params.allocations.length) {
+    return {
+      allocations: params.allocations,
+      finalPortionManualOverride: params.finalPortionManualOverride,
+    };
+  }
+  const remaining = params.allocations.filter((_, idx) => idx !== params.index);
+  if (!params.finalPortionManualOverride && remaining.length >= 2) {
+    const lastIdx = remaining.length - 1;
+    const othersSum = remaining.reduce(
+      (sum, item, idx) => (idx === lastIdx ? sum : sum + Math.max(0, item.amountCents)),
+      0
+    );
+    remaining[lastIdx] = {
+      ...remaining[lastIdx],
+      amountCents: Math.max(0, Math.trunc(params.targetTotalCents) - othersSum),
+    };
+  }
+  return {
+    allocations: ensureDefaultSplitFeeAssignment(remaining, params.feeCents ?? 0),
+    finalPortionManualOverride: params.finalPortionManualOverride,
+  };
 }
 
 /**
- * Validates an optional flexible split allocation list against an SMS draft's
- * original integer `principalCents`.
+ * Validates flexible split allocation portions against an SMS draft's
+ * total bank outflow (`originalCents` = principal + fee, or principal when fee is 0).
  *
  * Rules:
  * - Only positive integer allocations (`amountCents > 0`).
- * - `personal_expense` requires an existing non-archived expense category.
+ * - Optional per-portion `occurrenceDate` must be a valid canonical `YYYY-MM-DD`.
+ * - `personal_expense` requires an active expense category.
  * - `receivable` may omit `partyId` (unassigned receivable without a fake person).
- *   If `partyId` is provided and `parties` context is supplied, it must be an active party.
- * - Optional `dueDate` on `receivable` must be a valid canonical `YYYY-MM-DD`.
+ * - `transfer` requires an active ETB transferable `destinationAccountId` distinct from `sourceAccountId`.
+ * - When `feeCents > 0`, **exactly ONE** portion must carry `feeAssigned === true`,
+ *   and its `amountCents` must exceed `feeCents` so net principal > 0.
  * - Sum of allocations must equal `originalCents` exactly.
  */
 export function validateSmsSplitAllocations(params: {
   originalCents: number;
   allocations: SmsSplitAllocation[];
+  feeCents?: number;
+  sourceAccountId?: string;
+  accounts?: Account[];
   categories?: TransactionCategory[];
   parties?: Party[];
 }): SmsSplitValidationResult {
   const originalCents = params.originalCents;
+  const feeCents = params.feeCents ?? 0;
   if (!Number.isInteger(originalCents) || originalCents <= 0) {
     return {
       ok: false,
@@ -118,25 +361,72 @@ export function validateSmsSplitAllocations(params: {
       originalCents: 0,
       allocatedCents: 0,
       remainingCents: 0,
+      personalPrincipalCents: 0,
+      receivablePrincipalCents: 0,
+      transferPrincipalCents: 0,
+      feeCents: Math.max(0, feeCents),
+      totalPersonalExpenseCents: Math.max(0, feeCents),
     };
   }
+  if (!Number.isInteger(feeCents) || feeCents < 0) {
+    return {
+      ok: false,
+      error: 'Transfer fee must be a non-negative integer ETB amount.',
+      originalCents,
+      allocatedCents: 0,
+      remainingCents: originalCents,
+      personalPrincipalCents: 0,
+      receivablePrincipalCents: 0,
+      transferPrincipalCents: 0,
+      feeCents: 0,
+      totalPersonalExpenseCents: 0,
+    };
+  }
+
   const items = params.allocations ?? [];
   let allocatedCents = 0;
+  let personalPrincipalCents = 0;
+  let receivablePrincipalCents = 0;
+  let transferPrincipalCents = 0;
+  let feeAssignedCount = 0;
   let firstError: string | undefined;
 
   for (let i = 0; i < items.length; i += 1) {
     const item = items[i];
     const amt = item.amountCents;
-    if (Number.isInteger(amt) && amt > 0) {
+    const isValidAmt = Number.isInteger(amt) && amt > 0;
+    if (isValidAmt) {
       allocatedCents += amt;
     } else if (!firstError) {
       firstError = `Portion #${i + 1} must be greater than 0.00 ETB.`;
     }
-    if (item.type !== 'personal_expense' && item.type !== 'receivable') {
+
+    const occ = item.occurrenceDate?.trim();
+    if (occ && !CalendarDate.tryParse(occ) && !firstError) {
+      firstError = `Date for portion #${i + 1} must be YYYY-MM-DD.`;
+    }
+
+    const carriesFee = feeCents > 0 && item.feeAssigned === true;
+    if (carriesFee) {
+      feeAssignedCount += 1;
+      if (isValidAmt && amt <= feeCents && !firstError) {
+        firstError = `Portion #${i + 1} carries the ${(feeCents / 100).toFixed(2)} ETB fee and must be greater than the fee amount.`;
+      }
+    }
+
+    const netAmt = isValidAmt ? Math.max(0, amt - (carriesFee ? feeCents : 0)) : 0;
+
+    if (
+      item.type !== 'personal_expense' &&
+      item.type !== 'receivable' &&
+      item.type !== 'transfer'
+    ) {
       if (!firstError) firstError = `Portion #${i + 1} has an invalid type.`;
       continue;
     }
+
     if (item.type === 'personal_expense') {
+      personalPrincipalCents += netAmt;
       const catId = item.categoryId?.trim();
       if (!catId) {
         if (!firstError) firstError = `Select an expense category for portion #${i + 1}.`;
@@ -148,7 +438,8 @@ export function validateSmsSplitAllocations(params: {
           }
         }
       }
-    } else {
+    } else if (item.type === 'receivable') {
+      receivablePrincipalCents += netAmt;
       const partyId = item.partyId?.trim();
       if (partyId && params.parties && params.parties.length > 0) {
         const party = params.parties.find((p) => p.id === partyId);
@@ -164,10 +455,43 @@ export function validateSmsSplitAllocations(params: {
           firstError = `Due date for portion #${i + 1} must be YYYY-MM-DD.`;
         }
       }
+    } else {
+      transferPrincipalCents += netAmt;
+      const destId = item.destinationAccountId?.trim();
+      if (!destId) {
+        if (!firstError) {
+          firstError = `Select a destination account for transfer portion #${i + 1}.`;
+        }
+      } else if (params.sourceAccountId && destId === params.sourceAccountId.trim()) {
+        if (!firstError) {
+          firstError = `Transfer portion #${i + 1} destination must differ from the source account.`;
+        }
+      } else if (params.accounts && params.accounts.length > 0) {
+        const destAcc = params.accounts.find((a) => a.id === destId);
+        const sub = destAcc ? getAccountSubType(destAcc) : undefined;
+        const isTransferable =
+          destAcc &&
+          isActiveVerifiedEtbAccount(destAcc) &&
+          ((destAcc.type === 'asset' && sub !== 'receivable') ||
+            (destAcc.type === 'liability' && sub === 'credit_card'));
+        if (!isTransferable && !firstError) {
+          firstError = `Transfer portion #${i + 1} destination must be an active ETB account.`;
+        }
+      }
+    }
+  }
+
+  if (feeCents > 0 && items.length > 0 && !firstError) {
+    if (feeAssignedCount === 0) {
+      firstError = 'Select which portion covers the bank transfer fee.';
+    } else if (feeAssignedCount > 1) {
+      firstError = 'Only one split portion can cover the bank transfer fee.';
     }
   }
 
   const remainingCents = originalCents - allocatedCents;
+  const totalPersonalExpenseCents = personalPrincipalCents + feeCents;
+
   if (items.length === 0) {
     return {
       ok: false,
@@ -175,10 +499,26 @@ export function validateSmsSplitAllocations(params: {
       originalCents,
       allocatedCents: 0,
       remainingCents: originalCents,
+      personalPrincipalCents: 0,
+      receivablePrincipalCents: 0,
+      transferPrincipalCents: 0,
+      feeCents,
+      totalPersonalExpenseCents: feeCents,
     };
   }
   if (firstError) {
-    return { ok: false, error: firstError, originalCents, allocatedCents, remainingCents };
+    return {
+      ok: false,
+      error: firstError,
+      originalCents,
+      allocatedCents,
+      remainingCents,
+      personalPrincipalCents,
+      receivablePrincipalCents,
+      transferPrincipalCents,
+      feeCents,
+      totalPersonalExpenseCents,
+    };
   }
   if (remainingCents > 0) {
     return {
@@ -187,18 +527,38 @@ export function validateSmsSplitAllocations(params: {
       originalCents,
       allocatedCents,
       remainingCents,
+      personalPrincipalCents,
+      receivablePrincipalCents,
+      transferPrincipalCents,
+      feeCents,
+      totalPersonalExpenseCents,
     };
   }
   if (remainingCents < 0) {
     return {
       ok: false,
-      error: `Allocations exceed the original amount by ${(Math.abs(remainingCents) / 100).toFixed(2)} ETB.`,
+      error: `Allocations exceed the bank deduction by ${(Math.abs(remainingCents) / 100).toFixed(2)} ETB.`,
       originalCents,
       allocatedCents,
       remainingCents,
+      personalPrincipalCents,
+      receivablePrincipalCents,
+      transferPrincipalCents,
+      feeCents,
+      totalPersonalExpenseCents,
     };
   }
-  return { ok: true, originalCents, allocatedCents, remainingCents: 0 };
+  return {
+    ok: true,
+    originalCents,
+    allocatedCents,
+    remainingCents: 0,
+    personalPrincipalCents,
+    receivablePrincipalCents,
+    transferPrincipalCents,
+    feeCents,
+    totalPersonalExpenseCents,
+  };
 }
 
 export interface SmsParseOutcome {
@@ -1671,17 +2031,19 @@ export function parseTelebirrSms(
     const isDateEstimated = !parsedDt && Boolean(options.isReceivedAtEstimated);
 
     const serviceFeeMatch =
-      /(?:the\s+)?service\s+fee\s+(?:is|of)\s+ETB\s+([0-9,]+(?:\.[0-9]{1,2})?)/i.exec(trimmed);
+      /(?:the\s+)?(?:service|transfer)\s+(?:fee|charge)\s*(?::|is|of)\s*(?:ETB\s*)?([0-9,]+(?:\.[0-9]{1,2})?)/i.exec(
+        trimmed
+      );
     const vatMatch =
-      /(?:\d+(?:\.\d+)?%\s+)?VAT(?:\s+on\s+(?:the\s+)?service\s+fee)?\s+(?:is|of)\s+ETB\s+([0-9,]+(?:\.[0-9]{1,2})?)/i.exec(
+      /(?:\d+(?:\.\d+)?%\s+)?VAT(?:\s*\(\s*\d+(?:\.\d+)?%\s*\))?(?:\s+on\s+(?:the\s+)?(?:service|transfer)\s+(?:fee|charge))?\s*(?::|is|of)\s*(?:ETB\s*)?([0-9,]+(?:\.[0-9]{1,2})?)/i.exec(
         trimmed
       );
     const totalPaidMatch =
-      /(?:with\s+)?(?:the\s+)?total(?:\s+(?:paid|deducted|amount))?(?:\s+is|\s+of)\s+ETB\s+([0-9,]+(?:\.[0-9]{1,2})?)/i.exec(
+      /(?:with\s+(?:(?:the|a)\s+)?)?(?:the\s+)?total(?:\s+(?:paid|deducted|amount))?\s*(?::|is|of)\s*(?:ETB\s*)?([0-9,]+(?:\.[0-9]{1,2})?)/i.exec(
         trimmed
       );
     const balanceMatch =
-      /your\s+current\s+(?:E-Money\s+Account\s+)?balance\s+is\s+ETB\s+([0-9,]+(?:\.[0-9]{1,2})?)/i.exec(
+      /your\s+current\s+(?:E-Money\s+Account\s+)?balance\s*(?::|is)\s*(?:ETB\s*)?([0-9,]+(?:\.[0-9]{1,2})?)/i.exec(
         trimmed
       );
 
@@ -2103,11 +2465,88 @@ export function effectiveDraftOutflowCents(draft: FinanceSmsDraft): number {
   return effectiveDraftPrincipalCents(draft) + effectiveDraftFeeCents(draft);
 }
 
+const SMS_FEE_INCLUSIVE_CUE_RE =
+  /(?:including\s+(?:a\s+)?(?:(?:service|transfer)\s+)?(?:charge|fee)|(?:service|transfer)\s+(?:charge|fee)\s+included)/i;
+
+const SMS_EXPLICIT_TOTAL_RE =
+  /(?:with\s+(?:(?:the|a)\s+)?total(?:\s+(?:paid|deducted|amount))?|(?:the\s+)?total(?:\s+(?:paid|deducted|amount))?)\s*(?::|is|of)\s*(?:ETB\s*)?([0-9,]+(?:\.[0-9]{1,2})?)/i;
+
+const SMS_OUTGOING_HEADLINE_RE =
+  /(?:was\s+debited\s+with|has\s+been\s+debited\s+with|(?:have\s+(?:successfully\s+)?)?(?:transferred|paid))\s+ETB\s+([0-9,]+(?:\.[0-9]{1,2})?)/i;
+
+export function hasSmsFeeInclusiveCue(rawSmsText: string): boolean {
+  return SMS_FEE_INCLUSIVE_CUE_RE.test(rawSmsText.trim());
+}
+
+export function extractExplicitSmsReportedTotalCents(rawSmsText: string): number | undefined {
+  const m = SMS_EXPLICIT_TOTAL_RE.exec(rawSmsText.trim());
+  if (!m?.[1]) return undefined;
+  return parseSmsAmountToCents(m[1]) ?? undefined;
+}
+
+export function extractOutgoingSmsHeadlineCents(rawSmsText: string): number | undefined {
+  const m = SMS_OUTGOING_HEADLINE_RE.exec(rawSmsText.trim());
+  if (!m?.[1]) return undefined;
+  return parseSmsAmountToCents(m[1]) ?? undefined;
+}
+
 export function smsOriginalDeductionCents(draft: FinanceSmsDraft): number {
   if (draft.totalAmountCents !== undefined && draft.totalAmountCents > 0) {
     return draft.totalAmountCents;
   }
   return draft.principalCents + totalDraftFeesCents(draft);
+}
+
+/**
+ * Resolves the SMS bank deduction base used when the user toggles
+ * "Fee included in SMS amount". If the parser synthesized `totalAmountCents`
+ * as `principal + fees` without an explicit reported total or fee-inclusive
+ * cue in the SMS body, the SMS headline amount itself (`draft.principalCents`)
+ * is the actual base deduction from which fees should be separated.
+ */
+export function resolveFeeIncludedBaseCents(draft: FinanceSmsDraft): number {
+  const parsedFees = totalDraftFeesCents(draft);
+  const explicitTotal = extractExplicitSmsReportedTotalCents(draft.rawSmsText);
+  const hasCue = hasSmsFeeInclusiveCue(draft.rawSmsText);
+  const headlineCents = extractOutgoingSmsHeadlineCents(draft.rawSmsText);
+  if (
+    parsedFees > 0 &&
+    explicitTotal === undefined &&
+    !hasCue &&
+    headlineCents !== undefined &&
+    headlineCents === draft.principalCents &&
+    draft.totalAmountCents === draft.principalCents + parsedFees
+  ) {
+    return draft.principalCents;
+  }
+  return smsOriginalDeductionCents(draft);
+}
+
+export function wasParsedFeeIncluded(draft: FinanceSmsDraft): boolean {
+  const parsedFees = totalDraftFeesCents(draft);
+  if (parsedFees <= 0 || draft.principalCents <= 0) return false;
+  if (hasSmsFeeInclusiveCue(draft.rawSmsText)) return true;
+  const explicitTotal = extractExplicitSmsReportedTotalCents(draft.rawSmsText);
+  const headlineCents = extractOutgoingSmsHeadlineCents(draft.rawSmsText);
+  return (
+    explicitTotal !== undefined &&
+    headlineCents !== undefined &&
+    explicitTotal === headlineCents &&
+    draft.principalCents === headlineCents - parsedFees
+  );
+}
+
+export function shouldInitialFeeIncludedInSmsAmount(draft: FinanceSmsDraft): boolean {
+  const effectiveFee = effectiveDraftFeeCents(draft);
+  const effectivePrincipal = effectiveDraftPrincipalCents(draft);
+  const baseTotal = resolveFeeIncludedBaseCents(draft);
+  if (draft.reviewedPrincipalCents !== undefined || draft.reviewedFeeCents !== undefined) {
+    return (
+      effectivePrincipal + effectiveFee === baseTotal &&
+      (effectivePrincipal < draft.principalCents || wasParsedFeeIncluded(draft))
+    );
+  }
+  return wasParsedFeeIncluded(draft);
 }
 
 export function resolveReviewedFeeAndPrincipal(params: {
@@ -2134,8 +2573,8 @@ export function resolveReviewedFeeAndPrincipal(params: {
       error: 'Transfer fee must be 0.00 ETB or greater.',
     };
   }
-  const baseTotal = smsOriginalDeductionCents(params.draft);
-  if (params.feeIncludedInSmsAmount && feeCents > 0) {
+  const baseTotal = resolveFeeIncludedBaseCents(params.draft);
+  if (params.feeIncludedInSmsAmount) {
     const principalCents = baseTotal - feeCents;
     if (principalCents <= 0) {
       return {
@@ -2178,25 +2617,19 @@ function resolveDebitFeesAndPrincipal(
   mismatchNote?: string;
 } {
   const serviceChargeMatch =
-    /(?:the\s+)?(?:transfer|service)\s+(?:charge|fee)\s+(?:of|is|:)\s*(?:ETB\s*)?([0-9,]+(?:\.[0-9]{1,2})?)/i.exec(
+    /(?:the\s+)?(?:transfer|service)\s+(?:charge|fee)\s*(?::|is|of)\s*(?:ETB\s*)?([0-9,]+(?:\.[0-9]{1,2})?)/i.exec(
       trimmed
     );
   const vatMatch =
-    /(?:\d+(?:\.\d+)?%\s+)?VAT(?:\s*\(\s*\d+(?:\.\d+)?%\s*\))?(?:\s+on\s+(?:the\s+)?(?:service|transfer)\s+(?:charge|fee))?\s+(?:of|is|:)\s*(?:ETB\s*)?([0-9,]+(?:\.[0-9]{1,2})?)/i.exec(
+    /(?:\d+(?:\.\d+)?%\s+)?VAT(?:\s*\(\s*\d+(?:\.\d+)?%\s*\))?(?:\s+on\s+(?:the\s+)?(?:service|transfer)\s+(?:charge|fee))?\s*(?::|is|of)\s*(?:ETB\s*)?([0-9,]+(?:\.[0-9]{1,2})?)/i.exec(
       trimmed
     );
   const disasterMatch =
-    /Disaster\s+Recovery(?:\s+Fund)?(?:\s*\(\s*\d+(?:\.\d+)?%\s*\))?\s+(?:of|is|:)\s*(?:ETB\s*)?([0-9,]+(?:\.[0-9]{1,2})?)/i.exec(
+    /Disaster\s+Recovery(?:\s+Fund)?(?:\s*\(\s*\d+(?:\.\d+)?%\s*\))?\s*(?::|is|of)\s*(?:ETB\s*)?([0-9,]+(?:\.[0-9]{1,2})?)/i.exec(
       trimmed
     );
-  const totalMatch =
-    /(?:with\s+(?:the\s+)?total(?:\s+(?:paid|deducted|amount))?|(?:the\s+)?total\s+(?:paid|deducted|amount))(?:\s+of|\s+is|:)\s*(?:ETB\s*)?([0-9,]+(?:\.[0-9]{1,2})?)/i.exec(
-      trimmed
-    );
-  const hasFeeInclusiveCue =
-    /(?:including\s+(?:a\s+)?(?:(?:service|transfer)\s+)?(?:charge|fee)|(?:service|transfer)\s+(?:charge|fee)\s+included)/i.test(
-      trimmed
-    );
+  const totalMatch = SMS_EXPLICIT_TOTAL_RE.exec(trimmed);
+  const hasFeeInclusiveCue = SMS_FEE_INCLUSIVE_CUE_RE.test(trimmed);
 
   const serviceFeeCents = serviceChargeMatch?.[1]
     ? (parseSmsAmountToCents(serviceChargeMatch[1]) ?? 0)
@@ -2596,9 +3029,11 @@ export interface SmsDraftApprovalInput {
 export interface SmsDraftApprovalBuildResult {
   updatedDraft: FinanceSmsDraft;
   entry: JournalEntry;
+  entries: JournalEntry[];
   postings: Posting[];
   debts: Debt[];
-  simpleTx: SimpleTransaction;
+  simpleTx?: SimpleTransaction;
+  simpleTxs: SimpleTransaction[];
   feeCategoryToAdd?: TransactionCategory;
 }
 
@@ -2727,10 +3162,10 @@ export function buildApprovedSmsLedgerEntry(
     };
   }
 
-  let entry: JournalEntry;
-  let postings: Posting[];
-  let debts: Debt[] = [];
-  let simpleTx: SimpleTransaction;
+  const entries: JournalEntry[] = [];
+  const postings: Posting[] = [];
+  const debts: Debt[] = [];
+  const simpleTxs: SimpleTransaction[] = [];
   let updatedCategoryId: string | undefined = input.categoryId;
   const hasSplit = Boolean(input.splitAllocations && input.splitAllocations.length > 0);
   if (hasSplit && input.finalType !== 'expense') {
@@ -2771,11 +3206,12 @@ export function buildApprovedSmsLedgerEntry(
       feeExpenseAccountId: feesCents > 0 ? SYSTEM_CONTROL_ACCOUNT_IDS.expense : undefined,
       feeCategoryId: effectiveFeeCategoryId,
     });
-    entry = {
+    const entry: JournalEntry = {
       ...built.entry,
       legacySourceTxId: `tx-${input.entryId}`,
     };
-    postings =
+    entries.push(entry);
+    const annotatedPostings =
       feesCents > 0
         ? built.postings.map((p) =>
             p.id.endsWith('-dr-fee') || p.id.endsWith('-post-dr-fee')
@@ -2789,7 +3225,8 @@ export function buildApprovedSmsLedgerEntry(
               : p
           )
         : built.postings;
-    simpleTx = {
+    postings.push(...annotatedPostings);
+    simpleTxs.push({
       id: `tx-${input.entryId}`,
       type: 'transfer',
       amountCents: effectivePrincipalCents,
@@ -2801,7 +3238,7 @@ export function buildApprovedSmsLedgerEntry(
       createdAt: nowIso,
       updatedAt: nowIso,
       journalEntryId: input.entryId,
-    };
+    });
     updatedCategoryId = undefined;
   } else if (input.finalType === 'income') {
     assertEtbPostingAccounts({
@@ -2823,12 +3260,12 @@ export function buildApprovedSmsLedgerEntry(
       movementDate: movementIso,
       description: formattedDesc,
     });
-    entry = {
+    entries.push({
       ...built.entry,
       legacySourceTxId: `tx-${input.entryId}`,
-    };
-    postings = built.postings;
-    simpleTx = {
+    });
+    postings.push(...built.postings);
+    simpleTxs.push({
       id: `tx-${input.entryId}`,
       type: 'income',
       amountCents: effectivePrincipalCents,
@@ -2840,7 +3277,7 @@ export function buildApprovedSmsLedgerEntry(
       createdAt: nowIso,
       updatedAt: nowIso,
       journalEntryId: input.entryId,
-    };
+    });
   } else if (hasSplit) {
     assertEtbPostingAccounts({
       accounts: input.accounts,
@@ -2848,9 +3285,14 @@ export function buildApprovedSmsLedgerEntry(
       roleLabels: ['Paid account'],
     });
     assertSpendableEtbAccount(primaryAcc, 'Paid account');
+
+    const targetOutflowCents = effectivePrincipalCents + feesCents;
     const splitCheck = validateSmsSplitAllocations({
-      originalCents: effectivePrincipalCents,
+      originalCents: targetOutflowCents,
+      feeCents: feesCents,
       allocations: input.splitAllocations!,
+      sourceAccountId: input.accountId,
+      accounts: input.accounts,
       categories: input.categories,
       parties: input.parties,
     });
@@ -2860,49 +3302,147 @@ export function buildApprovedSmsLedgerEntry(
       );
     }
 
-    const built = buildMultiAllocationSplitExpense({
-      entryId: input.entryId,
-      paidAssetAccountId: input.accountId,
-      expenseAccountId: SYSTEM_CONTROL_ACCOUNT_IDS.expense,
-      receivableAccountId: SYSTEM_CONTROL_ACCOUNT_IDS.receivable,
-      allocations: input.splitAllocations!,
-      expectedTotalPrincipalCents: effectivePrincipalCents,
-      feeCents: feesCents,
-      feeExpenseAccountId: feesCents > 0 ? SYSTEM_CONTROL_ACCOUNT_IDS.expense : undefined,
-      feeCategoryId: effectiveFeeCategoryId,
-      feeNote:
-        feesCents > 0
-          ? formatSmsFeeBreakdownNote(effectiveDraftForNote, 'Bank / transaction fee')
-          : undefined,
-      occurrenceDate: occurrenceIso,
-      movementDate: movementIso,
-      description: formattedDesc,
-      nowIso,
-    });
-    entry = {
-      ...built.entry,
-      legacySourceTxId: `tx-${input.entryId}`,
-    };
-    postings = built.postings;
-    debts = built.debts;
-    const firstExpCat = input.splitAllocations!.find(
-      (a) => a.type === 'personal_expense' && a.categoryId?.trim()
-    )?.categoryId?.trim();
-    const mirrorCatId = firstExpCat || input.categoryId?.trim() || 'cat-other-exp';
-    updatedCategoryId = mirrorCatId;
-    simpleTx = {
-      id: `tx-${input.entryId}`,
-      type: 'expense',
-      amountCents: effectivePrincipalCents,
-      accountId: input.accountId,
-      categoryId: mirrorCatId,
-      description: formattedDesc,
-      payee: cleanPayee,
-      transactionDate: occurrenceIso,
-      createdAt: nowIso,
-      updatedAt: nowIso,
-      journalEntryId: input.entryId,
-    };
+    const portions = input.splitAllocations!;
+    const feeNoteText =
+      feesCents > 0
+        ? formatSmsFeeBreakdownNote(effectiveDraftForNote, 'Bank / transaction fee')
+        : undefined;
+
+    for (let i = 0; i < portions.length; i += 1) {
+      const portion = portions[i];
+      const portionEntryId =
+        portions.length === 1 ? input.entryId : `${input.entryId}-p${i + 1}`;
+      const portionOccIso = portion.occurrenceDate?.trim()
+        ? CalendarDate.tryParse(portion.occurrenceDate.trim())!.toIsoString()
+        : occurrenceIso;
+      const portionFeeCents = feesCents > 0 && portion.feeAssigned ? feesCents : 0;
+      const netPrincipalCents = portion.amountCents - portionFeeCents;
+      const portionDesc = portion.description?.trim() || formattedDesc;
+
+      if (portion.type === 'personal_expense') {
+        const portionCatId = portion.categoryId!.trim();
+        const built = buildDirectExpense({
+          id: portionEntryId,
+          assetAccountId: input.accountId,
+          expenseAccountId: SYSTEM_CONTROL_ACCOUNT_IDS.expense,
+          categoryId: portionCatId,
+          amountCents: netPrincipalCents,
+          feeCents: portionFeeCents,
+          feeExpenseAccountId:
+            portionFeeCents > 0 ? SYSTEM_CONTROL_ACCOUNT_IDS.expense : undefined,
+          feeCategoryId: portionFeeCents > 0 ? effectiveFeeCategoryId : undefined,
+          occurrenceDate: portionOccIso,
+          movementDate: movementIso,
+          description: portionDesc,
+          note: portion.description?.trim() || undefined,
+        });
+        entries.push({
+          ...built.entry,
+          legacySourceTxId: `tx-${portionEntryId}`,
+        });
+        postings.push(
+          ...(portionFeeCents > 0
+            ? built.postings.map((p) =>
+                p.id.endsWith('-dr-fee') || p.id.endsWith('-post-dr-fee')
+                  ? { ...p, note: feeNoteText || p.note }
+                  : p
+              )
+            : built.postings)
+        );
+        simpleTxs.push({
+          id: `tx-${portionEntryId}`,
+          type: 'expense',
+          amountCents: netPrincipalCents,
+          accountId: input.accountId,
+          categoryId: portionCatId,
+          description: portionDesc,
+          payee: cleanPayee,
+          transactionDate: portionOccIso,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+          journalEntryId: portionEntryId,
+        });
+      } else if (portion.type === 'receivable') {
+        const built = buildDirectReceivableWithFee({
+          entryId: portionEntryId,
+          debtId: `debt-${portionEntryId}`,
+          partyId: portion.partyId?.trim() || undefined,
+          receivableAccountId: SYSTEM_CONTROL_ACCOUNT_IDS.receivable,
+          sourceAssetAccountId: input.accountId,
+          amountCents: netPrincipalCents,
+          feeCents: portionFeeCents,
+          feeExpenseAccountId:
+            portionFeeCents > 0 ? SYSTEM_CONTROL_ACCOUNT_IDS.expense : undefined,
+          feeCategoryId: portionFeeCents > 0 ? effectiveFeeCategoryId : undefined,
+          feeNote: feeNoteText,
+          occurrenceDate: portionOccIso,
+          movementDate: movementIso,
+          dueDate: portion.dueDate?.trim() || undefined,
+          description: portionDesc,
+          note: portion.description?.trim() || undefined,
+          nowIso,
+        });
+        entries.push(built.entry);
+        postings.push(...built.postings);
+        debts.push(built.debt);
+      } else {
+        const destAccId = portion.destinationAccountId!.trim();
+        assertEtbPostingAccounts({
+          accounts: input.accounts,
+          accountIds: [input.accountId, destAccId],
+          roleLabels: ['Source account', 'Destination account'],
+        });
+        assertTransferableEtbAccount(
+          accountById.get(destAccId),
+          'Destination account'
+        );
+        const built = buildTransfer({
+          id: portionEntryId,
+          fromAssetAccountId: input.accountId,
+          toAssetAccountId: destAccId,
+          amountCents: netPrincipalCents,
+          date: portionOccIso,
+          movementDate: movementIso,
+          description: portionDesc,
+          transferFeeCents: portionFeeCents,
+          feeExpenseAccountId:
+            portionFeeCents > 0 ? SYSTEM_CONTROL_ACCOUNT_IDS.expense : undefined,
+          feeCategoryId: portionFeeCents > 0 ? effectiveFeeCategoryId : undefined,
+          note: portion.description?.trim() || undefined,
+        });
+        entries.push({
+          ...built.entry,
+          legacySourceTxId: `tx-${portionEntryId}`,
+        });
+        postings.push(
+          ...(portionFeeCents > 0
+            ? built.postings.map((p) =>
+                p.id.endsWith('-dr-fee') || p.id.endsWith('-post-dr-fee')
+                  ? { ...p, note: feeNoteText || p.note }
+                  : p
+              )
+            : built.postings)
+        );
+        simpleTxs.push({
+          id: `tx-${portionEntryId}`,
+          type: 'transfer',
+          amountCents: netPrincipalCents,
+          accountId: input.accountId,
+          destinationAccountId: destAccId,
+          categoryId: portionFeeCents > 0 ? effectiveFeeCategoryId : undefined,
+          description: portionDesc,
+          transactionDate: portionOccIso,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+          journalEntryId: portionEntryId,
+        });
+      }
+    }
+
+    const firstExpCat = portions
+      .find((a) => a.type === 'personal_expense' && a.categoryId?.trim())
+      ?.categoryId?.trim();
+    updatedCategoryId = firstExpCat || input.categoryId?.trim() || 'cat-other-exp';
   } else {
     assertEtbPostingAccounts({
       accounts: input.accounts,
@@ -2926,12 +3466,12 @@ export function buildApprovedSmsLedgerEntry(
       movementDate: movementIso,
       description: formattedDesc,
     });
-    entry = {
+    entries.push({
       ...built.entry,
       legacySourceTxId: `tx-${input.entryId}`,
-    };
-    postings =
-      feesCents > 0
+    });
+    postings.push(
+      ...(feesCents > 0
         ? built.postings.map((p) =>
             p.id.endsWith('-dr-fee') || p.id.endsWith('-post-dr-fee')
               ? {
@@ -2943,8 +3483,9 @@ export function buildApprovedSmsLedgerEntry(
                 }
               : p
           )
-        : built.postings;
-    simpleTx = {
+        : built.postings)
+    );
+    simpleTxs.push({
       id: `tx-${input.entryId}`,
       type: 'expense',
       amountCents: effectivePrincipalCents,
@@ -2956,9 +3497,11 @@ export function buildApprovedSmsLedgerEntry(
       createdAt: nowIso,
       updatedAt: nowIso,
       journalEntryId: input.entryId,
-    };
+    });
   }
 
+  const primaryEntry = entries[0];
+  const entryIds = entries.map((e) => e.id);
   const updatedDraft: FinanceSmsDraft = {
     ...draft,
     suggestedType: input.finalType,
@@ -2973,16 +3516,19 @@ export function buildApprovedSmsLedgerEntry(
     ...(effectiveFeeCategoryId ? { reviewedFeeCategoryId: effectiveFeeCategoryId } : {}),
     ...(hasSplit ? { reviewedSplitAllocations: input.splitAllocations } : {}),
     status: 'approved',
-    approvedEntryId: entry.id,
+    approvedEntryId: primaryEntry.id,
+    approvedEntryIds: entryIds,
     updatedAt: nowIso,
   };
 
   return {
     updatedDraft,
-    entry,
+    entry: primaryEntry,
+    entries,
     postings,
     debts,
-    simpleTx,
+    ...(simpleTxs[0] ? { simpleTx: simpleTxs[0] } : {}),
+    simpleTxs,
     ...(feeCategoryToAdd ? { feeCategoryToAdd } : {}),
   };
 }

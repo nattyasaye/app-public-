@@ -12,6 +12,7 @@ import {
   effectiveDraftFeeCents,
   effectiveDraftPrincipalCents,
   FinanceSmsDraft,
+  getApprovedSmsEntryIds,
   SMS_PROVIDER_LABELS,
   suggestTransferDestinationAccount,
 } from './financeSms';
@@ -462,7 +463,8 @@ export function findMatchedApprovedTransferCounterpart(params: {
     if (other.id === draft.id) continue;
     if (other.status !== 'approved' || other.isNonLedgerNotice) continue;
     if (other.suggestedType !== 'transfer') continue;
-    const approvedEntryId = other.approvedEntryId?.trim();
+    const approvedIds = getApprovedSmsEntryIds(other);
+    const approvedEntryId = approvedIds[0];
     if (!approvedEntryId) continue;
     if (effectiveDraftPrincipalCents(other) !== effectiveDraftPrincipalCents(draft)) continue;
     if (!areDraftsWithin48Hours(draft, other)) continue;
@@ -651,9 +653,13 @@ export function classifySmsDraftReviewIssues(params: {
       }
       if (effectiveDraftPrincipalCents(other) !== effectivePrincipal) return false;
       if (!areDraftsWithin48Hours(draft, other)) return false;
-      if (other.status === 'approved' && other.approvedEntryId && params.entries) {
-        const linked = params.entries.find((e) => e.id === other.approvedEntryId);
-        if (linked?.isVoided) {
+      const otherEntryIds = getApprovedSmsEntryIds(other);
+      if (other.status === 'approved' && otherEntryIds.length > 0 && params.entries) {
+        const hasActiveEntry = otherEntryIds.some((eid) => {
+          const linked = params.entries!.find((e) => e.id === eid);
+          return linked && !linked.isVoided;
+        });
+        if (!hasActiveEntry) {
           return false;
         }
       }

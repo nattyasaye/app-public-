@@ -35,6 +35,7 @@ class _DraftEditState {
   String description;
   String payee;
   List<SmsSplitAllocationModel>? splitAllocations;
+  bool finalPortionManualOverride;
 
   _DraftEditState({
     required this.finalType,
@@ -48,6 +49,7 @@ class _DraftEditState {
     required this.description,
     required this.payee,
     this.splitAllocations,
+    this.finalPortionManualOverride = false,
   });
 
   bool get isSplitActive =>
@@ -69,6 +71,7 @@ class _DraftEditState {
     String? payee,
     List<SmsSplitAllocationModel>? splitAllocations,
     bool clearSplitAllocations = false,
+    bool? finalPortionManualOverride,
   }) {
     return _DraftEditState(
       finalType: finalType ?? this.finalType,
@@ -87,6 +90,9 @@ class _DraftEditState {
       splitAllocations: clearSplitAllocations
           ? null
           : (splitAllocations ?? this.splitAllocations),
+      finalPortionManualOverride: clearSplitAllocations
+          ? false
+          : (finalPortionManualOverride ?? this.finalPortionManualOverride),
     );
   }
 }
@@ -151,6 +157,7 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
   String? _editingDraftId;
   _DraftEditState? _workingEdit;
   int _editSessionNonce = 0;
+  int _finalPortionSyncNonce = 0;
   String? _confirmDuplicateDraftId;
   bool _isBusy = false;
 
@@ -258,11 +265,19 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
         : null;
 
     final effectiveFeeCents = draft.effectiveFeeCents;
-    final effectivePrincipalCents = draft.effectivePrincipalCents;
-    final smsOriginalTotalCents = draft.smsOriginalDeductionCents;
-    final feeIncludedInSmsAmount = draft.reviewedPrincipalCents != null &&
-        effectivePrincipalCents < draft.principalCents &&
-        effectivePrincipalCents + effectiveFeeCents == smsOriginalTotalCents;
+    final feeIncludedInSmsAmount =
+        FinanceSmsParsers.shouldInitialFeeIncludedInSmsAmount(draft);
+    final savedSplits = finalType == SmsSuggestedTransactionType.expense &&
+            draft.reviewedSplitAllocations != null &&
+            draft.reviewedSplitAllocations!.isNotEmpty
+        ? FinanceSmsParsers.ensureDefaultSplitFeeAssignment(
+            draft.reviewedSplitAllocations!,
+            effectiveFeeCents,
+          )
+        : null;
+    final targetTotalOnLoad = draft.effectivePrincipalCents + effectiveFeeCents;
+    final savedTotal =
+        savedSplits?.fold<int>(0, (sum, s) => sum + s.amountCents) ?? 0;
 
     return _DraftEditState(
       finalType: finalType,
@@ -279,10 +294,47 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
       description: draft.reviewedDescription ??
           FinanceSmsParsers.buildDefaultDraftDescription(draft),
       payee: draft.reviewedPayee ?? (draft.counterpartyName ?? ''),
-      splitAllocations: draft.reviewedSplitAllocations != null
-          ? List<SmsSplitAllocationModel>.from(draft.reviewedSplitAllocations!)
-          : null,
+      splitAllocations: savedSplits,
+      finalPortionManualOverride: savedSplits != null &&
+          savedSplits.length >= 2 &&
+          savedTotal != targetTotalOnLoad,
     );
+  }
+
+  _DraftEditState _syncSplitWithDraftAmounts(
+    FinanceSmsDraftModel draft,
+    _DraftEditState nextState,
+  ) {
+    if (!nextState.isSplitActive ||
+        nextState.splitAllocations == null ||
+        nextState.splitAllocations!.isEmpty) {
+      return nextState;
+    }
+    final resolved = _resolveEditFeeAndPrincipal(draft, nextState);
+    if (!resolved.valid) return nextState;
+    var synced = FinanceSmsParsers.ensureDefaultSplitFeeAssignment(
+      nextState.splitAllocations!,
+      resolved.feeCents,
+    );
+    if (!nextState.finalPortionManualOverride && synced.length >= 2) {
+      final lastIdx = synced.length - 1;
+      var othersSum = 0;
+      for (var i = 0; i < lastIdx; i++) {
+        othersSum += synced[i].amountCents < 0 ? 0 : synced[i].amountCents;
+      }
+      final rem = resolved.totalOutflowCents - othersSum;
+      final clampedRem = rem < 0 ? 0 : rem;
+      if (synced[lastIdx].amountCents != clampedRem) {
+        synced = [
+          for (var i = 0; i < synced.length; i++)
+            i == lastIdx
+                ? synced[i].copyWith(amountCents: clampedRem)
+                : synced[i],
+        ];
+        _finalPortionSyncNonce++;
+      }
+    }
+    return nextState.copyWith(splitAllocations: synced);
   }
 
   ({
@@ -362,6 +414,7 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
       _draftErrors.remove(draft.id);
       _editingDraftId = draft.id;
       _editSessionNonce++;
+      _finalPortionSyncNonce = 0;
       _workingEdit = _buildEffectiveDraftValues(
         draft,
         allAccounts: allAccounts,
@@ -522,9 +575,11 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
               : null,
       clearReviewedPrincipalCents:
           resolvedAmounts.principalCents == draft.principalCents,
-      reviewedFeeCents:
-          feesCents != draft.totalFeesCents ? feesCents : null,
-      clearReviewedFeeCents: feesCents == draft.totalFeesCents,
+      reviewedFeeCents: (feesCents != draft.totalFeesCents || draft.hasAmountMismatch)
+          ? feesCents
+          : null,
+      clearReviewedFeeCents:
+          feesCents == draft.totalFeesCents && !draft.hasAmountMismatch,
       reviewedOccurrenceDateIso: values.occurrenceDate.toIsoString(),
       reviewedDescription: cleanDesc,
       reviewedPayee: includePayee ? cleanPayee : null,
@@ -590,12 +645,18 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
     final activeSplit = selectedType == SmsSuggestedTransactionType.expense &&
             values.splitAllocations != null &&
             values.splitAllocations!.isNotEmpty
-        ? values.splitAllocations
+        ? FinanceSmsParsers.ensureDefaultSplitFeeAssignment(
+            values.splitAllocations!,
+            resolvedAmounts.feeCents,
+          )
         : null;
     if (activeSplit != null) {
       final splitCheck = FinanceSmsParsers.validateSmsSplitAllocations(
-        originalCents: resolvedAmounts.principalCents,
+        originalCents: resolvedAmounts.totalOutflowCents,
+        feeCents: resolvedAmounts.feeCents,
         allocations: activeSplit,
+        sourceAccountId: values.accountId,
+        accounts: liveState.accounts,
         categories: liveState.categories,
         parties: liveState.parties,
       );
@@ -609,7 +670,10 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
 
     final matchedApproved =
         FinanceReconciliationHelper.findMatchedApprovedTransferCounterpart(
-      draft: draft,
+      draft: draft.copyWith(
+        reviewedPrincipalCents: resolvedAmounts.principalCents,
+        reviewedFeeCents: resolvedAmounts.feeCents,
+      ),
       allDrafts: liveState.smsDrafts,
       accounts: liveState.accounts,
       entries: liveState.journalEntries,
@@ -684,6 +748,12 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
               'Transfer saved (${FinanceUiFormatters.formatEtbCents(resolvedAmounts.principalCents)}). Matching $otherLabel alert is still in Inbox.',
           counterpartIgnoreDraftId: counterpart.id,
           counterpartIgnoreLabel: 'Ignore $otherLabel alert',
+        );
+      } else if (activeSplit != null && activeSplit.length > 1) {
+        _actionBanner = _InSheetActionBanner(
+          tone: DaywellStatusTone.success,
+          message:
+              'Saved ${activeSplit.length} ${draft.provider.displayName} transactions (${FinanceUiFormatters.formatEtbCents(resolvedAmounts.totalOutflowCents)}).',
         );
       } else {
         final typeLabel = switch (selectedType) {
@@ -1489,7 +1559,8 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
     final totalReportedCents = resolvedAmounts.valid
         ? resolvedAmounts.totalOutflowCents
         : draft.effectiveTotalOutflowCents;
-    final smsOriginalTotalCents = draft.smsOriginalDeductionCents;
+    final smsOriginalTotalCents =
+        FinanceSmsParsers.resolveFeeIncludedBaseCents(draft);
 
     final pool = working.finalType == SmsSuggestedTransactionType.transfer
         ? transferableAccounts
@@ -1528,7 +1599,10 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
     final liveState = widget.controller.state;
     final matchedApprovedInEdit =
         FinanceReconciliationHelper.findMatchedApprovedTransferCounterpart(
-      draft: draft,
+      draft: draft.copyWith(
+        reviewedPrincipalCents: effPrincipalCents,
+        reviewedFeeCents: feesCents,
+      ),
       allDrafts: liveState.smsDrafts,
       accounts: allAccounts,
       entries: liveState.journalEntries,
@@ -1694,11 +1768,20 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                 } else {
                   nextDest = latest.destinationAccountId;
                 }
+                final cleanedSplits = latest.splitAllocations
+                    ?.map(
+                      (row) => row.type == SmsSplitAllocationType.transfer &&
+                              row.destinationAccountId == val
+                          ? row.copyWith(clearDestinationAccountId: true)
+                          : row,
+                    )
+                    .toList(growable: false);
                 _workingEdit = latest.copyWith(
                   accountId: val,
                   clearAccountId: val == null || val.trim().isEmpty,
                   destinationAccountId: nextDest,
                   clearDestinationAccountId: nextDest == null,
+                  splitAllocations: cleanedSplits,
                 );
               });
             },
@@ -1757,7 +1840,10 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
               onChanged: (val) {
                 setState(() {
                   final latest = _workingEdit ?? working;
-                  _workingEdit = latest.copyWith(feeInput: val);
+                  _workingEdit = _syncSplitWithDraftAmounts(
+                    draft,
+                    latest.copyWith(feeInput: val),
+                  );
                   _draftErrors.remove(draft.id);
                 });
               },
@@ -1792,8 +1878,11 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                 onChanged: (checked) {
                   setState(() {
                     final latest = _workingEdit ?? working;
-                    _workingEdit = latest.copyWith(
-                      feeIncludedInSmsAmount: checked ?? false,
+                    _workingEdit = _syncSplitWithDraftAmounts(
+                      draft,
+                      latest.copyWith(
+                        feeIncludedInSmsAmount: checked ?? false,
+                      ),
                     );
                     _draftErrors.remove(draft.id);
                   });
@@ -1918,39 +2007,40 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
               final activeParties = widget.controller.state.parties
                   .where((p) => !p.isArchived)
                   .toList(growable: false);
-              final currentSplit = working.splitAllocations;
+              final currentSplitRaw = working.splitAllocations;
+              final currentSplit = currentSplitRaw != null
+                  ? FinanceSmsParsers.ensureDefaultSplitFeeAssignment(
+                      currentSplitRaw,
+                      feesCents,
+                    )
+                  : null;
               final splitValidation = currentSplit != null
                   ? FinanceSmsParsers.validateSmsSplitAllocations(
-                      originalCents: effPrincipalCents,
+                      originalCents: totalReportedCents,
+                      feeCents: feesCents,
                       allocations: currentSplit,
+                      sourceAccountId: working.accountId,
+                      accounts: allAccounts,
                       categories: widget.controller.state.categories,
                       parties: widget.controller.state.parties,
                     )
                   : null;
-              final personalSubtotalCents = (currentSplit ?? const [])
-                  .where(
-                    (a) =>
-                        a.type == SmsSplitAllocationType.personalExpense &&
-                        a.amountCents > 0,
-                  )
-                  .fold<int>(0, (sum, a) => sum + a.amountCents);
-              final receivableSubtotalCents = (currentSplit ?? const [])
-                  .where(
-                    (a) =>
-                        a.type == SmsSplitAllocationType.receivable &&
-                        a.amountCents > 0,
-                  )
-                  .fold<int>(0, (sum, a) => sum + a.amountCents);
               List<SmsSplitAllocationModel> readLatestSplit() =>
                   List<SmsSplitAllocationModel>.from(
                     (_workingEdit ?? working).splitAllocations ??
                         currentSplit ??
                         const <SmsSplitAllocationModel>[],
                   );
-              void updateSplitRows(List<SmsSplitAllocationModel> nextRows) {
+              void updateSplitState(
+                List<SmsSplitAllocationModel> nextRows, {
+                bool? finalPortionManualOverride,
+              }) {
                 setState(() {
                   final latest = _workingEdit ?? working;
-                  _workingEdit = latest.copyWith(splitAllocations: nextRows);
+                  _workingEdit = latest.copyWith(
+                    splitAllocations: nextRows,
+                    finalPortionManualOverride: finalPortionManualOverride,
+                  );
                   _draftErrors.remove(draft.id);
                 });
               }
@@ -1999,7 +2089,7 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                   if (rowIndex < rows.length) {
                     rows[rowIndex] =
                         rows[rowIndex].copyWith(partyId: created.id);
-                    updateSplitRows(rows);
+                    updateSplitState(rows);
                   }
                 }
               }
@@ -2012,7 +2102,7 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                       child: Text(
                         currentSplit != null
                             ? 'Split portions (${currentSplit.length})'
-                            : 'Optional: divide across categories or people',
+                            : 'Split into independent expenses, receivables, or transfers',
                         style: textTheme.bodySmall?.copyWith(
                           color: semantic.textSecondary,
                           fontWeight:
@@ -2045,19 +2135,21 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                                       (categoryItems.isNotEmpty
                                           ? categoryItems.first.value
                                           : fallbackCat);
+                                  final initialized = FinanceSmsParsers
+                                      .initializeSmsSplitAllocations(
+                                    totalAmountCents: totalReportedCents,
+                                    defaultCategoryId: defaultCat,
+                                    defaultOccurrenceDate:
+                                        latest.occurrenceDate.toIsoString(),
+                                    feeCents: feesCents,
+                                  );
                                   _workingEdit = latest.copyWith(
-                                    splitAllocations: <SmsSplitAllocationModel>[
-                                      SmsSplitAllocationModel(
-                                        id: 'split-1',
-                                        type: SmsSplitAllocationType
-                                            .personalExpense,
-                                        amountCents: effPrincipalCents,
-                                        categoryId: defaultCat,
-                                      ),
-                                    ],
+                                    splitAllocations: initialized,
+                                    finalPortionManualOverride: false,
                                   );
                                 }
                                 _editSessionNonce++;
+                                _finalPortionSyncNonce = 0;
                                 _draftErrors.remove(draft.id);
                               });
                             },
@@ -2072,7 +2164,7 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                     children: [
                       DaywellStatusBadge(
                         label:
-                            'Principal: ${FinanceUiFormatters.formatCurrencyCents(splitValidation.originalCents)}',
+                            'Total: ${FinanceUiFormatters.formatCurrencyCents(splitValidation.originalCents)}',
                         tone: DaywellStatusTone.info,
                         showIcon: false,
                       ),
@@ -2085,8 +2177,9 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                         showIcon: false,
                       ),
                       DaywellStatusBadge(
-                        label:
-                            'Remaining: ${FinanceUiFormatters.formatCurrencyCents(splitValidation.remainingCents)}',
+                        label: splitValidation.remainingCents < 0
+                            ? 'Excess: ${FinanceUiFormatters.formatCurrencyCents(-splitValidation.remainingCents)}'
+                            : 'Remaining: ${FinanceUiFormatters.formatCurrencyCents(splitValidation.remainingCents)}',
                         tone: splitValidation.remainingCents == 0
                             ? DaywellStatusTone.success
                             : DaywellStatusTone.error,
@@ -2096,219 +2189,449 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                   ),
                   const SizedBox(height: SharedDesignTokens.spacingSm),
                   for (var idx = 0; idx < currentSplit.length; idx++) ...[
-                    DaywellCard(
-                      padding:
-                          const EdgeInsets.all(SharedDesignTokens.spacingSm),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    Builder(
+                      builder: (_) {
+                        final row = currentSplit[idx];
+                        final isFinalRow = idx == currentSplit.length - 1;
+                        final showAutoTag = isFinalRow &&
+                            currentSplit.length >= 2 &&
+                            !working.finalPortionManualOverride;
+                        final rowDateParsed = (row.occurrenceDate != null &&
+                                row.occurrenceDate!.trim().isNotEmpty)
+                            ? CalendarDate.tryParse(row.occurrenceDate!.trim())
+                            : null;
+                        final rowDate =
+                            rowDateParsed ?? working.occurrenceDate;
+                        final carriesFee = feesCents > 0 && row.feeAssigned;
+                        final netRowCents = row.amountCents - feesCents;
+                        final amtKey = isFinalRow
+                            ? ValueKey(
+                                '${draft.id}-split-amt-${row.id}-$_editSessionNonce-$_finalPortionSyncNonce',
+                              )
+                            : ValueKey(
+                                '${draft.id}-split-amt-${row.id}-$_editSessionNonce',
+                              );
+                        return DaywellCard(
+                          padding:
+                              const EdgeInsets.all(SharedDesignTokens.spacingSm),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              Text(
-                                'Portion ${idx + 1}',
-                                style: textTheme.labelMedium?.copyWith(
-                                  fontWeight: FontWeight.bold,
-                                ),
+                              Row(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Text(
+                                    'Portion ${idx + 1}${showAutoTag ? ' · Auto remainder' : ''}',
+                                    style: textTheme.labelMedium?.copyWith(
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                  if (currentSplit.length > 1)
+                                    DaywellButton(
+                                      label: 'Remove',
+                                      variant: DaywellButtonVariant.text,
+                                      size: DaywellButtonSize.compact,
+                                      onPressed: () {
+                                        final latest = _workingEdit ?? working;
+                                        final res = FinanceSmsParsers
+                                            .removeSmsSplitPortion(
+                                          allocations: readLatestSplit(),
+                                          index: idx,
+                                          targetTotalCents: totalReportedCents,
+                                          finalPortionManualOverride: latest
+                                              .finalPortionManualOverride,
+                                          feeCents: feesCents,
+                                        );
+                                        _editSessionNonce++;
+                                        updateSplitState(
+                                          res.allocations,
+                                          finalPortionManualOverride:
+                                              res.finalPortionManualOverride,
+                                        );
+                                      },
+                                    ),
+                                ],
                               ),
-                              if (currentSplit.length > 1)
-                                DaywellButton(
-                                  label: 'Remove',
-                                  variant: DaywellButtonVariant.text,
-                                  size: DaywellButtonSize.compact,
-                                  onPressed: () {
+                              const SizedBox(
+                                  height: SharedDesignTokens.spacingXs),
+                              DaywellDropdownField<SmsSplitAllocationType>(
+                                label: 'Type',
+                                value: row.type,
+                                items: const [
+                                  DropdownMenuItem(
+                                    value:
+                                        SmsSplitAllocationType.personalExpense,
+                                    child: Text('Personal expense'),
+                                  ),
+                                  DropdownMenuItem(
+                                    value: SmsSplitAllocationType.receivable,
+                                    child: Text('Money to collect'),
+                                  ),
+                                  DropdownMenuItem(
+                                    value: SmsSplitAllocationType.transfer,
+                                    child: Text('Account transfer'),
+                                  ),
+                                ],
+                                onChanged: (nextType) {
+                                  if (nextType == null) return;
+                                  final rows = readLatestSplit();
+                                  final latest = _workingEdit ?? working;
+                                  final defaultCat = latest.categoryId ??
+                                      (categoryItems.isNotEmpty
+                                          ? categoryItems.first.value
+                                          : SystemControlAccounts
+                                              .canonicalDefaultExpenseCategoryId);
+                                  if (nextType ==
+                                      SmsSplitAllocationType.personalExpense) {
+                                    rows[idx] = rows[idx].copyWith(
+                                      type: nextType,
+                                      categoryId: rows[idx].categoryId ??
+                                          defaultCat,
+                                      clearPartyId: true,
+                                      clearDueDate: true,
+                                      clearDestinationAccountId: true,
+                                    );
+                                  } else if (nextType ==
+                                      SmsSplitAllocationType.transfer) {
+                                    final currentDest =
+                                        rows[idx].destinationAccountId;
+                                    final validExistingDest =
+                                        currentDest != null &&
+                                            destAccounts.any(
+                                              (a) => a.id == currentDest,
+                                            );
+                                    final nextDest = validExistingDest
+                                        ? currentDest
+                                        : (destAccounts.isNotEmpty
+                                            ? destAccounts.first.id
+                                            : null);
+                                    rows[idx] = rows[idx].copyWith(
+                                      type: nextType,
+                                      destinationAccountId: nextDest,
+                                      clearDestinationAccountId:
+                                          nextDest == null,
+                                      clearCategoryId: true,
+                                      clearPartyId: true,
+                                      clearDueDate: true,
+                                    );
+                                  } else {
+                                    rows[idx] = rows[idx].copyWith(
+                                      type: nextType,
+                                      clearCategoryId: true,
+                                      clearDestinationAccountId: true,
+                                    );
+                                  }
+                                  updateSplitState(rows);
+                                },
+                              ),
+                              const SizedBox(
+                                  height: SharedDesignTokens.spacingXs),
+                              DaywellTextField(
+                                key: amtKey,
+                                initialValue:
+                                    (row.amountCents / 100).toStringAsFixed(2),
+                                label: 'Amount (ETB)',
+                                keyboardType:
+                                    const TextInputType.numberWithOptions(
+                                  decimal: true,
+                                ),
+                                onChanged: (raw) {
+                                  final rawCents =
+                                      FinanceSmsParsers.parseSmsAmountToCents(
+                                    raw,
+                                  );
+                                  final parsed = rawCents ?? 0;
+                                  final latest = _workingEdit ?? working;
+                                  final res = FinanceSmsParsers
+                                      .recalculateSplitPortionsOnAmountEdit(
+                                    allocations: readLatestSplit(),
+                                    editedIndex: idx,
+                                    newAmountCents: parsed,
+                                    targetTotalCents: totalReportedCents,
+                                    finalPortionManualOverride:
+                                        latest.finalPortionManualOverride,
+                                  );
+                                  if (!res.finalPortionManualOverride &&
+                                      idx != res.allocations.length - 1 &&
+                                      res.allocations.length >= 2) {
+                                    _finalPortionSyncNonce++;
+                                  }
+                                  updateSplitState(
+                                    res.allocations,
+                                    finalPortionManualOverride:
+                                        res.finalPortionManualOverride,
+                                  );
+                                },
+                              ),
+                              const SizedBox(
+                                  height: SharedDesignTokens.spacingXs),
+                              Wrap(
+                                spacing: SharedDesignTokens.spacingSm,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  Text(
+                                    'Date: ${SharedDateFormatter.formatDual(rowDate, useAmharic: false)}',
+                                    style: textTheme.bodySmall?.copyWith(
+                                      color: semantic.textSecondary,
+                                    ),
+                                  ),
+                                  DaywellButton(
+                                    label: 'Change Date',
+                                    variant: DaywellButtonVariant.text,
+                                    size: DaywellButtonSize.compact,
+                                    onPressed: () async {
+                                      final picked = await FinanceUiFormatters
+                                          .pickCalendarDate(
+                                        context,
+                                        initialDate: rowDate,
+                                      );
+                                      if (picked != null && mounted) {
+                                        final rows = readLatestSplit();
+                                        rows[idx] = rows[idx].copyWith(
+                                          occurrenceDate: picked.toIsoString(),
+                                        );
+                                        updateSplitState(rows);
+                                      }
+                                    },
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(
+                                  height: SharedDesignTokens.spacingXs),
+                              if (row.type ==
+                                  SmsSplitAllocationType.personalExpense)
+                                DaywellDropdownField<String>(
+                                  label: 'Category',
+                                  value: categoryItems.any(
+                                    (i) => i.value == row.categoryId,
+                                  )
+                                      ? row.categoryId
+                                      : null,
+                                  items: categoryItems,
+                                  onChanged: (catId) {
                                     final rows = readLatestSplit();
-                                    if (idx < rows.length) {
-                                      rows.removeAt(idx);
-                                    }
-                                    _editSessionNonce++;
-                                    updateSplitRows(rows);
+                                    rows[idx] = rows[idx].copyWith(
+                                      categoryId: catId,
+                                      clearCategoryId: catId == null,
+                                    );
+                                    updateSplitState(rows);
+                                  },
+                                )
+                              else if (row.type ==
+                                  SmsSplitAllocationType.transfer)
+                                DaywellDropdownField<String>(
+                                  label: 'Destination account',
+                                  hintText: 'Select destination...',
+                                  value: destAccounts.any(
+                                    (a) => a.id == row.destinationAccountId,
+                                  )
+                                      ? row.destinationAccountId
+                                      : null,
+                                  items: [
+                                    for (final acc in destAccounts)
+                                      DropdownMenuItem(
+                                        value: acc.id,
+                                        child: Text(
+                                          acc.name,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                  ],
+                                  onChanged: (destId) {
+                                    final rows = readLatestSplit();
+                                    rows[idx] = rows[idx].copyWith(
+                                      destinationAccountId: destId,
+                                      clearDestinationAccountId: destId == null,
+                                    );
+                                    updateSplitState(rows);
+                                  },
+                                )
+                              else ...[
+                                DaywellDropdownField<String>(
+                                  label: 'Person (optional)',
+                                  value: activeParties.any(
+                                    (p) => p.id == row.partyId,
+                                  )
+                                      ? row.partyId
+                                      : '',
+                                  items: [
+                                    const DropdownMenuItem(
+                                      value: '',
+                                      child: Text(
+                                        'Leave unassigned (identify later)',
+                                      ),
+                                    ),
+                                    for (final p in activeParties)
+                                      DropdownMenuItem(
+                                        value: p.id,
+                                        child: Text(
+                                          p.name,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                  ],
+                                  onChanged: (partyId) {
+                                    final rows = readLatestSplit();
+                                    final clean =
+                                        (partyId == null || partyId.isEmpty)
+                                            ? null
+                                            : partyId;
+                                    rows[idx] = rows[idx].copyWith(
+                                      partyId: clean,
+                                      clearPartyId: clean == null,
+                                    );
+                                    updateSplitState(rows);
                                   },
                                 ),
-                            ],
-                          ),
-                          const SizedBox(height: SharedDesignTokens.spacingXs),
-                          DaywellDropdownField<SmsSplitAllocationType>(
-                            label: 'Type',
-                            value: currentSplit[idx].type,
-                            items: const [
-                              DropdownMenuItem(
-                                value: SmsSplitAllocationType.personalExpense,
-                                child: Text('Personal expense'),
+                                Wrap(
+                                  spacing: SharedDesignTokens.spacingSm,
+                                  children: [
+                                    DaywellButton(
+                                      label: '+ New person',
+                                      variant: DaywellButtonVariant.text,
+                                      size: DaywellButtonSize.compact,
+                                      onPressed: () =>
+                                          promptInlineNewParty(idx),
+                                    ),
+                                    DaywellButton(
+                                      label: row.dueDate != null
+                                          ? 'Due: ${row.dueDate}'
+                                          : 'Set due date',
+                                      variant: DaywellButtonVariant.text,
+                                      size: DaywellButtonSize.compact,
+                                      onPressed: () async {
+                                        final rowsBeforePick =
+                                            readLatestSplit();
+                                        final rawDue =
+                                            rowsBeforePick[idx].dueDate;
+                                        final parsedDue = rawDue != null
+                                            ? CalendarDate.tryParse(rawDue)
+                                            : null;
+                                        final latest =
+                                            _workingEdit ?? working;
+                                        final picked = await FinanceUiFormatters
+                                            .pickCalendarDate(
+                                          context,
+                                          initialDate: parsedDue ??
+                                              latest.occurrenceDate,
+                                        );
+                                        if (picked != null && mounted) {
+                                          final rows = readLatestSplit();
+                                          rows[idx] = rows[idx].copyWith(
+                                            dueDate: picked.toIsoString(),
+                                          );
+                                          updateSplitState(rows);
+                                        }
+                                      },
+                                    ),
+                                  ],
+                                ),
+                              ],
+                              const SizedBox(
+                                  height: SharedDesignTokens.spacingXs),
+                              DaywellTextField(
+                                key: ValueKey(
+                                  '${draft.id}-split-desc-${row.id}-$_editSessionNonce',
+                                ),
+                                initialValue: row.description ?? '',
+                                label: 'Description (optional)',
+                                onChanged: (val) {
+                                  final latest = _workingEdit ?? working;
+                                  final rows = readLatestSplit();
+                                  rows[idx] = rows[idx].copyWith(
+                                    description: val,
+                                    clearDescription: val.trim().isEmpty,
+                                  );
+                                  _workingEdit =
+                                      latest.copyWith(splitAllocations: rows);
+                                },
                               ),
-                              DropdownMenuItem(
-                                value: SmsSplitAllocationType.receivable,
-                                child: Text('Money to collect'),
-                              ),
-                            ],
-                            onChanged: (nextType) {
-                              if (nextType == null) return;
-                              final rows = readLatestSplit();
-                              final latest = _workingEdit ?? working;
-                              final defaultCat = latest.categoryId ??
-                                  (categoryItems.isNotEmpty
-                                      ? categoryItems.first.value
-                                      : SystemControlAccounts
-                                          .canonicalDefaultExpenseCategoryId);
-                              if (nextType ==
-                                  SmsSplitAllocationType.personalExpense) {
-                                rows[idx] = rows[idx].copyWith(
-                                  type: nextType,
-                                  categoryId:
-                                      rows[idx].categoryId ?? defaultCat,
-                                  clearPartyId: true,
-                                  clearDueDate: true,
-                                );
-                              } else {
-                                rows[idx] = rows[idx].copyWith(
-                                  type: nextType,
-                                  clearCategoryId: true,
-                                );
-                              }
-                              updateSplitRows(rows);
-                            },
-                          ),
-                          const SizedBox(height: SharedDesignTokens.spacingXs),
-                          DaywellTextField(
-                            key: ValueKey(
-                              '${draft.id}-split-amt-${currentSplit[idx].id}-$_editSessionNonce',
-                            ),
-                            initialValue: currentSplit[idx].amountCents > 0
-                                ? (currentSplit[idx].amountCents / 100)
-                                    .toStringAsFixed(2)
-                                : '',
-                            label: 'Amount (ETB)',
-                            keyboardType: const TextInputType.numberWithOptions(
-                              decimal: true,
-                            ),
-                            onChanged: (raw) {
-                              final rawCents =
-                                  FinanceSmsParsers.parseSmsAmountToCents(raw);
-                              final parsed = rawCents ?? 0;
-                              final rows = readLatestSplit();
-                              rows[idx] =
-                                  rows[idx].copyWith(amountCents: parsed);
-                              updateSplitRows(rows);
-                            },
-                          ),
-                          const SizedBox(height: SharedDesignTokens.spacingXs),
-                          if (currentSplit[idx].type ==
-                              SmsSplitAllocationType.personalExpense)
-                            DaywellDropdownField<String>(
-                              label: 'Category',
-                              value: categoryItems.any(
-                                (i) => i.value == currentSplit[idx].categoryId,
-                              )
-                                  ? currentSplit[idx].categoryId
-                                  : null,
-                              items: categoryItems,
-                              onChanged: (catId) {
-                                final rows = readLatestSplit();
-                                rows[idx] = rows[idx].copyWith(
-                                  categoryId: catId,
-                                  clearCategoryId: catId == null,
-                                );
-                                updateSplitRows(rows);
-                              },
-                            )
-                          else ...[
-                            DaywellDropdownField<String>(
-                              label: 'Person (optional)',
-                              value: activeParties.any(
-                                (p) => p.id == currentSplit[idx].partyId,
-                              )
-                                  ? currentSplit[idx].partyId
-                                  : '',
-                              items: [
-                                const DropdownMenuItem(
-                                  value: '',
-                                  child: Text(
-                                    'Leave unassigned (identify later)',
+                              if (feesCents > 0) ...[
+                                const SizedBox(
+                                    height: SharedDesignTokens.spacingXs),
+                                InkWell(
+                                  borderRadius: BorderRadius.circular(
+                                    SharedDesignTokens.radiusSm,
+                                  ),
+                                  onTap: () {
+                                    final rows = readLatestSplit();
+                                    final updated = [
+                                      for (var i = 0; i < rows.length; i++)
+                                        rows[i].copyWith(feeAssigned: i == idx),
+                                    ];
+                                    updateSplitState(updated);
+                                  },
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      vertical: 4,
+                                    ),
+                                    child: Row(
+                                      children: [
+                                        Icon(
+                                          carriesFee
+                                              ? Icons.radio_button_checked
+                                              : Icons.radio_button_unchecked,
+                                          size: 18,
+                                          color: carriesFee
+                                              ? semantic.primary
+                                              : semantic.textMuted,
+                                        ),
+                                        const SizedBox(
+                                            width:
+                                                SharedDesignTokens.spacingXs),
+                                        Expanded(
+                                          child: Text(
+                                            'Assign transfer fee (${FinanceUiFormatters.formatEtbCents(feesCents)} personal fee) to this portion',
+                                            style:
+                                                textTheme.labelSmall?.copyWith(
+                                              color: semantic.textSecondary,
+                                              fontWeight: carriesFee
+                                                  ? FontWeight.w600
+                                                  : null,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
                                   ),
                                 ),
-                                for (final p in activeParties)
-                                  DropdownMenuItem(
-                                    value: p.id,
+                                if (carriesFee &&
+                                    row.amountCents > 0 &&
+                                    netRowCents > 0)
+                                  Padding(
+                                    padding: const EdgeInsets.only(left: 26),
                                     child: Text(
-                                      p.name,
-                                      overflow: TextOverflow.ellipsis,
+                                      row.type ==
+                                              SmsSplitAllocationType.receivable
+                                          ? 'Friend owes ${FinanceUiFormatters.formatEtbCents(netRowCents)} + your personal fee ${FinanceUiFormatters.formatEtbCents(feesCents)} = ${FinanceUiFormatters.formatEtbCents(row.amountCents)}'
+                                          : row.type ==
+                                                  SmsSplitAllocationType
+                                                      .transfer
+                                              ? 'Transfer ${FinanceUiFormatters.formatEtbCents(netRowCents)} + your personal fee ${FinanceUiFormatters.formatEtbCents(feesCents)} = ${FinanceUiFormatters.formatEtbCents(row.amountCents)}'
+                                              : 'Purchase ${FinanceUiFormatters.formatEtbCents(netRowCents)} + fee ${FinanceUiFormatters.formatEtbCents(feesCents)} = ${FinanceUiFormatters.formatEtbCents(row.amountCents)}',
+                                      style: textTheme.labelSmall?.copyWith(
+                                        color: semantic.textMuted,
+                                      ),
+                                    ),
+                                  )
+                                else if (carriesFee &&
+                                    row.amountCents > 0 &&
+                                    netRowCents <= 0)
+                                  Padding(
+                                    padding: const EdgeInsets.only(left: 26),
+                                    child: Text(
+                                      'Portion amount must exceed ${FinanceUiFormatters.formatEtbCents(feesCents)} fee.',
+                                      style: textTheme.labelSmall?.copyWith(
+                                        color: semantic.error,
+                                      ),
                                     ),
                                   ),
                               ],
-                              onChanged: (partyId) {
-                                final rows = readLatestSplit();
-                                final clean =
-                                    (partyId == null || partyId.isEmpty)
-                                        ? null
-                                        : partyId;
-                                rows[idx] = rows[idx].copyWith(
-                                  partyId: clean,
-                                  clearPartyId: clean == null,
-                                );
-                                updateSplitRows(rows);
-                              },
-                            ),
-                            Wrap(
-                              spacing: SharedDesignTokens.spacingSm,
-                              children: [
-                                DaywellButton(
-                                  label: '+ New person',
-                                  variant: DaywellButtonVariant.text,
-                                  size: DaywellButtonSize.compact,
-                                  onPressed: () => promptInlineNewParty(idx),
-                                ),
-                                DaywellButton(
-                                  label: currentSplit[idx].dueDate != null
-                                      ? 'Due: ${currentSplit[idx].dueDate}'
-                                      : 'Set due date',
-                                  variant: DaywellButtonVariant.text,
-                                  size: DaywellButtonSize.compact,
-                                  onPressed: () async {
-                                    final rowsBeforePick = readLatestSplit();
-                                    final rawDue =
-                                        rowsBeforePick[idx].dueDate;
-                                    final parsedDue = rawDue != null
-                                        ? CalendarDate.tryParse(rawDue)
-                                        : null;
-                                    final latest = _workingEdit ?? working;
-                                    final picked = await FinanceUiFormatters
-                                        .pickCalendarDate(
-                                      context,
-                                      initialDate:
-                                          parsedDue ?? latest.occurrenceDate,
-                                    );
-                                    if (picked != null && mounted) {
-                                      final rows = readLatestSplit();
-                                      rows[idx] = rows[idx].copyWith(
-                                        dueDate: picked.toIsoString(),
-                                      );
-                                      updateSplitRows(rows);
-                                    }
-                                  },
-                                ),
-                              ],
-                            ),
-                          ],
-                          const SizedBox(height: SharedDesignTokens.spacingXs),
-                          DaywellTextField(
-                            key: ValueKey(
-                              '${draft.id}-split-desc-${currentSplit[idx].id}-$_editSessionNonce',
-                            ),
-                            initialValue: currentSplit[idx].description ?? '',
-                            label: 'Portion note (optional)',
-                            onChanged: (val) {
-                              final latest = _workingEdit ?? working;
-                              final rows = readLatestSplit();
-                              rows[idx] = rows[idx].copyWith(
-                                description: val,
-                                clearDescription: val.trim().isEmpty,
-                              );
-                              _workingEdit =
-                                  latest.copyWith(splitAllocations: rows);
-                            },
+                            ],
                           ),
-                        ],
-                      ),
+                        );
+                      },
                     ),
                     const SizedBox(height: SharedDesignTokens.spacingXs),
                   ],
@@ -2319,35 +2642,26 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                       variant: DaywellButtonVariant.secondary,
                       size: DaywellButtonSize.compact,
                       onPressed: () {
-                        final rows = readLatestSplit();
                         final latest = _workingEdit ?? working;
-                        final latestValidation =
-                            FinanceSmsParsers.validateSmsSplitAllocations(
-                          originalCents: effPrincipalCents,
-                          allocations: rows,
-                          categories: widget.controller.state.categories,
-                          parties: widget.controller.state.parties,
-                        );
-                        final nextAmt = latestValidation.remainingCents > 0
-                            ? latestValidation.remainingCents
-                            : 0;
                         final defaultCat = latest.categoryId ??
                             (categoryItems.isNotEmpty
                                 ? categoryItems.first.value
                                 : SystemControlAccounts
                                     .canonicalDefaultExpenseCategoryId);
-                        final nextIndex = rows.length + 1;
-                        final stamp = DateTime.now().microsecondsSinceEpoch;
-                        rows.add(
-                          SmsSplitAllocationModel(
-                            id: 'split-$nextIndex-$stamp',
-                            type: SmsSplitAllocationType.personalExpense,
-                            amountCents: nextAmt,
-                            categoryId: defaultCat,
-                          ),
+                        final res = FinanceSmsParsers.addSmsSplitPortion(
+                          allocations: readLatestSplit(),
+                          targetTotalCents: totalReportedCents,
+                          defaultCategoryId: defaultCat,
+                          defaultOccurrenceDate:
+                              latest.occurrenceDate.toIsoString(),
+                          feeCents: feesCents,
                         );
                         _editSessionNonce++;
-                        updateSplitRows(rows);
+                        updateSplitState(
+                          res.allocations,
+                          finalPortionManualOverride:
+                              res.finalPortionManualOverride,
+                        );
                       },
                     ),
                   ),
@@ -2391,7 +2705,7 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                           context,
                           'Your personal purchases',
                           FinanceUiFormatters.formatEtbCents(
-                            personalSubtotalCents,
+                            splitValidation.personalPrincipalCents,
                           ),
                         ),
                         _detailRow(
@@ -2403,16 +2717,34 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                           context,
                           'Total personal expense',
                           FinanceUiFormatters.formatEtbCents(
-                            personalSubtotalCents + feesCents,
+                            splitValidation.totalPersonalExpenseCents,
                           ),
                         ),
                         _detailRow(
                           context,
                           'Friend receivables (zero fee added)',
                           FinanceUiFormatters.formatEtbCents(
-                            receivableSubtotalCents,
+                            splitValidation.receivablePrincipalCents,
                           ),
                         ),
+                        if (splitValidation.transferPrincipalCents > 0)
+                          _detailRow(
+                            context,
+                            'Account transfers',
+                            FinanceUiFormatters.formatEtbCents(
+                              splitValidation.transferPrincipalCents,
+                            ),
+                          ),
+                        if (splitValidation.remainingCents != 0)
+                          _detailRow(
+                            context,
+                            splitValidation.remainingCents < 0
+                                ? 'Excess'
+                                : 'Remaining',
+                            FinanceUiFormatters.formatEtbCents(
+                              splitValidation.remainingCents.abs(),
+                            ),
+                          ),
                         const Divider(height: SharedDesignTokens.spacingSm),
                         _detailRow(
                           context,
@@ -2483,8 +2815,15 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                         matchedApprovedInEdit != null ||
                         (working.isSplitActive &&
                             !FinanceSmsParsers.validateSmsSplitAllocations(
-                              originalCents: effPrincipalCents,
-                              allocations: working.splitAllocations!,
+                              originalCents: totalReportedCents,
+                              feeCents: feesCents,
+                              allocations:
+                                  FinanceSmsParsers.ensureDefaultSplitFeeAssignment(
+                                working.splitAllocations!,
+                                feesCents,
+                              ),
+                              sourceAccountId: working.accountId,
+                              accounts: allAccounts,
                               categories: widget.controller.state.categories,
                               parties: widget.controller.state.parties,
                             ).isValid))
@@ -3081,10 +3420,12 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
               ),
             ),
           ] else if (draft.status == SmsDraftStatus.approved &&
-              draft.approvedEntryId != null) ...[
+              draft.allApprovedEntryIds.isNotEmpty) ...[
             const Divider(height: SharedDesignTokens.spacingMd),
             Text(
-              'Saved ledger entry: ${draft.approvedEntryId}',
+              draft.allApprovedEntryIds.length > 1
+                  ? 'Saved ${draft.allApprovedEntryIds.length} ledger entries: ${draft.allApprovedEntryIds.join(', ')}'
+                  : 'Saved ledger entry: ${draft.allApprovedEntryIds.first}',
               style: textTheme.bodySmall?.copyWith(
                 color: semantic.textSecondary,
               ),

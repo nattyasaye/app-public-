@@ -1864,6 +1864,18 @@ class FinanceController extends ChangeNotifier {
               ? 'Deposit account'
               : 'Paid account',
         );
+        if (splitAllocations != null) {
+          for (final item in splitAllocations) {
+            if (item.type == SmsSplitAllocationType.transfer &&
+                item.destinationAccountId != null &&
+                item.destinationAccountId!.trim().isNotEmpty) {
+              _preflightAssertTransferEtbAccountIfLoaded(
+                item.destinationAccountId!,
+                roleLabel: 'Destination account',
+              );
+            }
+          }
+        }
       }
 
       final res = await _repository.approveSmsDraft(

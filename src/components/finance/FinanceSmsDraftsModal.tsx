@@ -29,19 +29,26 @@ import {
   Posting,
 } from '../../domain/doubleEntryFinance';
 import {
+  addSmsSplitPortion,
   buildConciseDraftHeadline,
   buildDefaultDraftDescription,
   effectiveDraftFeeCents,
   effectiveDraftOutflowCents,
   effectiveDraftPrincipalCents,
+  ensureDefaultSplitFeeAssignment,
   FinanceSmsDraft,
+  getApprovedSmsEntryIds,
+  initializeSmsSplitAllocations,
   parseSmsAmountToCents,
+  recalculateSplitPortionsOnAmountEdit,
+  removeSmsSplitPortion,
   resolveDefaultDraftOccurrenceDate,
   resolveDraftDateSource,
+  resolveFeeIncludedBaseCents,
   resolveReviewedFeeAndPrincipal,
+  shouldInitialFeeIncludedInSmsAmount,
   SMS_FEE_DEFAULT_CATEGORY_ID,
   SMS_PROVIDER_LABELS,
-  smsOriginalDeductionCents,
   SmsDraftStatus,
   SmsImportBatchSummary,
   SmsProvider,
@@ -78,10 +85,13 @@ interface SplitRowDraft {
   id: string;
   type: SmsSplitAllocationType;
   amountInput: string;
+  occurrenceDate: string;
   categoryId: string;
   partyId: string;
   dueDate: string;
+  destinationAccountId: string;
   description: string;
+  feeAssigned: boolean;
 }
 
 interface DraftEditState {
@@ -97,6 +107,7 @@ interface DraftEditState {
   description: string;
   payee: string;
   splitEnabled: boolean;
+  finalPortionManualOverride: boolean;
   splitRows: SplitRowDraft[];
 }
 
@@ -372,25 +383,24 @@ export function FinanceSmsDraftsModal({
         ? draft.reviewedFeeCategoryId
         : SMS_FEE_DEFAULT_CATEGORY_ID;
 
+    const effectiveFee = effectiveDraftFeeCents(draft);
+    const feeIncludedInSmsAmount = shouldInitialFeeIncludedInSmsAmount(draft);
+    const defaultOccDate =
+      draft.reviewedOccurrenceDate?.trim() || resolveDefaultDraftOccurrenceDate(draft);
+
     const savedSplits =
       finalType === 'expense' &&
       draft.reviewedSplitAllocations &&
       draft.reviewedSplitAllocations.length > 0
-        ? draft.reviewedSplitAllocations
+        ? ensureDefaultSplitFeeAssignment(draft.reviewedSplitAllocations, effectiveFee)
         : [];
     const defaultExpCat =
       expenseCategories.find((c) => c.id === validCatId)?.id ||
       expenseCategories[0]?.id ||
       'cat-other-exp';
 
-    const effectiveFee = effectiveDraftFeeCents(draft);
-    const effectivePrincipal = effectiveDraftPrincipalCents(draft);
-    const smsBaseTotal = smsOriginalDeductionCents(draft);
-    const feeIncludedInSmsAmount = Boolean(
-      draft.reviewedPrincipalCents !== undefined &&
-        effectivePrincipal < draft.principalCents &&
-        effectivePrincipal + effectiveFee === smsBaseTotal
-    );
+    const targetTotalOnLoad = effectiveDraftPrincipalCents(draft) + effectiveFee;
+    const savedTotal = savedSplits.reduce((sum, s) => sum + s.amountCents, 0);
 
     return {
       sourceUpdatedAt: draft.updatedAt,
@@ -401,8 +411,7 @@ export function FinanceSmsDraftsModal({
       feeInput: effectiveFee > 0 ? (effectiveFee / 100).toFixed(2) : '',
       feeIncludedInSmsAmount,
       feeCategoryId: validFeeCatId,
-      occurrenceDate:
-        draft.reviewedOccurrenceDate?.trim() || resolveDefaultDraftOccurrenceDate(draft),
+      occurrenceDate: defaultOccDate,
       description:
         draft.reviewedDescription !== undefined
           ? draft.reviewedDescription
@@ -412,14 +421,19 @@ export function FinanceSmsDraftsModal({
           ? draft.reviewedPayee
           : draft.counterpartyName || '',
       splitEnabled: savedSplits.length > 0,
+      finalPortionManualOverride:
+        savedSplits.length >= 2 && savedTotal !== targetTotalOnLoad,
       splitRows: savedSplits.map((s) => ({
         id: s.id,
         type: s.type,
-        amountInput: s.amountCents > 0 ? (s.amountCents / 100).toFixed(2) : '',
+        amountInput: (s.amountCents / 100).toFixed(2),
+        occurrenceDate: s.occurrenceDate?.trim() || defaultOccDate,
         categoryId: s.categoryId || defaultExpCat,
         partyId: s.partyId || '',
         dueDate: s.dueDate || '',
+        destinationAccountId: s.destinationAccountId || '',
         description: s.description || '',
+        feeAssigned: Boolean(s.feeAssigned),
       })),
     };
   };
@@ -469,15 +483,63 @@ export function FinanceSmsDraftsModal({
         id: r.id,
         type: r.type,
         amountCents: r.amountInput.trim() === '' ? 0 : amountCents,
+        ...(r.occurrenceDate.trim() ? { occurrenceDate: r.occurrenceDate.trim() } : {}),
         ...(r.type === 'personal_expense'
           ? { categoryId: r.categoryId }
-          : {
-              ...(r.partyId.trim() ? { partyId: r.partyId.trim() } : {}),
-              ...(r.dueDate.trim() ? { dueDate: r.dueDate.trim() } : {}),
-            }),
+          : r.type === 'receivable'
+            ? {
+                ...(r.partyId.trim() ? { partyId: r.partyId.trim() } : {}),
+                ...(r.dueDate.trim() ? { dueDate: r.dueDate.trim() } : {}),
+              }
+            : {
+                ...(r.destinationAccountId.trim()
+                  ? { destinationAccountId: r.destinationAccountId.trim() }
+                  : {}),
+              }),
         ...(r.description.trim() ? { description: r.description.trim() } : {}),
+        ...(r.feeAssigned ? { feeAssigned: true } : {}),
       };
     });
+
+  const syncSplitRowsWithDraftAmounts = (
+    draft: FinanceSmsDraft,
+    nextState: DraftEditState
+  ): DraftEditState => {
+    if (!nextState.splitEnabled || nextState.splitRows.length === 0) {
+      return nextState;
+    }
+    const nextFeeRes = resolveEditFeeAndPrincipal(draft, nextState);
+    if (!nextFeeRes.valid) return nextState;
+    let allocs = ensureDefaultSplitFeeAssignment(
+      splitRowsToAllocations(nextState.splitRows),
+      nextFeeRes.feeCents
+    );
+    let finalUpdated = false;
+    if (!nextState.finalPortionManualOverride && allocs.length >= 2) {
+      const lastIdx = allocs.length - 1;
+      const othersSum = allocs.reduce(
+        (sum, item, idx) => (idx === lastIdx ? sum : sum + Math.max(0, item.amountCents)),
+        0
+      );
+      const remainder = Math.max(0, nextFeeRes.totalOutflowCents - othersSum);
+      if (allocs[lastIdx].amountCents !== remainder) {
+        allocs = allocs.map((item, idx) =>
+          idx === lastIdx ? { ...item, amountCents: remainder } : item
+        );
+        finalUpdated = true;
+      }
+    }
+    return {
+      ...nextState,
+      splitRows: nextState.splitRows.map((row, idx) => ({
+        ...row,
+        feeAssigned: Boolean(allocs[idx]?.feeAssigned),
+        ...(finalUpdated && idx === nextState.splitRows.length - 1
+          ? { amountInput: (allocs[idx].amountCents / 100).toFixed(2) }
+          : {}),
+      })),
+    };
+  };
 
   const getEffectiveValuesForDraft = (draft: FinanceSmsDraft): DraftEditState => {
     if (editingDraftId === draft.id && workingEdit) {
@@ -724,12 +786,15 @@ export function FinanceSmsDraftsModal({
     const isSplitApproval =
       values.finalType === 'expense' && values.splitEnabled && values.splitRows.length > 0;
     const splitAllocations = isSplitApproval
-      ? splitRowsToAllocations(values.splitRows)
+      ? ensureDefaultSplitFeeAssignment(splitRowsToAllocations(values.splitRows), feeRes.feeCents)
       : undefined;
     if (isSplitApproval && splitAllocations) {
       const splitCheck = validateSmsSplitAllocations({
-        originalCents: feeRes.principalCents,
+        originalCents: feeRes.totalOutflowCents,
+        feeCents: feeRes.feeCents,
         allocations: splitAllocations,
+        sourceAccountId: values.accountId,
+        accounts,
         categories,
         parties,
       });
@@ -785,6 +850,11 @@ export function FinanceSmsDraftsModal({
         message: `Transfer saved (${formatCurrencyCents(feeRes.principalCents, draft.currencyCode)}). Matching ${otherLabel} alert is still in Inbox.`,
         counterpartIgnoreDraftId: options.counterpart.id,
         counterpartIgnoreLabel: `Ignore ${otherLabel} alert`,
+      });
+    } else if (isSplitApproval && splitAllocations && splitAllocations.length > 1) {
+      setActionBanner({
+        tone: 'success',
+        message: `Saved ${splitAllocations.length} ${providerLabel} transactions (${formatCurrencyCents(feeRes.totalOutflowCents, draft.currencyCode)}).`,
       });
     } else {
       setActionBanner({
@@ -912,7 +982,7 @@ export function FinanceSmsDraftsModal({
     const effectivePrincipal = feeRes.principalCents;
     const feesCents = feeRes.feeCents;
     const totalOutflowCents = feeRes.totalOutflowCents;
-    const smsOriginalTotalCents = smsOriginalDeductionCents(draft);
+    const smsOriginalTotalCents = resolveFeeIncludedBaseCents(draft);
     const feeCatName =
       feeCategoryOptions.find((c) => c.id === workingEdit.feeCategoryId)?.name ||
       'Financial Fees';
@@ -1047,10 +1117,16 @@ export function FinanceSmsDraftsModal({
                         transferableAccounts,
                       })
                     : workingEdit.destinationAccountId;
+                const nextSplitRows = workingEdit.splitRows.map((row) =>
+                  row.type === 'transfer' && row.destinationAccountId === nextAccId
+                    ? { ...row, destinationAccountId: '' }
+                    : row
+                );
                 setWorkingEdit({
                   ...workingEdit,
                   accountId: nextAccId,
                   destinationAccountId: nextDestId,
+                  splitRows: nextSplitRows,
                 });
               }}
               className="w-full min-h-[44px] px-2.5 py-2 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-card)] text-[var(--dw-text-primary)]"
@@ -1174,10 +1250,12 @@ export function FinanceSmsDraftsModal({
                 placeholder="0.00"
                 value={workingEdit.feeInput}
                 onChange={(e) =>
-                  setWorkingEdit({
-                    ...workingEdit,
-                    feeInput: e.target.value,
-                  })
+                  setWorkingEdit(
+                    syncSplitRowsWithDraftAmounts(draft, {
+                      ...workingEdit,
+                      feeInput: e.target.value,
+                    })
+                  )
                 }
                 className="w-full min-h-[44px] px-2.5 py-2 font-mono rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-card)] text-[var(--dw-text-primary)]"
               />
@@ -1217,10 +1295,12 @@ export function FinanceSmsDraftsModal({
                   type="checkbox"
                   checked={workingEdit.feeIncludedInSmsAmount}
                   onChange={(e) =>
-                    setWorkingEdit({
-                      ...workingEdit,
-                      feeIncludedInSmsAmount: e.target.checked,
-                    })
+                    setWorkingEdit(
+                      syncSplitRowsWithDraftAmounts(draft, {
+                        ...workingEdit,
+                        feeIncludedInSmsAmount: e.target.checked,
+                      })
+                    )
                   }
                   className="mt-0.5"
                 />
@@ -1317,48 +1397,52 @@ export function FinanceSmsDraftsModal({
             expenseCategories.find((c) => c.id === workingEdit.categoryId)?.id ||
             expenseCategories[0]?.id ||
             'cat-other-exp';
+          const defaultOccDate =
+            workingEdit.occurrenceDate.trim() || resolveDefaultDraftOccurrenceDate(draft);
           const splitAllocs = workingEdit.splitEnabled
-            ? splitRowsToAllocations(workingEdit.splitRows)
+            ? ensureDefaultSplitFeeAssignment(
+                splitRowsToAllocations(workingEdit.splitRows),
+                feesCents
+              )
             : [];
           const splitValidation = workingEdit.splitEnabled
             ? validateSmsSplitAllocations({
-                originalCents: effectivePrincipal,
+                originalCents: totalOutflowCents,
+                feeCents: feesCents,
                 allocations: splitAllocs,
+                sourceAccountId: workingEdit.accountId,
+                accounts,
                 categories,
                 parties,
               })
             : null;
-          const personalSubtotalCents = splitAllocs
-            .filter((a) => a.type === 'personal_expense' && a.amountCents > 0)
-            .reduce((sum, a) => sum + a.amountCents, 0);
-          const receivableSubtotalCents = splitAllocs
-            .filter((a) => a.type === 'receivable' && a.amountCents > 0)
-            .reduce((sum, a) => sum + a.amountCents, 0);
+          const transferableDestOptions = transferableAccounts.filter(
+            (a) => a.id !== workingEdit.accountId
+          );
 
           const startSplit = () => {
+            const initialized = initializeSmsSplitAllocations({
+              totalAmountCents: totalOutflowCents,
+              defaultCategoryId: defaultExpCat,
+              defaultOccurrenceDate: defaultOccDate,
+              feeCents: feesCents,
+            });
             setWorkingEdit({
               ...workingEdit,
               splitEnabled: true,
-              splitRows: [
-                {
-                  id: `split-${Date.now()}-1`,
-                  type: 'personal_expense',
-                  amountInput: '',
-                  categoryId: defaultExpCat,
-                  partyId: '',
-                  dueDate: '',
-                  description: '',
-                },
-                {
-                  id: `split-${Date.now()}-2`,
-                  type: 'personal_expense',
-                  amountInput: '',
-                  categoryId: defaultExpCat,
-                  partyId: '',
-                  dueDate: '',
-                  description: '',
-                },
-              ],
+              finalPortionManualOverride: false,
+              splitRows: initialized.map((s) => ({
+                id: s.id,
+                type: s.type,
+                amountInput: (s.amountCents / 100).toFixed(2),
+                occurrenceDate: s.occurrenceDate || defaultOccDate,
+                categoryId: s.categoryId || defaultExpCat,
+                partyId: s.partyId || '',
+                dueDate: s.dueDate || '',
+                destinationAccountId: s.destinationAccountId || '',
+                description: s.description || '',
+                feeAssigned: Boolean(s.feeAssigned),
+              })),
             });
           };
 
@@ -1371,29 +1455,146 @@ export function FinanceSmsDraftsModal({
             });
           };
 
-          const addPortion = () => {
-            const rem = splitValidation ? splitValidation.remainingCents : 0;
+          const handleAmountChange = (rowIdx: number, rawInput: string) => {
+            const parsed =
+              rawInput.trim() === '' ? 0 : (parseSmsAmountToCents(rawInput) ?? 0);
+            const currentAllocs = splitRowsToAllocations(workingEdit.splitRows);
+            const res = recalculateSplitPortionsOnAmountEdit({
+              allocations: currentAllocs,
+              editedIndex: rowIdx,
+              newAmountCents: parsed,
+              targetTotalCents: totalOutflowCents,
+              finalPortionManualOverride: workingEdit.finalPortionManualOverride,
+            });
+            const lastIdx = workingEdit.splitRows.length - 1;
+            const autoUpdatedLast =
+              !res.finalPortionManualOverride &&
+              rowIdx !== lastIdx &&
+              res.allocations.length >= 2;
             setWorkingEdit({
               ...workingEdit,
-              splitRows: [
-                ...workingEdit.splitRows,
-                {
-                  id: `split-${Date.now()}-${workingEdit.splitRows.length + 1}`,
-                  type: 'personal_expense',
-                  amountInput: rem > 0 ? (rem / 100).toFixed(2) : '',
-                  categoryId: defaultExpCat,
-                  partyId: '',
-                  dueDate: '',
-                  description: '',
-                },
-              ],
+              finalPortionManualOverride: res.finalPortionManualOverride,
+              splitRows: workingEdit.splitRows.map((row, idx) => {
+                if (idx === rowIdx) {
+                  return { ...row, amountInput: rawInput };
+                }
+                if (autoUpdatedLast && idx === lastIdx) {
+                  return {
+                    ...row,
+                    amountInput: (res.allocations[lastIdx].amountCents / 100).toFixed(2),
+                  };
+                }
+                return row;
+              }),
             });
           };
 
-          const removePortion = (rowId: string) => {
+          const handleTypeChange = (rowIdx: number, nextType: SmsSplitAllocationType) => {
+            const currentRow = workingEdit.splitRows[rowIdx];
+            if (!currentRow) return;
+            const nextDest =
+              nextType === 'transfer'
+                ? currentRow.destinationAccountId &&
+                  currentRow.destinationAccountId !== workingEdit.accountId
+                  ? currentRow.destinationAccountId
+                  : transferableDestOptions[0]?.id || ''
+                : '';
+            const nextRows = workingEdit.splitRows.map((r, idx) =>
+              idx === rowIdx
+                ? {
+                    ...r,
+                    type: nextType,
+                    categoryId:
+                      nextType === 'personal_expense' ? r.categoryId || defaultExpCat : '',
+                    partyId: nextType === 'receivable' ? r.partyId : '',
+                    dueDate: nextType === 'receivable' ? r.dueDate : '',
+                    destinationAccountId: nextDest,
+                  }
+                : r
+            );
             setWorkingEdit({
               ...workingEdit,
-              splitRows: workingEdit.splitRows.filter((r) => r.id !== rowId),
+              splitRows: nextRows,
+            });
+          };
+
+          const assignFeeToPortion = (rowIdx: number) => {
+            setWorkingEdit({
+              ...workingEdit,
+              splitRows: workingEdit.splitRows.map((r, idx) => ({
+                ...r,
+                feeAssigned: idx === rowIdx,
+              })),
+            });
+          };
+
+          const addPortion = () => {
+            const existingById = new Map(workingEdit.splitRows.map((r) => [r.id, r]));
+            const res = addSmsSplitPortion({
+              allocations: splitRowsToAllocations(workingEdit.splitRows),
+              targetTotalCents: totalOutflowCents,
+              defaultCategoryId: defaultExpCat,
+              defaultOccurrenceDate: defaultOccDate,
+              feeCents: feesCents,
+            });
+            setWorkingEdit({
+              ...workingEdit,
+              finalPortionManualOverride: res.finalPortionManualOverride,
+              splitRows: res.allocations.map((alloc) => {
+                const prev = existingById.get(alloc.id);
+                return {
+                  id: alloc.id,
+                  type: alloc.type,
+                  amountInput: prev
+                    ? prev.amountInput
+                    : (alloc.amountCents / 100).toFixed(2),
+                  occurrenceDate: alloc.occurrenceDate || defaultOccDate,
+                  categoryId: alloc.categoryId || defaultExpCat,
+                  partyId: alloc.partyId || '',
+                  dueDate: alloc.dueDate || '',
+                  destinationAccountId: alloc.destinationAccountId || '',
+                  description: alloc.description || '',
+                  feeAssigned: Boolean(alloc.feeAssigned),
+                };
+              }),
+            });
+          };
+
+          const removePortion = (idx: number) => {
+            const existingById = new Map(workingEdit.splitRows.map((r) => [r.id, r]));
+            const res = removeSmsSplitPortion({
+              allocations: splitRowsToAllocations(workingEdit.splitRows),
+              index: idx,
+              targetTotalCents: totalOutflowCents,
+              finalPortionManualOverride: workingEdit.finalPortionManualOverride,
+              feeCents: feesCents,
+            });
+            const lastIdx = res.allocations.length - 1;
+            setWorkingEdit({
+              ...workingEdit,
+              finalPortionManualOverride: res.finalPortionManualOverride,
+              splitRows: res.allocations.map((alloc, i) => {
+                const prev = existingById.get(alloc.id);
+                const useAutoAmount =
+                  !res.finalPortionManualOverride &&
+                  res.allocations.length >= 2 &&
+                  i === lastIdx;
+                return {
+                  id: alloc.id,
+                  type: alloc.type,
+                  amountInput:
+                    !prev || useAutoAmount
+                      ? (alloc.amountCents / 100).toFixed(2)
+                      : prev.amountInput,
+                  occurrenceDate: alloc.occurrenceDate || defaultOccDate,
+                  categoryId: alloc.categoryId || defaultExpCat,
+                  partyId: alloc.partyId || '',
+                  dueDate: alloc.dueDate || '',
+                  destinationAccountId: alloc.destinationAccountId || '',
+                  description: alloc.description || '',
+                  feeAssigned: Boolean(alloc.feeAssigned),
+                };
+              }),
             });
           };
 
@@ -1401,7 +1602,7 @@ export function FinanceSmsDraftsModal({
             return (
               <div className="pt-1 flex items-center justify-between gap-2">
                 <span className="text-[11px] text-[var(--dw-text-muted)]">
-                  Multiple purchases or paid for someone else?
+                  Split into independent expenses, receivables, or transfers?
                 </span>
                 <DaywellButton
                   label="Split transaction"
@@ -1419,7 +1620,7 @@ export function FinanceSmsDraftsModal({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="font-semibold text-[var(--dw-text-primary)] flex items-center gap-1.5">
                   <Split className="w-3.5 h-3.5" />
-                  <span>Split transaction</span>
+                  <span>Split transaction ({workingEdit.splitRows.length} portions)</span>
                 </div>
                 <DaywellButton
                   label="Cancel split"
@@ -1429,6 +1630,7 @@ export function FinanceSmsDraftsModal({
                     setWorkingEdit({
                       ...workingEdit,
                       splitEnabled: false,
+                      finalPortionManualOverride: false,
                       splitRows: [],
                     })
                   }
@@ -1437,19 +1639,21 @@ export function FinanceSmsDraftsModal({
 
               <div className="grid grid-cols-3 gap-2 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-card)] p-2 text-[11px]">
                 <div>
-                  <div className="text-[var(--dw-text-muted)]">Principal to split</div>
+                  <div className="text-[var(--dw-text-muted)]">Total bank deduction</div>
                   <div className="font-mono font-semibold text-[var(--dw-text-primary)] tabular-nums">
-                    {formatCurrencyCents(effectivePrincipal, 'ETB')}
+                    {formatCurrencyCents(totalOutflowCents, draft.currencyCode)}
                   </div>
                 </div>
                 <div>
                   <div className="text-[var(--dw-text-muted)]">Allocated</div>
                   <div className="font-mono font-semibold text-[var(--dw-text-primary)] tabular-nums">
-                    {formatCurrencyCents(splitValidation?.allocatedCents ?? 0, 'ETB')}
+                    {formatCurrencyCents(splitValidation?.allocatedCents ?? 0, draft.currencyCode)}
                   </div>
                 </div>
                 <div>
-                  <div className="text-[var(--dw-text-muted)]">Remaining</div>
+                  <div className="text-[var(--dw-text-muted)]">
+                    {(splitValidation?.remainingCents ?? 0) < 0 ? 'Excess' : 'Remaining'}
+                  </div>
                   <div
                     className={`font-mono font-semibold tabular-nums ${
                       (splitValidation?.remainingCents ?? 0) === 0
@@ -1457,164 +1661,241 @@ export function FinanceSmsDraftsModal({
                         : 'text-[var(--dw-error)]'
                     }`}
                   >
-                    {formatCurrencyCents(splitValidation?.remainingCents ?? 0, 'ETB')}
+                    {formatCurrencyCents(
+                      Math.abs(splitValidation?.remainingCents ?? 0),
+                      draft.currencyCode
+                    )}
                   </div>
                 </div>
               </div>
 
               <div className="space-y-2">
-                {workingEdit.splitRows.map((row, idx) => (
-                  <div
-                    key={row.id}
-                    className="rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-card)] p-2.5 space-y-2"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-semibold text-[var(--dw-text-secondary)]">
-                        Portion {idx + 1}
-                      </span>
-                      {workingEdit.splitRows.length > 1 && (
-                        <button
-                          type="button"
-                          onClick={() => removePortion(row.id)}
-                          aria-label={`Remove portion ${idx + 1}`}
-                          className="text-[11px] text-[var(--dw-error)] inline-flex items-center gap-1 hover:underline"
-                        >
-                          <Trash2 className="w-3 h-3" /> Remove
-                        </button>
-                      )}
-                    </div>
+                {workingEdit.splitRows.map((row, idx) => {
+                  const rowCents = parseSmsAmountToCents(row.amountInput) ?? 0;
+                  const effectiveFeeFlag =
+                    feesCents > 0 && Boolean(splitAllocs[idx]?.feeAssigned);
+                  const netRowCents = effectiveFeeFlag ? rowCents - feesCents : rowCents;
+                  return (
+                    <div
+                      key={row.id}
+                      className="rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-card)] p-2.5 space-y-2"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-semibold text-[var(--dw-text-secondary)]">
+                          Portion {idx + 1}
+                          {idx === workingEdit.splitRows.length - 1 &&
+                          workingEdit.splitRows.length >= 2 &&
+                          !workingEdit.finalPortionManualOverride
+                            ? ' · Auto remainder'
+                            : ''}
+                        </span>
+                        {workingEdit.splitRows.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => removePortion(idx)}
+                            aria-label={`Remove portion ${idx + 1}`}
+                            className="text-[11px] text-[var(--dw-error)] inline-flex items-center gap-1 hover:underline"
+                          >
+                            <Trash2 className="w-3 h-3" /> Remove
+                          </button>
+                        )}
+                      </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      <div>
-                        <label className="block text-[11px] text-[var(--dw-text-muted)] mb-0.5">
-                          Type
-                        </label>
-                        <select
-                          value={row.type}
-                          onChange={(e) =>
-                            updateRow(row.id, {
-                              type: e.target.value as SmsSplitAllocationType,
-                              categoryId: row.categoryId || defaultExpCat,
-                            })
-                          }
-                          className="w-full min-h-[38px] px-2 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-card)] text-[var(--dw-text-primary)]"
-                        >
-                          <option value="personal_expense">Personal expense</option>
-                          <option value="receivable">Money to collect</option>
-                        </select>
-                      </div>
-                      <div>
-                        <label className="block text-[11px] text-[var(--dw-text-muted)] mb-0.5">
-                          Amount (ETB)
-                        </label>
-                        <input
-                          type="text"
-                          inputMode="decimal"
-                          value={row.amountInput}
-                          placeholder="0.00"
-                          onChange={(e) => updateRow(row.id, { amountInput: e.target.value })}
-                          className="w-full min-h-[38px] px-2 font-mono rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-card)] text-[var(--dw-text-primary)]"
-                        />
-                      </div>
-                    </div>
-
-                    {row.type === 'personal_expense' ? (
-                      <div>
-                        <label className="block text-[11px] text-[var(--dw-text-muted)] mb-0.5">
-                          Expense category
-                        </label>
-                        <select
-                          value={row.categoryId}
-                          onChange={(e) => updateRow(row.id, { categoryId: e.target.value })}
-                          className="w-full min-h-[38px] px-2 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-card)] text-[var(--dw-text-primary)]"
-                        >
-                          {expenseCategories.map((cat) => (
-                            <option key={cat.id} value={cat.id}>
-                              {cat.name}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    ) : (
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                         <div>
                           <label className="block text-[11px] text-[var(--dw-text-muted)] mb-0.5">
-                            Person (optional)
+                            Type
                           </label>
                           <select
-                            value={row.partyId}
-                            onChange={(e) => updateRow(row.id, { partyId: e.target.value })}
+                            value={row.type}
+                            onChange={(e) =>
+                              handleTypeChange(idx, e.target.value as SmsSplitAllocationType)
+                            }
                             className="w-full min-h-[38px] px-2 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-card)] text-[var(--dw-text-primary)]"
                           >
-                            <option value="">Leave unassigned (identify later)</option>
-                            {activeParties.map((p) => (
-                              <option key={p.id} value={p.id}>
-                                {p.name}
-                              </option>
-                            ))}
+                            <option value="personal_expense">Personal expense</option>
+                            <option value="receivable">Money to collect</option>
+                            <option value="transfer">Account transfer</option>
                           </select>
-                          {onCreateParty && !row.partyId && (
-                            <div className="mt-1 flex items-center gap-1">
-                              <input
-                                type="text"
-                                value={newPersonByRowId[row.id] || ''}
-                                onChange={(e) =>
-                                  setNewPersonByRowId((prev) => ({
-                                    ...prev,
-                                    [row.id]: e.target.value,
-                                  }))
-                                }
-                                placeholder="Or add new person"
-                                className="flex-1 min-h-[32px] px-2 text-[11px] rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-card)] text-[var(--dw-text-primary)]"
-                              />
-                              <DaywellButton
-                                label="Add"
-                                variant="outlined"
-                                size="compact"
-                                disabled={!(newPersonByRowId[row.id] || '').trim()}
-                                onClick={() => {
-                                  const name = (newPersonByRowId[row.id] || '').trim();
-                                  if (!name) return;
-                                  const created = onCreateParty(name);
-                                  updateRow(row.id, { partyId: created.id });
-                                  setNewPersonByRowId((prev) => ({ ...prev, [row.id]: '' }));
-                                }}
-                              />
-                            </div>
-                          )}
                         </div>
                         <div>
                           <label className="block text-[11px] text-[var(--dw-text-muted)] mb-0.5">
-                            Due date (optional)
+                            Amount (ETB)
+                          </label>
+                          <input
+                            type="text"
+                            inputMode="decimal"
+                            value={row.amountInput}
+                            placeholder="0.00"
+                            onChange={(e) => handleAmountChange(idx, e.target.value)}
+                            className="w-full min-h-[38px] px-2 font-mono rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-card)] text-[var(--dw-text-primary)]"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] text-[var(--dw-text-muted)] mb-0.5">
+                            Date
                           </label>
                           <input
                             type="date"
-                            value={row.dueDate}
-                            onChange={(e) => updateRow(row.id, { dueDate: e.target.value })}
+                            value={row.occurrenceDate}
+                            onChange={(e) =>
+                              updateRow(row.id, { occurrenceDate: e.target.value })
+                            }
                             className="w-full min-h-[38px] px-2 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-card)] text-[var(--dw-text-primary)]"
                           />
                         </div>
                       </div>
-                    )}
 
-                    <div>
-                      <label className="block text-[11px] text-[var(--dw-text-muted)] mb-0.5">
-                        Description (optional)
-                      </label>
-                      <input
-                        type="text"
-                        value={row.description}
-                        placeholder={
-                          row.type === 'personal_expense'
-                            ? 'e.g. Lunch, household item'
-                            : "e.g. Friend's share"
-                        }
-                        onChange={(e) => updateRow(row.id, { description: e.target.value })}
-                        className="w-full min-h-[36px] px-2 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-card)] text-[var(--dw-text-primary)]"
-                      />
+                      {row.type === 'personal_expense' ? (
+                        <div>
+                          <label className="block text-[11px] text-[var(--dw-text-muted)] mb-0.5">
+                            Expense category
+                          </label>
+                          <select
+                            value={row.categoryId}
+                            onChange={(e) => updateRow(row.id, { categoryId: e.target.value })}
+                            className="w-full min-h-[38px] px-2 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-card)] text-[var(--dw-text-primary)]"
+                          >
+                            {expenseCategories.map((cat) => (
+                              <option key={cat.id} value={cat.id}>
+                                {cat.name}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      ) : row.type === 'transfer' ? (
+                        <div>
+                          <label className="block text-[11px] text-[var(--dw-text-muted)] mb-0.5">
+                            Destination account
+                          </label>
+                          <select
+                            value={row.destinationAccountId}
+                            onChange={(e) =>
+                              updateRow(row.id, { destinationAccountId: e.target.value })
+                            }
+                            className="w-full min-h-[38px] px-2 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-card)] text-[var(--dw-text-primary)]"
+                          >
+                            <option value="">Select destination account...</option>
+                            {transferableDestOptions.map((acc) => (
+                              <option key={acc.id} value={acc.id}>
+                                {acc.name}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      ) : (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          <div>
+                            <label className="block text-[11px] text-[var(--dw-text-muted)] mb-0.5">
+                              Person (optional)
+                            </label>
+                            <select
+                              value={row.partyId}
+                              onChange={(e) => updateRow(row.id, { partyId: e.target.value })}
+                              className="w-full min-h-[38px] px-2 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-card)] text-[var(--dw-text-primary)]"
+                            >
+                              <option value="">Leave unassigned (identify later)</option>
+                              {activeParties.map((p) => (
+                                <option key={p.id} value={p.id}>
+                                  {p.name}
+                                </option>
+                              ))}
+                            </select>
+                            {onCreateParty && !row.partyId && (
+                              <div className="mt-1 flex items-center gap-1">
+                                <input
+                                  type="text"
+                                  value={newPersonByRowId[row.id] || ''}
+                                  onChange={(e) =>
+                                    setNewPersonByRowId((prev) => ({
+                                      ...prev,
+                                      [row.id]: e.target.value,
+                                    }))
+                                  }
+                                  placeholder="Or add new person"
+                                  className="flex-1 min-h-[32px] px-2 text-[11px] rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-card)] text-[var(--dw-text-primary)]"
+                                />
+                                <DaywellButton
+                                  label="Add"
+                                  variant="outlined"
+                                  size="compact"
+                                  disabled={!(newPersonByRowId[row.id] || '').trim()}
+                                  onClick={() => {
+                                    const name = (newPersonByRowId[row.id] || '').trim();
+                                    if (!name) return;
+                                    const created = onCreateParty(name);
+                                    updateRow(row.id, { partyId: created.id });
+                                    setNewPersonByRowId((prev) => ({ ...prev, [row.id]: '' }));
+                                  }}
+                                />
+                              </div>
+                            )}
+                          </div>
+                          <div>
+                            <label className="block text-[11px] text-[var(--dw-text-muted)] mb-0.5">
+                              Due date (optional)
+                            </label>
+                            <input
+                              type="date"
+                              value={row.dueDate}
+                              onChange={(e) => updateRow(row.id, { dueDate: e.target.value })}
+                              className="w-full min-h-[38px] px-2 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-card)] text-[var(--dw-text-primary)]"
+                            />
+                          </div>
+                        </div>
+                      )}
+
+                      <div>
+                        <label className="block text-[11px] text-[var(--dw-text-muted)] mb-0.5">
+                          Description (optional)
+                        </label>
+                        <input
+                          type="text"
+                          value={row.description}
+                          placeholder={
+                            row.type === 'personal_expense'
+                              ? 'e.g. Lunch, household item'
+                              : row.type === 'transfer'
+                                ? 'e.g. Savings vault transfer'
+                                : "e.g. Friend's share"
+                          }
+                          onChange={(e) => updateRow(row.id, { description: e.target.value })}
+                          className="w-full min-h-[36px] px-2 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-card)] text-[var(--dw-text-primary)]"
+                        />
+                      </div>
+
+                      {feesCents > 0 && (
+                        <div className="pt-1 border-t border-[var(--dw-divider)] space-y-1">
+                          <label className="flex items-center gap-2 cursor-pointer text-[11px] text-[var(--dw-text-secondary)]">
+                            <input
+                              type="radio"
+                              name={`sms-fee-assign-${draft.id}`}
+                              checked={effectiveFeeFlag}
+                              onChange={() => assignFeeToPortion(idx)}
+                            />
+                            <span>
+                              Assign transfer fee ({formatCurrencyCents(feesCents, draft.currencyCode)} personal fee) to this portion
+                            </span>
+                          </label>
+                          {effectiveFeeFlag && rowCents > 0 && netRowCents > 0 && (
+                            <div className="text-[11px] text-[var(--dw-text-muted)] font-mono tabular-nums pl-5">
+                              {row.type === 'receivable'
+                                ? `Friend owes ${formatCurrencyCents(netRowCents, draft.currencyCode)} + your personal fee ${formatCurrencyCents(feesCents, draft.currencyCode)} = ${formatCurrencyCents(rowCents, draft.currencyCode)}`
+                                : row.type === 'transfer'
+                                  ? `Transfer ${formatCurrencyCents(netRowCents, draft.currencyCode)} + your personal fee ${formatCurrencyCents(feesCents, draft.currencyCode)} = ${formatCurrencyCents(rowCents, draft.currencyCode)}`
+                                  : `Purchase ${formatCurrencyCents(netRowCents, draft.currencyCode)} + fee ${formatCurrencyCents(feesCents, draft.currencyCode)} = ${formatCurrencyCents(rowCents, draft.currencyCode)}`}
+                            </div>
+                          )}
+                          {effectiveFeeFlag && rowCents > 0 && netRowCents <= 0 && (
+                            <div className="text-[11px] text-[var(--dw-error)] pl-5">
+                              Portion amount must exceed {formatCurrencyCents(feesCents, draft.currencyCode)} fee.
+                            </div>
+                          )}
+                        </div>
+                      )}
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1650,7 +1931,10 @@ export function FinanceSmsDraftsModal({
                 <div className="flex justify-between text-[var(--dw-text-secondary)]">
                   <span>Your personal purchases</span>
                   <span className="font-mono tabular-nums text-[var(--dw-text-primary)]">
-                    {formatCurrencyCents(personalSubtotalCents, draft.currencyCode)}
+                    {formatCurrencyCents(
+                      splitValidation?.personalPrincipalCents ?? 0,
+                      draft.currencyCode
+                    )}
                   </span>
                 </div>
                 <div className="flex justify-between text-[var(--dw-text-secondary)]">
@@ -1662,15 +1946,43 @@ export function FinanceSmsDraftsModal({
                 <div className="flex justify-between font-semibold text-[var(--dw-text-primary)]">
                   <span>Total personal expense</span>
                   <span className="font-mono tabular-nums">
-                    {formatCurrencyCents(personalSubtotalCents + feesCents, draft.currencyCode)}
+                    {formatCurrencyCents(
+                      splitValidation?.totalPersonalExpenseCents ?? feesCents,
+                      draft.currencyCode
+                    )}
                   </span>
                 </div>
                 <div className="flex justify-between text-[var(--dw-text-secondary)]">
                   <span>Friend receivables (zero fee added)</span>
                   <span className="font-mono tabular-nums text-[var(--dw-text-primary)]">
-                    {formatCurrencyCents(receivableSubtotalCents, draft.currencyCode)}
+                    {formatCurrencyCents(
+                      splitValidation?.receivablePrincipalCents ?? 0,
+                      draft.currencyCode
+                    )}
                   </span>
                 </div>
+                {(splitValidation?.transferPrincipalCents ?? 0) > 0 && (
+                  <div className="flex justify-between text-[var(--dw-text-secondary)]">
+                    <span>Account transfers</span>
+                    <span className="font-mono tabular-nums text-[var(--dw-text-primary)]">
+                      {formatCurrencyCents(
+                        splitValidation?.transferPrincipalCents ?? 0,
+                        draft.currencyCode
+                      )}
+                    </span>
+                  </div>
+                )}
+                {splitValidation && splitValidation.remainingCents !== 0 && (
+                  <div className="flex justify-between text-[var(--dw-error)]">
+                    <span>{splitValidation.remainingCents < 0 ? 'Excess' : 'Remaining'}</span>
+                    <span className="font-mono tabular-nums">
+                      {formatCurrencyCents(
+                        Math.abs(splitValidation.remainingCents),
+                        draft.currencyCode
+                      )}
+                    </span>
+                  </div>
+                )}
                 <div className="flex justify-between font-semibold border-t border-[var(--dw-divider)] pt-1 text-[var(--dw-text-primary)]">
                   <span>Total bank deduction</span>
                   <span className="font-mono tabular-nums">
@@ -1731,8 +2043,14 @@ export function FinanceSmsDraftsModal({
               (workingEdit.finalType === 'expense' &&
                 workingEdit.splitEnabled &&
                 !validateSmsSplitAllocations({
-                  originalCents: effectivePrincipal,
-                  allocations: splitRowsToAllocations(workingEdit.splitRows),
+                  originalCents: totalOutflowCents,
+                  feeCents: feesCents,
+                  allocations: ensureDefaultSplitFeeAssignment(
+                    splitRowsToAllocations(workingEdit.splitRows),
+                    feesCents
+                  ),
+                  sourceAccountId: workingEdit.accountId,
+                  accounts,
                   categories,
                   parties,
                 }).ok)
@@ -2179,10 +2497,16 @@ export function FinanceSmsDraftsModal({
           </div>
         )}
 
-        {draft.status === 'approved' && draft.approvedEntryId && (
+        {draft.status === 'approved' && getApprovedSmsEntryIds(draft).length > 0 && (
           <div className="text-[11px] text-[var(--dw-text-muted)] pt-2 border-t border-[var(--dw-divider)] flex flex-wrap items-center justify-between gap-2">
-            <span>Saved to ledger</span>
-            <span className="font-mono text-[var(--dw-text-primary)]">{draft.approvedEntryId}</span>
+            <span>
+              {getApprovedSmsEntryIds(draft).length > 1
+                ? `Saved ${getApprovedSmsEntryIds(draft).length} ledger entries`
+                : 'Saved to ledger'}
+            </span>
+            <span className="font-mono text-[var(--dw-text-primary)]">
+              {getApprovedSmsEntryIds(draft).join(', ')}
+            </span>
           </div>
         )}
       </DaywellCard>

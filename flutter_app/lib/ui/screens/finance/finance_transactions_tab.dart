@@ -670,6 +670,7 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
           p.direction == PostingDirection.credit,
     );
     final isExpense = entry.entryType != EntryType.transfer &&
+        entry.entryType != EntryType.debtIssuance &&
         postings.any(
           (p) =>
               p.accountId == SystemControlAccounts.expense &&
@@ -692,6 +693,37 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
             accounts: accountById.values,
           )
         : null;
+    final receivableDebits = entry.entryType == EntryType.debtIssuance
+        ? postings
+            .where(
+              (p) =>
+                  p.direction == PostingDirection.debit &&
+                  p.accountId == SystemControlAccounts.receivable,
+            )
+            .toList(growable: false)
+        : const <PostingModel>[];
+    final receivableFeeDebits = entry.entryType == EntryType.debtIssuance &&
+            receivableDebits.isNotEmpty
+        ? postings
+            .where(
+              (p) =>
+                  p.direction == PostingDirection.debit &&
+                  DoubleEntryEngine.isExpenseFeePosting(p),
+            )
+            .toList(growable: false)
+        : const <PostingModel>[];
+    final isReceivableWithFee = !expenseSummary.isDirectExpense &&
+        !transferSummary.isTransfer &&
+        receivableDebits.isNotEmpty &&
+        receivableFeeDebits.isNotEmpty;
+    final receivablePrincipalCents = receivableDebits.fold<int>(
+      0,
+      (sum, p) => sum + p.amountCents,
+    );
+    final receivableFeeCents = receivableFeeDebits.fold<int>(
+      0,
+      (sum, p) => sum + p.amountCents,
+    );
 
     final primaryPosting = postings.firstWhere(
       (p) =>
@@ -732,9 +764,11 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
           .join(' · ');
     }
 
-    final primaryCategoryId = expenseSummary.isDirectExpense
-        ? expenseSummary.primaryCategoryId
-        : primaryPosting.categoryId;
+    final primaryCategoryId = entry.entryType == EntryType.debtIssuance
+        ? null
+        : (expenseSummary.isDirectExpense
+            ? expenseSummary.primaryCategoryId
+            : primaryPosting.categoryId);
     final categoryBreadcrumb = primaryCategoryId != null
         ? FinanceUiFormatters.formatCategoryBreadcrumb(
             primaryCategoryId,
@@ -758,7 +792,9 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
         ? expenseSummary.totalOutflowCents
         : transferSummary.isTransfer
             ? transferSummary.principalCents
-            : totalDebit;
+            : isReceivableWithFee
+                ? (receivablePrincipalCents + receivableFeeCents)
+                : totalDebit;
     final displayCurrency = classification.nativeCurrencyCode ??
         (classification.touchedCurrencies.length == 1 &&
                 classification.touchedCurrencies.first != 'UNVERIFIED'
@@ -812,6 +848,25 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
     final formattedTransferOutflow = showTransferFeeDetail
         ? FinanceUiFormatters.formatCurrencyCents(
             transferSummary.totalOutflowCents,
+            currencyCode: displayCurrency,
+          )
+        : null;
+    final showReceivableFeeDetail = isReceivableWithFee && !isMixedMultiCurrency;
+    final formattedReceivableFee = showReceivableFeeDetail
+        ? FinanceUiFormatters.formatCurrencyCents(
+            receivableFeeCents,
+            currencyCode: displayCurrency,
+          )
+        : null;
+    final formattedReceivablePrincipal = showReceivableFeeDetail
+        ? FinanceUiFormatters.formatCurrencyCents(
+            receivablePrincipalCents,
+            currencyCode: displayCurrency,
+          )
+        : null;
+    final formattedReceivableOutflow = showReceivableFeeDetail
+        ? FinanceUiFormatters.formatCurrencyCents(
+            receivablePrincipalCents + receivableFeeCents,
             currencyCode: displayCurrency,
           )
         : null;
@@ -887,6 +942,17 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
                         ),
                       ),
                     ],
+                    if (formattedReceivableFee != null &&
+                        formattedReceivablePrincipal != null &&
+                        formattedReceivableOutflow != null) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        'Friend owes $formattedReceivablePrincipal · Your bank fee $formattedReceivableFee · Bank debited $formattedReceivableOutflow',
+                        style: textTheme.labelSmall?.copyWith(
+                          color: semantic.textMuted,
+                        ),
+                      ),
+                    ],
                     if (!entry.isVoided &&
                         classification.needsCurrencyReview &&
                         classification.reason != null) ...[
@@ -922,6 +988,13 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
                   else if (formattedTransferFee != null)
                     Text(
                       'Includes $formattedTransferFee fee',
+                      style: textTheme.labelSmall?.copyWith(
+                        color: semantic.textMuted,
+                      ),
+                    )
+                  else if (formattedReceivableFee != null)
+                    Text(
+                      'Includes $formattedReceivableFee fee',
                       style: textTheme.labelSmall?.copyWith(
                         color: semantic.textMuted,
                       ),
@@ -1166,6 +1239,37 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
                           tone: DaywellStatusTone.info,
                         ),
                       );
+                    }
+                    if (entry.entryType == EntryType.debtIssuance) {
+                      final recDebits = postings
+                          .where(
+                            (p) =>
+                                p.direction == PostingDirection.debit &&
+                                p.accountId == SystemControlAccounts.receivable,
+                          )
+                          .fold<int>(0, (s, p) => s + p.amountCents);
+                      final feeDebits = postings
+                          .where(
+                            (p) =>
+                                p.direction == PostingDirection.debit &&
+                                DoubleEntryEngine.isExpenseFeePosting(p),
+                          )
+                          .fold<int>(0, (s, p) => s + p.amountCents);
+                      if (recDebits > 0 && feeDebits > 0) {
+                        return Padding(
+                          padding: const EdgeInsets.only(
+                            top: SharedDesignTokens.spacingSm,
+                          ),
+                          child: DaywellStatusBanner(
+                            title: 'Receivable & Transfer Fee Breakdown',
+                            message:
+                                'Friend owes ${FinanceUiFormatters.formatEtbCents(recDebits)} · '
+                                'Your personal bank fee ${FinanceUiFormatters.formatEtbCents(feeDebits)} · '
+                                'Bank debited ${FinanceUiFormatters.formatEtbCents(recDebits + feeDebits)}.',
+                            tone: DaywellStatusTone.info,
+                          ),
+                        );
+                      }
                     }
                     return const SizedBox.shrink();
                   },

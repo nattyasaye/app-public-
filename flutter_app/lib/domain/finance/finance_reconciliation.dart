@@ -531,7 +531,9 @@ class FinanceReconciliationHelper {
         continue;
       }
       if (other.suggestedType != SmsSuggestedTransactionType.transfer) continue;
-      final approvedEntryId = other.approvedEntryId?.trim() ?? '';
+      final otherEntryIds = other.allApprovedEntryIds;
+      final approvedEntryId =
+          otherEntryIds.isNotEmpty ? otherEntryIds.first : '';
       if (approvedEntryId.isEmpty) continue;
       if (other.effectivePrincipalCents != draft.effectivePrincipalCents) {
         continue;
@@ -665,9 +667,12 @@ class FinanceReconciliationHelper {
         (effectiveDestId == null ||
             effectiveDestId.trim().isEmpty ||
             effectiveDestId == effectiveAccountId);
-    final amountMismatchResolvedByReview = draft.totalAmountCents != null &&
-        draft.effectivePrincipalCents + draft.effectiveFeeCents ==
-            draft.totalAmountCents;
+    final hasReviewedFeeOrPrincipal =
+        draft.reviewedFeeCents != null || draft.reviewedPrincipalCents != null;
+    final amountMismatchResolvedByReview = hasReviewedFeeOrPrincipal &&
+        (draft.totalAmountCents == null ||
+            draft.effectivePrincipalCents + draft.effectiveFeeCents ==
+                draft.totalAmountCents);
     final amountMismatch =
         draft.hasAmountMismatch && !amountMismatchResolvedByReview;
     final estimatedDate = draft.isDateEstimated ||
@@ -747,17 +752,21 @@ class FinanceReconciliationHelper {
         if (!_areDraftsWithin48Hours(draft, other)) {
           continue;
         }
+        final otherEntryIds = other.allApprovedEntryIds;
         if (other.status == SmsDraftStatus.approved &&
-            other.approvedEntryId != null &&
+            otherEntryIds.isNotEmpty &&
             entries != null) {
-          var isVoided = false;
-          for (final e in entries) {
-            if (e.id == other.approvedEntryId && e.isVoided) {
-              isVoided = true;
-              break;
+          var hasActiveEntry = false;
+          for (final eid in otherEntryIds) {
+            for (final e in entries) {
+              if (e.id == eid && !e.isVoided) {
+                hasActiveEntry = true;
+                break;
+              }
             }
+            if (hasActiveEntry) break;
           }
-          if (isVoided) continue;
+          if (!hasActiveEntry) continue;
         }
         final oppositeDir = (draft.direction == SmsDirection.outgoing &&
                 other.direction == SmsDirection.incoming) ||

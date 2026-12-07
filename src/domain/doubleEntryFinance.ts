@@ -2465,6 +2465,133 @@ export function buildThirdPartyPaidExpense(params: {
 }
 
 /**
+ * Independent receivable issuance (e.g. a split SMS portion lent/advanced to a friend)
+ * with optional separate bank transfer fee borne strictly by the user (`cat-fees`).
+ *
+ * Accounting invariant:
+ * - Friend's receivable (`Debt.principalCents`) == `amountCents` (NEVER includes `feeCents`).
+ * - Bank asset is credited ONCE for `amountCents + feeCents`.
+ * - Transfer fee (when > 0) is debited to `feeExpenseAccountId` under `cat-fees`.
+ */
+export function buildDirectReceivableWithFee(params: {
+  entryId: string;
+  debtId: string;
+  partyId?: string;
+  receivableAccountId: string;
+  sourceAssetAccountId: string;
+  amountCents: number;
+  feeCents?: number;
+  feeExpenseAccountId?: string;
+  feeCategoryId?: string;
+  feeNote?: string;
+  occurrenceDate: string;
+  movementDate?: string;
+  dueDate?: string;
+  description: string;
+  note?: string;
+  nowIso?: string;
+}): { entry: JournalEntry; postings: Posting[]; debt: Debt } {
+  if (!Number.isInteger(params.amountCents) || params.amountCents <= 0) {
+    throw new DoubleEntryValidationError(
+      'Receivable principal must be a positive integer in minor units.'
+    );
+  }
+  const feeCents = params.feeCents ?? 0;
+  if (!Number.isInteger(feeCents) || feeCents < 0) {
+    throw new DoubleEntryValidationError(
+      'Receivable transfer fee must be a non-negative integer in minor units.'
+    );
+  }
+  const occCal = CalendarDate.tryParse(params.occurrenceDate.trim());
+  if (!occCal) {
+    throw new DoubleEntryValidationError('Occurrence date must be a valid YYYY-MM-DD date.');
+  }
+  const movCal = params.movementDate?.trim()
+    ? CalendarDate.tryParse(params.movementDate.trim())
+    : occCal;
+  if (!movCal) {
+    throw new DoubleEntryValidationError('Movement date must be a valid YYYY-MM-DD date.');
+  }
+  const cleanDueDate = params.dueDate?.trim()
+    ? CalendarDate.tryParse(params.dueDate.trim())?.toIsoString()
+    : undefined;
+  if (params.dueDate && params.dueDate.trim().length > 0 && !cleanDueDate) {
+    throw new DoubleEntryValidationError('Receivable due date must be a valid YYYY-MM-DD date.');
+  }
+
+  const occurrenceIso = occCal.toIsoString();
+  const movementIso = movCal.toIsoString();
+  const nowIso = params.nowIso ?? EthiopiaClock.nowUtc().toISOString();
+  const cleanPartyId = params.partyId?.trim() || undefined;
+  const cleanNote = params.note?.trim() || undefined;
+
+  const entry: JournalEntry = {
+    id: params.entryId,
+    entryType: 'debt_issuance',
+    description: params.description,
+    occurrenceDate: occurrenceIso,
+    isVoided: false,
+    createdAt: nowIso,
+  };
+
+  const postings: Posting[] = [
+    {
+      id: `${params.entryId}-post-dr-rec`,
+      entryId: params.entryId,
+      accountId: params.receivableAccountId,
+      amountCents: params.amountCents,
+      direction: 'debit',
+      accountMovementDate: movementIso,
+      ...(cleanNote ? { note: cleanNote } : {}),
+    },
+  ];
+
+  if (feeCents > 0) {
+    const effectiveFeeCategoryId =
+      params.feeCategoryId && params.feeCategoryId.trim()
+        ? params.feeCategoryId.trim()
+        : 'cat-fees';
+    postings.push({
+      id: `${params.entryId}-post-dr-fee`,
+      entryId: params.entryId,
+      accountId: params.feeExpenseAccountId || SYSTEM_CONTROL_ACCOUNT_IDS.expense,
+      amountCents: feeCents,
+      direction: 'debit',
+      accountMovementDate: occurrenceIso,
+      categoryId: effectiveFeeCategoryId,
+      note: params.feeNote?.trim() || 'Bank / transaction fee',
+    });
+  }
+
+  postings.push({
+    id: `${params.entryId}-post-cr`,
+    entryId: params.entryId,
+    accountId: params.sourceAssetAccountId,
+    amountCents: params.amountCents + feeCents,
+    direction: 'credit',
+    accountMovementDate: movementIso,
+    ...(cleanNote ? { note: cleanNote } : {}),
+  });
+
+  validateBalancedEntry(postings);
+
+  const debt: Debt = {
+    id: params.debtId,
+    originEntryId: params.entryId,
+    ...(cleanPartyId ? { partyId: cleanPartyId } : {}),
+    debtType: 'receivable',
+    principalCents: params.amountCents,
+    outstandingCents: params.amountCents,
+    ...(cleanDueDate ? { dueDate: cleanDueDate } : {}),
+    ...(cleanNote ? { description: cleanNote } : {}),
+    status: 'active',
+    createdAt: nowIso,
+  };
+
+  return { entry, postings, debt };
+}
+
+/**
  * Example B: I lend money
  * Debit Asset (Accounts Receivable), Credit Asset (Cash)
  * No expense is created!

@@ -1469,7 +1469,9 @@ export function DaywellFinanceModule({
         // Non-critical rhythm cache refresh must never invalidate committed ledger state
       }
       showToast(
-        `Approved & posted SMS transaction: ${committed.result.entry.description}`
+        committed.result.entries.length > 1
+          ? `Approved & posted ${committed.result.entries.length} independent transactions from SMS.`
+          : `Approved & posted SMS transaction: ${committed.result.entry.description}`
       );
       setTimeout(notifyCanonicalSynced, 0);
       return { ok: true };

@@ -3290,7 +3290,7 @@ void main() {
           final postUpgradeDebts = await repo.getDebts();
           expect(postUpgradeDebts.length, 3);
           final createdUnassigned = postUpgradeDebts.firstWhere(
-            (d) => d.originEntryId == approved.entry.id,
+            (d) => approved.draft.allApprovedEntryIds.contains(d.originEntryId),
           );
           expect(createdUnassigned.isUnassignedReceivable, isTrue);
           expect(createdUnassigned.partyId, isNull);

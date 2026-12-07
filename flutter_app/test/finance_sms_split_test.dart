@@ -1726,5 +1726,143 @@ void main() {
         );
       },
     );
+
+    test(
+      'transfer fee allocation rule: personal expense (120) + bank fee (1) + receivable (80) keeps receivable at 80, deducts bank once, and updates reports/Available-to-Spend',
+      () async {
+        final f = await createFixture();
+        final controller = FinanceController(repository: f.repo);
+        try {
+          await controller.loadAll();
+
+          // Case 1: Additive fee (120 personal + 80 receivable + 1 fee = 201 bank deduction)
+          const rawAdditive =
+              'Dear Customer, your Account 1000****4567 has been debited with ETB 200.00. '
+              'Service charge of ETB 1.00. Total amount deducted: ETB 201.00. Ref FT26100ADD1.';
+          final batch = await controller.importSmsMessages(
+            rawMessages: const [rawAdditive],
+            providerHint: SmsProvider.cbe,
+            receivedAtUtc: DateTime.utc(2026, 4, 12, 9, 0),
+          );
+          final draft = batch!.importedDrafts.single;
+          expect(draft.principalCents, 20000);
+          expect(draft.totalFeesCents, 100);
+          expect(draft.totalAmountCents, 20100);
+
+          final entry = await controller.approveSmsDraft(
+            draftId: draft.id,
+            finalType: SmsSuggestedTransactionType.expense,
+            accountId: f.cbe.id,
+            occurrenceDate: CalendarDate(year: 2026, month: 4, day: 12),
+            description: 'ETB 200 split + ETB 1 fee',
+            splitAllocations: const [
+              SmsSplitAllocationModel(
+                id: 'p1',
+                type: SmsSplitAllocationType.personalExpense,
+                amountCents: 12000,
+                categoryId: 'cat-food',
+              ),
+              SmsSplitAllocationModel(
+                id: 'r1',
+                type: SmsSplitAllocationType.receivable,
+                amountCents: 8000,
+                partyId: 'party-sara',
+                description: 'Sara share',
+              ),
+            ],
+          );
+          expect(entry, isNotNull);
+
+          final entryPostings = controller.state.postings
+              .where((p) => p.entryId == entry!.id)
+              .toList(growable: false);
+          DoubleEntryEngine.validateBalancedEntry(entryPostings);
+
+          final bankCredits =
+              entryPostings.where((p) => p.accountId == f.cbe.id).toList();
+          expect(bankCredits.length, 1);
+          expect(bankCredits.single.direction, PostingDirection.credit);
+          expect(bankCredits.single.amountCents, 20100);
+
+          final spend = controller.state.categorySpendForMonth('2026-04');
+          expect(spend['cat-food'], 12000);
+          expect(spend[SystemControlAccounts.feeCategoryId], 100);
+          expect(
+            spend.values.fold<int>(0, (sum, v) => sum + v),
+            12100,
+          );
+          expect(controller.state.totalReceivablesCents, 8000);
+          expect(controller.state.availableToSpendCents, 1500000 - 20100);
+
+          // Partial repayment of ETB 80 receivable (ETB 30 repaid -> ETB 50 owed)
+          final saraDebt = controller.state.debts.single;
+          await controller.recordDoubleEntrySettlement(
+            debt: saraDebt,
+            settlementAssetAccountId: f.telebirr.id,
+            allocatedCents: 3000,
+            settlementDate: '2026-04-14',
+            description: 'Partial repayment',
+          );
+          expect(controller.state.totalReceivablesCents, 5000);
+          expect(controller.state.availableToSpendCents, 1500000 - 20100 + 3000);
+        } finally {
+          controller.dispose();
+          await f.db.close();
+        }
+      },
+    );
+
+    test(
+      'fee-included SMS parsing and review resolution prevent double counting across unstated-total BOA debits and inclusive Telebirr payments',
+      () {
+        final now = DateTime.utc(2026, 4, 12, 10, 0);
+        final boaOutcome = FinanceSmsParsers.parseMessage(
+          'Your account 1****4321 was debited with ETB 200.00 for Coffee House. Service charge of ETB 1.00.',
+          providerHint: SmsProvider.boa,
+          receivedAtUtc: now,
+        );
+        expect(boaOutcome.draft, isNotNull);
+        final boaDraft = boaOutcome.draft!;
+        expect(boaDraft.principalCents, 20000);
+        expect(boaDraft.totalFeesCents, 100);
+        expect(FinanceSmsParsers.resolveFeeIncludedBaseCents(boaDraft), 20000);
+        expect(FinanceSmsParsers.wasParsedFeeIncluded(boaDraft), isFalse);
+
+        final toggled = FinanceSmsParsers.resolveReviewedFeeAndPrincipal(
+          draft: boaDraft,
+          reviewedFeeCents: 100,
+          feeIncludedInSmsAmount: true,
+        );
+        expect(toggled.valid, isTrue);
+        expect(toggled.principalCents, 19900);
+        expect(toggled.feeCents, 100);
+        expect(toggled.totalOutflowCents, 20000);
+
+        final tbOutcome = FinanceSmsParsers.parseMessage(
+          'You have transferred ETB 200.00 to Merchant (0911000001) on 12/04/2026 14:00:00. '
+          'The service fee is ETB 1.00. Total paid is ETB 200.00. Your transaction number is TB26100INC1.',
+          receivedAtUtc: now,
+        );
+        final tbDraft = tbOutcome.draft!;
+        expect(tbDraft.principalCents, 19900);
+        expect(tbDraft.totalFeesCents, 100);
+        expect(tbDraft.totalAmountCents, 20000);
+        expect(FinanceSmsParsers.wasParsedFeeIncluded(tbDraft), isTrue);
+        expect(
+          FinanceSmsParsers.shouldInitialFeeIncludedInSmsAmount(tbDraft),
+          isTrue,
+        );
+
+        final editedFee = FinanceSmsParsers.resolveReviewedFeeAndPrincipal(
+          draft: tbDraft,
+          reviewedFeeCents: 200,
+          feeIncludedInSmsAmount: true,
+        );
+        expect(editedFee.valid, isTrue);
+        expect(editedFee.principalCents, 19800);
+        expect(editedFee.feeCents, 200);
+        expect(editedFee.totalOutflowCents, 20000);
+      },
+    );
   });
 }

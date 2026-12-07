@@ -134,7 +134,8 @@ enum SmsDateSource {
 
 enum SmsSplitAllocationType {
   personalExpense('personal_expense'),
-  receivable('receivable');
+  receivable('receivable'),
+  transfer('transfer');
 
   final String dbValue;
   const SmsSplitAllocationType(this.dbValue);
@@ -143,6 +144,8 @@ enum SmsSplitAllocationType {
     switch (value?.trim().toLowerCase()) {
       case 'receivable':
         return SmsSplitAllocationType.receivable;
+      case 'transfer':
+        return SmsSplitAllocationType.transfer;
       default:
         return SmsSplitAllocationType.personalExpense;
     }
@@ -153,42 +156,59 @@ class SmsSplitAllocationModel {
   final String id;
   final SmsSplitAllocationType type;
   final int amountCents;
+  final String? occurrenceDate;
   final String? categoryId;
   final String? partyId;
   final String? dueDate;
+  final String? destinationAccountId;
   final String? description;
+  final bool feeAssigned;
 
   const SmsSplitAllocationModel({
     required this.id,
     required this.type,
     required this.amountCents,
+    this.occurrenceDate,
     this.categoryId,
     this.partyId,
     this.dueDate,
+    this.destinationAccountId,
     this.description,
+    this.feeAssigned = false,
   });
 
   SmsSplitAllocationModel copyWith({
     String? id,
     SmsSplitAllocationType? type,
     int? amountCents,
+    String? occurrenceDate,
+    bool clearOccurrenceDate = false,
     String? categoryId,
     bool clearCategoryId = false,
     String? partyId,
     bool clearPartyId = false,
     String? dueDate,
     bool clearDueDate = false,
+    String? destinationAccountId,
+    bool clearDestinationAccountId = false,
     String? description,
     bool clearDescription = false,
+    bool? feeAssigned,
   }) {
     return SmsSplitAllocationModel(
       id: id ?? this.id,
       type: type ?? this.type,
       amountCents: amountCents ?? this.amountCents,
+      occurrenceDate:
+          clearOccurrenceDate ? null : (occurrenceDate ?? this.occurrenceDate),
       categoryId: clearCategoryId ? null : (categoryId ?? this.categoryId),
       partyId: clearPartyId ? null : (partyId ?? this.partyId),
       dueDate: clearDueDate ? null : (dueDate ?? this.dueDate),
+      destinationAccountId: clearDestinationAccountId
+          ? null
+          : (destinationAccountId ?? this.destinationAccountId),
       description: clearDescription ? null : (description ?? this.description),
+      feeAssigned: feeAssigned ?? this.feeAssigned,
     );
   }
 
@@ -196,14 +216,20 @@ class SmsSplitAllocationModel {
         'id': id,
         'type': type.dbValue,
         'amountCents': amountCents,
+        if (occurrenceDate != null && occurrenceDate!.trim().isNotEmpty)
+          'occurrenceDate': occurrenceDate!.trim(),
         if (categoryId != null && categoryId!.trim().isNotEmpty)
           'categoryId': categoryId!.trim(),
         if (partyId != null && partyId!.trim().isNotEmpty)
           'partyId': partyId!.trim(),
         if (dueDate != null && dueDate!.trim().isNotEmpty)
           'dueDate': dueDate!.trim(),
+        if (destinationAccountId != null &&
+            destinationAccountId!.trim().isNotEmpty)
+          'destinationAccountId': destinationAccountId!.trim(),
         if (description != null && description!.trim().isNotEmpty)
           'description': description!.trim(),
+        if (feeAssigned) 'feeAssigned': true,
       };
 
   factory SmsSplitAllocationModel.fromJson(Map<String, dynamic> json) {
@@ -217,10 +243,13 @@ class SmsSplitAllocationModel {
           : 'alloc-0',
       type: SmsSplitAllocationType.fromDbValue(json['type']?.toString()),
       amountCents: parsedAmount,
+      occurrenceDate: _optTrimmed(json['occurrenceDate']),
       categoryId: _optTrimmed(json['categoryId']),
       partyId: _optTrimmed(json['partyId']),
       dueDate: _optTrimmed(json['dueDate']),
+      destinationAccountId: _optTrimmed(json['destinationAccountId']),
       description: _optTrimmed(json['description']),
+      feeAssigned: json['feeAssigned'] == true,
     );
   }
 
@@ -259,6 +288,11 @@ class SmsSplitValidationResult {
   final int originalCents;
   final int allocatedCents;
   final int remainingCents;
+  final int personalPrincipalCents;
+  final int receivablePrincipalCents;
+  final int transferPrincipalCents;
+  final int feeCents;
+  final int totalPersonalExpenseCents;
   final List<String> errors;
 
   const SmsSplitValidationResult({
@@ -266,6 +300,11 @@ class SmsSplitValidationResult {
     required this.originalCents,
     required this.allocatedCents,
     required this.remainingCents,
+    this.personalPrincipalCents = 0,
+    this.receivablePrincipalCents = 0,
+    this.transferPrincipalCents = 0,
+    this.feeCents = 0,
+    this.totalPersonalExpenseCents = 0,
     required this.errors,
   });
 }
@@ -308,6 +347,7 @@ class FinanceSmsDraftModel {
   final int? reviewedPrincipalCents;
   final int? reviewedFeeCents;
   final String? approvedEntryId;
+  final List<String>? approvedEntryIds;
   final String rawSmsText;
   final DateTime createdAt;
   final DateTime updatedAt;
@@ -350,6 +390,7 @@ class FinanceSmsDraftModel {
     this.reviewedPrincipalCents,
     this.reviewedFeeCents,
     this.approvedEntryId,
+    this.approvedEntryIds,
     required this.rawSmsText,
     DateTime? createdAt,
     DateTime? updatedAt,
@@ -393,6 +434,22 @@ class FinanceSmsDraftModel {
       !isNonLedgerNotice &&
       suggestedType != SmsSuggestedTransactionType.unknown &&
       effectivePrincipalCents > 0;
+
+  List<String> get allApprovedEntryIds {
+    final ids = <String>[];
+    if (approvedEntryIds != null) {
+      for (final raw in approvedEntryIds!) {
+        final t = raw.trim();
+        if (t.isNotEmpty && !ids.contains(t)) ids.add(t);
+      }
+    }
+    if (ids.isEmpty &&
+        approvedEntryId != null &&
+        approvedEntryId!.trim().isNotEmpty) {
+      ids.add(approvedEntryId!.trim());
+    }
+    return List<String>.unmodifiable(ids);
+  }
 
   FinanceSmsDraftModel copyWith({
     SmsProvider? provider,
@@ -438,6 +495,7 @@ class FinanceSmsDraftModel {
     int? reviewedFeeCents,
     bool clearReviewedFeeCents = false,
     String? approvedEntryId,
+    List<String>? approvedEntryIds,
     String? parseNotes,
     bool clearParseNotes = false,
     DateTime? updatedAt,
@@ -503,6 +561,7 @@ class FinanceSmsDraftModel {
           ? null
           : (reviewedFeeCents ?? this.reviewedFeeCents),
       approvedEntryId: approvedEntryId ?? this.approvedEntryId,
+      approvedEntryIds: approvedEntryIds ?? this.approvedEntryIds,
       rawSmsText: rawSmsText,
       createdAt: createdAt,
       updatedAt: updatedAt ?? EthiopiaClock.nowUtc(),
