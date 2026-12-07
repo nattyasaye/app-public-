@@ -1776,7 +1776,8 @@ void main() {
         await tester.tap(
           find.descendant(
             of: find.byType(AlertDialog),
-            matching: find.widgetWithText(DaywellDropdownField<String>, 'Person'),
+            matching:
+                find.widgetWithText(DaywellDropdownField<String>, 'Person'),
           ),
         );
         await tester.pumpAndSettle();
@@ -1928,7 +1929,8 @@ void main() {
             description: 'Partial repayment',
           );
           expect(controller.state.totalReceivablesCents, 5000);
-          expect(controller.state.availableToSpendCents, 1500000 - 20100 + 3000);
+          expect(
+              controller.state.availableToSpendCents, 1500000 - 20100 + 3000);
         } finally {
           controller.dispose();
           await f.db.close();
@@ -1990,7 +1992,9 @@ void main() {
     );
   });
 
-  group('SMS Splitting Rework: Auto-Allocation, Independent Transactions, Single Fee Assignment & Lifecycle', () {
+  group(
+      'SMS Splitting Rework: Auto-Allocation, Independent Transactions, Single Fee Assignment & Lifecycle',
+      () {
     Future<
         ({
           AppDatabase db,
@@ -2108,7 +2112,8 @@ void main() {
         expect(step4.allocations.where((a) => a.feeAssigned), isEmpty);
 
         // Explicit edit to final portion engages manual override and prevents silent overwrite.
-        final manualFinal = FinanceSmsParsers.recalculateSplitPortionsOnAmountEdit(
+        final manualFinal =
+            FinanceSmsParsers.recalculateSplitPortionsOnAmountEdit(
           allocations: step4.allocations,
           editedIndex: 1,
           newAmountCents: 6500,
