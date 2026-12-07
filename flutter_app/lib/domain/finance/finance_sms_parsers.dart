@@ -1956,7 +1956,8 @@ class FinanceSmsParsers {
 
   static int resolveFeeIncludedBaseCents(FinanceSmsDraftModel draft) {
     final parsedFees = draft.totalFeesCents;
-    final explicitTotal = extractExplicitSmsReportedTotalCents(draft.rawSmsText);
+    final explicitTotal =
+        extractExplicitSmsReportedTotalCents(draft.rawSmsText);
     final hasCue = hasSmsFeeInclusiveCue(draft.rawSmsText);
     final headlineCents = extractOutgoingSmsHeadlineCents(draft.rawSmsText);
     if (parsedFees > 0 &&
@@ -1974,7 +1975,8 @@ class FinanceSmsParsers {
     final parsedFees = draft.totalFeesCents;
     if (parsedFees <= 0 || draft.principalCents <= 0) return false;
     if (hasSmsFeeInclusiveCue(draft.rawSmsText)) return true;
-    final explicitTotal = extractExplicitSmsReportedTotalCents(draft.rawSmsText);
+    final explicitTotal =
+        extractExplicitSmsReportedTotalCents(draft.rawSmsText);
     final headlineCents = extractOutgoingSmsHeadlineCents(draft.rawSmsText);
     return explicitTotal != null &&
         headlineCents != null &&
@@ -1986,7 +1988,8 @@ class FinanceSmsParsers {
     final effectiveFee = draft.effectiveFeeCents;
     final effectivePrincipal = draft.effectivePrincipalCents;
     final baseTotal = resolveFeeIncludedBaseCents(draft);
-    if (draft.reviewedPrincipalCents != null || draft.reviewedFeeCents != null) {
+    if (draft.reviewedPrincipalCents != null ||
+        draft.reviewedFeeCents != null) {
       return effectivePrincipal + effectiveFee == baseTotal &&
           (effectivePrincipal < draft.principalCents ||
               wasParsedFeeIncluded(draft));
@@ -2032,9 +2035,8 @@ class FinanceSmsParsers {
         headlineCents > feeTotalCents &&
         (hasFeeInclusiveCue || reportedTotal == headlineCents);
 
-    final principalCents = isFeeIncludedInHeadline
-        ? headlineCents - feeTotalCents
-        : headlineCents;
+    final principalCents =
+        isFeeIncludedInHeadline ? headlineCents - feeTotalCents : headlineCents;
     final computedTotal = principalCents + feeTotalCents;
     final hasAmountMismatch =
         reportedTotal != null && reportedTotal != computedTotal;
@@ -2448,7 +2450,8 @@ class FinanceSmsParsers {
     if (feeCents <= 0) {
       return allocations
           .map(
-            (item) => item.feeAssigned ? item.copyWith(feeAssigned: false) : item,
+            (item) =>
+                item.feeAssigned ? item.copyWith(feeAssigned: false) : item,
           )
           .toList(growable: false);
     }
@@ -2466,10 +2469,10 @@ class FinanceSmsParsers {
         (defaultCategoryId != null && defaultCategoryId.trim().isNotEmpty)
             ? defaultCategoryId.trim()
             : SystemControlAccounts.canonicalDefaultExpenseCategoryId;
-    final occDate =
-        (defaultOccurrenceDate != null && defaultOccurrenceDate.trim().isNotEmpty)
-            ? defaultOccurrenceDate.trim()
-            : null;
+    final occDate = (defaultOccurrenceDate != null &&
+            defaultOccurrenceDate.trim().isNotEmpty)
+        ? defaultOccurrenceDate.trim()
+        : null;
     return [
       SmsSplitAllocationModel(
         id: 'split-1',
@@ -2573,10 +2576,10 @@ class FinanceSmsParsers {
         (defaultCategoryId != null && defaultCategoryId.trim().isNotEmpty)
             ? defaultCategoryId.trim()
             : SystemControlAccounts.canonicalDefaultExpenseCategoryId;
-    final occDate =
-        (defaultOccurrenceDate != null && defaultOccurrenceDate.trim().isNotEmpty)
-            ? defaultOccurrenceDate.trim()
-            : null;
+    final occDate = (defaultOccurrenceDate != null &&
+            defaultOccurrenceDate.trim().isNotEmpty)
+        ? defaultOccurrenceDate.trim()
+        : null;
     final resolvedId = (nextId != null && nextId.trim().isNotEmpty)
         ? nextId.trim()
         : _nextUniqueSplitId(allocations);
@@ -2619,7 +2622,8 @@ class FinanceSmsParsers {
     if (!finalPortionManualOverride && remaining.length >= 2) {
       var othersSum = 0;
       for (var i = 0; i < remaining.length - 1; i++) {
-        othersSum += remaining[i].amountCents < 0 ? 0 : remaining[i].amountCents;
+        othersSum +=
+            remaining[i].amountCents < 0 ? 0 : remaining[i].amountCents;
       }
       final remainder = targetTotalCents - othersSum;
       remaining[remaining.length - 1] = remaining.last.copyWith(

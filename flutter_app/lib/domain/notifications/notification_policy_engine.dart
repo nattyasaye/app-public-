@@ -65,9 +65,7 @@ class NotificationPolicyEngine {
         }
         return cleanTarget.isEmpty ? 'finance' : 'finance:$cleanTarget';
       case NotificationCategory.smsDrafts:
-        return cleanTarget.isEmpty
-            ? 'sms_drafts'
-            : 'sms_drafts:$cleanTarget';
+        return cleanTarget.isEmpty ? 'sms_drafts' : 'sms_drafts:$cleanTarget';
       case NotificationCategory.dailyRhythm:
         return cleanTarget.isEmpty
             ? 'daily_rhythm'
@@ -237,9 +235,8 @@ class NotificationPolicyEngine {
     final local = LocalDateTime.fromUtcInstant(normalizedUtc);
     final end = config.end;
     final currentMinute = local.hour * 60 + local.minute;
-    final targetDate = currentMinute < end.totalMinutes
-        ? local.date
-        : local.date.addDays(1);
+    final targetDate =
+        currentMinute < end.totalMinutes ? local.date : local.date.addDays(1);
 
     return LocalDateTime(
       date: targetDate,
@@ -257,7 +254,8 @@ class NotificationPolicyEngine {
     required DateTime? effectiveScheduledAtUtc,
     String? payload,
   }) {
-    final timePart = effectiveScheduledAtUtc?.toUtc().toIso8601String() ?? 'now';
+    final timePart =
+        effectiveScheduledAtUtc?.toUtc().toIso8601String() ?? 'now';
     final payloadPart = payload ?? '';
     return '$notificationKey|$channelId|$title|$body|$timePart|$payloadPart';
   }

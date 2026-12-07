@@ -389,7 +389,8 @@ class QuietHoursConfig {
 
   bool get crossesMidnight => start.totalMinutes > end.totalMinutes;
 
-  bool get isEffectiveWindow => enabled && start.totalMinutes != end.totalMinutes;
+  bool get isEffectiveWindow =>
+      enabled && start.totalMinutes != end.totalMinutes;
 }
 
 /// Persisted notification preferences shared across backup and Web/Android.

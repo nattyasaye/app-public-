@@ -396,12 +396,11 @@ class _MainDaywellScreenState extends State<MainDaywellScreen>
             }
           }
           if (matched != null) {
-            final focusDate =
-                CalendarReminderEngine.nextOccurrenceDateForEvent(
-                      matched,
-                      nowUtc: EthiopiaClock.nowUtc(),
-                    ) ??
-                    matched.startDate;
+            final focusDate = CalendarReminderEngine.nextOccurrenceDateForEvent(
+                  matched,
+                  nowUtc: EthiopiaClock.nowUtc(),
+                ) ??
+                matched.startDate;
             _state.calendarController.openDateFromNavigation(focusDate);
             setState(() {
               _requestedCalendarEventFocus = (
