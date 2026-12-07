@@ -39,6 +39,10 @@ abstract class INotificationCoordinator {
     Set<String>? activeNotificationKeys,
   });
 
+  Future<void> cancelStaleFinanceDailyReminders(
+    Set<String> activeNotificationKeys,
+  );
+
   Future<void> cancelCategoryNotifications(NotificationCategory category);
 
   Future<void> cancelAllCategorizedNotifications();

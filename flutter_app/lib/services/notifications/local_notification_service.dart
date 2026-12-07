@@ -789,6 +789,58 @@ class LocalNotificationService
     }
   }
 
+  @override
+  Future<void> cancelStaleFinanceDailyReminders(
+    Set<String> activeNotificationKeys,
+  ) async {
+    final pending = await _getPendingRequestsSafe();
+    final activePlatformIds =
+        activeNotificationKeys.map(deterministicNotificationId).toSet();
+    var metadataChanged = false;
+    final cancelledIds = <int>{};
+
+    for (final request in pending) {
+      final payload = request.payload?.trim().toLowerCase();
+      if (payload == null ||
+          (payload != 'finance:daily_close' &&
+              !payload.startsWith('finance:daily_close:'))) {
+        continue;
+      }
+      if (!activePlatformIds.contains(request.id)) {
+        await _cancelByIntId(request.id);
+        cancelledIds.add(request.id);
+      }
+    }
+
+    final staleMetaKeys = <String>[];
+    for (final entry in _trackedMetadata.entries) {
+      if (entry.value.category != NotificationCategory.finance) continue;
+      final key = entry.key;
+      final isDailyKey =
+          key == 'fin-daily-close' || key.startsWith('fin-daily-close-');
+      final payload = entry.value.payload?.trim().toLowerCase();
+      final isDailyPayload = payload == 'finance:daily_close' ||
+          (payload != null && payload.startsWith('finance:daily_close:'));
+      if (!isDailyKey && !isDailyPayload) continue;
+      if (!activeNotificationKeys.contains(key)) {
+        staleMetaKeys.add(key);
+      }
+    }
+    for (final key in staleMetaKeys) {
+      final removed = _trackedMetadata.remove(key);
+      if (removed != null) {
+        metadataChanged = true;
+        if (!cancelledIds.contains(removed.platformId)) {
+          await _cancelByIntId(removed.platformId);
+        }
+      }
+    }
+
+    if (metadataChanged) {
+      _emitMetadataChanged();
+    }
+  }
+
   Future<void> scheduleFinanceDueReminder({
     required String id,
     required String title,

@@ -16,6 +16,8 @@ class FinanceController extends ChangeNotifier {
   final IFinanceRepository _repository;
   final ISmsInboxService? _smsInboxService;
   final DateTime Function() _nowUtcProvider;
+  final Future<void> Function(List<FinanceSmsDraftModel> persistedDrafts)?
+      _onSmsDraftsPersisted;
   final Uuid _uuid = const Uuid();
   FinanceModuleState _state;
   Future<SmsInboxScanResult>? _inFlightSmsScanFuture;
@@ -25,10 +27,13 @@ class FinanceController extends ChangeNotifier {
     required IFinanceRepository repository,
     ISmsInboxService? smsInboxService,
     DateTime Function()? nowUtcProvider,
+    Future<void> Function(List<FinanceSmsDraftModel> persistedDrafts)?
+        onSmsDraftsPersisted,
     FinanceModuleState? initialState,
   })  : _repository = repository,
         _smsInboxService = smsInboxService,
         _nowUtcProvider = nowUtcProvider ?? EthiopiaClock.nowUtc,
+        _onSmsDraftsPersisted = onSmsDraftsPersisted,
         _state = initialState ?? const FinanceModuleState();
 
   FinanceModuleState get state => _state;
@@ -2428,6 +2433,15 @@ class FinanceController extends ChangeNotifier {
         recordCompletionSuccess: false,
       );
 
+      if (committed.batch.importedDrafts.isNotEmpty &&
+          _onSmsDraftsPersisted != null) {
+        try {
+          await _onSmsDraftsPersisted(committed.batch.importedDrafts);
+        } catch (_) {
+          // Notification delivery errors never fail committed SMS persistence.
+        }
+      }
+
       if (!_isDisposed) {
         await _hydrateState();
       }
@@ -2618,6 +2632,15 @@ class FinanceController extends ChangeNotifier {
         messages: inboxMessages,
         completedAtUtc: nowUtc,
       );
+
+      if (committed.batch.importedDrafts.isNotEmpty &&
+          _onSmsDraftsPersisted != null) {
+        try {
+          await _onSmsDraftsPersisted(committed.batch.importedDrafts);
+        } catch (_) {
+          // Notification delivery errors never fail committed SMS persistence.
+        }
+      }
 
       if (trigger != SmsScanTrigger.backgroundWorker) {
         await _reconcileDailySchedule(

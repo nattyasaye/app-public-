@@ -4069,7 +4069,7 @@ export default function App() {
                           Finance daily reminder
                         </p>
                         <p className="text-[11px] text-[var(--dw-text-muted)]">
-                          Default 20:00 (Africa/Addis_Ababa)
+                          Default 20:00 (Africa/Addis_Ababa) · Synced preference; delivered on Android
                         </p>
                       </div>
                       <input

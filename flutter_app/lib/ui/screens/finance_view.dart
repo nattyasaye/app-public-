@@ -13,6 +13,7 @@ import 'finance/finance_overview_tab.dart';
 import 'finance/finance_plan_tab.dart';
 import 'finance/finance_reports_tab.dart';
 import 'finance/finance_setup_wizard.dart';
+import 'finance/finance_sms_drafts_sheet.dart';
 import 'finance/finance_transactions_tab.dart';
 
 /// Stage 4 redesigned modular Finance shell with 5 clear destinations:
@@ -26,6 +27,7 @@ class FinanceView extends StatefulWidget {
   final VoidCallback? onOpenMore;
   final ({int tabIndex, int nonce})? requestedTab;
   final int? requestedShowVoidedNonce;
+  final int? requestedSmsDraftsNonce;
 
   const FinanceView({
     super.key,
@@ -37,6 +39,7 @@ class FinanceView extends StatefulWidget {
     this.onOpenMore,
     this.requestedTab,
     this.requestedShowVoidedNonce,
+    this.requestedSmsDraftsNonce,
   }) : assert(
           state != null || controller != null,
           'Either state or controller must be provided to FinanceView',
@@ -60,6 +63,8 @@ class _FinanceViewState extends State<FinanceView>
   late final List<int> _tabHistory;
   late int _lastRecordedTabIndex;
   bool _isPoppingTab = false;
+  int? _lastHandledSmsDraftsNonce;
+  bool _isSmsDraftsSheetOpen = false;
 
   @override
   void initState() {
@@ -76,6 +81,21 @@ class _FinanceViewState extends State<FinanceView>
     widget.effectiveController.addListener(_onControllerChanged);
     widget.shellController
         ?.registerTabBackHandler(DaywellTabId.finance, _handleModuleBack);
+    _scheduleOpenSmsDraftsIfRequested(widget.requestedSmsDraftsNonce);
+  }
+
+  void _scheduleOpenSmsDraftsIfRequested(int? nonce) {
+    if (nonce == null || nonce == _lastHandledSmsDraftsNonce) return;
+    _lastHandledSmsDraftsNonce = nonce;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _isSmsDraftsSheetOpen) return;
+      final ctrl = widget.effectiveController;
+      if (!ctrl.state.isSetupCompleted) return;
+      _isSmsDraftsSheetOpen = true;
+      FinanceSmsDraftsSheet.show(context, controller: ctrl).whenComplete(() {
+        _isSmsDraftsSheetOpen = false;
+      });
+    });
   }
 
   void _onControllerChanged() {
@@ -132,6 +152,9 @@ class _FinanceViewState extends State<FinanceView>
       if (_tabController.index != targetIndex) {
         _tabController.animateTo(targetIndex);
       }
+    }
+    if (widget.requestedSmsDraftsNonce != oldWidget.requestedSmsDraftsNonce) {
+      _scheduleOpenSmsDraftsIfRequested(widget.requestedSmsDraftsNonce);
     }
   }
 

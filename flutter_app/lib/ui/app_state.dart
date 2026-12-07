@@ -24,7 +24,10 @@ import '../data/repositories/notes_repository.dart';
 import '../data/repositories/projects_repository.dart';
 import '../data/repositories/search_repository.dart';
 import '../data/repositories/tasks_repository.dart';
+import '../domain/finance/finance_notification_engine.dart';
 import '../domain/notes/note_document_codec.dart';
+import '../domain/notifications/notification_contracts.dart';
+import '../domain/notifications/notification_models.dart';
 import '../services/backup/encryption_backup_service.dart';
 import '../services/notifications/local_notification_service.dart';
 import '../services/sms/android_sms_inbox_service.dart';
@@ -256,6 +259,7 @@ class AppStateManager extends ChangeNotifier {
   late DriftSearchRepository searchRepository;
 
   bool _hasFinanceLedgerBaseline = false;
+  bool _lastObservedFinanceSetupCompleted = false;
   List<JournalEntryModel> _lastObservedFinanceEntries = const [];
   List<PostingModel> _lastObservedFinancePostings = const [];
 
@@ -280,10 +284,16 @@ class AppStateManager extends ChangeNotifier {
   bool _hasObservedNotificationPolicy = false;
   bool _lastObservedTasksNotifEnabled = true;
   bool _lastObservedCalendarNotifEnabled = true;
+  bool _lastObservedFinanceNotifEnabled = true;
+  String _lastObservedFinanceReminderTime =
+      NotificationPreferences.defaultFinanceReminderTime;
   bool _lastObservedQuietHoursEnabled = false;
   String _lastObservedQuietHoursStart = '';
   String _lastObservedQuietHoursEnd = '';
   bool _lastObservedNotifPermissionEnabled = false;
+  bool _hasObservedDailyRhythmClose = false;
+  String? _lastObservedTodayFinanceCloseDateIso;
+  String? _lastObservedTodayFinanceCloseStatus;
 
   static const String _restoreInProgressMessage =
       'A database restore or import operation is already in progress.';
@@ -319,6 +329,7 @@ class AppStateManager extends ChangeNotifier {
       repository: DriftFinanceRepository(db),
       smsInboxService: _smsInboxService,
       nowUtcProvider: _nowUtcProvider,
+      onSmsDraftsPersisted: notifyPersistedSmsDrafts,
     );
     final smsService = _smsInboxService;
     if (smsService is AndroidSmsInboxService) {
@@ -415,9 +426,12 @@ class AppStateManager extends ChangeNotifier {
     _lastObservedFinanceEntries = const [];
     _lastObservedFinancePostings = const [];
     _hasObservedNotificationPolicy = false;
+    _hasObservedDailyRhythmClose = false;
+    _lastObservedTodayFinanceCloseDateIso = null;
+    _lastObservedTodayFinanceCloseStatus = null;
 
     financeController.addListener(_onFinanceStateChanged);
-    dailyRhythmController.addListener(notifyListeners);
+    dailyRhythmController.addListener(_onDailyRhythmStateChanged);
     tasksController.addListener(notifyListeners);
     projectsController.addListener(notifyListeners);
     notesController.addListener(notifyListeners);
@@ -431,12 +445,45 @@ class AppStateManager extends ChangeNotifier {
     final prefs = notificationsController.preferences;
     _lastObservedTasksNotifEnabled = prefs.tasksEnabled;
     _lastObservedCalendarNotifEnabled = prefs.calendarEnabled;
+    _lastObservedFinanceNotifEnabled = prefs.financeEnabled;
+    _lastObservedFinanceReminderTime = prefs.financeReminderTime;
     _lastObservedQuietHoursEnabled = prefs.quietHoursEnabled;
     _lastObservedQuietHoursStart = prefs.quietHoursStart;
     _lastObservedQuietHoursEnd = prefs.quietHoursEnd;
     _lastObservedNotifPermissionEnabled =
         notificationsController.permissionSnapshot.status.isEnabled;
     _hasObservedNotificationPolicy = true;
+  }
+
+  void _syncObservedDailyRhythmCloseBaseline() {
+    final todayIso =
+        CalendarDate.fromUtcInstantInEthiopia(_nowUtcProvider().toUtc())
+            .toIsoString();
+    _lastObservedTodayFinanceCloseDateIso = todayIso;
+    _lastObservedTodayFinanceCloseStatus =
+        dailyRhythmController.state.dayFor(todayIso)?.financeCloseStatus;
+    _hasObservedDailyRhythmClose = true;
+  }
+
+  void _onDailyRhythmStateChanged() {
+    if (_isDisposed) return;
+    final drState = dailyRhythmController.state;
+    if (!drState.isLoading) {
+      final todayIso =
+          CalendarDate.fromUtcInstantInEthiopia(_nowUtcProvider().toUtc())
+              .toIsoString();
+      final nextStatus = drState.dayFor(todayIso)?.financeCloseStatus;
+      final changed = !_hasObservedDailyRhythmClose ||
+          todayIso != _lastObservedTodayFinanceCloseDateIso ||
+          nextStatus != _lastObservedTodayFinanceCloseStatus;
+      _lastObservedTodayFinanceCloseDateIso = todayIso;
+      _lastObservedTodayFinanceCloseStatus = nextStatus;
+      _hasObservedDailyRhythmClose = true;
+      if (changed && _isInitialized && !_isRestoreInProgress) {
+        unawaited(syncFinanceDailyReminder());
+      }
+    }
+    notifyListeners();
   }
 
   void _onNotificationsStateChanged() {
@@ -456,9 +503,15 @@ class AppStateManager extends ChangeNotifier {
           prefs.tasksEnabled != _lastObservedTasksNotifEnabled;
       final calendarPrefChanged =
           prefs.calendarEnabled != _lastObservedCalendarNotifEnabled;
+      final financePrefChanged =
+          prefs.financeEnabled != _lastObservedFinanceNotifEnabled;
+      final financeTimeChanged =
+          prefs.financeReminderTime != _lastObservedFinanceReminderTime;
 
       _lastObservedTasksNotifEnabled = prefs.tasksEnabled;
       _lastObservedCalendarNotifEnabled = prefs.calendarEnabled;
+      _lastObservedFinanceNotifEnabled = prefs.financeEnabled;
+      _lastObservedFinanceReminderTime = prefs.financeReminderTime;
       _lastObservedQuietHoursEnabled = prefs.quietHoursEnabled;
       _lastObservedQuietHoursStart = prefs.quietHoursStart;
       _lastObservedQuietHoursEnd = prefs.quietHoursEnd;
@@ -477,12 +530,21 @@ class AppStateManager extends ChangeNotifier {
             permRevoked) {
           unawaited(calendarController.reconcileReminders());
         }
+        if (financePrefChanged ||
+            financeTimeChanged ||
+            quietChanged ||
+            permBecameEnabled ||
+            permRevoked) {
+          unawaited(syncFinanceDailyReminder());
+        }
       }
     }
     notifyListeners();
   }
 
   void _syncObservedFinanceLedgerBaseline() {
+    _lastObservedFinanceSetupCompleted =
+        financeController.state.isSetupCompleted;
     _lastObservedFinanceEntries = List<JournalEntryModel>.unmodifiable(
       financeController.state.journalEntries,
     );
@@ -496,6 +558,9 @@ class AppStateManager extends ChangeNotifier {
     if (_isDisposed) return;
     final financeState = financeController.state;
     if (!financeState.isLoading && _hasFinanceLedgerBaseline) {
+      final setupChanged =
+          financeState.isSetupCompleted != _lastObservedFinanceSetupCompleted;
+      _lastObservedFinanceSetupCompleted = financeState.isSetupCompleted;
       final nextEntries = financeState.journalEntries;
       final nextPostings = financeState.postings;
       if (!_isRestoreInProgress && !dailyRhythmController.state.isLoading) {
@@ -507,6 +572,9 @@ class AppStateManager extends ChangeNotifier {
             nextPostings: nextPostings,
           ),
         );
+      }
+      if (setupChanged && _isInitialized && !_isRestoreInProgress) {
+        unawaited(syncFinanceDailyReminder());
       }
       _lastObservedFinanceEntries =
           List<JournalEntryModel>.unmodifiable(nextEntries);
@@ -664,6 +732,8 @@ class AppStateManager extends ChangeNotifier {
       _startupFailure = null;
       _diagnosticFilePersisted = true;
       await _recoveryExporter.clearFailureDiagnostic();
+      _syncObservedDailyRhythmCloseBaseline();
+      await syncFinanceDailyReminder();
       unawaited(syncFinanceDueReminders());
       unawaited(financeController.runForegroundCatchUpSmsScanIfNeeded());
       notifyListeners();
@@ -961,7 +1031,7 @@ class AppStateManager extends ChangeNotifier {
     _controllersDisposed = true;
 
     financeController.removeListener(_onFinanceStateChanged);
-    dailyRhythmController.removeListener(notifyListeners);
+    dailyRhythmController.removeListener(_onDailyRhythmStateChanged);
     tasksController.removeListener(notifyListeners);
     projectsController.removeListener(notifyListeners);
     notesController.removeListener(notifyListeners);
@@ -1039,11 +1109,13 @@ class AppStateManager extends ChangeNotifier {
   static Future<bool> runHeadlessBackgroundSmsScan({
     AppDatabase Function()? databaseBuilder,
     ISmsInboxService? smsInboxService,
+    INotificationService? notificationService,
     DateTime Function()? nowUtcProvider,
   }) async {
     final ownsService = smsInboxService == null;
     final service = smsInboxService ?? AndroidSmsInboxService();
-    final nowUtc = (nowUtcProvider ?? EthiopiaClock.nowUtc)().toUtc();
+    final effectiveNowProvider = nowUtcProvider ?? EthiopiaClock.nowUtc;
+    final nowUtc = effectiveNowProvider().toUtc();
     final db = (databaseBuilder ?? AppDatabase.new)();
     var success = false;
     try {
@@ -1087,10 +1159,18 @@ class AppStateManager extends ChangeNotifier {
             ),
           )
           .toList(growable: false);
-      await repo.importInboxSmsBatchWithCheckpoint(
+      final committed = await repo.importInboxSmsBatchWithCheckpoint(
         messages: inboxMessages,
         completedAtUtc: nowUtc,
       );
+      if (committed.batch.importedDrafts.isNotEmpty) {
+        await _dispatchHeadlessSmsDraftNotifications(
+          db: db,
+          persistedDrafts: committed.batch.importedDrafts,
+          notificationService: notificationService,
+          nowUtcProvider: effectiveNowProvider,
+        );
+      }
       success = true;
       return true;
     } catch (_) {
@@ -1119,6 +1199,7 @@ class AppStateManager extends ChangeNotifier {
   static Future<bool> runHeadlessIncomingSmsProcess({
     AppDatabase Function()? databaseBuilder,
     ISmsInboxService? smsInboxService,
+    INotificationService? notificationService,
     DateTime Function()? nowUtcProvider,
     RawDeviceSmsMessage? incomingMessage,
     DateTime? fallbackEventReceivedAtUtc,
@@ -1126,7 +1207,8 @@ class AppStateManager extends ChangeNotifier {
   }) async {
     final ownsService = smsInboxService == null;
     final service = smsInboxService ?? AndroidSmsInboxService();
-    final nowUtc = (nowUtcProvider ?? EthiopiaClock.nowUtc)().toUtc();
+    final effectiveNowProvider = nowUtcProvider ?? EthiopiaClock.nowUtc;
+    final nowUtc = effectiveNowProvider().toUtc();
     AppDatabase? db;
     var success = false;
     try {
@@ -1163,7 +1245,7 @@ class AppStateManager extends ChangeNotifier {
         db = (databaseBuilder ?? AppDatabase.new)();
         await db.ensureInitialized();
         final repo = DriftFinanceRepository(db);
-        await repo.importInboxSmsBatchWithCheckpoint(
+        final committed = await repo.importInboxSmsBatchWithCheckpoint(
           messages: <SmsInboxMessage>[
             SmsInboxMessage(
               deviceMessageId: effectiveMessage.deviceMessageId,
@@ -1176,6 +1258,14 @@ class AppStateManager extends ChangeNotifier {
           advanceCheckpoint: false,
           recordCompletionSuccess: false,
         );
+        if (committed.batch.importedDrafts.isNotEmpty) {
+          await _dispatchHeadlessSmsDraftNotifications(
+            db: db,
+            persistedDrafts: committed.batch.importedDrafts,
+            notificationService: notificationService,
+            nowUtcProvider: effectiveNowProvider,
+          );
+        }
         success = true;
         return true;
       }
@@ -1218,12 +1308,20 @@ class AppStateManager extends ChangeNotifier {
             ),
           )
           .toList(growable: false);
-      await repo.importInboxSmsBatchWithCheckpoint(
+      final committed = await repo.importInboxSmsBatchWithCheckpoint(
         messages: inboxMessages,
         completedAtUtc: nowUtc,
         advanceCheckpoint: false,
         recordCompletionSuccess: false,
       );
+      if (committed.batch.importedDrafts.isNotEmpty) {
+        await _dispatchHeadlessSmsDraftNotifications(
+          db: db,
+          persistedDrafts: committed.batch.importedDrafts,
+          notificationService: notificationService,
+          nowUtcProvider: effectiveNowProvider,
+        );
+      }
       success = true;
       return true;
     } catch (_) {
@@ -1527,6 +1625,8 @@ class AppStateManager extends ChangeNotifier {
     } catch (_) {}
     try {
       _scheduledCommitmentReminders.clear();
+      _syncObservedDailyRhythmCloseBaseline();
+      await syncFinanceDailyReminder(clearTrackedFirst: true);
       await syncFinanceDueReminders();
       await tasksController.syncTaskReminders(clearTrackedFirst: true);
       await calendarController.reconcileReminders(clearTrackedFirst: true);
@@ -1566,6 +1666,234 @@ class AppStateManager extends ChangeNotifier {
       _lastBackupResult = failure;
       return failure;
     }
+  }
+
+  /// Reconciles the Stage N3 daily Finance close reminder rolling window
+  /// (`20:00` `Africa/Addis_Ababa` default, user-configurable) via the central
+  /// [INotificationCoordinator].
+  ///
+  /// - Suppresses & immediately cancels any day whose Daily Rhythm Finance
+  ///   close status is already complete (`closed_with_transactions`,
+  ///   `closed_no_transactions`, or `closed`) so stale reminders never fire.
+  /// - Re-arms today if a ledger change moves it back to `needs_reconfirmation`
+  ///   before the configured reminder time (no catch-up flood if past).
+  /// - Respects category toggle, quiet hours, and explicit permission denial.
+  Future<void> syncFinanceDailyReminder({
+    bool clearTrackedFirst = false,
+    DateTime? nowUtc,
+  }) async {
+    if (_isDisposed) return;
+    final service = _notificationService;
+    if (service is! INotificationCoordinator) return;
+
+    try {
+      if (!_notificationServiceReady) {
+        await service.initialize();
+        _notificationServiceReady = true;
+      }
+
+      final effectiveNow = (nowUtc ?? _nowUtcProvider()).toUtc();
+      final prefs = notificationsController.preferences;
+      final closeByDate = <String, String>{
+        for (final day in dailyRhythmController.state.days)
+          day.dateIso: day.financeCloseStatus,
+      };
+
+      final snap = await service.getPermissionSnapshot();
+      final explicitlyDenied =
+          snap.status == NotificationPermissionStatus.denied ||
+              snap.status == NotificationPermissionStatus.permanentlyDenied ||
+              snap.status == NotificationPermissionStatus.disabledInSettings;
+
+      final setupReady = financeController.state.isSetupCompleted;
+      if (clearTrackedFirst ||
+          !setupReady ||
+          !prefs.financeEnabled ||
+          explicitlyDenied) {
+        await service.cancelStaleFinanceDailyReminders(const <String>{});
+        if (!setupReady || !prefs.financeEnabled || explicitlyDenied) {
+          return;
+        }
+      }
+
+      final specs = FinanceNotificationEngine.buildDailyReminderSpecs(
+        preferences: prefs,
+        closeStatusByDateIso: closeByDate,
+        nowUtc: effectiveNow,
+      );
+      final desiredKeys = specs.map((s) => s.notificationKey).toSet();
+
+      // Immediately cancel any stale, expired, or newly completed day's alarm.
+      await service.cancelStaleFinanceDailyReminders(desiredKeys);
+
+      for (final spec in specs) {
+        await service.scheduleCategorizedNotification(
+          NotificationScheduleRequest(
+            notificationKey: spec.notificationKey,
+            category: NotificationCategory.finance,
+            title: spec.title,
+            body: spec.body,
+            scheduledAtUtc: spec.triggerUtc,
+            payload: spec.payload,
+            quietHoursHandling: QuietHoursHandling.suppressDuringQuietHours,
+            requirePermissionGranted: explicitlyDenied,
+          ),
+        );
+      }
+    } catch (_) {
+      // Safe no-op in headless/test environments without plugin bindings.
+    }
+  }
+
+  /// Dispatches a single privacy-safe grouped alert for genuinely new,
+  /// already-persisted eligible Finance SMS drafts (CBE / Telebirr / BOA).
+  Future<bool> notifyPersistedSmsDrafts(
+    List<FinanceSmsDraftModel> persistedDrafts,
+  ) async {
+    if (_isDisposed || persistedDrafts.isEmpty) return false;
+    final service = _notificationService;
+    if (service is! INotificationCoordinator) return false;
+    try {
+      if (!_notificationServiceReady) {
+        await service.initialize();
+        _notificationServiceReady = true;
+      }
+      return await _dispatchSmsDraftNotificationsWithCoordinator(
+        db: _db,
+        coordinator: service,
+        persistedDrafts: persistedDrafts,
+        preferences: notificationsController.preferences,
+      );
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<bool> _dispatchHeadlessSmsDraftNotifications({
+    required AppDatabase db,
+    required List<FinanceSmsDraftModel> persistedDrafts,
+    INotificationService? notificationService,
+    required DateTime Function() nowUtcProvider,
+  }) async {
+    if (persistedDrafts.isEmpty) return false;
+    final ownsCoordinator = notificationService == null;
+    final service = notificationService ??
+        LocalNotificationService(nowUtcProvider: nowUtcProvider);
+    if (service is! INotificationCoordinator) return false;
+
+    try {
+      await service.initialize();
+      final rawPrefs =
+          await db.readAppSetting(NotificationPreferences.settingsKey);
+      final prefs = NotificationPreferences.fromJsonString(rawPrefs);
+      final rawMeta = await db.readAppSetting(
+        NotificationPreferences.scheduledMetadataSettingsKey,
+      );
+      final trackedMeta = ScheduledNotificationMetadata.decodeList(rawMeta);
+      final permissionSnap = await service.getPermissionSnapshot();
+
+      List<ScheduledNotificationMetadata>? updatedMeta;
+      service.syncPolicyState(
+        preferences: prefs,
+        trackedMetadata: trackedMeta,
+        permissionSnapshot: permissionSnap,
+        onMetadataChanged: (next) {
+          updatedMeta = next;
+        },
+      );
+
+      final alerted = await _dispatchSmsDraftNotificationsWithCoordinator(
+        db: db,
+        coordinator: service,
+        persistedDrafts: persistedDrafts,
+        preferences: prefs,
+      );
+
+      if (updatedMeta != null) {
+        await db.writeAppSetting(
+          NotificationPreferences.scheduledMetadataSettingsKey,
+          ScheduledNotificationMetadata.encodeList(updatedMeta!),
+        );
+      }
+      return alerted;
+    } catch (_) {
+      return false;
+    } finally {
+      if (ownsCoordinator && service is LocalNotificationService) {
+        service.dispose();
+      }
+    }
+  }
+
+  static Future<bool> _dispatchSmsDraftNotificationsWithCoordinator({
+    required AppDatabase db,
+    required INotificationCoordinator coordinator,
+    required List<FinanceSmsDraftModel> persistedDrafts,
+    required NotificationPreferences preferences,
+  }) async {
+    final rawMarkers = await db.readAppSetting(
+      FinanceNotificationEngine.notifiedDraftMarkersSettingsKey,
+    );
+    final existingMarkers =
+        FinanceNotificationEngine.decodeNotifiedMarkers(rawMarkers);
+    final alertSpec = FinanceNotificationEngine.buildSmsDraftAlertSpec(
+      persistedDrafts: persistedDrafts,
+      alreadyNotifiedMarkers: existingMarkers,
+    );
+    if (alertSpec == null) return false;
+
+    final snap = await coordinator.getPermissionSnapshot();
+    final explicitlyDenied =
+        snap.status == NotificationPermissionStatus.denied ||
+            snap.status == NotificationPermissionStatus.permanentlyDenied ||
+            snap.status == NotificationPermissionStatus.disabledInSettings;
+
+    final request = NotificationScheduleRequest(
+      notificationKey: alertSpec.notificationKey,
+      category: NotificationCategory.smsDrafts,
+      title: alertSpec.title,
+      body: alertSpec.body,
+      scheduledAtUtc: null,
+      payload: alertSpec.payload,
+      quietHoursHandling: QuietHoursHandling.suppressDuringQuietHours,
+      requirePermissionGranted: explicitlyDenied,
+    );
+
+    var decision = await coordinator.scheduleCategorizedNotification(request);
+
+    // A genuinely new draft batch (verified by persisted draft ID + fingerprint
+    // markers) can share identical privacy-safe copy with an earlier alert
+    // (e.g. two single-draft arrivals hours apart). Replace the single grouped
+    // notification cleanly in place instead of falsely dropping the new alert.
+    if (decision.isDuplicate) {
+      await coordinator.cancelNotificationByKey(alertSpec.notificationKey);
+      decision = await coordinator.scheduleCategorizedNotification(request);
+    }
+
+    // Record markers when delivered OR intentionally suppressed (category off,
+    // quiet hours, permission denied, channel blocked) so suppressed drafts do
+    // not accumulate into a backlog flood later.
+    final shouldRecordMarkers = decision.shouldSchedule ||
+        decision.skipReason ==
+            NotificationScheduleSkipReason.categoryDisabled ||
+        decision.skipReason ==
+            NotificationScheduleSkipReason.quietHoursSuppressed ||
+        decision.skipReason ==
+            NotificationScheduleSkipReason.permissionDenied ||
+        decision.skipReason == NotificationScheduleSkipReason.channelBlocked;
+
+    if (shouldRecordMarkers) {
+      final merged = FinanceNotificationEngine.mergeNotifiedMarkers(
+        existingMarkers,
+        alertSpec.dedupeMarkers,
+      );
+      await db.writeAppSetting(
+        FinanceNotificationEngine.notifiedDraftMarkersSettingsKey,
+        FinanceNotificationEngine.encodeNotifiedMarkers(merged),
+      );
+    }
+
+    return decision.shouldSchedule;
   }
 
   /// Schedules local notifications for upcoming or due unpaid outflow bills
@@ -1823,6 +2151,8 @@ class AppStateManager extends ChangeNotifier {
       _databaseEpoch++;
       try {
         _scheduledCommitmentReminders.clear();
+        _syncObservedDailyRhythmCloseBaseline();
+        await syncFinanceDailyReminder(clearTrackedFirst: true);
         await syncFinanceDueReminders();
         await tasksController.syncTaskReminders(clearTrackedFirst: true);
         await calendarController.reconcileReminders(clearTrackedFirst: true);
@@ -1860,6 +2190,8 @@ class AppStateManager extends ChangeNotifier {
     await _rehydrateAllControllers(fromRestore: true);
     _databaseEpoch++;
     try {
+      _syncObservedDailyRhythmCloseBaseline();
+      await syncFinanceDailyReminder(clearTrackedFirst: true);
       await tasksController.syncTaskReminders(clearTrackedFirst: true);
       await calendarController.reconcileReminders(clearTrackedFirst: true);
     } catch (_) {}
@@ -1946,6 +2278,8 @@ class AppStateManager extends ChangeNotifier {
       _lastBackupResult = ok;
       try {
         _scheduledCommitmentReminders.clear();
+        _syncObservedDailyRhythmCloseBaseline();
+        await syncFinanceDailyReminder(clearTrackedFirst: true);
         await syncFinanceDueReminders();
         await tasksController.syncTaskReminders(clearTrackedFirst: true);
         await calendarController.reconcileReminders(clearTrackedFirst: true);

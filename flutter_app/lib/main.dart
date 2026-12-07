@@ -195,6 +195,8 @@ class _MainDaywellScreenState extends State<MainDaywellScreen>
   ({int tabIndex, int nonce})? _requestedFinanceTab;
   int _financeTabNonce = 0;
   int? _requestedFinanceVoidedNonce;
+  int? _requestedFinanceSmsDraftsNonce;
+  int _financeSmsDraftsNonce = 0;
   int _financeVoidedNonceCounter = 0;
   ({String filter, int nonce})? _requestedProjectsFilter;
   int _projectsFilterNonce = 0;
@@ -250,6 +252,7 @@ class _MainDaywellScreenState extends State<MainDaywellScreen>
         !_state.isDisposed) {
       unawaited(_state.notificationsController.refreshPermissionStatus());
       unawaited(_state.calendarController.reconcileReminders());
+      unawaited(_state.syncFinanceDailyReminder());
       unawaited(
         _state.financeController.runForegroundCatchUpSmsScanIfNeeded(),
       );
@@ -406,7 +409,23 @@ class _MainDaywellScreenState extends State<MainDaywellScreen>
         }
         _shellController.selectTab(DaywellTabId.calendar);
       case NotificationCategory.finance:
+        final isDailyClose = route.targetType == 'daily_close' ||
+            route.targetId == 'daily_close';
+        setState(() {
+          _requestedFinanceTab = (
+            tabIndex: isDailyClose ? 1 : 0,
+            nonce: ++_financeTabNonce,
+          );
+        });
+        _shellController.selectTab(DaywellTabId.finance);
       case NotificationCategory.smsDrafts:
+        setState(() {
+          _requestedFinanceTab = (
+            tabIndex: 0,
+            nonce: ++_financeTabNonce,
+          );
+          _requestedFinanceSmsDraftsNonce = ++_financeSmsDraftsNonce;
+        });
         _shellController.selectTab(DaywellTabId.finance);
       case NotificationCategory.dailyRhythm:
         _shellController.selectTab(DaywellTabId.today);
@@ -676,6 +695,7 @@ class _MainDaywellScreenState extends State<MainDaywellScreen>
           dailyRhythmController: _state.dailyRhythmController,
           requestedTab: _requestedFinanceTab,
           requestedShowVoidedNonce: _requestedFinanceVoidedNonce,
+          requestedSmsDraftsNonce: _requestedFinanceSmsDraftsNonce,
           shellController: _shellController,
           onOpenQuickCapture: () => _openQuickCapture(),
           onOpenMore: () => _shellController.openSecondaryRoute(

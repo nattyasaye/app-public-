@@ -31,6 +31,7 @@ This directory holds Daywell's permanent record of significant architectural, da
 | [ADR-011](./ADR-011-flexible-sms-splitting-and-schema-v16.md) | Flexible SMS Transaction Splitting, Optional Unassigned Receivables, and Schema Version 16 | **accepted** | 2026-12-06 (`schemaVersion = 16`) | Finance, SMS, Schema, Parity |
 | [ADR-012](./ADR-012-unified-android-notification-foundation.md) | Unified Android Notification Foundation, Permission Diagnostics & Preferences | **accepted** *(CI pending)* | Stage N1 (2026-12-07) | Notifications, Android Bridge, Settings, Parity |
 | [ADR-013](./ADR-013-tasks-calendar-notification-integration.md) | Tasks and Calendar Notification Integration via Centralized Coordinator | **accepted** *(CI pending)* | Stage N2 (2026-12-07) | Notifications, Tasks, Calendar, Parity |
+| [ADR-014](./ADR-014-finance-daily-reminder-and-sms-draft-notifications.md) | Finance Daily Reminder & SMS Draft Notifications | **accepted** *(CI pending)* | Stage N3 (2026-12-07) | Notifications, Finance, SMS Drafts, Parity |
 
 ---
 
