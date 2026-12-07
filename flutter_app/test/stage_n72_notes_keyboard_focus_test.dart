@@ -427,6 +427,15 @@ void main() {
         await tester.tap(find.text('Scrollable Note'));
         await tester.pumpAndSettle();
 
+        expect(tester.takeException(), isNull);
+        final readViewportHeight = tester
+            .getSize(find.byType(SingleChildScrollView).first)
+            .height;
+        expect(
+          tester.getSize(find.byType(DaywellAppFlowyNoteEditor)).height,
+          greaterThan(readViewportHeight),
+        );
+
         final readEditorStateObj = tester.state(
           find.byType(DaywellAppFlowyNoteEditor),
         );

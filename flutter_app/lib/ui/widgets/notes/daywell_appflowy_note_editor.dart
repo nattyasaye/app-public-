@@ -870,6 +870,18 @@ class _DaywellAppFlowyNoteEditorState extends State<DaywellAppFlowyNoteEditor> {
           resolvedHeight = (mediaSize.height * 0.65).clamp(240.0, 960.0);
         }
 
+        // Edit mode uses AppFlowy's internal scroll service (`shrinkWrap: false`,
+        // `disableScrollService: false`), which requires a bounded viewport
+        // height. Read mode disables the scroll service (`shrinkWrap: true`,
+        // `disableScrollService: true`) so `SelectionArea` wraps a non-scrolling
+        // block column; clamping `maxHeight` to `resolvedHeight` there causes
+        // long notes to overflow instead of scrolling in the outer scroll view.
+        final double resolvedMaxHeight = widget.editable
+            ? resolvedHeight
+            : (constraints.hasBoundedHeight
+                ? constraints.maxHeight
+                : double.infinity);
+
         final bool shouldAutoFocusOnMount = widget.editable && widget.autoFocus;
         final Selection? mountFocusedSelection =
             shouldAutoFocusOnMount ? widget.editorState.selection : null;
@@ -897,7 +909,7 @@ class _DaywellAppFlowyNoteEditorState extends State<DaywellAppFlowyNoteEditor> {
                 minWidth: resolvedWidth,
                 maxWidth: resolvedWidth,
                 minHeight: resolvedHeight,
-                maxHeight: resolvedHeight,
+                maxHeight: resolvedMaxHeight,
               ),
               child: Padding(
                 padding: verticalOuterPadding,
