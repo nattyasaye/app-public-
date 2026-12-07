@@ -5,6 +5,7 @@ import 'package:appflowy_editor/appflowy_editor.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 
 import '../../../core/shared_foundation.dart';
@@ -185,6 +186,35 @@ class _DaywellAppFlowyNoteEditorState extends State<DaywellAppFlowyNoteEditor> {
   Object? _cachedBuildersSignature;
   EditorStyle? _cachedEditorStyle;
   Object? _cachedStyleSignature;
+  int _readMeasurementEpoch = 0;
+  ValueNotifier<double?> _readContentHeightNotifier =
+      ValueNotifier<double?>(null);
+  bool _readModeHasUnboundedHeight = false;
+
+  void _resetReadContentHeightMeasurement() {
+    _readMeasurementEpoch++;
+    final oldNotifier = _readContentHeightNotifier;
+    _readContentHeightNotifier = ValueNotifier<double?>(null);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      oldNotifier.dispose();
+    });
+  }
+
+  void _handleReadContentHeightChanged(int epoch, double measuredHeight) {
+    if (!mounted ||
+        epoch != _readMeasurementEpoch ||
+        widget.editable ||
+        !_readModeHasUnboundedHeight ||
+        !measuredHeight.isFinite ||
+        measuredHeight < 0) {
+      return;
+    }
+    final current = _readContentHeightNotifier.value;
+    if (current != null && (current - measuredHeight).abs() < 0.5) {
+      return;
+    }
+    _readContentHeightNotifier.value = measuredHeight;
+  }
 
   bool get _isMobilePlatform =>
       !kIsWeb &&
@@ -248,6 +278,7 @@ class _DaywellAppFlowyNoteEditorState extends State<DaywellAppFlowyNoteEditor> {
       _suppressNextPointerUpActivation = false;
       _handledBlankCanvasTap = false;
       _invalidateRenderCaches();
+      _resetReadContentHeightMeasurement();
       _releaseEditorFocusAndKeyboard(oldWidget.editorState);
       _editorScrollController.dispose();
       _editorScrollController = _createScrollController(widget.editorState);
@@ -267,6 +298,7 @@ class _DaywellAppFlowyNoteEditorState extends State<DaywellAppFlowyNoteEditor> {
       _disposeRecognizers();
       _suppressNextPointerUpActivation = false;
       _handledBlankCanvasTap = false;
+      _resetReadContentHeightMeasurement();
       _editorFocusScopeNode.canRequestFocus = widget.editable;
       if (widget.editable) {
         final tapPos = _pendingReadToEditTapGlobalPosition;
@@ -293,6 +325,7 @@ class _DaywellAppFlowyNoteEditorState extends State<DaywellAppFlowyNoteEditor> {
     _activationTicket++;
     _pendingReadToEditTapGlobalPosition = null;
     _invalidateRenderCaches();
+    _readContentHeightNotifier.dispose();
     _disposeRecognizers();
     _releaseEditorFocusAndKeyboard(widget.editorState);
     _editorFocusScopeNode.dispose();
@@ -815,6 +848,13 @@ class _DaywellAppFlowyNoteEditorState extends State<DaywellAppFlowyNoteEditor> {
           builders[type] = unsupportedBuilder;
         }
       }
+      builders[PageBlockKeys.type] = _DaywellAdaptivePageBlockComponentBuilder(
+        readEditorState: () => widget.editorState,
+        isEditable: () => widget.editable,
+        isUnboundedHeightHost: () => _readModeHasUnboundedHeight,
+        readMeasurementEpoch: () => _readMeasurementEpoch,
+        onReadContentHeightChanged: _handleReadContentHeightChanged,
+      );
       _cachedBlockBuilders = builders;
       _cachedBuildersSignature = buildersSignature;
     }
@@ -853,38 +893,106 @@ class _DaywellAppFlowyNoteEditorState extends State<DaywellAppFlowyNoteEditor> {
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
         final mediaSize = MediaQuery.sizeOf(context);
-        final double resolvedWidth = constraints.hasBoundedWidth
-            ? constraints.maxWidth
-            : mediaSize.width;
+        final double resolvedWidth = constraints.constrainWidth(
+          constraints.hasBoundedWidth
+              ? constraints.maxWidth
+              : (mediaSize.width.isFinite && mediaSize.width > 0
+                  ? mediaSize.width
+                  : 360.0),
+        );
         final double? preferredHeight = widget.viewportHeight;
         final double resolvedHeight;
         if (preferredHeight != null &&
             preferredHeight.isFinite &&
             preferredHeight > 0) {
-          resolvedHeight = constraints.hasBoundedHeight
-              ? constraints.constrainHeight(preferredHeight)
-              : preferredHeight;
+          resolvedHeight = constraints.constrainHeight(preferredHeight);
         } else if (constraints.hasBoundedHeight) {
           resolvedHeight = constraints.maxHeight;
         } else {
-          resolvedHeight = (mediaSize.height * 0.65).clamp(240.0, 960.0);
+          resolvedHeight = constraints.constrainHeight(
+            (mediaSize.height * 0.65).clamp(240.0, 960.0),
+          );
         }
 
-        // Edit mode uses AppFlowy's internal scroll service (`shrinkWrap: false`,
-        // `disableScrollService: false`), which requires a bounded viewport
-        // height. Read mode disables the scroll service (`shrinkWrap: true`,
-        // `disableScrollService: true`) so `SelectionArea` wraps a non-scrolling
-        // block column; clamping `maxHeight` to `resolvedHeight` there causes
-        // long notes to overflow instead of scrolling in the outer scroll view.
-        final double resolvedMaxHeight = widget.editable
-            ? resolvedHeight
-            : (constraints.hasBoundedHeight
-                ? constraints.maxHeight
-                : double.infinity);
+        // AppFlowy Editor 6.2.0 unconditionally wraps its tree in an Overlay
+        // whose _RenderTheatre asserts `constraints.biggest.isFinite` even in
+        // non-editable shrinkWrap Read mode. When hosted inside an unbounded
+        // vertical scroll view (such as NotesView's outer SingleChildScrollView),
+        // Read mode must still pass a finite height to AppFlowyEditor while
+        // expanding dynamically to the measured document height and disabling
+        // inner scroll capture so the outer SingleChildScrollView owns scrolling.
+        final bool unboundedReadHost =
+            !widget.editable && !constraints.hasBoundedHeight;
+        _readModeHasUnboundedHeight = unboundedReadHost;
 
         final bool shouldAutoFocusOnMount = widget.editable && widget.autoFocus;
         final Selection? mountFocusedSelection =
             shouldAutoFocusOnMount ? widget.editorState.selection : null;
+
+        final Widget paddedEditor = Padding(
+          padding: verticalOuterPadding,
+          child: AppFlowyEditor(
+            key: _editorKey,
+            editorState: widget.editorState,
+            editorScrollController: _editorScrollController,
+            editorStyle: editorStyle,
+            blockComponentBuilders: builders,
+            characterShortcutEvents: widget.editable
+                ? standardCharacterShortcutEvents
+                : const <CharacterShortcutEvent>[],
+            commandShortcutEvents: widget.editable
+                ? _editableCommandShortcutEvents
+                : const <CommandShortcutEvent>[],
+            shrinkWrap: !widget.editable,
+            disableScrollService: !widget.editable,
+            disableKeyboardService: !widget.editable,
+            disableSelectionService: !widget.editable,
+            disableAutoScroll: !widget.editable,
+            autoFocus: shouldAutoFocusOnMount,
+            focusedSelection: mountFocusedSelection,
+            editable: widget.editable,
+          ),
+        );
+
+        final Widget constrainedEditor = unboundedReadHost
+            ? ValueListenableBuilder<double?>(
+                valueListenable: _readContentHeightNotifier,
+                child: paddedEditor,
+                builder: (
+                  BuildContext context,
+                  double? measuredContentHeight,
+                  Widget? child,
+                ) {
+                  final double contentTotalHeight =
+                      measuredContentHeight != null &&
+                              measuredContentHeight.isFinite
+                          ? measuredContentHeight +
+                              verticalOuterPadding.vertical
+                          : resolvedHeight;
+                  final double targetReadHeight = constraints.constrainHeight(
+                    math.max(resolvedHeight, contentTotalHeight),
+                  );
+                  return ConstrainedBox(
+                    constraints: BoxConstraints(
+                      minWidth: resolvedWidth,
+                      maxWidth: resolvedWidth,
+                      minHeight: targetReadHeight,
+                      maxHeight: targetReadHeight,
+                    ),
+                    child: child,
+                  );
+                },
+              )
+            : ConstrainedBox(
+                constraints: BoxConstraints(
+                  minWidth: resolvedWidth,
+                  maxWidth: resolvedWidth,
+                  minHeight: resolvedHeight,
+                  maxHeight:
+                      widget.editable ? resolvedHeight : constraints.maxHeight,
+                ),
+                child: paddedEditor,
+              );
 
         Widget editorWidget = Listener(
           behavior: HitTestBehavior.translucent,
@@ -904,38 +1012,7 @@ class _DaywellAppFlowyNoteEditorState extends State<DaywellAppFlowyNoteEditor> {
                         widget.onTapBodyToEdit!();
                       }
                     : null),
-            child: ConstrainedBox(
-              constraints: BoxConstraints(
-                minWidth: resolvedWidth,
-                maxWidth: resolvedWidth,
-                minHeight: resolvedHeight,
-                maxHeight: resolvedMaxHeight,
-              ),
-              child: Padding(
-                padding: verticalOuterPadding,
-                child: AppFlowyEditor(
-                  key: _editorKey,
-                  editorState: widget.editorState,
-                  editorScrollController: _editorScrollController,
-                  editorStyle: editorStyle,
-                  blockComponentBuilders: builders,
-                  characterShortcutEvents: widget.editable
-                      ? standardCharacterShortcutEvents
-                      : const <CharacterShortcutEvent>[],
-                  commandShortcutEvents: widget.editable
-                      ? _editableCommandShortcutEvents
-                      : const <CommandShortcutEvent>[],
-                  shrinkWrap: !widget.editable,
-                  disableScrollService: !widget.editable,
-                  disableKeyboardService: !widget.editable,
-                  disableSelectionService: !widget.editable,
-                  disableAutoScroll: !widget.editable,
-                  autoFocus: shouldAutoFocusOnMount,
-                  focusedSelection: mountFocusedSelection,
-                  editable: widget.editable,
-                ),
-              ),
-            ),
+            child: constrainedEditor,
           ),
         );
 
@@ -3646,3 +3723,203 @@ class _AttributeSpan {
     required this.baseAttrs,
   });
 }
+
+class _DaywellAdaptivePageBlockComponentBuilder extends BlockComponentBuilder {
+  final EditorState Function() readEditorState;
+  final bool Function() isEditable;
+  final bool Function() isUnboundedHeightHost;
+  final int Function() readMeasurementEpoch;
+  final void Function(int epoch, double measuredHeight)
+      onReadContentHeightChanged;
+
+  _DaywellAdaptivePageBlockComponentBuilder({
+    required this.readEditorState,
+    required this.isEditable,
+    required this.isUnboundedHeightHost,
+    required this.readMeasurementEpoch,
+    required this.onReadContentHeightChanged,
+  });
+
+  @override
+  BlockComponentWidget build(BlockComponentContext blockComponentContext) {
+    return _DaywellAdaptivePageBlockComponentWidget(
+      key: blockComponentContext.node.key,
+      node: blockComponentContext.node,
+      header: blockComponentContext.header,
+      footer: blockComponentContext.footer,
+      wrapper: blockComponentContext.wrapper,
+      readEditorState: readEditorState,
+      isEditable: isEditable,
+      isUnboundedHeightHost: isUnboundedHeightHost,
+      readMeasurementEpoch: readMeasurementEpoch,
+      onReadContentHeightChanged: onReadContentHeightChanged,
+    );
+  }
+}
+
+class _DaywellAdaptivePageBlockComponentWidget
+    extends BlockComponentStatelessWidget {
+  final Widget? header;
+  final Widget? footer;
+  final BlockComponentWrapper? wrapper;
+  final EditorState Function() readEditorState;
+  final bool Function() isEditable;
+  final bool Function() isUnboundedHeightHost;
+  final int Function() readMeasurementEpoch;
+  final void Function(int epoch, double measuredHeight)
+      onReadContentHeightChanged;
+
+  const _DaywellAdaptivePageBlockComponentWidget({
+    super.key,
+    required super.node,
+    super.configuration = const BlockComponentConfiguration(),
+    this.header,
+    this.footer,
+    this.wrapper,
+    required this.readEditorState,
+    required this.isEditable,
+    required this.isUnboundedHeightHost,
+    required this.readMeasurementEpoch,
+    required this.onReadContentHeightChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    if (isEditable()) {
+      return PageBlockComponent(
+        node: node,
+        header: header,
+        footer: footer,
+        wrapper: wrapper,
+      );
+    }
+
+    final EditorState editorState = readEditorState();
+    final List<Node> items = node.children;
+    final bool unboundedHost = isUnboundedHeightHost();
+    final int measurementEpoch = readMeasurementEpoch();
+
+    Widget contentColumn = Column(
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        if (header != null) header!,
+        ...items.map((Node childNode) {
+          Widget child = editorState.renderer.build(context, childNode);
+          if (wrapper != null) {
+            child = wrapper!(context, node: childNode, child: child);
+          }
+          return Container(
+            constraints: BoxConstraints(
+              maxWidth: editorState.editorStyle.maxWidth ?? double.infinity,
+            ),
+            padding: editorState.editorStyle.padding,
+            child: child,
+          );
+        }),
+        if (footer != null) footer!,
+      ],
+    );
+
+    if (unboundedHost) {
+      contentColumn = _DaywellReadContentSizeObserver(
+        epoch: measurementEpoch,
+        onHeightChanged: onReadContentHeightChanged,
+        child: contentColumn,
+      );
+    }
+
+    return SingleChildScrollView(
+      primary: false,
+      physics: unboundedHost ? const NeverScrollableScrollPhysics() : null,
+      child: Builder(
+        builder: (BuildContext scrollContext) {
+          final ScrollableState? scroller = Scrollable.maybeOf(scrollContext);
+          if (scroller != null) {
+            editorState.updateAutoScroller(scroller);
+          }
+          return contentColumn;
+        },
+      ),
+    );
+  }
+}
+
+class _DaywellReadContentSizeObserver extends SingleChildRenderObjectWidget {
+  final int epoch;
+  final void Function(int epoch, double measuredHeight) onHeightChanged;
+
+  const _DaywellReadContentSizeObserver({
+    required this.epoch,
+    required this.onHeightChanged,
+    required super.child,
+  });
+
+  @override
+  _RenderDaywellReadContentSizeObserver createRenderObject(
+    BuildContext context,
+  ) {
+    return _RenderDaywellReadContentSizeObserver(
+      epoch: epoch,
+      onHeightChanged: onHeightChanged,
+    );
+  }
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    covariant _RenderDaywellReadContentSizeObserver renderObject,
+  ) {
+    renderObject
+      ..onHeightChanged = onHeightChanged
+      ..epoch = epoch;
+  }
+}
+
+class _RenderDaywellReadContentSizeObserver extends RenderProxyBox {
+  int _epoch;
+  void Function(int epoch, double measuredHeight) _onHeightChanged;
+  double? _lastReportedHeight;
+  int? _lastNotifiedEpoch;
+
+  _RenderDaywellReadContentSizeObserver({
+    required int epoch,
+    required void Function(int epoch, double measuredHeight) onHeightChanged,
+  })  : _epoch = epoch,
+        _onHeightChanged = onHeightChanged;
+
+  set epoch(int value) {
+    if (_epoch == value) return;
+    _epoch = value;
+    _lastReportedHeight = null;
+    markNeedsLayout();
+  }
+
+  set onHeightChanged(
+    void Function(int epoch, double measuredHeight) value,
+  ) {
+    _onHeightChanged = value;
+  }
+
+  @override
+  void performLayout() {
+    super.performLayout();
+    final RenderBox? childBox = child;
+    if (childBox == null || !childBox.hasSize) return;
+    final double measuredHeight = childBox.size.height;
+    if (!measuredHeight.isFinite || measuredHeight < 0) return;
+    if (_lastNotifiedEpoch == _epoch &&
+        _lastReportedHeight != null &&
+        (_lastReportedHeight! - measuredHeight).abs() < 0.5) {
+      return;
+    }
+    _lastNotifiedEpoch = _epoch;
+    _lastReportedHeight = measuredHeight;
+    final int scheduledEpoch = _epoch;
+    final void Function(int epoch, double measuredHeight) callback =
+        _onHeightChanged;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      callback(scheduledEpoch, measuredHeight);
+    });
+  }
+}
+
