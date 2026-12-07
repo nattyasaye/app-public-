@@ -33,6 +33,7 @@ This directory holds Daywell's permanent record of significant architectural, da
 | [ADR-013](./ADR-013-tasks-calendar-notification-integration.md) | Tasks and Calendar Notification Integration via Centralized Coordinator | **accepted** *(CI pending)* | Stage N2 (2026-12-07) | Notifications, Tasks, Calendar, Parity |
 | [ADR-014](./ADR-014-finance-daily-reminder-and-sms-draft-notifications.md) | Finance Daily Reminder & SMS Draft Notifications | **accepted** *(CI pending)* | Stage N3 (2026-12-07) | Notifications, Finance, SMS Drafts, Parity |
 | [ADR-015](./ADR-015-daily-rhythm-notification-integration.md) | Daily Rhythm Notification Integration | **accepted** *(CI pending)* | Stage N4 (2026-12-07) | Notifications, Daily Rhythm, Settings, Parity |
+| [ADR-016](./ADR-016-final-notification-lifecycle-and-reliability.md) | Final Notification Lifecycle, Reliability & Cross-Module Hardening | **accepted** *(CI pending)* | Stage N5 (2026-12-07) | Notifications, Lifecycle, Recovery, Parity |
 
 ---
 

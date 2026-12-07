@@ -55,6 +55,12 @@ class DailyRhythmNotificationEngine {
   static const String legacyReminderKey = 'daily-rhythm';
   static const String reminderPayload = 'daily_rhythm';
 
+  /// Bounded rolling window of upcoming Daily Rhythm reminders (today + up to
+  /// 6 future civil days in `Africa/Addis_Ababa`) so tomorrow's reminder stays
+  /// armed across midnight while Daywell remains closed without mutating or
+  /// claiming completion status for unstarted future days.
+  static const int dailyReminderWindowCount = 7;
+
   static const String defaultTitle = 'Daily Rhythm';
   static const String defaultBody = 'Your Daily Rhythm needs attention.';
 
@@ -208,5 +214,94 @@ class DailyRhythmNotificationEngine {
       body: defaultBody,
       payload: reminderPayload,
     );
+  }
+
+  /// Builds up to [windowDays] strictly future Daily Rhythm reminder specs
+  /// starting from Ethiopia civil `today`:
+  ///
+  /// - `offset == 0` (**today**): strictly gated by [evaluateDayEligibility]
+  ///   from [DailyRhythmEngine.evaluateTimeline]. Only `untouched` and
+  ///   `partial` qualify; `complete`, `freeze_protected`, and `missed` are
+  ///   skipped so completing today cancels today's alarm immediately.
+  /// - `offset >= 1` (**future days**): because Daily Rhythm completion is
+  ///   strictly current-day-only, upcoming dates are pre-armed at the user's
+  ///   configured time (`08:00` default, `Africa/Addis_Ababa`) without writing
+  ///   records or claiming future completion status.
+  /// - Any trigger `<= nowUtc` is skipped (never produces catch-up floods).
+  static List<DailyRhythmReminderSpec> buildDailyReminderSpecs({
+    required NotificationPreferences preferences,
+    required Iterable<DailyRhythmDayEntity> records,
+    required DateTime nowUtc,
+    int windowDays = dailyReminderWindowCount,
+  }) {
+    final effectiveNow = nowUtc.toUtc();
+    final today = CalendarDate.fromUtcInstantInEthiopia(effectiveNow);
+    final summary = DailyRhythmEngine.evaluateTimeline(
+      records,
+      today: today,
+    );
+    return buildDailyReminderSpecsFromSummary(
+      preferences: preferences,
+      timelineSummary: summary,
+      nowUtc: effectiveNow,
+      windowDays: windowDays,
+    );
+  }
+
+  /// Pre-evaluated summary variant of [buildDailyReminderSpecs]. Re-evaluates
+  /// cleanly if [timelineSummary] was built for a different civil date.
+  static List<DailyRhythmReminderSpec> buildDailyReminderSpecsFromSummary({
+    required NotificationPreferences preferences,
+    required DailyRhythmTimelineSummary timelineSummary,
+    required DateTime nowUtc,
+    int windowDays = dailyReminderWindowCount,
+  }) {
+    final effectiveNow = nowUtc.toUtc();
+    final today = CalendarDate.fromUtcInstantInEthiopia(effectiveNow);
+    final todayIso = today.toIsoString();
+    final clampedWindow = windowDays.clamp(1, 30);
+    final tod = resolveReminderTime(preferences);
+
+    final effectiveSummary = timelineSummary.todayIso == todayIso
+        ? timelineSummary
+        : DailyRhythmEngine.evaluateTimeline(
+            timelineSummary.days.map((d) => d.record),
+            today: today,
+          );
+
+    final specs = <DailyRhythmReminderSpec>[];
+    for (var offset = 0; offset < clampedWindow; offset++) {
+      final date = today.addDays(offset);
+      if (offset == 0) {
+        final evaluatedToday = effectiveSummary.byDate[todayIso];
+        if (evaluatedToday == null) continue;
+        final eligibility = evaluateDayEligibility(
+          evaluatedDay: evaluatedToday,
+          today: today,
+        );
+        if (eligibility != DailyRhythmReminderEligibilityReason.eligible) {
+          continue;
+        }
+      }
+      final triggerUtc = LocalDateTime(
+        date: date,
+        hour: tod.hour,
+        minute: tod.minute,
+      ).toUtcInstant();
+      if (!triggerUtc.isAfter(effectiveNow)) {
+        continue;
+      }
+      specs.add(
+        DailyRhythmReminderSpec(
+          date: date,
+          notificationKey: reminderKeyForDate(date),
+          triggerUtc: triggerUtc,
+          title: defaultTitle,
+          body: defaultBody,
+          payload: reminderPayload,
+        ),
+      );
+    }
+    return List<DailyRhythmReminderSpec>.unmodifiable(specs);
   }
 }

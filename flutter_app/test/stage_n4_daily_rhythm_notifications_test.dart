@@ -322,30 +322,42 @@ void main() {
       final dec7Key = DailyRhythmNotificationEngine.reminderKeyForDate(
         CalendarDate(year: 2026, month: 12, day: 7),
       );
+      final dec8Key = DailyRhythmNotificationEngine.reminderKeyForDate(
+        CalendarDate(year: 2026, month: 12, day: 8),
+      );
       final dec7Pid =
           LocalNotificationService.deterministicNotificationId(dec7Key);
+      final dec8Pid =
+          LocalNotificationService.deterministicNotificationId(dec8Key);
 
-      // Exactly one consolidated Daily Rhythm reminder at 08:00 EAT on channel daily_rhythm_reminders_channel.
-      expect(osStore.pending.length, 1);
-      expect(osStore.pending.containsKey(dec7Pid), isTrue);
+      // Bounded 7-day rolling window at 08:00 EAT on channel daily_rhythm_reminders_channel.
       expect(
-        osStore.zonedCalls.single.notificationDetails.android?.channelId,
+        osStore.pending.length,
+        DailyRhythmNotificationEngine.dailyReminderWindowCount,
+      );
+      expect(osStore.pending.containsKey(dec7Pid), isTrue);
+      expect(osStore.pending.containsKey(dec8Pid), isTrue);
+      expect(
+        osStore.zonedCalls.first.notificationDetails.android?.channelId,
         NotificationChannelCatalog.dailyRhythmChannelId,
       );
-      expect(osStore.zonedCalls.single.scheduledDate.hour, 8);
-      expect(osStore.zonedCalls.single.scheduledDate.minute, 0);
+      expect(osStore.zonedCalls.first.scheduledDate.hour, 8);
+      expect(osStore.zonedCalls.first.scheduledDate.minute, 0);
 
       // Repeated reconciliation does not duplicate OS calls.
       final callsBefore = osStore.zonedCalls.length;
       await state.syncDailyRhythmReminder();
       expect(osStore.zonedCalls.length, callsBefore);
 
-      // Configure custom time 09:15 EAT -> rescheduled cleanly.
+      // Configure custom time 09:15 EAT -> rescheduled cleanly across rolling window.
       await state.notificationsController.setDailyRhythmReminderTime('09:15');
       await Future<void>.delayed(const Duration(milliseconds: 20));
       expect(osStore.zonedCalls.last.scheduledDate.hour, 9);
       expect(osStore.zonedCalls.last.scheduledDate.minute, 15);
-      expect(osStore.pending.length, 1);
+      expect(
+        osStore.pending.length,
+        DailyRhythmNotificationEngine.dailyReminderWindowCount,
+      );
 
       // Also enable Finance setup & add a Task reminder to prove independence.
       await state.financeController.completeSetup(<AccountModel>[
@@ -427,7 +439,7 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 20));
       expect(osStore.pending.containsKey(dec7Pid), isTrue);
 
-      // Complete Finance close -> Daily Rhythm is now complete; pending reminder cancelled immediately!
+      // Complete Finance close -> Daily Rhythm today is complete; cancels ONLY Dec 7, keeping Dec 8 armed!
       await state.dailyRhythmController.confirmFinanceClose(
         dateIso: '2026-12-07',
         entries: state.financeController.state.journalEntries,
@@ -435,18 +447,17 @@ void main() {
       );
       await Future<void>.delayed(const Duration(milliseconds: 20));
       expect(osStore.pending.containsKey(dec7Pid), isFalse);
+      expect(osStore.pending.containsKey(dec8Pid), isTrue);
       expect(osStore.pending.containsKey(financePid), isFalse);
 
-      // Date transition to Dec 8 at 06:00 EAT -> arms Dec 8 cleanly without leaving Dec 7.
+      // Date transition to Dec 8 at 06:00 EAT -> retains Dec 8 without duplicating it and removes Dec 7.
+      final callsBeforeRollover = osStore.zonedCalls.length;
       nowUtc = DateTime.utc(2026, 12, 8, 3, 0);
       await state.syncDailyRhythmReminder();
-      final dec8Key = DailyRhythmNotificationEngine.reminderKeyForDate(
-        CalendarDate(year: 2026, month: 12, day: 8),
-      );
-      final dec8Pid =
-          LocalNotificationService.deterministicNotificationId(dec8Key);
       expect(osStore.pending.containsKey(dec7Pid), isFalse);
       expect(osStore.pending.containsKey(dec8Pid), isTrue);
+      // Only 1 new horizon day (Dec 14) should be scheduled — Dec 8..13 were reused idempotently!
+      expect(osStore.zonedCalls.length, callsBeforeRollover + 1);
 
       // Permission revoked -> cancels pending Daily Rhythm reminder safely while preserving preference.
       currentDiag = deniedDiag;

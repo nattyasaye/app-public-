@@ -219,6 +219,10 @@ void main() {
       final osStore = _FakeOsAlarmStore();
       final db = AppDatabase(NativeDatabase.memory());
       await db.ensureInitialized();
+      await db.writeAppSetting(
+        NotificationPreferences.settingsKey,
+        const NotificationPreferences(dailyRhythmEnabled: false).toJsonString(),
+      );
 
       final service1 = osStore.buildService(
         nowUtcProvider: () => nowUtc,
@@ -335,6 +339,10 @@ void main() {
       final osStore = _FakeOsAlarmStore();
       final db = AppDatabase(NativeDatabase.memory());
       await db.ensureInitialized();
+      await db.writeAppSetting(
+        NotificationPreferences.settingsKey,
+        const NotificationPreferences(dailyRhythmEnabled: false).toJsonString(),
+      );
       final service = osStore.buildService(
         nowUtcProvider: () => nowUtc,
         diagnosticsBuilder: () => currentDiag,

@@ -295,6 +295,7 @@ class AppStateManager extends ChangeNotifier {
   String _lastObservedQuietHoursStart = '';
   String _lastObservedQuietHoursEnd = '';
   bool _lastObservedNotifPermissionEnabled = false;
+  Set<String> _lastObservedBlockedChannelIds = const <String>{};
   bool _hasObservedDailyRhythmClose = false;
   String? _lastObservedTodayFinanceCloseDateIso;
   String? _lastObservedTodayFinanceCloseStatus;
@@ -460,6 +461,9 @@ class AppStateManager extends ChangeNotifier {
     _lastObservedQuietHoursEnd = prefs.quietHoursEnd;
     _lastObservedNotifPermissionEnabled =
         notificationsController.permissionSnapshot.status.isEnabled;
+    _lastObservedBlockedChannelIds = Set<String>.unmodifiable(
+      notificationsController.permissionSnapshot.blockedChannelIds,
+    );
     _hasObservedNotificationPolicy = true;
   }
 
@@ -513,6 +517,11 @@ class AppStateManager extends ChangeNotifier {
     if (!nState.isLoading && _hasObservedNotificationPolicy) {
       final prefs = nState.preferences;
       final permEnabled = nState.permissionSnapshot.status.isEnabled;
+      final nextBlockedChannels =
+          nState.permissionSnapshot.blockedChannelIds.toSet();
+      bool channelBlockChanged(String channelId) =>
+          nextBlockedChannels.contains(channelId) !=
+          _lastObservedBlockedChannelIds.contains(channelId);
       final quietChanged =
           prefs.quietHoursEnabled != _lastObservedQuietHoursEnabled ||
               prefs.quietHoursStart != _lastObservedQuietHoursStart ||
@@ -532,6 +541,14 @@ class AppStateManager extends ChangeNotifier {
           prefs.dailyRhythmEnabled != _lastObservedDailyRhythmNotifEnabled;
       final dailyRhythmTimeChanged =
           prefs.dailyRhythmReminderTime != _lastObservedDailyRhythmReminderTime;
+      final tasksChannelChanged =
+          channelBlockChanged(NotificationChannelCatalog.taskChannelId);
+      final calendarChannelChanged =
+          channelBlockChanged(NotificationChannelCatalog.calendarChannelId);
+      final financeChannelChanged =
+          channelBlockChanged(NotificationChannelCatalog.financeChannelId);
+      final dailyRhythmChannelChanged =
+          channelBlockChanged(NotificationChannelCatalog.dailyRhythmChannelId);
 
       _lastObservedTasksNotifEnabled = prefs.tasksEnabled;
       _lastObservedCalendarNotifEnabled = prefs.calendarEnabled;
@@ -543,15 +560,19 @@ class AppStateManager extends ChangeNotifier {
       _lastObservedQuietHoursStart = prefs.quietHoursStart;
       _lastObservedQuietHoursEnd = prefs.quietHoursEnd;
       _lastObservedNotifPermissionEnabled = permEnabled;
+      _lastObservedBlockedChannelIds =
+          Set<String>.unmodifiable(nextBlockedChannels);
 
       if (_isInitialized && !_isRestoreInProgress) {
         if (tasksPrefChanged ||
+            tasksChannelChanged ||
             quietChanged ||
             permBecameEnabled ||
             permRevoked) {
           unawaited(tasksController.syncTaskReminders());
         }
         if (calendarPrefChanged ||
+            calendarChannelChanged ||
             quietChanged ||
             permBecameEnabled ||
             permRevoked) {
@@ -559,6 +580,7 @@ class AppStateManager extends ChangeNotifier {
         }
         if (financePrefChanged ||
             financeTimeChanged ||
+            financeChannelChanged ||
             quietChanged ||
             permBecameEnabled ||
             permRevoked) {
@@ -566,6 +588,7 @@ class AppStateManager extends ChangeNotifier {
         }
         if (dailyRhythmPrefChanged ||
             dailyRhythmTimeChanged ||
+            dailyRhythmChannelChanged ||
             quietChanged ||
             permBecameEnabled ||
             permRevoked) {
@@ -1820,17 +1843,16 @@ class AppStateManager extends ChangeNotifier {
         }
       }
 
-      final spec = DailyRhythmNotificationEngine.buildTodayReminderSpec(
+      final specs = DailyRhythmNotificationEngine.buildDailyReminderSpecs(
         preferences: prefs,
         records: dailyRhythmController.state.days,
         nowUtc: effectiveNow,
       );
-      final desiredKeys =
-          spec == null ? const <String>{} : <String>{spec.notificationKey};
+      final desiredKeys = specs.map((s) => s.notificationKey).toSet();
 
       await service.cancelStaleDailyRhythmReminders(desiredKeys);
 
-      if (spec != null) {
+      for (final spec in specs) {
         await service.scheduleCategorizedNotification(
           NotificationScheduleRequest(
             notificationKey: spec.notificationKey,

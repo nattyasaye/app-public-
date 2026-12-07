@@ -334,6 +334,11 @@ void main() {
       final osStore = _FakeOsAlarmStore();
       final db = AppDatabase(NativeDatabase.memory());
       await db.ensureInitialized();
+      // Isolate Finance daily reminder OS count from N5 rolling Daily Rhythm window.
+      await db.writeAppSetting(
+        NotificationPreferences.settingsKey,
+        const NotificationPreferences(dailyRhythmEnabled: false).toJsonString(),
+      );
 
       final service = osStore.buildService(
         nowUtcProvider: () => nowUtc,

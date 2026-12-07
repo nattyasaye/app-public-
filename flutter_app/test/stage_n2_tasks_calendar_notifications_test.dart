@@ -216,6 +216,12 @@ void main() {
     }) async {
       final db = existingDb ?? AppDatabase(NativeDatabase.memory());
       await db.ensureInitialized();
+      if (existingDb == null) {
+        await db.writeAppSetting(
+          NotificationPreferences.settingsKey,
+          const NotificationPreferences(dailyRhythmEnabled: false).toJsonString(),
+        );
+      }
       final osStore = existingOsStore ?? _FakeOsAlarmStore();
       final service = osStore.buildService(
         nowUtcProvider: nowUtcProvider,
@@ -549,6 +555,10 @@ void main() {
 
       final db = AppDatabase(NativeDatabase.memory());
       await db.ensureInitialized();
+      await db.writeAppSetting(
+        NotificationPreferences.settingsKey,
+        const NotificationPreferences(dailyRhythmEnabled: false).toJsonString(),
+      );
 
       // Session 1: Create 1 task reminder & 1 calendar reminder
       final s1Service = osStore.buildService(
@@ -590,6 +600,10 @@ void main() {
       // Session 2: Fresh DB + fresh LocalNotificationService restoring snapshot (with OS alarms already pending!)
       final db2 = AppDatabase(NativeDatabase.memory());
       await db2.ensureInitialized();
+      await db2.writeAppSetting(
+        NotificationPreferences.settingsKey,
+        const NotificationPreferences(dailyRhythmEnabled: false).toJsonString(),
+      );
       final osCountBeforeS2 = osStore.zonedCalls.length;
       final s2Service = osStore.buildService(
         nowUtcProvider: () => nowUtc,
