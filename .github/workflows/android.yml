@@ -127,7 +127,7 @@ jobs:
   build-release:
     name: Build & Package Signed ARM64 Release APK
     needs: test
-    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'))
+    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'))) }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -273,6 +273,8 @@ jobs:
           flutter build apk --release --target-platform android-arm64 --build-name="$EXPECTED_VERSION_NAME" --build-number="$EXPECTED_VERSION_CODE"
 
       - name: Verify APK Metadata, Completeness & Signing Certificate
+        env:
+          TEST_RESULT: ${{ needs.test.result }}
         run: |
           cd flutter_app
           APK_DIR="build/app/outputs/flutter-apk"
@@ -358,8 +360,21 @@ jobs:
           CERT_SHA256=$(echo "$CERT_OUTPUT" | grep -m 1 "Signer #1 certificate SHA-256 digest:" | awk -F': ' '{print $2}')
           CERT_DN=$(echo "$CERT_OUTPUT" | grep -m 1 "Signer #1 certificate DN:" | awk -F': ' '{print $2}')
 
+          if [ "$TEST_RESULT" != "success" ]; then
+            echo "::warning::Automated test job finished with status '$TEST_RESULT'. This APK was built for inspection only and is NOT a verified production release."
+          fi
+
           {
             echo "### Daywell Release APK Verification"
+            if [ "$TEST_RESULT" = "success" ]; then
+              echo "- **Automated Test Job:** \`PASSED\` (\`success\`)"
+              echo "- **Release Status:** \`Verified CI build\`"
+            else
+              echo "> **⚠️ WARNING — UNVERIFIED CI BUILD:** The \`test\` job finished with status \`$TEST_RESULT\`. Do **not** distribute this APK as a verified production release; inspect the failed test job first."
+              echo ""
+              echo "- **Automated Test Job:** \`FAILED\` (\`$TEST_RESULT\`)"
+              echo "- **Release Status:** \`UNVERIFIED — inspection artifact only\`"
+            fi
             echo "- **Application ID:** \`com.example.personalmanagement\`"
             echo "- **Version:** \`$EXPECTED_VERSION_NAME\` (\`versionCode: $EXPECTED_VERSION_CODE\`)"
             echo "- **Min / Target SDK:** \`26\` / \`34\`"
@@ -400,20 +415,28 @@ jobs:
         if: steps.upload_artifact.outcome == 'failure'
         env:
           GH_TOKEN: ${{ github.token }}
+          TEST_RESULT: ${{ needs.test.result }}
+          COMMIT_SHA: ${{ github.sha }}
         run: |
           APK_FILE="flutter_app/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk"
           SHA_FILE="flutter_app/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk.sha256"
           sha256sum "$APK_FILE" > "$SHA_FILE"
           TAG="ci-latest-apk"
-          NOTES="Signed ARM64 release APK for commit ${{ github.sha }} (published to GitHub Pre-Release because Actions artifact storage quota was hit)."
+          if [ "$TEST_RESULT" = "success" ]; then
+            TITLE="Daywell CI Latest ARM64 APK"
+            NOTES="Signed ARM64 release APK for commit $COMMIT_SHA (tests: passed; published to GitHub Pre-Release because Actions artifact storage quota was hit)."
+          else
+            TITLE="Daywell CI Latest ARM64 APK (UNVERIFIED - Tests $TEST_RESULT)"
+            NOTES="⚠️ WARNING: Automated test job status was '$TEST_RESULT' for commit $COMMIT_SHA. This APK is provided as a pre-release for inspection ONLY and is NOT a verified production release (published here because Actions artifact storage quota was hit)."
+          fi
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "$APK_FILE" "$SHA_FILE" --clobber
-            gh release edit "$TAG" --notes "$NOTES"
+            gh release edit "$TAG" --title "$TITLE" --notes "$NOTES" --prerelease
           else
             gh release create "$TAG" "$APK_FILE" "$SHA_FILE" \
               --target "${{ github.sha }}" \
               --prerelease \
               --latest=false \
-              --title "Daywell CI Latest ARM64 APK" \
+              --title "$TITLE" \
               --notes "$NOTES"
           fi
