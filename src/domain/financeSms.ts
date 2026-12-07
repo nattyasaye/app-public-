@@ -65,6 +65,8 @@ export interface FinanceSmsDraft {
   suggestedAccountId?: string;
   suggestedCategoryId?: string;
   /** Local-only saved review corrections prior to explicit approval (never posted until Approve). */
+  reviewedPrincipalCents?: number;
+  reviewedFeeCents?: number;
   reviewedDestinationAccountId?: string;
   reviewedFeeCategoryId?: string;
   reviewedOccurrenceDate?: string;
@@ -877,7 +879,7 @@ export function parseBoaSms(
 
   // 1b. BOA Debit
   const debitMatch =
-    /your\s+account\s+([0-9*xX]+)\s+was\s+debited\s+with\s+ETB\s+([0-9,]+(?:\.[0-9]{1,2})?)(?:\s+(?:for|to|at|by)\s+([^.\n]+?))?(?=\.(?:\s|$)|,\s|https?:|$)/is.exec(
+    /your\s+account\s+([0-9*xX]+)\s+was\s+debited\s+with\s+ETB\s+([0-9,]+(?:\.[0-9]{1,2})?)(?:\s+(?:for|to|at|by)\s+([^.\n]+?))?(?=\s+(?:including|with\s+(?:the\s+)?total|(?:transfer|service)\s+(?:charge|fee)|VAT|Disaster\s+Recovery)|\.(?:\s|$)|,\s|https?:|$)/is.exec(
       trimmed
     );
   if (debitMatch) {
@@ -885,7 +887,7 @@ export function parseBoaSms(
     const matchedAccountId = options.accounts
       ? suggestEtbAccountForProvider('boa', options.accounts, accountHint)
       : fallbackAccountId;
-    const principalCents = parseSmsAmountToCents(debitMatch[2]);
+    const headlineCents = parseSmsAmountToCents(debitMatch[2]);
     const counterpartyName = cleanCounterpartyName(debitMatch[3]);
     const balanceMatch = /available\s+balance(?:\s+is|:)\s*ETB\s+([0-9,]+(?:\.[0-9]{1,2})?)/i.exec(
       trimmed
@@ -894,7 +896,7 @@ export function parseBoaSms(
       ? (parseSmsAmountToCents(balanceMatch[1]) ?? undefined)
       : undefined;
 
-    if (!principalCents || principalCents <= 0) {
+    if (!headlineCents || headlineCents <= 0) {
       return {
         kind: 'draft',
         provider: 'boa',
@@ -930,6 +932,7 @@ export function parseBoaSms(
       };
     }
 
+    const debitTotals = resolveDebitFeesAndPrincipal(trimmed, headlineCents);
     const suggestedCategoryId = options.categories
       ? suggestCategoryForDraft('expense', options.categories)
       : 'cat-other-exp';
@@ -945,12 +948,12 @@ export function parseBoaSms(
         ...(receiptUrl ? { receiptUrl } : {}),
         suggestedType: 'expense',
         direction: 'outgoing',
-        principalCents,
-        serviceFeeCents: 0,
-        vatCents: 0,
-        otherChargesCents: 0,
-        totalAmountCents: principalCents,
-        hasAmountMismatch: false,
+        principalCents: debitTotals.principalCents,
+        serviceFeeCents: debitTotals.serviceFeeCents,
+        vatCents: debitTotals.vatCents,
+        otherChargesCents: debitTotals.otherChargesCents,
+        totalAmountCents: debitTotals.totalAmountCents,
+        hasAmountMismatch: debitTotals.hasAmountMismatch,
         currencyCode: 'ETB',
         ...(accountHint ? { accountHint } : {}),
         ...(counterpartyName ? { counterpartyName } : {}),
@@ -961,9 +964,14 @@ export function parseBoaSms(
         ...(explicitDt?.dateIso ? { transactionDateIso: explicitDt.dateIso } : {}),
         ...(isDateEstimated ? { isDateEstimated: true } : {}),
         receivedAtUtc: nowIso,
-        confidence: queryRef || reportedBalanceCents !== undefined ? 'high' : 'medium',
+        confidence: debitTotals.hasAmountMismatch
+          ? 'medium'
+          : queryRef || reportedBalanceCents !== undefined
+            ? 'high'
+            : 'medium',
         status: 'needs_review',
         isNonLedgerNotice: false,
+        ...(debitTotals.mismatchNote ? { parseNotes: debitTotals.mismatchNote } : {}),
         ...(matchedAccountId ? { suggestedAccountId: matchedAccountId } : {}),
         ...(suggestedCategoryId ? { suggestedCategoryId } : {}),
         rawSmsText: trimmed,
@@ -1138,7 +1146,7 @@ export function parseCbeSms(
       trimmed
     );
   if (outgoingMatch) {
-    const principalCents = parseSmsAmountToCents(outgoingMatch[1]);
+    const headlineCents = parseSmsAmountToCents(outgoingMatch[1]);
     const accountHint = maskAccountOrPhoneHint(outgoingMatch[2]);
     const matchedAccountId = options.accounts
       ? suggestEtbAccountForProvider('cbe', options.accounts, accountHint)
@@ -1146,26 +1154,12 @@ export function parseCbeSms(
     const counterpartyHint = maskAccountOrPhoneHint(outgoingMatch[3]);
     const counterpartyName = cleanCounterpartyName(outgoingMatch[4]);
 
-    const serviceChargeMatch =
-      /service\s+charge\s+(?:of|is|:)\s*(?:ETB\s*)?([0-9,]+(?:\.[0-9]{1,2})?)/i.exec(
-        trimmed
-      );
-    const vatMatch =
-      /VAT(?:\s*\(\s*\d+(?:\.\d+)?%\s*\))?\s+(?:of|is|:)\s*(?:ETB\s*)?([0-9,]+(?:\.[0-9]{1,2})?)/i.exec(
-        trimmed
-      );
-    const disasterMatch =
-      /Disaster\s+Recovery(?:\s+Fund)?(?:\s*\(\s*\d+(?:\.\d+)?%\s*\))?\s+(?:of|is|:)\s*(?:ETB\s*)?([0-9,]+(?:\.[0-9]{1,2})?)/i.exec(
-        trimmed
-      );
-    const totalMatch =
-      /with\s+total\s+(?:of|is|:)\s*(?:ETB\s*)?([0-9,]+(?:\.[0-9]{1,2})?)/i.exec(trimmed);
     const balanceMatch =
       /(?:your\s+current\s+balance|available\s+balance)\s*(?:is|:)\s*(?:ETB\s*)?([0-9,]+(?:\.[0-9]{1,2})?)/i.exec(
         trimmed
       );
 
-    if (!principalCents || principalCents <= 0) {
+    if (!headlineCents || headlineCents <= 0) {
       return {
         kind: 'draft',
         provider: 'cbe',
@@ -1201,20 +1195,15 @@ export function parseCbeSms(
       };
     }
 
-    const serviceFeeCents = serviceChargeMatch?.[1]
-      ? (parseSmsAmountToCents(serviceChargeMatch[1]) ?? 0)
-      : 0;
-    const vatCents = vatMatch?.[1] ? (parseSmsAmountToCents(vatMatch[1]) ?? 0) : 0;
-    const otherChargesCents = disasterMatch?.[1]
-      ? (parseSmsAmountToCents(disasterMatch[1]) ?? 0)
-      : 0;
-    const computedTotalCents = principalCents + serviceFeeCents + vatCents + otherChargesCents;
-    const reportedTotalCents = totalMatch?.[1]
-      ? (parseSmsAmountToCents(totalMatch[1]) ?? undefined)
-      : undefined;
-    const hasAmountMismatch =
-      reportedTotalCents !== undefined && reportedTotalCents !== computedTotalCents;
-    const totalAmountCents = reportedTotalCents ?? computedTotalCents;
+    const {
+      principalCents,
+      serviceFeeCents,
+      vatCents,
+      otherChargesCents,
+      totalAmountCents,
+      hasAmountMismatch,
+      mismatchNote,
+    } = resolveDebitFeesAndPrincipal(trimmed, headlineCents);
     const reportedBalanceCents = balanceMatch?.[1]
       ? (parseSmsAmountToCents(balanceMatch[1]) ?? undefined)
       : undefined;
@@ -1253,10 +1242,8 @@ export function parseCbeSms(
       : 'expense';
 
     const notes: string[] = [];
-    if (hasAmountMismatch) {
-      notes.push(
-        `Amount mismatch: principal + fees (${(computedTotalCents / 100).toFixed(2)} ETB) differs from reported total (${(reportedTotalCents! / 100).toFixed(2)} ETB). Verify before approving.`
-      );
+    if (mismatchNote) {
+      notes.push(mismatchNote);
     }
     notes.push('Outgoing CBE transfer can be approved as an Expense or an Internal Transfer.');
 
@@ -1411,7 +1398,7 @@ export function parseCbeSms(
 
   // 2c. CBE Account Debit alert ("Your account ... was/has been debited with ETB ...")
   const debitAccountMatch =
-    /your\s+account\s+([0-9*xX]+)\s+(?:was|has\s+been)\s+debited\s+with\s+ETB\s+([0-9,]+(?:\.[0-9]{1,2})?)(?:\s+(?:for|to|at|by)\s+([^.\n]+?))?(?=\.(?:\s|$)|,\s|https?:|$)/is.exec(
+    /your\s+account\s+([0-9*xX]+)\s+(?:was|has\s+been)\s+debited\s+with\s+ETB\s+([0-9,]+(?:\.[0-9]{1,2})?)(?:\s+(?:for|to|at|by)\s+([^.\n]+?))?(?=\s+(?:including|with\s+(?:the\s+)?total|(?:transfer|service)\s+(?:charge|fee)|VAT|Disaster\s+Recovery)|\.(?:\s|$)|,\s|https?:|$)/is.exec(
       trimmed
     );
   if (debitAccountMatch) {
@@ -1419,7 +1406,7 @@ export function parseCbeSms(
     const matchedAccountId = options.accounts
       ? suggestEtbAccountForProvider('cbe', options.accounts, accountHint)
       : fallbackAccountId;
-    const principalCents = parseSmsAmountToCents(debitAccountMatch[2]);
+    const headlineCents = parseSmsAmountToCents(debitAccountMatch[2]);
     const counterpartyName = cleanCounterpartyName(debitAccountMatch[3]);
     const balanceMatch =
       /(?:(?:your\s+)?current\s+balance|available\s+balance)(?:\s+is|:)\s*ETB\s+([0-9,]+(?:\.[0-9]{1,2})?)/i.exec(
@@ -1429,7 +1416,7 @@ export function parseCbeSms(
       ? (parseSmsAmountToCents(balanceMatch[1]) ?? undefined)
       : undefined;
 
-    if (!principalCents || principalCents <= 0) {
+    if (!headlineCents || headlineCents <= 0) {
       return {
         kind: 'draft',
         provider: 'cbe',
@@ -1465,6 +1452,7 @@ export function parseCbeSms(
       };
     }
 
+    const debitTotals = resolveDebitFeesAndPrincipal(trimmed, headlineCents);
     const suggestedCategoryId = options.categories
       ? suggestCategoryForDraft('expense', options.categories)
       : 'cat-other-exp';
@@ -1480,12 +1468,12 @@ export function parseCbeSms(
         ...(receiptUrl ? { receiptUrl } : {}),
         suggestedType: 'expense',
         direction: 'outgoing',
-        principalCents,
-        serviceFeeCents: 0,
-        vatCents: 0,
-        otherChargesCents: 0,
-        totalAmountCents: principalCents,
-        hasAmountMismatch: false,
+        principalCents: debitTotals.principalCents,
+        serviceFeeCents: debitTotals.serviceFeeCents,
+        vatCents: debitTotals.vatCents,
+        otherChargesCents: debitTotals.otherChargesCents,
+        totalAmountCents: debitTotals.totalAmountCents,
+        hasAmountMismatch: debitTotals.hasAmountMismatch,
         currencyCode: 'ETB',
         ...(accountHint ? { accountHint } : {}),
         ...(counterpartyName ? { counterpartyName } : {}),
@@ -1496,9 +1484,14 @@ export function parseCbeSms(
         ...(explicitDt?.dateIso ? { transactionDateIso: explicitDt.dateIso } : {}),
         ...(isDateEstimated ? { isDateEstimated: true } : {}),
         receivedAtUtc: nowIso,
-        confidence: transactionReference || reportedBalanceCents !== undefined ? 'high' : 'medium',
+        confidence: debitTotals.hasAmountMismatch
+          ? 'medium'
+          : transactionReference || reportedBalanceCents !== undefined
+            ? 'high'
+            : 'medium',
         status: 'needs_review',
         isNonLedgerNotice: false,
+        ...(debitTotals.mismatchNote ? { parseNotes: debitTotals.mismatchNote } : {}),
         ...(matchedAccountId ? { suggestedAccountId: matchedAccountId } : {}),
         ...(suggestedCategoryId ? { suggestedCategoryId } : {}),
         rawSmsText: trimmed,
@@ -1670,7 +1663,7 @@ export function parseTelebirrSms(
       trimmed
     );
   if (outgoingMatch) {
-    const principalCents = parseSmsAmountToCents(outgoingMatch[1]);
+    const headlineCents = parseSmsAmountToCents(outgoingMatch[1]);
     const counterpartyName = cleanCounterpartyName(outgoingMatch[2] ?? outgoingMatch[4]);
     const counterpartyHint = maskAccountOrPhoneHint(outgoingMatch[3]);
     const parsedDt =
@@ -1692,7 +1685,7 @@ export function parseTelebirrSms(
         trimmed
       );
 
-    if (!principalCents || principalCents <= 0) {
+    if (!headlineCents || headlineCents <= 0) {
       return {
         kind: 'draft',
         provider: 'telebirr',
@@ -1732,10 +1725,22 @@ export function parseTelebirrSms(
       ? (parseSmsAmountToCents(serviceFeeMatch[1]) ?? 0)
       : 0;
     const vatCents = vatMatch?.[1] ? (parseSmsAmountToCents(vatMatch[1]) ?? 0) : 0;
-    const computedTotalCents = principalCents + serviceFeeCents + vatCents;
+    const feeTotalCents = serviceFeeCents + vatCents;
     const reportedTotalCents = totalPaidMatch?.[1]
       ? (parseSmsAmountToCents(totalPaidMatch[1]) ?? undefined)
       : undefined;
+    const hasFeeInclusiveCue =
+      /(?:including\s+(?:a\s+)?(?:(?:service|transfer)\s+)?(?:charge|fee)|(?:service|transfer)\s+(?:charge|fee)\s+included)/i.test(
+        trimmed
+      );
+    const isFeeIncludedInHeadline =
+      feeTotalCents > 0 &&
+      headlineCents > feeTotalCents &&
+      (hasFeeInclusiveCue || reportedTotalCents === headlineCents);
+    const principalCents = isFeeIncludedInHeadline
+      ? headlineCents - feeTotalCents
+      : headlineCents;
+    const computedTotalCents = principalCents + feeTotalCents;
     const hasAmountMismatch =
       reportedTotalCents !== undefined && reportedTotalCents !== computedTotalCents;
     const totalAmountCents = reportedTotalCents ?? computedTotalCents;
@@ -2072,6 +2077,167 @@ export function totalDraftFeesCents(draft: FinanceSmsDraft): number {
   return draft.serviceFeeCents + draft.vatCents + draft.otherChargesCents;
 }
 
+export function effectiveDraftPrincipalCents(draft: FinanceSmsDraft): number {
+  if (
+    draft.reviewedPrincipalCents !== undefined &&
+    Number.isInteger(draft.reviewedPrincipalCents) &&
+    draft.reviewedPrincipalCents >= 0
+  ) {
+    return draft.reviewedPrincipalCents;
+  }
+  return draft.principalCents;
+}
+
+export function effectiveDraftFeeCents(draft: FinanceSmsDraft): number {
+  if (
+    draft.reviewedFeeCents !== undefined &&
+    Number.isInteger(draft.reviewedFeeCents) &&
+    draft.reviewedFeeCents >= 0
+  ) {
+    return draft.reviewedFeeCents;
+  }
+  return totalDraftFeesCents(draft);
+}
+
+export function effectiveDraftOutflowCents(draft: FinanceSmsDraft): number {
+  return effectiveDraftPrincipalCents(draft) + effectiveDraftFeeCents(draft);
+}
+
+export function smsOriginalDeductionCents(draft: FinanceSmsDraft): number {
+  if (draft.totalAmountCents !== undefined && draft.totalAmountCents > 0) {
+    return draft.totalAmountCents;
+  }
+  return draft.principalCents + totalDraftFeesCents(draft);
+}
+
+export function resolveReviewedFeeAndPrincipal(params: {
+  draft: FinanceSmsDraft;
+  reviewedFeeCents?: number;
+  feeIncludedInSmsAmount?: boolean;
+}): {
+  principalCents: number;
+  feeCents: number;
+  totalOutflowCents: number;
+  valid: boolean;
+  error?: string;
+} {
+  const feeCents =
+    params.reviewedFeeCents !== undefined
+      ? params.reviewedFeeCents
+      : effectiveDraftFeeCents(params.draft);
+  if (!Number.isInteger(feeCents) || feeCents < 0) {
+    return {
+      principalCents: 0,
+      feeCents: 0,
+      totalOutflowCents: 0,
+      valid: false,
+      error: 'Transfer fee must be 0.00 ETB or greater.',
+    };
+  }
+  const baseTotal = smsOriginalDeductionCents(params.draft);
+  if (params.feeIncludedInSmsAmount && feeCents > 0) {
+    const principalCents = baseTotal - feeCents;
+    if (principalCents <= 0) {
+      return {
+        principalCents: 0,
+        feeCents,
+        totalOutflowCents: feeCents,
+        valid: false,
+        error: 'Transfer fee must be smaller than the SMS deduction total.',
+      };
+    }
+    return {
+      principalCents,
+      feeCents,
+      totalOutflowCents: baseTotal,
+      valid: true,
+    };
+  }
+  const principalCents = params.draft.principalCents;
+  return {
+    principalCents,
+    feeCents,
+    totalOutflowCents: principalCents + feeCents,
+    valid: principalCents > 0,
+    ...(principalCents <= 0
+      ? { error: 'Draft principal amount must be greater than zero ETB.' }
+      : {}),
+  };
+}
+
+function resolveDebitFeesAndPrincipal(
+  trimmed: string,
+  headlineCents: number
+): {
+  principalCents: number;
+  serviceFeeCents: number;
+  vatCents: number;
+  otherChargesCents: number;
+  totalAmountCents: number;
+  hasAmountMismatch: boolean;
+  mismatchNote?: string;
+} {
+  const serviceChargeMatch =
+    /(?:the\s+)?(?:transfer|service)\s+(?:charge|fee)\s+(?:of|is|:)\s*(?:ETB\s*)?([0-9,]+(?:\.[0-9]{1,2})?)/i.exec(
+      trimmed
+    );
+  const vatMatch =
+    /(?:\d+(?:\.\d+)?%\s+)?VAT(?:\s*\(\s*\d+(?:\.\d+)?%\s*\))?(?:\s+on\s+(?:the\s+)?(?:service|transfer)\s+(?:charge|fee))?\s+(?:of|is|:)\s*(?:ETB\s*)?([0-9,]+(?:\.[0-9]{1,2})?)/i.exec(
+      trimmed
+    );
+  const disasterMatch =
+    /Disaster\s+Recovery(?:\s+Fund)?(?:\s*\(\s*\d+(?:\.\d+)?%\s*\))?\s+(?:of|is|:)\s*(?:ETB\s*)?([0-9,]+(?:\.[0-9]{1,2})?)/i.exec(
+      trimmed
+    );
+  const totalMatch =
+    /(?:with\s+(?:the\s+)?total(?:\s+(?:paid|deducted|amount))?|(?:the\s+)?total\s+(?:paid|deducted|amount))(?:\s+of|\s+is|:)\s*(?:ETB\s*)?([0-9,]+(?:\.[0-9]{1,2})?)/i.exec(
+      trimmed
+    );
+  const hasFeeInclusiveCue =
+    /(?:including\s+(?:a\s+)?(?:(?:service|transfer)\s+)?(?:charge|fee)|(?:service|transfer)\s+(?:charge|fee)\s+included)/i.test(
+      trimmed
+    );
+
+  const serviceFeeCents = serviceChargeMatch?.[1]
+    ? (parseSmsAmountToCents(serviceChargeMatch[1]) ?? 0)
+    : 0;
+  const vatCents = vatMatch?.[1] ? (parseSmsAmountToCents(vatMatch[1]) ?? 0) : 0;
+  const otherChargesCents = disasterMatch?.[1]
+    ? (parseSmsAmountToCents(disasterMatch[1]) ?? 0)
+    : 0;
+  const feeTotalCents = serviceFeeCents + vatCents + otherChargesCents;
+  const reportedTotalCents = totalMatch?.[1]
+    ? (parseSmsAmountToCents(totalMatch[1]) ?? undefined)
+    : undefined;
+
+  const isFeeIncludedInHeadline =
+    feeTotalCents > 0 &&
+    headlineCents > feeTotalCents &&
+    (hasFeeInclusiveCue || reportedTotalCents === headlineCents);
+
+  const principalCents = isFeeIncludedInHeadline
+    ? headlineCents - feeTotalCents
+    : headlineCents;
+  const computedTotalCents = principalCents + feeTotalCents;
+  const hasAmountMismatch =
+    reportedTotalCents !== undefined && reportedTotalCents !== computedTotalCents;
+  const totalAmountCents = reportedTotalCents ?? computedTotalCents;
+
+  return {
+    principalCents,
+    serviceFeeCents,
+    vatCents,
+    otherChargesCents,
+    totalAmountCents,
+    hasAmountMismatch,
+    ...(hasAmountMismatch
+      ? {
+          mismatchNote: `Amount mismatch: principal + fees (${(computedTotalCents / 100).toFixed(2)} ETB) differs from reported total (${(reportedTotalCents! / 100).toFixed(2)} ETB). Verify before approving.`,
+        }
+      : {}),
+  };
+}
+
 function formatCentsFixed(cents: number): string {
   const whole = Math.floor(cents / 100);
   const frac = String(cents % 100).padStart(2, '0');
@@ -2082,6 +2248,14 @@ export function formatSmsFeeBreakdownNote(
   draft: FinanceSmsDraft,
   defaultLabel: string
 ): string {
+  const effFees = effectiveDraftFeeCents(draft);
+  if (effFees <= 0) return defaultLabel;
+  if (
+    draft.reviewedFeeCents !== undefined &&
+    draft.reviewedFeeCents !== totalDraftFeesCents(draft)
+  ) {
+    return `${defaultLabel} (Transfer fee: ETB ${formatCentsFixed(effFees)})`;
+  }
   const parts: string[] = [];
   if (draft.serviceFeeCents > 0) {
     parts.push(`Service fee: ETB ${formatCentsFixed(draft.serviceFeeCents)}`);
@@ -2092,7 +2266,9 @@ export function formatSmsFeeBreakdownNote(
   if (draft.otherChargesCents > 0) {
     parts.push(`Disaster Recovery / Other: ETB ${formatCentsFixed(draft.otherChargesCents)}`);
   }
-  if (parts.length === 0) return defaultLabel;
+  if (parts.length === 0) {
+    return `${defaultLabel} (Transfer fee: ETB ${formatCentsFixed(effFees)})`;
+  }
   return `${defaultLabel} (${parts.join(', ')})`;
 }
 
@@ -2111,7 +2287,7 @@ export function canApproveSmsDraft(draft: FinanceSmsDraft): { ok: boolean; error
         'Informational or unrecognized SMS notices cannot be posted automatically.',
     };
   }
-  if (draft.principalCents <= 0) {
+  if (effectiveDraftPrincipalCents(draft) <= 0) {
     return { ok: false, error: 'Draft principal amount must be greater than zero ETB.' };
   }
   return { ok: true };
@@ -2401,6 +2577,9 @@ export interface SmsDraftApprovalInput {
   destinationAccountId?: string;
   categoryId?: string;
   feeCategoryId?: string;
+  /** Optional reviewed overrides before posting (preserves raw parsed draft values separately). */
+  principalCentsOverride?: number;
+  feeCentsOverride?: number;
   /** Optional flexible split allocations (valid only when `finalType === 'expense'`). */
   splitAllocations?: SmsSplitAllocation[];
   occurrenceDate: string;
@@ -2465,8 +2644,34 @@ export function buildApprovedSmsLedgerEntry(
   input: SmsDraftApprovalInput
 ): SmsDraftApprovalBuildResult {
   const { draft } = input;
-  const check = canApproveSmsDraft({
+  const effectivePrincipalCents =
+    input.principalCentsOverride !== undefined
+      ? input.principalCentsOverride
+      : effectiveDraftPrincipalCents(draft);
+  const feesCents =
+    input.feeCentsOverride !== undefined
+      ? input.feeCentsOverride
+      : effectiveDraftFeeCents(draft);
+
+  if (!Number.isInteger(effectivePrincipalCents) || effectivePrincipalCents <= 0) {
+    throw new DoubleEntryValidationError(
+      'Draft principal amount must be a positive integer ETB amount.'
+    );
+  }
+  if (!Number.isInteger(feesCents) || feesCents < 0) {
+    throw new DoubleEntryValidationError(
+      'Transfer fee must be a non-negative integer ETB amount.'
+    );
+  }
+
+  const effectiveDraftForNote: FinanceSmsDraft = {
     ...draft,
+    reviewedPrincipalCents: effectivePrincipalCents,
+    reviewedFeeCents: feesCents,
+  };
+
+  const check = canApproveSmsDraft({
+    ...effectiveDraftForNote,
     suggestedType: input.finalType,
   });
   if (!check.ok) {
@@ -2488,7 +2693,6 @@ export function buildApprovedSmsLedgerEntry(
   const occurrenceIso = occCal.toIsoString();
   const movementIso = movCal.toIsoString();
   const nowIso = input.nowIso ?? EthiopiaClock.nowUtc().toISOString();
-  const feesCents = totalDraftFeesCents(draft);
 
   const accountById = new Map(input.accounts.map((a) => [a.id, a]));
   const primaryAcc = accountById.get(input.accountId);
@@ -2559,7 +2763,7 @@ export function buildApprovedSmsLedgerEntry(
       id: input.entryId,
       fromAssetAccountId: input.accountId,
       toAssetAccountId: input.destinationAccountId,
-      amountCents: draft.principalCents,
+      amountCents: effectivePrincipalCents,
       date: occurrenceIso,
       movementDate: movementIso,
       description: cleanDesc,
@@ -2575,14 +2779,20 @@ export function buildApprovedSmsLedgerEntry(
       feesCents > 0
         ? built.postings.map((p) =>
             p.id.endsWith('-dr-fee') || p.id.endsWith('-post-dr-fee')
-              ? { ...p, note: formatSmsFeeBreakdownNote(draft, p.note || 'Transfer service fee') }
+              ? {
+                  ...p,
+                  note: formatSmsFeeBreakdownNote(
+                    effectiveDraftForNote,
+                    p.note || 'Transfer service fee'
+                  ),
+                }
               : p
           )
         : built.postings;
     simpleTx = {
       id: `tx-${input.entryId}`,
       type: 'transfer',
-      amountCents: draft.principalCents,
+      amountCents: effectivePrincipalCents,
       accountId: input.accountId,
       destinationAccountId: input.destinationAccountId,
       categoryId: effectiveFeeCategoryId,
@@ -2608,7 +2818,7 @@ export function buildApprovedSmsLedgerEntry(
       assetAccountId: input.accountId,
       incomeAccountId: SYSTEM_CONTROL_ACCOUNT_IDS.income,
       categoryId: resolvedCatId,
-      amountCents: draft.principalCents,
+      amountCents: effectivePrincipalCents,
       occurrenceDate: occurrenceIso,
       movementDate: movementIso,
       description: formattedDesc,
@@ -2621,7 +2831,7 @@ export function buildApprovedSmsLedgerEntry(
     simpleTx = {
       id: `tx-${input.entryId}`,
       type: 'income',
-      amountCents: draft.principalCents,
+      amountCents: effectivePrincipalCents,
       accountId: input.accountId,
       categoryId: resolvedCatId,
       description: formattedDesc,
@@ -2639,7 +2849,7 @@ export function buildApprovedSmsLedgerEntry(
     });
     assertSpendableEtbAccount(primaryAcc, 'Paid account');
     const splitCheck = validateSmsSplitAllocations({
-      originalCents: draft.principalCents,
+      originalCents: effectivePrincipalCents,
       allocations: input.splitAllocations!,
       categories: input.categories,
       parties: input.parties,
@@ -2656,12 +2866,14 @@ export function buildApprovedSmsLedgerEntry(
       expenseAccountId: SYSTEM_CONTROL_ACCOUNT_IDS.expense,
       receivableAccountId: SYSTEM_CONTROL_ACCOUNT_IDS.receivable,
       allocations: input.splitAllocations!,
-      expectedTotalPrincipalCents: draft.principalCents,
+      expectedTotalPrincipalCents: effectivePrincipalCents,
       feeCents: feesCents,
       feeExpenseAccountId: feesCents > 0 ? SYSTEM_CONTROL_ACCOUNT_IDS.expense : undefined,
       feeCategoryId: effectiveFeeCategoryId,
       feeNote:
-        feesCents > 0 ? formatSmsFeeBreakdownNote(draft, 'Bank / transaction fee') : undefined,
+        feesCents > 0
+          ? formatSmsFeeBreakdownNote(effectiveDraftForNote, 'Bank / transaction fee')
+          : undefined,
       occurrenceDate: occurrenceIso,
       movementDate: movementIso,
       description: formattedDesc,
@@ -2681,7 +2893,7 @@ export function buildApprovedSmsLedgerEntry(
     simpleTx = {
       id: `tx-${input.entryId}`,
       type: 'expense',
-      amountCents: draft.principalCents,
+      amountCents: effectivePrincipalCents,
       accountId: input.accountId,
       categoryId: mirrorCatId,
       description: formattedDesc,
@@ -2706,7 +2918,7 @@ export function buildApprovedSmsLedgerEntry(
       assetAccountId: input.accountId,
       expenseAccountId: SYSTEM_CONTROL_ACCOUNT_IDS.expense,
       categoryId: resolvedCatId,
-      amountCents: draft.principalCents,
+      amountCents: effectivePrincipalCents,
       feeCents: feesCents,
       feeExpenseAccountId: feesCents > 0 ? SYSTEM_CONTROL_ACCOUNT_IDS.expense : undefined,
       feeCategoryId: effectiveFeeCategoryId,
@@ -2722,14 +2934,20 @@ export function buildApprovedSmsLedgerEntry(
       feesCents > 0
         ? built.postings.map((p) =>
             p.id.endsWith('-dr-fee') || p.id.endsWith('-post-dr-fee')
-              ? { ...p, note: formatSmsFeeBreakdownNote(draft, p.note || 'Bank / transaction fee') }
+              ? {
+                  ...p,
+                  note: formatSmsFeeBreakdownNote(
+                    effectiveDraftForNote,
+                    p.note || 'Bank / transaction fee'
+                  ),
+                }
               : p
           )
         : built.postings;
     simpleTx = {
       id: `tx-${input.entryId}`,
       type: 'expense',
-      amountCents: draft.principalCents,
+      amountCents: effectivePrincipalCents,
       accountId: input.accountId,
       categoryId: resolvedCatId,
       description: formattedDesc,
@@ -2746,6 +2964,13 @@ export function buildApprovedSmsLedgerEntry(
     suggestedType: input.finalType,
     suggestedAccountId: input.accountId,
     ...(updatedCategoryId ? { suggestedCategoryId: updatedCategoryId } : {}),
+    ...(effectivePrincipalCents !== draft.principalCents
+      ? { reviewedPrincipalCents: effectivePrincipalCents }
+      : {}),
+    ...(feesCents !== totalDraftFeesCents(draft)
+      ? { reviewedFeeCents: feesCents }
+      : {}),
+    ...(effectiveFeeCategoryId ? { reviewedFeeCategoryId: effectiveFeeCategoryId } : {}),
     ...(hasSplit ? { reviewedSplitAllocations: input.splitAllocations } : {}),
     status: 'approved',
     approvedEntryId: entry.id,

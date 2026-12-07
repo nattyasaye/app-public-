@@ -356,6 +356,10 @@ abstract class ISmsDraftRepositoryContract {
     bool clearReviewedPayee = false,
     List<SmsSplitAllocationModel>? reviewedSplitAllocations,
     bool clearReviewedSplitAllocations = false,
+    int? reviewedPrincipalCents,
+    bool clearReviewedPrincipalCents = false,
+    int? reviewedFeeCents,
+    bool clearReviewedFeeCents = false,
     String? parseNotes,
   });
 
@@ -376,6 +380,8 @@ abstract class ISmsDraftRepositoryContract {
     required String description,
     String? payee,
     List<SmsSplitAllocationModel>? splitAllocations,
+    int? principalCentsOverride,
+    int? feeCentsOverride,
   });
 
   // --- Stage 6: Device-Local Inbox Checkpoint & Reliable Batch Import ---

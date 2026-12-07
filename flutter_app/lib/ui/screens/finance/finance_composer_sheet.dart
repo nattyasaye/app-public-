@@ -1255,13 +1255,14 @@ class _FinanceComposerSheetState extends State<FinanceComposerSheet> {
                       onChanged: (val) => setState(() => _feeCategoryId = val),
                     ),
                   ],
-                  if (_mode == FinanceComposerMode.expense &&
+                  if ((_mode == FinanceComposerMode.expense ||
+                          _mode == FinanceComposerMode.transfer) &&
                       _parsedFeeCents > 0 &&
                       mySharePreviewCents > 0) ...[
                     const SizedBox(height: SharedDesignTokens.spacingXs),
                     Text(
                       'Total deduction: ${FinanceUiFormatters.formatEtbCents(mySharePreviewCents + _parsedFeeCents)} '
-                      '(Principal ${FinanceUiFormatters.formatEtbCents(mySharePreviewCents)} + '
+                      '(${_mode == FinanceComposerMode.transfer ? 'Transfer' : 'Principal'} ${FinanceUiFormatters.formatEtbCents(mySharePreviewCents)} + '
                       'Fee ${FinanceUiFormatters.formatEtbCents(_parsedFeeCents)})',
                       style: textTheme.bodySmall?.copyWith(
                         color: semantic.textSecondary,

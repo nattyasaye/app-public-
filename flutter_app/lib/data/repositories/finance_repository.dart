@@ -2034,6 +2034,11 @@ class DriftFinanceRepository implements IFinanceRepository {
 
   @override
   Future<DebtModel> recordDebt(DebtModel debt) async {
+    if (debt.debtType == DebtType.payable && debt.partyId == null) {
+      throw DoubleEntryValidationError(
+        'Payable debts require an assigned party.',
+      );
+    }
     await _db.into(_db.debtsTable).insert(
           DebtsTableCompanion.insert(
             id: debt.id,
@@ -2058,6 +2063,11 @@ class DriftFinanceRepository implements IFinanceRepository {
     required List<PostingModel> postings,
     required DebtModel debt,
   }) async {
+    if (debt.debtType == DebtType.payable && debt.partyId == null) {
+      throw DoubleEntryValidationError(
+        'Payable debts require an assigned party.',
+      );
+    }
     DoubleEntryEngine.validateBalancedEntry(postings);
 
     await _db.transaction(() async {
@@ -4996,10 +5006,24 @@ class DriftFinanceRepository implements IFinanceRepository {
     bool clearReviewedDescription = false,
     String? reviewedPayee,
     bool clearReviewedPayee = false,
+    int? reviewedPrincipalCents,
+    bool clearReviewedPrincipalCents = false,
+    int? reviewedFeeCents,
+    bool clearReviewedFeeCents = false,
     List<SmsSplitAllocationModel>? reviewedSplitAllocations,
     bool clearReviewedSplitAllocations = false,
     String? parseNotes,
   }) async {
+    if (reviewedPrincipalCents != null && reviewedPrincipalCents <= 0) {
+      throw DoubleEntryValidationError(
+        'Draft principal amount must be greater than zero ETB.',
+      );
+    }
+    if (reviewedFeeCents != null && reviewedFeeCents < 0) {
+      throw DoubleEntryValidationError(
+        'Transfer fee cannot be negative.',
+      );
+    }
     final nowUtc = EthiopiaClock.nowUtc();
     return _db.transaction(() async {
       final existing = await (_db.select(_db.smsDraftsTable)
@@ -5080,6 +5104,16 @@ class DriftFinanceRepository implements IFinanceRepository {
         'payee',
         reviewedPayee,
         clearReviewedPayee,
+      );
+      applyField(
+        'reviewedPrincipalCents',
+        reviewedPrincipalCents?.toString(),
+        clearReviewedPrincipalCents,
+      );
+      applyField(
+        'reviewedFeeCents',
+        reviewedFeeCents?.toString(),
+        clearReviewedFeeCents,
       );
       if (clearReviewedSplitAllocations) {
         if (nextEdit.remove('splitAllocationsJson') != null) {
@@ -5224,6 +5258,8 @@ class DriftFinanceRepository implements IFinanceRepository {
     CalendarDate? movementDate,
     required String description,
     String? payee,
+    int? principalCentsOverride,
+    int? feeCentsOverride,
     List<SmsSplitAllocationModel>? splitAllocations,
   }) async {
     final nowUtc = EthiopiaClock.nowUtc();
@@ -5242,11 +5278,27 @@ class DriftFinanceRepository implements IFinanceRepository {
         reviewEdit: reviewEdits[existingRow.id],
       );
 
+      final effectivePrincipalCents =
+          principalCentsOverride ?? draft.effectivePrincipalCents;
+      final feesCents = feeCentsOverride ?? draft.effectiveFeeCents;
+      if (effectivePrincipalCents <= 0) {
+        throw DoubleEntryValidationError(
+          'Draft principal amount must be greater than zero ETB.',
+        );
+      }
+      if (feesCents < 0) {
+        throw DoubleEntryValidationError(
+          'Transfer fee cannot be negative.',
+        );
+      }
+
       final validationError = FinanceSmsParsers.validateDraftApproval(
         draft: draft,
         finalType: finalType,
         accountId: accountId,
         destinationAccountId: destinationAccountId,
+        principalCentsOverride: principalCentsOverride,
+        feeCentsOverride: feeCentsOverride,
       );
       if (validationError != null) {
         throw DoubleEntryValidationError(validationError);
@@ -5295,12 +5347,15 @@ class DriftFinanceRepository implements IFinanceRepository {
 
       final entryId = 'entry-sms-${_uuid.v4()}';
       final txId = 'tx-$entryId';
-      final feesCents = draft.totalFeesCents;
       final effectiveFeeCategoryId = feesCents > 0
           ? ((feeCategoryId != null && feeCategoryId.trim().isNotEmpty)
               ? feeCategoryId.trim()
               : SystemControlAccounts.feeCategoryId)
           : null;
+      final noteDraft = draft.copyWith(
+        reviewedPrincipalCents: effectivePrincipalCents,
+        reviewedFeeCents: feesCents,
+      );
 
       final cleanDesc = description.trim().isEmpty
           ? FinanceSmsParsers.buildDefaultDraftDescription(draft)
@@ -5337,7 +5392,7 @@ class DriftFinanceRepository implements IFinanceRepository {
           entryId: entryId,
           fromAssetAccountId: accountId,
           toAssetAccountId: destId,
-          amountCents: draft.principalCents,
+          amountCents: effectivePrincipalCents,
           date: occurrenceDate.toIsoString(),
           movementDate: movementDate?.toIsoString(),
           description: cleanDesc,
@@ -5355,7 +5410,7 @@ class DriftFinanceRepository implements IFinanceRepository {
                   (p) => DoubleEntryEngine.isExpenseFeePosting(p)
                       ? p.copyWith(
                           note: FinanceSmsParsers.formatFeeBreakdownNote(
-                            draft,
+                            noteDraft,
                             p.note ?? 'Transfer service fee',
                           ),
                         )
@@ -5369,7 +5424,7 @@ class DriftFinanceRepository implements IFinanceRepository {
               FinancialTransactionsCompanion.insert(
                 id: txId,
                 categoryId: mirrorCategoryId,
-                amountCents: draft.principalCents,
+                amountCents: effectivePrincipalCents,
                 type: 'transfer',
                 transactionDate: occurrenceDate.toIsoString(),
                 accountId: Value(accountId),
@@ -5397,7 +5452,7 @@ class DriftFinanceRepository implements IFinanceRepository {
           entryId: entryId,
           destAccountId: accountId,
           categoryId: resolvedCatId,
-          amountCents: draft.principalCents,
+          amountCents: effectivePrincipalCents,
           date: occurrenceDate.toIsoString(),
           movementDate: movementDate?.toIsoString(),
           description: formattedDesc,
@@ -5411,7 +5466,7 @@ class DriftFinanceRepository implements IFinanceRepository {
               FinancialTransactionsCompanion.insert(
                 id: txId,
                 categoryId: resolvedCatId,
-                amountCents: draft.principalCents,
+                amountCents: effectivePrincipalCents,
                 type: 'income',
                 transactionDate: occurrenceDate.toIsoString(),
                 payee: Value(cleanPayee),
@@ -5438,7 +5493,7 @@ class DriftFinanceRepository implements IFinanceRepository {
           final categories = await getCategories(includeArchived: true);
           final parties = await getParties(includeArchived: true);
           final splitValidation = FinanceSmsParsers.validateSmsSplitAllocations(
-            originalCents: draft.principalCents,
+            originalCents: effectivePrincipalCents,
             allocations: splitAllocations,
             categories: categories,
             parties: parties,
@@ -5478,7 +5533,7 @@ class DriftFinanceRepository implements IFinanceRepository {
             feeCategoryId: effectiveFeeCategoryId,
             feeNote: feesCents > 0
                 ? FinanceSmsParsers.formatFeeBreakdownNote(
-                    draft,
+                    noteDraft,
                     'Bank / transaction fee',
                   )
                 : null,
@@ -5525,7 +5580,7 @@ class DriftFinanceRepository implements IFinanceRepository {
             entryId: entryId,
             paidAccountId: accountId,
             categoryId: resolvedCatId,
-            amountCents: draft.principalCents,
+            amountCents: effectivePrincipalCents,
             feeCents: feesCents,
             feeCategoryId: effectiveFeeCategoryId,
             date: occurrenceDate.toIsoString(),
@@ -5541,7 +5596,7 @@ class DriftFinanceRepository implements IFinanceRepository {
                     (p) => DoubleEntryEngine.isExpenseFeePosting(p)
                         ? p.copyWith(
                             note: FinanceSmsParsers.formatFeeBreakdownNote(
-                              draft,
+                              noteDraft,
                               p.note ?? 'Bank / transaction fee',
                             ),
                           )
@@ -5555,7 +5610,7 @@ class DriftFinanceRepository implements IFinanceRepository {
                 FinancialTransactionsCompanion.insert(
                   id: txId,
                   categoryId: resolvedCatId,
-                  amountCents: draft.principalCents,
+                  amountCents: effectivePrincipalCents,
                   type: 'expense',
                   transactionDate: occurrenceDate.toIsoString(),
                   payee: Value(cleanPayee),
@@ -5582,6 +5637,51 @@ class DriftFinanceRepository implements IFinanceRepository {
 
       if (estimatedIds.remove(draftId)) {
         await _writeEstimatedDateDraftIds(estimatedIds, now: nowUtc);
+      }
+
+      if (principalCentsOverride != null ||
+          feeCentsOverride != null ||
+          effectiveFeeCategoryId != null) {
+        final nextEdit = Map<String, String>.from(
+          reviewEdits[draftId] ?? const <String, String>{},
+        );
+        var editsChanged = false;
+        if (effectivePrincipalCents != draft.principalCents) {
+          final nextValue = effectivePrincipalCents.toString();
+          if (nextEdit['reviewedPrincipalCents'] != nextValue) {
+            nextEdit['reviewedPrincipalCents'] = nextValue;
+            editsChanged = true;
+          }
+        } else if (nextEdit.remove('reviewedPrincipalCents') != null) {
+          editsChanged = true;
+        }
+        if (feesCents != draft.totalFeesCents) {
+          final nextValue = feesCents.toString();
+          if (nextEdit['reviewedFeeCents'] != nextValue) {
+            nextEdit['reviewedFeeCents'] = nextValue;
+            editsChanged = true;
+          }
+        } else if (nextEdit.remove('reviewedFeeCents') != null) {
+          editsChanged = true;
+        }
+        if (effectiveFeeCategoryId != null &&
+            effectiveFeeCategoryId.trim().isNotEmpty) {
+          final trimmedFeeCat = effectiveFeeCategoryId.trim();
+          if (nextEdit['feeCategoryId'] != trimmedFeeCat) {
+            nextEdit['feeCategoryId'] = trimmedFeeCat;
+            editsChanged = true;
+          }
+        } else if (nextEdit.remove('feeCategoryId') != null) {
+          editsChanged = true;
+        }
+        if (editsChanged) {
+          if (nextEdit.isEmpty) {
+            reviewEdits.remove(draftId);
+          } else {
+            reviewEdits[draftId] = nextEdit;
+          }
+          await _writeDraftReviewEdits(reviewEdits, now: nowUtc);
+        }
       }
 
       await _syncVaultGoalsInTx();
@@ -6209,6 +6309,12 @@ class DriftFinanceRepository implements IFinanceRepository {
       reviewedOccurrenceDateIso: reviewEdit?['occurrenceDateIso'],
       reviewedDescription: reviewEdit?['description'],
       reviewedPayee: reviewEdit?['payee'],
+      reviewedPrincipalCents: int.tryParse(
+        reviewEdit?['reviewedPrincipalCents'] ?? '',
+      ),
+      reviewedFeeCents: int.tryParse(
+        reviewEdit?['reviewedFeeCents'] ?? '',
+      ),
       reviewedSplitAllocations: SmsSplitAllocationModel.decodeListJson(
         reviewEdit?['splitAllocationsJson'],
       ),

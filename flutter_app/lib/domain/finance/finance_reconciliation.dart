@@ -309,7 +309,7 @@ class FinanceReconciliationHelper {
           (d) =>
               d.status == SmsDraftStatus.needsReview &&
               !d.isNonLedgerNotice &&
-              d.principalCents > 0,
+              d.effectivePrincipalCents > 0,
         )
         .toList(growable: false);
     final outgoing = pendingEligible
@@ -349,7 +349,9 @@ class FinanceReconciliationHelper {
       final outDstId = effectiveDestOf(outDraft);
       for (final inDraft in incoming) {
         if (outDraft.id == inDraft.id) continue;
-        if (outDraft.principalCents != inDraft.principalCents) continue;
+        if (outDraft.effectivePrincipalCents != inDraft.effectivePrincipalCents) {
+          continue;
+        }
         if (!_areDraftsWithin48Hours(outDraft, inDraft)) continue;
         final inAccId = effectiveAccountOf(inDraft);
         if (!_hasExplicitProviderOrAccountCorrespondence(
@@ -517,7 +519,7 @@ class FinanceReconciliationHelper {
   }) {
     if (draft.status != SmsDraftStatus.needsReview ||
         draft.isNonLedgerNotice ||
-        draft.principalCents <= 0 ||
+        draft.effectivePrincipalCents <= 0 ||
         (draft.direction != SmsDirection.incoming &&
             draft.direction != SmsDirection.outgoing)) {
       return null;
@@ -531,7 +533,9 @@ class FinanceReconciliationHelper {
       if (other.suggestedType != SmsSuggestedTransactionType.transfer) continue;
       final approvedEntryId = other.approvedEntryId?.trim() ?? '';
       if (approvedEntryId.isEmpty) continue;
-      if (other.principalCents != draft.principalCents) continue;
+      if (other.effectivePrincipalCents != draft.effectivePrincipalCents) {
+        continue;
+      }
       if (!_areDraftsWithin48Hours(draft, other)) continue;
 
       final oppositeDirection = (other.direction == SmsDirection.outgoing &&
@@ -661,7 +665,11 @@ class FinanceReconciliationHelper {
         (effectiveDestId == null ||
             effectiveDestId.trim().isEmpty ||
             effectiveDestId == effectiveAccountId);
-    final amountMismatch = draft.hasAmountMismatch;
+    final amountMismatchResolvedByReview = draft.totalAmountCents != null &&
+        draft.effectivePrincipalCents + draft.effectiveFeeCents ==
+            draft.totalAmountCents;
+    final amountMismatch =
+        draft.hasAmountMismatch && !amountMismatchResolvedByReview;
     final estimatedDate = draft.isDateEstimated ||
         draft.dateSource == SmsDateSource.importFallback;
 
@@ -726,14 +734,16 @@ class FinanceReconciliationHelper {
       possiblePair =
           'Already recorded by an already-approved $approvedProvider transfer ($approvedId). Ignore this alert to remove it from Inbox without posting a duplicate.';
       warnings.add(possiblePair);
-    } else if (!nonLedgerNotice && draft.principalCents > 0) {
+    } else if (!nonLedgerNotice && draft.effectivePrincipalCents > 0) {
       for (final other in allDrafts) {
         if (other.id == draft.id ||
             other.status == SmsDraftStatus.dismissed ||
             other.isNonLedgerNotice) {
           continue;
         }
-        if (other.principalCents != draft.principalCents) continue;
+        if (other.effectivePrincipalCents != draft.effectivePrincipalCents) {
+          continue;
+        }
         if (!_areDraftsWithin48Hours(draft, other)) {
           continue;
         }
@@ -801,8 +811,9 @@ class FinanceReconciliationHelper {
             draft.status == SmsDraftStatus.unrecognized) &&
         !nonLedgerNotice &&
         !isMatchedApprovedTransferCounterpart &&
+        !amountMismatch &&
         effectiveType != SmsSuggestedTransactionType.unknown &&
-        draft.principalCents > 0 &&
+        draft.effectivePrincipalCents > 0 &&
         !missingAccount &&
         !missingDestination;
 

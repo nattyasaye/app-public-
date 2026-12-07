@@ -28,6 +28,8 @@ class _DraftEditState {
   String? accountId;
   String? destinationAccountId;
   String? categoryId;
+  String feeInput;
+  bool feeIncludedInSmsAmount;
   String feeCategoryId;
   CalendarDate occurrenceDate;
   String description;
@@ -39,6 +41,8 @@ class _DraftEditState {
     required this.accountId,
     required this.destinationAccountId,
     required this.categoryId,
+    required this.feeInput,
+    required this.feeIncludedInSmsAmount,
     required this.feeCategoryId,
     required this.occurrenceDate,
     required this.description,
@@ -57,6 +61,8 @@ class _DraftEditState {
     String? destinationAccountId,
     bool clearDestinationAccountId = false,
     String? categoryId,
+    String? feeInput,
+    bool? feeIncludedInSmsAmount,
     String? feeCategoryId,
     CalendarDate? occurrenceDate,
     String? description,
@@ -71,6 +77,9 @@ class _DraftEditState {
           ? null
           : (destinationAccountId ?? this.destinationAccountId),
       categoryId: categoryId ?? this.categoryId,
+      feeInput: feeInput ?? this.feeInput,
+      feeIncludedInSmsAmount:
+          feeIncludedInSmsAmount ?? this.feeIncludedInSmsAmount,
       feeCategoryId: feeCategoryId ?? this.feeCategoryId,
       occurrenceDate: occurrenceDate ?? this.occurrenceDate,
       description: description ?? this.description,
@@ -248,11 +257,22 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
           )
         : null;
 
+    final effectiveFeeCents = draft.effectiveFeeCents;
+    final effectivePrincipalCents = draft.effectivePrincipalCents;
+    final smsOriginalTotalCents = draft.smsOriginalDeductionCents;
+    final feeIncludedInSmsAmount = draft.reviewedPrincipalCents != null &&
+        effectivePrincipalCents < draft.principalCents &&
+        effectivePrincipalCents + effectiveFeeCents == smsOriginalTotalCents;
+
     return _DraftEditState(
       finalType: finalType,
       accountId: safeAcc,
       destinationAccountId: safeDest,
       categoryId: safeCat,
+      feeInput: effectiveFeeCents > 0
+          ? (effectiveFeeCents / 100).toStringAsFixed(2)
+          : '',
+      feeIncludedInSmsAmount: feeIncludedInSmsAmount,
       feeCategoryId: safeFeeCat,
       occurrenceDate: parsedSavedDate ??
           FinanceSmsParsers.resolveDefaultDraftOccurrenceDate(draft),
@@ -262,6 +282,52 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
       splitAllocations: draft.reviewedSplitAllocations != null
           ? List<SmsSplitAllocationModel>.from(draft.reviewedSplitAllocations!)
           : null,
+    );
+  }
+
+  ({
+    bool valid,
+    String? error,
+    int principalCents,
+    int feeCents,
+    int totalOutflowCents,
+  }) _resolveEditFeeAndPrincipal(
+    FinanceSmsDraftModel draft,
+    _DraftEditState state,
+  ) {
+    if (state.finalType == SmsSuggestedTransactionType.income) {
+      final p = draft.effectivePrincipalCents;
+      return (
+        valid: p > 0,
+        error: p <= 0 ? 'Draft amount must be greater than zero ETB.' : null,
+        principalCents: p,
+        feeCents: 0,
+        totalOutflowCents: p,
+      );
+    }
+    final rawFee = state.feeInput.trim();
+    final parsedFee =
+        rawFee.isEmpty ? 0 : FinanceSmsParsers.parseSmsAmountToCents(rawFee);
+    if (parsedFee == null || parsedFee < 0) {
+      return (
+        valid: false,
+        error: 'Enter a valid non-negative transfer fee in ETB.',
+        principalCents: draft.principalCents,
+        feeCents: 0,
+        totalOutflowCents: draft.principalCents,
+      );
+    }
+    final resolved = FinanceSmsParsers.resolveReviewedFeeAndPrincipal(
+      draft: draft,
+      reviewedFeeCents: parsedFee,
+      feeIncludedInSmsAmount: state.feeIncludedInSmsAmount,
+    );
+    return (
+      valid: resolved.valid,
+      error: resolved.error,
+      principalCents: resolved.principalCents,
+      feeCents: resolved.feeCents,
+      totalOutflowCents: resolved.totalOutflowCents,
     );
   }
 
@@ -410,7 +476,15 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
     FinanceSmsDraftModel draft,
     _DraftEditState values,
   ) async {
-    final feesCents = draft.totalFeesCents;
+    final resolvedAmounts = _resolveEditFeeAndPrincipal(draft, values);
+    if (!resolvedAmounts.valid) {
+      setState(() {
+        _draftErrors[draft.id] =
+            resolvedAmounts.error ?? 'Enter a valid transfer fee amount.';
+      });
+      return false;
+    }
+    final feesCents = resolvedAmounts.feeCents;
     final cleanDesc = values.description.trim().isEmpty
         ? FinanceSmsParsers.buildDefaultDraftDescription(draft)
         : values.description.trim();
@@ -442,6 +516,15 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
       clearReviewedDestinationAccountId: clearDest,
       reviewedFeeCategoryId: feesCents > 0 ? values.feeCategoryId : null,
       clearReviewedFeeCategoryId: feesCents <= 0,
+      reviewedPrincipalCents:
+          resolvedAmounts.principalCents != draft.principalCents
+              ? resolvedAmounts.principalCents
+              : null,
+      clearReviewedPrincipalCents:
+          resolvedAmounts.principalCents == draft.principalCents,
+      reviewedFeeCents:
+          feesCents != draft.totalFeesCents ? feesCents : null,
+      clearReviewedFeeCents: feesCents == draft.totalFeesCents,
       reviewedOccurrenceDateIso: values.occurrenceDate.toIsoString(),
       reviewedDescription: cleanDesc,
       reviewedPayee: includePayee ? cleanPayee : null,
@@ -494,6 +577,15 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
       return;
     }
 
+    final resolvedAmounts = _resolveEditFeeAndPrincipal(draft, values);
+    if (!resolvedAmounts.valid) {
+      setState(() {
+        _draftErrors[draft.id] =
+            resolvedAmounts.error ?? 'Enter a valid transfer fee amount.';
+      });
+      return;
+    }
+
     final liveState = widget.controller.state;
     final activeSplit = selectedType == SmsSuggestedTransactionType.expense &&
             values.splitAllocations != null &&
@@ -502,7 +594,7 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
         : null;
     if (activeSplit != null) {
       final splitCheck = FinanceSmsParsers.validateSmsSplitAllocations(
-        originalCents: draft.principalCents,
+        originalCents: resolvedAmounts.principalCents,
         allocations: activeSplit,
         categories: liveState.categories,
         parties: liveState.parties,
@@ -545,7 +637,7 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
       }
     }
 
-    final feesCents = draft.totalFeesCents;
+    final feesCents = resolvedAmounts.feeCents;
     final cleanDesc = values.description.trim().isEmpty
         ? FinanceSmsParsers.buildDefaultDraftDescription(draft)
         : values.description.trim();
@@ -566,6 +658,8 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
               values.payee.trim().isNotEmpty
           ? values.payee.trim()
           : null,
+      principalCentsOverride: resolvedAmounts.principalCents,
+      feeCentsOverride: feesCents,
       splitAllocations: activeSplit,
     );
 
@@ -587,7 +681,7 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
         _actionBanner = _InSheetActionBanner(
           tone: DaywellStatusTone.success,
           message:
-              'Transfer saved (${FinanceUiFormatters.formatEtbCents(draft.principalCents)}). Matching $otherLabel alert is still in Inbox.',
+              'Transfer saved (${FinanceUiFormatters.formatEtbCents(resolvedAmounts.principalCents)}). Matching $otherLabel alert is still in Inbox.',
           counterpartIgnoreDraftId: counterpart.id,
           counterpartIgnoreLabel: 'Ignore $otherLabel alert',
         );
@@ -601,7 +695,7 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
         _actionBanner = _InSheetActionBanner(
           tone: DaywellStatusTone.success,
           message:
-              'Saved ${draft.provider.displayName} $typeLabel (${FinanceUiFormatters.formatEtbCents(draft.principalCents)}).',
+              'Saved ${draft.provider.displayName} $typeLabel (${FinanceUiFormatters.formatEtbCents(resolvedAmounts.principalCents)}).',
         );
       }
     });
@@ -1212,7 +1306,10 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
     final semantic = context.daywellColors;
     final textTheme = Theme.of(context).textTheme;
     final isExpanded = _expandedDetailsIds.contains(draft.id);
-    final feesCents = draft.totalFeesCents;
+    final effPrincipalCents = draft.effectivePrincipalCents;
+    final feesCents = draft.effectiveFeeCents;
+    final smsOriginalTotalCents = draft.smsOriginalDeductionCents;
+    final effTotalOutflowCents = draft.effectiveTotalOutflowCents;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1248,39 +1345,57 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                if (draft.principalCents > 0)
+                if (effPrincipalCents > 0)
                   _detailRow(
                     context,
                     'Principal',
-                    FinanceUiFormatters.formatEtbCents(draft.principalCents),
+                    FinanceUiFormatters.formatEtbCents(effPrincipalCents),
                   ),
                 if (feesCents > 0) ...[
-                  if (draft.serviceFeeCents > 0)
+                  if (draft.reviewedFeeCents != null &&
+                      draft.reviewedFeeCents != draft.totalFeesCents)
                     _detailRow(
                       context,
-                      'Service charge',
-                      FinanceUiFormatters.formatEtbCents(draft.serviceFeeCents),
-                    ),
-                  if (draft.vatCents > 0)
-                    _detailRow(
-                      context,
-                      'VAT (15%)',
-                      FinanceUiFormatters.formatEtbCents(draft.vatCents),
-                    ),
-                  if (draft.otherChargesCents > 0)
-                    _detailRow(
-                      context,
-                      'Other charges',
-                      FinanceUiFormatters.formatEtbCents(
-                        draft.otherChargesCents,
+                      'Reviewed transfer fee',
+                      FinanceUiFormatters.formatEtbCents(feesCents),
+                    )
+                  else ...[
+                    if (draft.serviceFeeCents > 0)
+                      _detailRow(
+                        context,
+                        'Service charge',
+                        FinanceUiFormatters.formatEtbCents(
+                          draft.serviceFeeCents,
+                        ),
                       ),
-                    ),
+                    if (draft.vatCents > 0)
+                      _detailRow(
+                        context,
+                        'VAT (15%)',
+                        FinanceUiFormatters.formatEtbCents(draft.vatCents),
+                      ),
+                    if (draft.otherChargesCents > 0)
+                      _detailRow(
+                        context,
+                        'Other charges',
+                        FinanceUiFormatters.formatEtbCents(
+                          draft.otherChargesCents,
+                        ),
+                      ),
+                  ],
                 ],
                 if (draft.totalAmountCents != null)
                   _detailRow(
                     context,
-                    'SMS total',
-                    FinanceUiFormatters.formatEtbCents(draft.totalAmountCents!),
+                    'SMS original deduction',
+                    FinanceUiFormatters.formatEtbCents(smsOriginalTotalCents),
+                  ),
+                if (effTotalOutflowCents != smsOriginalTotalCents ||
+                    draft.totalAmountCents == null)
+                  _detailRow(
+                    context,
+                    'Total bank deduction',
+                    FinanceUiFormatters.formatEtbCents(effTotalOutflowCents),
                   ),
                 if (draft.reportedBalanceCents != null)
                   _detailRow(
@@ -1364,11 +1479,17 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
     }
     final semantic = context.daywellColors;
     final textTheme = Theme.of(context).textTheme;
-    final feesCents = draft.totalFeesCents;
-    final totalReportedCents =
-        (draft.totalAmountCents != null && draft.totalAmountCents! > 0)
-            ? draft.totalAmountCents!
-            : draft.principalCents + feesCents;
+    final resolvedAmounts = _resolveEditFeeAndPrincipal(draft, working);
+    final effPrincipalCents = resolvedAmounts.valid
+        ? resolvedAmounts.principalCents
+        : draft.effectivePrincipalCents;
+    final feesCents = resolvedAmounts.valid
+        ? resolvedAmounts.feeCents
+        : draft.effectiveFeeCents;
+    final totalReportedCents = resolvedAmounts.valid
+        ? resolvedAmounts.totalOutflowCents
+        : draft.effectiveTotalOutflowCents;
+    final smsOriginalTotalCents = draft.smsOriginalDeductionCents;
 
     final pool = working.finalType == SmsSuggestedTransactionType.transfer
         ? transferableAccounts
@@ -1386,6 +1507,11 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
       categories,
       preserveCategoryId: working.feeCategoryId,
     );
+    final feeCatName = categories
+            .where((c) => c.id == working.feeCategoryId)
+            .firstOrNull
+            ?.name ??
+        'Bank & Service Fees';
 
     final fromName =
         _accountNameById(allAccounts, working.accountId, 'Source account');
@@ -1411,7 +1537,7 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
     );
 
     final principalText =
-        FinanceUiFormatters.formatEtbCents(draft.principalCents);
+        FinanceUiFormatters.formatEtbCents(effPrincipalCents);
     final feeSuffix = feesCents > 0
         ? ' + ${FinanceUiFormatters.formatEtbCents(feesCents)} fee'
         : '';
@@ -1429,11 +1555,25 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(
-                'Principal $principalText$feeSuffix',
-                style: textTheme.bodySmall?.copyWith(
-                  fontWeight: FontWeight.w600,
-                  fontFeatures: const [FontFeature.tabularFigures()],
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Principal $principalText$feeSuffix',
+                      style: textTheme.bodySmall?.copyWith(
+                        fontWeight: FontWeight.w600,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                    Text(
+                      'Original bank deduction (SMS): ${FinanceUiFormatters.formatEtbCents(smsOriginalTotalCents)}',
+                      style: textTheme.labelSmall?.copyWith(
+                        color: semantic.textMuted,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ],
                 ),
               ),
               if (feesCents > 0)
@@ -1476,39 +1616,40 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
             ],
             onSelectionChanged: (selection) {
               if (selection.isEmpty) return;
+              final latest = _workingEdit ?? working;
               final nextType = selection.first;
               final isTransfer =
                   nextType == SmsSuggestedTransactionType.transfer;
               final isIncome = nextType == SmsSuggestedTransactionType.income;
               final nextPool =
                   isTransfer ? transferableAccounts : spendableAccounts;
-              final keptAcc = nextPool.any((a) => a.id == working.accountId)
-                  ? working.accountId
+              final keptAcc = nextPool.any((a) => a.id == latest.accountId)
+                  ? latest.accountId
                   : null;
               final nextCatType = isIncome ? 'income' : 'expense';
               final nextCatPool = categories
                   .where((c) => !c.isArchived && c.type == nextCatType)
                   .toList(growable: false);
               final hasKeptCat =
-                  nextCatPool.any((c) => c.id == working.categoryId);
+                  nextCatPool.any((c) => c.id == latest.categoryId);
               final fallbackCatId = nextCatPool.isNotEmpty
                   ? nextCatPool.first.id
                   : (isIncome ? 'cat-other-inc' : 'cat-other-exp');
-              final keptCat = hasKeptCat ? working.categoryId : fallbackCatId;
+              final keptCat = hasKeptCat ? latest.categoryId : fallbackCatId;
               final String? nextDest;
               if (isTransfer) {
                 nextDest = _resolveNextTransferDestination(
                   draft: draft,
                   nextSourceAccountId: keptAcc,
-                  currentDestinationAccountId: working.destinationAccountId,
+                  currentDestinationAccountId: latest.destinationAccountId,
                   allAccounts: allAccounts,
                   transferableAccounts: transferableAccounts,
                 );
               } else {
-                nextDest = working.destinationAccountId;
+                nextDest = latest.destinationAccountId;
               }
               setState(() {
-                _workingEdit = working.copyWith(
+                _workingEdit = latest.copyWith(
                   finalType: nextType,
                   accountId: keptAcc,
                   clearAccountId: keptAcc == null,
@@ -1540,19 +1681,20 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
             ],
             onChanged: (val) {
               setState(() {
+                final latest = _workingEdit ?? working;
                 final String? nextDest;
-                if (working.finalType == SmsSuggestedTransactionType.transfer) {
+                if (latest.finalType == SmsSuggestedTransactionType.transfer) {
                   nextDest = _resolveNextTransferDestination(
                     draft: draft,
                     nextSourceAccountId: val,
-                    currentDestinationAccountId: working.destinationAccountId,
+                    currentDestinationAccountId: latest.destinationAccountId,
                     allAccounts: allAccounts,
                     transferableAccounts: transferableAccounts,
                   );
                 } else {
-                  nextDest = working.destinationAccountId;
+                  nextDest = latest.destinationAccountId;
                 }
-                _workingEdit = working.copyWith(
+                _workingEdit = latest.copyWith(
                   accountId: val,
                   clearAccountId: val == null || val.trim().isEmpty,
                   destinationAccountId: nextDest,
@@ -1575,7 +1717,8 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                   ),
               ],
               onChanged: (val) => setState(() {
-                _workingEdit = working.copyWith(
+                final latest = _workingEdit ?? working;
+                _workingEdit = latest.copyWith(
                   destinationAccountId: val,
                   clearDestinationAccountId: val == null || val.trim().isEmpty,
                 );
@@ -1597,28 +1740,84 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                   : null,
               items: categoryItems,
               onChanged: (val) => setState(() {
-                _workingEdit = working.copyWith(categoryId: val);
+                final latest = _workingEdit ?? working;
+                _workingEdit = latest.copyWith(categoryId: val);
               }),
             ),
             const SizedBox(height: SharedDesignTokens.spacingSm),
           ],
-          if (feesCents > 0) ...[
-            DaywellDropdownField<String>(
-              label: 'Fee category',
-              value:
-                  feeCategoryItems.any((i) => i.value == working.feeCategoryId)
-                      ? working.feeCategoryId
-                      : null,
-              items: feeCategoryItems,
+          if (working.finalType != SmsSuggestedTransactionType.income) ...[
+            DaywellTextField(
+              key: ValueKey('${draft.id}-fee-$_editSessionNonce'),
+              initialValue: working.feeInput,
+              label: 'Transfer / Bank Fee (ETB · your expense)',
+              hintText: '0.00',
+              keyboardType:
+                  const TextInputType.numberWithOptions(decimal: true),
               onChanged: (val) {
-                if (val != null) {
-                  setState(() {
-                    _workingEdit = working.copyWith(feeCategoryId: val);
-                  });
-                }
+                setState(() {
+                  final latest = _workingEdit ?? working;
+                  _workingEdit = latest.copyWith(feeInput: val);
+                  _draftErrors.remove(draft.id);
+                });
               },
             ),
-            const SizedBox(height: SharedDesignTokens.spacingSm),
+            const SizedBox(height: SharedDesignTokens.spacingXs),
+            if (!resolvedAmounts.valid && resolvedAmounts.error != null) ...[
+              Text(
+                resolvedAmounts.error!,
+                style: textTheme.bodySmall?.copyWith(color: semantic.error),
+              ),
+              const SizedBox(height: SharedDesignTokens.spacingXs),
+            ],
+            if (feesCents > 0) ...[
+              CheckboxListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                controlAffinity: ListTileControlAffinity.leading,
+                activeColor: semantic.primary,
+                value: working.feeIncludedInSmsAmount,
+                title: Text(
+                  'Fee included in SMS amount (${FinanceUiFormatters.formatEtbCents(smsOriginalTotalCents)})',
+                  style: textTheme.bodySmall?.copyWith(
+                    color: semantic.textSecondary,
+                  ),
+                ),
+                subtitle: Text(
+                  'Always recorded as your personal expense, never added to receivables.',
+                  style: textTheme.labelSmall?.copyWith(
+                    color: semantic.textMuted,
+                  ),
+                ),
+                onChanged: (checked) {
+                  setState(() {
+                    final latest = _workingEdit ?? working;
+                    _workingEdit = latest.copyWith(
+                      feeIncludedInSmsAmount: checked ?? false,
+                    );
+                    _draftErrors.remove(draft.id);
+                  });
+                },
+              ),
+              const SizedBox(height: SharedDesignTokens.spacingXs),
+              DaywellDropdownField<String>(
+                label: 'Fee category',
+                value:
+                    feeCategoryItems.any((i) => i.value == working.feeCategoryId)
+                        ? working.feeCategoryId
+                        : null,
+                items: feeCategoryItems,
+                onChanged: (val) {
+                  if (val != null) {
+                    setState(() {
+                      final latest = _workingEdit ?? working;
+                      _workingEdit = latest.copyWith(feeCategoryId: val);
+                    });
+                  }
+                },
+              ),
+              const SizedBox(height: SharedDesignTokens.spacingSm),
+            ],
           ],
           Wrap(
             spacing: SharedDesignTokens.spacingSm,
@@ -1635,13 +1834,15 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                 variant: DaywellButtonVariant.text,
                 size: DaywellButtonSize.compact,
                 onPressed: () async {
+                  final current = _workingEdit ?? working;
                   final picked = await FinanceUiFormatters.pickCalendarDate(
                     context,
-                    initialDate: working.occurrenceDate,
+                    initialDate: current.occurrenceDate,
                   );
                   if (picked != null && mounted) {
                     setState(() {
-                      _workingEdit = working.copyWith(occurrenceDate: picked);
+                      final latest = _workingEdit ?? current;
+                      _workingEdit = latest.copyWith(occurrenceDate: picked);
                     });
                   }
                 },
@@ -1654,7 +1855,8 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
             initialValue: working.description,
             label: 'Description',
             onChanged: (val) {
-              _workingEdit = working.copyWith(description: val);
+              final latest = _workingEdit ?? working;
+              _workingEdit = latest.copyWith(description: val);
             },
           ),
           if (working.finalType != SmsSuggestedTransactionType.transfer) ...[
@@ -1664,8 +1866,51 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
               initialValue: working.payee,
               label: 'Payee / Counterparty (optional)',
               onChanged: (val) {
-                _workingEdit = working.copyWith(payee: val);
+                final latest = _workingEdit ?? working;
+                _workingEdit = latest.copyWith(payee: val);
               },
+            ),
+          ],
+          if (working.finalType != SmsSuggestedTransactionType.income &&
+              feesCents > 0 &&
+              !working.isSplitActive) ...[
+            const SizedBox(height: SharedDesignTokens.spacingSm),
+            Container(
+              padding: const EdgeInsets.all(SharedDesignTokens.spacingSm),
+              decoration: BoxDecoration(
+                color: semantic.card,
+                borderRadius: BorderRadius.circular(SharedDesignTokens.radiusSm),
+                border: Border.all(color: semantic.border),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    'Accounting preview',
+                    style: textTheme.labelMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: SharedDesignTokens.spacingXs),
+                  _detailRow(
+                    context,
+                    working.finalType == SmsSuggestedTransactionType.transfer
+                        ? 'Transfer amount'
+                        : 'Expense amount',
+                    FinanceUiFormatters.formatEtbCents(effPrincipalCents),
+                  ),
+                  _detailRow(
+                    context,
+                    'Transfer fee ($feeCatName)',
+                    FinanceUiFormatters.formatEtbCents(feesCents),
+                  ),
+                  _detailRow(
+                    context,
+                    'Total bank deduction',
+                    FinanceUiFormatters.formatEtbCents(totalReportedCents),
+                  ),
+                ],
+              ),
             ),
           ],
           if (working.finalType == SmsSuggestedTransactionType.expense)
@@ -1676,15 +1921,36 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
               final currentSplit = working.splitAllocations;
               final splitValidation = currentSplit != null
                   ? FinanceSmsParsers.validateSmsSplitAllocations(
-                      originalCents: draft.principalCents,
+                      originalCents: effPrincipalCents,
                       allocations: currentSplit,
                       categories: widget.controller.state.categories,
                       parties: widget.controller.state.parties,
                     )
                   : null;
+              final personalSubtotalCents = (currentSplit ?? const [])
+                  .where(
+                    (a) =>
+                        a.type == SmsSplitAllocationType.personalExpense &&
+                        a.amountCents > 0,
+                  )
+                  .fold<int>(0, (sum, a) => sum + a.amountCents);
+              final receivableSubtotalCents = (currentSplit ?? const [])
+                  .where(
+                    (a) =>
+                        a.type == SmsSplitAllocationType.receivable &&
+                        a.amountCents > 0,
+                  )
+                  .fold<int>(0, (sum, a) => sum + a.amountCents);
+              List<SmsSplitAllocationModel> readLatestSplit() =>
+                  List<SmsSplitAllocationModel>.from(
+                    (_workingEdit ?? working).splitAllocations ??
+                        currentSplit ??
+                        const <SmsSplitAllocationModel>[],
+                  );
               void updateSplitRows(List<SmsSplitAllocationModel> nextRows) {
                 setState(() {
-                  _workingEdit = working.copyWith(splitAllocations: nextRows);
+                  final latest = _workingEdit ?? working;
+                  _workingEdit = latest.copyWith(splitAllocations: nextRows);
                   _draftErrors.remove(draft.id);
                 });
               }
@@ -1767,24 +2033,25 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                           ? null
                           : () {
                               setState(() {
-                                if (currentSplit != null) {
-                                  _workingEdit = working.copyWith(
+                                final latest = _workingEdit ?? working;
+                                if (latest.splitAllocations != null) {
+                                  _workingEdit = latest.copyWith(
                                     clearSplitAllocations: true,
                                   );
                                 } else {
                                   const fallbackCat = SystemControlAccounts
                                       .canonicalDefaultExpenseCategoryId;
-                                  final defaultCat = working.categoryId ??
+                                  final defaultCat = latest.categoryId ??
                                       (categoryItems.isNotEmpty
                                           ? categoryItems.first.value
                                           : fallbackCat);
-                                  _workingEdit = working.copyWith(
+                                  _workingEdit = latest.copyWith(
                                     splitAllocations: <SmsSplitAllocationModel>[
                                       SmsSplitAllocationModel(
                                         id: 'split-1',
                                         type: SmsSplitAllocationType
                                             .personalExpense,
-                                        amountCents: draft.principalCents,
+                                        amountCents: effPrincipalCents,
                                         categoryId: defaultCat,
                                       ),
                                     ],
@@ -1805,7 +2072,7 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                     children: [
                       DaywellStatusBadge(
                         label:
-                            'Original: ${FinanceUiFormatters.formatCurrencyCents(splitValidation.originalCents)}',
+                            'Principal: ${FinanceUiFormatters.formatCurrencyCents(splitValidation.originalCents)}',
                         tone: DaywellStatusTone.info,
                         showIcon: false,
                       ),
@@ -1850,11 +2117,10 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                                   variant: DaywellButtonVariant.text,
                                   size: DaywellButtonSize.compact,
                                   onPressed: () {
-                                    final rows =
-                                        List<SmsSplitAllocationModel>.from(
-                                      currentSplit,
-                                    );
-                                    rows.removeAt(idx);
+                                    final rows = readLatestSplit();
+                                    if (idx < rows.length) {
+                                      rows.removeAt(idx);
+                                    }
                                     _editSessionNonce++;
                                     updateSplitRows(rows);
                                   },
@@ -1877,10 +2143,9 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                             ],
                             onChanged: (nextType) {
                               if (nextType == null) return;
-                              final rows = List<SmsSplitAllocationModel>.from(
-                                currentSplit,
-                              );
-                              final defaultCat = working.categoryId ??
+                              final rows = readLatestSplit();
+                              final latest = _workingEdit ?? working;
+                              final defaultCat = latest.categoryId ??
                                   (categoryItems.isNotEmpty
                                       ? categoryItems.first.value
                                       : SystemControlAccounts
@@ -1920,9 +2185,7 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                               final rawCents =
                                   FinanceSmsParsers.parseSmsAmountToCents(raw);
                               final parsed = rawCents ?? 0;
-                              final rows = List<SmsSplitAllocationModel>.from(
-                                currentSplit,
-                              );
+                              final rows = readLatestSplit();
                               rows[idx] =
                                   rows[idx].copyWith(amountCents: parsed);
                               updateSplitRows(rows);
@@ -1940,9 +2203,7 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                                   : null,
                               items: categoryItems,
                               onChanged: (catId) {
-                                final rows = List<SmsSplitAllocationModel>.from(
-                                  currentSplit,
-                                );
+                                final rows = readLatestSplit();
                                 rows[idx] = rows[idx].copyWith(
                                   categoryId: catId,
                                   clearCategoryId: catId == null,
@@ -1975,9 +2236,7 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                                   ),
                               ],
                               onChanged: (partyId) {
-                                final rows = List<SmsSplitAllocationModel>.from(
-                                  currentSplit,
-                                );
+                                final rows = readLatestSplit();
                                 final clean =
                                     (partyId == null || partyId.isEmpty)
                                         ? null
@@ -2005,21 +2264,21 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                                   variant: DaywellButtonVariant.text,
                                   size: DaywellButtonSize.compact,
                                   onPressed: () async {
-                                    final rawDue = currentSplit[idx].dueDate;
+                                    final rowsBeforePick = readLatestSplit();
+                                    final rawDue =
+                                        rowsBeforePick[idx].dueDate;
                                     final parsedDue = rawDue != null
                                         ? CalendarDate.tryParse(rawDue)
                                         : null;
+                                    final latest = _workingEdit ?? working;
                                     final picked = await FinanceUiFormatters
                                         .pickCalendarDate(
                                       context,
                                       initialDate:
-                                          parsedDue ?? working.occurrenceDate,
+                                          parsedDue ?? latest.occurrenceDate,
                                     );
                                     if (picked != null && mounted) {
-                                      final rows =
-                                          List<SmsSplitAllocationModel>.from(
-                                        currentSplit,
-                                      );
+                                      final rows = readLatestSplit();
                                       rows[idx] = rows[idx].copyWith(
                                         dueDate: picked.toIsoString(),
                                       );
@@ -2038,15 +2297,14 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                             initialValue: currentSplit[idx].description ?? '',
                             label: 'Portion note (optional)',
                             onChanged: (val) {
-                              final rows = List<SmsSplitAllocationModel>.from(
-                                currentSplit,
-                              );
+                              final latest = _workingEdit ?? working;
+                              final rows = readLatestSplit();
                               rows[idx] = rows[idx].copyWith(
                                 description: val,
                                 clearDescription: val.trim().isEmpty,
                               );
                               _workingEdit =
-                                  working.copyWith(splitAllocations: rows);
+                                  latest.copyWith(splitAllocations: rows);
                             },
                           ),
                         ],
@@ -2061,19 +2319,25 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                       variant: DaywellButtonVariant.secondary,
                       size: DaywellButtonSize.compact,
                       onPressed: () {
-                        final nextAmt = splitValidation.remainingCents > 0
-                            ? splitValidation.remainingCents
+                        final rows = readLatestSplit();
+                        final latest = _workingEdit ?? working;
+                        final latestValidation =
+                            FinanceSmsParsers.validateSmsSplitAllocations(
+                          originalCents: effPrincipalCents,
+                          allocations: rows,
+                          categories: widget.controller.state.categories,
+                          parties: widget.controller.state.parties,
+                        );
+                        final nextAmt = latestValidation.remainingCents > 0
+                            ? latestValidation.remainingCents
                             : 0;
-                        final defaultCat = working.categoryId ??
+                        final defaultCat = latest.categoryId ??
                             (categoryItems.isNotEmpty
                                 ? categoryItems.first.value
                                 : SystemControlAccounts
                                     .canonicalDefaultExpenseCategoryId);
-                        final nextIndex = currentSplit.length + 1;
+                        final nextIndex = rows.length + 1;
                         final stamp = DateTime.now().microsecondsSinceEpoch;
-                        final rows = List<SmsSplitAllocationModel>.from(
-                          currentSplit,
-                        );
                         rows.add(
                           SmsSplitAllocationModel(
                             id: 'split-$nextIndex-$stamp',
@@ -2097,6 +2361,69 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                       ),
                     ),
                   ],
+                  const SizedBox(height: SharedDesignTokens.spacingSm),
+                  Container(
+                    padding: const EdgeInsets.all(SharedDesignTokens.spacingSm),
+                    decoration: BoxDecoration(
+                      color: semantic.card,
+                      borderRadius:
+                          BorderRadius.circular(SharedDesignTokens.radiusSm),
+                      border: Border.all(color: semantic.border),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          'Accounting summary',
+                          style: textTheme.labelMedium?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: SharedDesignTokens.spacingXs),
+                        _detailRow(
+                          context,
+                          'Original bank deduction (SMS)',
+                          FinanceUiFormatters.formatEtbCents(
+                            smsOriginalTotalCents,
+                          ),
+                        ),
+                        _detailRow(
+                          context,
+                          'Your personal purchases',
+                          FinanceUiFormatters.formatEtbCents(
+                            personalSubtotalCents,
+                          ),
+                        ),
+                        _detailRow(
+                          context,
+                          'Transfer fee — your expense ($feeCatName)',
+                          FinanceUiFormatters.formatEtbCents(feesCents),
+                        ),
+                        _detailRow(
+                          context,
+                          'Total personal expense',
+                          FinanceUiFormatters.formatEtbCents(
+                            personalSubtotalCents + feesCents,
+                          ),
+                        ),
+                        _detailRow(
+                          context,
+                          'Friend receivables (zero fee added)',
+                          FinanceUiFormatters.formatEtbCents(
+                            receivableSubtotalCents,
+                          ),
+                        ),
+                        const Divider(height: SharedDesignTokens.spacingSm),
+                        _detailRow(
+                          context,
+                          'Total bank deduction',
+                          FinanceUiFormatters.formatEtbCents(
+                            totalReportedCents,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 ],
               ];
             }(),
@@ -2125,7 +2452,7 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                 label: 'Save',
                 variant: DaywellButtonVariant.outlined,
                 size: DaywellButtonSize.compact,
-                onPressed: _isBusy
+                onPressed: (_isBusy || !resolvedAmounts.valid)
                     ? null
                     : () async {
                         setState(() => _isBusy = true);
@@ -2152,10 +2479,11 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                 size: DaywellButtonSize.compact,
                 leadingIcon: Icons.check,
                 onPressed: (_isBusy ||
+                        !resolvedAmounts.valid ||
                         matchedApprovedInEdit != null ||
                         (working.isSplitActive &&
                             !FinanceSmsParsers.validateSmsSplitAllocations(
-                              originalCents: draft.principalCents,
+                              originalCents: effPrincipalCents,
                               allocations: working.splitAllocations!,
                               categories: widget.controller.state.categories,
                               parties: widget.controller.state.parties,
@@ -2203,11 +2531,9 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
         dstId != null &&
         dstId.trim().isNotEmpty &&
         srcId != dstId;
-    final feesCents = primary.totalFeesCents;
-    final totalDebitCents =
-        (primary.totalAmountCents != null && primary.totalAmountCents! > 0)
-            ? primary.totalAmountCents!
-            : primary.principalCents + feesCents;
+    final effPrincipalCents = primary.effectivePrincipalCents;
+    final feesCents = primary.effectiveFeeCents;
+    final totalDebitCents = primary.effectiveTotalOutflowCents;
     final isEditing = _editingDraftId == primary.id;
     final pairError = _draftErrors[primary.id] ?? _draftErrors[counterpart.id];
     final pairKey = 'pair-${primary.id}-${counterpart.id}';
@@ -2267,7 +2593,7 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
                   Text(
-                    FinanceUiFormatters.formatEtbCents(primary.principalCents),
+                    FinanceUiFormatters.formatEtbCents(effPrincipalCents),
                     style: textTheme.titleMedium?.copyWith(
                       fontWeight: FontWeight.bold,
                       fontFeatures: const [FontFeature.tabularFigures()],
@@ -2459,11 +2785,9 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
   }) {
     final semantic = context.daywellColors;
     final textTheme = Theme.of(context).textTheme;
-    final feesCents = draft.totalFeesCents;
-    final totalReportedCents =
-        (draft.totalAmountCents != null && draft.totalAmountCents! > 0)
-            ? draft.totalAmountCents!
-            : draft.principalCents + feesCents;
+    final effPrincipalCents = draft.effectivePrincipalCents;
+    final feesCents = draft.effectiveFeeCents;
+    final totalReportedCents = draft.effectiveTotalOutflowCents;
 
     final values = _effectiveValuesFor(
       draft,
@@ -2582,9 +2906,9 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
                   Text(
-                    draft.principalCents > 0
+                    effPrincipalCents > 0
                         ? FinanceUiFormatters.formatEtbCents(
-                            draft.principalCents,
+                            effPrincipalCents,
                           )
                         : 'Notice',
                     style: textTheme.titleMedium?.copyWith(

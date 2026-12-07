@@ -305,6 +305,8 @@ class FinanceSmsDraftModel {
   final String? reviewedDescription;
   final String? reviewedPayee;
   final List<SmsSplitAllocationModel>? reviewedSplitAllocations;
+  final int? reviewedPrincipalCents;
+  final int? reviewedFeeCents;
   final String? approvedEntryId;
   final String rawSmsText;
   final DateTime createdAt;
@@ -345,6 +347,8 @@ class FinanceSmsDraftModel {
     this.reviewedDescription,
     this.reviewedPayee,
     this.reviewedSplitAllocations,
+    this.reviewedPrincipalCents,
+    this.reviewedFeeCents,
     this.approvedEntryId,
     required this.rawSmsText,
     DateTime? createdAt,
@@ -355,6 +359,24 @@ class FinanceSmsDraftModel {
         updatedAt = (updatedAt ?? EthiopiaClock.nowUtc()).toUtc();
 
   int get totalFeesCents => serviceFeeCents + vatCents + otherChargesCents;
+
+  int get effectivePrincipalCents =>
+      (reviewedPrincipalCents != null && reviewedPrincipalCents! > 0)
+          ? reviewedPrincipalCents!
+          : principalCents;
+
+  int get effectiveFeeCents =>
+      (reviewedFeeCents != null && reviewedFeeCents! >= 0)
+          ? reviewedFeeCents!
+          : totalFeesCents;
+
+  int get effectiveTotalOutflowCents =>
+      effectivePrincipalCents + effectiveFeeCents;
+
+  int get smsOriginalDeductionCents =>
+      (totalAmountCents != null && totalAmountCents! > 0)
+          ? totalAmountCents!
+          : (principalCents + totalFeesCents);
 
   SmsDateSource get dateSource {
     if (transactionDateIso != null &&
@@ -370,7 +392,7 @@ class FinanceSmsDraftModel {
       status == SmsDraftStatus.needsReview &&
       !isNonLedgerNotice &&
       suggestedType != SmsSuggestedTransactionType.unknown &&
-      principalCents > 0;
+      effectivePrincipalCents > 0;
 
   FinanceSmsDraftModel copyWith({
     SmsProvider? provider,
@@ -411,6 +433,10 @@ class FinanceSmsDraftModel {
     bool clearReviewedPayee = false,
     List<SmsSplitAllocationModel>? reviewedSplitAllocations,
     bool clearReviewedSplitAllocations = false,
+    int? reviewedPrincipalCents,
+    bool clearReviewedPrincipalCents = false,
+    int? reviewedFeeCents,
+    bool clearReviewedFeeCents = false,
     String? approvedEntryId,
     String? parseNotes,
     bool clearParseNotes = false,
@@ -470,6 +496,12 @@ class FinanceSmsDraftModel {
       reviewedSplitAllocations: clearReviewedSplitAllocations
           ? null
           : (reviewedSplitAllocations ?? this.reviewedSplitAllocations),
+      reviewedPrincipalCents: clearReviewedPrincipalCents
+          ? null
+          : (reviewedPrincipalCents ?? this.reviewedPrincipalCents),
+      reviewedFeeCents: clearReviewedFeeCents
+          ? null
+          : (reviewedFeeCents ?? this.reviewedFeeCents),
       approvedEntryId: approvedEntryId ?? this.approvedEntryId,
       rawSmsText: rawSmsText,
       createdAt: createdAt,

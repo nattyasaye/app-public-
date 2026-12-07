@@ -1760,6 +1760,10 @@ class FinanceController extends ChangeNotifier {
     bool clearReviewedPayee = false,
     List<SmsSplitAllocationModel>? reviewedSplitAllocations,
     bool clearReviewedSplitAllocations = false,
+    int? reviewedPrincipalCents,
+    bool clearReviewedPrincipalCents = false,
+    int? reviewedFeeCents,
+    bool clearReviewedFeeCents = false,
     String? parseNotes,
   }) async {
     _state = _state.copyWith(clearError: true);
@@ -1783,6 +1787,10 @@ class FinanceController extends ChangeNotifier {
         clearReviewedPayee: clearReviewedPayee,
         reviewedSplitAllocations: reviewedSplitAllocations,
         clearReviewedSplitAllocations: clearReviewedSplitAllocations,
+        reviewedPrincipalCents: reviewedPrincipalCents,
+        clearReviewedPrincipalCents: clearReviewedPrincipalCents,
+        reviewedFeeCents: reviewedFeeCents,
+        clearReviewedFeeCents: clearReviewedFeeCents,
         parseNotes: parseNotes,
       );
       await _refreshAccountsAndLedger();
@@ -1832,6 +1840,8 @@ class FinanceController extends ChangeNotifier {
     required String description,
     String? payee,
     List<SmsSplitAllocationModel>? splitAllocations,
+    int? principalCentsOverride,
+    int? feeCentsOverride,
   }) async {
     _state = _state.copyWith(clearError: true);
     try {
@@ -1868,6 +1878,8 @@ class FinanceController extends ChangeNotifier {
         description: description,
         payee: payee,
         splitAllocations: splitAllocations,
+        principalCentsOverride: principalCentsOverride,
+        feeCentsOverride: feeCentsOverride,
       );
       await _refreshAccountsAndLedger();
       return res.entry;

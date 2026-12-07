@@ -9,6 +9,8 @@ import { Account, JournalEntry, Posting } from './doubleEntryFinance';
 import { calculateV7AccountBalance, isEtbCurrency } from './financeV7Engine';
 import { SYSTEM_CONTROL_ACCOUNT_IDS } from './sharedFoundation';
 import {
+  effectiveDraftFeeCents,
+  effectiveDraftPrincipalCents,
   FinanceSmsDraft,
   SMS_PROVIDER_LABELS,
   suggestTransferDestinationAccount,
@@ -273,7 +275,7 @@ export function buildMatchedPendingTransferPairs(params: {
     (d) =>
       d.status === 'needs_review' &&
       !d.isNonLedgerNotice &&
-      d.principalCents > 0
+      effectiveDraftPrincipalCents(d) > 0
   );
   const outgoing = pendingEligible.filter((d) => d.direction === 'outgoing');
   const incoming = pendingEligible.filter((d) => d.direction === 'incoming');
@@ -300,7 +302,7 @@ export function buildMatchedPendingTransferPairs(params: {
     const outDstId = effectiveDestOf(outDraft);
     for (const inDraft of incoming) {
       if (outDraft.id === inDraft.id) continue;
-      if (outDraft.principalCents !== inDraft.principalCents) continue;
+      if (effectiveDraftPrincipalCents(outDraft) !== effectiveDraftPrincipalCents(inDraft)) continue;
       if (!areDraftsWithin48Hours(outDraft, inDraft)) continue;
       const inAccId = effectiveAccountOf(inDraft);
       if (
@@ -450,7 +452,7 @@ export function findMatchedApprovedTransferCounterpart(params: {
   if (
     draft.status !== 'needs_review' ||
     draft.isNonLedgerNotice ||
-    draft.principalCents <= 0 ||
+    effectiveDraftPrincipalCents(draft) <= 0 ||
     (draft.direction !== 'incoming' && draft.direction !== 'outgoing')
   ) {
     return null;
@@ -462,7 +464,7 @@ export function findMatchedApprovedTransferCounterpart(params: {
     if (other.suggestedType !== 'transfer') continue;
     const approvedEntryId = other.approvedEntryId?.trim();
     if (!approvedEntryId) continue;
-    if (other.principalCents !== draft.principalCents) continue;
+    if (effectiveDraftPrincipalCents(other) !== effectiveDraftPrincipalCents(draft)) continue;
     if (!areDraftsWithin48Hours(draft, other)) continue;
 
     const oppositeDirection =
@@ -582,7 +584,15 @@ export function classifySmsDraftReviewIssues(params: {
     !nonLedgerNotice &&
     effectiveType === 'transfer' &&
     (!effectiveDestinationId?.trim() || effectiveDestinationId === effectiveAccountId);
-  const amountMismatch = Boolean(draft.hasAmountMismatch);
+  const effectivePrincipal = effectiveDraftPrincipalCents(draft);
+  const effectiveFee = effectiveDraftFeeCents(draft);
+  const hasReviewedFeeOrPrincipal =
+    draft.reviewedFeeCents !== undefined || draft.reviewedPrincipalCents !== undefined;
+  const resolvedMismatchByEdit =
+    hasReviewedFeeOrPrincipal &&
+    (draft.totalAmountCents === undefined ||
+      effectivePrincipal + effectiveFee === draft.totalAmountCents);
+  const amountMismatch = Boolean(draft.hasAmountMismatch) && !resolvedMismatchByEdit;
   const estimatedDate = Boolean(draft.isDateEstimated);
 
   if (nonLedgerNotice) {
@@ -598,7 +608,7 @@ export function classifySmsDraftReviewIssues(params: {
     warnings.push('Select a different destination account for this transfer.');
   }
   if (amountMismatch) {
-    warnings.push('SMS total does not match principal + fees. Verify amounts carefully.');
+    warnings.push('SMS total does not match principal + fees. Open Edit to confirm or correct the fee before approving.');
   }
   if (estimatedDate) {
     warnings.push('Date was estimated from import time. Confirm the transaction date.');
@@ -634,12 +644,12 @@ export function classifySmsDraftReviewIssues(params: {
       matchedApprovedTransfer.approvedDraft.provider.toUpperCase();
     possiblePairOrDuplicateTitle = `Already recorded by an already-approved ${otherLabel} transfer (${matchedApprovedTransfer.approvedEntryId}). Ignore this alert to remove it from Inbox without posting a duplicate.`;
     warnings.push(possiblePairOrDuplicateTitle);
-  } else if (!nonLedgerNotice && draft.principalCents > 0) {
+  } else if (!nonLedgerNotice && effectivePrincipal > 0) {
     const candidate = allDrafts.find((other) => {
       if (other.id === draft.id || other.status === 'dismissed' || other.isNonLedgerNotice) {
         return false;
       }
-      if (other.principalCents !== draft.principalCents) return false;
+      if (effectiveDraftPrincipalCents(other) !== effectivePrincipal) return false;
       if (!areDraftsWithin48Hours(draft, other)) return false;
       if (other.status === 'approved' && other.approvedEntryId && params.entries) {
         const linked = params.entries.find((e) => e.id === other.approvedEntryId);
@@ -698,8 +708,9 @@ export function classifySmsDraftReviewIssues(params: {
     (draft.status === 'needs_review' || draft.status === 'unrecognized') &&
     !nonLedgerNotice &&
     !isMatchedApprovedTransferCounterpart &&
+    !amountMismatch &&
     effectiveType !== 'unknown' &&
-    draft.principalCents > 0 &&
+    effectivePrincipal > 0 &&
     !missingAccount &&
     !missingDestination;
 

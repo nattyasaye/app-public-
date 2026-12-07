@@ -31,12 +31,17 @@ import {
 import {
   buildConciseDraftHeadline,
   buildDefaultDraftDescription,
+  effectiveDraftFeeCents,
+  effectiveDraftOutflowCents,
+  effectiveDraftPrincipalCents,
   FinanceSmsDraft,
   parseSmsAmountToCents,
   resolveDefaultDraftOccurrenceDate,
   resolveDraftDateSource,
+  resolveReviewedFeeAndPrincipal,
   SMS_FEE_DEFAULT_CATEGORY_ID,
   SMS_PROVIDER_LABELS,
+  smsOriginalDeductionCents,
   SmsDraftStatus,
   SmsImportBatchSummary,
   SmsProvider,
@@ -85,6 +90,8 @@ interface DraftEditState {
   accountId: string;
   destinationAccountId: string;
   categoryId: string;
+  feeInput: string;
+  feeIncludedInSmsAmount: boolean;
   feeCategoryId: string;
   occurrenceDate: string;
   description: string;
@@ -122,6 +129,10 @@ export interface FinanceSmsDraftsModalProps {
     clearSuggestedAccountId?: boolean;
     suggestedCategoryId?: string;
     clearSuggestedCategoryId?: boolean;
+    reviewedPrincipalCents?: number;
+    clearReviewedPrincipalCents?: boolean;
+    reviewedFeeCents?: number;
+    clearReviewedFeeCents?: boolean;
     reviewedDestinationAccountId?: string;
     clearReviewedDestinationAccountId?: boolean;
     reviewedFeeCategoryId?: string;
@@ -144,6 +155,8 @@ export interface FinanceSmsDraftsModalProps {
     destinationAccountId?: string;
     categoryId?: string;
     feeCategoryId?: string;
+    principalCentsOverride?: number;
+    feeCentsOverride?: number;
     splitAllocations?: SmsSplitAllocation[];
     occurrenceDate: string;
     description: string;
@@ -370,12 +383,23 @@ export function FinanceSmsDraftsModal({
       expenseCategories[0]?.id ||
       'cat-other-exp';
 
+    const effectiveFee = effectiveDraftFeeCents(draft);
+    const effectivePrincipal = effectiveDraftPrincipalCents(draft);
+    const smsBaseTotal = smsOriginalDeductionCents(draft);
+    const feeIncludedInSmsAmount = Boolean(
+      draft.reviewedPrincipalCents !== undefined &&
+        effectivePrincipal < draft.principalCents &&
+        effectivePrincipal + effectiveFee === smsBaseTotal
+    );
+
     return {
       sourceUpdatedAt: draft.updatedAt,
       finalType,
       accountId: validAccountId,
       destinationAccountId: validDestId,
       categoryId: validCatId,
+      feeInput: effectiveFee > 0 ? (effectiveFee / 100).toFixed(2) : '',
+      feeIncludedInSmsAmount,
       feeCategoryId: validFeeCatId,
       occurrenceDate:
         draft.reviewedOccurrenceDate?.trim() || resolveDefaultDraftOccurrenceDate(draft),
@@ -398,6 +422,43 @@ export function FinanceSmsDraftsModal({
         description: s.description || '',
       })),
     };
+  };
+
+  const resolveEditFeeAndPrincipal = (
+    draft: FinanceSmsDraft,
+    state: DraftEditState
+  ): {
+    valid: boolean;
+    error?: string;
+    principalCents: number;
+    feeCents: number;
+    totalOutflowCents: number;
+  } => {
+    if (state.finalType === 'income') {
+      const p = effectiveDraftPrincipalCents(draft);
+      return {
+        valid: p > 0,
+        principalCents: p,
+        feeCents: 0,
+        totalOutflowCents: p,
+      };
+    }
+    const rawFee = state.feeInput.trim();
+    const parsedFee = rawFee === '' ? 0 : parseSmsAmountToCents(rawFee);
+    if (parsedFee === null || parsedFee < 0) {
+      return {
+        valid: false,
+        error: 'Enter a valid transfer fee (0.00 ETB or greater).',
+        principalCents: draft.principalCents,
+        feeCents: 0,
+        totalOutflowCents: draft.principalCents,
+      };
+    }
+    return resolveReviewedFeeAndPrincipal({
+      draft,
+      reviewedFeeCents: parsedFee,
+      feeIncludedInSmsAmount: state.feeIncludedInSmsAmount,
+    });
   };
 
   const splitRowsToAllocations = (rows: SplitRowDraft[]): SmsSplitAllocation[] =>
@@ -537,6 +598,17 @@ export function FinanceSmsDraftsModal({
   };
 
   const persistLocalDraftEdits = (draft: FinanceSmsDraft, state: DraftEditState) => {
+    const feeRes = resolveEditFeeAndPrincipal(draft, state);
+    if (!feeRes.valid) {
+      return { ok: false, error: feeRes.error || 'Enter a valid transfer fee.' };
+    }
+    const parsedFees = totalDraftFeesCents(draft);
+    const shouldSaveFeeOverride =
+      state.finalType !== 'income' &&
+      (feeRes.feeCents !== parsedFees || draft.hasAmountMismatch);
+    const shouldSavePrincipalOverride =
+      state.finalType !== 'income' && feeRes.principalCents !== draft.principalCents;
+
     return onUpdateDraftReview({
       draftId: draft.id,
       suggestedType: state.finalType || 'unknown',
@@ -548,10 +620,16 @@ export function FinanceSmsDraftsModal({
         : state.finalType === 'transfer'
           ? {}
           : { clearSuggestedCategoryId: true }),
+      ...(shouldSavePrincipalOverride
+        ? { reviewedPrincipalCents: feeRes.principalCents }
+        : { clearReviewedPrincipalCents: true }),
+      ...(shouldSaveFeeOverride
+        ? { reviewedFeeCents: feeRes.feeCents }
+        : { clearReviewedFeeCents: true }),
       ...(state.destinationAccountId
         ? { reviewedDestinationAccountId: state.destinationAccountId }
         : { clearReviewedDestinationAccountId: true }),
-      ...(totalDraftFeesCents(draft) > 0 && state.feeCategoryId
+      ...(state.finalType !== 'income' && feeRes.feeCents > 0 && state.feeCategoryId
         ? { reviewedFeeCategoryId: state.feeCategoryId }
         : { clearReviewedFeeCategoryId: true }),
       reviewedOccurrenceDate: state.occurrenceDate.trim() || resolveDefaultDraftOccurrenceDate(draft),
@@ -600,8 +678,23 @@ export function FinanceSmsDraftsModal({
       return;
     }
 
+    const feeRes = resolveEditFeeAndPrincipal(draft, values);
+    if (!feeRes.valid) {
+      setErrorByDraftId((prev) => ({
+        ...prev,
+        [draft.id]: feeRes.error || 'Enter a valid transfer fee before approving.',
+      }));
+      return;
+    }
+
+    const effectiveDraftForMatch: FinanceSmsDraft = {
+      ...draft,
+      reviewedPrincipalCents: feeRes.principalCents,
+      reviewedFeeCents: feeRes.feeCents,
+    };
+
     const matchedApproved = findMatchedApprovedTransferCounterpart({
-      draft,
+      draft: effectiveDraftForMatch,
       allDrafts: drafts,
       accounts,
       entries,
@@ -635,7 +728,7 @@ export function FinanceSmsDraftsModal({
       : undefined;
     if (isSplitApproval && splitAllocations) {
       const splitCheck = validateSmsSplitAllocations({
-        originalCents: draft.principalCents,
+        originalCents: feeRes.principalCents,
         allocations: splitAllocations,
         categories,
         parties,
@@ -649,7 +742,6 @@ export function FinanceSmsDraftsModal({
       }
     }
 
-    const feesCents = totalDraftFeesCents(draft);
     const res = onApproveDraft({
       draftId: draft.id,
       finalType: values.finalType,
@@ -657,7 +749,9 @@ export function FinanceSmsDraftsModal({
       destinationAccountId:
         values.finalType === 'transfer' ? values.destinationAccountId : undefined,
       categoryId: values.finalType === 'transfer' ? undefined : values.categoryId,
-      feeCategoryId: feesCents > 0 ? values.feeCategoryId : undefined,
+      feeCategoryId: feeRes.feeCents > 0 ? values.feeCategoryId : undefined,
+      principalCentsOverride: feeRes.principalCents,
+      feeCentsOverride: feeRes.feeCents,
       splitAllocations,
       occurrenceDate: values.occurrenceDate.trim() || resolveDefaultDraftOccurrenceDate(draft),
       description: values.description.trim() || buildDefaultDraftDescription(draft),
@@ -688,14 +782,14 @@ export function FinanceSmsDraftsModal({
       const otherLabel = SMS_PROVIDER_LABELS[options.counterpart.provider];
       setActionBanner({
         tone: 'success',
-        message: `Transfer saved (${formatCurrencyCents(draft.principalCents, draft.currencyCode)}). Matching ${otherLabel} alert is still in Inbox.`,
+        message: `Transfer saved (${formatCurrencyCents(feeRes.principalCents, draft.currencyCode)}). Matching ${otherLabel} alert is still in Inbox.`,
         counterpartIgnoreDraftId: options.counterpart.id,
         counterpartIgnoreLabel: `Ignore ${otherLabel} alert`,
       });
     } else {
       setActionBanner({
         tone: 'success',
-        message: `Saved ${providerLabel} ${typeText} (${formatCurrencyCents(draft.principalCents, draft.currencyCode)}).`,
+        message: `Saved ${providerLabel} ${typeText} (${formatCurrencyCents(feeRes.principalCents, draft.currencyCode)}).`,
       });
     }
   };
@@ -735,7 +829,9 @@ export function FinanceSmsDraftsModal({
   };
 
   const renderDetailsDrawer = (draft: FinanceSmsDraft) => {
-    const feesCents = totalDraftFeesCents(draft);
+    const parsedFeesCents = totalDraftFeesCents(draft);
+    const effectiveFee = effectiveDraftFeeCents(draft);
+    const effectivePrincipal = effectiveDraftPrincipalCents(draft);
     const hasExactBreakdown =
       draft.serviceFeeCents > 0 || draft.vatCents > 0 || draft.otherChargesCents > 0;
     return (
@@ -748,14 +844,16 @@ export function FinanceSmsDraftsModal({
             <div>
               Principal:{' '}
               <span className="font-mono font-semibold tabular-nums text-[var(--dw-text-primary)]">
-                {formatCurrencyCents(draft.principalCents, draft.currencyCode)}
+                {formatCurrencyCents(effectivePrincipal, draft.currencyCode)}
               </span>
             </div>
-            {feesCents > 0 && (
+            {(parsedFeesCents > 0 || effectiveFee > 0) && (
               <div>
-                Reported fees:{' '}
+                {draft.reviewedFeeCents !== undefined && draft.reviewedFeeCents !== parsedFeesCents
+                  ? 'Reviewed transfer fee: '
+                  : 'Reported fees: '}
                 <span className="font-mono font-semibold tabular-nums text-[var(--dw-text-primary)]">
-                  {formatCurrencyCents(feesCents, draft.currencyCode)}
+                  {formatCurrencyCents(effectiveFee, draft.currencyCode)}
                 </span>
               </div>
             )}
@@ -810,11 +908,14 @@ export function FinanceSmsDraftsModal({
   const renderInlineEditor = (draft: FinanceSmsDraft, counterpart?: FinanceSmsDraft) => {
     if (editingDraftId !== draft.id || !workingEdit) return null;
 
-    const feesCents = totalDraftFeesCents(draft);
-    const totalReportedCents =
-      draft.totalAmountCents && draft.totalAmountCents > 0
-        ? draft.totalAmountCents
-        : draft.principalCents + feesCents;
+    const feeRes = resolveEditFeeAndPrincipal(draft, workingEdit);
+    const effectivePrincipal = feeRes.principalCents;
+    const feesCents = feeRes.feeCents;
+    const totalOutflowCents = feeRes.totalOutflowCents;
+    const smsOriginalTotalCents = smsOriginalDeductionCents(draft);
+    const feeCatName =
+      feeCategoryOptions.find((c) => c.id === workingEdit.feeCategoryId)?.name ||
+      'Financial Fees';
     const accountPool =
       workingEdit.finalType === 'transfer' ? transferableAccounts : spendableAccounts;
     const catPool = workingEdit.finalType === 'income' ? incomeCategories : expenseCategories;
@@ -831,7 +932,11 @@ export function FinanceSmsDraftsModal({
       ? accountNameById.get(workingEdit.destinationAccountId) || 'Destination account'
       : 'Destination account';
     const matchedApprovedInEdit = findMatchedApprovedTransferCounterpart({
-      draft,
+      draft: {
+        ...draft,
+        reviewedPrincipalCents: effectivePrincipal,
+        reviewedFeeCents: feesCents,
+      },
       allDrafts: drafts,
       accounts,
       entries,
@@ -844,12 +949,15 @@ export function FinanceSmsDraftsModal({
         {/* Summary Bar */}
         <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--dw-divider)] text-xs">
           <span className="font-semibold text-[var(--dw-text-primary)]">
-            Principal {formatCurrencyCents(draft.principalCents, draft.currencyCode)}
-            {feesCents > 0 && ` + ${formatCurrencyCents(feesCents, draft.currencyCode)} fees`}
+            {workingEdit.finalType === 'income' ? 'Amount ' : 'Principal '}
+            {formatCurrencyCents(effectivePrincipal, draft.currencyCode)}
+            {workingEdit.finalType !== 'income' &&
+              feesCents > 0 &&
+              ` + ${formatCurrencyCents(feesCents, draft.currencyCode)} fee`}
           </span>
-          {feesCents > 0 && (
+          {workingEdit.finalType !== 'income' && (
             <span className="font-mono tabular-nums text-[var(--dw-text-secondary)]">
-              Total {formatCurrencyCents(totalReportedCents, draft.currencyCode)}
+              Bank deduction {formatCurrencyCents(totalOutflowCents, draft.currencyCode)}
             </span>
           )}
         </div>
@@ -1051,34 +1159,84 @@ export function FinanceSmsDraftsModal({
             />
           </div>
 
-          {feesCents > 0 && (
+          {workingEdit.finalType !== 'income' && (
             <div>
               <label
-                htmlFor={`sms-feecat-${draft.id}`}
+                htmlFor={`sms-fee-${draft.id}`}
                 className="block text-[11px] font-medium text-[var(--dw-text-muted)] mb-1"
               >
-                Fee category
+                Transfer / Bank Fee (ETB · your expense)
               </label>
-              <select
-                id={`sms-feecat-${draft.id}`}
-                value={workingEdit.feeCategoryId}
+              <input
+                id={`sms-fee-${draft.id}`}
+                type="text"
+                inputMode="decimal"
+                placeholder="0.00"
+                value={workingEdit.feeInput}
                 onChange={(e) =>
                   setWorkingEdit({
                     ...workingEdit,
-                    feeCategoryId: e.target.value,
+                    feeInput: e.target.value,
                   })
                 }
-                className="w-full min-h-[44px] px-2.5 py-2 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-card)] text-[var(--dw-text-primary)]"
-              >
-                {feeCategoryOptions.map((cat) => (
-                  <option key={cat.id} value={cat.id}>
-                    {cat.name}
-                  </option>
-                ))}
-              </select>
+                className="w-full min-h-[44px] px-2.5 py-2 font-mono rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-card)] text-[var(--dw-text-primary)]"
+              />
+            </div>
+          )}
+
+          {workingEdit.finalType !== 'income' && feesCents > 0 && (
+            <div className="sm:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-center">
+              <div>
+                <label
+                  htmlFor={`sms-feecat-${draft.id}`}
+                  className="block text-[11px] font-medium text-[var(--dw-text-muted)] mb-1"
+                >
+                  Fee category
+                </label>
+                <select
+                  id={`sms-feecat-${draft.id}`}
+                  value={workingEdit.feeCategoryId}
+                  onChange={(e) =>
+                    setWorkingEdit({
+                      ...workingEdit,
+                      feeCategoryId: e.target.value,
+                    })
+                  }
+                  className="w-full min-h-[44px] px-2.5 py-2 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-card)] text-[var(--dw-text-primary)]"
+                >
+                  {feeCategoryOptions.map((cat) => (
+                    <option key={cat.id} value={cat.id}>
+                      {cat.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <label className="flex items-start gap-2 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-card)] px-2.5 py-2 cursor-pointer text-[11px] text-[var(--dw-text-secondary)]">
+                <input
+                  type="checkbox"
+                  checked={workingEdit.feeIncludedInSmsAmount}
+                  onChange={(e) =>
+                    setWorkingEdit({
+                      ...workingEdit,
+                      feeIncludedInSmsAmount: e.target.checked,
+                    })
+                  }
+                  className="mt-0.5"
+                />
+                <span>
+                  Fee included in SMS amount ({formatCurrencyCents(smsOriginalTotalCents, draft.currencyCode)})
+                </span>
+              </label>
             </div>
           )}
         </div>
+
+        {!feeRes.valid && feeRes.error && (
+          <div className="text-[11px] font-medium text-[var(--dw-error)]">
+            {feeRes.error}
+          </div>
+        )}
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
           <div className={workingEdit.finalType === 'transfer' ? 'sm:col-span-2' : ''}>
@@ -1127,6 +1285,32 @@ export function FinanceSmsDraftsModal({
           )}
         </div>
 
+        {workingEdit.finalType !== 'income' && feesCents > 0 && !workingEdit.splitEnabled && (
+          <div className="rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-card)] p-2.5 space-y-1 text-[11px]">
+            <div className="font-semibold text-[var(--dw-text-primary)]">
+              Accounting preview
+            </div>
+            <div className="flex justify-between text-[var(--dw-text-secondary)]">
+              <span>{workingEdit.finalType === 'transfer' ? 'Transfer amount' : 'Expense amount'}</span>
+              <span className="font-mono tabular-nums text-[var(--dw-text-primary)]">
+                {formatCurrencyCents(effectivePrincipal, draft.currencyCode)}
+              </span>
+            </div>
+            <div className="flex justify-between text-[var(--dw-text-secondary)]">
+              <span>Transfer fee ({feeCatName})</span>
+              <span className="font-mono tabular-nums text-[var(--dw-text-primary)]">
+                {formatCurrencyCents(feesCents, draft.currencyCode)}
+              </span>
+            </div>
+            <div className="flex justify-between font-semibold border-t border-[var(--dw-divider)] pt-1 text-[var(--dw-text-primary)]">
+              <span>Total bank deduction</span>
+              <span className="font-mono tabular-nums">
+                {formatCurrencyCents(totalOutflowCents, draft.currencyCode)}
+              </span>
+            </div>
+          </div>
+        )}
+
         {/* Optional Flexible Split Transaction Section (Expense drafts only) */}
         {workingEdit.finalType === 'expense' && draft.principalCents > 0 && (() => {
           const defaultExpCat =
@@ -1138,12 +1322,18 @@ export function FinanceSmsDraftsModal({
             : [];
           const splitValidation = workingEdit.splitEnabled
             ? validateSmsSplitAllocations({
-                originalCents: draft.principalCents,
+                originalCents: effectivePrincipal,
                 allocations: splitAllocs,
                 categories,
                 parties,
               })
             : null;
+          const personalSubtotalCents = splitAllocs
+            .filter((a) => a.type === 'personal_expense' && a.amountCents > 0)
+            .reduce((sum, a) => sum + a.amountCents, 0);
+          const receivableSubtotalCents = splitAllocs
+            .filter((a) => a.type === 'receivable' && a.amountCents > 0)
+            .reduce((sum, a) => sum + a.amountCents, 0);
 
           const startSplit = () => {
             setWorkingEdit({
@@ -1247,9 +1437,9 @@ export function FinanceSmsDraftsModal({
 
               <div className="grid grid-cols-3 gap-2 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-card)] p-2 text-[11px]">
                 <div>
-                  <div className="text-[var(--dw-text-muted)]">Original</div>
+                  <div className="text-[var(--dw-text-muted)]">Principal to split</div>
                   <div className="font-mono font-semibold text-[var(--dw-text-primary)] tabular-nums">
-                    {formatCurrencyCents(draft.principalCents, 'ETB')}
+                    {formatCurrencyCents(effectivePrincipal, 'ETB')}
                   </div>
                 </div>
                 <div>
@@ -1446,6 +1636,48 @@ export function FinanceSmsDraftsModal({
                   </span>
                 )}
               </div>
+
+              <div className="rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-card)] p-2.5 space-y-1 text-[11px]">
+                <div className="font-semibold text-[var(--dw-text-primary)]">
+                  Accounting summary
+                </div>
+                <div className="flex justify-between text-[var(--dw-text-secondary)]">
+                  <span>Original bank deduction (SMS)</span>
+                  <span className="font-mono tabular-nums">
+                    {formatCurrencyCents(smsOriginalTotalCents, draft.currencyCode)}
+                  </span>
+                </div>
+                <div className="flex justify-between text-[var(--dw-text-secondary)]">
+                  <span>Your personal purchases</span>
+                  <span className="font-mono tabular-nums text-[var(--dw-text-primary)]">
+                    {formatCurrencyCents(personalSubtotalCents, draft.currencyCode)}
+                  </span>
+                </div>
+                <div className="flex justify-between text-[var(--dw-text-secondary)]">
+                  <span>Transfer fee — your expense ({feeCatName})</span>
+                  <span className="font-mono tabular-nums text-[var(--dw-text-primary)]">
+                    {formatCurrencyCents(feesCents, draft.currencyCode)}
+                  </span>
+                </div>
+                <div className="flex justify-between font-semibold text-[var(--dw-text-primary)]">
+                  <span>Total personal expense</span>
+                  <span className="font-mono tabular-nums">
+                    {formatCurrencyCents(personalSubtotalCents + feesCents, draft.currencyCode)}
+                  </span>
+                </div>
+                <div className="flex justify-between text-[var(--dw-text-secondary)]">
+                  <span>Friend receivables (zero fee added)</span>
+                  <span className="font-mono tabular-nums text-[var(--dw-text-primary)]">
+                    {formatCurrencyCents(receivableSubtotalCents, draft.currencyCode)}
+                  </span>
+                </div>
+                <div className="flex justify-between font-semibold border-t border-[var(--dw-divider)] pt-1 text-[var(--dw-text-primary)]">
+                  <span>Total bank deduction</span>
+                  <span className="font-mono tabular-nums">
+                    {formatCurrencyCents(totalOutflowCents, draft.currencyCode)}
+                  </span>
+                </div>
+              </div>
             </div>
           );
         })()}
@@ -1472,6 +1704,7 @@ export function FinanceSmsDraftsModal({
             label="Save"
             variant="outlined"
             size="compact"
+            disabled={!feeRes.valid}
             onClick={() => {
               const res = persistLocalDraftEdits(draft, workingEdit);
               if (!res.ok) {
@@ -1493,11 +1726,12 @@ export function FinanceSmsDraftsModal({
             variant="primary"
             size="compact"
             disabled={
+              !feeRes.valid ||
               Boolean(matchedApprovedInEdit) ||
               (workingEdit.finalType === 'expense' &&
                 workingEdit.splitEnabled &&
                 !validateSmsSplitAllocations({
-                  originalCents: draft.principalCents,
+                  originalCents: effectivePrincipal,
                   allocations: splitRowsToAllocations(workingEdit.splitRows),
                   categories,
                   parties,
@@ -1520,11 +1754,9 @@ export function FinanceSmsDraftsModal({
     const primary = pair.primaryDraft;
     const counterpart = pair.counterpartDraft;
     const effective = getEffectiveValuesForDraft(primary);
-    const feesCents = totalDraftFeesCents(primary);
-    const totalDebitCents =
-      primary.totalAmountCents && primary.totalAmountCents > 0
-        ? primary.totalAmountCents
-        : primary.principalCents + feesCents;
+    const effectivePrincipal = effectiveDraftPrincipalCents(primary);
+    const feesCents = effectiveDraftFeeCents(primary);
+    const totalDebitCents = effectiveDraftOutflowCents(primary);
     const srcId = effective.accountId || pair.sourceAccountId || '';
     const dstId = effective.destinationAccountId || pair.destinationAccountId || '';
     const srcName = srcId ? accountNameById.get(srcId) || 'Source account' : 'Select source';
@@ -1572,7 +1804,7 @@ export function FinanceSmsDraftsModal({
 
           <div className="text-right shrink-0">
             <div className="text-base font-bold font-mono tabular-nums text-[var(--dw-text-primary)]">
-              {formatCurrencyCents(primary.principalCents, primary.currencyCode)}
+              {formatCurrencyCents(effectivePrincipal, primary.currencyCode)}
             </div>
             {feesCents > 0 && (
               <div className="text-[11px] font-mono tabular-nums text-[var(--dw-text-muted)]">
@@ -1689,11 +1921,9 @@ export function FinanceSmsDraftsModal({
 
   const renderSingleDraftCard = (draft: FinanceSmsDraft) => {
     const statusMeta = statusBadgeMeta(draft.status);
-    const feesCents = totalDraftFeesCents(draft);
-    const totalReportedCents =
-      draft.totalAmountCents && draft.totalAmountCents > 0
-        ? draft.totalAmountCents
-        : draft.principalCents + feesCents;
+    const effectivePrincipal = effectiveDraftPrincipalCents(draft);
+    const feesCents = effectiveDraftFeeCents(draft);
+    const totalReportedCents = effectiveDraftOutflowCents(draft);
     const dateSource = resolveDraftDateSource(draft);
     const values = getEffectiveValuesForDraft(draft);
     const issueSummary = classifySmsDraftReviewIssues({
@@ -1785,8 +2015,8 @@ export function FinanceSmsDraftsModal({
 
           <div className="text-right shrink-0">
             <div className="text-base font-bold font-mono tabular-nums text-[var(--dw-text-primary)]">
-              {draft.principalCents > 0
-                ? formatCurrencyCents(draft.principalCents, draft.currencyCode)
+              {effectivePrincipal > 0
+                ? formatCurrencyCents(effectivePrincipal, draft.currencyCode)
                 : 'Notice'}
             </div>
             {feesCents > 0 && (

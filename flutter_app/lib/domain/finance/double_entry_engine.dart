@@ -3383,6 +3383,12 @@ class DoubleEntryEngine {
     required String description,
     String? categoryId,
   }) {
+    final cleanPartyId = partyId.trim();
+    if (cleanPartyId.isEmpty) {
+      throw DoubleEntryValidationError(
+        'Payable debts require an assigned party.',
+      );
+    }
     final entry = JournalEntryModel(
       id: entryId,
       entryType: EntryType.debtIssuance,
@@ -3415,7 +3421,7 @@ class DoubleEntryEngine {
     final debt = DebtModel(
       id: debtId,
       originEntryId: entryId,
-      partyId: partyId,
+      partyId: cleanPartyId,
       debtType: DebtType.payable,
       principalCents: amountCents,
       outstandingCents: amountCents,
@@ -3567,6 +3573,12 @@ class DoubleEntryEngine {
     required String description,
     String? note,
   }) {
+    final cleanPartyId = partyId.trim();
+    if (cleanPartyId.isEmpty) {
+      throw DoubleEntryValidationError(
+        'Payable debts require an assigned party.',
+      );
+    }
     final effectiveMovementDate = movementDate ?? date;
     final cleanNote =
         (note != null && note.trim().isNotEmpty) ? note.trim() : null;
@@ -3603,7 +3615,7 @@ class DoubleEntryEngine {
     final debt = DebtModel(
       id: debtId,
       originEntryId: entryId,
-      partyId: partyId,
+      partyId: cleanPartyId,
       debtType: DebtType.payable,
       principalCents: amountCents,
       outstandingCents: amountCents,

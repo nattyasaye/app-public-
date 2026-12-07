@@ -762,6 +762,10 @@ class _FakeFinanceRepository implements IFinanceRepository {
     bool clearReviewedPayee = false,
     List<SmsSplitAllocationModel>? reviewedSplitAllocations,
     bool clearReviewedSplitAllocations = false,
+    int? reviewedPrincipalCents,
+    bool clearReviewedPrincipalCents = false,
+    int? reviewedFeeCents,
+    bool clearReviewedFeeCents = false,
     String? parseNotes,
   }) async {
     final idx = smsDrafts.indexWhere((d) => d.id == draftId);
@@ -784,6 +788,10 @@ class _FakeFinanceRepository implements IFinanceRepository {
       clearReviewedPayee: clearReviewedPayee,
       reviewedSplitAllocations: reviewedSplitAllocations,
       clearReviewedSplitAllocations: clearReviewedSplitAllocations,
+      reviewedPrincipalCents: reviewedPrincipalCents,
+      clearReviewedPrincipalCents: clearReviewedPrincipalCents,
+      reviewedFeeCents: reviewedFeeCents,
+      clearReviewedFeeCents: clearReviewedFeeCents,
       parseNotes: parseNotes,
     );
     smsDrafts = List<FinanceSmsDraftModel>.from(smsDrafts)..[idx] = updated;
@@ -836,6 +844,8 @@ class _FakeFinanceRepository implements IFinanceRepository {
     required String description,
     String? payee,
     List<SmsSplitAllocationModel>? splitAllocations,
+    int? principalCentsOverride,
+    int? feeCentsOverride,
   }) async {
     final idx = smsDrafts.indexWhere((d) => d.id == draftId);
     if (idx == -1) throw StateError('SMS draft not found: $draftId');
@@ -845,6 +855,8 @@ class _FakeFinanceRepository implements IFinanceRepository {
       finalType: finalType,
       accountId: accountId,
       destinationAccountId: destinationAccountId,
+      principalCentsOverride: principalCentsOverride,
+      feeCentsOverride: feeCentsOverride,
     );
     if (err != null) {
       throw DoubleEntryValidationError(err);
@@ -862,6 +874,8 @@ class _FakeFinanceRepository implements IFinanceRepository {
       suggestedType: finalType,
       suggestedAccountId: accountId,
       suggestedCategoryId: categoryId,
+      reviewedPrincipalCents: principalCentsOverride,
+      reviewedFeeCents: feeCentsOverride,
       approvedEntryId: entry.id,
     );
     smsDrafts = List<FinanceSmsDraftModel>.from(smsDrafts)..[idx] = updated;

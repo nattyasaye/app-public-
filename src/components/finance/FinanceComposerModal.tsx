@@ -558,18 +558,19 @@ export function FinanceComposerModal({
           />
         </div>
 
-        {kind === 'expense' &&
+        {(kind === 'expense' || kind === 'transfer') &&
           (() => {
             const principalCents = tryParseStrictDecimalToCents(amountStr) ?? 0;
             if (principalCents <= 0 || parsedFeeCents <= 0) return null;
             return (
               <div className="px-3 py-2 rounded-[var(--dw-radius-sm)] bg-[var(--dw-surface-subtle)] border border-[var(--dw-border)] text-xs text-[var(--dw-text-secondary)] flex flex-wrap items-center justify-between gap-2">
                 <span>
-                  Principal {formatCurrencyCents(principalCents, 'ETB')} + Fee{' '}
+                  {kind === 'transfer' ? 'Transfer' : 'Principal'}{' '}
+                  {formatCurrencyCents(principalCents, 'ETB')} + Fee{' '}
                   {formatCurrencyCents(parsedFeeCents, 'ETB')}
                 </span>
                 <span className="font-semibold font-mono tabular-nums text-[var(--dw-text-primary)]">
-                  Total deduction:{' '}
+                  Total bank deduction:{' '}
                   {formatCurrencyCents(principalCents + parsedFeeCents, 'ETB')}
                 </span>
               </div>

@@ -1329,6 +1329,10 @@ export function DaywellFinanceModule({
     clearSuggestedAccountId?: boolean;
     suggestedCategoryId?: string;
     clearSuggestedCategoryId?: boolean;
+    reviewedPrincipalCents?: number;
+    clearReviewedPrincipalCents?: boolean;
+    reviewedFeeCents?: number;
+    clearReviewedFeeCents?: boolean;
     reviewedDestinationAccountId?: string;
     clearReviewedDestinationAccountId?: boolean;
     reviewedFeeCategoryId?: string;
@@ -1350,6 +1354,10 @@ export function DaywellFinanceModule({
         clearSuggestedAccountId: payload.clearSuggestedAccountId,
         suggestedCategoryId: payload.suggestedCategoryId,
         clearSuggestedCategoryId: payload.clearSuggestedCategoryId,
+        reviewedPrincipalCents: payload.reviewedPrincipalCents,
+        clearReviewedPrincipalCents: payload.clearReviewedPrincipalCents,
+        reviewedFeeCents: payload.reviewedFeeCents,
+        clearReviewedFeeCents: payload.clearReviewedFeeCents,
         reviewedDestinationAccountId: payload.reviewedDestinationAccountId,
         clearReviewedDestinationAccountId: payload.clearReviewedDestinationAccountId,
         reviewedFeeCategoryId: payload.reviewedFeeCategoryId,
@@ -1408,6 +1416,8 @@ export function DaywellFinanceModule({
     destinationAccountId?: string;
     categoryId?: string;
     feeCategoryId?: string;
+    principalCentsOverride?: number;
+    feeCentsOverride?: number;
     splitAllocations?: import('../domain/financeSms').SmsSplitAllocation[];
     occurrenceDate: string;
     description: string;
@@ -1421,6 +1431,8 @@ export function DaywellFinanceModule({
         destinationAccountId: payload.destinationAccountId,
         categoryId: payload.categoryId,
         feeCategoryId: payload.feeCategoryId,
+        principalCentsOverride: payload.principalCentsOverride,
+        feeCentsOverride: payload.feeCentsOverride,
         splitAllocations: payload.splitAllocations,
         occurrenceDate: payload.occurrenceDate,
         description: payload.description,

@@ -562,6 +562,10 @@ export class FinanceSmsService {
     clearSuggestedAccountId?: boolean;
     suggestedCategoryId?: string;
     clearSuggestedCategoryId?: boolean;
+    reviewedPrincipalCents?: number;
+    clearReviewedPrincipalCents?: boolean;
+    reviewedFeeCents?: number;
+    clearReviewedFeeCents?: boolean;
     reviewedDestinationAccountId?: string;
     clearReviewedDestinationAccountId?: boolean;
     reviewedFeeCategoryId?: string;
@@ -587,6 +591,19 @@ export class FinanceSmsService {
       throw new DoubleEntryValidationError('Approved SMS drafts cannot be modified.');
     }
 
+    if (
+      params.reviewedPrincipalCents !== undefined &&
+      (!Number.isInteger(params.reviewedPrincipalCents) || params.reviewedPrincipalCents <= 0)
+    ) {
+      throw new DoubleEntryValidationError('Principal amount must be greater than zero ETB.');
+    }
+    if (
+      params.reviewedFeeCents !== undefined &&
+      (!Number.isInteger(params.reviewedFeeCents) || params.reviewedFeeCents < 0)
+    ) {
+      throw new DoubleEntryValidationError('Transfer fee must be 0.00 ETB or greater.');
+    }
+
     const updatedDraft: FinanceSmsDraft = {
       ...current,
       ...(params.suggestedType ? { suggestedType: params.suggestedType } : {}),
@@ -600,6 +617,16 @@ export class FinanceSmsService {
         : params.suggestedCategoryId !== undefined
           ? params.suggestedCategoryId
           : current.suggestedCategoryId,
+      reviewedPrincipalCents: params.clearReviewedPrincipalCents
+        ? undefined
+        : params.reviewedPrincipalCents !== undefined
+          ? params.reviewedPrincipalCents
+          : current.reviewedPrincipalCents,
+      reviewedFeeCents: params.clearReviewedFeeCents
+        ? undefined
+        : params.reviewedFeeCents !== undefined
+          ? params.reviewedFeeCents
+          : current.reviewedFeeCents,
       reviewedDestinationAccountId: params.clearReviewedDestinationAccountId
         ? undefined
         : params.reviewedDestinationAccountId !== undefined
@@ -709,12 +736,16 @@ export class FinanceSmsService {
     destinationAccountId?: string;
     categoryId?: string;
     feeCategoryId?: string;
+    principalCentsOverride?: number;
+    feeCentsOverride?: number;
+    splitAllocations?: SmsSplitAllocation[];
     occurrenceDate: string;
     movementDate?: string;
     description: string;
     payee?: string;
     accounts: Account[];
     categories: TransactionCategory[];
+    parties?: Party[];
     entryId?: string;
     storage?: SmsDraftStorageLike;
   }): { drafts: FinanceSmsDraft[]; result: SmsDraftApprovalBuildResult } {
@@ -751,6 +782,9 @@ export class FinanceSmsService {
       destinationAccountId: params.destinationAccountId,
       categoryId: params.categoryId,
       feeCategoryId: params.feeCategoryId,
+      principalCentsOverride: params.principalCentsOverride,
+      feeCentsOverride: params.feeCentsOverride,
+      splitAllocations: params.splitAllocations,
       occurrenceDate: params.occurrenceDate,
       movementDate: params.movementDate,
       description: params.description,
@@ -758,6 +792,7 @@ export class FinanceSmsService {
       entryId,
       accounts: params.accounts,
       categories: params.categories,
+      parties: params.parties,
       nowIso,
     });
 
@@ -786,6 +821,8 @@ export class FinanceSmsService {
     destinationAccountId?: string;
     categoryId?: string;
     feeCategoryId?: string;
+    principalCentsOverride?: number;
+    feeCentsOverride?: number;
     splitAllocations?: SmsSplitAllocation[];
     occurrenceDate: string;
     movementDate?: string;
@@ -873,6 +910,8 @@ export class FinanceSmsService {
       destinationAccountId: params.destinationAccountId,
       categoryId: params.categoryId,
       feeCategoryId: params.feeCategoryId,
+      principalCentsOverride: params.principalCentsOverride,
+      feeCentsOverride: params.feeCentsOverride,
       splitAllocations: params.splitAllocations,
       occurrenceDate: params.occurrenceDate,
       movementDate: params.movementDate,
