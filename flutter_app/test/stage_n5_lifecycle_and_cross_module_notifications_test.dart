@@ -10,7 +10,6 @@ import 'package:personal_management_app/domain/daily_rhythm/daily_rhythm_notific
 import 'package:personal_management_app/domain/finance/double_entry_engine.dart';
 import 'package:personal_management_app/domain/finance/finance_notification_engine.dart';
 import 'package:personal_management_app/domain/notifications/notification_models.dart';
-import 'package:personal_management_app/domain/notifications/notification_policy_engine.dart';
 import 'package:personal_management_app/main.dart';
 import 'package:personal_management_app/services/notifications/local_notification_service.dart';
 import 'package:personal_management_app/ui/app_state.dart';
