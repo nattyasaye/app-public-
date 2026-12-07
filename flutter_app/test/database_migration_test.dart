@@ -3388,7 +3388,8 @@ void main() {
             await reopened.customSelect('PRAGMA foreign_key_check').get(),
             isEmpty,
           );
-          final reopenedDebts = await DriftFinanceRepository(reopened).getDebts();
+          final reopenedDebts =
+              await DriftFinanceRepository(reopened).getDebts();
           expect(reopenedDebts.length, 3);
           expect(
             reopenedDebts.where((d) => d.isUnassignedReceivable).length,

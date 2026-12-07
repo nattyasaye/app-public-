@@ -579,7 +579,8 @@ void main() {
 
           // Receivable issuance reduces liquid cash by full cash outflow (never increases cash),
           // excludes receivables from available-to-spend, and counts receivables once in net position.
-          expect(controller.state.getAccountBalanceCents(f.cbe), 1000000 - 300575);
+          expect(
+              controller.state.getAccountBalanceCents(f.cbe), 1000000 - 300575);
           expect(controller.state.liquidCashCents, 1500000 - 300575);
           expect(controller.state.availableToSpendCents, 1500000 - 300575);
           expect(controller.state.totalReceivablesCents, 200000);
@@ -816,8 +817,8 @@ void main() {
           expect(controller.state.debts.length, 1);
           expect(controller.state.totalReceivablesCents, 90000);
           expect(controller.state.liquidCashCents, 1500000 - 150000);
-          final approvedDraft = controller.state.smsDrafts
-              .firstWhere((d) => d.id == draft.id);
+          final approvedDraft =
+              controller.state.smsDrafts.firstWhere((d) => d.id == draft.id);
           expect(approvedDraft.status, SmsDraftStatus.approved);
           expect(approvedDraft.allApprovedEntryIds.length, 2);
           expect(
@@ -968,10 +969,10 @@ void main() {
           expect(decoded.containsKey('smsDrafts'), isFalse);
           expect(decoded.containsKey('tasks'), isFalse);
           expect(decoded.containsKey('notes'), isFalse);
-          final exportedDebts = (decoded['debts'] as List<dynamic>)
-              .cast<Map<String, dynamic>>();
-          final exportedUnassigned = exportedDebts
-              .firstWhere((d) => d['id'] == unassignedBefore.id);
+          final exportedDebts =
+              (decoded['debts'] as List<dynamic>).cast<Map<String, dynamic>>();
+          final exportedUnassigned =
+              exportedDebts.firstWhere((d) => d['id'] == unassignedBefore.id);
           expect(exportedUnassigned['partyId'], isNull);
           expect(exportedUnassigned['principalCents'], 100000);
           expect(exportedUnassigned['outstandingCents'], 65000);
@@ -1023,8 +1024,10 @@ void main() {
           expect(restoredAllocs.single.allocatedCents, 35000);
           expect(restoredAllocs.single.settlementDate, '2026-04-12');
 
-          expect((await f.db.select(f.db.tasks).get()).single.id, 'task-keep-1');
-          expect((await f.db.select(f.db.notes).get()).single.id, 'note-keep-1');
+          expect(
+              (await f.db.select(f.db.tasks).get()).single.id, 'task-keep-1');
+          expect(
+              (await f.db.select(f.db.notes).get()).single.id, 'note-keep-1');
           final themeSetting = await (f.db.select(f.db.appSettings)
                 ..where((t) => t.key.equals('theme_mode')))
               .getSingle();
@@ -1213,7 +1216,8 @@ void main() {
           findsOneWidget,
         );
         expect(
-          find.text('Assign transfer fee (5.75 ETB personal fee) to this portion'),
+          find.text(
+              'Assign transfer fee (5.75 ETB personal fee) to this portion'),
           findsNWidgets(2),
         );
         final initialUnselectedApproveBtn = tester.widget<FilledButton>(
@@ -1229,12 +1233,17 @@ void main() {
         expect(find.text('Allocated: 3,005.75 ETB'), findsOneWidget);
         expect(find.text('Remaining: 0.00 ETB'), findsOneWidget);
         final autoRemainderField = tester.widget<TextFormField>(
-          find.descendant(
-            of: portionCard(2),
-            matching: find.byType(TextFormField),
-          ).first,
+          find
+              .descendant(
+                of: portionCard(2),
+                matching: find.byType(TextFormField),
+              )
+              .first,
         );
-        expect(autoRemainderField.controller?.text ?? autoRemainderField.initialValue, '2300.00');
+        expect(
+            autoRemainderField.controller?.text ??
+                autoRemainderField.initialValue,
+            '2300.00');
 
         // Add portions and verify Remove control works cleanly.
         await scrollToAndTap(find.text('+ Add portion'));
@@ -1245,7 +1254,8 @@ void main() {
         );
         await scrollToAndTap(removePortion3);
         expect(find.text('Split portions (2)'), findsOneWidget);
-        expect(find.textContaining(RegExp('^Portion 3(?:\\s|·|\$)')), findsNothing);
+        expect(find.textContaining(RegExp('^Portion 3(?:\\s|·|\$)')),
+            findsNothing);
 
         // Add portions 3..5 to cover multiple personal categories + assigned/new/unassigned receivables.
         await scrollToAndTap(find.text('+ Add portion'));
@@ -1419,11 +1429,13 @@ void main() {
         await scrollToAndTap(
           find.descendant(
             of: portionCard(2),
-            matching: find.text('Assign transfer fee (5.75 ETB personal fee) to this portion'),
+            matching: find.text(
+                'Assign transfer fee (5.75 ETB personal fee) to this portion'),
           ),
         );
         expect(
-          find.text('Transfer fee: 5.75 ETB (personal bank fee) assigned to Portion 2.'),
+          find.text(
+              'Transfer fee: 5.75 ETB (personal bank fee) assigned to Portion 2.'),
           findsOneWidget,
         );
         expect(
@@ -1435,11 +1447,13 @@ void main() {
         await scrollToAndTap(
           find.descendant(
             of: portionCard(1),
-            matching: find.text('Assign transfer fee (5.75 ETB personal fee) to this portion'),
+            matching: find.text(
+                'Assign transfer fee (5.75 ETB personal fee) to this portion'),
           ),
         );
         expect(
-          find.text('Transfer fee: 5.75 ETB (personal bank fee) assigned to Portion 1.'),
+          find.text(
+              'Transfer fee: 5.75 ETB (personal bank fee) assigned to Portion 1.'),
           findsOneWidget,
         );
         expect(
