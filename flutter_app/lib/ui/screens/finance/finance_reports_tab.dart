@@ -1368,8 +1368,11 @@ class _FinanceReportsTabState extends State<FinanceReportsTab> {
     final textCtrl = TextEditingController();
     final submitted = await showDialog<String>(
       context: context,
-      builder: (dialogCtx) => AlertDialog(
-        title: const Text('Restore Finance-Only JSON'),
+      builder: (dialogCtx) => FinanceModalDisposeScope(
+        disposables: [textCtrl],
+        child: AlertDialog(
+          scrollable: true,
+          title: const Text('Restore Finance-Only JSON'),
         content: SizedBox(
           width: 480,
           child: Column(
@@ -1419,9 +1422,9 @@ class _FinanceReportsTabState extends State<FinanceReportsTab> {
             onPressed: () => Navigator.of(dialogCtx).pop(textCtrl.text.trim()),
           ),
         ],
+        ),
       ),
     );
-    textCtrl.dispose();
     if (submitted == null || submitted.isEmpty || !mounted) return;
 
     final ok = await widget.controller.importFinanceOnlyJson(submitted);

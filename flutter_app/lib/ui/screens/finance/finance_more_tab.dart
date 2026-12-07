@@ -675,8 +675,10 @@ class _FinanceMoreTabState extends State<FinanceMoreTab> {
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      builder: (sheetCtx) => StatefulBuilder(
-        builder: (ctx, setModalState) {
+      builder: (sheetCtx) => FinanceModalDisposeScope(
+        disposables: [nameCtrl],
+        child: StatefulBuilder(
+          builder: (ctx, setModalState) {
           updateModal = setModalState;
           final parentCandidates = widget.controller.state.categories
               .where(
@@ -870,9 +872,9 @@ class _FinanceMoreTabState extends State<FinanceMoreTab> {
             ),
           );
         },
+        ),
       ),
     );
     updateModal = null;
-    nameCtrl.dispose();
   }
 }

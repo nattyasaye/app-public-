@@ -1460,8 +1460,11 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
     final reasonCtrl = TextEditingController();
     await showDialog<void>(
       context: context,
-      builder: (dialogCtx) => AlertDialog(
-        title: const Text('Void Ledger Entry'),
+      builder: (dialogCtx) => FinanceModalDisposeScope(
+        disposables: [reasonCtrl],
+        child: AlertDialog(
+          scrollable: true,
+          title: const Text('Void Ledger Entry'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1503,9 +1506,9 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
             },
           ),
         ],
+        ),
       ),
     );
-    reasonCtrl.dispose();
   }
 
   Future<void> _openExpenseRefundSheet(
@@ -1553,8 +1556,10 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
       isScrollControlled: true,
       useSafeArea: true,
       builder: (sheetCtx) {
-        return StatefulBuilder(
-          builder: (sheetCtx, setSheetState) {
+        return FinanceModalDisposeScope(
+          disposables: [amountCtrl],
+          child: StatefulBuilder(
+            builder: (sheetCtx, setSheetState) {
             final semantic = Theme.of(sheetCtx).brightness == Brightness.dark
                 ? const DaywellSemanticColors.dark()
                 : const DaywellSemanticColors.light();
@@ -1729,9 +1734,9 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
               ),
             );
           },
+          ),
         );
       },
     );
-    amountCtrl.dispose();
   }
 }

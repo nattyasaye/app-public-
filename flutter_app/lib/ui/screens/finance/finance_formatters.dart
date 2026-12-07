@@ -392,3 +392,35 @@ class FinanceUiFormatters {
     }
   }
 }
+
+/// Owns modal [ChangeNotifier] controllers for the mounted lifetime of a
+/// Finance dialog or bottom-sheet route, disposing each strictly once in
+/// [State.dispose] after the route's exit transition finishes.
+class FinanceModalDisposeScope extends StatefulWidget {
+  final List<ChangeNotifier> disposables;
+  final Widget child;
+
+  const FinanceModalDisposeScope({
+    super.key,
+    required this.disposables,
+    required this.child,
+  });
+
+  @override
+  State<FinanceModalDisposeScope> createState() =>
+      _FinanceModalDisposeScopeState();
+}
+
+class _FinanceModalDisposeScopeState extends State<FinanceModalDisposeScope> {
+  @override
+  void dispose() {
+    for (final item in widget.disposables) {
+      item.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
+}
+
