@@ -2166,13 +2166,13 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                     children: [
                       DaywellStatusBadge(
                         label:
-                            'Total: ${FinanceUiFormatters.formatCurrencyCents(splitValidation.originalCents)}',
+                            'Total: ${FinanceUiFormatters.formatEtbCents(splitValidation.originalCents)}',
                         tone: DaywellStatusTone.info,
                         showIcon: false,
                       ),
                       DaywellStatusBadge(
                         label:
-                            'Allocated: ${FinanceUiFormatters.formatCurrencyCents(splitValidation.allocatedCents)}',
+                            'Allocated: ${FinanceUiFormatters.formatEtbCents(splitValidation.allocatedCents)}',
                         tone: splitValidation.remainingCents == 0
                             ? DaywellStatusTone.success
                             : DaywellStatusTone.warning,
@@ -2180,8 +2180,8 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                       ),
                       DaywellStatusBadge(
                         label: splitValidation.remainingCents < 0
-                            ? 'Excess: ${FinanceUiFormatters.formatCurrencyCents(-splitValidation.remainingCents)}'
-                            : 'Remaining: ${FinanceUiFormatters.formatCurrencyCents(splitValidation.remainingCents)}',
+                            ? 'Excess: ${FinanceUiFormatters.formatEtbCents(-splitValidation.remainingCents)}'
+                            : 'Remaining: ${FinanceUiFormatters.formatEtbCents(splitValidation.remainingCents)}',
                         tone: splitValidation.remainingCents == 0
                             ? DaywellStatusTone.success
                             : DaywellStatusTone.error,

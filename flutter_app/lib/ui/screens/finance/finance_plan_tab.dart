@@ -1391,7 +1391,7 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
                             ),
                           ),
                           Text(
-                            FinanceUiFormatters.formatCurrencyCents(
+                            FinanceUiFormatters.formatEtbCents(
                               totalUnassignedOutstanding,
                             ),
                             style: textTheme.titleSmall?.copyWith(

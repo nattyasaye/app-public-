@@ -216,6 +216,7 @@ void main() {
         subType: AccountSubType.bank,
         currencyCode: 'ETB',
         openingBalanceCents: 2000000,
+        openingBalanceDate: '2026-12-01',
       ),
     ]);
   }

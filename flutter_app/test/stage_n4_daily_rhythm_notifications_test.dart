@@ -1,9 +1,13 @@
+import 'dart:io';
+
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
 import 'package:personal_management_app/core/date/shared_date.dart';
 import 'package:personal_management_app/data/database/app_database.dart';
+import 'package:personal_management_app/data/database/raw_database_recovery_exporter.dart';
 import 'package:personal_management_app/domain/daily_rhythm/daily_rhythm_engine.dart';
 import 'package:personal_management_app/domain/daily_rhythm/daily_rhythm_models.dart';
 import 'package:personal_management_app/domain/daily_rhythm/daily_rhythm_notification_engine.dart';
@@ -509,8 +513,11 @@ void main() {
         (WidgetTester tester) async {
       final nowUtc = DateTime.utc(2026, 12, 7, 3, 0);
       final osStore = _FakeOsAlarmStore();
+      final tempDir = Directory.systemTemp.createTempSync('daywell_n4_');
+      final docsDir = Directory(p.join(tempDir.path, 'docs'))..createSync();
+      final supportDir = Directory(p.join(tempDir.path, 'support'))
+        ..createSync();
       final db = AppDatabase(NativeDatabase.memory());
-      await db.ensureInitialized();
 
       final service = osStore.buildService(
         nowUtcProvider: () => nowUtc,
@@ -518,18 +525,41 @@ void main() {
       );
       final state = AppStateManager(
         db: db,
+        recoveryExporter: RawDatabaseRecoveryExporter(
+          documentsDirProvider: () async => docsDir,
+          supportDirProvider: () async => supportDir,
+        ),
         notificationService: service,
         nowUtcProvider: () => nowUtc,
       );
+      await tester.runAsync(() async {
+        await db.ensureInitialized();
+        await state.initialize();
+      });
       final shell = DaywellShellController();
       shell.selectTab(DaywellTabId.finance);
+      addTearDown(() async {
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+        service.dispose();
+        shell.dispose();
+        try {
+          if (!state.isDisposed) {
+            await tester.runAsync(
+              () => state.disposeAsync().timeout(const Duration(seconds: 10)),
+            );
+          }
+        } finally {
+          if (tempDir.existsSync()) {
+            tempDir.deleteSync(recursive: true);
+          }
+        }
+      });
 
       await tester.pumpWidget(
-        MaterialApp(
-          home: MainDaywellScreen(
-            stateManager: state,
-            shellController: shell,
-          ),
+        DaywellApp(
+          stateManager: state,
+          shellController: shell,
         ),
       );
       await tester.pumpAndSettle();
@@ -547,9 +577,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(shell.currentTab, DaywellTabId.today);
       expect(shell.hasSecondaryRoute, isFalse);
-
-      await state.disposeAsync();
-      shell.dispose();
+      expect(tester.takeException(), isNull);
     });
   });
 }

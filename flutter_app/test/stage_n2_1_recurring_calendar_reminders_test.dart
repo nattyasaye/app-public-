@@ -126,7 +126,7 @@ void main() {
       expect(
           dailySpecs.first.notificationKey, 'cal-evt-evt-daily-1-2026-12-01');
       expect(dailySpecs.last.notificationKey, 'cal-evt-evt-daily-1-2026-12-14');
-      expect(dailySpecs.first.body, contains('Dec 1'));
+      expect(dailySpecs.first.body, contains('Dec 01'));
       expect(dailySpecs.last.body, contains('Dec 14'));
 
       // 2. Weekly rolling window (12 weeks)
