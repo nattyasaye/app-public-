@@ -201,9 +201,10 @@ void main() {
             SmsSplitAllocationModel(
               id: 's1',
               type: SmsSplitAllocationType.personalExpense,
-              amountCents: 100000,
+              amountCents: 100575,
               categoryId: 'cat-food',
               description: 'My groceries',
+              feeAssigned: true,
             ),
             SmsSplitAllocationModel(
               id: 's2',
@@ -242,21 +243,34 @@ void main() {
             description: 'Group supermarket run',
             splitAllocations: splitRows,
           );
-          expect(approved.entry.entryType, EntryType.splitExpense);
+          expect(approved.entry.entryType, EntryType.standard);
+          expect(approved.entry.id, endsWith('-p1'));
           expect(approved.draft.status, SmsDraftStatus.approved);
+          expect(approved.draft.allApprovedEntryIds.length, 3);
           expect(approved.draft.principalCents, draft.principalCents);
           expect(approved.draft.rawSmsText, rawSms);
 
-          // Single credit posting on CBE account
+          final approvedIds = approved.draft.allApprovedEntryIds.toSet();
+          final allEntries = await f.repo.getJournalEntries();
+          final createdEntries = allEntries
+              .where((e) => approvedIds.contains(e.id))
+              .toList(growable: false);
+          expect(createdEntries.length, 3);
+
+          // Each independent transaction posts its own credit on CBE summing to total bank deduction
           final postings = await f.repo.getPostings();
-          final entryPostings =
-              postings.where((p) => p.entryId == approved.entry.id).toList();
-          final bankCredits =
-              entryPostings.where((p) => p.accountId == f.cbe.id).toList();
-          expect(bankCredits.length, 1);
-          expect(bankCredits.first.direction, PostingDirection.credit);
+          final entryPostings = postings
+              .where((p) => approvedIds.contains(p.entryId))
+              .toList(growable: false);
+          final bankCredits = entryPostings
+              .where((p) => p.accountId == f.cbe.id)
+              .toList(growable: false);
+          expect(bankCredits.length, 3);
+          for (final credit in bankCredits) {
+            expect(credit.direction, PostingDirection.credit);
+          }
           expect(
-            bankCredits.first.amountCents,
+            bankCredits.fold<int>(0, (sum, p) => sum + p.amountCents),
             draft.principalCents + draft.totalFeesCents,
           );
 
@@ -369,9 +383,10 @@ void main() {
             SmsSplitAllocationModel(
               id: 'm1',
               type: SmsSplitAllocationType.personalExpense,
-              amountCents: 150000,
+              amountCents: 150575,
               categoryId: 'cat-food',
               description: 'Group dinner',
+              feeAssigned: true,
             ),
             SmsSplitAllocationModel(
               id: 'm2',
@@ -400,10 +415,19 @@ void main() {
             splitAllocations: allocations,
           );
 
-          final entryPostings = (await f.repo.getPostings())
-              .where((p) => p.entryId == approved.entry.id)
+          final approvedIds = approved.draft.allApprovedEntryIds.toSet();
+          expect(approvedIds.length, 3);
+          final allPostings = await f.repo.getPostings();
+          final entryPostings = allPostings
+              .where((p) => approvedIds.contains(p.entryId))
               .toList(growable: false);
-          DoubleEntryEngine.validateBalancedEntry(entryPostings);
+          for (final entryId in approvedIds) {
+            DoubleEntryEngine.validateBalancedEntry(
+              entryPostings
+                  .where((p) => p.entryId == entryId)
+                  .toList(growable: false),
+            );
+          }
 
           final totalDebits = entryPostings
               .where((p) => p.direction == PostingDirection.debit)
@@ -419,8 +443,9 @@ void main() {
           final saraDebt = debts.firstWhere((d) => d.partyId == f.sara.id);
           final dawitDebt = debts.firstWhere((d) => d.partyId == f.dawit.id);
           expect(saraDebt.id, isNot(dawitDebt.id));
-          expect(saraDebt.originEntryId, approved.entry.id);
-          expect(dawitDebt.originEntryId, approved.entry.id);
+          expect(saraDebt.originEntryId, endsWith('-p2'));
+          expect(dawitDebt.originEntryId, endsWith('-p3'));
+          expect(saraDebt.originEntryId, isNot(dawitDebt.originEntryId));
           expect(saraDebt.principalCents, 180000);
           expect(saraDebt.outstandingCents, 180000);
           expect(saraDebt.dueDate, '2026-04-20');
@@ -474,9 +499,10 @@ void main() {
             SmsSplitAllocationModel(
               id: 'p1',
               type: SmsSplitAllocationType.personalExpense,
-              amountCents: 70000,
+              amountCents: 70575,
               categoryId: 'cat-food',
               description: 'Lunch',
+              feeAssigned: true,
             ),
             SmsSplitAllocationModel(
               id: 'p2',
@@ -510,7 +536,11 @@ void main() {
             splitAllocations: allocations,
           );
           expect(entry, isNotNull);
-          expect(entry!.entryType, EntryType.splitExpense);
+          expect(entry!.entryType, EntryType.standard);
+          final approvedDraft = controller.state.smsDrafts
+              .firstWhere((d) => d.id == draft.id);
+          final approvedIds = approvedDraft.allApprovedEntryIds.toSet();
+          expect(approvedIds.length, 4);
 
           final aprilStart = CalendarDate(year: 2026, month: 4, day: 1);
           final aprilEnd = CalendarDate(year: 2026, month: 4, day: 30);
@@ -533,7 +563,7 @@ void main() {
           );
 
           final entryPostings = controller.state.postings
-              .where((p) => p.entryId == entry.id)
+              .where((p) => approvedIds.contains(p.entryId))
               .toList(growable: false);
           final feePostings = entryPostings
               .where(
@@ -543,6 +573,7 @@ void main() {
               )
               .toList(growable: false);
           expect(feePostings.length, 1);
+          expect(feePostings.single.entryId, entry.id);
           expect(feePostings.single.amountCents, 575);
           expect(feePostings.single.note, contains('Service charge'));
 
@@ -780,16 +811,18 @@ void main() {
             ],
           );
           expect(approvedEntry, isNotNull);
-          expect(approvedEntry!.entryType, EntryType.splitExpense);
+          expect(approvedEntry!.entryType, EntryType.standard);
           expect(controller.state.errorMessage, isNull);
           expect(controller.state.debts.length, 1);
           expect(controller.state.totalReceivablesCents, 90000);
           expect(controller.state.liquidCashCents, 1500000 - 150000);
+          final approvedDraft = controller.state.smsDrafts
+              .firstWhere((d) => d.id == draft.id);
+          expect(approvedDraft.status, SmsDraftStatus.approved);
+          expect(approvedDraft.allApprovedEntryIds.length, 2);
           expect(
-            controller.state.smsDrafts
-                .firstWhere((d) => d.id == draft.id)
-                .status,
-            SmsDraftStatus.approved,
+            controller.state.journalEntries.length,
+            entriesBeforeInvalid + 2,
           );
 
           final unassigned = controller.state.debts.single;
@@ -1107,7 +1140,9 @@ void main() {
 
         Finder portionCard(int portionNumber) => find
             .ancestor(
-              of: find.text('Portion $portionNumber'),
+              of: find.textContaining(
+                RegExp('^Portion $portionNumber(?:\\s|·|\$)'),
+              ),
               matching: find.byType(DaywellCard),
             )
             .first;
@@ -1166,14 +1201,25 @@ void main() {
         await scrollToAndTap(find.text('Edit'));
         await scrollToAndTap(find.text('Split transaction'));
 
-        expect(find.text('Split portions (1)'), findsOneWidget);
-        expect(find.text('Original: 3,000.00 ETB'), findsOneWidget);
-        expect(find.text('Allocated: 3,000.00 ETB'), findsOneWidget);
+        expect(find.text('Split portions (2)'), findsOneWidget);
+        expect(find.text('Portion 2 · Auto remainder'), findsOneWidget);
+        expect(find.text('Total: 3,005.75 ETB'), findsOneWidget);
+        expect(find.text('Allocated: 3,005.75 ETB'), findsOneWidget);
         expect(find.text('Remaining: 0.00 ETB'), findsOneWidget);
 
+        // Editing Portion 1 automatically recalculates Portion 2 remainder.
+        await enterPortionField(1, 'Amount (ETB)', '705.75');
+        expect(find.text('Allocated: 3,005.75 ETB'), findsOneWidget);
+        expect(find.text('Remaining: 0.00 ETB'), findsOneWidget);
+        final autoRemainderField = tester.widget<TextFormField>(
+          find.descendant(
+            of: portionCard(2),
+            matching: find.byType(TextFormField),
+          ).first,
+        );
+        expect(autoRemainderField.controller?.text ?? autoRemainderField.initialValue, '2300.00');
+
         // Add portions and verify Remove control works cleanly.
-        await scrollToAndTap(find.text('+ Add portion'));
-        expect(find.text('Split portions (2)'), findsOneWidget);
         await scrollToAndTap(find.text('+ Add portion'));
         expect(find.text('Split portions (3)'), findsOneWidget);
         final removePortion3 = find.descendant(
@@ -1182,7 +1228,7 @@ void main() {
         );
         await scrollToAndTap(removePortion3);
         expect(find.text('Split portions (2)'), findsOneWidget);
-        expect(find.text('Portion 3'), findsNothing);
+        expect(find.textContaining(RegExp('^Portion 3(?:\\s|·|\$)')), findsNothing);
 
         // Add portions 3..5 to cover multiple personal categories + assigned/new/unassigned receivables.
         await scrollToAndTap(find.text('+ Add portion'));
@@ -1197,15 +1243,14 @@ void main() {
           scrollable: find.byType(Scrollable).first,
         );
 
-        // Portion 1: Personal expense -> Food (700.00 ETB)
-        await enterPortionField(1, 'Amount (ETB)', '700.00');
+        // Portion 1: Personal expense -> Food (705.75 ETB including 5.75 fee = 700.00 net expense)
         await selectPortionDropdown<String>(1, 'Category', 'Food');
-        await enterPortionField(1, 'Portion note (optional)', 'Groceries');
+        await enterPortionField(1, 'Description (optional)', 'Groceries');
 
         // Portion 2: Personal expense -> Transport (300.00 ETB)
         await enterPortionField(2, 'Amount (ETB)', '300.00');
         await selectPortionDropdown<String>(2, 'Category', 'Transport');
-        await enterPortionField(2, 'Portion note (optional)', 'Taxi');
+        await enterPortionField(2, 'Description (optional)', 'Taxi');
 
         // Portion 3: Receivable -> Existing person Sara + Due date 2026-04-18 (800.00 ETB)
         await selectPortionDropdown<SmsSplitAllocationType>(
@@ -1242,7 +1287,7 @@ void main() {
           ),
           findsOneWidget,
         );
-        await enterPortionField(3, 'Portion note (optional)', 'Sara lunch');
+        await enterPortionField(3, 'Description (optional)', 'Sara lunch');
 
         // Portion 4: Receivable -> Inline "+ New person" flow creating Mekdes (700.00 ETB)
         await selectPortionDropdown<SmsSplitAllocationType>(
@@ -1283,7 +1328,7 @@ void main() {
           ),
           findsWidgets,
         );
-        await enterPortionField(4, 'Portion note (optional)', 'Mekdes coffee');
+        await enterPortionField(4, 'Description (optional)', 'Mekdes coffee');
 
         // Portion 5: Unassigned receivable with intentionally short amount first -> 400.00 ETB
         await selectPortionDropdown<SmsSplitAllocationType>(
@@ -1294,7 +1339,7 @@ void main() {
         await enterPortionField(5, 'Amount (ETB)', '400.00');
         await enterPortionField(
           5,
-          'Portion note (optional)',
+          'Description (optional)',
           'Office supplies (TBD)',
         );
         expect(
@@ -1305,14 +1350,14 @@ void main() {
           findsOneWidget,
         );
 
-        // Verify live Original/Allocated/Remaining badges and disabled Save & Approve on invalid sum.
+        // Verify live Total/Allocated/Remaining badges and disabled Save & Approve on invalid sum.
         await tester.scrollUntilVisible(
-          find.text('Allocated: 2,900.00 ETB'),
+          find.text('Allocated: 2,905.75 ETB'),
           -200,
           scrollable: find.byType(Scrollable).first,
         );
-        expect(find.text('Original: 3,000.00 ETB'), findsOneWidget);
-        expect(find.text('Allocated: 2,900.00 ETB'), findsOneWidget);
+        expect(find.text('Total: 3,005.75 ETB'), findsOneWidget);
+        expect(find.text('Allocated: 2,905.75 ETB'), findsOneWidget);
         expect(find.text('Remaining: 100.00 ETB'), findsOneWidget);
 
         await tester.scrollUntilVisible(
@@ -1320,7 +1365,10 @@ void main() {
           200,
           scrollable: find.byType(Scrollable).first,
         );
-        expect(find.textContaining('remaining 100.00 ETB'), findsOneWidget);
+        expect(
+          find.textContaining('Remaining ETB 100.00 must be allocated'),
+          findsOneWidget,
+        );
         final disabledApproveBtn = tester.widget<FilledButton>(
           find.ancestor(
             of: find.text('Save & Approve'),
@@ -1329,14 +1377,14 @@ void main() {
         );
         expect(disabledApproveBtn.onPressed, isNull);
 
-        // Fix Portion 5 to 500.00 ETB -> exact 3,000.00 ETB allocation.
+        // Fix Portion 5 to 500.00 ETB -> exact 3,005.75 ETB allocation.
         await enterPortionField(5, 'Amount (ETB)', '500.00');
         await tester.scrollUntilVisible(
-          find.text('Allocated: 3,000.00 ETB'),
+          find.text('Allocated: 3,005.75 ETB'),
           -200,
           scrollable: find.byType(Scrollable).first,
         );
-        expect(find.text('Allocated: 3,000.00 ETB'), findsOneWidget);
+        expect(find.text('Allocated: 3,005.75 ETB'), findsOneWidget);
         expect(find.text('Remaining: 0.00 ETB'), findsOneWidget);
 
         await tester.scrollUntilVisible(
@@ -1366,35 +1414,33 @@ void main() {
         final savedSplit =
             controller.state.smsDrafts.single.reviewedSplitAllocations!;
         expect(savedSplit[0].categoryId, 'cat-food');
+        expect(savedSplit[0].feeAssigned, isTrue);
         expect(savedSplit[1].categoryId, 'cat-transport');
         expect(savedSplit[2].dueDate, '2026-04-18');
         expect(savedSplit[3].partyId, isNotNull);
         expect(savedSplit[4].partyId, isNull);
         expect(savedSplit[4].description, 'Office supplies (TBD)');
 
-        // Reopen Edit and Save & Approve to post valid split exactly once.
+        // Reopen Edit and Save & Approve to post 5 independent transactions exactly once.
         await scrollToAndTap(find.text('Edit'));
         expect(find.text('Split portions (5)'), findsOneWidget);
         await scrollToAndTap(find.text('Save & Approve'));
         await pumpUntil(
           () =>
               controller.state.journalEntries.length ==
-                  baselineEntryCount + 1 &&
+                  baselineEntryCount + 5 &&
               controller.state.smsDrafts.single.status ==
                   SmsDraftStatus.approved,
-          reason: 'Save & Approve did not post the split entry.',
+          reason: 'Save & Approve did not post the 5 independent split entries.',
         );
 
-        expect(controller.state.journalEntries.length, baselineEntryCount + 1);
-        final postedEntry = controller.state.journalEntries
-            .firstWhere((e) => e.entryType == EntryType.splitExpense);
+        expect(controller.state.journalEntries.length, baselineEntryCount + 5);
+        final approvedIds = controller.state.smsDrafts.single.allApprovedEntryIds;
+        expect(approvedIds.length, 5);
         expect(controller.state.debts.length, 3);
-        expect(
-          controller.state.debts
-              .where((d) => d.originEntryId == postedEntry.id)
-              .length,
-          3,
-        );
+        expect(controller.state.debts[0].originEntryId, approvedIds[2]);
+        expect(controller.state.debts[1].originEntryId, approvedIds[3]);
+        expect(controller.state.debts[2].originEntryId, approvedIds[4]);
         final unassignedDebt = controller.state.debts
             .firstWhere((d) => d.isUnassignedReceivable);
         expect(unassignedDebt.principalCents, 50000);
@@ -1759,8 +1805,9 @@ void main() {
               SmsSplitAllocationModel(
                 id: 'p1',
                 type: SmsSplitAllocationType.personalExpense,
-                amountCents: 12000,
+                amountCents: 12100,
                 categoryId: 'cat-food',
+                feeAssigned: true,
               ),
               SmsSplitAllocationModel(
                 id: 'r1',
@@ -1773,16 +1820,33 @@ void main() {
           );
           expect(entry, isNotNull);
 
+          final approvedIds = controller.state.smsDrafts
+              .firstWhere((d) => d.id == draft.id)
+              .allApprovedEntryIds
+              .toSet();
+          expect(approvedIds.length, 2);
+
           final entryPostings = controller.state.postings
-              .where((p) => p.entryId == entry!.id)
+              .where((p) => approvedIds.contains(p.entryId))
               .toList(growable: false);
-          DoubleEntryEngine.validateBalancedEntry(entryPostings);
+          for (final id in approvedIds) {
+            DoubleEntryEngine.validateBalancedEntry(
+              entryPostings
+                  .where((p) => p.entryId == id)
+                  .toList(growable: false),
+            );
+          }
 
           final bankCredits =
               entryPostings.where((p) => p.accountId == f.cbe.id).toList();
-          expect(bankCredits.length, 1);
-          expect(bankCredits.single.direction, PostingDirection.credit);
-          expect(bankCredits.single.amountCents, 20100);
+          expect(bankCredits.length, 2);
+          for (final c in bankCredits) {
+            expect(c.direction, PostingDirection.credit);
+          }
+          expect(
+            bankCredits.fold<int>(0, (sum, p) => sum + p.amountCents),
+            20100,
+          );
 
           final spend = controller.state.categorySpendForMonth('2026-04');
           expect(spend['cat-food'], 12000);
@@ -1862,6 +1926,485 @@ void main() {
         expect(editedFee.principalCents, 19800);
         expect(editedFee.feeCents, 200);
         expect(editedFee.totalOutflowCents, 20000);
+      },
+    );
+  });
+
+  group('SMS Splitting Rework: Auto-Allocation, Independent Transactions, Single Fee Assignment & Lifecycle', () {
+    Future<
+        ({
+          AppDatabase db,
+          DriftFinanceRepository repo,
+          AccountModel cbe,
+          AccountModel telebirr,
+          PartyModel sara,
+          PartyModel dawit,
+        })> createReworkFixture() async {
+      final db = AppDatabase(NativeDatabase.memory());
+      final repo = DriftFinanceRepository(db);
+      final cbe = AccountModel(
+        id: 'acc-cbe',
+        name: 'CBE Main',
+        type: AccountType.asset,
+        subType: AccountSubType.bank,
+        currencyCode: 'ETB',
+        openingBalanceCents: 1000000,
+      );
+      final telebirr = AccountModel(
+        id: 'acc-telebirr',
+        name: 'Telebirr',
+        type: AccountType.asset,
+        subType: AccountSubType.mobileMoney,
+        currencyCode: 'ETB',
+        openingBalanceCents: 500000,
+      );
+      await repo.completeFinanceSetup([cbe, telebirr]);
+      final sara = await repo.createParty(
+        PartyModel(id: 'party-sara', name: 'Sara'),
+      );
+      final dawit = await repo.createParty(
+        PartyModel(id: 'party-dawit', name: 'Dawit'),
+      );
+      return (
+        db: db,
+        repo: repo,
+        cbe: cbe,
+        telebirr: telebirr,
+        sara: sara,
+        dawit: dawit,
+      );
+    }
+
+    test(
+      'auto-initializes 2 portions (full amount + 0), auto-recalculates final remainder, handles add/remove safely, and preserves manual final-portion override',
+      () {
+        final initial = FinanceSmsParsers.initializeSmsSplitAllocations(
+          totalAmountCents: 20100,
+          defaultCategoryId: 'cat-food',
+          defaultOccurrenceDate: '2026-12-06',
+          feeCents: 100,
+        );
+        expect(initial.length, 2);
+        expect(initial[0].amountCents, 20100);
+        expect(initial[0].feeAssigned, isTrue);
+        expect(initial[1].amountCents, 0);
+        expect(initial[1].feeAssigned, isFalse);
+
+        // Editing portion 1 to 121.00 auto-recalculates portion 2 to 80.00.
+        final step1 = FinanceSmsParsers.recalculateSplitPortionsOnAmountEdit(
+          allocations: initial,
+          editedIndex: 0,
+          newAmountCents: 12100,
+          targetTotalCents: 20100,
+          finalPortionManualOverride: false,
+        );
+        expect(step1.finalPortionManualOverride, isFalse);
+        expect(step1.allocations[0].amountCents, 12100);
+        expect(step1.allocations[1].amountCents, 8000);
+
+        // Adding Portion 3 starts at remaining (0); editing Portion 2 -> Portion 3 absorbs remainder.
+        final step2 = FinanceSmsParsers.addSmsSplitPortion(
+          allocations: step1.allocations,
+          targetTotalCents: 20100,
+          defaultCategoryId: 'cat-transport',
+          defaultOccurrenceDate: '2026-12-06',
+          feeCents: 100,
+        );
+        expect(step2.allocations.length, 3);
+        expect(step2.allocations[2].amountCents, 0);
+        expect(step2.finalPortionManualOverride, isFalse);
+
+        final step3 = FinanceSmsParsers.recalculateSplitPortionsOnAmountEdit(
+          allocations: step2.allocations,
+          editedIndex: 1,
+          newAmountCents: 4000,
+          targetTotalCents: 20100,
+          finalPortionManualOverride: step2.finalPortionManualOverride,
+        );
+        expect(step3.allocations[2].amountCents, 4000);
+
+        // Removing Portion 2 triggers safe recalculation on final Portion.
+        final step4 = FinanceSmsParsers.removeSmsSplitPortion(
+          allocations: step3.allocations,
+          index: 1,
+          targetTotalCents: 20100,
+          finalPortionManualOverride: step3.finalPortionManualOverride,
+          feeCents: 100,
+        );
+        expect(step4.allocations.length, 2);
+        expect(step4.allocations[1].amountCents, 8000);
+
+        // Explicit edit to final portion engages manual override and prevents silent overwrite.
+        final manualFinal = FinanceSmsParsers.recalculateSplitPortionsOnAmountEdit(
+          allocations: step4.allocations,
+          editedIndex: 1,
+          newAmountCents: 6500,
+          targetTotalCents: 20100,
+          finalPortionManualOverride: false,
+        );
+        expect(manualFinal.finalPortionManualOverride, isTrue);
+
+        final afterEarlierEdit =
+            FinanceSmsParsers.recalculateSplitPortionsOnAmountEdit(
+          allocations: manualFinal.allocations,
+          editedIndex: 0,
+          newAmountCents: 10100,
+          targetTotalCents: 20100,
+          finalPortionManualOverride: manualFinal.finalPortionManualOverride,
+        );
+        expect(afterEarlierEdit.allocations[1].amountCents, 6500);
+        final mismatch = FinanceSmsParsers.validateSmsSplitAllocations(
+          originalCents: 20100,
+          feeCents: 100,
+          allocations: afterEarlierEdit.allocations,
+        );
+        expect(mismatch.isValid, isFalse);
+        expect(mismatch.remainingCents, 3500);
+      },
+    );
+
+    test(
+      'rejects invalid single-fee assignments, missing/duplicate fees, and invalid transfer targets',
+      () {
+        final accounts = [
+          AccountModel(
+            id: 'acc-cbe',
+            name: 'CBE Main',
+            type: AccountType.asset,
+            subType: AccountSubType.bank,
+            currencyCode: 'ETB',
+          ),
+          AccountModel(
+            id: 'acc-telebirr',
+            name: 'Telebirr',
+            type: AccountType.asset,
+            subType: AccountSubType.mobileMoney,
+            currencyCode: 'ETB',
+          ),
+          AccountModel(
+            id: 'acc-usd',
+            name: 'USD Old',
+            type: AccountType.asset,
+            subType: AccountSubType.bank,
+            currencyCode: 'USD',
+          ),
+        ];
+
+        final noFeeFlag = FinanceSmsParsers.validateSmsSplitAllocations(
+          originalCents: 20100,
+          feeCents: 100,
+          sourceAccountId: 'acc-cbe',
+          accounts: accounts,
+          allocations: const [
+            SmsSplitAllocationModel(
+              id: 'a1',
+              type: SmsSplitAllocationType.personalExpense,
+              amountCents: 12100,
+              categoryId: 'cat-food',
+            ),
+            SmsSplitAllocationModel(
+              id: 'a2',
+              type: SmsSplitAllocationType.receivable,
+              amountCents: 8000,
+            ),
+          ],
+        );
+        expect(noFeeFlag.isValid, isFalse);
+
+        final multipleFeeFlags = FinanceSmsParsers.validateSmsSplitAllocations(
+          originalCents: 20100,
+          feeCents: 100,
+          sourceAccountId: 'acc-cbe',
+          accounts: accounts,
+          allocations: const [
+            SmsSplitAllocationModel(
+              id: 'a1',
+              type: SmsSplitAllocationType.personalExpense,
+              amountCents: 12100,
+              categoryId: 'cat-food',
+              feeAssigned: true,
+            ),
+            SmsSplitAllocationModel(
+              id: 'a2',
+              type: SmsSplitAllocationType.receivable,
+              amountCents: 8000,
+              feeAssigned: true,
+            ),
+          ],
+        );
+        expect(multipleFeeFlags.isValid, isFalse);
+
+        final feeExceedsPortion = FinanceSmsParsers.validateSmsSplitAllocations(
+          originalCents: 20100,
+          feeCents: 100,
+          sourceAccountId: 'acc-cbe',
+          accounts: accounts,
+          allocations: const [
+            SmsSplitAllocationModel(
+              id: 'a1',
+              type: SmsSplitAllocationType.personalExpense,
+              amountCents: 100,
+              categoryId: 'cat-food',
+              feeAssigned: true,
+            ),
+            SmsSplitAllocationModel(
+              id: 'a2',
+              type: SmsSplitAllocationType.receivable,
+              amountCents: 20000,
+            ),
+          ],
+        );
+        expect(feeExceedsPortion.isValid, isFalse);
+
+        final sameSourceTransfer = FinanceSmsParsers.validateSmsSplitAllocations(
+          originalCents: 20100,
+          feeCents: 100,
+          sourceAccountId: 'acc-cbe',
+          accounts: accounts,
+          allocations: const [
+            SmsSplitAllocationModel(
+              id: 'a1',
+              type: SmsSplitAllocationType.personalExpense,
+              amountCents: 12100,
+              categoryId: 'cat-food',
+              feeAssigned: true,
+            ),
+            SmsSplitAllocationModel(
+              id: 'a2',
+              type: SmsSplitAllocationType.transfer,
+              amountCents: 8000,
+              destinationAccountId: 'acc-cbe',
+            ),
+          ],
+        );
+        expect(sameSourceTransfer.isValid, isFalse);
+
+        final nonEtbTransfer = FinanceSmsParsers.validateSmsSplitAllocations(
+          originalCents: 20100,
+          feeCents: 100,
+          sourceAccountId: 'acc-cbe',
+          accounts: accounts,
+          allocations: const [
+            SmsSplitAllocationModel(
+              id: 'a1',
+              type: SmsSplitAllocationType.personalExpense,
+              amountCents: 12100,
+              categoryId: 'cat-food',
+              feeAssigned: true,
+            ),
+            SmsSplitAllocationModel(
+              id: 'a2',
+              type: SmsSplitAllocationType.transfer,
+              amountCents: 8000,
+              destinationAccountId: 'acc-usd',
+            ),
+          ],
+        );
+        expect(nonEtbTransfer.isValid, isFalse);
+      },
+    );
+
+    test(
+      'creates genuinely independent multi-type, multi-date transactions with single-portion fee on transfer/receivable and supports independent edit, void, restore, and settlement',
+      () async {
+        final f = await createReworkFixture();
+        final controller = FinanceController(repository: f.repo);
+        try {
+          await controller.loadAll();
+
+          const rawSms =
+              'Dear Customer, your Account 1000****4567 has been debited with ETB 200.00. '
+              'Service charge of ETB 1.00. Total amount deducted: ETB 201.00. Ref FT26120REWORK1.';
+          final batch = await controller.importSmsMessages(
+            rawMessages: const [rawSms],
+            providerHint: SmsProvider.cbe,
+            receivedAtUtc: DateTime.utc(2026, 12, 6, 10, 0),
+          );
+          final draft = batch!.importedDrafts.single;
+
+          // 4 independent portions:
+          // p1: personalExpense (Dec 6, Food, ETB 100)
+          // p2: personalExpense (Dec 7, Transport, ETB 40)
+          // p3: receivable -> Sara (Dec 8, due Dec 20, ETB 35)
+          // p4: transfer -> Telebirr carrying ETB 1 fee (Dec 9, gross ETB 26 => net transfer ETB 25 + ETB 1 personal fee)
+          final firstEntry = await controller.approveSmsDraft(
+            draftId: draft.id,
+            finalType: SmsSuggestedTransactionType.expense,
+            accountId: f.cbe.id,
+            occurrenceDate: CalendarDate(year: 2026, month: 12, day: 6),
+            movementDate: CalendarDate(year: 2026, month: 12, day: 6),
+            description: 'Original bank debit',
+            splitAllocations: const [
+              SmsSplitAllocationModel(
+                id: 'p1',
+                type: SmsSplitAllocationType.personalExpense,
+                amountCents: 10000,
+                occurrenceDate: '2026-12-06',
+                categoryId: 'cat-food',
+                description: 'Market groceries',
+              ),
+              SmsSplitAllocationModel(
+                id: 'p2',
+                type: SmsSplitAllocationType.personalExpense,
+                amountCents: 4000,
+                occurrenceDate: '2026-12-07',
+                categoryId: 'cat-transport',
+                description: 'Taxi ride',
+              ),
+              SmsSplitAllocationModel(
+                id: 'p3',
+                type: SmsSplitAllocationType.receivable,
+                amountCents: 3500,
+                occurrenceDate: '2026-12-08',
+                partyId: 'party-sara',
+                dueDate: '2026-12-20',
+                description: 'Sara shared lunch',
+              ),
+              SmsSplitAllocationModel(
+                id: 'p4',
+                type: SmsSplitAllocationType.transfer,
+                amountCents: 2600,
+                occurrenceDate: '2026-12-09',
+                destinationAccountId: 'acc-telebirr',
+                description: 'Top-up Telebirr',
+                feeAssigned: true,
+              ),
+            ],
+          );
+          expect(firstEntry, isNotNull);
+
+          final approvedDraft = controller.state.smsDrafts
+              .firstWhere((d) => d.id == draft.id);
+          final ids = approvedDraft.allApprovedEntryIds;
+          expect(ids.length, 4);
+
+          final entries = [
+            for (final id in ids)
+              controller.state.journalEntries.firstWhere((e) => e.id == id),
+          ];
+          expect(
+            entries.map((e) => e.entryType).toList(),
+            [
+              EntryType.standard,
+              EntryType.standard,
+              EntryType.debtIssuance,
+              EntryType.transfer,
+            ],
+          );
+          expect(
+            entries.map((e) => e.occurrenceDate).toList(),
+            ['2026-12-06', '2026-12-07', '2026-12-08', '2026-12-09'],
+          );
+
+          // Transfer portion (-p4): Telebirr credited net 25.00, fee ETB 1.00 posted as cat-fees expense, CBE credited 26.00.
+          expect(
+            controller.state.getAccountBalanceCents(f.cbe),
+            1000000 - 20100,
+          );
+          expect(
+            controller.state.getAccountBalanceCents(f.telebirr),
+            500000 + 2500,
+          );
+
+          final saraDebt = controller.state.debts.single;
+          expect(saraDebt.originEntryId, ids[2]);
+          expect(saraDebt.principalCents, 3500);
+          expect(saraDebt.dueDate, '2026-12-20');
+
+          // Bank/asset postings preserve SMS movementDate (2026-12-06).
+          final bankPostings = controller.state.postings
+              .where(
+                (p) =>
+                    ids.contains(p.entryId) &&
+                    (p.accountId == f.cbe.id || p.accountId == f.telebirr.id),
+              )
+              .toList(growable: false);
+          expect(bankPostings.length, 5);
+          for (final p in bankPostings) {
+            expect(p.accountMovementDate, '2026-12-06');
+          }
+
+          // Edit (-p2) independently via correctJournalEntry: siblings -p1, -p3, -p4 remain active & untouched.
+          final replacementP2 = DoubleEntryEngine.buildDirectExpense(
+            entryId: '${ids[1]}-corr1',
+            paidAccountId: f.cbe.id,
+            categoryId: 'cat-utilities',
+            amountCents: 4500,
+            date: '2026-12-11',
+            movementDate: '2026-12-06',
+            description: 'Electric bill update',
+          );
+          final corrected = await controller.correctJournalEntry(
+            originalEntryId: ids[1],
+            replacementEntry: replacementP2['entry'] as JournalEntryModel,
+            replacementPostings: replacementP2['postings'] as List<PostingModel>,
+            correctionReason: 'Reclassified taxi to utilities',
+          );
+          expect(corrected, isNotNull);
+          expect(
+            controller.state.journalEntries
+                .firstWhere((e) => e.id == ids[1])
+                .isVoided,
+            isTrue,
+          );
+          expect(
+            controller.state.journalEntries
+                .firstWhere((e) => e.id == ids[0])
+                .isVoided,
+            isFalse,
+          );
+          expect(
+            controller.state.journalEntries
+                .firstWhere((e) => e.id == ids[2])
+                .isVoided,
+            isFalse,
+          );
+          expect(
+            controller.state.journalEntries
+                .firstWhere((e) => e.id == ids[3])
+                .isVoided,
+            isFalse,
+          );
+
+          // Void & restore (-p1) independently without affecting siblings.
+          await controller.voidJournalEntry(ids[0], 'Void portion 1 only');
+          expect(
+            controller.state.journalEntries
+                .firstWhere((e) => e.id == ids[0])
+                .isVoided,
+            isTrue,
+          );
+          expect(
+            controller.state.journalEntries
+                .firstWhere((e) => e.id == ids[3])
+                .isVoided,
+            isFalse,
+          );
+          await controller.unvoidJournalEntry(ids[0]);
+          expect(
+            controller.state.journalEntries
+                .firstWhere((e) => e.id == ids[0])
+                .isVoided,
+            isFalse,
+          );
+
+          // Settle (-p3) receivable independently.
+          await controller.recordDoubleEntrySettlement(
+            debt: saraDebt,
+            settlementAssetAccountId: f.telebirr.id,
+            allocatedCents: 2000,
+            settlementDate: '2026-12-12',
+            description: 'Sara partial repayment',
+          );
+          expect(controller.state.debts.single.outstandingCents, 1500);
+          expect(
+            controller.state.getAccountBalanceCents(f.telebirr),
+            500000 + 2500 + 2000,
+          );
+        } finally {
+          controller.dispose();
+          await f.db.close();
+        }
       },
     );
   });

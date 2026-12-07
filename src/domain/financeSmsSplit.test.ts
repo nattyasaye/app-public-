@@ -10,6 +10,7 @@ import {
   TransactionCategory,
   assignDebtParty,
   buildDebtSettlement,
+  buildDirectExpense,
   calculateAccountBalance,
   calculateAvailableToSpend,
   calculateLiquidCash,
@@ -20,12 +21,17 @@ import {
 import {
   FinanceSmsDraft,
   SmsSplitAllocation,
+  addSmsSplitPortion,
   buildApprovedSmsLedgerEntry,
   computeSmsFingerprint,
   effectiveDraftFeeCents,
   effectiveDraftPrincipalCents,
+  ensureDefaultSplitFeeAssignment,
   findDuplicateSmsDraft,
+  initializeSmsSplitAllocations,
   parseFinancialSmsMessage,
+  recalculateSplitPortionsOnAmountEdit,
+  removeSmsSplitPortion,
   resolveFeeIncludedBaseCents,
   resolveReviewedFeeAndPrincipal,
   shouldInitialFeeIncludedInSmsAmount,
@@ -37,6 +43,8 @@ import { SYSTEM_CONTROL_ACCOUNT_IDS } from './sharedFoundation';
 import {
   calculateAvailableToSpendBreakdownV7,
   calculateCanonicalCategorySpendV7,
+  correctJournalEntryV7,
+  unvoidJournalEntryGuardedV7,
   voidJournalEntryGuardedV7,
 } from './financeV7Engine';
 import { FinanceSmsService } from '../services/financeSmsService';
@@ -308,7 +316,7 @@ describe('Finance SMS Flexible Transaction Splitting & Optional Receivables', ()
     assert.equal(exact.remainingCents, 0);
   });
 
-  it('Example 1: splits single SMS across multiple personal expense categories with zero debts', () => {
+  it('Example 1: splits single SMS into independent personal expense transactions with zero debts', () => {
     const { accounts, openingEntries, openingPostings, categories, parties } = makeFixtures();
     const draft = makeExpenseDraft(250000);
     const allocations: SmsSplitAllocation[] = [
@@ -330,16 +338,33 @@ describe('Finance SMS Flexible Transaction Splitting & Optional Receivables', ()
       splitAllocations: allocations,
     });
 
-    assert.equal(built.entry.entryType, 'split_expense');
+    assert.equal(built.entries.length, 3);
+    assert.deepEqual(
+      built.entries.map((e) => e.id),
+      ['entry-sms-split-1-p1', 'entry-sms-split-1-p2', 'entry-sms-split-1-p3']
+    );
+    assert.ok(built.entries.every((e) => e.entryType === 'standard'));
+    assert.deepEqual(
+      built.entries.map((e) => e.description),
+      ['Groceries', 'Detergent', 'Vitamins']
+    );
     assert.equal(built.debts.length, 0);
-    assert.doesNotThrow(() => validateBalancedEntry(built.postings));
+    assert.equal(built.simpleTxs.length, 3);
+    for (const created of built.entries) {
+      assert.doesNotThrow(() =>
+        validateBalancedEntry(built.postings.filter((p) => p.entryId === created.id))
+      );
+    }
 
     const bankPostings = built.postings.filter((p) => p.accountId === 'acc-cbe');
-    assert.equal(bankPostings.length, 1);
-    assert.equal(bankPostings[0].direction, 'credit');
-    assert.equal(bankPostings[0].amountCents, 250000);
+    assert.equal(bankPostings.length, 3);
+    assert.ok(bankPostings.every((p) => p.direction === 'credit'));
+    assert.equal(
+      bankPostings.reduce((sum, p) => sum + p.amountCents, 0),
+      250000
+    );
 
-    const entries = [...openingEntries, built.entry];
+    const entries = [...openingEntries, ...built.entries];
     const postings = [...openingPostings, ...built.postings];
     const report = generateOccurrenceReport({
       entries,
@@ -356,11 +381,11 @@ describe('Finance SMS Flexible Transaction Splitting & Optional Receivables', ()
     );
   });
 
-  it('Example 2 & 3: mixed personal expenses + assigned and unassigned receivables with separate bank fee', () => {
+  it('Example 2 & 3: mixed personal expenses + assigned and unassigned receivables with fee assigned to one portion', () => {
     const { accounts, openingEntries, openingPostings, categories, parties } = makeFixtures();
     const draft = makeExpenseDraft(300000, { serviceFeeCents: 500, vatCents: 75 });
     const allocations: SmsSplitAllocation[] = [
-      { id: 'p1', type: 'personal_expense', amountCents: 100000, categoryId: 'cat-food', description: 'My groceries' },
+      { id: 'p1', type: 'personal_expense', amountCents: 100575, categoryId: 'cat-food', description: 'My groceries', feeAssigned: true },
       { id: 'p2', type: 'receivable', amountCents: 120000, partyId: 'party-sara', dueDate: '2026-04-20', description: 'Sara items' },
       { id: 'p3', type: 'receivable', amountCents: 80000, description: 'Office snack run (TBD)' },
     ];
@@ -379,22 +404,35 @@ describe('Finance SMS Flexible Transaction Splitting & Optional Receivables', ()
       splitAllocations: allocations,
     });
 
-    assert.doesNotThrow(() => validateBalancedEntry(built.postings));
+    assert.equal(built.entries.length, 3);
+    assert.equal(built.entries[0].entryType, 'standard');
+    assert.equal(built.entries[1].entryType, 'debt_issuance');
+    assert.equal(built.entries[2].entryType, 'debt_issuance');
+    for (const created of built.entries) {
+      assert.doesNotThrow(() =>
+        validateBalancedEntry(built.postings.filter((p) => p.entryId === created.id))
+      );
+    }
     assert.equal(built.debts.length, 2);
     const assigned = built.debts.find((d) => d.partyId === 'party-sara')!;
     const unassigned = built.debts.find((d) => !d.partyId)!;
     assert.equal(assigned.principalCents, 120000);
     assert.equal(assigned.dueDate, '2026-04-20');
+    assert.equal(assigned.originEntryId, 'entry-sms-split-2-p2');
     assert.equal(unassigned.partyId, undefined);
     assert.equal(unassigned.principalCents, 80000);
     assert.equal(unassigned.description, 'Office snack run (TBD)');
+    assert.equal(unassigned.originEntryId, 'entry-sms-split-2-p3');
     assert.equal(parties.length, 3);
 
     const bankCredits = built.postings.filter((p) => p.accountId === 'acc-cbe');
-    assert.equal(bankCredits.length, 1);
-    assert.equal(bankCredits[0].amountCents, 300575);
+    assert.equal(bankCredits.length, 3);
+    assert.equal(
+      bankCredits.reduce((sum, p) => sum + p.amountCents, 0),
+      300575
+    );
 
-    const entries = [...openingEntries, built.entry];
+    const entries = [...openingEntries, ...built.entries];
     const postings = [...openingPostings, ...built.postings];
 
     const report = generateOccurrenceReport({
@@ -427,6 +465,10 @@ describe('Finance SMS Flexible Transaction Splitting & Optional Receivables', ()
     assert.equal(built.updatedDraft.rawSmsText, draft.rawSmsText);
     assert.equal(built.updatedDraft.status, 'approved');
     assert.equal(built.updatedDraft.approvedEntryId, built.entry.id);
+    assert.deepEqual(
+      built.updatedDraft.approvedEntryIds,
+      ['entry-sms-split-2-p1', 'entry-sms-split-2-p2', 'entry-sms-split-2-p3']
+    );
   });
 
   it('Example 4: 100% unassigned receivable with partial repayment before assignment, void guard, later assignment, and full repayment after assignment', () => {
@@ -722,10 +764,10 @@ describe('Daywell Finance — Transfer Fee Allocation & Split Accounting', () =>
     return { ...base, categories };
   }
 
-  it('1. Records personal expense (ETB 120) + transfer fee (ETB 1) + friend receivable (ETB 80) as balanced single bank deduction without inflating receivable', () => {
+  it('1. Records personal expense (ETB 120) + transfer fee (ETB 1) + friend receivable (ETB 80) as independent balanced entries without inflating receivable', () => {
     const { accounts, openingEntries, openingPostings, categories, parties } = makeFeeTestFixtures();
 
-    // Case A: Additive fee on top of principal split (120 + 80 + 1 fee = ETB 201 total bank deduction)
+    // Case A: Additive fee on top of principal split (120 + 1 fee = 121 on p1; 80 on r1 => ETB 201 total bank deduction)
     const additiveDraft = makeExpenseDraft(20000, {
       id: 'draft-fee-201',
       serviceFeeCents: 100,
@@ -745,28 +787,38 @@ describe('Daywell Finance — Transfer Fee Allocation & Split Accounting', () =>
       categories,
       parties,
       splitAllocations: [
-        { id: 'p1', type: 'personal_expense', amountCents: 12000, categoryId: 'cat-food', description: 'My share' },
+        { id: 'p1', type: 'personal_expense', amountCents: 12100, categoryId: 'cat-food', description: 'My share', feeAssigned: true },
         { id: 'r1', type: 'receivable', amountCents: 8000, partyId: 'party-sara', description: 'Sara share' },
       ],
     });
 
-    assert.doesNotThrow(() => validateBalancedEntry(additiveBuilt.postings));
+    assert.equal(additiveBuilt.entries.length, 2);
+    for (const created of additiveBuilt.entries) {
+      assert.doesNotThrow(() =>
+        validateBalancedEntry(additiveBuilt.postings.filter((p) => p.entryId === created.id))
+      );
+    }
     const additiveBankCredits = additiveBuilt.postings.filter((p) => p.accountId === 'acc-cbe');
-    assert.equal(additiveBankCredits.length, 1);
-    assert.equal(additiveBankCredits[0].direction, 'credit');
-    assert.equal(additiveBankCredits[0].amountCents, 20100);
+    assert.equal(additiveBankCredits.length, 2);
+    assert.ok(additiveBankCredits.every((p) => p.direction === 'credit'));
+    assert.equal(
+      additiveBankCredits.reduce((sum, p) => sum + p.amountCents, 0),
+      20100
+    );
 
     const additiveFeePostings = additiveBuilt.postings.filter(
       (p) => p.accountId === SYSTEM_CONTROL_ACCOUNT_IDS.expense && p.categoryId === SMS_FEE_DEFAULT_CATEGORY_ID
     );
     assert.equal(additiveFeePostings.length, 1);
+    assert.equal(additiveFeePostings[0].entryId, 'entry-fee-201-p1');
     assert.equal(additiveFeePostings[0].amountCents, 100);
 
     assert.equal(additiveBuilt.debts.length, 1);
     assert.equal(additiveBuilt.debts[0].principalCents, 8000);
     assert.equal(additiveBuilt.debts[0].outstandingCents, 8000);
+    assert.equal(additiveBuilt.debts[0].originEntryId, 'entry-fee-201-p2');
 
-    const additiveEntries = [...openingEntries, additiveBuilt.entry];
+    const additiveEntries = [...openingEntries, ...additiveBuilt.entries];
     const additivePostings = [...openingPostings, ...additiveBuilt.postings];
     const additiveSpend = calculateCanonicalCategorySpendV7({
       entries: additiveEntries,
@@ -781,7 +833,7 @@ describe('Daywell Finance — Transfer Fee Allocation & Split Accounting', () =>
     assert.equal(additiveSpend.directSpendByCategoryId[SMS_FEE_DEFAULT_CATEGORY_ID], 100);
     assert.equal(additiveSpend.totalExpenseCents, 12100);
 
-    // Case B: Fee-inclusive ETB 200 total bank deduction (119 personal + 1 fee + 80 receivable = ETB 200)
+    // Case B: Fee-inclusive ETB 200 total bank deduction (119 personal + 1 fee = 120 on p1; 80 receivable on r1 => ETB 200)
     const parsedInclusive = parseFinancialSmsMessage(
       'You have transferred ETB 200.00 to Merchant (0911000001) on 12/04/2026 14:00:00. ' +
         'The service fee is ETB 1.00. Total paid is ETB 200.00. Your transaction number is TB26100INC1.',
@@ -806,14 +858,22 @@ describe('Daywell Finance — Transfer Fee Allocation & Split Accounting', () =>
       categories,
       parties,
       splitAllocations: [
-        { id: 'p1', type: 'personal_expense', amountCents: 11900, categoryId: 'cat-food' },
+        { id: 'p1', type: 'personal_expense', amountCents: 12000, categoryId: 'cat-food', feeAssigned: true },
         { id: 'r1', type: 'receivable', amountCents: 8000, partyId: 'party-sara' },
       ],
     });
-    assert.doesNotThrow(() => validateBalancedEntry(incBuilt.postings));
+    assert.equal(incBuilt.entries.length, 2);
+    for (const created of incBuilt.entries) {
+      assert.doesNotThrow(() =>
+        validateBalancedEntry(incBuilt.postings.filter((p) => p.entryId === created.id))
+      );
+    }
     const tbCredits = incBuilt.postings.filter((p) => p.accountId === 'acc-telebirr');
-    assert.equal(tbCredits.length, 1);
-    assert.equal(tbCredits[0].amountCents, 20000);
+    assert.equal(tbCredits.length, 2);
+    assert.equal(
+      tbCredits.reduce((sum, p) => sum + p.amountCents, 0),
+      20000
+    );
     assert.equal(incBuilt.debts[0].principalCents, 8000);
   });
 
@@ -837,21 +897,29 @@ describe('Daywell Finance — Transfer Fee Allocation & Split Accounting', () =>
       categories,
       parties,
       splitAllocations: [
-        { id: 'p1', type: 'personal_expense', amountCents: 10000, categoryId: 'cat-food' },
+        { id: 'p1', type: 'personal_expense', amountCents: 10345, categoryId: 'cat-food', feeAssigned: true },
         { id: 'p2', type: 'personal_expense', amountCents: 5000, categoryId: 'cat-home' },
         { id: 'r1', type: 'receivable', amountCents: 12000, partyId: 'party-sara', description: 'Sara share' },
         { id: 'r2', type: 'receivable', amountCents: 8000, description: 'Unassigned share' },
       ],
     });
-    assert.doesNotThrow(() => validateBalancedEntry(built.postings));
+    assert.equal(built.entries.length, 4);
+    for (const created of built.entries) {
+      assert.doesNotThrow(() =>
+        validateBalancedEntry(built.postings.filter((p) => p.entryId === created.id))
+      );
+    }
     const bankCredit = built.postings.filter((p) => p.accountId === 'acc-cbe');
-    assert.equal(bankCredit.length, 1);
-    assert.equal(bankCredit[0].amountCents, 35345);
+    assert.equal(bankCredit.length, 4);
+    assert.equal(
+      bankCredit.reduce((sum, p) => sum + p.amountCents, 0),
+      35345
+    );
     assert.equal(built.debts.length, 2);
     assert.equal(built.debts.find((d) => d.partyId === 'party-sara')?.principalCents, 12000);
     assert.equal(built.debts.find((d) => !d.partyId)?.principalCents, 8000);
 
-    // No-fee split unchanged
+    // No-fee split produces independent entries with zero fee postings
     const noFeeDraft = makeExpenseDraft(20000, { id: 'draft-nofee', serviceFeeCents: 0, vatCents: 0, totalAmountCents: 20000 });
     const noFeeBuilt = buildApprovedSmsLedgerEntry({
       entryId: 'entry-nofee',
@@ -868,8 +936,12 @@ describe('Daywell Finance — Transfer Fee Allocation & Split Accounting', () =>
         { id: 'r1', type: 'receivable', amountCents: 8000, partyId: 'party-sara' },
       ],
     });
+    assert.equal(noFeeBuilt.entries.length, 2);
     assert.equal(noFeeBuilt.postings.filter((p) => p.categoryId === SMS_FEE_DEFAULT_CATEGORY_ID).length, 0);
-    assert.equal(noFeeBuilt.postings.find((p) => p.accountId === 'acc-cbe')?.amountCents, 20000);
+    assert.equal(
+      noFeeBuilt.postings.filter((p) => p.accountId === 'acc-cbe').reduce((sum, p) => sum + p.amountCents, 0),
+      20000
+    );
     assert.equal(noFeeBuilt.debts[0].principalCents, 8000);
   });
 
@@ -921,7 +993,7 @@ describe('Daywell Finance — Transfer Fee Allocation & Split Accounting', () =>
     assert.equal(zeroFeeIncluded.feeCents, 0);
     assert.equal(zeroFeeIncluded.totalOutflowCents, 20000);
 
-    // Save draft review only (fee corrected to ETB 2.00 included in ETB 200.00 -> principal 198.00) => zero ledger entries posted
+    // Save draft review only (fee corrected to ETB 2.00 included in ETB 200.00 -> principal 198.00, gross bank outflow 200.00) => zero ledger entries posted
     const saved = FinanceSmsService.updateDraftReview({
       draftId: boaDraft.id,
       suggestedType: 'expense',
@@ -929,7 +1001,7 @@ describe('Daywell Finance — Transfer Fee Allocation & Split Accounting', () =>
       reviewedPrincipalCents: 19800,
       reviewedFeeCents: 200,
       reviewedSplitAllocations: [
-        { id: 's1', type: 'personal_expense', amountCents: 11800, categoryId: 'cat-food' },
+        { id: 's1', type: 'personal_expense', amountCents: 12000, categoryId: 'cat-food', feeAssigned: true },
         { id: 's2', type: 'receivable', amountCents: 8000, partyId: 'party-sara' },
       ],
     });
@@ -939,7 +1011,7 @@ describe('Daywell Finance — Transfer Fee Allocation & Split Accounting', () =>
     assert.equal(shouldInitialFeeIncludedInSmsAmount(savedDraft), true);
     assert.equal(openingEntries.length, 2);
 
-    // Save & Approve posts once with exact non-doubled total outflow (ETB 200.00)
+    // Save & Approve posts independent transactions once with exact non-doubled total outflow (ETB 200.00)
     const approved = FinanceSmsService.approveDraftAtomically({
       draftId: boaDraft.id,
       finalType: 'expense',
@@ -956,11 +1028,15 @@ describe('Daywell Finance — Transfer Fee Allocation & Split Accounting', () =>
       savingsGoals: [],
       splitAllocations: savedDraft.reviewedSplitAllocations,
     });
+    assert.equal(approved.result.entries.length, 2);
     const cbeCredit = approved.result.postings.filter((p) => p.accountId === 'acc-cbe');
-    assert.equal(cbeCredit.length, 1);
-    assert.equal(cbeCredit[0].amountCents, 20000);
+    assert.equal(cbeCredit.length, 2);
+    assert.equal(
+      cbeCredit.reduce((sum, p) => sum + p.amountCents, 0),
+      20000
+    );
     assert.equal(approved.debts[0].principalCents, 8000);
-    assert.equal(approved.entries.length, 3);
+    assert.equal(approved.entries.length, 4);
   });
 
   it('9, 10, 11 & 12. Verifies Available-to-Spend, expense reports, partial repayment of ETB 80 receivable, duplicate protection with overrides, and backup/restore preservation', () => {
@@ -983,11 +1059,11 @@ describe('Daywell Finance — Transfer Fee Allocation & Split Accounting', () =>
       categories,
       parties,
       splitAllocations: [
-        { id: 'p1', type: 'personal_expense', amountCents: 12000, categoryId: 'cat-food' },
+        { id: 'p1', type: 'personal_expense', amountCents: 12100, categoryId: 'cat-food', feeAssigned: true },
         { id: 'r1', type: 'receivable', amountCents: 8000, partyId: 'party-sara', description: 'Sara owed 80' },
       ],
     });
-    let entries = [...openingEntries, approved.entry];
+    let entries = [...openingEntries, ...approved.entries];
     let postings = [...openingPostings, ...approved.postings];
     let debts: Debt[] = [...approved.debts];
     const allocations: SettlementAllocation[] = [];
@@ -1154,11 +1230,447 @@ describe('Daywell Finance — Transfer Fee Allocation & Split Accounting', () =>
     assert.ok(importedBackup.state.postings);
     assert.ok(importedBackup.state.debts);
     const feePostingRestored = importedBackup.state.postings.find(
-      (p) => p.entryId === 'entry-e2e-fee' && p.categoryId === SMS_FEE_DEFAULT_CATEGORY_ID
+      (p) => p.entryId === 'entry-e2e-fee-p1' && p.categoryId === SMS_FEE_DEFAULT_CATEGORY_ID
     );
     assert.ok(feePostingRestored);
     assert.equal(feePostingRestored.amountCents, 100);
     assert.equal(importedBackup.state.debts[0].principalCents, 8000);
     assert.equal(importedBackup.state.debts[0].outstandingCents, 5000);
+  });
+});
+
+describe('Daywell Finance — SMS Splitting Rework: Auto-Allocation, Independent Transactions, Single Fee Assignment & Lifecycle', () => {
+  function makeReworkFixtures() {
+    const base = makeFixtures();
+    const categories: TransactionCategory[] = [
+      ...base.categories.filter((c) => c.id !== 'cat-fee'),
+      { id: 'cat-transport', name: 'Transport', type: 'expense', colorHex: '#0F766E', isDefault: true, isArchived: false },
+      { id: SMS_FEE_DEFAULT_CATEGORY_ID, name: 'Financial Fees', type: 'expense', colorHex: '#64748B', isDefault: true, isArchived: false },
+    ];
+    return { ...base, categories };
+  }
+
+  it('auto-initializes 2 portions (full amount + 0), auto-recalculates final remainder, handles add/remove safely, and preserves manual final-portion override', () => {
+    const initialized = initializeSmsSplitAllocations({
+      totalAmountCents: 20000,
+      defaultCategoryId: 'cat-food',
+      defaultOccurrenceDate: '2026-12-06',
+      feeCents: 100,
+    });
+    assert.equal(initialized.length, 2);
+    assert.equal(initialized[0].amountCents, 20000);
+    assert.equal(initialized[0].feeAssigned, true);
+    assert.equal(initialized[1].amountCents, 0);
+    assert.equal(initialized[1].feeAssigned, undefined);
+
+    // Editing Portion 1 to 120.00 ETB auto-calculates Portion 2 as 80.00 ETB.
+    const editedFirst = recalculateSplitPortionsOnAmountEdit({
+      allocations: initialized,
+      editedIndex: 0,
+      newAmountCents: 12000,
+      targetTotalCents: 20000,
+      finalPortionManualOverride: false,
+    });
+    assert.equal(editedFirst.finalPortionManualOverride, false);
+    assert.equal(editedFirst.allocations[0].amountCents, 12000);
+    assert.equal(editedFirst.allocations[1].amountCents, 8000);
+
+    // Adding Portion 3 after shortening Portion 2 auto-fills remaining into Portion 3.
+    const shortenedSecond = recalculateSplitPortionsOnAmountEdit({
+      allocations: editedFirst.allocations,
+      editedIndex: 1,
+      newAmountCents: 5000,
+      targetTotalCents: 20000,
+      finalPortionManualOverride: false,
+    });
+    assert.equal(shortenedSecond.finalPortionManualOverride, true);
+
+    const addedThird = addSmsSplitPortion({
+      allocations: shortenedSecond.allocations,
+      targetTotalCents: 20000,
+      defaultCategoryId: 'cat-transport',
+      defaultOccurrenceDate: '2026-12-07',
+      feeCents: 100,
+    });
+    assert.equal(addedThird.finalPortionManualOverride, false);
+    assert.equal(addedThird.allocations.length, 3);
+    assert.equal(addedThird.allocations[2].amountCents, 3000);
+
+    // Removing fee-bearing Portion 1 shifts single fee assignment to remaining portion cleanly.
+    const removedFirst = removeSmsSplitPortion({
+      allocations: addedThird.allocations,
+      index: 0,
+      targetTotalCents: 20000,
+      finalPortionManualOverride: false,
+      feeCents: 100,
+    });
+    assert.equal(removedFirst.allocations.length, 2);
+    assert.equal(removedFirst.allocations[0].amountCents, 5000);
+    assert.equal(removedFirst.allocations[1].amountCents, 15000);
+    assert.equal(removedFirst.allocations.filter((a) => a.feeAssigned).length, 1);
+
+    // Deliberately editing final portion preserves manual override and blocks mismatched approval.
+    const manualFinal = recalculateSplitPortionsOnAmountEdit({
+      allocations: editedFirst.allocations,
+      editedIndex: 1,
+      newAmountCents: 7500,
+      targetTotalCents: 20000,
+      finalPortionManualOverride: false,
+    });
+    assert.equal(manualFinal.finalPortionManualOverride, true);
+    const editFirstAfterManual = recalculateSplitPortionsOnAmountEdit({
+      allocations: manualFinal.allocations,
+      editedIndex: 0,
+      newAmountCents: 11000,
+      targetTotalCents: 20000,
+      finalPortionManualOverride: manualFinal.finalPortionManualOverride,
+    });
+    assert.equal(editFirstAfterManual.allocations[1].amountCents, 7500);
+    const mismatchValidation = validateSmsSplitAllocations({
+      originalCents: 20000,
+      feeCents: 100,
+      allocations: editFirstAfterManual.allocations,
+    });
+    assert.equal(mismatchValidation.ok, false);
+    assert.equal(mismatchValidation.remainingCents, 1500);
+  });
+
+  it('creates genuinely independent transactions across types, dates, categories, recipients, due dates, accounts, and descriptions while keeping SMS movementDate', () => {
+    const { accounts, openingEntries, openingPostings, categories, parties } = makeReworkFixtures();
+    const draft = makeExpenseDraft(20000, {
+      id: 'draft-indep-4',
+      transactionDateIso: '2026-12-06',
+    });
+
+    const built = buildApprovedSmsLedgerEntry({
+      entryId: 'entry-indep-4',
+      draft,
+      finalType: 'expense',
+      accountId: 'acc-cbe',
+      occurrenceDate: '2026-12-06',
+      movementDate: '2026-12-06',
+      description: 'Original bank debit',
+      accounts,
+      categories,
+      parties,
+      splitAllocations: [
+        {
+          id: 'p1',
+          type: 'personal_expense',
+          amountCents: 10000,
+          occurrenceDate: '2026-12-06',
+          categoryId: 'cat-food',
+          description: 'Market groceries',
+        },
+        {
+          id: 'p2',
+          type: 'personal_expense',
+          amountCents: 4000,
+          occurrenceDate: '2026-12-07',
+          categoryId: 'cat-transport',
+          description: 'Taxi ride',
+        },
+        {
+          id: 'p3',
+          type: 'receivable',
+          amountCents: 3500,
+          occurrenceDate: '2026-12-08',
+          partyId: 'party-sara',
+          dueDate: '2026-12-20',
+          description: 'Sara shared lunch',
+        },
+        {
+          id: 'p4',
+          type: 'transfer',
+          amountCents: 2500,
+          occurrenceDate: '2026-12-09',
+          destinationAccountId: 'acc-telebirr',
+          description: 'Top-up Telebirr',
+        },
+      ],
+    });
+
+    assert.equal(built.entries.length, 4);
+    assert.deepEqual(
+      built.entries.map((e) => e.entryType),
+      ['standard', 'standard', 'debt_issuance', 'transfer']
+    );
+    assert.deepEqual(
+      built.entries.map((e) => e.occurrenceDate),
+      ['2026-12-06', '2026-12-07', '2026-12-08', '2026-12-09']
+    );
+    assert.deepEqual(
+      built.entries.map((e) => e.description),
+      ['Market groceries', 'Taxi ride', 'Sara shared lunch', 'Top-up Telebirr']
+    );
+    const bankAssetPostings = built.postings.filter(
+      (p) => p.accountId === 'acc-cbe' || p.accountId === 'acc-telebirr'
+    );
+    assert.equal(bankAssetPostings.length, 5);
+    assert.ok(bankAssetPostings.every((p) => p.accountMovementDate === '2026-12-06'));
+
+    assert.equal(built.debts.length, 1);
+    assert.equal(built.debts[0].originEntryId, 'entry-indep-4-p3');
+    assert.equal(built.debts[0].dueDate, '2026-12-20');
+    assert.equal(built.debts[0].principalCents, 3500);
+
+    const entries = [...openingEntries, ...built.entries];
+    const postings = [...openingPostings, ...built.postings];
+    assert.equal(
+      calculateAccountBalance(accounts.find((a) => a.id === 'acc-cbe')!, postings, undefined, entries),
+      1000000 - 20000
+    );
+    assert.equal(
+      calculateAccountBalance(accounts.find((a) => a.id === 'acc-telebirr')!, postings, undefined, entries),
+      500000 + 2500
+    );
+
+    const report = generateOccurrenceReport({
+      entries,
+      postings,
+      accounts,
+      categories,
+      debts: built.debts,
+      startDate: '2026-12-01',
+      endDate: '2026-12-31',
+    });
+    assert.equal(report.totalExpenseCents, 14000);
+    assert.equal(report.totalIncomeCents, 0);
+  });
+
+  it('supports single-portion fee assignment on receivable and transfer portions and rejects invalid fee configurations', () => {
+    const { accounts, openingEntries, openingPostings, categories, parties } = makeReworkFixtures();
+    const draft = makeExpenseDraft(20000, {
+      id: 'draft-fee-rec-xfer',
+      serviceFeeCents: 100,
+      totalAmountCents: 20100,
+    });
+
+    // Validation errors for fee configurations
+    assert.equal(
+      validateSmsSplitAllocations({
+        originalCents: 20100,
+        feeCents: 100,
+        sourceAccountId: 'acc-cbe',
+        accounts,
+        categories,
+        parties,
+        allocations: [
+          { id: 'p1', type: 'personal_expense', amountCents: 12100, categoryId: 'cat-food' },
+          { id: 'p2', type: 'receivable', amountCents: 8000, partyId: 'party-sara' },
+        ],
+      }).ok,
+      false
+    );
+    assert.equal(
+      validateSmsSplitAllocations({
+        originalCents: 20100,
+        feeCents: 100,
+        sourceAccountId: 'acc-cbe',
+        accounts,
+        categories,
+        parties,
+        allocations: [
+          { id: 'p1', type: 'personal_expense', amountCents: 12050, categoryId: 'cat-food', feeAssigned: true },
+          { id: 'p2', type: 'receivable', amountCents: 8050, partyId: 'party-sara', feeAssigned: true },
+        ],
+      }).ok,
+      false
+    );
+    assert.equal(
+      validateSmsSplitAllocations({
+        originalCents: 20100,
+        feeCents: 100,
+        sourceAccountId: 'acc-cbe',
+        accounts,
+        categories,
+        parties,
+        allocations: [
+          { id: 'p1', type: 'personal_expense', amountCents: 20000, categoryId: 'cat-food' },
+          { id: 'p2', type: 'receivable', amountCents: 100, partyId: 'party-sara', feeAssigned: true },
+        ],
+      }).ok,
+      false
+    );
+
+    // Case 1: Fee assigned to receivable portion (8,100 = 8,000 friend debt + 100 user fee)
+    const feeOnReceivable = buildApprovedSmsLedgerEntry({
+      entryId: 'entry-fee-on-rec',
+      draft,
+      finalType: 'expense',
+      accountId: 'acc-cbe',
+      occurrenceDate: '2026-12-06',
+      description: 'Fee on receivable',
+      accounts,
+      categories,
+      parties,
+      splitAllocations: [
+        { id: 'p1', type: 'personal_expense', amountCents: 12000, categoryId: 'cat-food' },
+        { id: 'p2', type: 'receivable', amountCents: 8100, partyId: 'party-sara', feeAssigned: true },
+      ],
+    });
+    assert.equal(feeOnReceivable.debts.length, 1);
+    assert.equal(feeOnReceivable.debts[0].principalCents, 8000);
+    const recFeePost = feeOnReceivable.postings.find(
+      (p) => p.entryId === 'entry-fee-on-rec-p2' && p.categoryId === SMS_FEE_DEFAULT_CATEGORY_ID
+    );
+    assert.ok(recFeePost);
+    assert.equal(recFeePost.amountCents, 100);
+    assert.equal(
+      calculateAccountBalance(
+        accounts.find((a) => a.id === 'acc-cbe')!,
+        [...openingPostings, ...feeOnReceivable.postings],
+        undefined,
+        [...openingEntries, ...feeOnReceivable.entries]
+      ),
+      1000000 - 20100
+    );
+
+    // Case 2: Fee assigned to transfer portion (8,100 = 8,000 destination transfer + 100 user fee)
+    const ensured = ensureDefaultSplitFeeAssignment(
+      [
+        { id: 'p1', type: 'personal_expense', amountCents: 12000, categoryId: 'cat-food' },
+        { id: 'p2', type: 'transfer', amountCents: 8100, destinationAccountId: 'acc-telebirr', feeAssigned: true },
+      ],
+      100
+    );
+    const feeOnTransfer = buildApprovedSmsLedgerEntry({
+      entryId: 'entry-fee-on-xfer',
+      draft,
+      finalType: 'expense',
+      accountId: 'acc-cbe',
+      occurrenceDate: '2026-12-06',
+      description: 'Fee on transfer',
+      accounts,
+      categories,
+      parties,
+      splitAllocations: ensured,
+    });
+    const xferEntries = [...openingEntries, ...feeOnTransfer.entries];
+    const xferPostings = [...openingPostings, ...feeOnTransfer.postings];
+    assert.equal(
+      calculateAccountBalance(accounts.find((a) => a.id === 'acc-telebirr')!, xferPostings, undefined, xferEntries),
+      500000 + 8000
+    );
+    assert.equal(
+      calculateAccountBalance(accounts.find((a) => a.id === 'acc-cbe')!, xferPostings, undefined, xferEntries),
+      1000000 - 20100
+    );
+    const xferSpend = calculateCanonicalCategorySpendV7({
+      entries: xferEntries,
+      postings: xferPostings,
+      accounts,
+      categories,
+      debts: [],
+      startDate: '2026-12-01',
+      endDate: '2026-12-31',
+    });
+    assert.equal(xferSpend.directSpendByCategoryId['cat-food'], 12000);
+    assert.equal(xferSpend.directSpendByCategoryId[SMS_FEE_DEFAULT_CATEGORY_ID], 100);
+    assert.equal(xferSpend.totalExpenseCents, 12100);
+  });
+
+  it('allows editing, voiding, restoring, and settling each split transaction independently without affecting sibling transactions from the same SMS', () => {
+    const { accounts, openingEntries, openingPostings, categories, parties } = makeReworkFixtures();
+    const draft = makeExpenseDraft(20000, { id: 'draft-indep-lifecycle' });
+    const built = buildApprovedSmsLedgerEntry({
+      entryId: 'entry-indep-life',
+      draft,
+      finalType: 'expense',
+      accountId: 'acc-cbe',
+      occurrenceDate: '2026-12-06',
+      description: 'Split lifecycle',
+      accounts,
+      categories,
+      parties,
+      splitAllocations: [
+        { id: 'p1', type: 'personal_expense', amountCents: 10000, categoryId: 'cat-food', occurrenceDate: '2026-12-06', description: 'Groceries' },
+        { id: 'p2', type: 'receivable', amountCents: 6000, partyId: 'party-sara', occurrenceDate: '2026-12-07', description: 'Sara dinner' },
+        { id: 'p3', type: 'transfer', amountCents: 4000, destinationAccountId: 'acc-telebirr', occurrenceDate: '2026-12-08', description: 'Wallet top-up' },
+      ],
+    });
+
+    let entries = [...openingEntries, ...built.entries];
+    let postings = [...openingPostings, ...built.postings];
+    let debts = [...built.debts];
+    let simpleTxs = [...built.simpleTxs];
+
+    // 1. Edit only portion 1 (change category to cat-transport & date to 2026-12-10)
+    const replacement = buildDirectExpense({
+      id: 'entry-indep-life-p1-corr',
+      assetAccountId: 'acc-cbe',
+      expenseAccountId: SYSTEM_CONTROL_ACCOUNT_IDS.expense,
+      categoryId: 'cat-transport',
+      amountCents: 10000,
+      occurrenceDate: '2026-12-10',
+      movementDate: '2026-12-06',
+      description: 'Edited Taxi instead of Groceries',
+    });
+    const corrected = correctJournalEntryV7({
+      originalEntryId: 'entry-indep-life-p1',
+      replacementEntry: replacement.entry,
+      replacementPostings: replacement.postings,
+      correctionReason: 'Wrong category',
+      accounts,
+      entries,
+      postings,
+      debts,
+      allocations: [],
+      commitments: [],
+      savingsGoals: [],
+      simpleTransactions: simpleTxs,
+    });
+    entries = corrected.updatedEntries;
+    postings = corrected.updatedPostings;
+    debts = corrected.updatedDebts;
+    simpleTxs = corrected.updatedSimpleTransactions;
+
+    assert.equal(entries.find((e) => e.id === 'entry-indep-life-p1')?.isVoided, true);
+    assert.equal(entries.find((e) => e.id === 'entry-indep-life-p2')?.isVoided, false);
+    assert.equal(entries.find((e) => e.id === 'entry-indep-life-p3')?.isVoided, false);
+
+    // 2. Void portion 3 (transfer) without touching p1 correction or p2 receivable
+    const voidedXfer = voidJournalEntryGuardedV7({
+      entryId: 'entry-indep-life-p3',
+      reason: 'Transfer cancelled',
+      accounts,
+      entries,
+      postings,
+      debts,
+      allocations: [],
+      commitments: [],
+      commitmentSettlements: [],
+      savingsGoals: [],
+      simpleTransactions: simpleTxs,
+    });
+    entries = voidedXfer.updatedEntries;
+    assert.equal(
+      calculateAccountBalance(accounts.find((a) => a.id === 'acc-telebirr')!, postings, undefined, entries),
+      500000
+    );
+    assert.equal(
+      calculateAccountBalance(accounts.find((a) => a.id === 'acc-cbe')!, postings, undefined, entries),
+      1000000 - 16000
+    );
+    assert.equal(debts[0].status, 'active');
+
+    // 3. Restore portion 3
+    const unvoidedXfer = unvoidJournalEntryGuardedV7({
+      entryId: 'entry-indep-life-p3',
+      accounts,
+      entries,
+      postings,
+      debts,
+      allocations: [],
+      commitments: [],
+      commitmentSettlements: [],
+      savingsGoals: [],
+      simpleTransactions: simpleTxs,
+    });
+    entries = unvoidedXfer.updatedEntries;
+    assert.equal(
+      calculateAccountBalance(accounts.find((a) => a.id === 'acc-telebirr')!, postings, undefined, entries),
+      504000
+    );
   });
 });
