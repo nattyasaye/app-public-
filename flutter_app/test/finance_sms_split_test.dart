@@ -1464,8 +1464,8 @@ void main() {
         await scrollToAndTap(find.text('Save'));
         await pumpUntil(
           () =>
-              controller.state.smsDrafts.single.reviewedSplitAllocations
-                  ?.length ==
+              controller
+                  .state.smsDrafts.single.reviewedSplitAllocations?.length ==
               5,
           reason: 'Save did not persist reviewedSplitAllocations locally.',
         );
@@ -1491,18 +1491,20 @@ void main() {
                   baselineEntryCount + 5 &&
               controller.state.smsDrafts.single.status ==
                   SmsDraftStatus.approved,
-          reason: 'Save & Approve did not post the 5 independent split entries.',
+          reason:
+              'Save & Approve did not post the 5 independent split entries.',
         );
 
         expect(controller.state.journalEntries.length, baselineEntryCount + 5);
-        final approvedIds = controller.state.smsDrafts.single.allApprovedEntryIds;
+        final approvedIds =
+            controller.state.smsDrafts.single.allApprovedEntryIds;
         expect(approvedIds.length, 5);
         expect(controller.state.debts.length, 3);
         expect(controller.state.debts[0].originEntryId, approvedIds[2]);
         expect(controller.state.debts[1].originEntryId, approvedIds[3]);
         expect(controller.state.debts[2].originEntryId, approvedIds[4]);
-        final unassignedDebt = controller.state.debts
-            .firstWhere((d) => d.isUnassignedReceivable);
+        final unassignedDebt =
+            controller.state.debts.firstWhere((d) => d.isUnassignedReceivable);
         expect(unassignedDebt.principalCents, 50000);
         expect(unassignedDebt.description, 'Office supplies (TBD)');
       },
@@ -1676,7 +1678,8 @@ void main() {
                   .firstWhere((d) => d.id == debtOne.id)
                   .outstandingCents ==
               50000,
-          reason: 'Partial settlement of unassigned receivable did not persist.',
+          reason:
+              'Partial settlement of unassigned receivable did not persist.',
         );
 
         expect(
@@ -2234,7 +2237,8 @@ void main() {
         );
         expect(feeExceedsPortion.isValid, isFalse);
 
-        final sameSourceTransfer = FinanceSmsParsers.validateSmsSplitAllocations(
+        final sameSourceTransfer =
+            FinanceSmsParsers.validateSmsSplitAllocations(
           originalCents: 20100,
           feeCents: 100,
           sourceAccountId: 'acc-cbe',
@@ -2351,8 +2355,8 @@ void main() {
           );
           expect(firstEntry, isNotNull);
 
-          final approvedDraft = controller.state.smsDrafts
-              .firstWhere((d) => d.id == draft.id);
+          final approvedDraft =
+              controller.state.smsDrafts.firstWhere((d) => d.id == draft.id);
           final ids = approvedDraft.allApprovedEntryIds;
           expect(ids.length, 4);
 

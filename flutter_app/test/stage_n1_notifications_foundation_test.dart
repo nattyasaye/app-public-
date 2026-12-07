@@ -813,7 +813,8 @@ void main() {
           requestedBefore: true,
           shouldShowRationale: false,
         );
-        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+        tester.binding
+            .handleAppLifecycleStateChanged(AppLifecycleState.resumed);
         await settle(tester);
         expect(find.text('Notifications enabled'), findsOneWidget);
 

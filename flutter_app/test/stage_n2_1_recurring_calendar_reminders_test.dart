@@ -87,7 +87,9 @@ void main() {
   );
 
   group('N2.1 — Recurring Calendar Reminder Rolling Window Engine', () {
-    test('buildScheduleSpecs generates bounded rolling occurrences with distinct stable IDs, occurrence-specific labels, and month-end/leap-day clamping', () {
+    test(
+        'buildScheduleSpecs generates bounded rolling occurrences with distinct stable IDs, occurrence-specific labels, and month-end/leap-day clamping',
+        () {
       // 1. Daily rolling window (14 days)
       final dailyNow = DateTime.utc(2026, 12, 1, 6, 0); // 09:00 EAT
       final dailyEvent = CalendarEventEntity(
@@ -121,7 +123,8 @@ void main() {
             .length,
         CalendarReminderEngine.dailyRecurrenceWindowCount,
       );
-      expect(dailySpecs.first.notificationKey, 'cal-evt-evt-daily-1-2026-12-01');
+      expect(
+          dailySpecs.first.notificationKey, 'cal-evt-evt-daily-1-2026-12-01');
       expect(dailySpecs.last.notificationKey, 'cal-evt-evt-daily-1-2026-12-14');
       expect(dailySpecs.first.body, contains('Dec 1'));
       expect(dailySpecs.last.body, contains('Dec 14'));
@@ -143,7 +146,8 @@ void main() {
         weeklySpecs.length,
         CalendarReminderEngine.weeklyRecurrenceWindowCount,
       );
-      expect(weeklySpecs.first.notificationKey, 'cal-evt-evt-weekly-1-2026-12-01');
+      expect(
+          weeklySpecs.first.notificationKey, 'cal-evt-evt-weekly-1-2026-12-01');
       expect(weeklySpecs[1].notificationKey, 'cal-evt-evt-weekly-1-2026-12-08');
 
       // 3. Monthly clamping on 31st restores 31 in 31-day months and clamps in Feb/Apr/Jun
@@ -214,7 +218,9 @@ void main() {
   });
 
   group('N2.1 — Closed-App Continuity, Replenishment & Lifecycle Cleanup', () {
-    test('Recurring event survives consecutive OS deliveries while Daywell remains closed, replenishes cleanly on reopen without duplicates, and cleans up on edit/delete', () async {
+    test(
+        'Recurring event survives consecutive OS deliveries while Daywell remains closed, replenishes cleanly on reopen without duplicates, and cleans up on edit/delete',
+        () async {
       var nowUtc = DateTime.utc(2026, 12, 1, 5, 0); // 08:00 EAT Dec 1
       final osStore = _FakeOsAlarmStore();
       final db = AppDatabase(NativeDatabase.memory());
@@ -305,7 +311,8 @@ void main() {
 
       // 4. Edit recurring rule from 'daily' -> 'weekly' -> stale daily alarms cancelled, weekly armed
       await s1.calendarController.updateEvent(
-        stored.copyWith(recurrence: 'weekly', startTime: '14:00', endTime: '15:00'),
+        stored.copyWith(
+            recurrence: 'weekly', startTime: '14:00', endTime: '15:00'),
       );
       await Future<void>.delayed(const Duration(milliseconds: 20));
       expect(
@@ -327,7 +334,9 @@ void main() {
       await s1.disposeAsync();
     });
 
-    test('Quiet hours, Calendar category disable/re-enable, and Android permission denial/recovery remain safe across rolling recurring schedules', () async {
+    test(
+        'Quiet hours, Calendar category disable/re-enable, and Android permission denial/recovery remain safe across rolling recurring schedules',
+        () async {
       final nowUtc = DateTime.utc(2026, 12, 1, 5, 0); // 08:00 EAT
       var currentDiag = const NotificationPermissionDiagnostics(
         sdkInt: 34,

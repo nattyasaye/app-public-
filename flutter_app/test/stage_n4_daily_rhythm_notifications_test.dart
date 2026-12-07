@@ -119,7 +119,9 @@ void main() {
   );
 
   group('N4 — DailyRhythmNotificationEngine (Pure Domain)', () {
-    test('defaults to 08:00 Africa/Addis_Ababa and respects custom reminder time', () {
+    test(
+        'defaults to 08:00 Africa/Addis_Ababa and respects custom reminder time',
+        () {
       const defaults = NotificationPreferences();
       expect(defaults.dailyRhythmReminderTime, '08:00');
       expect(defaults.financeReminderTime, '20:00');
@@ -188,7 +190,9 @@ void main() {
       );
     });
 
-    test('partial checklist remains eligible; only full qualifying day suppresses', () {
+    test(
+        'partial checklist remains eligible; only full qualifying day suppresses',
+        () {
       const prefs = NotificationPreferences();
       final nowUtc = DateTime.utc(2026, 12, 7, 3, 0); // 06:00 EAT
 
@@ -198,7 +202,8 @@ void main() {
         bibleStudyDone: true,
         prayerDone: false,
         taskReviewConfirmed: true,
-        financeCloseStatus: DailyRhythmFinanceCloseStatuses.closedNoTransactions,
+        financeCloseStatus:
+            DailyRhythmFinanceCloseStatuses.closedNoTransactions,
       );
       expect(partial.qualifies, isFalse);
       expect(
@@ -238,11 +243,14 @@ void main() {
       );
     });
 
-    test('15-qualifying-day freeze protection marks frozen past day ineligible while keeping active today eligible', () {
+    test(
+        '15-qualifying-day freeze protection marks frozen past day ineligible while keeping active today eligible',
+        () {
       // Build 15 consecutive qualifying days: 2026-11-21 .. 2026-12-05
       final start = CalendarDate(year: 2026, month: 11, day: 21);
       final records = <DailyRhythmDayEntity>[
-        for (var i = 0; i < 15; i++) _qualifyingDay(start.addDays(i).toIsoString()),
+        for (var i = 0; i < 15; i++)
+          _qualifyingDay(start.addDays(i).toIsoString()),
       ];
       // 2026-12-06 missed -> provisionally freeze-protected on 2026-12-07.
       final today = CalendarDate(year: 2026, month: 12, day: 7);
@@ -298,7 +306,9 @@ void main() {
   });
 
   group('N4 — Daily Rhythm Lifecycle, Policy & Independence', () {
-    test('schedules one reminder for eligible day, deduplicates reconciliation, cancels on completion, handles date rollover, quiet hours, category toggle, permission denial, and stays independent of Tasks & Finance', () async {
+    test(
+        'schedules one reminder for eligible day, deduplicates reconciliation, cancels on completion, handles date rollover, quiet hours, category toggle, permission denial, and stays independent of Tasks & Finance',
+        () async {
       var nowUtc = DateTime.utc(2026, 12, 7, 3, 0); // 06:00 EAT Dec 7
       var currentDiag = enabledDiag;
       final osStore = _FakeOsAlarmStore();
@@ -384,8 +394,8 @@ void main() {
       );
       final financePid =
           LocalNotificationService.deterministicNotificationId(financeKey);
-      final taskPid =
-          LocalNotificationService.deterministicNotificationId('rem-task-n4-task-1');
+      final taskPid = LocalNotificationService.deterministicNotificationId(
+          'rem-task-n4-task-1');
       expect(osStore.pending.containsKey(dec7Pid), isTrue);
       expect(osStore.pending.containsKey(financePid), isTrue);
       expect(osStore.pending.containsKey(taskPid), isTrue);
@@ -476,7 +486,9 @@ void main() {
   });
 
   group('N4 — Tap Routing to Today Without Duplicate Routes', () {
-    test('payload parser supports bare and dated daily_rhythm payloads and falls back safely', () {
+    test(
+        'payload parser supports bare and dated daily_rhythm payloads and falls back safely',
+        () {
       final bare = NotificationPolicyEngine.parseTapPayload('daily_rhythm');
       expect(bare, isNotNull);
       expect(bare!.category, NotificationCategory.dailyRhythm);
@@ -492,7 +504,9 @@ void main() {
       expect(NotificationPolicyEngine.parseTapPayload('unknown:xyz'), isNull);
     });
 
-    testWidgets('tapping daily_rhythm selects Today tab and repeated taps do not stack duplicate routes', (WidgetTester tester) async {
+    testWidgets(
+        'tapping daily_rhythm selects Today tab and repeated taps do not stack duplicate routes',
+        (WidgetTester tester) async {
       final nowUtc = DateTime.utc(2026, 12, 7, 3, 0);
       final osStore = _FakeOsAlarmStore();
       final db = AppDatabase(NativeDatabase.memory());

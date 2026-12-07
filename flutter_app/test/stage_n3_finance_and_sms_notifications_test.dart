@@ -316,7 +316,9 @@ void main() {
       );
     });
 
-    test('tap payloads parse cleanly to Finance daily_close and SMS drafts routes', () {
+    test(
+        'tap payloads parse cleanly to Finance daily_close and SMS drafts routes',
+        () {
       final financeRoute = NotificationPolicyEngine.parseTapPayload(
         FinanceNotificationEngine.dailyReminderPayload,
       );
@@ -333,7 +335,9 @@ void main() {
   });
 
   group('N3 — Daily Finance Reminder Lifecycle & Stale Cancellation', () {
-    test('arms rolling window after setup, cancels today immediately when closed (closed_no_transactions / closed_with_transactions), honors custom time, quiet hours, permission denial, and category disable', () async {
+    test(
+        'arms rolling window after setup, cancels today immediately when closed (closed_no_transactions / closed_with_transactions), honors custom time, quiet hours, permission denial, and category disable',
+        () async {
       final nowUtc = DateTime.utc(2026, 12, 7, 12, 0); // 15:00 EAT
       var currentDiag = enabledDiag;
       final osStore = _FakeOsAlarmStore();
@@ -470,7 +474,9 @@ void main() {
   });
 
   group('N3 — SMS Draft Notifications (Privacy, Grouping, Dedup & Safety)', () {
-    test('notifies once for single draft with privacy-safe copy, groups multiple drafts, ignores OTP/unrecognized/duplicates/edits, never auto-posts, and honors SMS_RECEIVED + WorkManager dedup', () async {
+    test(
+        'notifies once for single draft with privacy-safe copy, groups multiple drafts, ignores OTP/unrecognized/duplicates/edits, never auto-posts, and honors SMS_RECEIVED + WorkManager dedup',
+        () async {
       final nowUtc = DateTime.utc(2026, 12, 7, 8, 0); // 11:00 EAT
       final osStore = _FakeOsAlarmStore();
       final smsService = _FakeSmsInboxService();
@@ -587,7 +593,9 @@ void main() {
       );
     });
 
-    test('disabling SMS draft category or quiet hours suppresses alerts without creating a backlog, and subsequent distinct single draft replaces cleanly', () async {
+    test(
+        'disabling SMS draft category or quiet hours suppresses alerts without creating a backlog, and subsequent distinct single draft replaces cleanly',
+        () async {
       final nowUtc = DateTime.utc(2026, 12, 7, 19, 30); // 22:30 EAT (quiet)
       final osStore = _FakeOsAlarmStore();
       final smsService = _FakeSmsInboxService();

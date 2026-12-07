@@ -88,8 +88,11 @@ class _FakeOsAlarmStore {
 void main() {
   configureSqliteForHostTests();
 
-  group('N2 — Pure Domain Contracts (Tasks & Calendar Content / Recurrence)', () {
-    test('TaskReminderEngine.buildNotificationContent stays lock-screen safe and concise', () {
+  group('N2 — Pure Domain Contracts (Tasks & Calendar Content / Recurrence)',
+      () {
+    test(
+        'TaskReminderEngine.buildNotificationContent stays lock-screen safe and concise',
+        () {
       final task = TaskEntity(
         id: 'task-safe-1',
         title: 'Submit VAT return',
@@ -98,9 +101,11 @@ void main() {
         scheduledTime: '14:30',
         dueDate: CalendarDate(year: 2026, month: 12, day: 12),
       );
-      final triggerUtc =
-          LocalDateTime(date: CalendarDate(year: 2026, month: 12, day: 10), hour: 13, minute: 30)
-              .toUtcInstant();
+      final triggerUtc = LocalDateTime(
+              date: CalendarDate(year: 2026, month: 12, day: 10),
+              hour: 13,
+              minute: 30)
+          .toUtcInstant();
       final reminder = TaskReminderEngine.buildReminder(
         task: task,
         triggerTimeUtc: triggerUtc,
@@ -118,14 +123,17 @@ void main() {
       expect(content.body, isNot(contains('998877')));
     });
 
-    test('CalendarReminderEngine resolves single next future occurrence for daily/weekly/monthly/yearly events', () {
+    test(
+        'CalendarReminderEngine resolves single next future occurrence for daily/weekly/monthly/yearly events',
+        () {
       final nowUtc = DateTime.utc(2026, 12, 5, 8, 0); // 11:00 EAT Dec 5
 
       final daily = CalendarEventEntity(
         id: 'evt-daily',
         title: 'Daily Standup',
         dateIso: '2026-12-01',
-        startTime: '10:00', // 10:00 EAT -> Dec 5 already passed (11:00 EAT), next is Dec 6
+        startTime:
+            '10:00', // 10:00 EAT -> Dec 5 already passed (11:00 EAT), next is Dec 6
         hasReminder: true,
         recurrence: 'daily',
       );
@@ -136,7 +144,10 @@ void main() {
       expect(dailySpec, isNotNull);
       expect(
         dailySpec!.triggerUtc,
-        LocalDateTime(date: CalendarDate(year: 2026, month: 12, day: 6), hour: 10, minute: 0)
+        LocalDateTime(
+                date: CalendarDate(year: 2026, month: 12, day: 6),
+                hour: 10,
+                minute: 0)
             .toUtcInstant(),
       );
 
@@ -156,7 +167,10 @@ void main() {
       // Nov 20 -> Nov 27 -> Dec 4 (passed) -> Dec 11
       expect(
         weeklySpec!.triggerUtc,
-        LocalDateTime(date: CalendarDate(year: 2026, month: 12, day: 11), hour: 15, minute: 0)
+        LocalDateTime(
+                date: CalendarDate(year: 2026, month: 12, day: 11),
+                hour: 15,
+                minute: 0)
             .toUtcInstant(),
       );
 
@@ -175,7 +189,10 @@ void main() {
       expect(monthlySpec, isNotNull);
       expect(
         monthlySpec!.triggerUtc,
-        LocalDateTime(date: CalendarDate(year: 2026, month: 12, day: 31), hour: 9, minute: 0)
+        LocalDateTime(
+                date: CalendarDate(year: 2026, month: 12, day: 31),
+                hour: 9,
+                minute: 0)
             .toUtcInstant(),
       );
 
@@ -195,19 +212,24 @@ void main() {
       // 2026-02-28 passed -> 2027-02-28 at 09:00 EAT
       expect(
         yearlySpec!.triggerUtc,
-        LocalDateTime(date: CalendarDate(year: 2027, month: 2, day: 28), hour: 9, minute: 0)
+        LocalDateTime(
+                date: CalendarDate(year: 2027, month: 2, day: 28),
+                hour: 9,
+                minute: 0)
             .toUtcInstant(),
       );
     });
   });
 
-  group('N2 — AppStateManager + OS Scheduling Integration (Tasks & Calendar)', () {
-    Future<({
-      AppDatabase db,
-      AppStateManager state,
-      LocalNotificationService service,
-      _FakeOsAlarmStore osStore,
-    })> createMemoryManager({
+  group('N2 — AppStateManager + OS Scheduling Integration (Tasks & Calendar)',
+      () {
+    Future<
+        ({
+          AppDatabase db,
+          AppStateManager state,
+          LocalNotificationService service,
+          _FakeOsAlarmStore osStore,
+        })> createMemoryManager({
       required DateTime Function() nowUtcProvider,
       required NotificationPermissionDiagnostics Function() diagnosticsBuilder,
       NotificationPermissionDiagnostics Function()? onRequest,
@@ -219,7 +241,8 @@ void main() {
       if (existingDb == null) {
         await db.writeAppSetting(
           NotificationPreferences.settingsKey,
-          const NotificationPreferences(dailyRhythmEnabled: false).toJsonString(),
+          const NotificationPreferences(dailyRhythmEnabled: false)
+              .toJsonString(),
         );
       }
       final osStore = existingOsStore ?? _FakeOsAlarmStore();
@@ -237,7 +260,9 @@ void main() {
       return (db: db, state: state, service: service, osStore: osStore);
     }
 
-    test('Tasks reminders use persistent OS zonedSchedule, lock-screen safe copy, cancel on complete/archive/delete, and carry over recurring tasks', () async {
+    test(
+        'Tasks reminders use persistent OS zonedSchedule, lock-screen safe copy, cancel on complete/archive/delete, and carry over recurring tasks',
+        () async {
       final nowUtc = DateTime.utc(2026, 12, 1, 7, 0); // 10:00 EAT
       const enabledDiag = NotificationPermissionDiagnostics(
         sdkInt: 34,
@@ -275,7 +300,8 @@ void main() {
       expect(h.service.activeScheduledTimerCount, 0);
       expect(h.osStore.zonedCalls.length, 1);
       final firstCall = h.osStore.zonedCalls.single;
-      expect(firstCall.notificationDetails.android?.channelId, 'task_reminders_channel');
+      expect(firstCall.notificationDetails.android?.channelId,
+          'task_reminders_channel');
       expect(firstCall.title, 'File tax declaration');
       expect(firstCall.body, isNot(contains('Sensitive private note')));
       expect(firstCall.payload, 'task:n2-task-1');
@@ -292,19 +318,22 @@ void main() {
       expect(h.osStore.zonedCalls.last.scheduledDate.toUtc(), triggerB);
 
       // Complete recurring task -> cancels parent OS alarm and schedules next week's occurrence
-      final recResult = await h.state.tasksController.toggleTaskWithRecurrence('n2-task-1');
+      final recResult =
+          await h.state.tasksController.toggleTaskWithRecurrence('n2-task-1');
       expect(recResult.generatedNextTask, isNotNull);
       final nextTaskId = recResult.generatedNextTask!.id;
-      final nextPid = LocalNotificationService.deterministicNotificationId('rem-task-$nextTaskId');
+      final nextPid = LocalNotificationService.deterministicNotificationId(
+          'rem-task-$nextTaskId');
       expect(h.osStore.pending.containsKey(firstCall.id), isFalse);
       expect(h.osStore.pending.containsKey(nextPid), isTrue);
 
       // Undo completion -> cancels spawned alarm and restores parent alarm without duplicates
       await h.state.tasksController.undoGeneratedRecurrenceCompletion(
-        previousTask: h.state.tasksController.state.findTaskById('n2-task-1')!.copyWith(
-          status: 'not_started',
-          clearCompletedAt: true,
-        ),
+        previousTask:
+            h.state.tasksController.state.findTaskById('n2-task-1')!.copyWith(
+                  status: 'not_started',
+                  clearCompletedAt: true,
+                ),
         generatedNextTaskId: nextTaskId,
         previousReminder: TaskReminderEngine.buildReminder(
           task: task!,
@@ -326,7 +355,9 @@ void main() {
       expect(h.osStore.pending.isEmpty, isTrue);
     });
 
-    test('Quiet hours (22:00-07:00 EAT) suppresses Tasks & Calendar alarms inside window without catch-up flood, and turning quiet hours off re-arms future items', () async {
+    test(
+        'Quiet hours (22:00-07:00 EAT) suppresses Tasks & Calendar alarms inside window without catch-up flood, and turning quiet hours off re-arms future items',
+        () async {
       final nowUtc = DateTime.utc(2026, 12, 1, 7, 0); // 10:00 EAT
       const enabledDiag = NotificationPermissionDiagnostics(
         sdkInt: 34,
@@ -405,7 +436,9 @@ void main() {
       );
     });
 
-    test('Category toggles cancel OS notifications when disabled and re-arm active future items when re-enabled', () async {
+    test(
+        'Category toggles cancel OS notifications when disabled and re-arm active future items when re-enabled',
+        () async {
       final nowUtc = DateTime.utc(2026, 12, 1, 7, 0);
       const enabledDiag = NotificationPermissionDiagnostics(
         sdkInt: 34,
@@ -468,7 +501,9 @@ void main() {
       expect(h.osStore.pending.length, 2);
     });
 
-    test('Permission denial preserves Tasks & Calendar records safely without scheduling OS alarms, and granting later reconciles them', () async {
+    test(
+        'Permission denial preserves Tasks & Calendar records safely without scheduling OS alarms, and granting later reconciles them',
+        () async {
       final nowUtc = DateTime.utc(2026, 12, 1, 7, 0);
       var currentDiag = const NotificationPermissionDiagnostics(
         sdkInt: 34,
@@ -528,7 +563,9 @@ void main() {
       );
     });
 
-    test('Simulated cold restart deduplicates active OS alarms via persisted metadata and prunes stale OS alarms', () async {
+    test(
+        'Simulated cold restart deduplicates active OS alarms via persisted metadata and prunes stale OS alarms',
+        () async {
       final nowUtc = DateTime.utc(2026, 12, 1, 7, 0);
       const enabledDiag = NotificationPermissionDiagnostics(
         sdkInt: 34,
