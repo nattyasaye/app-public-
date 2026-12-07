@@ -575,9 +575,10 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
               : null,
       clearReviewedPrincipalCents:
           resolvedAmounts.principalCents == draft.principalCents,
-      reviewedFeeCents: (feesCents != draft.totalFeesCents || draft.hasAmountMismatch)
-          ? feesCents
-          : null,
+      reviewedFeeCents:
+          (feesCents != draft.totalFeesCents || draft.hasAmountMismatch)
+              ? feesCents
+              : null,
       clearReviewedFeeCents:
           feesCents == draft.totalFeesCents && !draft.hasAmountMismatch,
       reviewedOccurrenceDateIso: values.occurrenceDate.toIsoString(),
@@ -1610,8 +1611,7 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
       selectedAccountId: working.accountId,
     );
 
-    final principalText =
-        FinanceUiFormatters.formatEtbCents(effPrincipalCents);
+    final principalText = FinanceUiFormatters.formatEtbCents(effPrincipalCents);
     final feeSuffix = feesCents > 0
         ? ' + ${FinanceUiFormatters.formatEtbCents(feesCents)} fee'
         : '';
@@ -1891,10 +1891,10 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
               const SizedBox(height: SharedDesignTokens.spacingXs),
               DaywellDropdownField<String>(
                 label: 'Fee category',
-                value:
-                    feeCategoryItems.any((i) => i.value == working.feeCategoryId)
-                        ? working.feeCategoryId
-                        : null,
+                value: feeCategoryItems
+                        .any((i) => i.value == working.feeCategoryId)
+                    ? working.feeCategoryId
+                    : null,
                 items: feeCategoryItems,
                 onChanged: (val) {
                   if (val != null) {
@@ -1968,7 +1968,8 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
               padding: const EdgeInsets.all(SharedDesignTokens.spacingSm),
               decoration: BoxDecoration(
                 color: semantic.card,
-                borderRadius: BorderRadius.circular(SharedDesignTokens.radiusSm),
+                borderRadius:
+                    BorderRadius.circular(SharedDesignTokens.radiusSm),
                 border: Border.all(color: semantic.border),
               ),
               child: Column(
@@ -2225,8 +2226,7 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                                 row.occurrenceDate!.trim().isNotEmpty)
                             ? CalendarDate.tryParse(row.occurrenceDate!.trim())
                             : null;
-                        final rowDate =
-                            rowDateParsed ?? working.occurrenceDate;
+                        final rowDate = rowDateParsed ?? working.occurrenceDate;
                         final carriesFee = feesCents > 0 && row.feeAssigned;
                         final netRowCents = row.amountCents - feesCents;
                         final amtKey = isFinalRow
@@ -2237,8 +2237,8 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                                 '${draft.id}-split-amt-${row.id}-$_editSessionNonce',
                               );
                         return DaywellCard(
-                          padding:
-                              const EdgeInsets.all(SharedDesignTokens.spacingSm),
+                          padding: const EdgeInsets.all(
+                              SharedDesignTokens.spacingSm),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
@@ -2264,8 +2264,8 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                                           allocations: readLatestSplit(),
                                           index: idx,
                                           targetTotalCents: totalReportedCents,
-                                          finalPortionManualOverride: latest
-                                              .finalPortionManualOverride,
+                                          finalPortionManualOverride:
+                                              latest.finalPortionManualOverride,
                                           feeCents: feesCents,
                                         );
                                         _editSessionNonce++;
@@ -2311,8 +2311,8 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                                       SmsSplitAllocationType.personalExpense) {
                                     rows[idx] = rows[idx].copyWith(
                                       type: nextType,
-                                      categoryId: rows[idx].categoryId ??
-                                          defaultCat,
+                                      categoryId:
+                                          rows[idx].categoryId ?? defaultCat,
                                       clearPartyId: true,
                                       clearDueDate: true,
                                       clearDestinationAccountId: true,
@@ -2533,8 +2533,7 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                                         final parsedDue = rawDue != null
                                             ? CalendarDate.tryParse(rawDue)
                                             : null;
-                                        final latest =
-                                            _workingEdit ?? working;
+                                        final latest = _workingEdit ?? working;
                                         final picked = await FinanceUiFormatters
                                             .pickCalendarDate(
                                           context,
@@ -2842,8 +2841,8 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                             !FinanceSmsParsers.validateSmsSplitAllocations(
                               originalCents: totalReportedCents,
                               feeCents: feesCents,
-                              allocations:
-                                  FinanceSmsParsers.ensureDefaultSplitFeeAssignment(
+                              allocations: FinanceSmsParsers
+                                  .ensureDefaultSplitFeeAssignment(
                                 working.splitAllocations!,
                                 feesCents,
                               ),

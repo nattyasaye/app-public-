@@ -88,13 +88,12 @@ class LocalNotificationService
     Future<List<PendingNotificationRequest>> Function()?
         pendingRequestsOverride,
     @visibleForTesting
-    Future<NotificationPermissionDiagnostics?> Function()?
-        diagnosticsOverride,
+    Future<NotificationPermissionDiagnostics?> Function()? diagnosticsOverride,
     @visibleForTesting
     Future<NotificationPermissionDiagnostics?> Function()?
         requestPermissionOverride,
-    @visibleForTesting Future<bool> Function(String? channelId)?
-        openSettingsOverride,
+    @visibleForTesting
+    Future<bool> Function(String? channelId)? openSettingsOverride,
   })  : _notificationsPlugin =
             notificationsPlugin ?? FlutterLocalNotificationsPlugin(),
         _nowUtcProvider = nowUtcProvider ?? EthiopiaClock.nowUtc,
@@ -684,8 +683,7 @@ class LocalNotificationService
       if (!activeTaskIds.contains(taskId)) {
         await _cancelByIntId(request.id);
         cancelledIds.add(request.id);
-        final canonicalKey =
-            NotificationPolicyEngine.stableNotificationKey(
+        final canonicalKey = NotificationPolicyEngine.stableNotificationKey(
           NotificationCategory.tasks,
           taskId,
         );
@@ -730,9 +728,8 @@ class LocalNotificationService
     Set<String>? activeNotificationKeys,
   }) async {
     final pending = await _getPendingRequestsSafe();
-    final activePlatformIds = activeNotificationKeys
-        ?.map(deterministicNotificationId)
-        .toSet();
+    final activePlatformIds =
+        activeNotificationKeys?.map(deterministicNotificationId).toSet();
     var metadataChanged = false;
     final cancelledIds = <int>{};
 
@@ -746,8 +743,7 @@ class LocalNotificationService
       if (isStaleEvent || isStaleOccurrence) {
         await _cancelByIntId(request.id);
         cancelledIds.add(request.id);
-        final canonicalKey =
-            NotificationPolicyEngine.stableNotificationKey(
+        final canonicalKey = NotificationPolicyEngine.stableNotificationKey(
           NotificationCategory.calendar,
           eventId,
         );

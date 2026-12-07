@@ -702,16 +702,16 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
             )
             .toList(growable: false)
         : const <PostingModel>[];
-    final receivableFeeDebits = entry.entryType == EntryType.debtIssuance &&
-            receivableDebits.isNotEmpty
-        ? postings
-            .where(
-              (p) =>
-                  p.direction == PostingDirection.debit &&
-                  DoubleEntryEngine.isExpenseFeePosting(p),
-            )
-            .toList(growable: false)
-        : const <PostingModel>[];
+    final receivableFeeDebits =
+        entry.entryType == EntryType.debtIssuance && receivableDebits.isNotEmpty
+            ? postings
+                .where(
+                  (p) =>
+                      p.direction == PostingDirection.debit &&
+                      DoubleEntryEngine.isExpenseFeePosting(p),
+                )
+                .toList(growable: false)
+            : const <PostingModel>[];
     final isReceivableWithFee = !expenseSummary.isDirectExpense &&
         !transferSummary.isTransfer &&
         receivableDebits.isNotEmpty &&
@@ -851,7 +851,8 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
             currencyCode: displayCurrency,
           )
         : null;
-    final showReceivableFeeDetail = isReceivableWithFee && !isMixedMultiCurrency;
+    final showReceivableFeeDetail =
+        isReceivableWithFee && !isMixedMultiCurrency;
     final formattedReceivableFee = showReceivableFeeDetail
         ? FinanceUiFormatters.formatCurrencyCents(
             receivableFeeCents,
