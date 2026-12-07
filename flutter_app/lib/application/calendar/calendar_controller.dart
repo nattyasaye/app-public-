@@ -107,6 +107,7 @@ class CalendarController extends ChangeNotifier {
     if (service == null) return false;
     try {
       await _ensureNotificationInitialized();
+      final bool granted;
       if (service is INotificationCoordinator) {
         final snap = await service.requestPermissionWithSnapshot();
         granted = snap.status.isEnabled;
@@ -207,24 +208,34 @@ class CalendarController extends ChangeNotifier {
       } catch (_) {}
     }
 
+    final desiredSpecs = <CalendarEventReminderSpec>[];
+    final desiredKeys = <String>{};
+    final activeFutureEventIds = <String>{};
+    for (final event in events) {
+      final specs = CalendarReminderEngine.buildScheduleSpecs(
+        event,
+        nowUtc: effectiveNow,
+      );
+      if (specs.isNotEmpty) {
+        activeFutureEventIds.add(event.id);
+        for (final spec in specs) {
+          desiredSpecs.add(spec);
+          desiredKeys.add(spec.notificationKey);
+        }
+      }
+    }
+
     final shouldCleanupOsOrphans =
         cleanupOsOrphans || !_didCleanupPendingOsReminders;
     if (shouldCleanupOsOrphans &&
         (isCoordinator || service is ICalendarNotificationService)) {
       await _ensureNotificationInitialized();
-      final activeFutureEventIds = <String>{};
-      for (final event in events) {
-        if (CalendarReminderEngine.buildScheduleSpec(
-              event,
-              nowUtc: effectiveNow,
-            ) !=
-            null) {
-          activeFutureEventIds.add(event.id);
-        }
-      }
       try {
         if (isCoordinator) {
-          await service.cancelStaleCalendarReminders(activeFutureEventIds);
+          await service.cancelStaleCalendarReminders(
+            activeFutureEventIds,
+            activeNotificationKeys: desiredKeys,
+          );
         } else {
           await (service as ICalendarNotificationService)
               .cancelStaleCalendarReminders(activeFutureEventIds);
@@ -236,19 +247,6 @@ class CalendarController extends ChangeNotifier {
     }
 
     if (isCoordinator) {
-      final desiredSpecs = <CalendarEventReminderSpec>[];
-      final desiredKeys = <String>{};
-      for (final event in events) {
-        final spec = CalendarReminderEngine.buildScheduleSpec(
-          event,
-          nowUtc: effectiveNow,
-        );
-        if (spec != null) {
-          desiredSpecs.add(spec);
-          desiredKeys.add(spec.notificationKey);
-        }
-      }
-
       for (final trackedKey in List<String>.from(_scheduledReminders.keys)) {
         if (!desiredKeys.contains(trackedKey)) {
           await _cancelNotificationKey(trackedKey);
@@ -452,7 +450,10 @@ class CalendarController extends ChangeNotifier {
               CalendarNotificationPermissionStatus.unknown) {
         await requestNotificationPermission(reconcileAfterGrant: false);
       }
-      await _reconcileReminders(_state.events);
+      await _reconcileReminders(
+        _state.events,
+        cleanupOsOrphans: _notificationService is INotificationCoordinator,
+      );
     } catch (e) {
       _state = _state.copyWith(errorMessage: e.toString());
     }
@@ -471,7 +472,10 @@ class CalendarController extends ChangeNotifier {
         clearError: true,
       );
       await _cancelNotificationKey(CalendarReminderEngine.notificationKey(id));
-      await _reconcileReminders(remaining);
+      await _reconcileReminders(
+        remaining,
+        cleanupOsOrphans: _notificationService is INotificationCoordinator,
+      );
     } catch (e) {
       _state = _state.copyWith(errorMessage: e.toString());
     }

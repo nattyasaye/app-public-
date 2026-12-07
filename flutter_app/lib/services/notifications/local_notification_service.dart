@@ -725,8 +725,14 @@ class LocalNotificationService
   }
 
   @override
-  Future<void> cancelStaleCalendarReminders(Set<String> activeEventIds) async {
+  Future<void> cancelStaleCalendarReminders(
+    Set<String> activeEventIds, {
+    Set<String>? activeNotificationKeys,
+  }) async {
     final pending = await _getPendingRequestsSafe();
+    final activePlatformIds = activeNotificationKeys
+        ?.map(deterministicNotificationId)
+        .toSet();
     var metadataChanged = false;
     final cancelledIds = <int>{};
 
@@ -734,7 +740,10 @@ class LocalNotificationService
       final payload = request.payload;
       if (payload == null || !payload.startsWith('calendar:')) continue;
       final eventId = payload.substring('calendar:'.length).trim();
-      if (!activeEventIds.contains(eventId)) {
+      final isStaleEvent = !activeEventIds.contains(eventId);
+      final isStaleOccurrence =
+          activePlatformIds != null && !activePlatformIds.contains(request.id);
+      if (isStaleEvent || isStaleOccurrence) {
         await _cancelByIntId(request.id);
         cancelledIds.add(request.id);
         final canonicalKey =
@@ -758,7 +767,10 @@ class LocalNotificationService
       } else if (entry.key.startsWith('cal-evt-')) {
         eventId = entry.key.substring('cal-evt-'.length).trim();
       }
-      if (eventId == null || !activeEventIds.contains(eventId)) {
+      final isStaleEvent = eventId == null || !activeEventIds.contains(eventId);
+      final isStaleOccurrence = activeNotificationKeys != null &&
+          !activeNotificationKeys.contains(entry.key);
+      if (isStaleEvent || isStaleOccurrence) {
         staleMetaKeys.add(entry.key);
       }
     }

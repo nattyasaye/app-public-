@@ -249,6 +249,7 @@ class _MainDaywellScreenState extends State<MainDaywellScreen>
         _state.isInitialized &&
         !_state.isDisposed) {
       unawaited(_state.notificationsController.refreshPermissionStatus());
+      unawaited(_state.calendarController.reconcileReminders());
       unawaited(
         _state.financeController.runForegroundCatchUpSmsScanIfNeeded(),
       );

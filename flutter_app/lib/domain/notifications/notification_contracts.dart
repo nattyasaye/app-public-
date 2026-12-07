@@ -34,7 +34,10 @@ abstract class INotificationCoordinator {
 
   Future<void> cancelStaleTaskReminders(Set<String> activeTaskIds);
 
-  Future<void> cancelStaleCalendarReminders(Set<String> activeEventIds);
+  Future<void> cancelStaleCalendarReminders(
+    Set<String> activeEventIds, {
+    Set<String>? activeNotificationKeys,
+  });
 
   Future<void> cancelCategoryNotifications(NotificationCategory category);
 

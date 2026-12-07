@@ -99,13 +99,61 @@ class CalendarReminderEngine {
   static const int defaultAllDayReminderHour = 9;
   static const int defaultAllDayReminderMinute = 0;
 
-  static String notificationKey(String eventId) => 'cal-evt-$eventId';
+  /// Bounded rolling OS-scheduling horizon per recurrence frequency so recurring
+  /// events continue delivering while Daywell stays closed without exhausting
+  /// Android AlarmManager quotas.
+  static const int dailyRecurrenceWindowCount = 14;
+  static const int weeklyRecurrenceWindowCount = 12;
+  static const int monthlyRecurrenceWindowCount = 6;
+  static const int yearlyRecurrenceWindowCount = 3;
+
+  static int rollingWindowCountForRecurrence(String? recurrence) {
+    switch (recurrence?.trim().toLowerCase()) {
+      case 'daily':
+        return dailyRecurrenceWindowCount;
+      case 'weekly':
+        return weeklyRecurrenceWindowCount;
+      case 'monthly':
+        return monthlyRecurrenceWindowCount;
+      case 'yearly':
+        return yearlyRecurrenceWindowCount;
+      default:
+        return 1;
+    }
+  }
+
+  static bool isRecurringEvent(CalendarEventEntity event) {
+    final normalized = event.recurrence?.trim().toLowerCase();
+    return normalized == 'daily' ||
+        normalized == 'weekly' ||
+        normalized == 'monthly' ||
+        normalized == 'yearly';
+  }
+
+  static String notificationKey(
+    String eventId, {
+    CalendarDate? occurrenceDate,
+  }) {
+    if (occurrenceDate == null) {
+      return 'cal-evt-$eventId';
+    }
+    return 'cal-evt-$eventId-${occurrenceDate.toIsoString()}';
+  }
 
   static String payloadForEvent(String eventId) => 'calendar:$eventId';
 
   static String formatNotificationDateSpan(CalendarEventEntity event) {
-    final start = event.startDate;
-    final end = event.endDate ?? start;
+    return formatNotificationDateSpanForOccurrence(event, event.startDate);
+  }
+
+  static String formatNotificationDateSpanForOccurrence(
+    CalendarEventEntity event,
+    CalendarDate occurrenceStart,
+  ) {
+    final start = occurrenceStart;
+    final end = event.isMultiDay
+        ? start.addDays(event.spanInDays - 1)
+        : start;
     if (!event.isMultiDay) {
       return SharedDateFormatter.formatDual(start, useAmharic: false);
     }
@@ -130,6 +178,27 @@ class CalendarReminderEngine {
     DateTime? nowUtc,
   }) {
     final effectiveNow = (nowUtc ?? EthiopiaClock.nowUtc()).toUtc();
+    if (!isRecurringEvent(event)) {
+      return event.startDate;
+    }
+    final upcoming = upcomingOccurrenceDatesForEvent(
+      event,
+      nowUtc: effectiveNow,
+      maxCount: 1,
+    );
+    return upcoming.isNotEmpty ? upcoming.first : event.startDate;
+  }
+
+  /// Resolves up to [maxCount] upcoming future occurrence dates (at or after
+  /// [nowUtc] in `Africa/Addis_Ababa`, strictly greater than [nowUtc]) for
+  /// [event], preserving month-end and leap-day clamping against the original
+  /// `event.startDate`.
+  static List<CalendarDate> upcomingOccurrenceDatesForEvent(
+    CalendarEventEntity event, {
+    DateTime? nowUtc,
+    int? maxCount,
+  }) {
+    final effectiveNow = (nowUtc ?? EthiopiaClock.nowUtc()).toUtc();
     final parsedTime =
         event.isAllDay ? null : DayTimeOfDay.tryParse(event.startTime);
     final hour = parsedTime?.hour ?? defaultAllDayReminderHour;
@@ -143,69 +212,83 @@ class CalendarReminderEngine {
     ).toUtcInstant();
     final recurrence = event.recurrence?.trim().toLowerCase();
 
-    if (recurrence == null || recurrence.isEmpty || recurrence == 'none') {
-      return baseDate;
+    if (!isRecurringEvent(event)) {
+      return baseTrigger.isAfter(effectiveNow)
+          ? <CalendarDate>[baseDate]
+          : const <CalendarDate>[];
     }
 
-    if (baseTrigger.isAfter(effectiveNow)) {
-      return baseDate;
-    }
-
+    final limit =
+        (maxCount ?? rollingWindowCountForRecurrence(recurrence)).clamp(1, 60);
     final nowEthDate = CalendarDate.fromUtcInstantInEthiopia(effectiveNow);
+    final results = <CalendarDate>[];
+
     switch (recurrence) {
       case 'daily':
-        final deltaDays = (nowEthDate.jdn - baseDate.jdn).clamp(0, 1000000);
-        var candidateDate = baseDate.addDays(deltaDays);
-        var candidateTrigger = LocalDateTime(
-          date: candidateDate,
-          hour: hour,
-          minute: minute,
-        ).toUtcInstant();
-        if (!candidateTrigger.isAfter(effectiveNow)) {
-          candidateDate = candidateDate.addDays(1);
+        var startIndex = baseTrigger.isAfter(effectiveNow)
+            ? 0
+            : (nowEthDate.jdn - baseDate.jdn).clamp(0, 1000000);
+        var firstDate = baseDate.addDays(startIndex);
+        if (!LocalDateTime(date: firstDate, hour: hour, minute: minute)
+            .toUtcInstant()
+            .isAfter(effectiveNow)) {
+          startIndex += 1;
         }
-        return candidateDate;
+        for (var i = 0; i < limit; i++) {
+          results.add(baseDate.addDays(startIndex + i));
+        }
+        return List<CalendarDate>.unmodifiable(results);
       case 'weekly':
-        final weeks = ((nowEthDate.jdn - baseDate.jdn) ~/ 7).clamp(0, 200000);
-        var candidateDate = baseDate.addDays(weeks * 7);
-        var candidateTrigger = LocalDateTime(
-          date: candidateDate,
-          hour: hour,
-          minute: minute,
-        ).toUtcInstant();
-        if (!candidateTrigger.isAfter(effectiveNow)) {
-          candidateDate = candidateDate.addDays(7);
+        var startIndex = baseTrigger.isAfter(effectiveNow)
+            ? 0
+            : ((nowEthDate.jdn - baseDate.jdn) ~/ 7).clamp(0, 200000);
+        var firstDate = baseDate.addDays(startIndex * 7);
+        if (!LocalDateTime(date: firstDate, hour: hour, minute: minute)
+            .toUtcInstant()
+            .isAfter(effectiveNow)) {
+          startIndex += 1;
         }
-        return candidateDate;
+        for (var i = 0; i < limit; i++) {
+          results.add(baseDate.addDays((startIndex + i) * 7));
+        }
+        return List<CalendarDate>.unmodifiable(results);
       case 'monthly':
-        var months = ((nowEthDate.year - baseDate.year) * 12) +
-            (nowEthDate.month - baseDate.month);
-        if (months < 0) months = 0;
-        var candidateDate = _addGregorianMonthsClamped(baseDate, months);
-        var candidateTrigger = LocalDateTime(
-          date: candidateDate,
-          hour: hour,
-          minute: minute,
-        ).toUtcInstant();
-        if (!candidateTrigger.isAfter(effectiveNow)) {
-          candidateDate = _addGregorianMonthsClamped(baseDate, months + 1);
+        var startIndex = 0;
+        if (!baseTrigger.isAfter(effectiveNow)) {
+          startIndex = ((nowEthDate.year - baseDate.year) * 12) +
+              (nowEthDate.month - baseDate.month);
+          if (startIndex < 0) startIndex = 0;
+          final candidate = _addGregorianMonthsClamped(baseDate, startIndex);
+          if (!LocalDateTime(date: candidate, hour: hour, minute: minute)
+              .toUtcInstant()
+              .isAfter(effectiveNow)) {
+            startIndex += 1;
+          }
         }
-        return candidateDate;
+        for (var i = 0; i < limit; i++) {
+          results.add(_addGregorianMonthsClamped(baseDate, startIndex + i));
+        }
+        return List<CalendarDate>.unmodifiable(results);
       case 'yearly':
-        var years = nowEthDate.year - baseDate.year;
-        if (years < 0) years = 0;
-        var candidateDate = _addGregorianYearsClamped(baseDate, years);
-        var candidateTrigger = LocalDateTime(
-          date: candidateDate,
-          hour: hour,
-          minute: minute,
-        ).toUtcInstant();
-        if (!candidateTrigger.isAfter(effectiveNow)) {
-          candidateDate = _addGregorianYearsClamped(baseDate, years + 1);
+        var startIndex = 0;
+        if (!baseTrigger.isAfter(effectiveNow)) {
+          startIndex = nowEthDate.year - baseDate.year;
+          if (startIndex < 0) startIndex = 0;
+          final candidate = _addGregorianYearsClamped(baseDate, startIndex);
+          if (!LocalDateTime(date: candidate, hour: hour, minute: minute)
+              .toUtcInstant()
+              .isAfter(effectiveNow)) {
+            startIndex += 1;
+          }
         }
-        return candidateDate;
+        for (var i = 0; i < limit; i++) {
+          results.add(_addGregorianYearsClamped(baseDate, startIndex + i));
+        }
+        return List<CalendarDate>.unmodifiable(results);
       default:
-        return baseDate;
+        return baseTrigger.isAfter(effectiveNow)
+            ? <CalendarDate>[baseDate]
+            : const <CalendarDate>[];
     }
   }
 
@@ -258,18 +341,35 @@ class CalendarReminderEngine {
     return event.isAllDay || DayTimeOfDay.tryParse(event.startTime) == null;
   }
 
-  /// Computes a schedulable future [CalendarEventReminderSpec], returning `null`
-  /// when reminders are disabled or the resolved trigger has already passed.
+  /// Computes the next schedulable future [CalendarEventReminderSpec], returning
+  /// `null` when reminders are disabled or no future occurrence remains.
   static CalendarEventReminderSpec? buildScheduleSpec(
     CalendarEventEntity event, {
     DateTime? nowUtc,
   }) {
-    final effectiveNow = (nowUtc ?? EthiopiaClock.nowUtc()).toUtc();
-    final triggerUtc = resolveTriggerUtc(event, nowUtc: effectiveNow);
-    if (triggerUtc == null) return null;
+    final specs = buildScheduleSpecs(event, nowUtc: nowUtc, maxOccurrences: 1);
+    return specs.isEmpty ? null : specs.first;
+  }
 
-    if (!triggerUtc.isAfter(effectiveNow)) {
-      return null;
+  /// Computes a bounded rolling window of future [CalendarEventReminderSpec]
+  /// entries for [event] (`1` for non-recurring events; `14` daily / `12` weekly
+  /// / `6` monthly / `3` yearly for recurring events unless overridden by
+  /// [maxOccurrences]).
+  static List<CalendarEventReminderSpec> buildScheduleSpecs(
+    CalendarEventEntity event, {
+    DateTime? nowUtc,
+    int? maxOccurrences,
+  }) {
+    if (!event.hasReminder) return const <CalendarEventReminderSpec>[];
+    final effectiveNow = (nowUtc ?? EthiopiaClock.nowUtc()).toUtc();
+    final recurring = isRecurringEvent(event);
+    final occurrenceDates = upcomingOccurrenceDatesForEvent(
+      event,
+      nowUtc: effectiveNow,
+      maxCount: maxOccurrences,
+    );
+    if (occurrenceDates.isEmpty) {
+      return const <CalendarEventReminderSpec>[];
     }
 
     final trimmedTitle = event.title.trim();
@@ -277,24 +377,44 @@ class CalendarReminderEngine {
     final parsedTime =
         event.isAllDay ? null : DayTimeOfDay.tryParse(event.startTime);
     final morningFallback = parsedTime == null;
+    final hour = parsedTime?.hour ?? defaultAllDayReminderHour;
+    final minute = parsedTime?.minute ?? defaultAllDayReminderMinute;
     final timeLabel = morningFallback
         ? 'All day · 9:00 AM EAT reminder'
         : '${parsedTime.toDisplay12Hour()} EAT';
-    final dateLabel = formatNotificationDateSpan(event);
     final locationText = event.location?.trim();
     final locationPart = (locationText != null && locationText.isNotEmpty)
         ? ' · $locationText'
         : '';
 
-    return CalendarEventReminderSpec(
-      eventId: event.id,
-      notificationKey: notificationKey(event.id),
-      triggerUtc: triggerUtc,
-      title: title,
-      body: '$timeLabel · $dateLabel$locationPart',
-      payload: payloadForEvent(event.id),
-      usesMorningDefault: morningFallback,
-    );
+    final specs = <CalendarEventReminderSpec>[];
+    for (final occDate in occurrenceDates) {
+      final triggerUtc = LocalDateTime(
+        date: occDate,
+        hour: hour,
+        minute: minute,
+      ).toUtcInstant();
+      if (!triggerUtc.isAfter(effectiveNow)) {
+        continue;
+      }
+      final dateLabel = formatNotificationDateSpanForOccurrence(event, occDate);
+      specs.add(
+        CalendarEventReminderSpec(
+          eventId: event.id,
+          notificationKey: notificationKey(
+            event.id,
+            occurrenceDate: recurring ? occDate : null,
+          ),
+          triggerUtc: triggerUtc,
+          title: title,
+          body: '$timeLabel · $dateLabel$locationPart',
+          payload: payloadForEvent(event.id),
+          usesMorningDefault: morningFallback,
+        ),
+      );
+    }
+
+    return List<CalendarEventReminderSpec>.unmodifiable(specs);
   }
 
   /// Plans minimal cancel + schedule operations comparing [events] against
@@ -307,8 +427,7 @@ class CalendarReminderEngine {
     final effectiveNow = (nowUtc ?? EthiopiaClock.nowUtc()).toUtc();
     final desiredByKey = <String, CalendarEventReminderSpec>{};
     for (final event in events) {
-      final spec = buildScheduleSpec(event, nowUtc: effectiveNow);
-      if (spec != null) {
+      for (final spec in buildScheduleSpecs(event, nowUtc: effectiveNow)) {
         desiredByKey[spec.notificationKey] = spec;
       }
     }

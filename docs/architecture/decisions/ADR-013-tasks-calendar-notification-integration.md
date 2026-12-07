@@ -20,9 +20,11 @@ Under Stage N1 (`ADR-012`), Daywell established `INotificationCoordinator`, `Loc
    - `TaskReminderEngine.buildNotificationContent` produces concise, lock-screen-safe titles and timing summaries without leaking private `task.description` text.
    - `TasksController` injects `INotificationCoordinator` cleanly inside `application/` (preserving domain/application purity), skips/cancels triggers `<= nowUtc` without catch-up bursts, clears alarms immediately on completion/dismissal/archival/deletion, carries reminders over for recurring tasks (`toggleTaskWithRecurrence`) and reverses cleanly on undo, and prunes stale OS `task:` pending requests (`cancelStaleTaskReminders`).
 
-2. **Unify Calendar Reminders & Recurring Single-Next-Occurrence Resolution:**
-   - `CalendarReminderEngine.nextOccurrenceDateForEvent` and `resolveTriggerUtc(..., nowUtc: ...)` resolve the single next future occurrence for `daily`, `weekly`, `monthly`, and `yearly` events (clamping month/year days such as `Jan 31` or `Feb 29`).
-   - `CalendarController` routes active reminders through `INotificationCoordinator.scheduleCategorizedNotification` (`NotificationCategory.calendar`, `calendar_reminders_channel`, deterministic ID `'cal-evt-<eventId>'`, payload `'calendar:<eventId>'`) and prunes orphaned OS `calendar:` pending requests (`cancelStaleCalendarReminders`).
+2. **Unify Calendar Reminders & Bounded Rolling-Window Recurrence (`N2.1`):**
+   - `CalendarReminderEngine.upcomingOccurrenceDatesForEvent` and `buildScheduleSpecs` schedule a bounded rolling window of future occurrences (`14` daily, `12` weekly, `6` monthly, `3` yearly; `1` for non-recurring) with month-end (`31st` -> `28/29/30` -> `31st`) and leap-day (`Feb 29` -> `Feb 28` -> `Feb 29`) clamping anchored to `event.startDate`.
+   - Each recurring occurrence uses a stable per-occurrence key `'cal-evt-<eventId>-<YYYY-MM-DD>'` (non-recurring keeps `'cal-evt-<eventId>'`), occurrence-accurate notification body dates, and shared tap payload `'calendar:<eventId>'`.
+   - `CalendarController` routes active specs through `INotificationCoordinator.scheduleCategorizedNotification` (`NotificationCategory.calendar`, `calendar_reminders_channel`) and prunes orphaned OS `calendar:` pending requests and obsolete occurrence metadata (`cancelStaleCalendarReminders(..., activeNotificationKeys: desiredKeys)`).
+   - Because Android `ScheduledNotificationReceiver` delivers one-shot alarms while Daywell is closed without invoking Dart callbacks, the bounded rolling window ensures consecutive occurrences keep delivering without opening Daywell, and `AppStateManager`/startup/`AppLifecycleState.resumed` (`MainDaywellScreen`) replenish tail occurrences cleanly without duplicating already-armed future alarms.
 
 3. **Policy-Reactive Reconciliation & Startup Ordering (`AppStateManager`):**
    - `AppStateManager._rehydrateAllControllers` loads `NotificationsController` **before** `TasksController` and `CalendarController` so saved category toggles, quiet hours, permission snapshot, and metadata are live prior to initial reconciliation.
@@ -37,7 +39,7 @@ Under Stage N1 (`ADR-012`), Daywell established `INotificationCoordinator`, `Loc
 ## Alternatives Considered
 
 - **Retaining Dart `Timer`s for Tasks or adding `WorkManager` polling for Tasks:** Rejected because OS `zonedSchedule` via `flutter_local_notifications` + boot/schedule manifest receivers already survives app termination and device reboot without background polling battery overhead.
-- **Pre-scheduling multiple recurring Calendar occurrences in OS:** Rejected to prevent Android alarm quota bloat and stale drift; scheduling only the single next future occurrence keeps `pendingNotificationRequests()` minimal and deterministic.
+- **Pre-scheduling unbounded occurrences vs. single next occurrence:** Pre-scheduling only 1 occurrence stops recurring Calendar reminders after a single delivery whenever Daywell remains closed because `flutter_local_notifications` does not run Dart callbacks on alarm delivery; pre-scheduling unbounded occurrences risks hitting Android `AlarmManager` quotas. A bounded rolling window (`14` daily / `12` weekly / `6` monthly / `3` yearly) replenished on startup, resume, and edits preserves month-end/leap-day clamping, quiet-hours evaluation, and quota safety.
 
 ## Consequences & Trade-Offs
 
