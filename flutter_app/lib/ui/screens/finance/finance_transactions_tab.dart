@@ -1458,13 +1458,10 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
     JournalEntryModel entry,
   ) async {
     final reasonCtrl = TextEditingController();
-    await showDialog<void>(
-      context: context,
-      builder: (dialogCtx) => FinanceModalDisposeScope(
-        disposables: [reasonCtrl],
-        child: AlertDialog(
-          scrollable: true,
-          title: const Text('Void Ledger Entry'),
+    Widget buildDialog(BuildContext dialogCtx) {
+      return AlertDialog(
+        scrollable: true,
+        title: const Text('Void Ledger Entry'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1506,7 +1503,14 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
             },
           ),
         ],
-        ),
+      );
+    }
+
+    await showDialog<void>(
+      context: context,
+      builder: (dialogCtx) => FinanceModalDisposeScope(
+        disposables: [reasonCtrl],
+        child: buildDialog(dialogCtx),
       ),
     );
   }
@@ -1556,10 +1560,8 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
       isScrollControlled: true,
       useSafeArea: true,
       builder: (sheetCtx) {
-        return FinanceModalDisposeScope(
-          disposables: [amountCtrl],
-          child: StatefulBuilder(
-            builder: (sheetCtx, setSheetState) {
+        final body = StatefulBuilder(
+          builder: (sheetCtx, setSheetState) {
             final semantic = Theme.of(sheetCtx).brightness == Brightness.dark
                 ? const DaywellSemanticColors.dark()
                 : const DaywellSemanticColors.light();
@@ -1734,7 +1736,10 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
               ),
             );
           },
-          ),
+        );
+        return FinanceModalDisposeScope(
+          disposables: [amountCtrl],
+          child: body,
         );
       },
     );

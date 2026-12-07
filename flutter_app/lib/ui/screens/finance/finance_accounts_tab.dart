@@ -991,14 +991,9 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
     final currentRecordedCents = summary?.recordedBalanceCents ??
         widget.controller.state.getAccountBalanceCents(account);
 
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      builder: (sheetCtx) => FinanceModalDisposeScope(
-        disposables: [balCtrl, reasonCtrl],
-        child: StatefulBuilder(
-          builder: (ctx, setModalState) {
+    Widget buildSheet(BuildContext sheetCtx) {
+      return StatefulBuilder(
+        builder: (ctx, setModalState) {
           final semantic = Theme.of(ctx).brightness == Brightness.dark
               ? const DaywellSemanticColors.dark()
               : const DaywellSemanticColors.light();
@@ -1226,7 +1221,16 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
             ),
           );
         },
-        ),
+      );
+    }
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (sheetCtx) => FinanceModalDisposeScope(
+        disposables: [balCtrl, reasonCtrl],
+        child: buildSheet(sheetCtx),
       ),
     );
   }
@@ -1320,14 +1324,9 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
         ? 'ETB'
         : FinanceUiFormatters.currencyDisplayLabel(existing.currencyCode);
 
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      builder: (sheetCtx) => FinanceModalDisposeScope(
-        disposables: [nameCtrl, balCtrl],
-        child: StatefulBuilder(
-          builder: (ctx, setModalState) {
+    Widget buildSheet(BuildContext sheetCtx) {
+      return StatefulBuilder(
+        builder: (ctx, setModalState) {
           updateModal = setModalState;
 
           Future<void> submitAccount() async {
@@ -1567,7 +1566,16 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
             ),
           );
         },
-        ),
+      );
+    }
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (sheetCtx) => FinanceModalDisposeScope(
+        disposables: [nameCtrl, balCtrl],
+        child: buildSheet(sheetCtx),
       ),
     );
     updateModal = null;

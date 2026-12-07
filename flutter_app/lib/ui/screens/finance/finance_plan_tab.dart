@@ -1057,14 +1057,11 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
               var creatingNew = activeParties.isEmpty;
               final nameCtrl = TextEditingController();
               String? dialogError;
-              await showDialog<void>(
-                context: context,
-                builder: (dlgCtx) => _RouteOwnedDisposables(
-                  disposables: [nameCtrl],
-                  child: StatefulBuilder(
-                    builder: (dlgCtx, setDlgState) => AlertDialog(
-                      scrollable: true,
-                      title: const Text('Assign person'),
+              Widget buildDialog(BuildContext dlgCtx) {
+                return StatefulBuilder(
+                  builder: (dlgCtx, setDlgState) => AlertDialog(
+                    scrollable: true,
+                    title: const Text('Assign person'),
                     content: Column(
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1182,8 +1179,15 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
                         },
                       ),
                     ],
-                    ),
                   ),
+                );
+              }
+
+              await showDialog<void>(
+                context: context,
+                builder: (dlgCtx) => _RouteOwnedDisposables(
+                  disposables: [nameCtrl],
+                  child: buildDialog(dlgCtx),
                 ),
               );
             }
@@ -1527,14 +1531,9 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
       }
     });
 
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      builder: (sheetCtx) => _RouteOwnedDisposables(
-        disposables: [limitCtrl],
-        child: StatefulBuilder(
-          builder: (ctx, setModalState) {
+    Widget buildSheet(BuildContext sheetCtx) {
+      return StatefulBuilder(
+        builder: (ctx, setModalState) {
           updateModal = setModalState;
 
           Future<void> submitBudget() async {
@@ -1660,7 +1659,16 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
             ),
           );
         },
-        ),
+      );
+    }
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (sheetCtx) => _RouteOwnedDisposables(
+        disposables: [limitCtrl],
+        child: buildSheet(sheetCtx),
       ),
     );
     updateModal = null;
@@ -1737,14 +1745,9 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
     titleCtrl.addListener(syncDirty);
     amountCtrl.addListener(syncDirty);
 
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      builder: (sheetCtx) => _RouteOwnedDisposables(
-        disposables: [titleCtrl, amountCtrl],
-        child: StatefulBuilder(
-          builder: (ctx, setModalState) {
+    Widget buildSheet(BuildContext sheetCtx) {
+      return StatefulBuilder(
+        builder: (ctx, setModalState) {
           updateModal = setModalState;
 
           Future<void> submitCommitment() async {
@@ -1956,7 +1959,16 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
             ),
           );
         },
-        ),
+      );
+    }
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (sheetCtx) => _RouteOwnedDisposables(
+        disposables: [titleCtrl, amountCtrl],
+        child: buildSheet(sheetCtx),
       ),
     );
     updateModal = null;
@@ -2240,14 +2252,9 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
     String? categoryId = existing?.categoryId;
     String? error;
 
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      builder: (sheetCtx) => _RouteOwnedDisposables(
-        disposables: [titleCtrl, amountCtrl, intervalCtrl],
-        child: StatefulBuilder(
-          builder: (ctx, setModalState) {
+    Widget buildSheet(BuildContext sheetCtx) {
+      return StatefulBuilder(
+        builder: (ctx, setModalState) {
           final accounts = eligibleFor(ruleType);
           if (accountId == null || !accounts.any((a) => a.id == accountId)) {
             accountId = accounts.isNotEmpty ? accounts.first.id : null;
@@ -2525,7 +2532,16 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
             ),
           );
         },
-        ),
+      );
+    }
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (sheetCtx) => _RouteOwnedDisposables(
+        disposables: [titleCtrl, amountCtrl, intervalCtrl],
+        child: buildSheet(sheetCtx),
       ),
     );
   }
@@ -2546,14 +2562,9 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
     var targetDate = existing?.targetDate;
     String? error;
 
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      builder: (sheetCtx) => _RouteOwnedDisposables(
-        disposables: [titleCtrl, targetCtrl],
-        child: StatefulBuilder(
-          builder: (ctx, setModalState) => Padding(
+    Widget buildSheet(BuildContext sheetCtx) {
+      return StatefulBuilder(
+        builder: (ctx, setModalState) => Padding(
           padding: EdgeInsets.only(
             left: SharedDesignTokens.spacingMd,
             right: SharedDesignTokens.spacingMd,
@@ -2686,7 +2697,16 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
             ),
           ),
         ),
-        ),
+      );
+    }
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (sheetCtx) => _RouteOwnedDisposables(
+        disposables: [titleCtrl, targetCtrl],
+        child: buildSheet(sheetCtx),
       ),
     );
   }
@@ -2702,14 +2722,9 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
     String? sourceAccountId = liquid.isNotEmpty ? liquid.first.id : null;
     String? error;
 
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      builder: (sheetCtx) => _RouteOwnedDisposables(
-        disposables: [amountCtrl],
-        child: StatefulBuilder(
-          builder: (ctx, setModalState) => Padding(
+    Widget buildSheet(BuildContext sheetCtx) {
+      return StatefulBuilder(
+        builder: (ctx, setModalState) => Padding(
           padding: EdgeInsets.only(
             left: SharedDesignTokens.spacingMd,
             right: SharedDesignTokens.spacingMd,
@@ -2816,7 +2831,16 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
             ),
           ),
         ),
-        ),
+      );
+    }
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (sheetCtx) => _RouteOwnedDisposables(
+        disposables: [amountCtrl],
+        child: buildSheet(sheetCtx),
       ),
     );
   }
@@ -2830,14 +2854,9 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
     final notesCtrl = TextEditingController(text: existing?.notes ?? '');
     String? error;
 
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      builder: (sheetCtx) => _RouteOwnedDisposables(
-        disposables: [nameCtrl, phoneCtrl, notesCtrl],
-        child: StatefulBuilder(
-          builder: (ctx, setModalState) => Padding(
+    Widget buildSheet(BuildContext sheetCtx) {
+      return StatefulBuilder(
+        builder: (ctx, setModalState) => Padding(
           padding: EdgeInsets.only(
             left: SharedDesignTokens.spacingMd,
             right: SharedDesignTokens.spacingMd,
@@ -2926,7 +2945,16 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
             ),
           ),
         ),
-        ),
+      );
+    }
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (sheetCtx) => _RouteOwnedDisposables(
+        disposables: [nameCtrl, phoneCtrl, notesCtrl],
+        child: buildSheet(sheetCtx),
       ),
     );
   }
@@ -2949,14 +2977,9 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
     var isSaving = false;
     String? error;
 
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      builder: (sheetCtx) => _RouteOwnedDisposables(
-        disposables: [amountCtrl, descCtrl, newPartyCtrl],
-        child: StatefulBuilder(
-          builder: (ctx, setModalState) => Padding(
+    Widget buildSheet(BuildContext sheetCtx) {
+      return StatefulBuilder(
+        builder: (ctx, setModalState) => Padding(
           padding: EdgeInsets.only(
             left: SharedDesignTokens.spacingMd,
             right: SharedDesignTokens.spacingMd,
@@ -3179,7 +3202,16 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
             ),
           ),
         ),
-        ),
+      );
+    }
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (sheetCtx) => _RouteOwnedDisposables(
+        disposables: [amountCtrl, descCtrl, newPartyCtrl],
+        child: buildSheet(sheetCtx),
       ),
     );
   }
@@ -3199,14 +3231,9 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
     var isSaving = false;
     String? error;
 
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      builder: (sheetCtx) => _RouteOwnedDisposables(
-        disposables: [principalCtrl, interestCtrl],
-        child: StatefulBuilder(
-          builder: (ctx, setModalState) => Padding(
+    Widget buildSheet(BuildContext sheetCtx) {
+      return StatefulBuilder(
+        builder: (ctx, setModalState) => Padding(
           padding: EdgeInsets.only(
             left: SharedDesignTokens.spacingMd,
             right: SharedDesignTokens.spacingMd,
@@ -3359,7 +3386,16 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
             ),
           ),
         ),
-        ),
+      );
+    }
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (sheetCtx) => _RouteOwnedDisposables(
+        disposables: [principalCtrl, interestCtrl],
+        child: buildSheet(sheetCtx),
       ),
     );
   }
@@ -3370,13 +3406,10 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
     String partyName,
   ) async {
     final reasonCtrl = TextEditingController();
-    await showDialog<void>(
-      context: context,
-      builder: (dialogCtx) => _RouteOwnedDisposables(
-        disposables: [reasonCtrl],
-        child: AlertDialog(
-          scrollable: true,
-          title: Text('Write Off Debt ($partyName)?'),
+    Widget buildDialog(BuildContext dialogCtx) {
+      return AlertDialog(
+        scrollable: true,
+        title: Text('Write Off Debt ($partyName)?'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -3414,7 +3447,14 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
             },
           ),
         ],
-        ),
+      );
+    }
+
+    await showDialog<void>(
+      context: context,
+      builder: (dialogCtx) => _RouteOwnedDisposables(
+        disposables: [reasonCtrl],
+        child: buildDialog(dialogCtx),
       ),
     );
   }
@@ -3422,7 +3462,7 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
 
 /// Owns modal [ChangeNotifier] controllers for the full mounted lifetime of a
 /// dialog or bottom-sheet route, disposing each exactly once in [State.dispose]
-/// only after the route's exit transition finishes and descendant fields unmount.
+/// after the route's exit transition finishes and descendant fields unmount.
 class _RouteOwnedDisposables extends StatefulWidget {
   final List<ChangeNotifier> disposables;
   final Widget child;
@@ -3448,4 +3488,3 @@ class _RouteOwnedDisposablesState extends State<_RouteOwnedDisposables> {
   @override
   Widget build(BuildContext context) => widget.child;
 }
-

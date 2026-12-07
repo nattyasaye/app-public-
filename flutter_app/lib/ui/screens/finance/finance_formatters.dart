@@ -423,4 +423,3 @@ class _FinanceModalDisposeScopeState extends State<FinanceModalDisposeScope> {
   @override
   Widget build(BuildContext context) => widget.child;
 }
-

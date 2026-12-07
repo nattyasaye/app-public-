@@ -1366,13 +1366,10 @@ class _FinanceReportsTabState extends State<FinanceReportsTab> {
 
   Future<void> _openFinanceOnlyImportDialog(BuildContext context) async {
     final textCtrl = TextEditingController();
-    final submitted = await showDialog<String>(
-      context: context,
-      builder: (dialogCtx) => FinanceModalDisposeScope(
-        disposables: [textCtrl],
-        child: AlertDialog(
-          scrollable: true,
-          title: const Text('Restore Finance-Only JSON'),
+    Widget buildDialog(BuildContext dialogCtx) {
+      return AlertDialog(
+        scrollable: true,
+        title: const Text('Restore Finance-Only JSON'),
         content: SizedBox(
           width: 480,
           child: Column(
@@ -1422,7 +1419,14 @@ class _FinanceReportsTabState extends State<FinanceReportsTab> {
             onPressed: () => Navigator.of(dialogCtx).pop(textCtrl.text.trim()),
           ),
         ],
-        ),
+      );
+    }
+
+    final submitted = await showDialog<String>(
+      context: context,
+      builder: (dialogCtx) => FinanceModalDisposeScope(
+        disposables: [textCtrl],
+        child: buildDialog(dialogCtx),
       ),
     );
     if (submitted == null || submitted.isEmpty || !mounted) return;

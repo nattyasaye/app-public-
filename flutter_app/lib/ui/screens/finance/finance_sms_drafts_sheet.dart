@@ -3910,4 +3910,3 @@ class _InlineNewPartyDialogState extends State<_InlineNewPartyDialog> {
     );
   }
 }
-

@@ -671,14 +671,9 @@ class _FinanceMoreTabState extends State<FinanceMoreTab> {
       '#8B5CF6',
     ];
 
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      builder: (sheetCtx) => FinanceModalDisposeScope(
-        disposables: [nameCtrl],
-        child: StatefulBuilder(
-          builder: (ctx, setModalState) {
+    Widget buildSheet(BuildContext sheetCtx) {
+      return StatefulBuilder(
+        builder: (ctx, setModalState) {
           updateModal = setModalState;
           final parentCandidates = widget.controller.state.categories
               .where(
@@ -872,7 +867,16 @@ class _FinanceMoreTabState extends State<FinanceMoreTab> {
             ),
           );
         },
-        ),
+      );
+    }
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (sheetCtx) => FinanceModalDisposeScope(
+        disposables: [nameCtrl],
+        child: buildSheet(sheetCtx),
       ),
     );
     updateModal = null;
