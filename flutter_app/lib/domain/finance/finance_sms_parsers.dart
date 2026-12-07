@@ -2452,34 +2452,7 @@ class FinanceSmsParsers {
           )
           .toList(growable: false);
     }
-    if (allocations.isEmpty) return allocations;
-
-    final assignedIndices = <int>[];
-    for (var i = 0; i < allocations.length; i++) {
-      if (allocations[i].feeAssigned) assignedIndices.add(i);
-    }
-
-    int chosenIdx;
-    if (assignedIndices.isNotEmpty) {
-      chosenIdx = assignedIndices.first;
-    } else {
-      final expIdx = allocations.indexWhere(
-        (item) => item.type == SmsSplitAllocationType.personalExpense,
-      );
-      chosenIdx = expIdx >= 0 ? expIdx : 0;
-    }
-
-    return [
-      for (var i = 0; i < allocations.length; i++)
-        if (i == chosenIdx)
-          allocations[i].feeAssigned
-              ? allocations[i]
-              : allocations[i].copyWith(feeAssigned: true)
-        else
-          allocations[i].feeAssigned
-              ? allocations[i].copyWith(feeAssigned: false)
-              : allocations[i],
-    ];
+    return allocations;
   }
 
   static List<SmsSplitAllocationModel> initializeSmsSplitAllocations({
@@ -2497,7 +2470,6 @@ class FinanceSmsParsers {
         (defaultOccurrenceDate != null && defaultOccurrenceDate.trim().isNotEmpty)
             ? defaultOccurrenceDate.trim()
             : null;
-    final hasFee = feeCents > 0;
     return [
       SmsSplitAllocationModel(
         id: 'split-1',
@@ -2505,7 +2477,7 @@ class FinanceSmsParsers {
         amountCents: total,
         occurrenceDate: occDate,
         categoryId: catId,
-        feeAssigned: hasFee,
+        feeAssigned: false,
       ),
       SmsSplitAllocationModel(
         id: 'split-2',

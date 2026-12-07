@@ -136,31 +136,7 @@ export function ensureDefaultSplitFeeAssignment(
       return copy;
     });
   }
-  if (allocations.length === 0) return allocations;
-
-  const assignedIndices = allocations
-    .map((item, idx) => (item.feeAssigned ? idx : -1))
-    .filter((idx) => idx >= 0);
-
-  let chosenIdx: number;
-  if (assignedIndices.length === 1) {
-    chosenIdx = assignedIndices[0];
-  } else if (assignedIndices.length > 1) {
-    chosenIdx = assignedIndices[0];
-  } else {
-    const firstExpenseIdx = allocations.findIndex((item) => item.type === 'personal_expense');
-    chosenIdx = firstExpenseIdx >= 0 ? firstExpenseIdx : 0;
-  }
-
-  return allocations.map((item, idx) => {
-    if (idx === chosenIdx) {
-      return item.feeAssigned ? item : { ...item, feeAssigned: true };
-    }
-    if (!item.feeAssigned) return item;
-    const copy = { ...item };
-    delete copy.feeAssigned;
-    return copy;
-  });
+  return allocations;
 }
 
 export function initializeSmsSplitAllocations(params: {
@@ -172,7 +148,6 @@ export function initializeSmsSplitAllocations(params: {
   const total = Math.max(0, Math.trunc(params.totalAmountCents));
   const categoryId = params.defaultCategoryId?.trim() || 'cat-other-exp';
   const occDate = params.defaultOccurrenceDate?.trim() || undefined;
-  const hasFee = (params.feeCents ?? 0) > 0;
   return [
     {
       id: 'split-1',
@@ -180,7 +155,6 @@ export function initializeSmsSplitAllocations(params: {
       amountCents: total,
       categoryId,
       ...(occDate ? { occurrenceDate: occDate } : {}),
-      ...(hasFee ? { feeAssigned: true } : {}),
     },
     {
       id: 'split-2',

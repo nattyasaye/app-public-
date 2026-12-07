@@ -1206,6 +1206,23 @@ void main() {
         expect(find.text('Total: 3,005.75 ETB'), findsOneWidget);
         expect(find.text('Allocated: 3,005.75 ETB'), findsOneWidget);
         expect(find.text('Remaining: 0.00 ETB'), findsOneWidget);
+        expect(
+          find.textContaining(
+            'Transfer fee: 5.75 ETB (personal bank fee) — Select which single portion covers this fee before approving.',
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.text('Assign transfer fee (5.75 ETB personal fee) to this portion'),
+          findsNWidgets(2),
+        );
+        final initialUnselectedApproveBtn = tester.widget<FilledButton>(
+          find.ancestor(
+            of: find.text('Save & Approve'),
+            matching: find.byType(FilledButton),
+          ),
+        );
+        expect(initialUnselectedApproveBtn.onPressed, isNull);
 
         // Editing Portion 1 automatically recalculates Portion 2 remainder.
         await enterPortionField(1, 'Amount (ETB)', '705.75');
@@ -1377,7 +1394,7 @@ void main() {
         );
         expect(disabledApproveBtn.onPressed, isNull);
 
-        // Fix Portion 5 to 500.00 ETB -> exact 3,005.75 ETB allocation.
+        // Amounts sum to 3,005.75 ETB, yet Save & Approve remains blocked until a fee portion is explicitly selected.
         await enterPortionField(5, 'Amount (ETB)', '500.00');
         await tester.scrollUntilVisible(
           find.text('Allocated: 3,005.75 ETB'),
@@ -1386,6 +1403,49 @@ void main() {
         );
         expect(find.text('Allocated: 3,005.75 ETB'), findsOneWidget);
         expect(find.text('Remaining: 0.00 ETB'), findsOneWidget);
+        expect(
+          find.text('Select which portion covers the bank transfer fee.'),
+          findsOneWidget,
+        );
+        final feeMissingApproveBtn = tester.widget<FilledButton>(
+          find.ancestor(
+            of: find.text('Save & Approve'),
+            matching: find.byType(FilledButton),
+          ),
+        );
+        expect(feeMissingApproveBtn.onPressed, isNull);
+
+        // Selecting Portion 2 updates Portion 2 net principal (294.25 + 5.75 = 300.00) and shows Portion 2 banner.
+        await scrollToAndTap(
+          find.descendant(
+            of: portionCard(2),
+            matching: find.text('Assign transfer fee (5.75 ETB personal fee) to this portion'),
+          ),
+        );
+        expect(
+          find.text('Transfer fee: 5.75 ETB (personal bank fee) assigned to Portion 2.'),
+          findsOneWidget,
+        );
+        expect(
+          find.text('Purchase 294.25 ETB + fee 5.75 ETB = 300.00 ETB'),
+          findsOneWidget,
+        );
+
+        // Switching explicit selection to Portion 1 recalculates Portion 1 principal (700.00 + 5.75 = 705.75) and enables Save & Approve.
+        await scrollToAndTap(
+          find.descendant(
+            of: portionCard(1),
+            matching: find.text('Assign transfer fee (5.75 ETB personal fee) to this portion'),
+          ),
+        );
+        expect(
+          find.text('Transfer fee: 5.75 ETB (personal bank fee) assigned to Portion 1.'),
+          findsOneWidget,
+        );
+        expect(
+          find.text('Purchase 700.00 ETB + fee 5.75 ETB = 705.75 ETB'),
+          findsOneWidget,
+        );
 
         await tester.scrollUntilVisible(
           find.text('Save & Approve'),
@@ -1986,9 +2046,17 @@ void main() {
         );
         expect(initial.length, 2);
         expect(initial[0].amountCents, 20100);
-        expect(initial[0].feeAssigned, isTrue);
+        expect(initial[0].feeAssigned, isFalse);
         expect(initial[1].amountCents, 0);
         expect(initial[1].feeAssigned, isFalse);
+        expect(
+          FinanceSmsParsers.validateSmsSplitAllocations(
+            originalCents: 20100,
+            feeCents: 100,
+            allocations: initial,
+          ).isValid,
+          isFalse,
+        );
 
         // Editing portion 1 to 121.00 auto-recalculates portion 2 to 80.00.
         final step1 = FinanceSmsParsers.recalculateSplitPortionsOnAmountEdit(
@@ -2023,9 +2091,13 @@ void main() {
         );
         expect(step3.allocations[2].amountCents, 4000);
 
-        // Removing Portion 2 triggers safe recalculation on final Portion.
+        // Explicitly assigning fee to Portion 2 and then removing Portion 2 clears fee assignment so user must re-select.
+        final withFeeOnSecond = [
+          for (var i = 0; i < step3.allocations.length; i++)
+            step3.allocations[i].copyWith(feeAssigned: i == 1),
+        ];
         final step4 = FinanceSmsParsers.removeSmsSplitPortion(
-          allocations: step3.allocations,
+          allocations: withFeeOnSecond,
           index: 1,
           targetTotalCents: 20100,
           finalPortionManualOverride: step3.finalPortionManualOverride,
@@ -2033,6 +2105,7 @@ void main() {
         );
         expect(step4.allocations.length, 2);
         expect(step4.allocations[1].amountCents, 8000);
+        expect(step4.allocations.where((a) => a.feeAssigned), isEmpty);
 
         // Explicit edit to final portion engages manual override and prevents silent overwrite.
         final manualFinal = FinanceSmsParsers.recalculateSplitPortionsOnAmountEdit(
@@ -2403,6 +2476,331 @@ void main() {
           );
         } finally {
           controller.dispose();
+          await f.db.close();
+        }
+      },
+    );
+
+    test(
+      'repository-level accounting proof: ETB 200 split into 4 portions records original bank withdrawal and fee once in aggregate, preserves independent postings, and blocks duplicate approval',
+      () async {
+        final f = await createReworkFixture();
+        try {
+          const rawSms =
+              'Dear Customer, your Account 1000****4567 has been debited with ETB 195.00. '
+              'Service charge of ETB 5.00. Total amount deducted: ETB 200.00. Ref FT26120REP200.';
+          final imported = await f.repo.importSmsDrafts(
+            rawMessages: const [rawSms],
+            providerHint: SmsProvider.cbe,
+            receivedAtUtc: DateTime.utc(2026, 12, 6, 10, 0),
+          );
+          final draft = imported.importedDrafts.single;
+          expect(draft.totalAmountCents, 20000);
+          expect(draft.totalFeesCents, 500);
+
+          final baselineEntries = await f.repo.getJournalEntries();
+          final baselinePostings = await f.repo.getPostings();
+
+          // Repository blocks approval when 0 portions carry the fee or when >1 portions carry the fee.
+          await expectLater(
+            f.repo.approveSmsDraft(
+              draftId: draft.id,
+              finalType: SmsSuggestedTransactionType.expense,
+              accountId: f.cbe.id,
+              occurrenceDate: CalendarDate(year: 2026, month: 12, day: 6),
+              movementDate: CalendarDate(year: 2026, month: 12, day: 6),
+              description: 'ETB 200 4-way split',
+              splitAllocations: const [
+                SmsSplitAllocationModel(
+                  id: 'p1',
+                  type: SmsSplitAllocationType.personalExpense,
+                  amountCents: 9000,
+                  occurrenceDate: '2026-12-06',
+                  categoryId: 'cat-food',
+                ),
+                SmsSplitAllocationModel(
+                  id: 'p2',
+                  type: SmsSplitAllocationType.personalExpense,
+                  amountCents: 4000,
+                  occurrenceDate: '2026-12-07',
+                  categoryId: 'cat-transport',
+                ),
+                SmsSplitAllocationModel(
+                  id: 'p3',
+                  type: SmsSplitAllocationType.receivable,
+                  amountCents: 3500,
+                  occurrenceDate: '2026-12-08',
+                  partyId: 'party-sara',
+                ),
+                SmsSplitAllocationModel(
+                  id: 'p4',
+                  type: SmsSplitAllocationType.transfer,
+                  amountCents: 3500,
+                  occurrenceDate: '2026-12-09',
+                  destinationAccountId: 'acc-telebirr',
+                ),
+              ],
+            ),
+            throwsA(isA<DoubleEntryValidationError>()),
+          );
+          await expectLater(
+            f.repo.approveSmsDraft(
+              draftId: draft.id,
+              finalType: SmsSuggestedTransactionType.expense,
+              accountId: f.cbe.id,
+              occurrenceDate: CalendarDate(year: 2026, month: 12, day: 6),
+              movementDate: CalendarDate(year: 2026, month: 12, day: 6),
+              description: 'ETB 200 4-way split',
+              splitAllocations: const [
+                SmsSplitAllocationModel(
+                  id: 'p1',
+                  type: SmsSplitAllocationType.personalExpense,
+                  amountCents: 9000,
+                  occurrenceDate: '2026-12-06',
+                  categoryId: 'cat-food',
+                  feeAssigned: true,
+                ),
+                SmsSplitAllocationModel(
+                  id: 'p2',
+                  type: SmsSplitAllocationType.personalExpense,
+                  amountCents: 4000,
+                  occurrenceDate: '2026-12-07',
+                  categoryId: 'cat-transport',
+                ),
+                SmsSplitAllocationModel(
+                  id: 'p3',
+                  type: SmsSplitAllocationType.receivable,
+                  amountCents: 3500,
+                  occurrenceDate: '2026-12-08',
+                  partyId: 'party-sara',
+                  feeAssigned: true,
+                ),
+                SmsSplitAllocationModel(
+                  id: 'p4',
+                  type: SmsSplitAllocationType.transfer,
+                  amountCents: 3500,
+                  occurrenceDate: '2026-12-09',
+                  destinationAccountId: 'acc-telebirr',
+                ),
+              ],
+            ),
+            throwsA(isA<DoubleEntryValidationError>()),
+          );
+          expect((await f.repo.getJournalEntries()).length, baselineEntries.length);
+          expect((await f.repo.getPostings()).length, baselinePostings.length);
+
+          // Approve ETB 200.00 into 4 independent portions with Portion 3 (receivable) bearing the ETB 5.00 fee.
+          await f.repo.approveSmsDraft(
+            draftId: draft.id,
+            finalType: SmsSuggestedTransactionType.expense,
+            accountId: f.cbe.id,
+            occurrenceDate: CalendarDate(year: 2026, month: 12, day: 6),
+            movementDate: CalendarDate(year: 2026, month: 12, day: 6),
+            description: 'ETB 200 4-way split',
+            splitAllocations: const [
+              SmsSplitAllocationModel(
+                id: 'p1',
+                type: SmsSplitAllocationType.personalExpense,
+                amountCents: 9000,
+                occurrenceDate: '2026-12-06',
+                categoryId: 'cat-food',
+                description: 'Market groceries',
+              ),
+              SmsSplitAllocationModel(
+                id: 'p2',
+                type: SmsSplitAllocationType.personalExpense,
+                amountCents: 4000,
+                occurrenceDate: '2026-12-07',
+                categoryId: 'cat-transport',
+                description: 'Bus fare',
+              ),
+              SmsSplitAllocationModel(
+                id: 'p3',
+                type: SmsSplitAllocationType.receivable,
+                amountCents: 3500,
+                occurrenceDate: '2026-12-08',
+                partyId: 'party-sara',
+                dueDate: '2026-12-20',
+                description: 'Sara lunch share',
+                feeAssigned: true,
+              ),
+              SmsSplitAllocationModel(
+                id: 'p4',
+                type: SmsSplitAllocationType.transfer,
+                amountCents: 3500,
+                occurrenceDate: '2026-12-09',
+                destinationAccountId: 'acc-telebirr',
+                description: 'Telebirr refill',
+              ),
+            ],
+          );
+
+          final draftsAfter = await f.repo.getSmsDrafts();
+          final approvedDraft =
+              draftsAfter.firstWhere((d) => d.id == draft.id);
+          final splitIds = approvedDraft.allApprovedEntryIds;
+          expect(splitIds.length, 4);
+
+          final allEntries = await f.repo.getJournalEntries();
+          final allPostings = await f.repo.getPostings();
+          final splitEntries = [
+            for (final id in splitIds)
+              allEntries.firstWhere((e) => e.id == id),
+          ];
+          expect(
+            splitEntries.map((e) => e.occurrenceDate).toList(),
+            ['2026-12-06', '2026-12-07', '2026-12-08', '2026-12-09'],
+          );
+          expect(
+            splitEntries.map((e) => e.description).toList(),
+            ['Market groceries', 'Bus fare', 'Sara lunch share', 'Telebirr refill'],
+          );
+          for (final id in splitIds) {
+            DoubleEntryEngine.validateBalancedEntry(
+              allPostings.where((p) => p.entryId == id).toList(growable: false),
+            );
+          }
+
+          // Verify aggregate CBE bank withdrawal postings = exact ETB 200.00 (no per-portion 200.00 duplication).
+          final cbeSplitCredits = allPostings
+              .where(
+                (p) =>
+                    splitIds.contains(p.entryId) &&
+                    p.accountId == f.cbe.id &&
+                    p.direction == PostingDirection.credit,
+              )
+              .toList(growable: false);
+          expect(cbeSplitCredits.length, 4);
+          expect(cbeSplitCredits.any((p) => p.amountCents == 20000), isFalse);
+          expect(
+            cbeSplitCredits.fold<int>(0, (sum, p) => sum + p.amountCents),
+            20000,
+          );
+          expect(
+            DoubleEntryEngine.calculateAccountBalance(
+              account: f.cbe,
+              postings: allPostings,
+              entries: allEntries,
+            ),
+            1000000 - 20000,
+          );
+          expect(
+            DoubleEntryEngine.calculateAccountBalance(
+              account: f.telebirr,
+              postings: allPostings,
+              entries: allEntries,
+            ),
+            500000 + 3500,
+          );
+
+          // Fee recorded once (500 cents on cat-fees) and excluded from receivable principal (3000 cents).
+          final feePostings = allPostings
+              .where(
+                (p) =>
+                    splitIds.contains(p.entryId) &&
+                    p.categoryId == SystemControlAccounts.feeCategoryId,
+              )
+              .toList(growable: false);
+          expect(feePostings.length, 1);
+          expect(feePostings.single.amountCents, 500);
+          expect(feePostings.single.entryId, splitIds[2]);
+          final saraDebt = (await f.repo.getDebts()).single;
+          expect(saraDebt.principalCents, 3000);
+          expect(saraDebt.outstandingCents, 3000);
+
+          // Correct p2, void p1, and settle p3 independently at repository level.
+          final replacementP2 = DoubleEntryEngine.buildDirectExpense(
+            entryId: '${splitIds[1]}-corr',
+            paidAccountId: f.cbe.id,
+            categoryId: 'cat-utilities',
+            amountCents: 4000,
+            date: '2026-12-10',
+            movementDate: '2026-12-06',
+            description: 'Power bill portion',
+          );
+          await f.repo.correctJournalEntry(
+            originalEntryId: splitIds[1],
+            replacementEntry: replacementP2['entry'] as JournalEntryModel,
+            replacementPostings: replacementP2['postings'] as List<PostingModel>,
+            correctionReason: 'Reclassify portion 2',
+          );
+          await f.repo.voidJournalEntry(
+            entryId: splitIds[0],
+            voidReason: 'Void groceries portion',
+          );
+          final settlementRes = DoubleEntryEngine.buildDebtSettlement(
+            settlementEntryId: 'entry-settle-proof-p3',
+            debt: saraDebt,
+            settlementAssetAccountId: f.telebirr.id,
+            debtAccountId: SystemControlAccounts.receivable,
+            allocatedPrincipalCents: 1500,
+            settlementDate: '2026-12-11',
+            description: 'Sara partial settle',
+          );
+          await f.repo.recordSettlement(
+            allocation: settlementRes['allocation'] as SettlementAllocationModel,
+            settlementEntry: settlementRes['entry'] as JournalEntryModel,
+            settlementPostings: settlementRes['postings'] as List<PostingModel>,
+            updatedDebt: settlementRes['updatedDebt'] as DebtModel,
+          );
+
+          final entriesFinal = await f.repo.getJournalEntries();
+          final postingsFinal = await f.repo.getPostings();
+          expect(
+            DoubleEntryEngine.calculateAccountBalance(
+              account: f.cbe,
+              postings: postingsFinal,
+              entries: entriesFinal,
+            ),
+            1000000 - 11000,
+          );
+          expect(
+            DoubleEntryEngine.calculateAccountBalance(
+              account: f.telebirr,
+              postings: postingsFinal,
+              entries: entriesFinal,
+            ),
+            500000 + 3500 + 1500,
+          );
+          expect((await f.repo.getDebts()).single.outstandingCents, 1500);
+          expect(
+            entriesFinal.firstWhere((e) => e.id == splitIds[2]).isVoided,
+            isFalse,
+          );
+          expect(
+            entriesFinal.firstWhere((e) => e.id == splitIds[3]).isVoided,
+            isFalse,
+          );
+
+          // Duplicate approval of the already-approved SMS draft is blocked without mutating postings or balances.
+          await expectLater(
+            f.repo.approveSmsDraft(
+              draftId: draft.id,
+              finalType: SmsSuggestedTransactionType.expense,
+              accountId: f.cbe.id,
+              occurrenceDate: CalendarDate(year: 2026, month: 12, day: 6),
+              description: 'Duplicate retry',
+              splitAllocations: const [
+                SmsSplitAllocationModel(
+                  id: 'd1',
+                  type: SmsSplitAllocationType.personalExpense,
+                  amountCents: 10000,
+                  categoryId: 'cat-food',
+                  feeAssigned: true,
+                ),
+                SmsSplitAllocationModel(
+                  id: 'd2',
+                  type: SmsSplitAllocationType.personalExpense,
+                  amountCents: 10000,
+                  categoryId: 'cat-transport',
+                ),
+              ],
+            ),
+            throwsA(isA<DoubleEntryValidationError>()),
+          );
+          expect((await f.repo.getJournalEntries()).length, entriesFinal.length);
+          expect((await f.repo.getPostings()).length, postingsFinal.length);
+        } finally {
           await f.db.close();
         }
       },

@@ -2187,6 +2187,31 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                       ),
                     ],
                   ),
+                  if (feesCents > 0) ...[
+                    const SizedBox(height: SharedDesignTokens.spacingSm),
+                    Builder(
+                      builder: (_) {
+                        final assignedIndices = <int>[
+                          for (var i = 0; i < currentSplit.length; i++)
+                            if (currentSplit[i].feeAssigned) i,
+                        ];
+                        final tone = assignedIndices.length == 1
+                            ? DaywellStatusTone.success
+                            : assignedIndices.length > 1
+                                ? DaywellStatusTone.error
+                                : DaywellStatusTone.warning;
+                        final message = assignedIndices.length == 1
+                            ? 'Transfer fee: ${FinanceUiFormatters.formatEtbCents(feesCents)} (personal bank fee) assigned to Portion ${assignedIndices.first + 1}.'
+                            : assignedIndices.length > 1
+                                ? 'Transfer fee: ${FinanceUiFormatters.formatEtbCents(feesCents)} — Select exactly one portion (currently ${assignedIndices.length} selected).'
+                                : 'Transfer fee: ${FinanceUiFormatters.formatEtbCents(feesCents)} (personal bank fee) — Select which single portion covers this fee before approving.';
+                        return DaywellStatusBanner(
+                          tone: tone,
+                          message: message,
+                        );
+                      },
+                    ),
+                  ],
                   const SizedBox(height: SharedDesignTokens.spacingSm),
                   for (var idx = 0; idx < currentSplit.length; idx++) ...[
                     Builder(

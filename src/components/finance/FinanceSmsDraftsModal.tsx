@@ -173,6 +173,8 @@ export interface FinanceSmsDraftsModalProps {
     description: string;
     payee?: string;
   }) => { ok: boolean; error?: string };
+  initialEditingDraftId?: string;
+  initialSplitEnabled?: boolean;
 }
 
 function statusBadgeMeta(status: SmsDraftStatus): { label: string; tone: DaywellStatusTone } {
@@ -223,6 +225,8 @@ export function FinanceSmsDraftsModal({
   onDismissDraft,
   onRestoreDraft,
   onApproveDraft,
+  initialEditingDraftId,
+  initialSplitEnabled = false,
 }: FinanceSmsDraftsModalProps) {
   const [filterTab, setFilterTab] = useState<DraftFilterTab>('needs_review');
   const [importOpen, setImportOpen] = useState(false);
@@ -232,7 +236,7 @@ export function FinanceSmsDraftsModal({
   const [errorByDraftId, setErrorByDraftId] = useState<Record<string, string>>({});
   const [globalError, setGlobalError] = useState<string | null>(null);
   const [actionBanner, setActionBanner] = useState<InModalBannerState | null>(null);
-  const [editingDraftId, setEditingDraftId] = useState<string | null>(null);
+  const [editingDraftId, setEditingDraftId] = useState<string | null>(initialEditingDraftId ?? null);
   const [workingEdit, setWorkingEdit] = useState<DraftEditState | null>(null);
   const [confirmDuplicateDraftId, setConfirmDuplicateDraftId] = useState<string | null>(null);
   const [newPersonByRowId, setNewPersonByRowId] = useState<Record<string, string>>({});
@@ -326,8 +330,50 @@ export function FinanceSmsDraftsModal({
     setGlobalError(null);
     setErrorByDraftId({});
     setActionBanner(null);
-    setEditingDraftId(null);
-    setWorkingEdit(null);
+    const initialDraft = initialEditingDraftId
+      ? drafts.find((d) => d.id === initialEditingDraftId)
+      : undefined;
+    if (initialDraft) {
+      const baseEdit = buildEffectiveDraftValues(initialDraft);
+      setEditingDraftId(initialDraft.id);
+      if (initialSplitEnabled && !baseEdit.splitEnabled && baseEdit.finalType === 'expense') {
+        const feeRes = resolveEditFeeAndPrincipal(initialDraft, baseEdit);
+        const defaultExpCat =
+          expenseCategories.find((c) => c.id === baseEdit.categoryId)?.id ||
+          expenseCategories[0]?.id ||
+          'cat-other-exp';
+        const defaultOccDate =
+          baseEdit.occurrenceDate.trim() || resolveDefaultDraftOccurrenceDate(initialDraft);
+        const initialized = initializeSmsSplitAllocations({
+          totalAmountCents: feeRes.totalOutflowCents,
+          defaultCategoryId: defaultExpCat,
+          defaultOccurrenceDate: defaultOccDate,
+          feeCents: feeRes.feeCents,
+        });
+        setWorkingEdit({
+          ...baseEdit,
+          splitEnabled: true,
+          finalPortionManualOverride: false,
+          splitRows: initialized.map((s) => ({
+            id: s.id,
+            type: s.type,
+            amountInput: (s.amountCents / 100).toFixed(2),
+            occurrenceDate: s.occurrenceDate || defaultOccDate,
+            categoryId: s.categoryId || defaultExpCat,
+            partyId: s.partyId || '',
+            dueDate: s.dueDate || '',
+            destinationAccountId: s.destinationAccountId || '',
+            description: s.description || '',
+            feeAssigned: Boolean(s.feeAssigned),
+          })),
+        });
+      } else {
+        setWorkingEdit(baseEdit);
+      }
+    } else {
+      setEditingDraftId(null);
+      setWorkingEdit(null);
+    }
     setConfirmDuplicateDraftId(null);
     const hasPending = drafts.some((d) => d.status === 'needs_review');
     setImportOpen(!hasPending);
@@ -542,8 +588,42 @@ export function FinanceSmsDraftsModal({
   };
 
   const getEffectiveValuesForDraft = (draft: FinanceSmsDraft): DraftEditState => {
-    if (editingDraftId === draft.id && workingEdit) {
-      return workingEdit;
+    if (editingDraftId === draft.id) {
+      if (workingEdit) return workingEdit;
+      const baseEdit = buildEffectiveDraftValues(draft);
+      if (initialSplitEnabled && !baseEdit.splitEnabled && baseEdit.finalType === 'expense') {
+        const feeRes = resolveEditFeeAndPrincipal(draft, baseEdit);
+        const defaultExpCat =
+          expenseCategories.find((c) => c.id === baseEdit.categoryId)?.id ||
+          expenseCategories[0]?.id ||
+          'cat-other-exp';
+        const defaultOccDate =
+          baseEdit.occurrenceDate.trim() || resolveDefaultDraftOccurrenceDate(draft);
+        const initialized = initializeSmsSplitAllocations({
+          totalAmountCents: feeRes.totalOutflowCents,
+          defaultCategoryId: defaultExpCat,
+          defaultOccurrenceDate: defaultOccDate,
+          feeCents: feeRes.feeCents,
+        });
+        return {
+          ...baseEdit,
+          splitEnabled: true,
+          finalPortionManualOverride: false,
+          splitRows: initialized.map((s) => ({
+            id: s.id,
+            type: s.type,
+            amountInput: (s.amountCents / 100).toFixed(2),
+            occurrenceDate: s.occurrenceDate || defaultOccDate,
+            categoryId: s.categoryId || defaultExpCat,
+            partyId: s.partyId || '',
+            dueDate: s.dueDate || '',
+            destinationAccountId: s.destinationAccountId || '',
+            description: s.description || '',
+            feeAssigned: Boolean(s.feeAssigned),
+          })),
+        };
+      }
+      return baseEdit;
     }
     return buildEffectiveDraftValues(draft);
   };
@@ -976,12 +1056,13 @@ export function FinanceSmsDraftsModal({
   };
 
   const renderInlineEditor = (draft: FinanceSmsDraft, counterpart?: FinanceSmsDraft) => {
-    if (editingDraftId !== draft.id || !workingEdit) return null;
-
-    const feeRes = resolveEditFeeAndPrincipal(draft, workingEdit);
-    const effectivePrincipal = feeRes.principalCents;
-    const feesCents = feeRes.feeCents;
-    const totalOutflowCents = feeRes.totalOutflowCents;
+    if (editingDraftId !== draft.id) return null;
+    const activeEdit = workingEdit ?? getEffectiveValuesForDraft(draft);
+    return ((workingEdit: DraftEditState) => {
+      const feeRes = resolveEditFeeAndPrincipal(draft, workingEdit);
+      const effectivePrincipal = feeRes.principalCents;
+      const feesCents = feeRes.feeCents;
+      const totalOutflowCents = feeRes.totalOutflowCents;
     const smsOriginalTotalCents = resolveFeeIncludedBaseCents(draft);
     const feeCatName =
       feeCategoryOptions.find((c) => c.id === workingEdit.feeCategoryId)?.name ||
@@ -1669,6 +1750,25 @@ export function FinanceSmsDraftsModal({
                 </div>
               </div>
 
+              {feesCents > 0 && (() => {
+                const assignedFeeIndices = splitAllocs
+                  .map((item, idx) => (item.feeAssigned ? idx : -1))
+                  .filter((idx) => idx >= 0);
+                const feeTone: DaywellStatusTone =
+                  assignedFeeIndices.length === 1
+                    ? 'success'
+                    : assignedFeeIndices.length > 1
+                      ? 'error'
+                      : 'warning';
+                const feeMessage =
+                  assignedFeeIndices.length === 1
+                    ? `Transfer fee: ${formatCurrencyCents(feesCents, draft.currencyCode)} (personal bank fee) assigned to Portion ${assignedFeeIndices[0] + 1}.`
+                    : assignedFeeIndices.length > 1
+                      ? `Transfer fee: ${formatCurrencyCents(feesCents, draft.currencyCode)} — Select exactly one portion (currently ${assignedFeeIndices.length} selected).`
+                      : `Transfer fee: ${formatCurrencyCents(feesCents, draft.currencyCode)} (personal bank fee) — Select which single portion covers this fee before approving.`;
+                return <DaywellStatusBanner tone={feeTone} message={feeMessage} />;
+              })()}
+
               <div className="space-y-2">
                 {workingEdit.splitRows.map((row, idx) => {
                   const rowCents = parseSmsAmountToCents(row.amountInput) ?? 0;
@@ -2066,6 +2166,7 @@ export function FinanceSmsDraftsModal({
         </div>
       </div>
     );
+    })(activeEdit);
   };
 
   const renderMatchedPairCard = (pair: MatchedPendingTransferPair) => {
