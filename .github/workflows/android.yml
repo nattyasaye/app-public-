@@ -69,15 +69,26 @@ jobs:
           fi
           flutter analyze
           failed=0
+          mkdir -p build
           for test_file in \
             test/stage_n6c1_appflowy_editor_integration_test.dart \
             test/stage_n63_appflowy_editing_capabilities_test.dart \
             test/stage_n22_note_editor_formatting_test.dart \
             test/stage_n24_note_internal_links_test.dart; do
             echo "=== Running $test_file ==="
+            single_events="build/flutter_test_single.jsonl"
+            rm -f "$single_events"
+            file_start=$(date +%s)
             set +e
-            timeout --kill-after=10s 180s flutter test -j 1 --reporter github "$test_file"
+            timeout --kill-after=10s 180s flutter test -j 1 --reporter github --file-reporter "json:${single_events}" "$test_file"
             status=$?
+            file_elapsed=$(( $(date +%s) - file_start ))
+            node ../scripts/report_flutter_test_results.mjs \
+              --file "$single_events" \
+              --label "$test_file" \
+              --exit-code "$status" \
+              --elapsed "$file_elapsed"
+            rm -f "$single_events"
             set -e
             if [ "$status" -eq 124 ] || [ "$status" -eq 137 ]; then
               echo "::error::❌ Flutter test timed out after 180s: $test_file (exit $status)"
@@ -88,75 +99,21 @@ jobs:
             fi
           done
           echo "=== Running full Flutter test suite ==="
-          mkdir -p build
           rm -f build/flutter_test_events.jsonl
           suite_start=$(date +%s)
           set +e
           timeout --kill-after=10s 600s flutter test -j 2 --timeout 60s --reporter github --file-reporter json:build/flutter_test_events.jsonl
           suite_status=$?
-          set -e
           suite_elapsed=$(( $(date +%s) - suite_start ))
+          node ../scripts/report_flutter_test_results.mjs \
+            --file build/flutter_test_events.jsonl \
+            --label "Full Flutter test suite" \
+            --exit-code "$suite_status" \
+            --elapsed "$suite_elapsed" \
+            --test-dir test
+          set -e
           if [ "$suite_status" -eq 124 ] || [ "$suite_status" -eq 137 ]; then
             echo "::error::❌ Full Flutter test suite timed out after ${suite_elapsed}s (limit 600s, exit $suite_status)"
-            node -e '
-              const fs = require("fs");
-              const path = require("path");
-              const file = "build/flutter_test_events.jsonl";
-              if (!fs.existsSync(file)) {
-                console.log("No JSON event log found at " + file);
-                process.exit(0);
-              }
-              const suites = new Map();
-              const active = new Map();
-              const done = [];
-              let lastTimeMs = 0;
-              let passed = 0, failed = 0, skipped = 0;
-              for (const line of fs.readFileSync(file, "utf8").split("\n")) {
-                if (!line.trim()) continue;
-                let ev;
-                try { ev = JSON.parse(line); } catch { continue; }
-                if (typeof ev.time === "number" && ev.time > lastTimeMs) lastTimeMs = ev.time;
-                if (ev.type === "suite" && ev.suite) {
-                  suites.set(ev.suite.id, ev.suite.path || "");
-                } else if (ev.type === "testStart" && ev.test) {
-                  active.set(ev.test.id, {
-                    name: ev.test.name || "",
-                    suite: suites.get(ev.test.suiteID) || String(ev.test.suiteID),
-                    startMs: ev.time || 0,
-                    hidden: Boolean(ev.test.name && ev.test.name.startsWith("loading ")),
-                  });
-                } else if (ev.type === "testDone") {
-                  const t = active.get(ev.testID);
-                  active.delete(ev.testID);
-                  if (ev.hidden) continue;
-                  if (ev.skipped) skipped++;
-                  else if (ev.result === "success") passed++;
-                  else failed++;
-                  if (t) done.push({ ...t, durMs: (ev.time || 0) - t.startMs });
-                }
-              }
-              const wallMs = Number(process.argv[1]) * 1000;
-              console.log(`=== Timeout Diagnostics (wall=${(wallMs/1000).toFixed(1)}s, lastEvent=${(lastTimeMs/1000).toFixed(1)}s, idle=${((wallMs-lastTimeMs)/1000).toFixed(1)}s) ===`);
-              console.log(`Suites loaded: ${suites.size} | Completed: passed=${passed}, failed=${failed}, skipped=${skipped} | Active: ${active.size}`);
-              if (active.size > 0) {
-                console.log("--- Still active at timeout ---");
-                for (const t of active.values()) {
-                  console.log(`  ❌ [${((wallMs - t.startMs)/1000).toFixed(1)}s] ${path.basename(t.suite)} :: ${t.name}`);
-                }
-              } else {
-                console.log("--- No individual tests active (stalled during runner/subprocess finalization) ---");
-              }
-              const loadedNames = new Set([...suites.values()].map(s => path.basename(s)));
-              const diskTests = fs.readdirSync("test").filter(f => f.endsWith("_test.dart")).sort();
-              const unstarted = diskTests.filter(f => !loadedNames.has(f));
-              console.log(`--- Unstarted test files (${unstarted.length}) ---`);
-              if (unstarted.length > 0) console.log("  " + unstarted.join(", "));
-              done.sort((a, b) => b.durMs - a.durMs);
-              console.log("--- Top 10 slowest completed tests ---");
-              for (const t of done.slice(0, 10)) {
-                console.log(`  ${(t.durMs/1000).toFixed(2)}s  ${path.basename(t.suite)} :: ${t.name}`);
-              }
-            ' "$suite_elapsed"
             failed=1
           elif [ "$suite_status" -ne 0 ]; then
             echo "::error::❌ Full Flutter test suite failed after ${suite_elapsed}s (exit $suite_status)"
