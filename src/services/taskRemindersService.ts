@@ -1,4 +1,5 @@
 import { EthiopiaClock } from '../domain/date';
+import { isUtcInstantInQuietHours } from '../domain/notifications';
 import { SharedReminder } from '../domain/sharedFoundation';
 import { DaywellTaskRecord } from '../domain/taskOperations';
 import {
@@ -7,6 +8,7 @@ import {
   isTaskEligibleForActiveReminder,
   reconcileTaskRemindersWithTasks,
 } from '../domain/taskReminders';
+import { notificationsService } from './notificationsService';
 import { SharedStateBridge } from './sharedStateBridge';
 
 const TASKS_STORAGE_KEY = 'daywell_tasks';
@@ -386,8 +388,21 @@ class TaskRemindersService {
   private deliverDueAlert(
     reminder: SharedReminder,
     taskTitle: string,
-    onReminderDue?: (alert: WebTaskReminderAlert) => void
+    onReminderDue?: (alert: WebTaskReminderAlert) => void,
+    nowUtc?: Date
   ): void {
+    const prefs = notificationsService.loadPreferences();
+    if (!prefs.tasksEnabled) return;
+    if (
+      isUtcInstantInQuietHours(nowUtc ?? EthiopiaClock.nowUtc(), {
+        enabled: prefs.quietHoursEnabled,
+        startTime: prefs.quietHoursStart,
+        endTime: prefs.quietHoursEnd,
+      })
+    ) {
+      return;
+    }
+
     const triggerMs = Date.parse(reminder.triggerTimeUtc);
     const dedupKey = `${reminder.id}:${Number.isFinite(triggerMs) ? triggerMs : reminder.triggerTimeUtc}`;
     if (this.deliveredKeys.has(dedupKey)) return;
@@ -425,14 +440,20 @@ class TaskRemindersService {
     reminder: SharedReminder,
     taskTitle: string,
     targetMs: number,
-    onReminderDue?: (alert: WebTaskReminderAlert) => void
+    onReminderDue?: (alert: WebTaskReminderAlert) => void,
+    nowMsOverride?: number
   ): void {
-    const nowMs = EthiopiaClock.nowUtc().getTime();
+    const nowMs = nowMsOverride ?? EthiopiaClock.nowUtc().getTime();
     const remainingMs = targetMs - nowMs;
     if (remainingMs <= 0) {
       this.scheduledTimers.delete(reminder.id);
       this.scheduledMeta.delete(reminder.id);
-      this.deliverDueAlert(reminder, taskTitle, onReminderDue);
+      this.deliverDueAlert(
+        reminder,
+        taskTitle,
+        onReminderDue,
+        new Date(nowMs)
+      );
       return;
     }
 
@@ -460,6 +481,16 @@ class TaskRemindersService {
     if (options?.onReminderDue) {
       this.activeDueListener = options.onReminderDue;
     }
+    const prefs = notificationsService.loadPreferences();
+    if (!prefs.tasksEnabled) {
+      this.cancelAllWebTaskNotifications();
+      return 0;
+    }
+    const quietConfig = {
+      enabled: prefs.quietHoursEnabled,
+      startTime: prefs.quietHoursStart,
+      endTime: prefs.quietHoursEnd,
+    };
     const tasks = options?.tasks ?? this.readTasksRaw();
     const reminders = options?.reminders ?? this.loadAllReminders();
     const nowMs = (options?.nowUtc ?? EthiopiaClock.nowUtc()).getTime();
@@ -500,7 +531,19 @@ class TaskRemindersService {
 
       if (triggerMs <= nowMs) {
         this.cancelScheduledTimer(reminder.id);
-        this.deliverDueAlert(reminder, title, options?.onReminderDue);
+        if (!isUtcInstantInQuietHours(new Date(nowMs), quietConfig)) {
+          this.deliverDueAlert(
+            reminder,
+            title,
+            options?.onReminderDue,
+            new Date(nowMs)
+          );
+        }
+        continue;
+      }
+
+      if (isUtcInstantInQuietHours(new Date(triggerMs), quietConfig)) {
+        this.cancelScheduledTimer(reminder.id);
         continue;
       }
 
@@ -516,7 +559,13 @@ class TaskRemindersService {
       }
 
       this.cancelScheduledTimer(reminder.id);
-      this.armTimeoutStep(reminder, title, triggerMs, options?.onReminderDue);
+      this.armTimeoutStep(
+        reminder,
+        title,
+        triggerMs,
+        options?.onReminderDue,
+        nowMs
+      );
       activeTimerCount += 1;
     }
 

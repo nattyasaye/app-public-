@@ -33,6 +33,7 @@ class CalendarView extends StatefulWidget {
   final DailyRhythmController? dailyRhythmController;
   final NotesController? notesController;
   final DaywellShellController? shellController;
+  final ({String eventId, int nonce})? requestedEventFocus;
   final void Function(String taskId)? onOpenTask;
   final void Function(String noteId)? onOpenNote;
   final VoidCallback? onOpenTasks;
@@ -47,6 +48,7 @@ class CalendarView extends StatefulWidget {
     this.dailyRhythmController,
     this.notesController,
     this.shellController,
+    this.requestedEventFocus,
     this.onOpenTask,
     this.onOpenNote,
     this.onOpenTasks,
@@ -81,6 +83,7 @@ class _CalendarViewState extends State<CalendarView> {
   final List<({String viewMode, CalendarDate selectedDate})> _navHistory =
       <({String viewMode, CalendarDate selectedDate})>[];
   bool _isPoppingNavHistory = false;
+  int? _lastHandledEventFocusNonce;
 
   @override
   void initState() {
@@ -102,6 +105,7 @@ class _CalendarViewState extends State<CalendarView> {
       DaywellTabId.calendar,
       _handleModuleBack,
     );
+    _scheduleEventFocusIfNeeded();
   }
 
   @override
@@ -122,6 +126,25 @@ class _CalendarViewState extends State<CalendarView> {
         _handleModuleBack,
       );
     }
+    _scheduleEventFocusIfNeeded();
+  }
+
+  void _scheduleEventFocusIfNeeded() {
+    final focus = widget.requestedEventFocus;
+    if (focus == null || focus.nonce == _lastHandledEventFocusNonce) return;
+    _lastHandledEventFocusNonce = focus.nonce;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      CalendarEventEntity? target;
+      for (final evt in widget.calendarController.state.events) {
+        if (evt.id == focus.eventId) {
+          target = evt;
+          break;
+        }
+      }
+      if (target == null) return;
+      unawaited(_showEventFormModal(existing: target));
+    });
   }
 
   @override

@@ -9,6 +9,8 @@ import 'package:path_provider/path_provider.dart';
 import 'core/date/shared_date.dart';
 import 'core/theme/daywell_theme.dart';
 import 'domain/calendar/calendar_models.dart';
+import 'domain/calendar/calendar_reminder_engine.dart';
+import 'domain/notifications/notification_models.dart';
 import 'ui/app_state.dart';
 import 'ui/screens/backup_view.dart';
 import 'ui/screens/calendar_view.dart';
@@ -18,6 +20,7 @@ import 'ui/screens/finance/finance_formatters.dart';
 import 'ui/screens/finance_view.dart';
 import 'ui/screens/more_view.dart';
 import 'ui/screens/notes_view.dart';
+import 'ui/screens/notifications_settings_screen.dart';
 import 'ui/screens/projects/projects_workspace_screen.dart';
 import 'ui/screens/tasks_view.dart';
 import 'ui/shell/daywell_app_shell.dart';
@@ -183,6 +186,8 @@ class _MainDaywellScreenState extends State<MainDaywellScreen>
   String? _recoveryNotice;
   ({String taskId, int nonce})? _requestedTaskFocus;
   int _taskFocusNonce = 0;
+  ({String eventId, int nonce})? _requestedCalendarEventFocus;
+  int _calendarEventFocusNonce = 0;
   ({String noteId, int nonce})? _requestedNoteFocus;
   int _noteFocusNonce = 0;
   ({int tabIndex, int nonce})? _requestedTasksSubTab;
@@ -207,6 +212,7 @@ class _MainDaywellScreenState extends State<MainDaywellScreen>
     _lastInitializationError = _state.initializationError;
     _lastDatabaseEpoch = _state.databaseEpoch;
     _state.addListener(_onInitializationStateChanged);
+    _state.notificationsController.addListener(_onNotificationsChanged);
 
     _ownsShellController = widget.shellController == null;
     _shellController = widget.shellController ?? DaywellShellController();
@@ -242,6 +248,7 @@ class _MainDaywellScreenState extends State<MainDaywellScreen>
         mounted &&
         _state.isInitialized &&
         !_state.isDisposed) {
+      unawaited(_state.notificationsController.refreshPermissionStatus());
       unawaited(
         _state.financeController.runForegroundCatchUpSmsScanIfNeeded(),
       );
@@ -253,6 +260,7 @@ class _MainDaywellScreenState extends State<MainDaywellScreen>
     super.didUpdateWidget(oldWidget);
     if (widget.stateManager != oldWidget.stateManager) {
       _state.removeListener(_onInitializationStateChanged);
+      _state.notificationsController.removeListener(_onNotificationsChanged);
       if (_ownsState) {
         _state.dispose();
       }
@@ -262,9 +270,11 @@ class _MainDaywellScreenState extends State<MainDaywellScreen>
       _lastInitializationError = _state.initializationError;
       _lastDatabaseEpoch = _state.databaseEpoch;
       _state.addListener(_onInitializationStateChanged);
+      _state.notificationsController.addListener(_onNotificationsChanged);
       unawaited(_state.initialize());
       if (_state.isInitialized) {
         _scheduleDrainPendingQuickCapture();
+        _drainPendingNotificationTapRoute();
       }
     }
 
@@ -312,6 +322,7 @@ class _MainDaywellScreenState extends State<MainDaywellScreen>
     WidgetsBinding.instance.removeObserver(this);
     _quickCaptureChannel.setMethodCallHandler(null);
     _state.removeListener(_onInitializationStateChanged);
+    _state.notificationsController.removeListener(_onNotificationsChanged);
     _shellController.removeListener(_onShellNavigationChanged);
     if (_ownsState) {
       _state.dispose();
@@ -343,6 +354,61 @@ class _MainDaywellScreenState extends State<MainDaywellScreen>
     }
     if (nextInitialized) {
       _scheduleDrainPendingQuickCapture();
+      _drainPendingNotificationTapRoute();
+    }
+  }
+
+  void _onNotificationsChanged() {
+    if (!mounted || !_state.isInitialized || _state.isDisposed) return;
+    _drainPendingNotificationTapRoute();
+  }
+
+  void _drainPendingNotificationTapRoute() {
+    if (!mounted || !_state.isInitialized || _state.isDisposed) return;
+    final route = _state.notificationsController.consumePendingTapRoute();
+    if (route == null) return;
+    switch (route.category) {
+      case NotificationCategory.tasks:
+        if (route.targetId.isNotEmpty) {
+          setState(() {
+            _requestedTaskFocus = (
+              taskId: route.targetId,
+              nonce: ++_taskFocusNonce,
+            );
+          });
+        }
+        _shellController.selectTab(DaywellTabId.tasks);
+      case NotificationCategory.calendar:
+        if (route.targetId.isNotEmpty) {
+          CalendarEventEntity? matched;
+          for (final evt in _state.calendarController.state.events) {
+            if (evt.id == route.targetId) {
+              matched = evt;
+              break;
+            }
+          }
+          if (matched != null) {
+            final focusDate =
+                CalendarReminderEngine.nextOccurrenceDateForEvent(
+                      matched,
+                      nowUtc: EthiopiaClock.nowUtc(),
+                    ) ??
+                    matched.startDate;
+            _state.calendarController.openDateFromNavigation(focusDate);
+            setState(() {
+              _requestedCalendarEventFocus = (
+                eventId: route.targetId,
+                nonce: ++_calendarEventFocusNonce,
+              );
+            });
+          }
+        }
+        _shellController.selectTab(DaywellTabId.calendar);
+      case NotificationCategory.finance:
+      case NotificationCategory.smsDrafts:
+        _shellController.selectTab(DaywellTabId.finance);
+      case NotificationCategory.dailyRhythm:
+        _shellController.selectTab(DaywellTabId.today);
     }
   }
 
@@ -556,6 +622,7 @@ class _MainDaywellScreenState extends State<MainDaywellScreen>
           dailyRhythmController: _state.dailyRhythmController,
           notesController: _state.notesController,
           shellController: _shellController,
+          requestedEventFocus: _requestedCalendarEventFocus,
           onOpenTasks: () => _shellController.selectTab(DaywellTabId.tasks),
           onOpenTask: (String taskId) {
             setState(() {
@@ -706,6 +773,10 @@ class _MainDaywellScreenState extends State<MainDaywellScreen>
             });
             _shellController.selectTab(DaywellTabId.finance);
           },
+          onOpenNotificationsSettings: () =>
+              _shellController.openSecondaryRoute(
+            DaywellSecondaryRoute.notifications,
+          ),
           onOpenBackup: () => _shellController.openSecondaryRoute(
             DaywellSecondaryRoute.backup,
           ),
@@ -717,6 +788,13 @@ class _MainDaywellScreenState extends State<MainDaywellScreen>
         return BackupView(
           state: _state,
           onBack: _shellController.handleBackNavigation,
+        );
+      case DaywellSecondaryRoute.notifications:
+        return NotificationsSettingsScreen(
+          controller: _state.notificationsController,
+          onBack: _shellController.handleBackNavigation,
+          onOpenTaskReminders: () =>
+              _shellController.selectTab(DaywellTabId.tasks),
         );
     }
   }

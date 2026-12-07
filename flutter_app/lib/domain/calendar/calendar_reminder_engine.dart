@@ -122,18 +122,132 @@ class CalendarReminderEngine {
         '$eMonth ${end.day}, ${end.year} ($spanDays days)';
   }
 
+  /// Resolves the next occurrence [CalendarDate] for [event] at [nowUtc] in
+  /// `Africa/Addis_Ababa` (`UTC+3`) when [event] recurs (`daily`, `weekly`,
+  /// `monthly`, `yearly`), or `event.startDate` for single/multi-day events.
+  static CalendarDate? nextOccurrenceDateForEvent(
+    CalendarEventEntity event, {
+    DateTime? nowUtc,
+  }) {
+    final effectiveNow = (nowUtc ?? EthiopiaClock.nowUtc()).toUtc();
+    final parsedTime =
+        event.isAllDay ? null : DayTimeOfDay.tryParse(event.startTime);
+    final hour = parsedTime?.hour ?? defaultAllDayReminderHour;
+    final minute = parsedTime?.minute ?? defaultAllDayReminderMinute;
+
+    final baseDate = event.startDate;
+    final baseTrigger = LocalDateTime(
+      date: baseDate,
+      hour: hour,
+      minute: minute,
+    ).toUtcInstant();
+    final recurrence = event.recurrence?.trim().toLowerCase();
+
+    if (recurrence == null || recurrence.isEmpty || recurrence == 'none') {
+      return baseDate;
+    }
+
+    if (baseTrigger.isAfter(effectiveNow)) {
+      return baseDate;
+    }
+
+    final nowEthDate = CalendarDate.fromUtcInstantInEthiopia(effectiveNow);
+    switch (recurrence) {
+      case 'daily':
+        final deltaDays = (nowEthDate.jdn - baseDate.jdn).clamp(0, 1000000);
+        var candidateDate = baseDate.addDays(deltaDays);
+        var candidateTrigger = LocalDateTime(
+          date: candidateDate,
+          hour: hour,
+          minute: minute,
+        ).toUtcInstant();
+        if (!candidateTrigger.isAfter(effectiveNow)) {
+          candidateDate = candidateDate.addDays(1);
+        }
+        return candidateDate;
+      case 'weekly':
+        final weeks = ((nowEthDate.jdn - baseDate.jdn) ~/ 7).clamp(0, 200000);
+        var candidateDate = baseDate.addDays(weeks * 7);
+        var candidateTrigger = LocalDateTime(
+          date: candidateDate,
+          hour: hour,
+          minute: minute,
+        ).toUtcInstant();
+        if (!candidateTrigger.isAfter(effectiveNow)) {
+          candidateDate = candidateDate.addDays(7);
+        }
+        return candidateDate;
+      case 'monthly':
+        var months = ((nowEthDate.year - baseDate.year) * 12) +
+            (nowEthDate.month - baseDate.month);
+        if (months < 0) months = 0;
+        var candidateDate = _addGregorianMonthsClamped(baseDate, months);
+        var candidateTrigger = LocalDateTime(
+          date: candidateDate,
+          hour: hour,
+          minute: minute,
+        ).toUtcInstant();
+        if (!candidateTrigger.isAfter(effectiveNow)) {
+          candidateDate = _addGregorianMonthsClamped(baseDate, months + 1);
+        }
+        return candidateDate;
+      case 'yearly':
+        var years = nowEthDate.year - baseDate.year;
+        if (years < 0) years = 0;
+        var candidateDate = _addGregorianYearsClamped(baseDate, years);
+        var candidateTrigger = LocalDateTime(
+          date: candidateDate,
+          hour: hour,
+          minute: minute,
+        ).toUtcInstant();
+        if (!candidateTrigger.isAfter(effectiveNow)) {
+          candidateDate = _addGregorianYearsClamped(baseDate, years + 1);
+        }
+        return candidateDate;
+      default:
+        return baseDate;
+    }
+  }
+
+  static CalendarDate _addGregorianMonthsClamped(
+    CalendarDate base,
+    int monthsToAdd,
+  ) {
+    final zeroBasedMonth = (base.month - 1) + monthsToAdd;
+    final targetYear = base.year + (zeroBasedMonth ~/ 12);
+    final targetMonth = (zeroBasedMonth % 12) + 1;
+    final maxDay = CalendarEngine.daysInGregorianMonth(targetYear, targetMonth);
+    final targetDay = base.day <= maxDay ? base.day : maxDay;
+    return CalendarDate(year: targetYear, month: targetMonth, day: targetDay);
+  }
+
+  static CalendarDate _addGregorianYearsClamped(
+    CalendarDate base,
+    int yearsToAdd,
+  ) {
+    final targetYear = base.year + yearsToAdd;
+    final maxDay = CalendarEngine.daysInGregorianMonth(targetYear, base.month);
+    final targetDay = base.day <= maxDay ? base.day : maxDay;
+    return CalendarDate(year: targetYear, month: base.month, day: targetDay);
+  }
+
   /// Resolves the UTC trigger instant for [event] under `Africa/Addis_Ababa`
   /// (`UTC+3`), or `null` when `hasReminder` is `false`.
-  static DateTime? resolveTriggerUtc(CalendarEventEntity event) {
+  static DateTime? resolveTriggerUtc(
+    CalendarEventEntity event, {
+    DateTime? nowUtc,
+  }) {
     if (!event.hasReminder) return null;
-    final start = event.startDate;
+    final occurrenceDate = nowUtc != null
+        ? (nextOccurrenceDateForEvent(event, nowUtc: nowUtc) ?? event.startDate)
+        : event.startDate;
     final DayTimeOfDay? parsedTime =
         event.isAllDay ? null : DayTimeOfDay.tryParse(event.startTime);
     final hour = parsedTime?.hour ?? defaultAllDayReminderHour;
     final minute = parsedTime?.minute ?? defaultAllDayReminderMinute;
 
     return LocalDateTime(
-      date: start,
+      date: occurrenceDate,
       hour: hour,
       minute: minute,
     ).toUtcInstant();
@@ -150,11 +264,11 @@ class CalendarReminderEngine {
     CalendarEventEntity event, {
     DateTime? nowUtc,
   }) {
-    final triggerUtc = resolveTriggerUtc(event);
+    final effectiveNow = (nowUtc ?? EthiopiaClock.nowUtc()).toUtc();
+    final triggerUtc = resolveTriggerUtc(event, nowUtc: effectiveNow);
     if (triggerUtc == null) return null;
 
-    final now = (nowUtc ?? EthiopiaClock.nowUtc()).toUtc();
-    if (!triggerUtc.isAfter(now)) {
+    if (!triggerUtc.isAfter(effectiveNow)) {
       return null;
     }
 

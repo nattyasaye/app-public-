@@ -224,7 +224,9 @@ class _DaywellAdaptiveScaffoldState extends State<DaywellAdaptiveScaffold> {
                           label: 'More',
                           isSelected: secondaryRoute ==
                                   DaywellSecondaryRoute.more ||
-                              secondaryRoute == DaywellSecondaryRoute.backup,
+                              secondaryRoute == DaywellSecondaryRoute.backup ||
+                              secondaryRoute ==
+                                  DaywellSecondaryRoute.notifications,
                           onPressed: widget.onOpenMore!,
                         ),
                     ],

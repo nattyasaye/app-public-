@@ -28,6 +28,9 @@ This directory holds Daywell's permanent record of significant architectural, da
 | [ADR-008](./ADR-008-retire-account-isactive-and-schema-v8.md) | Retire `Account.isActive` in Favor of `isArchived` and Advance Schema to Version 8 | **accepted** | Governance Stage 3.4.4.1 (2026-11-16) | Schemas, Accounts, Reminders, Migrations |
 | [ADR-009](./ADR-009-projects-stage1-tracking-foundation-and-schema-v9.md) | Projects Stage 1 Composable Tracking Foundation and Schema v9 | **accepted** | Projects Stage 1 (2026-11-17) | Projects, Schemas, Persistence, Parity |
 | [ADR-010](./ADR-010-projects-stage3-portable-project-package.md) | Projects Stage 3 Portable `.daywellproject` Package Import & Export | **accepted** | Projects Stage 3 (2026-11-17) | Projects, Portability, Parity |
+| [ADR-011](./ADR-011-flexible-sms-splitting-and-schema-v16.md) | Flexible SMS Transaction Splitting, Optional Unassigned Receivables, and Schema Version 16 | **accepted** | 2026-12-06 (`schemaVersion = 16`) | Finance, SMS, Schema, Parity |
+| [ADR-012](./ADR-012-unified-android-notification-foundation.md) | Unified Android Notification Foundation, Permission Diagnostics & Preferences | **accepted** *(CI pending)* | Stage N1 (2026-12-07) | Notifications, Android Bridge, Settings, Parity |
+| [ADR-013](./ADR-013-tasks-calendar-notification-integration.md) | Tasks and Calendar Notification Integration via Centralized Coordinator | **accepted** *(CI pending)* | Stage N2 (2026-12-07) | Notifications, Tasks, Calendar, Parity |
 
 ---
 

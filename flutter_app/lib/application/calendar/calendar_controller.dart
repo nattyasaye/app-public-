@@ -7,6 +7,8 @@ import '../../core/shared_foundation_core.dart';
 import '../../domain/calendar/calendar_contracts.dart';
 import '../../domain/calendar/calendar_models.dart';
 import '../../domain/calendar/calendar_reminder_engine.dart';
+import '../../domain/notifications/notification_contracts.dart';
+import '../../domain/notifications/notification_models.dart';
 import 'calendar_state.dart';
 
 /// Module-scoped application controller for Daywell Calendar events.
@@ -105,14 +107,35 @@ class CalendarController extends ChangeNotifier {
     if (service == null) return false;
     try {
       await _ensureNotificationInitialized();
-      final granted = await service.requestPermissions();
-      _state = _state.copyWith(
-        notificationPermissionStatus: granted
-            ? CalendarNotificationPermissionStatus.granted
-            : CalendarNotificationPermissionStatus.denied,
-        reminderNoticeMessage: granted ? null : _permissionDeniedNotice,
-        clearReminderNotice: granted,
-      );
+      if (service is INotificationCoordinator) {
+        final snap = await service.requestPermissionWithSnapshot();
+        granted = snap.status.isEnabled;
+        final isExplicitlyDenied =
+            snap.status == NotificationPermissionStatus.denied ||
+                snap.status ==
+                    NotificationPermissionStatus.permanentlyDenied ||
+                snap.status ==
+                    NotificationPermissionStatus.disabledInSettings;
+        _state = _state.copyWith(
+          notificationPermissionStatus: granted
+              ? CalendarNotificationPermissionStatus.granted
+              : isExplicitlyDenied
+                  ? CalendarNotificationPermissionStatus.denied
+                  : CalendarNotificationPermissionStatus.unknown,
+          reminderNoticeMessage:
+              isExplicitlyDenied ? _permissionDeniedNotice : null,
+          clearReminderNotice: !isExplicitlyDenied,
+        );
+      } else {
+        granted = await service.requestPermissions();
+        _state = _state.copyWith(
+          notificationPermissionStatus: granted
+              ? CalendarNotificationPermissionStatus.granted
+              : CalendarNotificationPermissionStatus.denied,
+          reminderNoticeMessage: granted ? null : _permissionDeniedNotice,
+          clearReminderNotice: granted,
+        );
+      }
       if (granted && reconcileAfterGrant) {
         await _reconcileReminders(_state.events);
       }
@@ -134,7 +157,11 @@ class CalendarController extends ChangeNotifier {
     final service = _notificationService;
     if (service == null) return;
     try {
-      await service.cancelReminder(key);
+      if (service is INotificationCoordinator) {
+        await service.cancelNotificationByKey(key);
+      } else {
+        await service.cancelReminder(key);
+      }
     } catch (_) {
       // Safe no-op in headless/test environments without plugin bindings.
     }
@@ -149,15 +176,41 @@ class CalendarController extends ChangeNotifier {
     if (service == null || _isDisposed) return;
 
     final effectiveNow = (nowUtc ?? _nowUtcProvider()).toUtc();
-    final plan = CalendarReminderEngine.planReconciliation(
-      events: events,
-      trackedSchedules: _scheduledReminders,
-      nowUtc: effectiveNow,
-    );
+    final isCoordinator = service is INotificationCoordinator;
+    var explicitlyDenied = false;
+
+    if (isCoordinator) {
+      await _ensureNotificationInitialized();
+      try {
+        final snap = await service.getPermissionSnapshot();
+        if (snap.status == NotificationPermissionStatus.denied ||
+            snap.status == NotificationPermissionStatus.permanentlyDenied ||
+            snap.status == NotificationPermissionStatus.disabledInSettings) {
+          explicitlyDenied = true;
+          if (_state.notificationPermissionStatus !=
+              CalendarNotificationPermissionStatus.denied) {
+            _state = _state.copyWith(
+              notificationPermissionStatus:
+                  CalendarNotificationPermissionStatus.denied,
+              reminderNoticeMessage: _permissionDeniedNotice,
+            );
+          }
+        } else if (snap.status.isEnabled &&
+            _state.notificationPermissionStatus !=
+                CalendarNotificationPermissionStatus.granted) {
+          _state = _state.copyWith(
+            notificationPermissionStatus:
+                CalendarNotificationPermissionStatus.granted,
+            clearReminderNotice: true,
+          );
+        }
+      } catch (_) {}
+    }
 
     final shouldCleanupOsOrphans =
         cleanupOsOrphans || !_didCleanupPendingOsReminders;
-    if (shouldCleanupOsOrphans && service is ICalendarNotificationService) {
+    if (shouldCleanupOsOrphans &&
+        (isCoordinator || service is ICalendarNotificationService)) {
       await _ensureNotificationInitialized();
       final activeFutureEventIds = <String>{};
       for (final event in events) {
@@ -170,12 +223,78 @@ class CalendarController extends ChangeNotifier {
         }
       }
       try {
-        await service.cancelStaleCalendarReminders(activeFutureEventIds);
+        if (isCoordinator) {
+          await service.cancelStaleCalendarReminders(activeFutureEventIds);
+        } else {
+          await (service as ICalendarNotificationService)
+              .cancelStaleCalendarReminders(activeFutureEventIds);
+        }
       } catch (_) {
         // Safe no-op in headless/test environments without notification bindings.
       }
       _didCleanupPendingOsReminders = true;
     }
+
+    if (isCoordinator) {
+      final desiredSpecs = <CalendarEventReminderSpec>[];
+      final desiredKeys = <String>{};
+      for (final event in events) {
+        final spec = CalendarReminderEngine.buildScheduleSpec(
+          event,
+          nowUtc: effectiveNow,
+        );
+        if (spec != null) {
+          desiredSpecs.add(spec);
+          desiredKeys.add(spec.notificationKey);
+        }
+      }
+
+      for (final trackedKey in List<String>.from(_scheduledReminders.keys)) {
+        if (!desiredKeys.contains(trackedKey)) {
+          await _cancelNotificationKey(trackedKey);
+        }
+      }
+
+      if (explicitlyDenied ||
+          _state.notificationPermissionStatus ==
+              CalendarNotificationPermissionStatus.denied) {
+        for (final spec in desiredSpecs) {
+          await _cancelNotificationKey(spec.notificationKey);
+        }
+        return;
+      }
+
+      for (final spec in desiredSpecs) {
+        try {
+          final decision = await service.scheduleCategorizedNotification(
+            NotificationScheduleRequest(
+              notificationKey: spec.notificationKey,
+              category: NotificationCategory.calendar,
+              title: spec.title,
+              body: spec.body,
+              scheduledAtUtc: spec.triggerUtc,
+              payload: spec.payload,
+              quietHoursHandling: QuietHoursHandling.suppressDuringQuietHours,
+              requirePermissionGranted: explicitlyDenied,
+            ),
+          );
+          if (decision.shouldSchedule || decision.isDuplicate) {
+            _scheduledReminders[spec.notificationKey] = spec.signature;
+          } else {
+            _scheduledReminders.remove(spec.notificationKey);
+          }
+        } catch (_) {
+          // Safe no-op in headless/test environments without notification bindings.
+        }
+      }
+      return;
+    }
+
+    final plan = CalendarReminderEngine.planReconciliation(
+      events: events,
+      trackedSchedules: _scheduledReminders,
+      nowUtc: effectiveNow,
+    );
 
     if (plan.isNoOp) return;
 

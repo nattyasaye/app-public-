@@ -638,16 +638,21 @@ void main() {
         await service.cancelStaleCalendarReminders({'evt-allday'});
         expect(cancelledIntIds, [101]);
 
-        // Task reminder scheduling behavior stays untouched (in-session timer, zero zonedSchedule calls)
+        // Task reminder scheduling now uses persistent OS zonedSchedule on task_reminders_channel (N2 upgrade)
         await service.scheduleReminder(
-          id: 'task-rem-1',
-          title: 'Task Reminder',
-          body: 'Submit report',
+          id: 'rem-task-task-1',
+          title: 'Pay Water Bill',
+          body: 'Due · Today · 11:00 EAT',
           scheduledDateUtc: fakeNowUtc.add(const Duration(hours: 2)),
           payload: 'task:task-1',
         );
-        expect(service.activeScheduledTimerCount, 1);
-        expect(zonedCalls.length, 2);
+        expect(service.activeScheduledTimerCount, 0);
+        expect(zonedCalls.length, 3);
+        expect(
+          zonedCalls.last.notificationDetails.android?.channelId,
+          'task_reminders_channel',
+        );
+        expect(zonedCalls.last.payload, 'task:task-1');
       },
     );
 

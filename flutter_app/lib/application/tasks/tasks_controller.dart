@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart';
 import '../../core/date/shared_date.dart';
 import '../../core/interfaces/platform_service_interfaces.dart';
+import '../../domain/notifications/notification_contracts.dart';
+import '../../domain/notifications/notification_models.dart';
 import '../../domain/tasks/daily_planning_engine.dart';
 import '../../domain/tasks/task_models.dart';
 import '../../domain/tasks/task_contracts.dart';
@@ -15,10 +17,12 @@ import 'tasks_state.dart';
 class TasksController extends ChangeNotifier {
   final ITasksRepository _repository;
   final INotificationService? _notificationService;
+  final DateTime Function() _nowUtcProvider;
   final Future<void> Function(String taskId)? _onTaskDeleted;
   TasksModuleState _state;
   bool _isDisposed = false;
   bool _notificationReady = false;
+  bool _didCleanupPendingOsReminders = false;
   final Map<String, ({DateTime trigger, String body})> _scheduledReminderMeta =
       <String, ({DateTime trigger, String body})>{};
   final Set<String> _deliveredOrSkippedPastKeys = <String>{};
@@ -26,10 +30,12 @@ class TasksController extends ChangeNotifier {
   TasksController({
     required ITasksRepository repository,
     INotificationService? notificationService,
+    DateTime Function()? nowUtcProvider,
     Future<void> Function(String taskId)? onTaskDeleted,
     TasksModuleState? initialState,
   })  : _repository = repository,
         _notificationService = notificationService,
+        _nowUtcProvider = nowUtcProvider ?? EthiopiaClock.nowUtc,
         _onTaskDeleted = onTaskDeleted,
         _state = initialState ?? const TasksModuleState();
 
@@ -72,15 +78,24 @@ class TasksController extends ChangeNotifier {
 
   // --- Task Reminder Orchestration (Stage 5) ---
 
-  Future<bool> requestNotificationPermission() async {
+  Future<bool> requestNotificationPermission({
+    bool reconcileAfterGrant = true,
+  }) async {
     final service = _notificationService;
     if (service == null) return false;
     try {
-      if (!_notificationReady) {
-        await service.initialize();
-        _notificationReady = true;
+      await _ensureNotificationServiceInitialized();
+      final bool granted;
+      if (service is INotificationCoordinator) {
+        final snapshot = await service.requestPermissionWithSnapshot();
+        granted = snapshot.status.isEnabled;
+      } else {
+        granted = await service.requestPermissions();
       }
-      return await service.requestPermissions();
+      if (granted && reconcileAfterGrant) {
+        await syncTaskReminders();
+      }
+      return granted;
     } catch (_) {
       return false;
     }
@@ -102,7 +117,11 @@ class TasksController extends ChangeNotifier {
     final service = _notificationService;
     if (service == null) return;
     try {
-      await service.cancelReminder(reminderId);
+      if (service is INotificationCoordinator) {
+        await service.cancelNotificationByKey(reminderId);
+      } else {
+        await service.cancelReminder(reminderId);
+      }
     } catch (_) {
       // Safe no-op in headless/test environments without plugin bindings.
     }
@@ -112,18 +131,19 @@ class TasksController extends ChangeNotifier {
     required List<TaskEntity> tasks,
     required List<TaskReminderEntity> reminders,
     DateTime? nowUtc,
+    bool cleanupOsOrphans = false,
   }) async {
     final service = _notificationService;
     if (service == null || _isDisposed) return;
 
-    final now = (nowUtc ?? EthiopiaClock.nowUtc()).toUtc();
-    final pastCutoff = now.subtract(const Duration(minutes: 5));
+    final now = (nowUtc ?? _nowUtcProvider()).toUtc();
     final taskById = <String, TaskEntity>{
       for (final t in tasks) t.id: t,
     };
 
     final eligibleById =
         <String, ({TaskReminderEntity reminder, TaskEntity task})>{};
+    final activeFutureTaskIds = <String>{};
     for (final reminder in reminders) {
       if (reminder.targetType != 'task' || !reminder.isActive) continue;
       final task = taskById[reminder.targetId];
@@ -132,6 +152,9 @@ class TasksController extends ChangeNotifier {
         continue;
       }
       eligibleById[reminder.id] = (reminder: reminder, task: task);
+      if (reminder.triggerTimeUtc.toUtc().isAfter(now)) {
+        activeFutureTaskIds.add(task.id);
+      }
     }
 
     // Cancel reminders that are no longer active, eligible, or existing.
@@ -141,53 +164,109 @@ class TasksController extends ChangeNotifier {
       }
     }
 
+    if (service is INotificationCoordinator) {
+      await _ensureNotificationServiceInitialized();
+      if (cleanupOsOrphans || !_didCleanupPendingOsReminders) {
+        try {
+          await service.cancelStaleTaskReminders(activeFutureTaskIds);
+        } catch (_) {}
+        _didCleanupPendingOsReminders = true;
+      }
+    }
+
     if (eligibleById.isEmpty) return;
     await _ensureNotificationServiceInitialized();
+
+    var explicitlyDenied = false;
+    if (service is INotificationCoordinator) {
+      try {
+        final snap = await service.getPermissionSnapshot();
+        explicitlyDenied =
+            snap.status == NotificationPermissionStatus.denied ||
+                snap.status ==
+                    NotificationPermissionStatus.permanentlyDenied ||
+                snap.status ==
+                    NotificationPermissionStatus.disabledInSettings;
+      } catch (_) {}
+    }
 
     for (final entry in eligibleById.values) {
       final r = entry.reminder;
       final t = entry.task;
       final trigger = r.triggerTimeUtc.toUtc();
-      final body = t.title.trim().isEmpty ? 'Task due' : t.title.trim();
+      final content = TaskReminderEngine.buildNotificationContent(
+        task: t,
+        reminder: r,
+      );
 
-      if (trigger.isBefore(pastCutoff)) {
-        if (_scheduledReminderMeta.containsKey(r.id)) {
+      if (!trigger.isAfter(now)) {
+        final key = '${r.id}:${trigger.millisecondsSinceEpoch}';
+        _deliveredOrSkippedPastKeys.add(key);
+        if (_scheduledReminderMeta.containsKey(r.id) ||
+            service is INotificationCoordinator) {
           await _cancelNotificationId(r.id);
         }
         continue;
       }
 
-      if (!trigger.isAfter(now)) {
-        final key = '${r.id}:${trigger.millisecondsSinceEpoch}';
-        if (_deliveredOrSkippedPastKeys.contains(key)) {
-          continue;
+      if (service is INotificationCoordinator) {
+        try {
+          final decision = await service.scheduleCategorizedNotification(
+            NotificationScheduleRequest(
+              notificationKey: r.id,
+              category: NotificationCategory.tasks,
+              title: content.title,
+              body: content.body,
+              scheduledAtUtc: trigger,
+              payload: 'task:${t.id}',
+              quietHoursHandling: QuietHoursHandling.suppressDuringQuietHours,
+              requirePermissionGranted: explicitlyDenied,
+            ),
+          );
+          if (decision.shouldSchedule || decision.isDuplicate) {
+            _scheduledReminderMeta[r.id] =
+                (trigger: trigger, body: content.body);
+          } else {
+            _scheduledReminderMeta.remove(r.id);
+          }
+        } catch (_) {
+          // Safe no-op in environments without notification plugin bindings.
         }
-        _deliveredOrSkippedPastKeys.add(key);
+        continue;
       }
 
       final existingMeta = _scheduledReminderMeta[r.id];
       if (existingMeta != null &&
           existingMeta.trigger == trigger &&
-          existingMeta.body == body) {
+          existingMeta.body == content.body) {
         continue;
       }
 
       try {
         await service.scheduleReminder(
           id: r.id,
-          title: 'Task Reminder',
-          body: body,
+          title: content.title,
+          body: content.body,
           scheduledDateUtc: trigger,
           payload: 'task:${t.id}',
         );
-        _scheduledReminderMeta[r.id] = (trigger: trigger, body: body);
+        _scheduledReminderMeta[r.id] = (trigger: trigger, body: content.body);
       } catch (_) {
         // Safe no-op in environments without notification plugin bindings.
       }
     }
   }
 
-  Future<void> syncTaskReminders({DateTime? nowUtc}) async {
+  Future<void> syncTaskReminders({
+    bool clearTrackedFirst = false,
+    DateTime? nowUtc,
+  }) async {
+    if (clearTrackedFirst) {
+      for (final id in List<String>.from(_scheduledReminderMeta.keys)) {
+        await _cancelNotificationId(id);
+      }
+      _didCleanupPendingOsReminders = false;
+    }
     try {
       final loadedTasks =
           _state.tasks.isNotEmpty ? _state.tasks : await _repository.getTasks();
@@ -199,6 +278,7 @@ class TasksController extends ChangeNotifier {
         tasks: loadedTasks,
         reminders: loadedReminders,
         nowUtc: nowUtc,
+        cleanupOsOrphans: clearTrackedFirst,
       );
     } catch (e) {
       _state = _state.copyWith(errorMessage: e.toString());
@@ -216,7 +296,7 @@ class TasksController extends ChangeNotifier {
         _state.findTaskById(taskId) ?? await _repository.getTaskById(taskId);
     if (task == null) return null;
     if (requestPermissionIfNeeded) {
-      await requestNotificationPermission();
+      await requestNotificationPermission(reconcileAfterGrant: false);
     }
     try {
       final existing = await _repository.getTaskReminderForTask(taskId);
@@ -1256,7 +1336,7 @@ class TasksController extends ChangeNotifier {
             ? rawRule
             : null);
 
-    final now = EthiopiaClock.nowUtc();
+    final now = _nowUtcProvider();
     final resolvedTaskId = id ?? 'task-${now.millisecondsSinceEpoch}';
     final resolvedMyDayDate =
         isMyDay ? (myDayDate ?? CalendarDate.today()) : null;
@@ -1298,7 +1378,7 @@ class TasksController extends ChangeNotifier {
     );
 
     if (reminderTriggerUtc != null && requestReminderPermission) {
-      await requestNotificationPermission();
+      await requestNotificationPermission(reconcileAfterGrant: false);
     }
 
     try {
@@ -1463,7 +1543,7 @@ class TasksController extends ChangeNotifier {
       }
     }
 
-    final now = EthiopiaClock.nowUtc();
+    final now = _nowUtcProvider();
     final nextStatus = status != null && _validStatuses.contains(status)
         ? status
         : existing.status;
@@ -1612,7 +1692,7 @@ class TasksController extends ChangeNotifier {
     await _persistUpdatedTask(
       existing.copyWith(
         isArchived: true,
-        updatedAt: EthiopiaClock.nowUtc(),
+        updatedAt: _nowUtcProvider(),
       ),
       previousTask: existing,
     );
@@ -1625,7 +1705,7 @@ class TasksController extends ChangeNotifier {
     await _persistUpdatedTask(
       existing.copyWith(
         isArchived: false,
-        updatedAt: EthiopiaClock.nowUtc(),
+        updatedAt: _nowUtcProvider(),
       ),
       previousTask: existing,
     );
@@ -1681,10 +1761,11 @@ class TasksController extends ChangeNotifier {
             (t) => t?.id == id,
             orElse: () => null,
           );
+      final effectiveNow = (nowUtc ?? _nowUtcProvider()).toUtc();
       final result = TaskRecurrenceEngine.completeTaskWithRecurrence(
         currentTasks,
         id,
-        nowUtc: nowUtc,
+        nowUtc: effectiveNow,
       );
       if (result.updatedTask == null) {
         return (
@@ -1700,7 +1781,7 @@ class TasksController extends ChangeNotifier {
         await _reconcileReminderForTaskMutation(
           previousTask: previousTask,
           updatedTask: persisted,
-          nowUtc: nowUtc,
+          nowUtc: effectiveNow,
         );
       }
       TaskEntity? spawned;

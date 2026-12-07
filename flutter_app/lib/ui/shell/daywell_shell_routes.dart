@@ -14,6 +14,7 @@ enum DaywellSecondaryRoute {
   projects,
   more,
   backup,
+  notifications,
 }
 
 /// Declarative metadata describing a primary module destination in the shell.
@@ -361,6 +362,8 @@ class DaywellShellController extends ChangeNotifier {
       openSecondaryRoute(DaywellSecondaryRoute.more);
     } else if (routeKey == 'backup') {
       openSecondaryRoute(DaywellSecondaryRoute.backup);
+    } else if (routeKey == 'notifications') {
+      openSecondaryRoute(DaywellSecondaryRoute.notifications);
     }
   }
 }

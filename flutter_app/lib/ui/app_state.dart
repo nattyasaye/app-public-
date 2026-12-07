@@ -8,6 +8,7 @@ import '../application/daily_rhythm/daily_rhythm_controller.dart';
 import '../application/finance/finance_controller.dart';
 import '../application/inbox/inbox_controller.dart';
 import '../application/notes/notes_controller.dart';
+import '../application/notifications/notifications_controller.dart';
 import '../application/projects/projects_controller.dart';
 import '../application/tasks/tasks_controller.dart';
 import '../core/date/shared_date.dart';
@@ -251,6 +252,7 @@ class AppStateManager extends ChangeNotifier {
   late NotesController notesController;
   late InboxController inboxController;
   late CalendarController calendarController;
+  late NotificationsController notificationsController;
   late DriftSearchRepository searchRepository;
 
   bool _hasFinanceLedgerBaseline = false;
@@ -275,6 +277,13 @@ class AppStateManager extends ChangeNotifier {
   int _databaseEpoch = 0;
   Future<bool> Function()? _pendingNotesFlushHandler;
   final Set<String> _scheduledCommitmentReminders = <String>{};
+  bool _hasObservedNotificationPolicy = false;
+  bool _lastObservedTasksNotifEnabled = true;
+  bool _lastObservedCalendarNotifEnabled = true;
+  bool _lastObservedQuietHoursEnabled = false;
+  String _lastObservedQuietHoursStart = '';
+  String _lastObservedQuietHoursEnd = '';
+  bool _lastObservedNotifPermissionEnabled = false;
 
   static const String _restoreInProgressMessage =
       'A database restore or import operation is already in progress.';
@@ -356,6 +365,7 @@ class AppStateManager extends ChangeNotifier {
     tasksController = TasksController(
       repository: DriftTasksRepository(db),
       notificationService: _notificationService,
+      nowUtcProvider: _nowUtcProvider,
       onTaskDeleted: _handleTaskDeleted,
     );
     projectsController = ProjectsController(
@@ -393,11 +403,18 @@ class AppStateManager extends ChangeNotifier {
       nowUtcProvider: _nowUtcProvider,
       onEventDeleted: _handleCalendarEventDeleted,
     );
+    notificationsController = NotificationsController(
+      notificationService: _notificationService,
+      readAppSetting: db.readAppSetting,
+      writeAppSetting: db.writeAppSetting,
+      nowUtcProvider: _nowUtcProvider,
+    );
     searchRepository = DriftSearchRepository(db);
 
     _hasFinanceLedgerBaseline = false;
     _lastObservedFinanceEntries = const [];
     _lastObservedFinancePostings = const [];
+    _hasObservedNotificationPolicy = false;
 
     financeController.addListener(_onFinanceStateChanged);
     dailyRhythmController.addListener(notifyListeners);
@@ -406,7 +423,63 @@ class AppStateManager extends ChangeNotifier {
     notesController.addListener(notifyListeners);
     inboxController.addListener(notifyListeners);
     calendarController.addListener(notifyListeners);
+    notificationsController.addListener(_onNotificationsStateChanged);
     _controllersDisposed = false;
+  }
+
+  void _syncObservedNotificationPolicyBaseline() {
+    final prefs = notificationsController.preferences;
+    _lastObservedTasksNotifEnabled = prefs.tasksEnabled;
+    _lastObservedCalendarNotifEnabled = prefs.calendarEnabled;
+    _lastObservedQuietHoursEnabled = prefs.quietHoursEnabled;
+    _lastObservedQuietHoursStart = prefs.quietHoursStart;
+    _lastObservedQuietHoursEnd = prefs.quietHoursEnd;
+    _lastObservedNotifPermissionEnabled =
+        notificationsController.permissionSnapshot.status.isEnabled;
+    _hasObservedNotificationPolicy = true;
+  }
+
+  void _onNotificationsStateChanged() {
+    if (_isDisposed) return;
+    final nState = notificationsController.state;
+    if (!nState.isLoading && _hasObservedNotificationPolicy) {
+      final prefs = nState.preferences;
+      final permEnabled = nState.permissionSnapshot.status.isEnabled;
+      final quietChanged =
+          prefs.quietHoursEnabled != _lastObservedQuietHoursEnabled ||
+              prefs.quietHoursStart != _lastObservedQuietHoursStart ||
+              prefs.quietHoursEnd != _lastObservedQuietHoursEnd;
+      final permBecameEnabled =
+          permEnabled && !_lastObservedNotifPermissionEnabled;
+      final permRevoked = !permEnabled && _lastObservedNotifPermissionEnabled;
+      final tasksPrefChanged =
+          prefs.tasksEnabled != _lastObservedTasksNotifEnabled;
+      final calendarPrefChanged =
+          prefs.calendarEnabled != _lastObservedCalendarNotifEnabled;
+
+      _lastObservedTasksNotifEnabled = prefs.tasksEnabled;
+      _lastObservedCalendarNotifEnabled = prefs.calendarEnabled;
+      _lastObservedQuietHoursEnabled = prefs.quietHoursEnabled;
+      _lastObservedQuietHoursStart = prefs.quietHoursStart;
+      _lastObservedQuietHoursEnd = prefs.quietHoursEnd;
+      _lastObservedNotifPermissionEnabled = permEnabled;
+
+      if (_isInitialized && !_isRestoreInProgress) {
+        if (tasksPrefChanged ||
+            quietChanged ||
+            permBecameEnabled ||
+            permRevoked) {
+          unawaited(tasksController.syncTaskReminders());
+        }
+        if (calendarPrefChanged ||
+            quietChanged ||
+            permBecameEnabled ||
+            permRevoked) {
+          unawaited(calendarController.reconcileReminders());
+        }
+      }
+    }
+    notifyListeners();
   }
 
   void _syncObservedFinanceLedgerBaseline() {
@@ -679,6 +752,9 @@ class AppStateManager extends ChangeNotifier {
 
   Future<void> _rehydrateAllControllers({bool fromRestore = false}) async {
     _hasFinanceLedgerBaseline = false;
+    _hasObservedNotificationPolicy = false;
+    await notificationsController.loadAll();
+    _syncObservedNotificationPolicyBaseline();
     await Future.wait([
       financeController.loadAll(),
       dailyRhythmController.loadAll(),
@@ -891,6 +967,7 @@ class AppStateManager extends ChangeNotifier {
     notesController.removeListener(notifyListeners);
     inboxController.removeListener(notifyListeners);
     calendarController.removeListener(notifyListeners);
+    notificationsController.removeListener(_onNotificationsStateChanged);
 
     financeController.dispose();
     dailyRhythmController.dispose();
@@ -899,6 +976,7 @@ class AppStateManager extends ChangeNotifier {
     notesController.dispose();
     inboxController.dispose();
     calendarController.dispose();
+    notificationsController.dispose();
   }
 
   Future<void> _closeDatabaseAfterPendingInit() async {
@@ -1450,7 +1528,7 @@ class AppStateManager extends ChangeNotifier {
     try {
       _scheduledCommitmentReminders.clear();
       await syncFinanceDueReminders();
-      await tasksController.syncTaskReminders();
+      await tasksController.syncTaskReminders(clearTrackedFirst: true);
       await calendarController.reconcileReminders(clearTrackedFirst: true);
     } catch (_) {}
     notifyListeners();
@@ -1564,7 +1642,8 @@ class AppStateManager extends ChangeNotifier {
         await _notificationService.initialize();
         _notificationServiceReady = true;
       }
-      return await calendarController.requestNotificationPermission();
+      final snapshot = await notificationsController.requestPermission();
+      return snapshot.status.isEnabled;
     } catch (_) {
       return false;
     }
@@ -1745,7 +1824,7 @@ class AppStateManager extends ChangeNotifier {
       try {
         _scheduledCommitmentReminders.clear();
         await syncFinanceDueReminders();
-        await tasksController.syncTaskReminders();
+        await tasksController.syncTaskReminders(clearTrackedFirst: true);
         await calendarController.reconcileReminders(clearTrackedFirst: true);
       } catch (_) {}
       final ok = BackupRestoreResult.success(
@@ -1781,7 +1860,7 @@ class AppStateManager extends ChangeNotifier {
     await _rehydrateAllControllers(fromRestore: true);
     _databaseEpoch++;
     try {
-      await tasksController.syncTaskReminders();
+      await tasksController.syncTaskReminders(clearTrackedFirst: true);
       await calendarController.reconcileReminders(clearTrackedFirst: true);
     } catch (_) {}
     notifyListeners();
@@ -1868,7 +1947,7 @@ class AppStateManager extends ChangeNotifier {
       try {
         _scheduledCommitmentReminders.clear();
         await syncFinanceDueReminders();
-        await tasksController.syncTaskReminders();
+        await tasksController.syncTaskReminders(clearTrackedFirst: true);
         await calendarController.reconcileReminders(clearTrackedFirst: true);
       } catch (_) {}
       notifyListeners();

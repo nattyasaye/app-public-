@@ -323,4 +323,51 @@ class TaskReminderEngine {
 
     return '$dayLabel · ${wall.timeOfDay.toIsoString()} EAT';
   }
+
+  /// Builds lock-screen-safe notification title and concise description from
+  /// the task's title and timing anchor without exposing private note bodies.
+  static ({String title, String body}) buildNotificationContent({
+    required TaskEntity task,
+    required TaskReminderEntity reminder,
+  }) {
+    final trimmedTitle = task.title.trim();
+    final title = trimmedTitle.isEmpty ? 'Task Reminder' : trimmedTitle;
+
+    final parsedTime = DayTimeOfDay.tryParse(task.scheduledTime);
+    if (task.scheduledDate != null) {
+      final dateLabel = SharedDateFormatter.formatDual(
+        task.scheduledDate!,
+        useAmharic: false,
+      );
+      if (parsedTime != null) {
+        return (
+          title: title,
+          body: 'Scheduled ${parsedTime.toDisplay12Hour()} EAT · $dateLabel',
+        );
+      }
+      return (
+        title: title,
+        body: 'Scheduled · $dateLabel',
+      );
+    }
+
+    if (task.dueDate != null) {
+      final dateLabel = SharedDateFormatter.formatDual(
+        task.dueDate!,
+        useAmharic: false,
+      );
+      return (
+        title: title,
+        body: 'Due · $dateLabel',
+      );
+    }
+
+    final wallTrigger = LocalDateTime.fromUtcInstant(
+      reminder.triggerTimeUtc.toUtc(),
+    );
+    return (
+      title: title,
+      body: 'Reminder · ${wallTrigger.timeOfDay.toIsoString()} EAT',
+    );
+  }
 }

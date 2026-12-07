@@ -19,9 +19,11 @@ class MainActivity : FlutterActivity() {
     private var sharedText: String? = null
     private var methodChannel: MethodChannel? = null
     private var smsInboxChannel: MethodChannel? = null
+    private var notificationsChannel: MethodChannel? = null
     private var pendingPackagePickResult: MethodChannel.Result? = null
     private var pendingSmsPermissionResult: MethodChannel.Result? = null
     private var pendingReceiveSmsPermissionResult: MethodChannel.Result? = null
+    private var pendingNotificationPermissionResult: MethodChannel.Result? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -161,6 +163,56 @@ class MainActivity : FlutterActivity() {
             }
         }
 
+        notificationsChannel = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            NotificationPlatformBridge.CHANNEL_NAME
+        ).also { channel ->
+            channel.setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "getPermissionDiagnostics" -> {
+                        result.success(
+                            NotificationPlatformBridge.getPermissionDiagnostics(this, this)
+                        )
+                    }
+                    "requestNotificationPermission" -> {
+                        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU ||
+                            NotificationPlatformBridge.hasPostNotificationsPermission(this)
+                        ) {
+                            result.success(
+                                NotificationPlatformBridge.getPermissionDiagnostics(this, this)
+                            )
+                            return@setMethodCallHandler
+                        }
+                        if (pendingNotificationPermissionResult != null) {
+                            result.error(
+                                "PERMISSION_IN_PROGRESS",
+                                "A notification permission request is already active.",
+                                null
+                            )
+                            return@setMethodCallHandler
+                        }
+                        pendingNotificationPermissionResult = result
+                        NotificationPlatformBridge.markPermissionRequested(this)
+                        ActivityCompat.requestPermissions(
+                            this,
+                            arrayOf(android.Manifest.permission.POST_NOTIFICATIONS),
+                            NotificationPlatformBridge.REQUEST_POST_NOTIFICATIONS
+                        )
+                    }
+                    "openNotificationSettings" -> {
+                        val channelId = call.argument<String>("channelId")
+                        result.success(
+                            NotificationPlatformBridge.openNotificationSettings(
+                                this,
+                                channelId
+                            )
+                        )
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+        }
+
         // If an intent was received before the engine was attached, dispatch now
         if (pendingQuickCapture) {
             methodChannel?.invokeMethod("onQuickCaptureTriggered", null)
@@ -174,8 +226,11 @@ class MainActivity : FlutterActivity() {
         smsInboxChannel?.let { SmsInboxBridge.unregisterForegroundChannel(it) }
         smsInboxChannel?.setMethodCallHandler(null)
         smsInboxChannel = null
+        notificationsChannel?.setMethodCallHandler(null)
+        notificationsChannel = null
         pendingSmsPermissionResult = null
         pendingReceiveSmsPermissionResult = null
+        pendingNotificationPermissionResult = null
         super.cleanUpFlutterEngine(flutterEngine)
     }
 
@@ -194,6 +249,14 @@ class MainActivity : FlutterActivity() {
             val pending = pendingReceiveSmsPermissionResult
             pendingReceiveSmsPermissionResult = null
             pending?.success(SmsInboxBridge.getReceivePermissionStatus(this, this))
+            return
+        }
+        if (requestCode == NotificationPlatformBridge.REQUEST_POST_NOTIFICATIONS) {
+            val pending = pendingNotificationPermissionResult
+            pendingNotificationPermissionResult = null
+            pending?.success(
+                NotificationPlatformBridge.getPermissionDiagnostics(this, this)
+            )
             return
         }
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)

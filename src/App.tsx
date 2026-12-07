@@ -102,6 +102,14 @@ import {
   WebTaskReminderAlert,
 } from './services/taskRemindersService';
 import {
+  countEnabledCategories,
+  isCategoryEnabled,
+  NOTIFICATION_CATEGORY_METADATA,
+  NotificationPreferences,
+  setCategoryEnabled,
+} from './domain/notifications';
+import { notificationsService } from './services/notificationsService';
+import {
   getProcessedInboxItems,
   getUnprocessedInboxItems,
   INBOX_CATEGORY_LABELS,
@@ -270,6 +278,16 @@ export default function App() {
   const [activeTaskReminderCount, setActiveTaskReminderCount] = useState<number>(() =>
     taskRemindersService.loadTaskReminders().filter((r) => r.isActive).length
   );
+  const [notificationPreferences, setNotificationPreferences] =
+    useState<NotificationPreferences>(() => notificationsService.loadPreferences());
+
+  const handleUpdateNotificationPreferences = (
+    updater: (prev: NotificationPreferences) => NotificationPreferences
+  ) => {
+    setNotificationPreferences((prev) =>
+      notificationsService.savePreferences(updater(prev))
+    );
+  };
 
   const [backupBannerState, setBackupBannerState] = useState<{
     tone: 'info' | 'success' | 'warning' | 'error';
@@ -510,7 +528,7 @@ export default function App() {
     setActiveTaskReminderCount(
       taskRemindersService.loadTaskReminders().filter((r) => r.isActive).length
     );
-  }, [tasks]);
+  }, [tasks, notificationPreferences]);
 
   useEffect(() => {
     taskRemindersService.setReminderDueListener((alert) => {
@@ -2882,6 +2900,9 @@ export default function App() {
                                 setNotificationSupportStatus(
                                   taskRemindersService.getWebNotificationSupportStatus()
                                 );
+                                setNotificationPreferences(
+                                  notificationsService.loadPreferences()
+                                );
                                 setActiveTaskReminderCount(
                                   taskRemindersService
                                     .loadTaskReminders()
@@ -2895,11 +2916,12 @@ export default function App() {
                                 <Bell className="w-4 h-4 text-[var(--dw-primary)]" />
                                 <div>
                                   <p className="text-xs font-bold text-[var(--dw-text-primary)]">
-                                    Notifications & reminders
+                                    Notifications &amp; reminders
                                   </p>
                                   <p className="text-[10px] text-[var(--dw-text-muted)]">
+                                    {countEnabledCategories(notificationPreferences)}/5 categories ·{' '}
                                     {activeTaskReminderCount} active task reminder
-                                    {activeTaskReminderCount === 1 ? '' : 's'} · Browser tab alerts
+                                    {activeTaskReminderCount === 1 ? '' : 's'}
                                   </p>
                                 </div>
                               </div>
@@ -3866,7 +3888,7 @@ export default function App() {
               </div>
             )}
 
-            {/* Web Notification Capabilities & Reminder Status Modal */}
+            {/* Web Notification Capabilities & Shared Preferences Modal */}
             {isNotificationStatusModalOpen && (
               <div
                 role="dialog"
@@ -3879,12 +3901,12 @@ export default function App() {
                   }
                 }}
               >
-                <div className="w-full max-w-md bg-[var(--dw-elevated)] rounded-[var(--dw-radius-xl)] p-5 shadow-2xl border border-[var(--dw-border)] space-y-3.5">
+                <div className="w-full max-w-md max-h-[90vh] overflow-y-auto bg-[var(--dw-elevated)] rounded-[var(--dw-radius-xl)] p-5 shadow-2xl border border-[var(--dw-border)] space-y-3.5">
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                       <Bell className="w-4 h-4 text-[var(--dw-primary)]" />
                       <h2 className="dw-type-title text-[var(--dw-text-primary)]">
-                        Notifications & Reminders
+                        Notifications &amp; Reminders
                       </h2>
                     </div>
                     <DaywellIconButton
@@ -3945,11 +3967,127 @@ export default function App() {
                     </div>
                   </div>
 
-                  <p className="text-xs text-[var(--dw-text-secondary)] leading-relaxed">
-                    {notificationSupportStatus.capabilityNote}
-                  </p>
+                  <DaywellStatusBanner
+                    tone="info"
+                    title="Android Notification Delivery"
+                    message="Android permissions, quiet-hours enforcement, and background notification delivery run on the Android app. Preferences saved below sync via your Daywell backup."
+                  />
+
+                  <div className="p-3 bg-[var(--dw-surface-subtle)] rounded-[var(--dw-radius-md)] border border-[var(--dw-border)] space-y-2.5">
+                    <p className="text-xs font-bold text-[var(--dw-text-primary)]">
+                      Shared categories
+                    </p>
+                    <div className="space-y-2">
+                      {NOTIFICATION_CATEGORY_METADATA.map((cat) => {
+                        const checked = isCategoryEnabled(notificationPreferences, cat.id);
+                        return (
+                          <label
+                            key={cat.id}
+                            className="flex items-center justify-between gap-2 cursor-pointer text-xs"
+                          >
+                            <div>
+                              <p className="font-semibold text-[var(--dw-text-primary)]">
+                                {cat.label}
+                              </p>
+                              <p className="text-[11px] text-[var(--dw-text-muted)]">
+                                {cat.description}
+                              </p>
+                            </div>
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={(e) =>
+                                handleUpdateNotificationPreferences((prev) =>
+                                  setCategoryEnabled(prev, cat.id, e.target.checked)
+                                )
+                              }
+                              className="h-4 w-4 accent-[var(--dw-primary)] shrink-0"
+                            />
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="p-3 bg-[var(--dw-surface-subtle)] rounded-[var(--dw-radius-md)] border border-[var(--dw-border)] space-y-2.5 text-xs">
+                    <label className="flex items-center justify-between gap-2 cursor-pointer">
+                      <div>
+                        <p className="font-bold text-[var(--dw-text-primary)]">Quiet hours</p>
+                        <p className="text-[11px] text-[var(--dw-text-muted)]">
+                          Ethiopia time (UTC+3), without catch-up alert flood
+                        </p>
+                      </div>
+                      <input
+                        type="checkbox"
+                        checked={notificationPreferences.quietHoursEnabled}
+                        onChange={(e) =>
+                          handleUpdateNotificationPreferences((prev) => ({
+                            ...prev,
+                            quietHoursEnabled: e.target.checked,
+                          }))
+                        }
+                        className="h-4 w-4 accent-[var(--dw-primary)] shrink-0"
+                      />
+                    </label>
+                    <div className="grid grid-cols-2 gap-2">
+                      <label className="space-y-1">
+                        <span className="text-[11px] text-[var(--dw-text-muted)] block">
+                          Start time
+                        </span>
+                        <input
+                          type="time"
+                          value={notificationPreferences.quietHoursStart}
+                          onChange={(e) =>
+                            handleUpdateNotificationPreferences((prev) => ({
+                              ...prev,
+                              quietHoursStart: e.target.value,
+                            }))
+                          }
+                          className="w-full px-2 py-1.5 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-card)] text-[var(--dw-text-primary)] text-xs"
+                        />
+                      </label>
+                      <label className="space-y-1">
+                        <span className="text-[11px] text-[var(--dw-text-muted)] block">
+                          End time
+                        </span>
+                        <input
+                          type="time"
+                          value={notificationPreferences.quietHoursEnd}
+                          onChange={(e) =>
+                            handleUpdateNotificationPreferences((prev) => ({
+                              ...prev,
+                              quietHoursEnd: e.target.value,
+                            }))
+                          }
+                          className="w-full px-2 py-1.5 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-card)] text-[var(--dw-text-primary)] text-xs"
+                        />
+                      </label>
+                    </div>
+                    <label className="flex items-center justify-between gap-2 pt-1 border-t border-[var(--dw-border)]">
+                      <div>
+                        <p className="font-bold text-[var(--dw-text-primary)]">
+                          Finance daily reminder
+                        </p>
+                        <p className="text-[11px] text-[var(--dw-text-muted)]">
+                          Default 20:00 (Africa/Addis_Ababa)
+                        </p>
+                      </div>
+                      <input
+                        type="time"
+                        value={notificationPreferences.financeReminderTime}
+                        onChange={(e) =>
+                          handleUpdateNotificationPreferences((prev) => ({
+                            ...prev,
+                            financeReminderTime: e.target.value,
+                          }))
+                        }
+                        className="px-2 py-1.5 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-card)] text-[var(--dw-text-primary)] text-xs"
+                      />
+                    </label>
+                  </div>
+
                   <p className="text-[11px] text-[var(--dw-text-muted)] leading-relaxed">
-                    Daywell task reminders reuse the shared reminder store across Tasks, Projects, Finance commitments, and Android. Calendar event reminder toggles are saved cleanly here and delivered locally on Android.
+                    {notificationSupportStatus.capabilityNote}
                   </p>
 
                   <div className="flex flex-wrap items-center justify-end gap-2 pt-1">

@@ -47,6 +47,7 @@ class AppSettingsBackupPolicy {
     'daywell_finance_legacy_non_etb_notice_dismissed_v1',
     'daywell_user_profile',
     'notes_custom_folders',
+    'notification_preferences_v1',
   };
 
   static bool isTopLevelManagedKey(String key) =>

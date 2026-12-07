@@ -3,11 +3,13 @@ import 'package:flutter/material.dart';
 import '../../core/date/shared_date.dart';
 import '../../core/shared_foundation.dart';
 import '../../core/theme/daywell_theme.dart';
+import '../../domain/notifications/notification_models.dart';
 import '../app_state.dart';
 import '../shell/daywell_shell_routes.dart';
 import '../shell/daywell_theme_controller.dart';
 import '../widgets/daily_rhythm_workflow_widgets.dart';
 import '../widgets/shared_ui_widgets.dart';
+import 'notifications_settings_screen.dart';
 
 class MoreView extends StatelessWidget {
   final AppStateManager state;
@@ -20,6 +22,7 @@ class MoreView extends StatelessWidget {
   final VoidCallback? onOpenArchivedProjects;
   final VoidCallback? onOpenVoidedFinance;
   final VoidCallback? onOpenFinancePreferences;
+  final VoidCallback? onOpenNotificationsSettings;
   final VoidCallback? onOpenBackup;
   final VoidCallback? onOpenQuickCapture;
   final VoidCallback? onBack;
@@ -37,6 +40,7 @@ class MoreView extends StatelessWidget {
     this.onOpenArchivedProjects,
     this.onOpenVoidedFinance,
     this.onOpenFinancePreferences,
+    this.onOpenNotificationsSettings,
     this.onOpenBackup,
     this.onOpenQuickCapture,
     this.onBack,
@@ -181,111 +185,23 @@ class MoreView extends StatelessWidget {
     );
   }
 
-  void _openNotificationsInfoDialog(BuildContext context) {
-    final semantic = context.daywellColors;
-    final colorScheme = Theme.of(context).colorScheme;
-    final activeTaskReminders = state.tasksController.state.activeReminderCount;
-    final totalTaskReminders = state.tasksController.state.reminders
-        .where((r) => r.targetType == 'task')
-        .length;
-    final activeCalendarReminders =
-        state.calendarController.scheduledReminderCount;
-    final totalCalendarEventReminders = state.calendarController.state.events
-        .where((e) => e.hasReminder)
-        .length;
-
+  void _openNotificationsSettings(BuildContext context) {
+    if (onOpenNotificationsSettings != null) {
+      onOpenNotificationsSettings!();
+      return;
+    }
     unawaited(
-      showDialog<void>(
-        context: context,
-        builder: (BuildContext dialogContext) {
-          return AlertDialog(
-            title: const Text('Notifications & Reminders'),
-            content: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  DaywellStatusBanner(
-                    tone: DaywellStatusTone.info,
-                    title:
-                        '$activeTaskReminders active task reminder(s) · $activeCalendarReminders upcoming event alert(s)',
-                    message: (totalTaskReminders > activeTaskReminders ||
-                            totalCalendarEventReminders >
-                                activeCalendarReminders)
-                        ? '$totalTaskReminders task reminder(s) and $totalCalendarEventReminders calendar event reminder(s) saved.'
-                        : 'Shared local notifications run 100% offline with zero external push servers.',
-                  ),
-                  const SizedBox(height: SharedDesignTokens.spacingCompact),
-                  Text(
-                    'Configured local channels:',
-                    style: Theme.of(dialogContext)
-                        .textTheme
-                        .labelLarge
-                        ?.copyWith(fontWeight: FontWeight.w700),
-                  ),
-                  const SizedBox(height: SharedDesignTokens.spacingXs),
-                  Text(
-                    '• Task Reminders (task_reminders_channel)\n'
-                    '• Calendar Event Reminders (calendar_reminders_channel)\n'
-                    '• Financial Commitment Alerts (commitment_reminders_channel)\n'
-                    '• General Reminders (custom_reminders_channel)',
-                    style: Theme.of(dialogContext)
-                        .textTheme
-                        .bodySmall
-                        ?.copyWith(color: semantic.textSecondary),
-                  ),
-                  const SizedBox(height: SharedDesignTokens.spacingSm),
-                  Text(
-                    'Calendar event reminders schedule persistently through Android (Africa/Addis_Ababa) so alerts survive closing Daywell and device reboots, unless force-stopped in Android settings. Task reminders continue scheduling in-session via LocalNotificationService.',
-                    style:
-                        Theme.of(dialogContext).textTheme.bodySmall?.copyWith(
-                              color: colorScheme.onSurfaceVariant,
-                            ),
-                  ),
-                ],
-              ),
-            ),
-            actions: [
-              DaywellButton(
-                label: 'Allow Notifications',
-                variant: DaywellButtonVariant.outlined,
-                size: DaywellButtonSize.compact,
-                leadingIcon: Icons.notifications_active_outlined,
-                onPressed: () async {
-                  final granted = await state.requestNotificationPermission();
-                  if (!context.mounted) return;
-                  if (dialogContext.mounted) {
-                    Navigator.of(dialogContext).pop();
-                  }
-                  ScaffoldMessenger.of(context).clearSnackBars();
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text(
-                        granted
-                            ? 'Local notifications permitted for Daywell reminders.'
-                            : 'Notification permission was not granted. Check Android app settings if needed.',
-                      ),
-                    ),
-                  );
-                },
-              ),
-              DaywellButton(
-                label: 'Open Task Reminders',
-                variant: DaywellButtonVariant.secondary,
-                size: DaywellButtonSize.compact,
-                onPressed: () {
-                  Navigator.of(dialogContext).pop();
-                  _goToTab(DaywellTabId.tasks, 'tasks');
-                },
-              ),
-              DaywellButton(
-                label: 'Done',
-                variant: DaywellButtonVariant.text,
-                onPressed: () => Navigator.of(dialogContext).pop(),
-              ),
-            ],
-          );
-        },
+      Navigator.of(context).push<void>(
+        MaterialPageRoute<void>(
+          builder: (BuildContext routeContext) => NotificationsSettingsScreen(
+            controller: state.notificationsController,
+            onBack: () => Navigator.of(routeContext).pop(),
+            onOpenTaskReminders: () {
+              Navigator.of(routeContext).pop();
+              _goToTab(DaywellTabId.tasks, 'tasks');
+            },
+          ),
+        ),
       ),
     );
   }
@@ -779,7 +695,7 @@ class MoreView extends StatelessWidget {
                         ),
                       ),
                       subtitle: Text(
-                        'Reminder schedules & Android permission',
+                        '${state.notificationsController.preferences.enabledCategoryCount}/5 categories · ${state.notificationsController.permissionSnapshot.status.titleLabel}',
                         style: textTheme.bodySmall?.copyWith(
                           color: semantic.textSecondary,
                         ),
@@ -789,7 +705,7 @@ class MoreView extends StatelessWidget {
                         size: DaywellIconSize.md,
                         color: semantic.textMuted,
                       ),
-                      onTap: () => _openNotificationsInfoDialog(context),
+                      onTap: () => _openNotificationsSettings(context),
                     ),
                     Divider(height: 1, color: semantic.divider),
                     ListTile(
