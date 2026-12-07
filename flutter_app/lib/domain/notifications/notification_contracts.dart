@@ -1,9 +1,12 @@
 import 'dart:async';
+
+import '../../core/interfaces/platform_service_interfaces.dart';
 import 'notification_models.dart';
 
 /// Pure domain gateway interface implemented by [LocalNotificationService] and
 /// test doubles without coupling `application/` to Flutter plugins or Android APIs.
-abstract class INotificationCoordinator {
+abstract class INotificationCoordinator implements INotificationService {
+  @override
   Future<void> initialize();
 
   Stream<String> get tapPayloadStream;

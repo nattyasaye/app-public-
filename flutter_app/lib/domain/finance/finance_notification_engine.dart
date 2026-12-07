@@ -117,7 +117,7 @@ class FinanceNotificationEngine {
       NotificationPreferences.defaultFinanceReminderTime,
     );
     return DayTimeOfDay.tryParse(normalized) ??
-        const DayTimeOfDay(hour: 20, minute: 0);
+        DayTimeOfDay(hour: 20, minute: 0);
   }
 
   /// Builds up to [windowDays] strictly future daily Finance close reminder

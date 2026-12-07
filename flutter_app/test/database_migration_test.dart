@@ -19,7 +19,6 @@ import 'package:personal_management_app/data/repositories/notes_repository.dart'
 import 'package:personal_management_app/data/repositories/projects_repository.dart';
 import 'package:personal_management_app/data/repositories/tasks_repository.dart';
 import 'package:personal_management_app/domain/daily_rhythm/daily_rhythm_models.dart';
-import 'package:personal_management_app/domain/finance/double_entry_engine.dart';
 import 'package:personal_management_app/domain/notes/note_document_codec.dart';
 import 'package:personal_management_app/ui/app_state.dart';
 

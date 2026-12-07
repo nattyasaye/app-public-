@@ -1550,6 +1550,7 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
     }
     final semantic = context.daywellColors;
     final textTheme = Theme.of(context).textTheme;
+    final colorScheme = Theme.of(context).colorScheme;
     final resolvedAmounts = _resolveEditFeeAndPrincipal(draft, working);
     final effPrincipalCents = resolvedAmounts.valid
         ? resolvedAmounts.principalCents
@@ -1861,7 +1862,7 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                 dense: true,
                 contentPadding: EdgeInsets.zero,
                 controlAffinity: ListTileControlAffinity.leading,
-                activeColor: semantic.primary,
+                activeColor: colorScheme.primary,
                 value: working.feeIncludedInSmsAmount,
                 title: Text(
                   'Fee included in SMS amount (${FinanceUiFormatters.formatEtbCents(smsOriginalTotalCents)})',
@@ -2598,7 +2599,7 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                                               : Icons.radio_button_unchecked,
                                           size: 18,
                                           color: carriesFee
-                                              ? semantic.primary
+                                              ? colorScheme.primary
                                               : semantic.textMuted,
                                         ),
                                         const SizedBox(

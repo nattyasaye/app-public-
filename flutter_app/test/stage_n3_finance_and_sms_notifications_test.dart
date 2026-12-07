@@ -6,8 +6,9 @@ import 'package:personal_management_app/core/interfaces/platform_service_interfa
 import 'package:personal_management_app/data/database/app_database.dart';
 import 'package:personal_management_app/data/database/app_settings_policy.dart';
 import 'package:personal_management_app/domain/daily_rhythm/daily_rhythm_models.dart';
-import 'package:personal_management_app/domain/finance/finance_models.dart';
+import 'package:personal_management_app/domain/finance/double_entry_engine.dart';
 import 'package:personal_management_app/domain/finance/finance_notification_engine.dart';
+import 'package:personal_management_app/domain/finance/finance_sms_models.dart';
 import 'package:personal_management_app/domain/notifications/notification_models.dart';
 import 'package:personal_management_app/domain/notifications/notification_policy_engine.dart';
 import 'package:personal_management_app/services/notifications/local_notification_service.dart';
@@ -211,7 +212,8 @@ void main() {
       AccountModel(
         id: 'acc-cbe-1',
         name: 'CBE Checking 5678',
-        type: AccountType.bank,
+        type: AccountType.asset,
+        subType: AccountSubType.bank,
         currencyCode: 'ETB',
         openingBalanceCents: 2000000,
       ),

@@ -7,14 +7,13 @@ import 'package:personal_management_app/data/database/app_database.dart';
 import 'package:personal_management_app/domain/daily_rhythm/daily_rhythm_engine.dart';
 import 'package:personal_management_app/domain/daily_rhythm/daily_rhythm_models.dart';
 import 'package:personal_management_app/domain/daily_rhythm/daily_rhythm_notification_engine.dart';
-import 'package:personal_management_app/domain/finance/finance_models.dart';
+import 'package:personal_management_app/domain/finance/double_entry_engine.dart';
 import 'package:personal_management_app/domain/finance/finance_notification_engine.dart';
 import 'package:personal_management_app/domain/notifications/notification_models.dart';
 import 'package:personal_management_app/domain/notifications/notification_policy_engine.dart';
 import 'package:personal_management_app/main.dart';
 import 'package:personal_management_app/services/notifications/local_notification_service.dart';
 import 'package:personal_management_app/ui/app_state.dart';
-import 'package:personal_management_app/ui/shell/daywell_shell_controller.dart';
 import 'package:personal_management_app/ui/shell/daywell_shell_routes.dart';
 import 'package:timezone/timezone.dart' as tz;
 
@@ -100,7 +99,7 @@ DailyRhythmDayEntity _qualifyingDay(String dateIso) {
 }
 
 void main() {
-  ensureSqliteTestSupport();
+  configureSqliteForHostTests();
 
   const enabledDiag = NotificationPermissionDiagnostics(
     sdkInt: 33,
@@ -197,7 +196,7 @@ void main() {
       final nowUtc = DateTime.utc(2026, 12, 7, 3, 0); // 06:00 EAT
 
       // Only Faith (1/2) + Tasks confirmed + Finance closed -> still partial!
-      final partial = const DailyRhythmDayEntity(
+      const partial = DailyRhythmDayEntity(
         dateIso: '2026-12-07',
         bibleStudyDone: true,
         prayerDone: false,
@@ -374,7 +373,8 @@ void main() {
         AccountModel(
           id: 'acc-cash-1',
           name: 'Cash',
-          type: AccountType.cash,
+          type: AccountType.asset,
+          subType: AccountSubType.cash,
           currencyCode: 'ETB',
           openingBalanceCents: 10000,
         ),

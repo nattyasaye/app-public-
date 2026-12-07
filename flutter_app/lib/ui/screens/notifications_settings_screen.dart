@@ -440,7 +440,7 @@ class NotificationsSettingsScreen extends StatelessWidget {
                                 tone:
                                     snapshot.blockedChannelIds.contains(spec.id)
                                         ? DaywellStatusTone.warning
-                                        : DaywellStatusTone.neutral,
+                                        : DaywellStatusTone.info,
                                 showIcon: false,
                               ),
                             ],

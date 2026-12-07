@@ -90,7 +90,7 @@ class DailyRhythmNotificationEngine {
       NotificationPreferences.defaultDailyRhythmReminderTime,
     );
     return DayTimeOfDay.tryParse(normalized) ??
-        const DayTimeOfDay(hour: 8, minute: 0);
+        DayTimeOfDay(hour: 8, minute: 0);
   }
 
   /// Evaluates whether [evaluatedDay] is eligible for a Daily Rhythm reminder

@@ -10,7 +10,6 @@ import 'package:personal_management_app/core/theme/daywell_theme.dart';
 import 'package:personal_management_app/data/database/app_database.dart';
 import 'package:personal_management_app/data/database/database_persistence_coordinator.dart';
 import 'package:personal_management_app/data/repositories/finance_repository.dart';
-import 'package:personal_management_app/domain/finance/double_entry_engine.dart';
 import 'package:personal_management_app/ui/screens/finance/finance_plan_tab.dart';
 import 'package:personal_management_app/ui/screens/finance/finance_sms_drafts_sheet.dart';
 import 'package:personal_management_app/ui/widgets/shared_ui_widgets.dart';
@@ -1959,7 +1958,7 @@ void main() {
       'fee-included SMS parsing and review resolution prevent double counting across unstated-total BOA debits and inclusive Telebirr payments',
       () {
         final now = DateTime.utc(2026, 4, 12, 10, 0);
-        final boaOutcome = FinanceSmsParsers.parseMessage(
+        final boaOutcome = FinanceSmsParsers.parseFinancialSmsMessage(
           'Your account 1****4321 was debited with ETB 200.00 for Coffee House. Service charge of ETB 1.00.',
           providerHint: SmsProvider.boa,
           receivedAtUtc: now,
@@ -1981,7 +1980,7 @@ void main() {
         expect(toggled.feeCents, 100);
         expect(toggled.totalOutflowCents, 20000);
 
-        final tbOutcome = FinanceSmsParsers.parseMessage(
+        final tbOutcome = FinanceSmsParsers.parseFinancialSmsMessage(
           'You have transferred ETB 200.00 to Merchant (0911000001) on 12/04/2026 14:00:00. '
           'The service fee is ETB 1.00. Total paid is ETB 200.00. Your transaction number is TB26100INC1.',
           receivedAtUtc: now,
