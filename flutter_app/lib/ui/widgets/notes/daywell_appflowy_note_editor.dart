@@ -963,12 +963,11 @@ class _DaywellAppFlowyNoteEditorState extends State<DaywellAppFlowyNoteEditor> {
                   double? measuredContentHeight,
                   Widget? child,
                 ) {
-                  final double contentTotalHeight =
-                      measuredContentHeight != null &&
-                              measuredContentHeight.isFinite
-                          ? measuredContentHeight +
-                              verticalOuterPadding.vertical
-                          : resolvedHeight;
+                  final double contentTotalHeight = measuredContentHeight !=
+                              null &&
+                          measuredContentHeight.isFinite
+                      ? measuredContentHeight + verticalOuterPadding.vertical
+                      : resolvedHeight;
                   final double targetReadHeight = constraints.constrainHeight(
                     math.max(resolvedHeight, contentTotalHeight),
                   );
@@ -3922,4 +3921,3 @@ class _RenderDaywellReadContentSizeObserver extends RenderProxyBox {
     });
   }
 }
-
