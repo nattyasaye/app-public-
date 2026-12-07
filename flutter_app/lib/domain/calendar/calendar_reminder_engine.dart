@@ -151,9 +151,7 @@ class CalendarReminderEngine {
     CalendarDate occurrenceStart,
   ) {
     final start = occurrenceStart;
-    final end = event.isMultiDay
-        ? start.addDays(event.spanInDays - 1)
-        : start;
+    final end = event.isMultiDay ? start.addDays(event.spanInDays - 1) : start;
     if (!event.isMultiDay) {
       return SharedDateFormatter.formatDual(start, useAmharic: false);
     }

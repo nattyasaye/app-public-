@@ -181,12 +181,9 @@ class TasksController extends ChangeNotifier {
     if (service is INotificationCoordinator) {
       try {
         final snap = await service.getPermissionSnapshot();
-        explicitlyDenied =
-            snap.status == NotificationPermissionStatus.denied ||
-                snap.status ==
-                    NotificationPermissionStatus.permanentlyDenied ||
-                snap.status ==
-                    NotificationPermissionStatus.disabledInSettings;
+        explicitlyDenied = snap.status == NotificationPermissionStatus.denied ||
+            snap.status == NotificationPermissionStatus.permanentlyDenied ||
+            snap.status == NotificationPermissionStatus.disabledInSettings;
       } catch (_) {}
     }
 

@@ -349,7 +349,8 @@ class FinanceReconciliationHelper {
       final outDstId = effectiveDestOf(outDraft);
       for (final inDraft in incoming) {
         if (outDraft.id == inDraft.id) continue;
-        if (outDraft.effectivePrincipalCents != inDraft.effectivePrincipalCents) {
+        if (outDraft.effectivePrincipalCents !=
+            inDraft.effectivePrincipalCents) {
           continue;
         }
         if (!_areDraftsWithin48Hours(outDraft, inDraft)) continue;

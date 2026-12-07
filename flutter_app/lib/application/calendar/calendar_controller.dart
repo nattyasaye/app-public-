@@ -113,10 +113,8 @@ class CalendarController extends ChangeNotifier {
         granted = snap.status.isEnabled;
         final isExplicitlyDenied =
             snap.status == NotificationPermissionStatus.denied ||
-                snap.status ==
-                    NotificationPermissionStatus.permanentlyDenied ||
-                snap.status ==
-                    NotificationPermissionStatus.disabledInSettings;
+                snap.status == NotificationPermissionStatus.permanentlyDenied ||
+                snap.status == NotificationPermissionStatus.disabledInSettings;
         _state = _state.copyWith(
           notificationPermissionStatus: granted
               ? CalendarNotificationPermissionStatus.granted
