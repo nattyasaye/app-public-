@@ -95,8 +95,11 @@ void main() {
     shouldShowRationale: false,
   );
 
-  group('N5 — Daily Rhythm Next-Day Rolling Window & Closed-App Continuity', () {
-    test('pre-arms next 6 future days without creating Daily Rhythm records, survives closure over midnight, and cancels only completed today', () {
+  group('N5 — Daily Rhythm Next-Day Rolling Window & Closed-App Continuity',
+      () {
+    test(
+        'pre-arms next 6 future days without creating Daily Rhythm records, survives closure over midnight, and cancels only completed today',
+        () {
       const prefs = NotificationPreferences();
       // 15:00 EAT Dec 7 (past 08:00 EAT today) -> today skipped, Dec 8..13 pre-armed!
       final afternoonUtc = DateTime.utc(2026, 12, 7, 12, 0);
@@ -121,7 +124,8 @@ void main() {
         bibleStudyDone: true,
         prayerDone: true,
         taskReviewConfirmed: true,
-        financeCloseStatus: DailyRhythmFinanceCloseStatuses.closedNoTransactions,
+        financeCloseStatus:
+            DailyRhythmFinanceCloseStatuses.closedNoTransactions,
       );
       final afterComplete =
           DailyRhythmNotificationEngine.buildDailyReminderSpecs(
@@ -142,7 +146,9 @@ void main() {
   });
 
   group('N5 — Cross-Module Consistency, Blocked Channel & Reboot Recovery', () {
-    test('all categories toggle independently, blocked Android channels cancel and recover on unblock, reboot-dropped OS alarms re-register without duplicates, and backup excludes device_* metadata', () async {
+    test(
+        'all categories toggle independently, blocked Android channels cancel and recover on unblock, reboot-dropped OS alarms re-register without duplicates, and backup excludes device_* metadata',
+        () async {
       final nowUtc = DateTime.utc(2026, 12, 7, 3, 0); // 06:00 EAT Dec 7
       var currentDiag = enabledDiag;
       final osStore = _FakeOsAlarmStore();
@@ -191,8 +197,8 @@ void main() {
       );
       expect(evt, isNotNull);
 
-      final taskPid =
-          LocalNotificationService.deterministicNotificationId('rem-task-n5-task');
+      final taskPid = LocalNotificationService.deterministicNotificationId(
+          'rem-task-n5-task');
       final finPid = LocalNotificationService.deterministicNotificationId(
         FinanceNotificationEngine.dailyReminderKeyForDate(
           CalendarDate(year: 2026, month: 12, day: 7),
@@ -289,7 +295,9 @@ void main() {
   });
 
   group('N5 — Cross-Category Tap Routing & Deleted Target Safety', () {
-    testWidgets('routes all five categories cleanly and handles deleted targets without stacking duplicate routes', (WidgetTester tester) async {
+    testWidgets(
+        'routes all five categories cleanly and handles deleted targets without stacking duplicate routes',
+        (WidgetTester tester) async {
       final nowUtc = DateTime.utc(2026, 12, 7, 3, 0);
       final osStore = _FakeOsAlarmStore();
       final db = AppDatabase(NativeDatabase.memory());
@@ -323,7 +331,8 @@ void main() {
       expect(shell.hasSecondaryRoute, isFalse);
 
       // Deleted calendar event falls back safely to Calendar tab.
-      state.notificationsController.handleTapPayload('calendar:deleted-evt-999');
+      state.notificationsController
+          .handleTapPayload('calendar:deleted-evt-999');
       await tester.pumpAndSettle();
       expect(shell.currentTab, DaywellTabId.calendar);
       expect(shell.hasSecondaryRoute, isFalse);

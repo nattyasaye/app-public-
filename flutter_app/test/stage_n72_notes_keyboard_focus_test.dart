@@ -428,9 +428,8 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(tester.takeException(), isNull);
-        final readViewportHeight = tester
-            .getSize(find.byType(SingleChildScrollView).first)
-            .height;
+        final readViewportHeight =
+            tester.getSize(find.byType(SingleChildScrollView).first).height;
         expect(
           tester.getSize(find.byType(DaywellAppFlowyNoteEditor)).height,
           greaterThan(readViewportHeight),
