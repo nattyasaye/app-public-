@@ -295,13 +295,14 @@ class TasksController extends ChangeNotifier {
     if (requestPermissionIfNeeded) {
       await requestNotificationPermission(reconcileAfterGrant: false);
     }
+    final effectiveNow = (nowUtc ?? _nowUtcProvider()).toUtc();
     try {
       final existing = await _repository.getTaskReminderForTask(taskId);
       final built = TaskReminderEngine.buildReminder(
         task: task,
         triggerTimeUtc: triggerTimeUtc,
         existingReminder: existing,
-        nowUtc: nowUtc,
+        nowUtc: effectiveNow,
       );
       final persisted = await _repository.upsertTaskReminder(built);
       final updatedReminders = await _repository.getTaskReminders();
@@ -315,7 +316,7 @@ class TasksController extends ChangeNotifier {
       await _syncNotificationSchedules(
         tasks: _state.tasks,
         reminders: updatedReminders,
-        nowUtc: nowUtc,
+        nowUtc: effectiveNow,
       );
       notifyListeners();
       return persisted;
@@ -370,12 +371,13 @@ class TasksController extends ChangeNotifier {
       return;
     }
 
+    final effectiveNow = (nowUtc ?? _nowUtcProvider()).toUtc();
     if (explicitReminderTriggerUtc != null) {
       final built = TaskReminderEngine.buildReminder(
         task: updatedTask,
         triggerTimeUtc: explicitReminderTriggerUtc,
         existingReminder: existing,
-        nowUtc: nowUtc,
+        nowUtc: effectiveNow,
       );
       final saved = await _repository.upsertTaskReminder(built);
       if (!saved.isActive) {
@@ -389,7 +391,7 @@ class TasksController extends ChangeNotifier {
         previousTask: previousTask,
         nextTask: updatedTask,
         existingReminder: existing,
-        nowUtc: nowUtc,
+        nowUtc: effectiveNow,
         shiftCustomOnDateShift: shiftCustomOnDateShift,
       );
       if (reconciled != null && reconciled != existing) {
@@ -1226,6 +1228,7 @@ class TasksController extends ChangeNotifier {
     bool shiftCustomOnDateShift = false,
     DateTime? nowUtc,
   }) async {
+    final effectiveNow = (nowUtc ?? _nowUtcProvider()).toUtc();
     try {
       final prev = previousTask ??
           _state.findTaskById(updated.id) ??
@@ -1236,7 +1239,7 @@ class TasksController extends ChangeNotifier {
         previousTask: prev,
         updatedTask: persisted,
         shiftCustomOnDateShift: shiftCustomOnDateShift,
-        nowUtc: nowUtc,
+        nowUtc: effectiveNow,
       );
       final updatedTasks = await _repository.getTasks();
       final updatedReminders = await _repository.getTaskReminders();
@@ -1248,7 +1251,7 @@ class TasksController extends ChangeNotifier {
       await _syncNotificationSchedules(
         tasks: updatedTasks,
         reminders: updatedReminders,
-        nowUtc: nowUtc,
+        nowUtc: effectiveNow,
       );
       notifyListeners();
       return persisted;
@@ -1686,12 +1689,14 @@ class TasksController extends ChangeNotifier {
     final existing =
         _state.findTaskById(id) ?? await _repository.getTaskById(id);
     if (existing == null) return;
+    final effectiveNow = _nowUtcProvider().toUtc();
     await _persistUpdatedTask(
       existing.copyWith(
         isArchived: true,
-        updatedAt: _nowUtcProvider(),
+        updatedAt: effectiveNow,
       ),
       previousTask: existing,
+      nowUtc: effectiveNow,
     );
   }
 
@@ -1699,12 +1704,14 @@ class TasksController extends ChangeNotifier {
     final existing =
         _state.findTaskById(id) ?? await _repository.getTaskById(id);
     if (existing == null) return;
+    final effectiveNow = _nowUtcProvider().toUtc();
     await _persistUpdatedTask(
       existing.copyWith(
         isArchived: false,
-        updatedAt: _nowUtcProvider(),
+        updatedAt: effectiveNow,
       ),
       previousTask: existing,
+      nowUtc: effectiveNow,
     );
   }
 
@@ -1790,7 +1797,7 @@ class TasksController extends ChangeNotifier {
             previousParentTask: previousTask,
             generatedNextTask: spawned,
             parentReminder: prevReminder,
-            nowUtc: nowUtc,
+            nowUtc: effectiveNow,
           );
           if (carryOver != null) {
             await _repository.upsertTaskReminder(carryOver);
@@ -1812,7 +1819,7 @@ class TasksController extends ChangeNotifier {
       await _syncNotificationSchedules(
         tasks: updatedTasks,
         reminders: updatedReminders,
-        nowUtc: nowUtc,
+        nowUtc: effectiveNow,
       );
       notifyListeners();
       return (
@@ -1839,13 +1846,14 @@ class TasksController extends ChangeNotifier {
 
   Future<void> updateTaskStatus(String id, String newStatus) async {
     try {
+      final effectiveNow = _nowUtcProvider().toUtc();
       final existing =
           _state.findTaskById(id) ?? await _repository.getTaskById(id);
       if (existing != null &&
           newStatus == 'completed' &&
           !existing.isCompleted &&
           TaskRecurrenceEngine.resolveEffectiveConfig(existing) != null) {
-        await toggleTaskWithRecurrence(id);
+        await toggleTaskWithRecurrence(id, nowUtc: effectiveNow);
         return;
       }
 
@@ -1861,6 +1869,7 @@ class TasksController extends ChangeNotifier {
           await _reconcileReminderForTaskMutation(
             previousTask: existing,
             updatedTask: refreshed,
+            nowUtc: effectiveNow,
           );
         }
       }
@@ -1876,6 +1885,7 @@ class TasksController extends ChangeNotifier {
       await _syncNotificationSchedules(
         tasks: updatedTasks,
         reminders: updatedReminders,
+        nowUtc: effectiveNow,
       );
     } catch (e) {
       _state = _state.copyWith(errorMessage: e.toString());
@@ -1891,8 +1901,9 @@ class TasksController extends ChangeNotifier {
         _state.findTaskById(taskId) ?? await _repository.getTaskById(taskId);
     if (existing == null) return null;
 
+    final effectiveNow = (nowUtc ?? _nowUtcProvider()).toUtc();
     final skipped =
-        TaskRecurrenceEngine.skipOccurrence(existing, nowUtc: nowUtc);
+        TaskRecurrenceEngine.skipOccurrence(existing, nowUtc: effectiveNow);
     if (!skipped.ok || skipped.updatedTask == null) {
       _state = _state.copyWith(errorMessage: skipped.error);
       notifyListeners();
@@ -1905,7 +1916,7 @@ class TasksController extends ChangeNotifier {
         previousTask: existing,
         updatedTask: persisted,
         shiftCustomOnDateShift: true,
-        nowUtc: nowUtc,
+        nowUtc: effectiveNow,
       );
       if (existing.isMyDay &&
           !persisted.isMyDay &&
@@ -1925,7 +1936,7 @@ class TasksController extends ChangeNotifier {
       await _syncNotificationSchedules(
         tasks: updatedTasks,
         reminders: updatedReminders,
-        nowUtc: nowUtc,
+        nowUtc: effectiveNow,
       );
       notifyListeners();
       return persisted;
@@ -1945,16 +1956,17 @@ class TasksController extends ChangeNotifier {
         _state.findTaskById(taskId) ?? await _repository.getTaskById(taskId);
     if (existing == null) return null;
 
+    final effectiveNow = (nowUtc ?? _nowUtcProvider()).toUtc();
     final updated = TaskRecurrenceEngine.rescheduleOccurrence(
       existing,
       newDate,
-      nowUtc: nowUtc,
+      nowUtc: effectiveNow,
     );
     return _persistUpdatedTask(
       updated,
       previousTask: existing,
       shiftCustomOnDateShift: true,
-      nowUtc: nowUtc,
+      nowUtc: effectiveNow,
     );
   }
 
@@ -1966,14 +1978,15 @@ class TasksController extends ChangeNotifier {
         _state.findTaskById(taskId) ?? await _repository.getTaskById(taskId);
     if (existing == null) return null;
 
+    final effectiveNow = (nowUtc ?? _nowUtcProvider()).toUtc();
     final updated = TaskRecurrenceEngine.stopRecurrence(
       existing,
-      nowUtc: nowUtc,
+      nowUtc: effectiveNow,
     );
     return _persistUpdatedTask(
       updated,
       previousTask: existing,
-      nowUtc: nowUtc,
+      nowUtc: effectiveNow,
     );
   }
 
@@ -2049,6 +2062,7 @@ class TasksController extends ChangeNotifier {
 
   Future<void> rescheduleTask(String id, CalendarDate? newDueDate) async {
     try {
+      final effectiveNow = _nowUtcProvider().toUtc();
       final prev = _state.findTaskById(id) ?? await _repository.getTaskById(id);
       await _repository.rescheduleTask(id, newDueDate);
       final updatedTasks = await _repository.getTasks();
@@ -2061,6 +2075,7 @@ class TasksController extends ChangeNotifier {
           await _reconcileReminderForTaskMutation(
             previousTask: prev,
             updatedTask: refreshed,
+            nowUtc: effectiveNow,
           );
         }
       }
@@ -2073,6 +2088,7 @@ class TasksController extends ChangeNotifier {
       await _syncNotificationSchedules(
         tasks: updatedTasks,
         reminders: updatedReminders,
+        nowUtc: effectiveNow,
       );
     } catch (e) {
       _state = _state.copyWith(errorMessage: e.toString());
@@ -2082,6 +2098,7 @@ class TasksController extends ChangeNotifier {
 
   Future<void> postponeTaskDays(String id, int days) async {
     try {
+      final effectiveNow = _nowUtcProvider().toUtc();
       final prev = _state.findTaskById(id) ?? await _repository.getTaskById(id);
       await _repository.postponeTaskDays(id, days);
       final updatedTasks = await _repository.getTasks();
@@ -2094,6 +2111,7 @@ class TasksController extends ChangeNotifier {
           await _reconcileReminderForTaskMutation(
             previousTask: prev,
             updatedTask: refreshed,
+            nowUtc: effectiveNow,
           );
         }
       }
@@ -2106,6 +2124,7 @@ class TasksController extends ChangeNotifier {
       await _syncNotificationSchedules(
         tasks: updatedTasks,
         reminders: updatedReminders,
+        nowUtc: effectiveNow,
       );
     } catch (e) {
       _state = _state.copyWith(errorMessage: e.toString());
@@ -2151,6 +2170,7 @@ class TasksController extends ChangeNotifier {
     final ids = _state.selectedTaskIds.toList(growable: false);
     if (ids.isEmpty) return;
     try {
+      final effectiveNow = _nowUtcProvider().toUtc();
       var runningTasks = List<TaskEntity>.from(_state.tasks);
       for (final id in ids) {
         final task = runningTasks.cast<TaskEntity?>().firstWhere(
@@ -2162,12 +2182,14 @@ class TasksController extends ChangeNotifier {
         final result = TaskRecurrenceEngine.completeTaskWithRecurrence(
           runningTasks,
           id,
+          nowUtc: effectiveNow,
         );
         if (result.updatedTask != null) {
           final persisted = await _repository.updateTask(result.updatedTask!);
           await _reconcileReminderForTaskMutation(
             previousTask: task,
             updatedTask: persisted,
+            nowUtc: effectiveNow,
           );
           if (result.generatedNextTask != null) {
             final spawned =
@@ -2178,6 +2200,7 @@ class TasksController extends ChangeNotifier {
                 previousParentTask: task,
                 generatedNextTask: spawned,
                 parentReminder: prevReminder,
+                nowUtc: effectiveNow,
               );
               if (carryOver != null) {
                 await _repository.upsertTaskReminder(carryOver);
@@ -2205,6 +2228,7 @@ class TasksController extends ChangeNotifier {
       await _syncNotificationSchedules(
         tasks: updatedTasks,
         reminders: updatedReminders,
+        nowUtc: effectiveNow,
       );
     } catch (e) {
       _state = _state.copyWith(errorMessage: e.toString());

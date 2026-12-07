@@ -4729,23 +4729,23 @@ class _TaskDetailsLinkedNotesPanel extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
+          Text(
+            'Linked Notes (${linkedNotes.length})',
+            style: Theme.of(context)
+                .textTheme
+                .titleSmall
+                ?.copyWith(fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: SharedDesignTokens.spacingXs),
+          Wrap(
+            spacing: SharedDesignTokens.spacingXs,
+            runSpacing: SharedDesignTokens.spacingXs,
             children: [
-              Expanded(
-                child: Text(
-                  'Linked Notes (${linkedNotes.length})',
-                  style: Theme.of(context)
-                      .textTheme
-                      .titleSmall
-                      ?.copyWith(fontWeight: FontWeight.w600),
-                ),
-              ),
               TextButton.icon(
                 onPressed: onShowLinkSheet,
                 icon: const Icon(Icons.link, size: 16),
                 label: const Text('Link Existing'),
               ),
-              const SizedBox(width: SharedDesignTokens.spacingXs),
               TextButton.icon(
                 onPressed: () => unawaited(_createAndOpenNote(context)),
                 icon: const Icon(Icons.note_add_outlined, size: 16),
