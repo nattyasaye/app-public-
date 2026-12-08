@@ -718,10 +718,32 @@ void main() {
         expect(find.text('Permission not requested'), findsOneWidget);
         expect(find.text('Request permission'), findsOneWidget);
         expect(find.text('Open Task Reminders'), findsOneWidget);
-        expect(
-            find.text(
-                '20:00 (08:00 PM) · Africa/Addis_Ababa (UTC+3). Used for daily Finance check-ins once enabled.'),
-            findsOneWidget);
+        final settingsScrollable = find
+            .descendant(
+              of: find.byType(NotificationsSettingsScreen),
+              matching: find.byType(Scrollable),
+            )
+            .first;
+        final financeReminderDesc = find.text(
+          '20:00 (08:00 PM) · Africa/Addis_Ababa (UTC+3). Used for daily Finance check-ins once enabled.',
+        );
+        await tester.scrollUntilVisible(
+          financeReminderDesc,
+          200,
+          scrollable: settingsScrollable,
+        );
+        await tester.ensureVisible(financeReminderDesc);
+        await settle(tester);
+        expect(financeReminderDesc, findsOneWidget);
+
+        // Scroll back to top so the permission actions are visible and tappable.
+        await tester.scrollUntilVisible(
+          find.text('Request permission'),
+          -200,
+          scrollable: settingsScrollable,
+        );
+        await tester.ensureVisible(find.text('Request permission'));
+        await settle(tester);
 
         // Request permission -> transitions to permanentlyDenied -> shows Open Android settings.
         await tester.tap(find.text('Request permission'));
@@ -798,12 +820,15 @@ void main() {
               matching: find.byType(Scrollable),
             )
             .first;
+        final notificationsEntry = find.text('Notifications & reminders');
         await tester.scrollUntilVisible(
-          find.text('Notifications & reminders'),
+          notificationsEntry,
           200,
           scrollable: moreScrollable,
         );
-        await tester.tap(find.text('Notifications & reminders'));
+        await tester.ensureVisible(notificationsEntry);
+        await settle(tester);
+        await tester.tap(notificationsEntry);
         await settle(tester);
 
         expect(find.byType(NotificationsSettingsScreen), findsOneWidget);
