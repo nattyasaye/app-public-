@@ -433,18 +433,12 @@ class _DaywellAppFlowyNoteEditorState extends State<DaywellAppFlowyNoteEditor> {
       List<CommandShortcutEvent>.unmodifiable(
     <CommandShortcutEvent>[
       ..._daywellHeadingCommandShortcutEvents,
-      CommandShortcutEvent(
-        key: openInlineLinkCommand.key,
+      openInlineLinkCommand.copyWith(
         getDescription: () => 'Open inline link safely',
-        command: openInlineLinkCommand.command,
-        macOSCommand: openInlineLinkCommand.macOSCommand,
         handler: _handleOpenInlineLinkShortcut,
       ),
-      CommandShortcutEvent(
-        key: openLinksCommand.key,
+      openLinksCommand.copyWith(
         getDescription: () => 'Open links in selection safely',
-        command: openLinksCommand.command,
-        macOSCommand: openLinksCommand.macOSCommand,
         handler: _handleOpenLinksShortcut,
       ),
       ...standardCommandShortcutEvents.where(

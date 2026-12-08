@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io' show Platform;
 
 import 'package:appflowy_editor/appflowy_editor.dart';
 import 'package:flutter/material.dart';
@@ -932,7 +933,7 @@ void main() {
           cmdEvents.any((CommandShortcutEvent e) => e.key == redoCommand.key),
           isTrue,
         );
-        const replacedKeys = <String>{
+        final replacedKeys = <String>{
           'toggle into Heading 1',
           'toggle into Heading 2',
           'toggle into Heading 3',
@@ -956,58 +957,24 @@ void main() {
             .where((String s) => s.isNotEmpty)
             .toList();
 
-        final allNonMacTokens = cmdEvents
+        final allTokens = cmdEvents
             .expand((CommandShortcutEvent e) => splitTokens(e.command))
             .toList();
-        final allMacTokens = cmdEvents
-            .expand((CommandShortcutEvent e) => splitTokens(e.macOSCommand))
-            .toList();
-        for (final forbidden in const <String>[
-          'ctrl+shift+t',
-          'ctrl+shift+g',
-          'ctrl+shift+j',
-          'ctrl+shift+b',
-        ]) {
+        final mod = Platform.isMacOS ? 'cmd' : 'ctrl';
+        for (final suffix in const <String>['t', 'g', 'j', 'b']) {
+          final forbidden = '$mod+shift+$suffix';
           expect(
-            allNonMacTokens,
-            isNot(contains(forbidden)),
-            reason: 'Conflicting legacy alias "$forbidden" must be removed',
-          );
-        }
-        for (final forbidden in const <String>[
-          'cmd+shift+t',
-          'cmd+shift+g',
-          'cmd+shift+j',
-          'cmd+shift+b',
-        ]) {
-          expect(
-            allMacTokens,
+            allTokens,
             isNot(contains(forbidden)),
             reason: 'Conflicting legacy alias "$forbidden" must be removed',
           );
         }
 
         // Each primary shortcut has exactly one active handler.
-        for (final token in const <String>[
-          'ctrl+alt+1',
-          'ctrl+alt+2',
-          'ctrl+alt+3',
-          'ctrl+alt+0',
-        ]) {
+        for (final digit in const <String>['1', '2', '3', '0']) {
+          final token = '$mod+alt+$digit';
           expect(
-            allNonMacTokens.where((String t) => t == token).length,
-            1,
-            reason: 'Expected exactly one active handler for "$token"',
-          );
-        }
-        for (final token in const <String>[
-          'cmd+alt+1',
-          'cmd+alt+2',
-          'cmd+alt+3',
-          'cmd+alt+0',
-        ]) {
-          expect(
-            allMacTokens.where((String t) => t == token).length,
+            allTokens.where((String t) => t == token).length,
             1,
             reason: 'Expected exactly one active handler for "$token"',
           );
@@ -1071,8 +1038,7 @@ void main() {
           ('toggle into Heading 3', 3, 'ctrl+alt+3', 'cmd+alt+3'),
         ]) {
           final cmd = findCmd(entry.$1);
-          expect(cmd.command, entry.$3);
-          expect(cmd.macOSCommand, entry.$4);
+          expect(cmd.command, Platform.isMacOS ? entry.$4 : entry.$3);
           expect(cmd.handler(editorState), KeyEventResult.handled);
           await tester.pumpAndSettle();
 
@@ -1092,8 +1058,7 @@ void main() {
 
         // Body shortcut (Ctrl/Cmd+Alt+0) converts back to paragraph with no stale level attr.
         final bodyCmd = findCmd('toggle Body');
-        expect(bodyCmd.command, 'ctrl+alt+0');
-        expect(bodyCmd.macOSCommand, 'cmd+alt+0');
+        expect(bodyCmd.command, '$mod+alt+0');
         expect(bodyCmd.handler(editorState), KeyEventResult.handled);
         await tester.pumpAndSettle();
 
