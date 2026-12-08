@@ -402,9 +402,12 @@ void main() {
           document: Document.blank()
             ..insert(<int>[0], <Node>[paragraphNode(text: 'Beta note')]),
         );
+        var disposed = false;
         addTearDown(() {
-          noteA.dispose();
-          noteB.dispose();
+          if (!disposed) {
+            noteA.dispose();
+            noteB.dispose();
+          }
         });
 
         final Selection selA = Selection.single(
@@ -441,6 +444,10 @@ void main() {
             await staleLengthSnapshot.restoreIfCleared(noteA);
         expect(restoredOutOfBounds, isFalse);
         expect(noteA.selection, isNull);
+        await tester.pump(const Duration(milliseconds: 100));
+        noteA.dispose();
+        noteB.dispose();
+        disposed = true;
       },
       variant: androidOnly,
     );
