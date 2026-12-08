@@ -871,7 +871,9 @@ void main() {
       '8. Heading keyboard shortcuts (H1-H3, Body, #..######) are consistent with toolbar, preserve text/selection, clamp H4-H6 to H3, and avoid duplicate handlers',
       (WidgetTester tester) async {
         final doc = Document.blank()
-          ..insert(<int>[0], <Node>[
+          ..insert(<int>[
+            0
+          ], <Node>[
             paragraphNode(text: 'Target heading line'),
             paragraphNode(text: 'Ordinary sibling paragraph'),
           ]);
@@ -1097,7 +1099,8 @@ void main() {
 
         final reverted = editorState.document.nodeAtPath(<int>[0])!;
         expect(reverted.type, ParagraphBlockKeys.type);
-        expect(reverted.attributes.containsKey(HeadingBlockKeys.level), isFalse);
+        expect(
+            reverted.attributes.containsKey(HeadingBlockKeys.level), isFalse);
         expect(reverted.delta?.toPlainText(), 'Target heading line');
         expect(editorState.selection, midSelection);
         expect(
@@ -1138,7 +1141,9 @@ void main() {
       '9. Body shortcut (convertSelectionToParagraph) converts H1-H3 headings only and leaves all other block types unchanged',
       (WidgetTester tester) async {
         final headingsDoc = Document.blank()
-          ..insert(<int>[0], <Node>[
+          ..insert(<int>[
+            0
+          ], <Node>[
             headingNode(level: 1, delta: Delta()..insert('Heading One')),
             headingNode(level: 2, delta: Delta()..insert('Heading Two')),
             headingNode(level: 3, delta: Delta()..insert('Heading Three')),
@@ -1199,7 +1204,9 @@ void main() {
           (_) => List<Node>.generate(2, (_) => paragraphNode()),
         );
         final nonHeadingDoc = Document.blank()
-          ..insert(<int>[0], <Node>[
+          ..insert(<int>[
+            0
+          ], <Node>[
             paragraphNode(text: 'Plain paragraph'),
             bulletedListNode(delta: Delta()..insert('Bullet item')),
             numberedListNode(delta: Delta()..insert('Numbered item')),
@@ -1261,8 +1268,7 @@ void main() {
         // Todo checked attribute preserved and no undo entry pushed.
         expect(
           nonHeadingState.document
-              .nodeAtPath(<int>[3])!
-              .attributes[TodoListBlockKeys.checked],
+              .nodeAtPath(<int>[3])!.attributes[TodoListBlockKeys.checked],
           isTrue,
         );
 
@@ -1300,7 +1306,9 @@ void main() {
         // 3. Mixed multi-block selection converts only headings and leaves
         //    interleaved bulleted list and quote blocks intact.
         final mixedDoc = Document.blank()
-          ..insert(<int>[0], <Node>[
+          ..insert(<int>[
+            0
+          ], <Node>[
             headingNode(level: 1, delta: Delta()..insert('Top H1')),
             bulletedListNode(delta: Delta()..insert('Keep bullet')),
             headingNode(level: 2, delta: Delta()..insert('Mid H2')),
@@ -1471,7 +1479,8 @@ void main() {
           },
         });
 
-        final doc = DaywellAppFlowyDocumentAdapter.decodeDocument(canonicalJson);
+        final doc =
+            DaywellAppFlowyDocumentAdapter.decodeDocument(canonicalJson);
         final editorState = EditorState(document: doc);
         addTearDown(editorState.dispose);
 
@@ -1562,7 +1571,8 @@ void main() {
         // Markdown link character shortcut `)` must NOT be AppFlowy's raw handler.
         expect(
           charEvents.any(
-            (CharacterShortcutEvent e) => identical(e, formatMarkdownLinkToLink),
+            (CharacterShortcutEvent e) =>
+                identical(e, formatMarkdownLinkToLink),
           ),
           isFalse,
         );

@@ -414,7 +414,9 @@ void main() {
       '6. Body reset converts H1-H3 to plain paragraph and leaves non-heading blocks unchanged',
       (WidgetTester tester) async {
         final Document doc = Document.blank()
-          ..insert(<int>[0], <Node>[
+          ..insert(<int>[
+            0
+          ], <Node>[
             headingNode(level: 2, text: 'Heading line'),
             bulletedListNode(text: 'Bullet item'),
             paragraphNode(text: 'Normal body'),
@@ -512,7 +514,8 @@ void main() {
 
         final Node converted = editorState.document.nodeAtPath(<int>[0])!;
         expect(converted.type, ParagraphBlockKeys.type);
-        expect(converted.attributes.containsKey(HeadingBlockKeys.level), isFalse);
+        expect(
+            converted.attributes.containsKey(HeadingBlockKeys.level), isFalse);
         expect(converted.delta!.toPlainText(), 'Heading line');
 
         // Bulleted list remains untouched even if convertSelectionToParagraph runs.

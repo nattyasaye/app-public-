@@ -91,7 +91,8 @@ void main() {
         final docA = NoteDocumentCodec.ensureDocumentJson('Active body A');
         final docB = NoteDocumentCodec.ensureDocumentJson('Archived body B');
         final docC = NoteDocumentCodec.ensureDocumentJson('Trashed body C');
-        final docD = NoteDocumentCodec.ensureDocumentJson('Underscore vs space');
+        final docD =
+            NoteDocumentCodec.ensureDocumentJson('Underscore vs space');
         final docE = NoteDocumentCodec.ensureDocumentJson('Empty category');
         const customFoldersJson = '["Client Work", "Amharic Poetry"]';
 
@@ -276,7 +277,8 @@ void main() {
         // Idempotent reopen preserves everything identically
         final reopened = AppDatabase(NativeDatabase(dbFile));
         await reopened.ensureInitialized();
-        final reopenedFolders = await DriftNotesRepository(reopened).getFolders();
+        final reopenedFolders =
+            await DriftNotesRepository(reopened).getFolders();
         expect(reopenedFolders.length, folders.length);
         await reopened.close();
       },
@@ -285,9 +287,11 @@ void main() {
     test(
       '3. v16 -> v17 tolerates malformed notes_custom_folders JSON and idempotently handles pre-existing partial schema objects',
       () async {
-        final dbFile = File(p.join(tempDir.path, 'malformed_partial_v17.sqlite'));
+        final dbFile =
+            File(p.join(tempDir.path, 'malformed_partial_v17.sqlite'));
         const ts = 1794304800;
-        final doc = NoteDocumentCodec.ensureDocumentJson('Note under malformed JSON');
+        final doc =
+            NoteDocumentCodec.ensureDocumentJson('Note under malformed JSON');
 
         _seedRawV16Database(
           dbFile,
@@ -440,7 +444,10 @@ void main() {
         );
         expect(movedSpecs.parentId, BuiltInNoteFolderIds.learning);
         expect(
-          (await repo.getNotesInFolder(engineering.id, includeSubfolders: true)),
+          (await repo.getNotesInFolder(
+            engineering.id,
+            includeSubfolders: true,
+          )),
           isEmpty,
         );
         expect(

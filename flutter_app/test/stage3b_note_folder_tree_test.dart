@@ -4,7 +4,8 @@ import 'package:personal_management_app/domain/notes/note_folder_tree.dart';
 
 void main() {
   group('Stage 3B — BuiltInNoteFolderIds & NoteFolderEntity', () {
-    test('defines the four protected built-in root folders deterministically', () {
+    test('defines the four protected built-in root folders deterministically',
+        () {
       expect(BuiltInNoteFolderIds.definitions.length, 4);
       expect(
         BuiltInNoteFolderIds.definitions.map((d) => d.id).toList(),
@@ -19,16 +20,20 @@ void main() {
         BuiltInNoteFolderIds.definitions.map((d) => d.name).toList(),
         const ['General', 'Reference', 'Reflection', 'Learning'],
       );
-      expect(BuiltInNoteFolderIds.isProtectedSystemId('folder-general'), isTrue);
+      expect(
+          BuiltInNoteFolderIds.isProtectedSystemId('folder-general'), isTrue);
       expect(
         BuiltInNoteFolderIds.isProtectedSystemId(' folder-learning '),
         isTrue,
       );
-      expect(BuiltInNoteFolderIds.isProtectedSystemId('folder-custom'), isFalse);
+      expect(
+          BuiltInNoteFolderIds.isProtectedSystemId('folder-custom'), isFalse);
       expect(BuiltInNoteFolderIds.isProtectedSystemId(null), isFalse);
     });
 
-    test('maps built-in categories case-insensitively and preserves distinct custom names', () {
+    test(
+        'maps built-in categories case-insensitively and preserves distinct custom names',
+        () {
       expect(BuiltInNoteFolderIds.builtInFolderIdForCategory(null),
           BuiltInNoteFolderIds.general);
       expect(BuiltInNoteFolderIds.builtInFolderIdForCategory('   '),
@@ -41,7 +46,8 @@ void main() {
           BuiltInNoteFolderIds.reflection);
       expect(BuiltInNoteFolderIds.builtInFolderIdForCategory('Learning'),
           BuiltInNoteFolderIds.learning);
-      expect(BuiltInNoteFolderIds.builtInFolderIdForCategory('Projects'), isNull);
+      expect(
+          BuiltInNoteFolderIds.builtInFolderIdForCategory('Projects'), isNull);
 
       final idA = BuiltInNoteFolderIds.legacyFolderIdForName('work_notes');
       final idB = BuiltInNoteFolderIds.legacyFolderIdForName('work notes');
@@ -56,7 +62,9 @@ void main() {
       );
     });
 
-    test('NoteFolderEntity trims name preserving capitalization and round-trips JSON', () {
+    test(
+        'NoteFolderEntity trims name preserving capitalization and round-trips JSON',
+        () {
       final ts = DateTime.utc(2026, 12, 8, 9, 30);
       final folder = NoteFolderEntity(
         id: ' folder-1 ',
@@ -149,7 +157,9 @@ void main() {
       ];
     }
 
-    test('buildTree and flattenTree respect sortOrder and identical names under different parents', () {
+    test(
+        'buildTree and flattenTree respect sortOrder and identical names under different parents',
+        () {
       final folders = sampleFolders();
       final tree = NoteFolderTree.buildTree(folders);
       expect(tree.length, 2);
@@ -201,11 +211,18 @@ void main() {
       expect(NoteFolderTree.getAncestors(folders, 'missing'), isEmpty);
     });
 
-    test('getDescendants and wouldCreateCycle detect self and deep descendant moves', () {
+    test(
+        'getDescendants and wouldCreateCycle detect self and deep descendant moves',
+        () {
       final folders = sampleFolders();
       expect(
         NoteFolderTree.getDescendantIds(folders, 'f-engineering'),
-        equals(const {'f-algorithms', 'f-architecture', 'f-rfc', 'f-rfc-general'}),
+        equals(const {
+          'f-algorithms',
+          'f-architecture',
+          'f-rfc',
+          'f-rfc-general',
+        }),
       );
 
       expect(
@@ -242,7 +259,9 @@ void main() {
       );
     });
 
-    test('isSiblingNameUnique enforces case-insensitive uniqueness per parent only', () {
+    test(
+        'isSiblingNameUnique enforces case-insensitive uniqueness per parent only',
+        () {
       final folders = sampleFolders();
 
       // Same parent conflict case-insensitively
@@ -284,7 +303,8 @@ void main() {
       );
     });
 
-    test('protected system folder guards disallow rename, move, and delete', () {
+    test('protected system folder guards disallow rename, move, and delete',
+        () {
       final systemFolder = NoteFolderEntity(
         id: BuiltInNoteFolderIds.general,
         name: 'General',
@@ -305,7 +325,9 @@ void main() {
       expect(NoteFolderTree.canDeleteFolder(customFolder), isTrue);
     });
 
-    test('iterative tree algorithms handle 500-level nesting and corrupted cycles without stack overflow', () {
+    test(
+        'iterative tree algorithms handle 500-level nesting and corrupted cycles without stack overflow',
+        () {
       final deep = <NoteFolderEntity>[
         for (var i = 0; i < 500; i++)
           NoteFolderEntity(
@@ -335,7 +357,11 @@ void main() {
       final corrupted = [
         NoteFolderEntity(id: 'cyc-a', name: 'A', parentId: 'cyc-b'),
         NoteFolderEntity(id: 'cyc-b', name: 'B', parentId: 'cyc-a'),
-        NoteFolderEntity(id: 'orphan', name: 'Orphan', parentId: 'missing-parent'),
+        NoteFolderEntity(
+          id: 'orphan',
+          name: 'Orphan',
+          parentId: 'missing-parent',
+        ),
       ];
       final safeFlat = NoteFolderTree.flattenTree(corrupted);
       expect(safeFlat.map((f) => f.folder.id).toSet(),

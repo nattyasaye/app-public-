@@ -125,7 +125,8 @@ class DaywellEditorSelectionSnapshot {
   /// Captures the current selection of [editorState], copying node paths so
   /// later tree edits cannot mutate the saved coordinates.
   factory DaywellEditorSelectionSnapshot.capture(EditorState editorState) {
-    final Selection? raw = editorState.isDisposed ? null : editorState.selection;
+    final Selection? raw =
+        editorState.isDisposed ? null : editorState.selection;
     final Selection? cloned = raw == null
         ? null
         : Selection(
