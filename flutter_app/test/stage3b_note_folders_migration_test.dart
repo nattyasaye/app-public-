@@ -235,7 +235,11 @@ void main() {
 
         final byId = {for (final n in allNotes) n.id: n};
         expect(byId['n-built-in']!.folderId, BuiltInNoteFolderIds.reference);
-        expect(byId['n-built-in']!.category, 'Reference');
+        expect(byId['n-built-in']!.category, 'reference');
+        final rawBuiltIn = await db
+            .customSelect("SELECT category FROM notes WHERE id = 'n-built-in'")
+            .getSingle();
+        expect(rawBuiltIn.read<String>('category'), 'Reference');
         expect(byId['n-built-in']!.isFavorite, isTrue);
         expect(byId['n-built-in']!.isPinned, isTrue);
         expect(byId['n-built-in']!.linkedModule, 'tasks');
