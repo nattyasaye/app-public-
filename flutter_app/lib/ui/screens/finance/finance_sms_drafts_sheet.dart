@@ -2665,13 +2665,15 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                   ),
                   if (!splitValidation.isValid &&
                       splitValidation.errors.isNotEmpty) ...[
-                    const SizedBox(height: SharedDesignTokens.spacingXs),
-                    Text(
-                      splitValidation.errors.first,
-                      style: textTheme.bodySmall?.copyWith(
-                        color: semantic.error,
+                    for (final err in splitValidation.errors) ...[
+                      const SizedBox(height: SharedDesignTokens.spacingXs),
+                      Text(
+                        err,
+                        style: textTheme.bodySmall?.copyWith(
+                          color: semantic.error,
+                        ),
                       ),
-                    ),
+                    ],
                   ],
                   const SizedBox(height: SharedDesignTokens.spacingSm),
                   Container(

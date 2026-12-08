@@ -2792,33 +2792,48 @@ class DoubleEntryEngine {
           )
         : null;
 
+    int computeSystemBalance(String accountId, {required bool debitNormal}) {
+      int sysBal = 0;
+      for (final p in postings) {
+        if (p.accountId != accountId) continue;
+        if (effectiveVoidedIds.contains(p.entryId)) continue;
+        if (classifications != null &&
+            !(classifications[p.entryId]?.isEligibleEtb ?? false)) {
+          continue;
+        }
+        if (debitNormal) {
+          sysBal += p.direction == PostingDirection.debit
+              ? p.amountCents
+              : -p.amountCents;
+        } else {
+          sysBal += p.direction == PostingDirection.credit
+              ? p.amountCents
+              : -p.amountCents;
+        }
+      }
+      return sysBal;
+    }
+
     int totalAssets = 0;
     int totalLiabilities = 0;
+    bool hasSystemReceivable = false;
+    bool hasSystemPayable = false;
 
     for (final acc in accounts) {
+      if (acc.id == SystemControlAccounts.receivable) {
+        hasSystemReceivable = true;
+      } else if (acc.id == SystemControlAccounts.payable) {
+        hasSystemPayable = true;
+      }
       if (acc.isArchived) continue;
       if (acc.subType == AccountSubType.legacyClearing) continue;
       if (!isEtb(acc.currencyCode)) continue;
 
       final int bal;
       if (acc.isSystem && classifications != null) {
-        int sysBal = 0;
-        for (final p in postings) {
-          if (p.accountId != acc.id) continue;
-          if (effectiveVoidedIds.contains(p.entryId)) continue;
-          if (!(classifications[p.entryId]?.isEligibleEtb ?? false)) continue;
-          if (acc.type == AccountType.asset ||
-              acc.type == AccountType.expense) {
-            sysBal += p.direction == PostingDirection.debit
-                ? p.amountCents
-                : -p.amountCents;
-          } else {
-            sysBal += p.direction == PostingDirection.credit
-                ? p.amountCents
-                : -p.amountCents;
-          }
-        }
-        bal = sysBal;
+        final debitNormal =
+            acc.type == AccountType.asset || acc.type == AccountType.expense;
+        bal = computeSystemBalance(acc.id, debitNormal: debitNormal);
       } else {
         bal = calculateAccountBalance(
           account: acc,
@@ -2832,6 +2847,18 @@ class DoubleEntryEngine {
       } else if (acc.type == AccountType.liability) {
         totalLiabilities += bal;
       }
+    }
+    if (!hasSystemReceivable) {
+      totalAssets += computeSystemBalance(
+        SystemControlAccounts.receivable,
+        debitNormal: true,
+      );
+    }
+    if (!hasSystemPayable) {
+      totalLiabilities += computeSystemBalance(
+        SystemControlAccounts.payable,
+        debitNormal: false,
+      );
     }
     return totalAssets - totalLiabilities;
   }
