@@ -318,7 +318,7 @@ void main() {
           // Export & restore round-trip via DatabasePersistenceCoordinator
           final coordinator = DatabasePersistenceCoordinator(f.db);
           final exported = await coordinator.exportSnapshot();
-          expect(exported['databaseSchemaVersion'], 16);
+          expect(exported['databaseSchemaVersion'], 17);
 
           final restoredDb = AppDatabase(NativeDatabase.memory());
           try {
@@ -347,7 +347,7 @@ void main() {
       () async {
         final db = AppDatabase(NativeDatabase.memory());
         try {
-          expect(db.schemaVersion, 16);
+          expect(db.schemaVersion, 17);
           final cols =
               await db.customSelect("PRAGMA table_info('debts_table')").get();
           final partyCol =

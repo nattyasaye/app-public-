@@ -575,7 +575,7 @@ SELECT id FROM notes;
           (await db.customSelect('PRAGMA user_version').get())
               .single
               .read<int>('user_version'),
-          16,
+          17,
         );
         expect(
           await db.customSelect('PRAGMA foreign_key_check').get(),
@@ -802,7 +802,7 @@ SELECT id FROM notes;
             await SharedFoundationBridge.exportCanonicalSnapshotJson(appState);
         final fullSnapshot =
             jsonDecode(fullSnapshotJson) as Map<String, dynamic>;
-        expect(fullSnapshot['databaseSchemaVersion'], 16);
+        expect(fullSnapshot['databaseSchemaVersion'], 17);
         final exportedNote =
             (fullSnapshot['notes'] as List).cast<Map<String, dynamic>>().single;
         expect(

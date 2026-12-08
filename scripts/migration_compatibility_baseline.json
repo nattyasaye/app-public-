@@ -2,7 +2,7 @@
   "version": "1.0.0",
   "governedBy": "docs/architecture/decisions/ADR-007-mandatory-backward-compatibility.md",
   "appDatabasePath": "flutter_app/lib/data/database/app_database.dart",
-  "minimumSchemaVersion": 16,
+  "minimumSchemaVersion": 17,
   "forbiddenDestructivePatterns": [
     "fallbackToDestructiveMigration"
   ],
@@ -66,6 +66,10 @@
     {
       "version": 16,
       "requiredMarkers": ["debtsTable", "TableMigration"]
+    },
+    {
+      "version": 17,
+      "requiredMarkers": ["notesFolders", "notes.folderId"]
     }
   ],
   "requiredDelegates": [

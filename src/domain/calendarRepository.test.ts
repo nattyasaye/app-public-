@@ -358,7 +358,7 @@ describe('Calendar Stage 2A — Canonical Contract, Web Repository & Backup Alig
       );
       assert.strictEqual(legacyImportRes.success, true, legacyImportRes.error);
       const exported = JSON.parse(SharedStateBridge.exportToAndroidJson());
-      assert.strictEqual(exported.databaseSchemaVersion, 16);
+      assert.strictEqual(exported.databaseSchemaVersion, 17);
       assert.strictEqual(exported.calendarEvents.length, 1);
       assert.strictEqual(exported.calendarEvents[0].date, '2026-12-15');
       assert.strictEqual(exported.calendarEvents[0].endDate, '2026-12-16');

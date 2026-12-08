@@ -28,6 +28,7 @@ class NoteEntity {
   final String title;
   final String content; // Full Unicode support for Amharic / Ge'ez
   final String category; // 'general', 'reference', 'reflection', 'learning'
+  final String? folderId; // Authoritative nested-folder ID (Schema v17)
   final String? projectId;
   final String? goalId;
   final String? linkedModule;
@@ -45,6 +46,7 @@ class NoteEntity {
     required this.title,
     required this.content,
     String category = 'general',
+    String? folderId,
     this.projectId,
     this.goalId,
     String? linkedModule,
@@ -57,11 +59,18 @@ class NoteEntity {
     DateTime? createdAt,
     DateTime? updatedAt,
   })  : category = normalizeCategory(category),
+        folderId = _normalizeNullableFolderId(folderId),
         linkedModule = normalizeLinkPair(linkedModule, linkedId).$1,
         linkedId = normalizeLinkPair(linkedModule, linkedId).$2,
         tags = List<String>.unmodifiable(tags),
         createdAt = (createdAt ?? EthiopiaClock.nowUtc()).toUtc(),
         updatedAt = (updatedAt ?? EthiopiaClock.nowUtc()).toUtc();
+
+  static String? _normalizeNullableFolderId(String? raw) {
+    final trimmed = raw?.trim();
+    if (trimmed == null || trimmed.isEmpty) return null;
+    return trimmed;
+  }
 
   static String normalizeCategory(String raw) {
     return NoteDomainHelpers.normalizeFlutterCategory(raw);
@@ -115,10 +124,12 @@ class NoteEntity {
     String? title,
     String? content,
     String? category,
+    String? folderId,
     String? projectId,
     String? goalId,
     String? linkedModule,
     String? linkedId,
+    bool clearFolderId = false,
     bool clearProjectId = false,
     bool clearGoalId = false,
     bool clearLink = false,
@@ -136,6 +147,7 @@ class NoteEntity {
       title: title ?? this.title,
       content: content ?? this.content,
       category: category ?? this.category,
+      folderId: clearFolderId ? null : (folderId ?? this.folderId),
       projectId: clearProjectId ? null : (projectId ?? this.projectId),
       goalId: clearGoalId ? null : (goalId ?? this.goalId),
       linkedModule: nextModule,
@@ -155,6 +167,7 @@ class NoteEntity {
         'title': title,
         'content': content,
         'category': category,
+        'folderId': folderId,
         'projectId': projectId,
         'goalId': goalId,
         'linkedModule': linkedModule,
@@ -186,6 +199,7 @@ class NoteEntity {
       title: json['title'] ?? '',
       content: json['content'] ?? json['body'] ?? '',
       category: json['category'] ?? json['folder'] ?? 'general',
+      folderId: json['folderId']?.toString(),
       projectId: json['projectId'],
       goalId: json['goalId'],
       linkedModule: normalizedPair.$1,

@@ -368,6 +368,7 @@ class NotesController extends ChangeNotifier {
         title: safeTitle,
         content: canonicalContent,
         category: existing.category,
+        folderId: existing.folderId,
         projectId: existing.projectId,
         goalId: existing.goalId,
         tags: NoteDomainHelpers.normalizeTags(existing.tags),

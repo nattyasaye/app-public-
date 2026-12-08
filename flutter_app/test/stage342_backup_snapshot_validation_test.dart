@@ -677,12 +677,18 @@ void main() {
     });
 
     test(
-        'Stage 1.1 / 0.2C / Stage 8 / Stage B / Stage 2A / Stage N6.1 separates snapshotFormatVersion (1..2) & databaseSchemaVersion (1..15) from exchange schemaVersion (4..9) across coordinator and encryption service',
+        'Stage 1.1 / 0.2C / Stage 8 / Stage B / Stage 2A / Stage N6.1 / Stage 3B separates snapshotFormatVersion (1..2) & databaseSchemaVersion (1..17) from exchange schemaVersion (4..9) across coordinator and encryption service',
         () async {
       final service = EncryptionBackupService();
 
-      // Accepted canonical combinations (with exchange schemaVersion 5, snapshotFormatVersion 1|2|omitted, databaseSchemaVersion 9|10|11|12|13|14|15|omitted)
+      // Accepted canonical combinations (with exchange schemaVersion 5, snapshotFormatVersion 1|2|omitted, databaseSchemaVersion 9..17|omitted)
       final acceptedSnapshots = <Map<String, dynamic>>[
+        _minimalValidSnapshot(schemaVersion: 5)
+          ..['snapshotFormatVersion'] = 2
+          ..['databaseSchemaVersion'] = 17,
+        _minimalValidSnapshot(schemaVersion: 5)
+          ..['snapshotFormatVersion'] = 2
+          ..['databaseSchemaVersion'] = 16,
         _minimalValidSnapshot(schemaVersion: 5)
           ..['snapshotFormatVersion'] = 2
           ..['databaseSchemaVersion'] = 15,
@@ -707,6 +713,12 @@ void main() {
         _minimalValidSnapshot(schemaVersion: 5)
           ..['snapshotFormatVersion'] = 2
           ..['financeSchemaVersion'] = 7,
+        _minimalValidSnapshot(schemaVersion: 5)
+          ..['snapshotFormatVersion'] = 1
+          ..['databaseSchemaVersion'] = 17,
+        _minimalValidSnapshot(schemaVersion: 5)
+          ..['snapshotFormatVersion'] = 1
+          ..['databaseSchemaVersion'] = 16,
         _minimalValidSnapshot(schemaVersion: 5)
           ..['snapshotFormatVersion'] = 1
           ..['databaseSchemaVersion'] = 15,
@@ -790,17 +802,17 @@ void main() {
           kind: BackupFailureKind.invalidSnapshotVersion,
         ),
         (
-          name: 'future databaseSchemaVersion 17 (format-2)',
+          name: 'future databaseSchemaVersion 18 (format-2)',
           snap: _minimalValidSnapshot(schemaVersion: 5)
             ..['snapshotFormatVersion'] = 2
-            ..['databaseSchemaVersion'] = 17,
+            ..['databaseSchemaVersion'] = 18,
           kind: BackupFailureKind.unsupportedFutureSchema,
         ),
         (
-          name: 'future databaseSchemaVersion 17 (format-1)',
+          name: 'future databaseSchemaVersion 18 (format-1)',
           snap: _minimalValidSnapshot(schemaVersion: 5)
             ..['snapshotFormatVersion'] = 1
-            ..['databaseSchemaVersion'] = 17,
+            ..['databaseSchemaVersion'] = 18,
           kind: BackupFailureKind.unsupportedFutureSchema,
         ),
         (
@@ -1191,7 +1203,7 @@ void main() {
       ) as Map<String, dynamic>;
       expect(decryptedPayload['schemaVersion'], 5);
       expect(decryptedPayload['snapshotFormatVersion'], 2);
-      expect(decryptedPayload['databaseSchemaVersion'], 16);
+      expect(decryptedPayload['databaseSchemaVersion'], 17);
       final quarantineDir =
           Directory(p.join(docsDir.path, 'recovery_quarantine'));
 

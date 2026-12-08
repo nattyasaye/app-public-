@@ -401,7 +401,7 @@ Keep nullable upcaster defaults during import of pre-v8 snapshots.
         fs.readFileSync(path.join(tmpDir, 'shared_foundation/schema_contracts.json'), 'utf8')
       );
       assert.strictEqual(seed.schemaVersion, 5);
-      assert.strictEqual(contracts.schemaVersion, 16);
+      assert.strictEqual(contracts.schemaVersion, 17);
       assert.strictEqual(contracts.version, '2.0.0');
       assert.strictEqual(checkFoundation({ rootDir: tmpDir, silent: true }).fresh, true);
 
@@ -409,12 +409,12 @@ Keep nullable upcaster defaults during import of pre-v8 snapshots.
       const appDbPath = path.join(tmpDir, 'flutter_app/lib/data/database/app_database.dart');
       const appDbSource = fs
         .readFileSync(appDbPath, 'utf8')
-        .replace('int get schemaVersion => 16;', 'int get schemaVersion => 9;');
+        .replace('int get schemaVersion => 17;', 'int get schemaVersion => 9;');
       fs.writeFileSync(appDbPath, appDbSource, 'utf8');
 
       assert.throws(
         () => checkFoundation({ rootDir: tmpDir, silent: true }),
-        /Schema version mismatch: shared_foundation\/schema_contracts\.json declares schemaVersion=16, while flutter_app\/lib\/data\/database\/app_database\.dart declares schemaVersion=9/
+        /Schema version mismatch: shared_foundation\/schema_contracts\.json declares schemaVersion=17, while flutter_app\/lib\/data\/database\/app_database\.dart declares schemaVersion=9/
       );
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });

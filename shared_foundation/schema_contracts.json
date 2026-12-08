@@ -1,7 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "version": "2.0.0",
-  "schemaVersion": 16,
+  "schemaVersion": 17,
   "timeConvention": {
     "id": "Africa/Addis_Ababa",
     "fixedUtcOffsetMinutes": 180,
@@ -128,6 +128,7 @@
         "title": { "type": "string", "required": true, "maxLength": 250 },
         "body": { "type": "string", "required": true },
         "folder": { "type": "string", "required": false, "default": "General" },
+        "folderId": { "type": "string", "required": false, "plannedDatabaseSchemaVersion": 17 },
         "tags": { "type": "array", "items": { "type": "string" }, "default": [] },
         "isPinned": { "type": "boolean", "default": false },
         "isFavorite": { "type": "boolean", "default": false },
@@ -137,6 +138,19 @@
         "goalId": { "type": "string", "required": false },
         "linkedModule": { "type": "string", "enum": ["tasks", "finance", "calendar"], "required": false },
         "linkedId": { "type": "string", "required": false },
+        "createdAt": { "type": "string", "format": "date-time", "required": true },
+        "updatedAt": { "type": "string", "format": "date-time", "required": true }
+      }
+    },
+    "NoteFolder": {
+      "plannedDatabaseSchemaVersion": 17,
+      "uniqueKey": ["id"],
+      "fields": {
+        "id": { "type": "string", "required": true },
+        "name": { "type": "string", "required": true },
+        "parentId": { "type": "string", "required": false },
+        "sortOrder": { "type": "integer", "default": 0 },
+        "isSystem": { "type": "boolean", "default": false },
         "createdAt": { "type": "string", "format": "date-time", "required": true },
         "updatedAt": { "type": "string", "format": "date-time", "required": true }
       }

@@ -55,7 +55,7 @@ function withMockBrowserStorage(fn: (store: Map<string, string>) => void): void 
 describe('Stage N1.1 — Canonical Note Contract Reconciliation & Compatibility', () => {
   it('1. schema_contracts.json reconciles Note fields, bounds, relationships, and fieldMappings without schema version bump', () => {
     const contracts = JSON.parse(read('shared_foundation/schema_contracts.json'));
-    assert.strictEqual(contracts.schemaVersion, 16);
+    assert.strictEqual(contracts.schemaVersion, 17);
 
     const note = contracts.entities.Note;
     assert.ok(note, 'entities.Note must exist in schema_contracts.json');
@@ -66,6 +66,7 @@ describe('Stage N1.1 — Canonical Note Contract Reconciliation & Compatibility'
       'title',
       'body',
       'folder',
+      'folderId',
       'tags',
       'isPinned',
       'isFavorite',
@@ -89,6 +90,11 @@ describe('Stage N1.1 — Canonical Note Contract Reconciliation & Compatibility'
       type: 'string',
       required: false,
       default: 'General',
+    });
+    assert.deepStrictEqual(fields.folderId, {
+      type: 'string',
+      required: false,
+      plannedDatabaseSchemaVersion: 17,
     });
     assert.deepStrictEqual(fields.projectId, { type: 'string', required: false });
     assert.deepStrictEqual(fields.goalId, { type: 'string', required: false });

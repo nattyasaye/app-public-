@@ -41,16 +41,16 @@ void main() {
     });
 
     test(
-      '1. Fresh installation creates all 27 v15 tables, indices, '
+      '1. Fresh installation creates all 28 v17 tables, indices, '
       'FK enforcement, system control accounts, and 11 starter categories',
       () async {
-        final dbFile = File(p.join(tempDir.path, 'fresh_v15.sqlite'));
+        final dbFile = File(p.join(tempDir.path, 'fresh_v17.sqlite'));
         final db = AppDatabase(NativeDatabase(dbFile));
 
         await db.ensureInitialized();
 
         final versionRows = await db.customSelect('PRAGMA user_version').get();
-        expect(versionRows.single.read<int>('user_version'), 16);
+        expect(versionRows.single.read<int>('user_version'), 17);
 
         final dailyRhythmCols = await db
             .customSelect("PRAGMA table_info('daily_rhythm_days')")
@@ -76,7 +76,7 @@ void main() {
             await db.customSelect("PRAGMA table_info('notes')").get();
         expect(
           noteCols.map((r) => r.read<String>('name')).toSet(),
-          containsAll(<String>['linked_module', 'linked_id']),
+          containsAll(<String>['linked_module', 'linked_id', 'folder_id']),
         );
         final noteIdx = await db
             .customSelect(
@@ -189,9 +189,10 @@ void main() {
             'daily_planning_entries',
             'daily_rhythm_days',
             'sms_drafts_table',
+            'notes_folders',
           ]),
         );
-        expect(tableNames.length, 27);
+        expect(tableNames.length, 28);
 
         final indexRows = await db
             .customSelect(
@@ -228,6 +229,8 @@ void main() {
             'idx_daily_rhythm_days_updated_at',
             'idx_tasks_my_day_date',
             'idx_tasks_archived_sort',
+            'idx_notes_folders_parent_sort',
+            'idx_notes_folder_id',
           ]),
         );
 
@@ -576,7 +579,7 @@ void main() {
         // 1. Upgraded schema version & FK integrity
         final versionRows =
             await migratedDb.customSelect('PRAGMA user_version').get();
-        expect(versionRows.single.read<int>('user_version'), 16);
+        expect(versionRows.single.read<int>('user_version'), 17);
 
         final fkCheckRows =
             await migratedDb.customSelect('PRAGMA foreign_key_check').get();
@@ -715,7 +718,7 @@ void main() {
 
         final reopenedVersion =
             await reopenedDb.customSelect('PRAGMA user_version').get();
-        expect(reopenedVersion.single.read<int>('user_version'), 16);
+        expect(reopenedVersion.single.read<int>('user_version'), 17);
 
         final reopenedEvents =
             await DriftCalendarRepository(reopenedDb).getEvents();
@@ -1036,7 +1039,7 @@ void main() {
 
         final versionRows =
             await migratedDb.customSelect('PRAGMA user_version').get();
-        expect(versionRows.single.read<int>('user_version'), 16);
+        expect(versionRows.single.read<int>('user_version'), 17);
 
         final fkCheck =
             await migratedDb.customSelect('PRAGMA foreign_key_check').get();
@@ -1351,7 +1354,7 @@ void main() {
 
         final versionRows =
             await reopened.customSelect('PRAGMA user_version').get();
-        expect(versionRows.single.read<int>('user_version'), 16);
+        expect(versionRows.single.read<int>('user_version'), 17);
 
         final fkRows = await reopened.customSelect('PRAGMA foreign_keys').get();
         expect(fkRows.single.read<int>('foreign_keys'), 1);
@@ -1403,19 +1406,19 @@ void main() {
     );
 
     test(
-      '2. Simulated v16 -> v17 upgrade preserves v16 data, applies defaults, '
+      '2. Simulated v17 -> v18 upgrade preserves v17 data, applies defaults, '
       'enforces FKs, and reopens idempotently',
       () async {
-        final dbFile = File(p.join(tempDir.path, 'forward_v17.sqlite'));
+        final dbFile = File(p.join(tempDir.path, 'forward_v18.sqlite'));
         await _seedRealisticV12Database(dbFile);
 
-        final upgradedDb = _TestForwardV17Database(NativeDatabase(dbFile));
+        final upgradedDb = _TestForwardV18Database(NativeDatabase(dbFile));
         await upgradedDb.ensureInitialized();
 
-        expect(upgradedDb.v17UpgradeCalls, 1);
+        expect(upgradedDb.v18UpgradeCalls, 1);
         final versionRows =
             await upgradedDb.customSelect('PRAGMA user_version').get();
-        expect(versionRows.single.read<int>('user_version'), 17);
+        expect(versionRows.single.read<int>('user_version'), 18);
 
         final fkEnabledRows =
             await upgradedDb.customSelect('PRAGMA foreign_keys').get();
@@ -1496,26 +1499,26 @@ void main() {
 
         await upgradedDb.close();
 
-        // Reopen existing v17 database: onUpgrade must NOT re-run
-        final reopenedV17 = _TestForwardV17Database(NativeDatabase(dbFile));
-        await reopenedV17.ensureInitialized();
-        expect(reopenedV17.v17UpgradeCalls, 0);
+        // Reopen existing v18 database: onUpgrade must NOT re-run
+        final reopenedV18 = _TestForwardV18Database(NativeDatabase(dbFile));
+        await reopenedV18.ensureInitialized();
+        expect(reopenedV18.v18UpgradeCalls, 0);
         final reopenedVersion =
-            await reopenedV17.customSelect('PRAGMA user_version').get();
-        expect(reopenedVersion.single.read<int>('user_version'), 17);
-        expect((await DriftTasksRepository(reopenedV17).getTasks()).length, 1);
-        expect((await DriftNotesRepository(reopenedV17).getNotes()).length, 1);
-        final reopenedChecklists = await reopenedV17
+            await reopenedV18.customSelect('PRAGMA user_version').get();
+        expect(reopenedVersion.single.read<int>('user_version'), 18);
+        expect((await DriftTasksRepository(reopenedV18).getTasks()).length, 1);
+        expect((await DriftNotesRepository(reopenedV18).getNotes()).length, 1);
+        final reopenedChecklists = await reopenedV18
             .customSelect('SELECT id FROM task_checklists_v12')
             .get();
         expect(reopenedChecklists.length, 1);
-        await reopenedV17.close();
+        await reopenedV18.close();
       },
     );
 
     test(
       '3. Deliberate mid-migration failure (DDL + DML throw and FK check '
-      'failure) rolls back atomically leaving v16 schema and data intact',
+      'failure) rolls back atomically leaving v17 schema and data intact',
       () async {
         for (final mode in <({String name, bool failMid, bool failFk})>[
           (name: 'mid_upgrade_throw', failMid: true, failFk: false),
@@ -1524,10 +1527,10 @@ void main() {
           final dbFile = File(p.join(tempDir.path, '${mode.name}.sqlite'));
           await _seedRealisticV12Database(dbFile);
 
-          final failingUpgrade = _TestForwardV17Database(
+          final failingUpgrade = _TestForwardV18Database(
             NativeDatabase(dbFile),
-            failMidV17Migration: mode.failMid,
-            failForeignKeyCheckInV17: mode.failFk,
+            failMidV18Migration: mode.failMid,
+            failForeignKeyCheckInV18: mode.failFk,
           );
 
           await expectLater(
@@ -1540,7 +1543,7 @@ void main() {
           try {
             expect(
               rawDb.select('PRAGMA user_version;').single['user_version'],
-              16,
+              17,
             );
             final v17Table = rawDb.select(
               "SELECT name FROM sqlite_master "
@@ -1570,27 +1573,27 @@ void main() {
             rawDb.dispose();
           }
 
-          final recoveredV16 = AppDatabase(NativeDatabase(dbFile));
-          await recoveredV16.ensureInitialized();
+          final recoveredV17 = AppDatabase(NativeDatabase(dbFile));
+          await recoveredV17.ensureInitialized();
           final recoveredFkRows =
-              await recoveredV16.customSelect('PRAGMA foreign_keys').get();
+              await recoveredV17.customSelect('PRAGMA foreign_keys').get();
           expect(recoveredFkRows.single.read<int>('foreign_keys'), 1);
           expect(
-            (await DriftTasksRepository(recoveredV16).getTasks()).length,
+            (await DriftTasksRepository(recoveredV17).getTasks()).length,
             1,
           );
           expect(
-            (await DriftNotesRepository(recoveredV16).getNotes()).length,
+            (await DriftNotesRepository(recoveredV17).getNotes()).length,
             1,
           );
-          await recoveredV16.close();
+          await recoveredV17.close();
         }
       },
     );
 
     test(
-      '4. Production v16 AppDatabase and AppStateManager fail closed when '
-      'opening a v17 database without modifying user data or user_version',
+      '4. Production v17 AppDatabase and AppStateManager fail closed when '
+      'opening a v18 database without modifying user data or user_version',
       () async {
         final docsDir = Directory(p.join(tempDir.path, 'docs'))..createSync();
         final supportDir = Directory(p.join(tempDir.path, 'support'))
@@ -1598,23 +1601,23 @@ void main() {
         final dbFile = File(p.join(docsDir.path, 'personal_management.sqlite'));
 
         await _seedRealisticV12Database(dbFile);
-        final v17Prep = _TestForwardV17Database(NativeDatabase(dbFile));
-        await v17Prep.ensureInitialized();
-        await v17Prep.close();
+        final v18Prep = _TestForwardV18Database(NativeDatabase(dbFile));
+        await v18Prep.ensureInitialized();
+        await v18Prep.close();
 
-        final v17BytesBeforeOpen = dbFile.readAsBytesSync();
+        final v18BytesBeforeOpen = dbFile.readAsBytesSync();
 
         final prodDb = AppDatabase(NativeDatabase(dbFile));
         await expectLater(
           prodDb.ensureInitialized(),
           throwsA(
             isA<UnsupportedDatabaseVersionException>()
-                .having((e) => e.fromVersion, 'fromVersion', 17)
-                .having((e) => e.toVersion, 'toVersion', 16),
+                .having((e) => e.fromVersion, 'fromVersion', 18)
+                .having((e) => e.toVersion, 'toVersion', 17),
           ),
         );
         await prodDb.close();
-        expect(dbFile.readAsBytesSync(), equals(v17BytesBeforeOpen));
+        expect(dbFile.readAsBytesSync(), equals(v18BytesBeforeOpen));
 
         final exporter = RawDatabaseRecoveryExporter(
           documentsDirProvider: () async => docsDir,
@@ -1666,13 +1669,13 @@ void main() {
         await manager.disposeAsync();
 
         expect(dbFile.existsSync(), isTrue);
-        expect(dbFile.readAsBytesSync(), equals(v17BytesBeforeOpen));
+        expect(dbFile.readAsBytesSync(), equals(v18BytesBeforeOpen));
 
         final rawCheck = sqlite3.open(dbFile.path);
         try {
           expect(
             rawCheck.select('PRAGMA user_version;').single['user_version'],
-            17,
+            18,
           );
           expect(
             rawCheck.select('SELECT id FROM task_checklists_v12;').length,
@@ -1712,7 +1715,7 @@ void main() {
 
         final versionRows =
             await migratedDb.customSelect('PRAGMA user_version').get();
-        expect(versionRows.single.read<int>('user_version'), 16);
+        expect(versionRows.single.read<int>('user_version'), 17);
         expect(
           (await migratedDb.customSelect('PRAGMA foreign_keys').get())
               .single
@@ -1759,7 +1762,7 @@ void main() {
           (await reopened.customSelect('PRAGMA user_version').get())
               .single
               .read<int>('user_version'),
-          16,
+          17,
         );
         expect(
           await reopened.customSelect('PRAGMA foreign_key_check').get(),
@@ -1806,7 +1809,7 @@ void main() {
             await DatabasePersistenceCoordinator(reopened).exportSnapshot();
         expect(exported['schemaVersion'], 5);
         expect(exported['snapshotFormatVersion'], 2);
-        expect(exported['databaseSchemaVersion'], 16);
+        expect(exported['databaseSchemaVersion'], 17);
         final exportedRems = (exported['reminders'] as List).cast<Map>();
         expect(exportedRems.single['title'], 'Water Plants');
         expect(exportedRems.single['channelId'], 'daily_habits');
@@ -1839,7 +1842,7 @@ void main() {
           (await migratedFromV6.customSelect('PRAGMA user_version').get())
               .single
               .read<int>('user_version'),
-          16,
+          17,
         );
         expect(
           await migratedFromV6.customSelect('PRAGMA foreign_key_check').get(),
@@ -1861,7 +1864,7 @@ void main() {
           (await migratedFromV4.customSelect('PRAGMA user_version').get())
               .single
               .read<int>('user_version'),
-          16,
+          17,
         );
         expect(
           await migratedFromV4.customSelect('PRAGMA foreign_key_check').get(),
@@ -1946,7 +1949,7 @@ void main() {
 
         final versionRows =
             await migratedDb.customSelect('PRAGMA user_version').get();
-        expect(versionRows.single.read<int>('user_version'), 16);
+        expect(versionRows.single.read<int>('user_version'), 17);
         expect(
           await migratedDb.customSelect('PRAGMA foreign_key_check').get(),
           isEmpty,
@@ -1993,7 +1996,7 @@ void main() {
           (await reopened.customSelect('PRAGMA user_version').get())
               .single
               .read<int>('user_version'),
-          16,
+          17,
         );
         expect(
           await reopened.customSelect('PRAGMA foreign_key_check').get(),
@@ -2047,7 +2050,7 @@ void main() {
           (await prodDb.customSelect('PRAGMA user_version').get())
               .single
               .read<int>('user_version'),
-          16,
+          17,
         );
         await prodDb.close();
       },
@@ -2148,7 +2151,7 @@ void main() {
             await DatabasePersistenceCoordinator(sourceDb).exportSnapshot();
         expect(exported['schemaVersion'], 5);
         expect(exported['snapshotFormatVersion'], 2);
-        expect(exported['databaseSchemaVersion'], 16);
+        expect(exported['databaseSchemaVersion'], 17);
         expect(
           (exported['projectTrackingBlocks'] as List).length,
           1,
@@ -2264,7 +2267,7 @@ void main() {
           (await migratedDb.customSelect('PRAGMA user_version').get())
               .single
               .read<int>('user_version'),
-          16,
+          17,
         );
         expect(
           (await migratedDb.customSelect('PRAGMA foreign_keys').get())
@@ -2318,7 +2321,7 @@ void main() {
           (await reopened.customSelect('PRAGMA user_version').get())
               .single
               .read<int>('user_version'),
-          16,
+          17,
         );
         expect(
           await DriftProjectsRepository(reopened).getProjectById('proj-v1'),
@@ -2351,7 +2354,7 @@ void main() {
           (await migratedDb.customSelect('PRAGMA user_version').get())
               .single
               .read<int>('user_version'),
-          16,
+          17,
         );
         expect(
           await migratedDb.customSelect('PRAGMA foreign_key_check').get(),
@@ -2396,7 +2399,7 @@ void main() {
           (await reopened.customSelect('PRAGMA user_version').get())
               .single
               .read<int>('user_version'),
-          16,
+          17,
         );
         expect(
           await DriftProjectsRepository(reopened).getProjectById('proj-v2'),
@@ -2425,7 +2428,7 @@ void main() {
           (await migratedDb.customSelect('PRAGMA user_version').get())
               .single
               .read<int>('user_version'),
-          16,
+          17,
         );
         expect(
           await migratedDb.customSelect('PRAGMA foreign_key_check').get(),
@@ -2467,7 +2470,7 @@ void main() {
           (await reopened.customSelect('PRAGMA user_version').get())
               .single
               .read<int>('user_version'),
-          16,
+          17,
         );
         expect(
           await DriftProjectsRepository(reopened).getProjectById('proj-v5'),
@@ -2497,7 +2500,7 @@ void main() {
           (await migratedDb.customSelect('PRAGMA user_version').get())
               .single
               .read<int>('user_version'),
-          16,
+          17,
         );
         expect(
           await migratedDb.customSelect('PRAGMA foreign_key_check').get(),
@@ -2548,7 +2551,7 @@ void main() {
           (await reopened.customSelect('PRAGMA user_version').get())
               .single
               .read<int>('user_version'),
-          16,
+          17,
         );
         expect(
           await reopened.customSelect('PRAGMA foreign_key_check').get(),
@@ -2645,7 +2648,7 @@ void main() {
           (await recoveredDb.customSelect('PRAGMA user_version').get())
               .single
               .read<int>('user_version'),
-          16,
+          17,
         );
         expect(
           await recoveredDb.customSelect('PRAGMA foreign_key_check').get(),
@@ -2686,7 +2689,7 @@ void main() {
 
         final versionRows =
             await migratedDb.customSelect('PRAGMA user_version').get();
-        expect(versionRows.single.read<int>('user_version'), 16);
+        expect(versionRows.single.read<int>('user_version'), 17);
         expect(
           (await migratedDb.customSelect('PRAGMA foreign_keys').get())
               .single
@@ -2801,7 +2804,7 @@ void main() {
           (await reopened.customSelect('PRAGMA user_version').get())
               .single
               .read<int>('user_version'),
-          16,
+          17,
         );
         expect(
           await reopened.customSelect('PRAGMA foreign_key_check').get(),
@@ -2869,7 +2872,7 @@ void main() {
           (await prodDb.customSelect('PRAGMA user_version').get())
               .single
               .read<int>('user_version'),
-          16,
+          17,
         );
         expect((await DriftTasksRepository(prodDb).getTasks()).length, 1);
         await prodDb.close();
@@ -2904,7 +2907,7 @@ void main() {
           (await migratedDb.customSelect('PRAGMA user_version').get())
               .single
               .read<int>('user_version'),
-          16,
+          17,
         );
         expect(
           await migratedDb.customSelect('PRAGMA foreign_key_check').get(),
@@ -2958,7 +2961,7 @@ void main() {
           (await reopened.customSelect('PRAGMA user_version').get())
               .single
               .read<int>('user_version'),
-          16,
+          17,
         );
         final reopenedLinked =
             await DriftNotesRepository(reopened).getNotesByLink(
@@ -2998,7 +3001,7 @@ void main() {
           (await migratedDb.customSelect('PRAGMA user_version').get())
               .single
               .read<int>('user_version'),
-          16,
+          17,
         );
         expect(
           await migratedDb.customSelect('PRAGMA foreign_key_check').get(),
@@ -3065,7 +3068,7 @@ void main() {
           (await reopened.customSelect('PRAGMA user_version').get())
               .single
               .read<int>('user_version'),
-          16,
+          17,
         );
         final persisted =
             await DriftDailyRhythmRepository(reopened).getByDate('2026-11-22');
@@ -3110,7 +3113,7 @@ void main() {
           (await migratedDb.customSelect('PRAGMA user_version').get())
               .single
               .read<int>('user_version'),
-          16,
+          17,
         );
         expect(
           await migratedDb.customSelect('PRAGMA foreign_key_check').get(),
@@ -3150,7 +3153,7 @@ void main() {
           (await reopened.customSelect('PRAGMA user_version').get())
               .single
               .read<int>('user_version'),
-          16,
+          17,
         );
         final reopenedNew =
             await DriftCalendarRepository(reopened).getEventById('evt-v14-new');
@@ -3188,7 +3191,7 @@ void main() {
             (await migratedDb.customSelect('PRAGMA user_version').get())
                 .single
                 .read<int>('user_version'),
-            16,
+            17,
           );
           expect(
             (await migratedDb.customSelect('PRAGMA foreign_keys').get())
@@ -3379,7 +3382,7 @@ void main() {
             (await reopened.customSelect('PRAGMA user_version').get())
                 .single
                 .read<int>('user_version'),
-            16,
+            17,
           );
           expect(
             await reopened.customSelect('PRAGMA foreign_key_check').get(),
@@ -4922,19 +4925,19 @@ void _seedRawV15Database(File dbFile) {
   }
 }
 
-class _TestForwardV17Database extends AppDatabase {
-  final bool failMidV17Migration;
-  final bool failForeignKeyCheckInV17;
-  int v17UpgradeCalls = 0;
+class _TestForwardV18Database extends AppDatabase {
+  final bool failMidV18Migration;
+  final bool failForeignKeyCheckInV18;
+  int v18UpgradeCalls = 0;
 
-  _TestForwardV17Database(
+  _TestForwardV18Database(
     super.e, {
-    this.failMidV17Migration = false,
-    this.failForeignKeyCheckInV17 = false,
+    this.failMidV18Migration = false,
+    this.failForeignKeyCheckInV18 = false,
   });
 
   @override
-  int get schemaVersion => 17;
+  int get schemaVersion => 18;
 
   @override
   MigrationStrategy get migration {
@@ -4949,11 +4952,11 @@ class _TestForwardV17Database extends AppDatabase {
           );
         }
         await transaction(() async {
-          if (from < 16) {
-            await baseStrategy.onUpgrade(m, from, 16);
-          }
           if (from < 17) {
-            v17UpgradeCalls += 1;
+            await baseStrategy.onUpgrade(m, from, 17);
+          }
+          if (from < 18) {
+            v18UpgradeCalls += 1;
             await customStatement(
               "ALTER TABLE notes ADD COLUMN review_status TEXT NOT NULL "
               "DEFAULT 'active';",
@@ -4974,17 +4977,17 @@ class _TestForwardV17Database extends AppDatabase {
               'ON task_checklists_v12(task_id);',
             );
 
-            if (failMidV17Migration) {
+            if (failMidV18Migration) {
               await customStatement(
                 "UPDATE notes SET category = 'mutated_mid_upgrade' "
                 "WHERE id = 'note-v7-1';",
               );
               throw StateError(
-                'Simulated v16->v17 failure after partial DDL and DML',
+                'Simulated v17->v18 failure after partial DDL and DML',
               );
             }
 
-            if (failForeignKeyCheckInV17) {
+            if (failForeignKeyCheckInV18) {
               await customStatement(
                 'INSERT INTO task_checklists_v12 (id, task_id, label, is_done) '
                 "VALUES ('chk-orphan', 'missing-task-id', 'Orphan item', 0);",
@@ -5001,7 +5004,7 @@ class _TestForwardV17Database extends AppDatabase {
                 await customSelect('PRAGMA foreign_key_check').get();
             if (fkViolations.isNotEmpty) {
               throw StateError(
-                'Schema v16->v17 migration aborted due to foreign key integrity '
+                'Schema v17->v18 migration aborted due to foreign key integrity '
                 'violations (${fkViolations.length} row(s)).',
               );
             }

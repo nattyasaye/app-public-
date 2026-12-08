@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'package:drift/drift.dart';
 import 'package:drift/native.dart';
@@ -9,6 +10,7 @@ import '../../core/interfaces/platform_service_interfaces.dart';
 import '../../core/shared_foundation_core.dart';
 import '../../domain/finance/double_entry_engine.dart';
 import '../../domain/notes/note_document_codec.dart';
+import '../../domain/notes/note_folder_models.dart';
 import 'tables.dart';
 import 'v6_ledger_migrator.dart';
 import 'v7_ledger_hardener.dart';
@@ -22,6 +24,7 @@ part 'app_database.g.dart';
   Milestones,
   Tasks,
   Notes,
+  NotesFolders,
   CalendarEvents,
   FinancialCategories,
   FinancialTransactions,
@@ -52,7 +55,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase([QueryExecutor? e]) : super(e ?? _openConnection());
 
   @override
-  int get schemaVersion => 16;
+  int get schemaVersion => 17;
 
   @override
   MigrationStrategy get migration {
@@ -61,6 +64,7 @@ class AppDatabase extends _$AppDatabase {
         await m.createAll();
         await createPerformanceIndices();
         await seedDefaultsIfFirstRun();
+        await _seedBuiltInNoteFolders();
         await V6LedgerMigrator.ensureSystemControlAccounts(this);
       },
       onUpgrade: (Migrator m, int from, int to) async {
@@ -752,6 +756,31 @@ class AppDatabase extends _$AppDatabase {
             );
           }
         }
+        if (from < 17) {
+          // Schema v16 -> v17: Dedicated NotesFolders hierarchy table and
+          // authoritative nullable Notes.folderId backfill preserving every
+          // existing note, category, flag, link, timestamp, and settings entry.
+          await _createTableIfMissing(
+            table: 'notes_folders',
+            createFn: () => m.createTable(notesFolders),
+          );
+          await _addColumnIfMissing(
+            table: 'notes',
+            column: 'folder_id',
+            addFn: () => m.addColumn(notes, notes.folderId),
+          );
+          await _createV17NotesFolderIndices();
+          await _migrateNotesFoldersDataV17();
+
+          final fkViolations =
+              await customSelect('PRAGMA foreign_key_check').get();
+          if (fkViolations.isNotEmpty) {
+            throw LedgerMigrationException(
+              'Schema v17 upgrade aborted due to foreign key violations '
+              '(${fkViolations.length} row(s)).',
+            );
+          }
+        }
       },
       beforeOpen: (details) async {
         // Enforce foreign key constraints and lock wait timeout in SQLite
@@ -1127,6 +1156,13 @@ class AppDatabase extends _$AppDatabase {
     if (smsDraftsTableRows.isNotEmpty) {
       await _createV13SmsDraftPerformanceIndices();
     }
+    final notesFoldersTableRows = await customSelect(
+      "SELECT name FROM sqlite_master WHERE type='table' "
+      "AND name = 'notes_folders';",
+    ).get();
+    if (notesFoldersTableRows.isNotEmpty && noteCols.contains('folder_id')) {
+      await _createV17NotesFolderIndices();
+    }
   }
 
   Future<void> _createV9ProjectPerformanceIndices() async {
@@ -1198,6 +1234,176 @@ class AppDatabase extends _$AppDatabase {
       'CREATE UNIQUE INDEX IF NOT EXISTS idx_sms_drafts_fingerprint '
       'ON sms_drafts_table(fingerprint);',
     );
+  }
+
+  Future<void> _createV17NotesFolderIndices() async {
+    await customStatement(
+      'CREATE INDEX IF NOT EXISTS idx_notes_folders_parent_sort '
+      'ON notes_folders(parent_id, sort_order);',
+    );
+    await customStatement(
+      'CREATE INDEX IF NOT EXISTS idx_notes_folder_id '
+      'ON notes(folder_id);',
+    );
+  }
+
+  Future<void> _seedBuiltInNoteFolders({DateTime? now}) async {
+    final ts = (now ?? EthiopiaClock.nowUtc()).toUtc();
+    for (final spec in BuiltInNoteFolderIds.definitions) {
+      await into(notesFolders).insert(
+        NotesFoldersCompanion.insert(
+          id: spec.id,
+          name: spec.name,
+          parentId: const Value(null),
+          sortOrder: Value(spec.sortOrder),
+          isSystem: const Value(true),
+          createdAt: ts,
+          updatedAt: ts,
+        ),
+        mode: InsertMode.insertOrIgnore,
+      );
+    }
+  }
+
+  Future<void> _migrateNotesFoldersDataV17() async {
+    final now = EthiopiaClock.nowUtc();
+    await _seedBuiltInNoteFolders(now: now);
+
+    final customFolderNames = <String>[];
+    final seenCustomNames = <String>{};
+
+    // Safely read legacy app_settings['notes_custom_folders'] without failing
+    // on malformed JSON, non-list values, or non-string entries, and keep
+    // notes_custom_folders intact during this transition stage.
+    final customFoldersSetting = await (select(appSettings)
+          ..where((tbl) => tbl.key.equals('notes_custom_folders')))
+        .getSingleOrNull();
+    final rawSetting = customFoldersSetting?.value;
+    if (rawSetting != null && rawSetting.trim().isNotEmpty) {
+      try {
+        final decoded = jsonDecode(rawSetting);
+        if (decoded is List) {
+          for (final item in decoded) {
+            if (item is! String) continue;
+            final trimmed = item.trim();
+            if (trimmed.isEmpty) continue;
+            if (BuiltInNoteFolderIds.builtInFolderIdForCategory(trimmed) !=
+                null) {
+              continue;
+            }
+            if (seenCustomNames.add(trimmed)) {
+              customFolderNames.add(trimmed);
+            }
+          }
+        }
+      } catch (_) {
+        // Malformed settings JSON must not fail migration or discard note
+        // categories discovered from the notes table.
+      }
+    }
+
+    // Read all distinct note categories across active, archived, and trashed notes.
+    final distinctCategoryRows =
+        await customSelect('SELECT DISTINCT category FROM notes').get();
+    final extraCategoryNames = <String>[];
+    for (final row in distinctCategoryRows) {
+      final rawCat = row.readNullable<String>('category');
+      final trimmed = rawCat?.trim() ?? '';
+      if (trimmed.isEmpty) continue;
+      if (BuiltInNoteFolderIds.builtInFolderIdForCategory(trimmed) != null) {
+        continue;
+      }
+      if (seenCustomNames.add(trimmed)) {
+        extraCategoryNames.add(trimmed);
+      }
+    }
+    extraCategoryNames.sort((a, b) => a.compareTo(b));
+
+    final maxSortRow = await customSelect(
+      'SELECT COALESCE(MAX(sort_order), 3) AS max_sort '
+      'FROM notes_folders WHERE parent_id IS NULL',
+    ).getSingle();
+    var nextSortOrder = (maxSortRow.readNullable<int>('max_sort') ?? 3) + 1;
+    if (nextSortOrder < BuiltInNoteFolderIds.definitions.length) {
+      nextSortOrder = BuiltInNoteFolderIds.definitions.length;
+    }
+
+    final allCustomNames = <String>[
+      ...customFolderNames,
+      ...extraCategoryNames,
+    ];
+    final folderIdByExactCategory = <String, String>{};
+    for (final name in allCustomNames) {
+      final folderId = BuiltInNoteFolderIds.legacyFolderIdForName(name);
+      folderIdByExactCategory[name] = folderId;
+      await into(notesFolders).insert(
+        NotesFoldersCompanion.insert(
+          id: folderId,
+          name: name,
+          parentId: const Value(null),
+          sortOrder: Value(nextSortOrder++),
+          isSystem: const Value(false),
+          createdAt: now,
+          updatedAt: now,
+        ),
+        mode: InsertMode.insertOrIgnore,
+      );
+    }
+
+    // Backfill null/empty and built-in categories deterministically without
+    // modifying existing note content, timestamps, flags, or category strings.
+    await customUpdate(
+      'UPDATE notes SET folder_id = ? '
+      'WHERE folder_id IS NULL '
+      "AND (category IS NULL OR trim(category) = '' OR lower(trim(category)) = 'general')",
+      variables: <Variable<Object>>[
+        Variable.withString(BuiltInNoteFolderIds.general),
+      ],
+      updates: {notes},
+      updateKind: UpdateKind.update,
+    );
+    await customUpdate(
+      'UPDATE notes SET folder_id = ? '
+      "WHERE folder_id IS NULL AND lower(trim(category)) = 'reference'",
+      variables: <Variable<Object>>[
+        Variable.withString(BuiltInNoteFolderIds.reference),
+      ],
+      updates: {notes},
+      updateKind: UpdateKind.update,
+    );
+    await customUpdate(
+      'UPDATE notes SET folder_id = ? '
+      "WHERE folder_id IS NULL AND lower(trim(category)) = 'reflection'",
+      variables: <Variable<Object>>[
+        Variable.withString(BuiltInNoteFolderIds.reflection),
+      ],
+      updates: {notes},
+      updateKind: UpdateKind.update,
+    );
+    await customUpdate(
+      'UPDATE notes SET folder_id = ? '
+      "WHERE folder_id IS NULL AND lower(trim(category)) = 'learning'",
+      variables: <Variable<Object>>[
+        Variable.withString(BuiltInNoteFolderIds.learning),
+      ],
+      updates: {notes},
+      updateKind: UpdateKind.update,
+    );
+
+    // Backfill custom categories by exact trimmed category string so distinct
+    // existing folders are never silently merged.
+    for (final entry in folderIdByExactCategory.entries) {
+      await customUpdate(
+        'UPDATE notes SET folder_id = ? '
+        'WHERE folder_id IS NULL AND trim(category) = ?',
+        variables: <Variable<Object>>[
+          Variable.withString(entry.value),
+          Variable.withString(entry.key),
+        ],
+        updates: {notes},
+        updateKind: UpdateKind.update,
+      );
+    }
   }
 
   Future<void> _validateLegacyDatesBeforeV5Migration({
