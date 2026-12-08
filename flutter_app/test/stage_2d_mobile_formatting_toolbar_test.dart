@@ -145,6 +145,7 @@ void main() {
       '1. Pinned Format toggle is immediately visible and tappable at 360dp width (and 320dp @ 1.5x scale) with zero overflow',
       (WidgetTester tester) async {
         Future<void> verifyWidth(double width, {double textScale = 1.0}) async {
+          await tester.pumpWidget(const SizedBox.shrink());
           await tester.pumpWidget(
             MaterialApp(
               theme: DaywellTheme.light,
