@@ -761,6 +761,9 @@ class _NotesViewState extends State<NotesView> {
           _isNewDraftSelected = false;
           _editorSessionToken++;
         });
+        if (!fresh.isArchived && !fresh.isTrashed) {
+          unawaited(widget.effectiveController.recordNoteOpened(fresh.id));
+        }
       } finally {
         if (!completer.isCompleted) {
           completer.complete();
@@ -776,6 +779,11 @@ class _NotesViewState extends State<NotesView> {
     required bool replaceActiveRoute,
   }) {
     if (!mounted) return;
+    if (existingNote != null &&
+        !existingNote.isArchived &&
+        !existingNote.isTrashed) {
+      unawaited(widget.effectiveController.recordNoteOpened(existingNote.id));
+    }
     final activeCategoryFilter =
         widget.effectiveController.state.categoryFilter;
     final defaultNewCategory =

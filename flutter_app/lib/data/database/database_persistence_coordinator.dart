@@ -10,6 +10,8 @@ import '../../domain/calendar/calendar_models.dart';
 import '../../domain/daily_rhythm/daily_rhythm_models.dart';
 import '../../domain/finance/double_entry_engine.dart';
 import '../../domain/notes/note_document_codec.dart';
+import '../../domain/notes/note_folder_models.dart';
+import '../../domain/notes/note_folder_tree.dart';
 import '../../domain/projects/project_models.dart';
 import '../../domain/projects/project_validation_service.dart';
 import 'app_database.dart';
@@ -35,6 +37,7 @@ class PreparedSnapshotImport {
   final List<TasksCompanion> tasks;
   final List<DailyPlanningEntriesCompanion> dailyPlanningEntries;
   final List<DailyRhythmDaysCompanion> dailyRhythmDays;
+  final List<NotesFoldersCompanion> noteFolders;
   final List<NotesCompanion> notes;
   final List<InboxItemsCompanion> inboxItems;
   final List<CalendarEventsCompanion> calendarEvents;
@@ -52,6 +55,7 @@ class PreparedSnapshotImport {
   final List<AppSettingsCompanion> appSettings;
   final List<String> replacedAppSettingKeys;
 
+  final bool hasExplicitNoteFolders;
   final bool hasExplicitReminders;
   final bool hasExplicitAppSettings;
   final bool hasExplicitOpeningBalanceCents;
@@ -76,6 +80,7 @@ class PreparedSnapshotImport {
     required this.tasks,
     this.dailyPlanningEntries = const <DailyPlanningEntriesCompanion>[],
     this.dailyRhythmDays = const <DailyRhythmDaysCompanion>[],
+    this.noteFolders = const <NotesFoldersCompanion>[],
     required this.notes,
     required this.inboxItems,
     required this.calendarEvents,
@@ -92,6 +97,7 @@ class PreparedSnapshotImport {
     required this.reminders,
     required this.appSettings,
     this.replacedAppSettingKeys = const <String>[],
+    this.hasExplicitNoteFolders = false,
     required this.hasExplicitReminders,
     required this.hasExplicitAppSettings,
     required this.hasExplicitOpeningBalanceCents,
@@ -152,7 +158,26 @@ class DatabasePersistenceCoordinator {
     final dailyRhythmDays = await (_db.select(_db.dailyRhythmDays)
           ..orderBy([(tbl) => OrderingTerm.asc(tbl.dateIso)]))
         .get();
+    final noteFolderRows = await _db.select(_db.notesFolders).get();
     final notes = await _db.select(_db.notes).get();
+    final orderedNoteFolders = validateAndOrderNoteFoldersForExport(
+      folders: noteFolderRows
+          .map(
+            (r) => (
+              id: r.id,
+              name: r.name,
+              parentId: r.parentId,
+              sortOrder: r.sortOrder,
+              isSystem: r.isSystem,
+              createdAt: r.createdAt,
+              updatedAt: r.updatedAt,
+            ),
+          )
+          .toList(growable: false),
+      notes: notes
+          .map((n) => (id: n.id, folderId: n.folderId))
+          .toList(growable: false),
+    );
     final inboxItems = await _db.select(_db.inboxItems).get();
     final calendarEvents = await _db.select(_db.calendarEvents).get();
     final reminders = await _db.select(_db.reminders).get();
@@ -496,12 +521,14 @@ class DatabasePersistenceCoordinator {
                 'updatedAt': EthiopiaClock.toUtcIsoString(d.updatedAt),
               })
           .toList(),
+      'noteFolders': orderedNoteFolders.map((f) => f.toJson()).toList(),
       'notes': notes
           .map((n) => {
                 'id': n.id,
                 'title': n.title,
                 'content': n.content,
                 'category': n.category,
+                'folderId': n.folderId,
                 'projectId': n.projectId,
                 'goalId': n.goalId,
                 'linkedModule': n.linkedModule,
@@ -590,10 +617,320 @@ class DatabasePersistenceCoordinator {
     return snapshot;
   }
 
+  /// Validates Notes folder records and note `folderId` references prior to
+  /// backup export (Stage 3C.2), returning folders in deterministic DFS
+  /// preorder (parents before descendants, ordered via [NoteFolderTree]).
+  static List<NoteFolderEntity> validateAndOrderNoteFoldersForExport({
+    required Iterable<
+            ({
+              String id,
+              String name,
+              String? parentId,
+              int sortOrder,
+              bool isSystem,
+              DateTime createdAt,
+              DateTime updatedAt,
+            })>
+        folders,
+    required Iterable<({String id, String? folderId})> notes,
+  }) {
+    final builtInById = <String, BuiltInNoteFolderSpec>{
+      for (final spec in BuiltInNoteFolderIds.definitions) spec.id: spec,
+    };
+    final byId = <String, NoteFolderEntity>{};
+    final entities = <NoteFolderEntity>[];
+
+    for (final raw in folders) {
+      final id = raw.id.trim();
+      if (id.isEmpty) {
+        throw const BackupValidationException(
+          BackupFailureKind.invalidPayload,
+          'Invalid noteFolders record during backup export: '
+          'folder id cannot be empty.',
+        );
+      }
+      if (byId.containsKey(id)) {
+        throw BackupValidationException(
+          BackupFailureKind.invalidPayload,
+          'Duplicate noteFolders id "$id" detected during backup export.',
+        );
+      }
+
+      final name = raw.name.trim();
+      if (name.isEmpty) {
+        throw BackupValidationException(
+          BackupFailureKind.invalidPayload,
+          'Invalid noteFolders record "$id" during backup export: '
+          'folder name cannot be empty.',
+        );
+      }
+
+      String? parentId;
+      if (raw.parentId != null) {
+        final trimmedParent = raw.parentId!.trim();
+        if (trimmedParent.isEmpty) {
+          throw BackupValidationException(
+            BackupFailureKind.invalidPayload,
+            'Invalid noteFolders record "$id" during backup export: '
+            'parentId cannot be blank when non-null.',
+          );
+        }
+        parentId = trimmedParent;
+      }
+
+      final builtInSpec = builtInById[id];
+      if (builtInSpec != null) {
+        if (!raw.isSystem) {
+          throw BackupValidationException(
+            BackupFailureKind.invalidPayload,
+            'Inconsistent built-in note folder "$id": '
+            'isSystem must be true.',
+          );
+        }
+        if (parentId != null) {
+          throw BackupValidationException(
+            BackupFailureKind.invalidPayload,
+            'Inconsistent built-in note folder "$id": '
+            'system folder must be a root folder (parentId must be null).',
+          );
+        }
+        if (name != builtInSpec.name) {
+          throw BackupValidationException(
+            BackupFailureKind.invalidPayload,
+            'Inconsistent built-in note folder "$id": '
+            'expected name "${builtInSpec.name}", got "$name".',
+          );
+        }
+      } else if (raw.isSystem) {
+        throw BackupValidationException(
+          BackupFailureKind.invalidPayload,
+          'Inconsistent system note folder "$id": '
+          'isSystem is true for an unrecognized folder ID.',
+        );
+      }
+
+      final entity = NoteFolderEntity(
+        id: id,
+        name: name,
+        parentId: parentId,
+        sortOrder: raw.sortOrder,
+        isSystem: raw.isSystem,
+        createdAt: raw.createdAt,
+        updatedAt: raw.updatedAt,
+      );
+      byId[id] = entity;
+      entities.add(entity);
+    }
+
+    for (final folder in entities) {
+      final parentId = folder.parentId;
+      if (parentId == null) continue;
+      if (parentId == folder.id) {
+        throw BackupValidationException(
+          BackupFailureKind.invalidPayload,
+          'Cycle detected in noteFolders hierarchy: '
+          'folder "${folder.id}" cannot be its own parent.',
+        );
+      }
+      if (!byId.containsKey(parentId)) {
+        throw BackupValidationException(
+          BackupFailureKind.invalidPayload,
+          'Invalid noteFolders parentId "$parentId" on folder "${folder.id}": '
+          'referenced parent folder does not exist.',
+        );
+      }
+    }
+
+    for (final folder in entities) {
+      final visited = <String>{};
+      String? cursor = folder.id;
+      while (cursor != null) {
+        if (!visited.add(cursor)) {
+          throw BackupValidationException(
+            BackupFailureKind.invalidPayload,
+            'Cycle detected in noteFolders hierarchy involving '
+            'folder "${folder.id}".',
+          );
+        }
+        cursor = byId[cursor]?.parentId;
+      }
+    }
+
+    for (final note in notes) {
+      final rawFolderId = note.folderId;
+      if (rawFolderId == null) continue;
+      final cleanFolderId = rawFolderId.trim();
+      if (cleanFolderId.isEmpty) {
+        throw BackupValidationException(
+          BackupFailureKind.invalidPayload,
+          'Invalid note folderId on note "${note.id}": '
+          'folderId cannot be blank when non-null.',
+        );
+      }
+      if (!byId.containsKey(cleanFolderId)) {
+        throw BackupValidationException(
+          BackupFailureKind.invalidPayload,
+          'Invalid note folderId "$cleanFolderId" on note "${note.id}": '
+          'referenced folder does not exist in noteFolders.',
+        );
+      }
+    }
+
+    return NoteFolderTree.flattenTree(entities)
+        .map((entry) => entry.folder)
+        .toList(growable: false);
+  }
+
+  /// Deterministically reconstructs Notes folders for legacy backups that omit
+  /// `noteFolders`, matching the Stage 3B v17 migration rules in `AppDatabase`.
+  static List<NoteFolderEntity> reconstructLegacyNoteFolders({
+    required String? rawCustomFoldersSettingJson,
+    required Iterable<String> noteCategories,
+    required DateTime fallbackTimestampUtc,
+    Map<String, NoteFolderEntity> existingFoldersById =
+        const <String, NoteFolderEntity>{},
+  }) {
+    final ts = fallbackTimestampUtc.toUtc();
+    final result = <NoteFolderEntity>[];
+    final seenIds = <String>{};
+
+    // 1. Seed the four canonical built-in folders (preserving existing live
+    //    metadata during merge imports).
+    for (final spec in BuiltInNoteFolderIds.definitions) {
+      final existing = existingFoldersById[spec.id];
+      result.add(
+        existing ??
+            NoteFolderEntity(
+              id: spec.id,
+              name: spec.name,
+              parentId: null,
+              sortOrder: spec.sortOrder,
+              isSystem: true,
+              createdAt: ts,
+              updatedAt: ts,
+            ),
+      );
+      seenIds.add(spec.id);
+    }
+
+    final customFolderNames = <String>[];
+    final seenCustomNames = <String>{};
+
+    // 2. Safely read legacy `notes_custom_folders` JSON without failing on
+    //    malformed JSON, non-list values, or non-string entries.
+    if (rawCustomFoldersSettingJson != null &&
+        rawCustomFoldersSettingJson.trim().isNotEmpty) {
+      try {
+        final decoded = jsonDecode(rawCustomFoldersSettingJson);
+        if (decoded is List) {
+          for (final item in decoded) {
+            if (item is! String) continue;
+            final trimmed = item.trim();
+            if (trimmed.isEmpty) continue;
+            if (BuiltInNoteFolderIds.builtInFolderIdForCategory(trimmed) !=
+                null) {
+              continue;
+            }
+            if (seenCustomNames.add(trimmed)) {
+              customFolderNames.add(trimmed);
+            }
+          }
+        }
+      } catch (_) {
+        // Malformed legacy settings JSON must not fail backup restore or
+        // discard categories discovered from note records.
+      }
+    }
+
+    // 3. Collect distinct custom note categories across active, archived, and
+    //    trashed notes, sorted lexicographically for deterministic ordering.
+    final extraCategoryNames = <String>[];
+    for (final rawCat in noteCategories) {
+      final trimmed = rawCat.trim();
+      if (trimmed.isEmpty) continue;
+      if (BuiltInNoteFolderIds.builtInFolderIdForCategory(trimmed) != null) {
+        continue;
+      }
+      if (seenCustomNames.add(trimmed)) {
+        extraCategoryNames.add(trimmed);
+      }
+    }
+    extraCategoryNames.sort((a, b) => a.compareTo(b));
+
+    var maxRootSort = BuiltInNoteFolderIds.definitions.length - 1;
+    for (final existing in existingFoldersById.values) {
+      if (existing.parentId == null && existing.sortOrder > maxRootSort) {
+        maxRootSort = existing.sortOrder;
+      }
+    }
+    var nextSortOrder = maxRootSort + 1;
+    if (nextSortOrder < BuiltInNoteFolderIds.definitions.length) {
+      nextSortOrder = BuiltInNoteFolderIds.definitions.length;
+    }
+
+    final allCustomNames = <String>[
+      ...customFolderNames,
+      ...extraCategoryNames,
+    ];
+    for (final name in allCustomNames) {
+      final folderId = BuiltInNoteFolderIds.legacyFolderIdForName(name);
+      if (!seenIds.add(folderId)) continue;
+      final existing = existingFoldersById[folderId];
+      if (existing != null) {
+        continue;
+      }
+      result.add(
+        NoteFolderEntity(
+          id: folderId,
+          name: name,
+          parentId: null,
+          sortOrder: nextSortOrder++,
+          isSystem: false,
+          createdAt: ts,
+          updatedAt: ts,
+        ),
+      );
+    }
+
+    return NoteFolderTree.flattenTree(result)
+        .map((entry) => entry.folder)
+        .toList(growable: false);
+  }
+
+  static void _validateNoteFolderSiblingUniqueness(
+    Iterable<NoteFolderEntity> folders,
+  ) {
+    final seenByParentAndLower = <String, NoteFolderEntity>{};
+    for (final folder in folders) {
+      final parentKey = folder.parentId ?? '';
+      final nameKey = NoteFolderTree.normalizeNameForUniqueness(folder.name);
+      final composite = '$parentKey\u0000$nameKey';
+      final existing = seenByParentAndLower[composite];
+      if (existing != null) {
+        final bothDistinctLegacy = existing.name != folder.name &&
+            existing.id ==
+                BuiltInNoteFolderIds.legacyFolderIdForName(existing.name) &&
+            folder.id ==
+                BuiltInNoteFolderIds.legacyFolderIdForName(folder.name);
+        if (!bothDistinctLegacy) {
+          throw BackupValidationException(
+            BackupFailureKind.invalidPayload,
+            'Duplicate sibling folder name "${folder.name}" under parent '
+            '"${folder.parentId ?? 'root'}" (conflicts with '
+            '"${existing.name}" / "${existing.id}").',
+          );
+        }
+      } else {
+        seenByParentAndLower[composite] = folder;
+      }
+    }
+  }
+
   static const List<String> _nonFinanceSnapshotKeys = <String>[
     'tasks',
     'dailyPlanningEntries',
     'dailyRhythmDays',
+    'noteFolders',
     'notes',
     'projects',
     'projectTrackingBlocks',
@@ -864,6 +1201,7 @@ class DatabasePersistenceCoordinator {
     'tasks',
     'dailyPlanningEntries',
     'dailyRhythmDays',
+    'noteFolders',
     'notes',
     'inboxItems',
     'calendarEvents',
@@ -1090,6 +1428,8 @@ class DatabasePersistenceCoordinator {
     Map<String, String> existingDailyPlanningIdByTaskDate =
         const <String, String>{},
     Set<String> existingCalendarEventIds = const <String>{},
+    Map<String, NoteFolderEntity> existingNoteFoldersById =
+        const <String, NoteFolderEntity>{},
     Set<String> existingNoteIds = const <String>{},
     Map<String, String> existingBudgetIdsByMonthCategory =
         const <String, String>{},
@@ -2171,8 +2511,181 @@ class DatabasePersistenceCoordinator {
         ),
     ];
 
-    // 8. Notes (Tier 2: projectId, goalId)
+    // 8. NotesFolders & Notes (Tier 2: projectId, goalId, folderId)
+    final hasExplicitNoteFolders = stateMap.containsKey('noteFolders') &&
+        stateMap['noteFolders'] != null;
     final rawNotes = listOf('notes');
+    final noteFolderCompanions = <NotesFoldersCompanion>[];
+    final targetNoteFolderIds = <String>{
+      if (!clearExisting) ...existingNoteFoldersById.keys,
+    };
+
+    if (hasExplicitNoteFolders) {
+      final rawNoteFolders = listOf('noteFolders');
+      final folderSeenIds = <String>{};
+      final parsedSnapshotFolders = <({
+        String id,
+        String name,
+        String? parentId,
+        int sortOrder,
+        bool isSystem,
+        DateTime createdAt,
+        DateTime updatedAt,
+      })>[];
+
+      for (var i = 0; i < rawNoteFolders.length; i++) {
+        final f = rawNoteFolders[i];
+        final ctx = 'noteFolders[$i]';
+        final id = _reqUniqueId(f, 'noteFolders', i, folderSeenIds);
+        final name = _reqString(f, 'name', ctx).trim();
+        String? parentId;
+        if (f.containsKey('parentId') && f['parentId'] != null) {
+          parentId = _reqString(f, 'parentId', ctx).trim();
+        }
+        final sortOrder = _optInt(f, 'sortOrder', ctx) ?? 0;
+        final isSystem = _optBool(f, 'isSystem', ctx) ?? false;
+        final createdAt = _optInstantUtc(f, 'createdAt', ctx) ?? now;
+        final updatedAt = _optInstantUtc(f, 'updatedAt', ctx) ?? createdAt;
+        parsedSnapshotFolders.add((
+          id: id,
+          name: name,
+          parentId: parentId,
+          sortOrder: sortOrder,
+          isSystem: isSystem,
+          createdAt: createdAt,
+          updatedAt: updatedAt,
+        ));
+      }
+
+      // Ensure all four protected built-in folders remain present without
+      // overriding snapshot-supplied timestamps or sort orders.
+      final snapshotIds = <String>{for (final f in parsedSnapshotFolders) f.id};
+      final seededMissingBuiltIns = <({
+        String id,
+        String name,
+        String? parentId,
+        int sortOrder,
+        bool isSystem,
+        DateTime createdAt,
+        DateTime updatedAt,
+      })>[];
+      for (final spec in BuiltInNoteFolderIds.definitions) {
+        if (snapshotIds.contains(spec.id)) continue;
+        final existing =
+            clearExisting ? null : existingNoteFoldersById[spec.id];
+        if (existing != null) continue;
+        seededMissingBuiltIns.add((
+          id: spec.id,
+          name: spec.name,
+          parentId: null,
+          sortOrder: spec.sortOrder,
+          isSystem: true,
+          createdAt: now,
+          updatedAt: now,
+        ));
+      }
+
+      final combinedForValidation = <({
+        String id,
+        String name,
+        String? parentId,
+        int sortOrder,
+        bool isSystem,
+        DateTime createdAt,
+        DateTime updatedAt,
+      })>[
+        if (!clearExisting)
+          for (final existing in existingNoteFoldersById.values)
+            if (!snapshotIds.contains(existing.id))
+              (
+                id: existing.id,
+                name: existing.name,
+                parentId: existing.parentId,
+                sortOrder: existing.sortOrder,
+                isSystem: existing.isSystem,
+                createdAt: existing.createdAt,
+                updatedAt: existing.updatedAt,
+              ),
+        ...seededMissingBuiltIns,
+        ...parsedSnapshotFolders,
+      ];
+
+      final validatedOrdered = validateAndOrderNoteFoldersForExport(
+        folders: combinedForValidation,
+        notes: const <({String id, String? folderId})>[],
+      );
+      _validateNoteFolderSiblingUniqueness(validatedOrdered);
+
+      final writeIds = <String>{
+        ...snapshotIds,
+        for (final s in seededMissingBuiltIns) s.id,
+      };
+      for (final folder in validatedOrdered) {
+        targetNoteFolderIds.add(folder.id);
+        if (!clearExisting && !writeIds.contains(folder.id)) continue;
+        noteFolderCompanions.add(
+          NotesFoldersCompanion.insert(
+            id: folder.id,
+            name: folder.name,
+            parentId: Value(folder.parentId),
+            sortOrder: Value(folder.sortOrder),
+            isSystem: Value(folder.isSystem),
+            createdAt: folder.createdAt,
+            updatedAt: folder.updatedAt,
+          ),
+        );
+      }
+    } else {
+      String? rawCustomFoldersJson;
+      final rawAppSettings = listOf('appSettings');
+      for (final s in rawAppSettings) {
+        final rawKey = s['key'];
+        if (rawKey is String && rawKey.trim() == 'notes_custom_folders') {
+          final rawVal = s['value'];
+          if (rawVal is String) {
+            rawCustomFoldersJson = rawVal;
+          }
+          break;
+        }
+      }
+
+      final legacyCategories = <String>[];
+      for (var i = 0; i < rawNotes.length; i++) {
+        final n = rawNotes[i];
+        final ctx = 'notes[$i]';
+        final cat = _optString(n, 'category', ctx, allowEmpty: false) ??
+            _optString(n, 'folder', ctx, allowEmpty: false) ??
+            'general';
+        legacyCategories.add(cat);
+      }
+
+      final reconstructed = reconstructLegacyNoteFolders(
+        rawCustomFoldersSettingJson: rawCustomFoldersJson,
+        noteCategories: legacyCategories,
+        fallbackTimestampUtc: now,
+        existingFoldersById: clearExisting
+            ? const <String, NoteFolderEntity>{}
+            : existingNoteFoldersById,
+      );
+      for (final folder in reconstructed) {
+        targetNoteFolderIds.add(folder.id);
+        if (!clearExisting && existingNoteFoldersById.containsKey(folder.id)) {
+          continue;
+        }
+        noteFolderCompanions.add(
+          NotesFoldersCompanion.insert(
+            id: folder.id,
+            name: folder.name,
+            parentId: Value(folder.parentId),
+            sortOrder: Value(folder.sortOrder),
+            isSystem: Value(folder.isSystem),
+            createdAt: folder.createdAt,
+            updatedAt: folder.updatedAt,
+          ),
+        );
+      }
+    }
+
     final noteSeenIds = <String>{};
     final noteCompanions = <NotesCompanion>[];
     for (var i = 0; i < rawNotes.length; i++) {
@@ -2187,6 +2700,35 @@ class DatabasePersistenceCoordinator {
       final category = _optString(n, 'category', ctx, allowEmpty: false) ??
           _optString(n, 'folder', ctx, allowEmpty: false) ??
           'general';
+
+      final hasFolderIdKey = n.containsKey('folderId');
+      final dynamic rawFolderIdValue = hasFolderIdKey ? n['folderId'] : null;
+      String? resolvedFolderId;
+      if (rawFolderIdValue != null) {
+        final cleanFolderId = _reqString(n, 'folderId', ctx).trim();
+        if (!targetNoteFolderIds.contains(cleanFolderId)) {
+          throw BackupValidationException(
+            BackupFailureKind.invalidPayload,
+            'Invalid field "$ctx.folderId": referenced folder '
+            '"$cleanFolderId" does not exist in noteFolders.',
+          );
+        }
+        resolvedFolderId = cleanFolderId;
+      } else if (hasExplicitNoteFolders) {
+        if (hasFolderIdKey) {
+          // Explicit null assignment is authoritative and preserved.
+          resolvedFolderId = null;
+        } else {
+          final fallbackId =
+              BuiltInNoteFolderIds.legacyFolderIdForName(category);
+          resolvedFolderId =
+              targetNoteFolderIds.contains(fallbackId) ? fallbackId : null;
+        }
+      } else {
+        // Legacy backup without noteFolders: resolve deterministically from
+        // the note's legacy category string.
+        resolvedFolderId = BuiltInNoteFolderIds.legacyFolderIdForName(category);
+      }
       final rawProjectId = _optString(n, 'projectId', ctx, allowEmpty: false);
       String? safeProjectId;
       if (rawProjectId != null) {
@@ -2286,6 +2828,7 @@ class DatabasePersistenceCoordinator {
           title: title,
           content: content,
           category: Value(category),
+          folderId: Value(resolvedFolderId),
           projectId: Value(safeProjectId),
           goalId: Value(safeGoalId),
           linkedModule: Value(safeLinkedModule),
@@ -3577,6 +4120,7 @@ class DatabasePersistenceCoordinator {
       'tasks': taskCompanions.length,
       'dailyPlanningEntries': dailyPlanningCompanions.length,
       'dailyRhythmDays': dailyRhythmCompanions.length,
+      'noteFolders': noteFolderCompanions.length,
       'notes': noteCompanions.length,
       'inboxItems': inboxCompanions.length,
       'calendarEvents': eventCompanions.length,
@@ -3611,6 +4155,7 @@ class DatabasePersistenceCoordinator {
       tasks: taskCompanions,
       dailyPlanningEntries: dailyPlanningCompanions,
       dailyRhythmDays: dailyRhythmCompanions,
+      noteFolders: noteFolderCompanions,
       notes: noteCompanions,
       inboxItems: inboxCompanions,
       calendarEvents: eventCompanions,
@@ -3627,6 +4172,7 @@ class DatabasePersistenceCoordinator {
       reminders: reminderCompanions,
       appSettings: appSettingCompanions,
       replacedAppSettingKeys: List<String>.unmodifiable(replacedAppSettingKeys),
+      hasExplicitNoteFolders: hasExplicitNoteFolders,
       hasExplicitReminders: hasExplicitReminders,
       hasExplicitAppSettings: hasExplicitAppSettings,
       hasExplicitOpeningBalanceCents: hasExplicitOpeningBalanceCents,
@@ -3703,6 +4249,7 @@ class DatabasePersistenceCoordinator {
       final liveDailyPlanning =
           await _db.select(_db.dailyPlanningEntries).get();
       final liveEvents = await _db.select(_db.calendarEvents).get();
+      final liveNoteFolders = await _db.select(_db.notesFolders).get();
       final liveNotes = await _db.select(_db.notes).get();
       final liveBudgets = await _db.select(_db.budgetsTable).get();
       final liveSettings = await _db.select(_db.appSettings).get();
@@ -3783,6 +4330,18 @@ class DatabasePersistenceCoordinator {
             '${d.taskId}\u0000${d.planDate}': d.id,
         },
         existingCalendarEventIds: {for (final e in liveEvents) e.id},
+        existingNoteFoldersById: {
+          for (final f in liveNoteFolders)
+            f.id: NoteFolderEntity(
+              id: f.id,
+              name: f.name,
+              parentId: f.parentId,
+              sortOrder: f.sortOrder,
+              isSystem: f.isSystem,
+              createdAt: f.createdAt,
+              updatedAt: f.updatedAt,
+            ),
+        },
         existingNoteIds: {for (final n in liveNotes) n.id},
         existingBudgetIdsByMonthCategory: {
           for (final b in liveBudgets)
@@ -3823,6 +4382,9 @@ class DatabasePersistenceCoordinator {
         await _db.customStatement(
           'UPDATE project_tracking_records SET parent_record_id = NULL;',
         );
+        await _db.customStatement(
+          'UPDATE notes_folders SET parent_id = NULL;',
+        );
 
         await _db.delete(_db.commitmentSettlementsTable).go();
         await _db.delete(_db.recurringRulesTable).go();
@@ -3842,6 +4404,7 @@ class DatabasePersistenceCoordinator {
         await _db.delete(_db.tasks).go();
         await _db.delete(_db.milestones).go();
         await _db.delete(_db.notes).go();
+        await _db.delete(_db.notesFolders).go();
         await _db.delete(_db.projects).go();
         await _db.delete(_db.goals).go();
         await _db.delete(_db.inboxItems).go();
@@ -3908,6 +4471,30 @@ class DatabasePersistenceCoordinator {
       }
       for (final row in plan.projectTrackingRecords) {
         await _db.into(_db.projectTrackingRecords).insertOnConflictUpdate(row);
+      }
+      // Two-pass NotesFolders restore: insert parentless records first, then
+      // bind parentId links inside the same transaction so arbitrary snapshot
+      // ordering or parent re-wiring never fails FK restrict checks.
+      for (final row in plan.noteFolders) {
+        await _db.into(_db.notesFolders).insertOnConflictUpdate(
+              NotesFoldersCompanion.insert(
+                id: row.id.value,
+                name: row.name.value,
+                parentId: const Value(null),
+                sortOrder: row.sortOrder,
+                isSystem: row.isSystem,
+                createdAt: row.createdAt.value,
+                updatedAt: row.updatedAt.value,
+              ),
+            );
+      }
+      for (final row in plan.noteFolders) {
+        final parentId = row.parentId.present ? row.parentId.value : null;
+        if (parentId != null) {
+          await (_db.update(_db.notesFolders)
+                ..where((t) => t.id.equals(row.id.value)))
+              .write(NotesFoldersCompanion(parentId: Value(parentId)));
+        }
       }
       for (final row in plan.notes) {
         await _db.into(_db.notes).insertOnConflictUpdate(row);

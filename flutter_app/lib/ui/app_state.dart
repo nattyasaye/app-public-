@@ -409,6 +409,30 @@ class AppStateManager extends ChangeNotifier {
           jsonEncode(folders),
         );
       },
+      loadRecentOpenedIds: () async {
+        final raw = await db.readAppSetting(
+          NotesController.recentOpenedIdsCacheKey,
+        );
+        if (raw == null || raw.trim().isEmpty) return const <String>[];
+        try {
+          final decoded = jsonDecode(raw);
+          if (decoded is! List) return const <String>[];
+          return decoded
+              .whereType<String>()
+              .map((e) => e.trim())
+              .where((e) => e.isNotEmpty)
+              .toList(growable: false);
+        } catch (_) {
+          return const <String>[];
+        }
+      },
+      saveRecentOpenedIds: (noteIds) async {
+        await db.writeAppSetting(
+          NotesController.recentOpenedIdsCacheKey,
+          jsonEncode(noteIds),
+        );
+      },
+      nowUtcProvider: _nowUtcProvider,
     );
     inboxController = InboxController(
       repository: DriftInboxRepository(db),

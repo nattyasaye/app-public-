@@ -2,6 +2,8 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:uuid/uuid.dart';
 import '../../core/date/shared_date.dart';
+import '../../domain/notes/note_folder_models.dart';
+import '../../domain/notes/note_folder_tree.dart';
 import '../../domain/notes/note_helpers.dart';
 import '../../domain/notes/note_models.dart';
 import '../../domain/notes/note_contracts.dart';
@@ -17,27 +19,47 @@ class NotesController extends ChangeNotifier {
   static const Uuid _uuid = Uuid();
 
   static const String customFoldersSettingKey = 'notes_custom_folders';
+  static const String recentOpenedIdsCacheKey = 'local_cache_notes_recent_ids';
+  static const int maxRecentOpenedNotes = 20;
+  static const Duration recentOpenedThrottleWindow = Duration(seconds: 60);
 
   final INotesRepository _repository;
+  final INotesFolderRepository? _folderRepository;
   final Future<List<String>> Function()? _loadCustomFolders;
   final Future<void> Function(List<String> folders)? _saveCustomFolders;
+  final Future<List<String>> Function()? _loadRecentOpenedIds;
+  final Future<void> Function(List<String> noteIds)? _saveRecentOpenedIds;
+  final DateTime Function() _nowUtcProvider;
   NotesModuleState _state;
   Future<void>? _mutationQueue;
+  String? _lastRecordedOpenedNoteId;
+  DateTime? _lastRecordedOpenedAtUtc;
   bool _isDisposed = false;
   int _reloadEpoch = 0;
 
   NotesController({
     required INotesRepository repository,
+    INotesFolderRepository? folderRepository,
     NotesModuleState? initialState,
     Future<List<String>> Function()? loadCustomFolders,
     Future<void> Function(List<String> folders)? saveCustomFolders,
+    Future<List<String>> Function()? loadRecentOpenedIds,
+    Future<void> Function(List<String> noteIds)? saveRecentOpenedIds,
+    DateTime Function()? nowUtcProvider,
   })  : _repository = repository,
+        _folderRepository = folderRepository ??
+            (repository is INotesFolderRepository ? repository : null),
         _loadCustomFolders = loadCustomFolders,
         _saveCustomFolders = saveCustomFolders,
+        _loadRecentOpenedIds = loadRecentOpenedIds,
+        _saveRecentOpenedIds = saveRecentOpenedIds,
+        _nowUtcProvider = nowUtcProvider ?? EthiopiaClock.nowUtc,
         _state = initialState ?? const NotesModuleState();
 
   NotesModuleState get state => _state;
   int get reloadEpoch => _reloadEpoch;
+  bool get hasFolderRepository => _folderRepository != null;
+  List<NoteEntity> get recentlyOpenedNotes => _state.recentlyOpenedNotes;
 
   Future<T> _enqueue<T>(Future<T> Function() action) {
     final previous = _mutationQueue;
@@ -111,16 +133,66 @@ class NotesController extends ChangeNotifier {
     notifyListeners();
   }
 
+  void setSelectedFolder(
+    String? folderId, {
+    bool? includeSubfolders,
+  }) {
+    final trimmed = folderId?.trim();
+    final normalized = (trimmed == null || trimmed.isEmpty) ? null : trimmed;
+    _state = _state.copyWith(
+      selectedFolderId: normalized,
+      clearSelectedFolder: normalized == null,
+      includeSubfolderNotes: includeSubfolders ?? _state.includeSubfolderNotes,
+    );
+    notifyListeners();
+  }
+
+  void setIncludeSubfolderNotes(bool includeSubfolders) {
+    _state = _state.copyWith(includeSubfolderNotes: includeSubfolders);
+    notifyListeners();
+  }
+
   void clearFilters() {
     _state = _state.copyWith(
       searchQuery: '',
       categoryFilter: 'all',
+      clearSelectedFolder: true,
+      includeSubfolderNotes: false,
       tagFilter: 'all',
       dateFilter: 'all',
       sectionFilter: 'active',
       sortBy: 'recent',
     );
     notifyListeners();
+  }
+
+  // --- Nested Folder Hierarchy Read Helpers (Stage 3C.1) ---
+
+  NoteFolderEntity? getFolderById(String folderId) =>
+      _state.findFolderById(folderId);
+
+  List<NoteFolderTreeNode> getFolderTree() => _state.folderTree;
+
+  List<FlattenedNoteFolder> getFlattenedFolders() => _state.flattenedFolders;
+
+  List<NoteFolderEntity> getChildFolders(String? parentId) =>
+      _state.childFoldersOf(parentId);
+
+  List<NoteFolderEntity> getFolderBreadcrumbs(String folderId) =>
+      _state.folderBreadcrumbs(folderId);
+
+  List<NoteEntity> getNotesInFolder(
+    String folderId, {
+    bool includeSubfolders = false,
+    bool includeArchived = false,
+    bool includeTrashed = false,
+  }) {
+    return _state.notesInFolder(
+      folderId,
+      includeSubfolders: includeSubfolders,
+      includeArchived: includeArchived,
+      includeTrashed: includeTrashed,
+    );
   }
 
   // --- Loading & Initialization ---
@@ -140,6 +212,150 @@ class NotesController extends ChangeNotifier {
     return List<String>.unmodifiable(out);
   }
 
+  List<NoteFolderEntity> _sortFolders(Iterable<NoteFolderEntity> raw) {
+    final sorted = List<NoteFolderEntity>.from(raw)
+      ..sort(NoteFolderTree.compareFolders);
+    return List<NoteFolderEntity>.unmodifiable(sorted);
+  }
+
+  bool _shouldClearSelectedFolder(List<NoteFolderEntity> folders) {
+    final selectedId = _state.selectedFolderId;
+    if (selectedId == null) return false;
+    return !folders.any((f) => f.id == selectedId);
+  }
+
+  List<String> _normalizeRecentOpenedIds(
+    Iterable<String> raw, {
+    Iterable<NoteEntity>? eligibleNotes,
+  }) {
+    Set<String>? activeIds;
+    if (eligibleNotes != null) {
+      activeIds = <String>{
+        for (final n in eligibleNotes)
+          if (NoteDomainHelpers.isActive(n)) n.id,
+      };
+    }
+    final seen = <String>{};
+    final out = <String>[];
+    for (final entry in raw) {
+      final id = entry.trim();
+      if (id.isEmpty) continue;
+      if (activeIds != null && !activeIds.contains(id)) continue;
+      if (seen.add(id)) {
+        out.add(id);
+        if (out.length >= maxRecentOpenedNotes) break;
+      }
+    }
+    return List<String>.unmodifiable(out);
+  }
+
+  static bool _stringListsEqual(List<String> a, List<String> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
+
+  Future<void> _persistRecentOpenedIdsSafely(List<String> ids) async {
+    final saver = _saveRecentOpenedIds;
+    if (saver == null) return;
+    try {
+      await saver(ids);
+    } catch (_) {
+      // Device-local history cache failures must never block note workflows.
+    }
+  }
+
+  Future<void> _pruneRecentOpenedIds(Set<String> removedIds) async {
+    if (removedIds.isEmpty) return;
+    if (_lastRecordedOpenedNoteId != null &&
+        removedIds.contains(_lastRecordedOpenedNoteId)) {
+      _lastRecordedOpenedNoteId = null;
+      _lastRecordedOpenedAtUtc = null;
+    }
+    final current = _state.recentlyOpenedNoteIds;
+    final filtered = current
+        .where((id) => !removedIds.contains(id))
+        .toList(growable: false);
+    if (_stringListsEqual(current, filtered)) return;
+    final next = List<String>.unmodifiable(filtered);
+    _state = _state.copyWith(recentlyOpenedNoteIds: next);
+    await _persistRecentOpenedIdsSafely(next);
+  }
+
+  /// Records a genuine user-initiated opening of [noteId] in device-local
+  /// history (`local_cache_notes_recent_ids`).
+  ///
+  /// - Never mutates `updatedAt`, note content, tags, folder, or triggers save.
+  /// - Throttles repeated openings of the same note within 60 seconds.
+  /// - Opening a different note updates position immediately.
+  /// - Storage failures are caught safely and never prevent opening a note.
+  Future<bool> recordNoteOpened(String noteId) async {
+    final cleanId = noteId.trim();
+    if (cleanId.isEmpty) return false;
+
+    final note = _state.findById(cleanId);
+    if (note == null || !NoteDomainHelpers.isActive(note)) {
+      final hadStale = _state.recentlyOpenedNoteIds.contains(cleanId);
+      await _pruneRecentOpenedIds(<String>{cleanId});
+      if (hadStale) notifyListeners();
+      return false;
+    }
+
+    final nowUtc = _nowUtcProvider().toUtc();
+    final isSameTopNote = _lastRecordedOpenedNoteId == cleanId &&
+        _state.recentlyOpenedNoteIds.isNotEmpty &&
+        _state.recentlyOpenedNoteIds.first == cleanId;
+    if (isSameTopNote && _lastRecordedOpenedAtUtc != null) {
+      final elapsed = nowUtc.difference(_lastRecordedOpenedAtUtc!);
+      if (!elapsed.isNegative && elapsed < recentOpenedThrottleWindow) {
+        return false;
+      }
+    }
+
+    final nextIds = _normalizeRecentOpenedIds(
+      <String>[cleanId, ..._state.recentlyOpenedNoteIds],
+      eligibleNotes: _state.notes,
+    );
+    _lastRecordedOpenedNoteId = cleanId;
+    _lastRecordedOpenedAtUtc = nowUtc;
+
+    _state = _state.copyWith(recentlyOpenedNoteIds: nextIds);
+    notifyListeners();
+    await _persistRecentOpenedIdsSafely(nextIds);
+    return true;
+  }
+
+  /// Removes [noteId] from device-local recently opened history.
+  Future<void> removeFromRecentlyOpened(String noteId) async {
+    final cleanId = noteId.trim();
+    if (cleanId.isEmpty) return;
+    final hadId = _state.recentlyOpenedNoteIds.contains(cleanId);
+    await _pruneRecentOpenedIds(<String>{cleanId});
+    if (hadId) {
+      notifyListeners();
+    }
+  }
+
+  /// Removes archived, trashed, or deleted note IDs from local recent history.
+  Future<void> reconcileRecentlyOpenedNotes() async {
+    final current = _state.recentlyOpenedNoteIds;
+    final cleaned = _normalizeRecentOpenedIds(
+      current,
+      eligibleNotes: _state.notes,
+    );
+    if (_lastRecordedOpenedNoteId != null &&
+        !cleaned.contains(_lastRecordedOpenedNoteId)) {
+      _lastRecordedOpenedNoteId = null;
+      _lastRecordedOpenedAtUtc = null;
+    }
+    if (_stringListsEqual(current, cleaned)) return;
+    _state = _state.copyWith(recentlyOpenedNoteIds: cleaned);
+    notifyListeners();
+    await _persistRecentOpenedIdsSafely(cleaned);
+  }
+
   Future<void> loadNotes({bool fromRestore = false}) {
     return _enqueue(() async {
       _state = _state.copyWith(isLoading: true, clearError: true);
@@ -149,6 +365,10 @@ class NotesController extends ChangeNotifier {
           includeArchived: true,
           includeTrashed: true,
         );
+        var loadedFolders = _state.folders;
+        if (_folderRepository != null) {
+          loadedFolders = _sortFolders(await _folderRepository.getFolders());
+        }
         var loadedCustomFolders = _state.customFolders;
         if (_loadCustomFolders != null) {
           try {
@@ -159,12 +379,43 @@ class NotesController extends ChangeNotifier {
             // Keep existing folders if optional settings lookup is unavailable.
           }
         }
+        var rawRecentIds = _state.recentlyOpenedNoteIds;
+        var loadedRecentFromStorage = false;
+        if (_loadRecentOpenedIds != null) {
+          try {
+            rawRecentIds = await _loadRecentOpenedIds();
+            loadedRecentFromStorage = true;
+          } catch (_) {
+            // Keep in-memory recent IDs when local cache read fails.
+          }
+        }
+        final reconciledRecentIds = _normalizeRecentOpenedIds(
+          rawRecentIds,
+          eligibleNotes: persisted,
+        );
+        if (_lastRecordedOpenedNoteId != null &&
+            !reconciledRecentIds.contains(_lastRecordedOpenedNoteId)) {
+          _lastRecordedOpenedNoteId = null;
+          _lastRecordedOpenedAtUtc = null;
+        }
+        final clearSelection = _folderRepository != null &&
+            _shouldClearSelectedFolder(loadedFolders);
         _state = _state.copyWith(
           notes: List<NoteEntity>.unmodifiable(persisted),
+          folders: loadedFolders,
+          clearSelectedFolder: clearSelection,
           customFolders: loadedCustomFolders,
+          recentlyOpenedNoteIds: reconciledRecentIds,
           isLoading: false,
           clearError: true,
         );
+        if (loadedRecentFromStorage &&
+            !_stringListsEqual(
+              rawRecentIds.toList(growable: false),
+              reconciledRecentIds,
+            )) {
+          await _persistRecentOpenedIdsSafely(reconciledRecentIds);
+        }
         if (fromRestore) {
           _reloadEpoch++;
         }
@@ -175,6 +426,58 @@ class NotesController extends ChangeNotifier {
         );
       }
       notifyListeners();
+    });
+  }
+
+  /// Loads or refreshes the full nested-folder hierarchy from the repository
+  /// through the serialized mutation queue.
+  Future<List<NoteFolderEntity>> loadFolders() {
+    return _enqueue(() async {
+      final folderRepo = _folderRepository;
+      if (folderRepo == null) {
+        return _state.folders;
+      }
+      try {
+        final loaded = _sortFolders(await folderRepo.getFolders());
+        _state = _state.copyWith(
+          folders: loaded,
+          clearSelectedFolder: _shouldClearSelectedFolder(loaded),
+          clearError: true,
+        );
+        notifyListeners();
+        return loaded;
+      } catch (e) {
+        _state = _state.copyWith(errorMessage: e.toString());
+        notifyListeners();
+        return _state.folders;
+      }
+    });
+  }
+
+  /// Queries notes belonging to [folderId] from the authoritative folder
+  /// repository when available, or falls back to in-memory state filtering.
+  Future<List<NoteEntity>> fetchNotesInFolder(
+    String folderId, {
+    bool includeSubfolders = false,
+    bool includeArchived = false,
+    bool includeTrashed = false,
+  }) {
+    return _enqueue(() async {
+      final folderRepo = _folderRepository;
+      if (folderRepo == null) {
+        return _state.notesInFolder(
+          folderId,
+          includeSubfolders: includeSubfolders,
+          includeArchived: includeArchived,
+          includeTrashed: includeTrashed,
+        );
+      }
+      return folderRepo.getNotesInFolder(
+        folderId,
+        includeSubfolders: includeSubfolders,
+        includeArchived: includeArchived,
+        includeTrashed: includeTrashed,
+      );
     });
   }
 
@@ -208,6 +511,7 @@ class NotesController extends ChangeNotifier {
     required String title,
     required String content,
     String category = 'general',
+    String? folderId,
     String? projectId,
     String? goalId,
     String? linkedModule,
@@ -222,11 +526,17 @@ class NotesController extends ChangeNotifier {
       final linkPair = NoteEntity.normalizeLinkPair(linkedModule, linkedId);
       final normalizedTags = NoteDomainHelpers.normalizeTags(tags);
       final canonicalContent = NoteDocumentCodec.ensureDocumentJson(content);
+      final trimmedFolderId = folderId?.trim();
+      final effectiveFolderId =
+          (trimmedFolderId != null && trimmedFolderId.isNotEmpty)
+              ? trimmedFolderId
+              : _state.selectedFolderId;
       final note = NoteEntity(
         id: id ?? 'note-${_uuid.v4()}',
         title: safeTitle,
         content: canonicalContent,
         category: category,
+        folderId: effectiveFolderId,
         projectId: projectId,
         goalId: goalId,
         linkedModule: linkPair.$1,
@@ -679,6 +989,280 @@ class NotesController extends ChangeNotifier {
     });
   }
 
+  // --- Authoritative Nested-Folder Operations (Stage 3C.1 / Schema v17) ---
+
+  Future<List<NoteFolderEntity>?> _safeFetchFolders(
+    INotesFolderRepository folderRepo,
+  ) async {
+    try {
+      return _sortFolders(await folderRepo.getFolders());
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<List<NoteEntity>?> _safeFetchNotes() async {
+    try {
+      final persisted = await _repository.getNotes(
+        includeArchived: true,
+        includeTrashed: true,
+      );
+      return List<NoteEntity>.unmodifiable(persisted);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<({bool ok, NoteFolderEntity? folder, String? errorMessage})>
+      createNestedFolder({
+    String? id,
+    required String name,
+    String? parentId,
+    int? sortOrder,
+  }) {
+    return _enqueue(() async {
+      final folderRepo = _folderRepository;
+      if (folderRepo == null) {
+        const reason = 'Folder repository is unavailable.';
+        _state = _state.copyWith(errorMessage: reason);
+        notifyListeners();
+        return (ok: false, folder: null, errorMessage: reason);
+      }
+      try {
+        final created = await folderRepo.createFolder(
+          id: id,
+          name: name,
+          parentId: parentId,
+          sortOrder: sortOrder,
+        );
+        final refreshed = _sortFolders(await folderRepo.getFolders());
+        _state = _state.copyWith(folders: refreshed, clearError: true);
+        notifyListeners();
+        return (ok: true, folder: created, errorMessage: null);
+      } catch (e) {
+        final reason = e.toString();
+        final resynced = await _safeFetchFolders(folderRepo);
+        _state = _state.copyWith(
+          folders: resynced,
+          clearSelectedFolder:
+              resynced != null && _shouldClearSelectedFolder(resynced),
+          errorMessage: reason,
+        );
+        notifyListeners();
+        return (ok: false, folder: null, errorMessage: reason);
+      }
+    });
+  }
+
+  Future<({bool ok, NoteFolderEntity? folder, String? errorMessage})>
+      renameNestedFolder({
+    required String folderId,
+    required String newName,
+  }) {
+    return _enqueue(() async {
+      final folderRepo = _folderRepository;
+      if (folderRepo == null) {
+        const reason = 'Folder repository is unavailable.';
+        _state = _state.copyWith(errorMessage: reason);
+        notifyListeners();
+        return (ok: false, folder: null, errorMessage: reason);
+      }
+      final existing = _state.findFolderById(folderId);
+      if (existing != null && !NoteFolderTree.canRenameFolder(existing)) {
+        final reason =
+            'Built-in system folder "${existing.name}" cannot be renamed.';
+        _state = _state.copyWith(errorMessage: reason);
+        notifyListeners();
+        return (ok: false, folder: null, errorMessage: reason);
+      }
+      try {
+        final renamed = await folderRepo.renameFolder(
+          folderId: folderId,
+          newName: newName,
+        );
+        final refreshed = _sortFolders(await folderRepo.getFolders());
+        _state = _state.copyWith(folders: refreshed, clearError: true);
+        notifyListeners();
+        return (ok: true, folder: renamed, errorMessage: null);
+      } catch (e) {
+        final reason = e.toString();
+        final resynced = await _safeFetchFolders(folderRepo);
+        _state = _state.copyWith(
+          folders: resynced,
+          clearSelectedFolder:
+              resynced != null && _shouldClearSelectedFolder(resynced),
+          errorMessage: reason,
+        );
+        notifyListeners();
+        return (ok: false, folder: null, errorMessage: reason);
+      }
+    });
+  }
+
+  Future<({bool ok, NoteFolderEntity? folder, String? errorMessage})>
+      moveNestedFolder({
+    required String folderId,
+    required String? newParentId,
+  }) {
+    return _enqueue(() async {
+      final folderRepo = _folderRepository;
+      if (folderRepo == null) {
+        const reason = 'Folder repository is unavailable.';
+        _state = _state.copyWith(errorMessage: reason);
+        notifyListeners();
+        return (ok: false, folder: null, errorMessage: reason);
+      }
+      final existing = _state.findFolderById(folderId);
+      if (existing != null && !NoteFolderTree.canMoveFolder(existing)) {
+        final reason =
+            'Built-in system folder "${existing.name}" cannot be moved.';
+        _state = _state.copyWith(errorMessage: reason);
+        notifyListeners();
+        return (ok: false, folder: null, errorMessage: reason);
+      }
+      try {
+        final moved = await folderRepo.moveFolder(
+          folderId: folderId,
+          newParentId: newParentId,
+        );
+        final refreshed = _sortFolders(await folderRepo.getFolders());
+        _state = _state.copyWith(folders: refreshed, clearError: true);
+        notifyListeners();
+        return (ok: true, folder: moved, errorMessage: null);
+      } catch (e) {
+        final reason = e.toString();
+        final resynced = await _safeFetchFolders(folderRepo);
+        _state = _state.copyWith(
+          folders: resynced,
+          clearSelectedFolder:
+              resynced != null && _shouldClearSelectedFolder(resynced),
+          errorMessage: reason,
+        );
+        notifyListeners();
+        return (ok: false, folder: null, errorMessage: reason);
+      }
+    });
+  }
+
+  Future<({bool ok, String? errorMessage})> deleteNestedFolder(
+    String folderId, {
+    String? reassignNotesToFolderId,
+  }) {
+    return _enqueue(() async {
+      final folderRepo = _folderRepository;
+      if (folderRepo == null) {
+        const reason = 'Folder repository is unavailable.';
+        _state = _state.copyWith(errorMessage: reason);
+        notifyListeners();
+        return (ok: false, errorMessage: reason);
+      }
+      final cleanId = folderId.trim();
+      final existing = _state.findFolderById(cleanId);
+      if (existing != null && !NoteFolderTree.canDeleteFolder(existing)) {
+        final reason =
+            'Built-in system folder "${existing.name}" cannot be deleted.';
+        _state = _state.copyWith(errorMessage: reason);
+        notifyListeners();
+        return (ok: false, errorMessage: reason);
+      }
+      try {
+        await folderRepo.deleteFolder(
+          cleanId,
+          reassignNotesToFolderId: reassignNotesToFolderId,
+        );
+        final refreshedFolders = _sortFolders(await folderRepo.getFolders());
+        final refreshedNotes = await _repository.getNotes(
+          includeArchived: true,
+          includeTrashed: true,
+        );
+        _state = _state.copyWith(
+          folders: refreshedFolders,
+          notes: List<NoteEntity>.unmodifiable(refreshedNotes),
+          clearSelectedFolder: _state.selectedFolderId == cleanId ||
+              _shouldClearSelectedFolder(refreshedFolders),
+          clearError: true,
+        );
+        notifyListeners();
+        return (ok: true, errorMessage: null);
+      } catch (e) {
+        final reason = e.toString();
+        final resyncedFolders = await _safeFetchFolders(folderRepo);
+        final resyncedNotes = await _safeFetchNotes();
+        _state = _state.copyWith(
+          folders: resyncedFolders,
+          notes: resyncedNotes,
+          clearSelectedFolder: resyncedFolders != null &&
+              _shouldClearSelectedFolder(resyncedFolders),
+          errorMessage: reason,
+        );
+        notifyListeners();
+        return (ok: false, errorMessage: reason);
+      }
+    });
+  }
+
+  /// Assigns an existing non-trashed note to [folderId] without altering its
+  /// legacy [NoteEntity.category] field.
+  Future<({bool saved, NoteEntity? note, String? errorMessage})>
+      assignNoteToFolder({
+    required String noteId,
+    required String folderId,
+  }) {
+    return _enqueue(() async {
+      final folderRepo = _folderRepository;
+      if (folderRepo == null) {
+        const reason = 'Folder repository is unavailable.';
+        _state = _state.copyWith(errorMessage: reason);
+        notifyListeners();
+        return (saved: false, note: null, errorMessage: reason);
+      }
+      final cleanNoteId = noteId.trim();
+      final cleanFolderId = folderId.trim();
+      final existing = _state.findById(cleanNoteId);
+      if (existing == null || NoteDomainHelpers.isTrashed(existing)) {
+        final reason = existing == null
+            ? 'Note no longer exists.'
+            : 'Restore note from Trash before moving folders.';
+        _state = _state.copyWith(errorMessage: reason);
+        notifyListeners();
+        return (saved: false, note: null, errorMessage: reason);
+      }
+      if (cleanFolderId.isEmpty) {
+        const reason = 'Target folder ID cannot be empty.';
+        _state = _state.copyWith(errorMessage: reason);
+        notifyListeners();
+        return (saved: false, note: null, errorMessage: reason);
+      }
+      try {
+        final saved = await folderRepo.assignNoteToFolder(
+          noteId: cleanNoteId,
+          folderId: cleanFolderId,
+        );
+        _upsertInState(saved);
+        notifyListeners();
+        return (saved: true, note: saved, errorMessage: null);
+      } catch (e) {
+        final reason = e.toString();
+        final resyncedNotes = await _safeFetchNotes();
+        _state = _state.copyWith(
+          notes: resyncedNotes,
+          errorMessage: reason,
+        );
+        notifyListeners();
+        return (saved: false, note: null, errorMessage: reason);
+      }
+    });
+  }
+
+  /// Moves a non-trashed note to [targetFolderId] using [assignNoteToFolder].
+  Future<({bool saved, NoteEntity? note, String? errorMessage})>
+      moveNoteBetweenFolders({
+    required String noteId,
+    required String targetFolderId,
+  }) {
+    return assignNoteToFolder(noteId: noteId, folderId: targetFolderId);
+  }
+
   Future<NoteEntity?> linkNoteToEntity(
     String id, {
     required String module,
@@ -829,6 +1413,9 @@ class NotesController extends ChangeNotifier {
       try {
         final saved = await _repository.updateNote(updated);
         _upsertInState(saved);
+        if (saved.isArchived) {
+          await _pruneRecentOpenedIds(<String>{saved.id});
+        }
       } catch (e) {
         _state = _state.copyWith(errorMessage: e.toString());
       }
@@ -845,6 +1432,7 @@ class NotesController extends ChangeNotifier {
       try {
         final saved = await _repository.updateNote(trashed);
         _upsertInState(saved);
+        await _pruneRecentOpenedIds(<String>{saved.id});
       } catch (e) {
         _state = _state.copyWith(errorMessage: e.toString());
       }
@@ -861,6 +1449,7 @@ class NotesController extends ChangeNotifier {
           notes: List<NoteEntity>.unmodifiable(remaining),
           clearError: true,
         );
+        await _pruneRecentOpenedIds(<String>{id});
       } catch (e) {
         _state = _state.copyWith(errorMessage: e.toString());
       }
@@ -898,6 +1487,7 @@ class NotesController extends ChangeNotifier {
           notes: List<NoteEntity>.unmodifiable(remaining),
           clearError: true,
         );
+        await _pruneRecentOpenedIds(trashedIds.toSet());
       } catch (e) {
         _state = _state.copyWith(errorMessage: e.toString());
       }
