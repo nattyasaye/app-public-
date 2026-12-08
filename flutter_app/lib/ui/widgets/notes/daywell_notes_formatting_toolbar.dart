@@ -21,6 +21,7 @@ class DaywellNotesFormattingToolbar extends StatefulWidget {
   final VoidCallback onRedo;
   final ValueChanged<NoteToolbarFormatAction> onApplyFormat;
   final ValueChanged<int> onToggleHeadingLevel;
+  final VoidCallback? onConvertToBody;
   final VoidCallback onToggleUnderline;
   final VoidCallback onInsertDivider;
   final VoidCallback onInsertTable;
@@ -49,6 +50,7 @@ class DaywellNotesFormattingToolbar extends StatefulWidget {
     required this.onRedo,
     required this.onApplyFormat,
     required this.onToggleHeadingLevel,
+    this.onConvertToBody,
     required this.onToggleUnderline,
     required this.onInsertDivider,
     required this.onInsertTable,
@@ -105,6 +107,9 @@ class _DaywellNotesFormattingToolbarState
     final semantic = context.daywellColors;
     final snapshot = widget.snapshot;
 
+    final bool applyBottomSafeArea = widget.showBottomSafeArea &&
+        MediaQuery.viewInsetsOf(context).bottom == 0;
+
     return Container(
       decoration: BoxDecoration(
         color: semantic.card,
@@ -114,7 +119,7 @@ class _DaywellNotesFormattingToolbarState
       ),
       child: SafeArea(
         top: false,
-        bottom: widget.showBottomSafeArea,
+        bottom: applyBottomSafeArea,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -154,104 +159,120 @@ class _DaywellNotesFormattingToolbarState
     required DaywellSemanticColors semantic,
   }) {
     final moreActive = _showMoreFormatting || _hasActiveSecondaryFormat;
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
+    return Padding(
       padding: const EdgeInsets.symmetric(
-        horizontal: SharedDesignTokens.spacingSm,
         vertical: SharedDesignTokens.spacingXs,
       ),
       child: Row(
         children: [
-          _ToolbarIconButton(
-            icon: Icons.undo_rounded,
-            tooltip: 'Undo',
-            isSelected: false,
-            colorScheme: colorScheme,
-            semantic: semantic,
-            onPressed: snapshot.canUndo ? widget.onUndo : null,
-          ),
-          _ToolbarIconButton(
-            icon: Icons.redo_rounded,
-            tooltip: 'Redo',
-            isSelected: false,
-            colorScheme: colorScheme,
-            semantic: semantic,
-            onPressed: snapshot.canRedo ? widget.onRedo : null,
+          Expanded(
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.only(
+                left: SharedDesignTokens.spacingSm,
+              ),
+              child: Row(
+                children: [
+                  _ToolbarIconButton(
+                    icon: Icons.undo_rounded,
+                    tooltip: 'Undo',
+                    isSelected: false,
+                    colorScheme: colorScheme,
+                    semantic: semantic,
+                    onPressed: snapshot.canUndo ? widget.onUndo : null,
+                  ),
+                  _ToolbarIconButton(
+                    icon: Icons.redo_rounded,
+                    tooltip: 'Redo',
+                    isSelected: false,
+                    colorScheme: colorScheme,
+                    semantic: semantic,
+                    onPressed: snapshot.canRedo ? widget.onRedo : null,
+                  ),
+                  _ToolbarDivider(semantic: semantic),
+                  _ToolbarIconButton(
+                    icon: Icons.format_bold,
+                    tooltip: 'Bold',
+                    isSelected: snapshot.bold,
+                    colorScheme: colorScheme,
+                    semantic: semantic,
+                    onPressed: () =>
+                        widget.onApplyFormat(NoteToolbarFormatAction.bold),
+                  ),
+                  _ToolbarIconButton(
+                    icon: Icons.format_italic,
+                    tooltip: 'Italic',
+                    isSelected: snapshot.italic,
+                    colorScheme: colorScheme,
+                    semantic: semantic,
+                    onPressed: () =>
+                        widget.onApplyFormat(NoteToolbarFormatAction.italic),
+                  ),
+                  _ToolbarDivider(semantic: semantic),
+                  _ToolbarIconButton(
+                    icon: Icons.check_box_outlined,
+                    tooltip: 'Checklist',
+                    isSelected: snapshot.checklist,
+                    colorScheme: colorScheme,
+                    semantic: semantic,
+                    onPressed: () =>
+                        widget.onApplyFormat(NoteToolbarFormatAction.checklist),
+                  ),
+                  _ToolbarIconButton(
+                    icon: Icons.format_list_bulleted,
+                    tooltip: 'Bulleted list',
+                    isSelected: snapshot.bulletList,
+                    colorScheme: colorScheme,
+                    semantic: semantic,
+                    onPressed: () => widget
+                        .onApplyFormat(NoteToolbarFormatAction.bulletList),
+                  ),
+                  _ToolbarIconButton(
+                    icon: Icons.format_list_numbered,
+                    tooltip: 'Numbered list',
+                    isSelected: snapshot.numberedList,
+                    colorScheme: colorScheme,
+                    semantic: semantic,
+                    onPressed: () => widget
+                        .onApplyFormat(NoteToolbarFormatAction.numberedList),
+                  ),
+                  _ToolbarDivider(semantic: semantic),
+                  _ToolbarIconButton(
+                    icon: Icons.link,
+                    tooltip: 'Link note',
+                    isSelected: snapshot.activeInternalLinkTarget != null,
+                    colorScheme: colorScheme,
+                    semantic: semantic,
+                    onPressed: widget.onSmartInternalLink,
+                  ),
+                  _ToolbarIconButton(
+                    icon: Icons.open_in_new_rounded,
+                    tooltip: 'External link',
+                    isSelected: snapshot.activeExternalLinkUrl != null,
+                    colorScheme: colorScheme,
+                    semantic: semantic,
+                    onPressed: widget.onOpenExternalLinkDialog,
+                  ),
+                ],
+              ),
+            ),
           ),
           _ToolbarDivider(semantic: semantic),
-          _ToolbarIconButton(
-            icon: Icons.format_bold,
-            tooltip: 'Bold',
-            isSelected: snapshot.bold,
-            colorScheme: colorScheme,
-            semantic: semantic,
-            onPressed: () => widget.onApplyFormat(NoteToolbarFormatAction.bold),
-          ),
-          _ToolbarIconButton(
-            icon: Icons.format_italic,
-            tooltip: 'Italic',
-            isSelected: snapshot.italic,
-            colorScheme: colorScheme,
-            semantic: semantic,
-            onPressed: () =>
-                widget.onApplyFormat(NoteToolbarFormatAction.italic),
-          ),
-          _ToolbarDivider(semantic: semantic),
-          _ToolbarIconButton(
-            icon: Icons.check_box_outlined,
-            tooltip: 'Checklist',
-            isSelected: snapshot.checklist,
-            colorScheme: colorScheme,
-            semantic: semantic,
-            onPressed: () =>
-                widget.onApplyFormat(NoteToolbarFormatAction.checklist),
-          ),
-          _ToolbarIconButton(
-            icon: Icons.format_list_bulleted,
-            tooltip: 'Bulleted list',
-            isSelected: snapshot.bulletList,
-            colorScheme: colorScheme,
-            semantic: semantic,
-            onPressed: () =>
-                widget.onApplyFormat(NoteToolbarFormatAction.bulletList),
-          ),
-          _ToolbarIconButton(
-            icon: Icons.format_list_numbered,
-            tooltip: 'Numbered list',
-            isSelected: snapshot.numberedList,
-            colorScheme: colorScheme,
-            semantic: semantic,
-            onPressed: () =>
-                widget.onApplyFormat(NoteToolbarFormatAction.numberedList),
-          ),
-          _ToolbarDivider(semantic: semantic),
-          _ToolbarIconButton(
-            icon: Icons.link,
-            tooltip: 'Link note',
-            isSelected: snapshot.activeInternalLinkTarget != null,
-            colorScheme: colorScheme,
-            semantic: semantic,
-            onPressed: widget.onSmartInternalLink,
-          ),
-          _ToolbarIconButton(
-            icon: Icons.open_in_new_rounded,
-            tooltip: 'External link',
-            isSelected: snapshot.activeExternalLinkUrl != null,
-            colorScheme: colorScheme,
-            semantic: semantic,
-            onPressed: widget.onOpenExternalLinkDialog,
-          ),
-          _ToolbarDivider(semantic: semantic),
-          _ToolbarPillToggle(
-            icon: Icons.text_fields_rounded,
-            label: 'Format',
-            tooltip: 'More formatting',
-            isSelected: moreActive,
-            isExpanded: _showMoreFormatting,
-            colorScheme: colorScheme,
-            semantic: semantic,
-            onPressed: () =>
-                setState(() => _showMoreFormatting = !_showMoreFormatting),
+          Padding(
+            padding: const EdgeInsets.only(
+              right: SharedDesignTokens.spacingSm,
+            ),
+            child: _ToolbarPillToggle(
+              icon: Icons.text_fields_rounded,
+              label: 'Format',
+              tooltip: 'More formatting',
+              isSelected: moreActive,
+              isExpanded: _showMoreFormatting,
+              colorScheme: colorScheme,
+              semantic: semantic,
+              onPressed: () =>
+                  setState(() => _showMoreFormatting = !_showMoreFormatting),
+            ),
           ),
         ],
       ),
@@ -298,8 +319,7 @@ class _DaywellNotesFormattingToolbarState
                 isSelected: snapshot.heading2,
                 colorScheme: colorScheme,
                 semantic: semantic,
-                onPressed: () =>
-                    widget.onApplyFormat(NoteToolbarFormatAction.heading2),
+                onPressed: () => widget.onToggleHeadingLevel(2),
               ),
               _ToolbarDrawerAction(
                 label: 'H3',
@@ -309,6 +329,19 @@ class _DaywellNotesFormattingToolbarState
                 semantic: semantic,
                 onPressed: () => widget.onToggleHeadingLevel(3),
               ),
+              if (widget.onConvertToBody != null)
+                _ToolbarDrawerAction(
+                  label: 'Body',
+                  tooltip: 'Body text',
+                  isSelected: false,
+                  colorScheme: colorScheme,
+                  semantic: semantic,
+                  onPressed: (snapshot.heading1 ||
+                          snapshot.heading2 ||
+                          snapshot.heading3)
+                      ? widget.onConvertToBody
+                      : null,
+                ),
               _ToolbarDrawerAction(
                 icon: Icons.format_underlined,
                 label: 'Underline',
@@ -670,11 +703,12 @@ class _ToolbarIconButtonState extends State<_ToolbarIconButton> {
       icon: Icon(widget.icon, size: DaywellIconSize.md),
       color: resolvedColor,
       tooltip: widget.tooltip,
-      constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+      constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
       style: IconButton.styleFrom(
         backgroundColor:
             widget.isSelected ? widget.colorScheme.primaryContainer : null,
         tapTargetSize: MaterialTapTargetSize.padded,
+        visualDensity: VisualDensity.standard,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(SharedDesignTokens.radiusSm),
         ),
@@ -731,12 +765,13 @@ class _ToolbarTextButtonState extends State<_ToolbarTextButton> {
           foregroundColor: fgColor,
           backgroundColor:
               widget.isSelected ? widget.colorScheme.primaryContainer : null,
-          minimumSize: const Size(44, 44),
+          minimumSize: const Size(48, 48),
           padding: const EdgeInsets.symmetric(
             horizontal: SharedDesignTokens.spacingSm,
             vertical: SharedDesignTokens.spacingXs,
           ),
           tapTargetSize: MaterialTapTargetSize.padded,
+          visualDensity: VisualDensity.standard,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(SharedDesignTokens.radiusSm),
           ),
@@ -792,41 +827,48 @@ class _ToolbarPillToggleState extends State<_ToolbarPillToggle> {
         : widget.semantic.textSecondary;
     return Tooltip(
       message: widget.tooltip,
-      child: TextButton(
-        focusNode: _focusNode,
-        onPressed: widget.onPressed,
-        style: TextButton.styleFrom(
-          foregroundColor: fgColor,
-          backgroundColor: widget.isSelected
-              ? widget.colorScheme.primaryContainer
-              : widget.semantic.surfaceSubtle,
-          minimumSize: const Size(44, 44),
-          padding: const EdgeInsets.symmetric(
-            horizontal: SharedDesignTokens.spacingCompact,
-            vertical: SharedDesignTokens.spacingXs,
-          ),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(SharedDesignTokens.radiusSm),
-          ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(widget.icon, size: DaywellIconSize.sm, color: fgColor),
-            const SizedBox(width: SharedDesignTokens.spacingXs),
-            Text(
-              widget.label,
-              style: DaywellTypography.label(color: fgColor),
+      child: Semantics(
+        toggled: widget.isExpanded,
+        child: TextButton(
+          focusNode: _focusNode,
+          onPressed: widget.onPressed,
+          style: TextButton.styleFrom(
+            foregroundColor: fgColor,
+            backgroundColor: widget.isSelected
+                ? widget.colorScheme.primaryContainer
+                : widget.semantic.surfaceSubtle,
+            minimumSize: const Size(48, 48),
+            padding: const EdgeInsets.symmetric(
+              horizontal: SharedDesignTokens.spacingSm,
+              vertical: SharedDesignTokens.spacingXs,
             ),
-            const SizedBox(width: 2),
-            Icon(
-              widget.isExpanded
-                  ? Icons.keyboard_arrow_down_rounded
-                  : Icons.keyboard_arrow_up_rounded,
-              size: DaywellIconSize.xs,
-              color: fgColor,
+            tapTargetSize: MaterialTapTargetSize.padded,
+            visualDensity: VisualDensity.standard,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(SharedDesignTokens.radiusSm),
             ),
-          ],
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(widget.icon, size: DaywellIconSize.sm, color: fgColor),
+              const SizedBox(width: SharedDesignTokens.spacingXs),
+              Text(
+                widget.label,
+                maxLines: 1,
+                softWrap: false,
+                style: DaywellTypography.label(color: fgColor),
+              ),
+              const SizedBox(width: 2),
+              Icon(
+                widget.isExpanded
+                    ? Icons.keyboard_arrow_down_rounded
+                    : Icons.keyboard_arrow_up_rounded,
+                size: DaywellIconSize.xs,
+                color: fgColor,
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -883,11 +925,13 @@ class _ToolbarDrawerActionState extends State<_ToolbarDrawerAction> {
           backgroundColor: widget.isSelected
               ? widget.colorScheme.primaryContainer
               : widget.semantic.card,
-          minimumSize: const Size(44, 40),
+          minimumSize: const Size(48, 40),
           padding: const EdgeInsets.symmetric(
             horizontal: SharedDesignTokens.spacingCompact,
             vertical: SharedDesignTokens.spacingXs,
           ),
+          tapTargetSize: MaterialTapTargetSize.padded,
+          visualDensity: VisualDensity.standard,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(SharedDesignTokens.radiusSm),
             side: BorderSide(
@@ -936,42 +980,57 @@ class _ToolbarContextChip extends StatelessWidget {
   Widget build(BuildContext context) {
     return Tooltip(
       message: tooltip,
-      child: InkWell(
-        canRequestFocus: false,
-        borderRadius: BorderRadius.circular(SharedDesignTokens.radiusSm),
-        onTap: onTap,
-        child: Container(
-          constraints: maxWidth != null
-              ? BoxConstraints(maxWidth: maxWidth!, minHeight: 36)
-              : const BoxConstraints(minHeight: 36),
-          padding: const EdgeInsets.symmetric(
-            horizontal: SharedDesignTokens.spacingCompact,
-            vertical: SharedDesignTokens.spacingXs,
-          ),
-          decoration: BoxDecoration(
-            color: colorScheme.primaryContainer,
-            borderRadius: BorderRadius.circular(SharedDesignTokens.radiusSm),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                icon,
-                size: DaywellIconSize.sm,
-                color: colorScheme.onPrimaryContainer,
-              ),
-              const SizedBox(width: SharedDesignTokens.spacingXs),
-              Flexible(
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: DaywellTypography.label(
-                    color: colorScheme.onPrimaryContainer,
-                  ),
+      child: Semantics(
+        button: true,
+        label: tooltip,
+        child: InkWell(
+          canRequestFocus: false,
+          borderRadius: BorderRadius.circular(SharedDesignTokens.radiusSm),
+          onTap: onTap,
+          child: ConstrainedBox(
+            constraints: maxWidth != null
+                ? BoxConstraints(
+                    minWidth: 48,
+                    maxWidth: maxWidth!,
+                    minHeight: 48,
+                  )
+                : const BoxConstraints(minWidth: 48, minHeight: 48),
+            child: Center(
+              widthFactor: 1.0,
+              child: Container(
+                constraints: const BoxConstraints(minHeight: 36),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: SharedDesignTokens.spacingCompact,
+                  vertical: SharedDesignTokens.spacingXs,
+                ),
+                decoration: BoxDecoration(
+                  color: colorScheme.primaryContainer,
+                  borderRadius:
+                      BorderRadius.circular(SharedDesignTokens.radiusSm),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      icon,
+                      size: DaywellIconSize.sm,
+                      color: colorScheme.onPrimaryContainer,
+                    ),
+                    const SizedBox(width: SharedDesignTokens.spacingXs),
+                    Flexible(
+                      child: Text(
+                        label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: DaywellTypography.label(
+                          color: colorScheme.onPrimaryContainer,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
-            ],
+            ),
           ),
         ),
       ),
@@ -1004,34 +1063,41 @@ class _ChecklistStatusChip extends StatelessWidget {
           canRequestFocus: false,
           borderRadius: BorderRadius.circular(SharedDesignTokens.radiusSm),
           onTap: onTap,
-          child: Container(
-            constraints: const BoxConstraints(minHeight: 36),
-            padding: const EdgeInsets.symmetric(
-              horizontal: SharedDesignTokens.spacingCompact,
-              vertical: SharedDesignTokens.spacingXs,
-            ),
-            decoration: BoxDecoration(
-              color: colorScheme.primaryContainer,
-              borderRadius: BorderRadius.circular(SharedDesignTokens.radiusSm),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  checklist.checked
-                      ? Icons.check_box_rounded
-                      : Icons.check_box_outline_blank_rounded,
-                  size: DaywellIconSize.sm,
-                  color: colorScheme.onPrimaryContainer,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+            child: Center(
+              widthFactor: 1.0,
+              child: Container(
+                constraints: const BoxConstraints(minHeight: 36),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: SharedDesignTokens.spacingCompact,
+                  vertical: SharedDesignTokens.spacingXs,
                 ),
-                const SizedBox(width: SharedDesignTokens.spacingXs),
-                Text(
-                  checklist.checked ? 'Checked' : 'Check item',
-                  style: DaywellTypography.label(
-                    color: colorScheme.onPrimaryContainer,
-                  ),
+                decoration: BoxDecoration(
+                  color: colorScheme.primaryContainer,
+                  borderRadius:
+                      BorderRadius.circular(SharedDesignTokens.radiusSm),
                 ),
-              ],
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      checklist.checked
+                          ? Icons.check_box_rounded
+                          : Icons.check_box_outline_blank_rounded,
+                      size: DaywellIconSize.sm,
+                      color: colorScheme.onPrimaryContainer,
+                    ),
+                    const SizedBox(width: SharedDesignTokens.spacingXs),
+                    Text(
+                      checklist.checked ? 'Checked' : 'Check item',
+                      style: DaywellTypography.label(
+                        color: colorScheme.onPrimaryContainer,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ),
           ),
         ),

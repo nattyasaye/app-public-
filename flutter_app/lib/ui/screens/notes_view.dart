@@ -4265,6 +4265,15 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
     _restoreBodyFocusIfEditing();
   }
 
+  Future<void> _handleConvertToBody() async {
+    await DaywellAppFlowyEditorCommands.convertSelectionToParagraph(
+      _editorState,
+    );
+    if (!mounted || _isDisposed) return;
+    _syncToolbarSnapshot();
+    _restoreBodyFocusIfEditing();
+  }
+
   Future<void> _handleInsertDivider() async {
     await DaywellAppFlowyEditorCommands.insertDivider(_editorState);
     if (!mounted || _isDisposed) return;
@@ -4300,7 +4309,62 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
     _restoreBodyFocusIfEditing();
   }
 
+  Future<void> _runModalLinkAction(
+    DaywellEditorSelectionSnapshot snapshot,
+    Future<bool> Function(EditorState editorState) action,
+  ) async {
+    if (!mounted ||
+        _isDisposed ||
+        !identical(_editorState, snapshot.editorState) ||
+        _editorState.isDisposed) {
+      return;
+    }
+    await snapshot.restoreIfCleared(_editorState);
+    if (!mounted ||
+        _isDisposed ||
+        !identical(_editorState, snapshot.editorState) ||
+        _editorState.isDisposed) {
+      return;
+    }
+    await action(_editorState);
+    if (!mounted ||
+        _isDisposed ||
+        !identical(_editorState, snapshot.editorState) ||
+        _editorState.isDisposed) {
+      return;
+    }
+    _syncToolbarSnapshot();
+    _restoreBodyFocusIfEditing();
+  }
+
+  Future<void> _restoreSelectionAfterModalDismiss(
+    DaywellEditorSelectionSnapshot snapshot,
+  ) async {
+    if (!mounted ||
+        _isDisposed ||
+        !_isEditingBody ||
+        !identical(_editorState, snapshot.editorState) ||
+        _editorState.isDisposed) {
+      return;
+    }
+    await snapshot.restoreIfCleared(_editorState);
+    if (!mounted ||
+        _isDisposed ||
+        !_isEditingBody ||
+        !identical(_editorState, snapshot.editorState) ||
+        _editorState.isDisposed) {
+      return;
+    }
+    if (_editorState.selection != null) {
+      _syncToolbarSnapshot();
+      _restoreBodyFocusIfEditing();
+    }
+  }
+
   void _openInternalLinkPicker() {
+    final DaywellEditorSelectionSnapshot selectionSnapshot =
+        DaywellEditorSelectionSnapshot.capture(_editorState);
+    var handledModalAction = false;
     final activeNotes = _buildLiveNotesForInternalLinks()
         .where(
             (NoteEntity n) => n.id != _noteId && NoteDomainHelpers.isActive(n))
@@ -4317,35 +4381,35 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
         builder: (_) => _NoteInternalLinkPickerSheet(
           notes: activeNotes,
           onSelectNote: (NoteEntity chosen) {
+            handledModalAction = true;
             unawaited(
-              DaywellAppFlowyEditorCommands.insertOrUpdateInternalLink(
-                _editorState,
-                targetTitle: chosen.displayTitle,
-              ).then((_) {
-                if (mounted && !_isDisposed) {
-                  _syncToolbarSnapshot();
-                  _restoreBodyFocusIfEditing();
-                }
-              }),
+              _runModalLinkAction(
+                selectionSnapshot,
+                (EditorState targetState) =>
+                    DaywellAppFlowyEditorCommands.insertOrUpdateInternalLink(
+                  targetState,
+                  targetTitle: chosen.displayTitle,
+                ),
+              ),
             );
           },
         ),
       ).then((_) {
-        if (mounted &&
-            !_isDisposed &&
-            _isEditingBody &&
-            _editorState.selection != null) {
-          _restoreBodyFocusIfEditing();
+        if (!handledModalAction) {
+          unawaited(_restoreSelectionAfterModalDismiss(selectionSnapshot));
         }
       }),
     );
   }
 
   void _openExternalLinkDialog() {
+    final DaywellEditorSelectionSnapshot selectionSnapshot =
+        DaywellEditorSelectionSnapshot.capture(_editorState);
+    var handledModalAction = false;
     final initialUrl = _toolbarSnapshot.activeExternalLinkUrl;
     var initialLabel = _toolbarSnapshot.activeExternalLinkText;
-    if (initialLabel == null && _editorState.selection != null) {
-      final sel = _editorState.selection!.normalized;
+    if (initialLabel == null && selectionSnapshot.selection != null) {
+      final sel = selectionSnapshot.selection!.normalized;
       if (!sel.isCollapsed && sel.isSingle) {
         final node = _editorState.document.nodeAtPath(sel.start.path);
         final delta = node?.delta;
@@ -4366,40 +4430,34 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
           initialUrl: initialUrl,
           initialLabel: initialLabel,
           onSubmit: (String url, String label) {
+            handledModalAction = true;
             unawaited(
-              DaywellAppFlowyEditorCommands.setOrUpdateExternalLink(
-                _editorState,
-                rawUrl: url,
-                label: label,
-              ).then((_) {
-                if (mounted && !_isDisposed) {
-                  _syncToolbarSnapshot();
-                  _restoreBodyFocusIfEditing();
-                }
-              }),
+              _runModalLinkAction(
+                selectionSnapshot,
+                (EditorState targetState) =>
+                    DaywellAppFlowyEditorCommands.setOrUpdateExternalLink(
+                  targetState,
+                  rawUrl: url,
+                  label: label,
+                ),
+              ),
             );
           },
           onRemove: initialUrl != null
               ? () {
+                  handledModalAction = true;
                   unawaited(
-                    DaywellAppFlowyEditorCommands.removeExternalLink(
-                      _editorState,
-                    ).then((_) {
-                      if (mounted && !_isDisposed) {
-                        _syncToolbarSnapshot();
-                        _restoreBodyFocusIfEditing();
-                      }
-                    }),
+                    _runModalLinkAction(
+                      selectionSnapshot,
+                      DaywellAppFlowyEditorCommands.removeExternalLink,
+                    ),
                   );
                 }
               : null,
         ),
       ).then((_) {
-        if (mounted &&
-            !_isDisposed &&
-            _isEditingBody &&
-            _editorState.selection != null) {
-          _restoreBodyFocusIfEditing();
+        if (!handledModalAction) {
+          unawaited(_restoreSelectionAfterModalDismiss(selectionSnapshot));
         }
       }),
     );
@@ -5718,13 +5776,14 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
                   DaywellNotesFormattingToolbar(
                     snapshot: _toolbarSnapshot,
                     activeChecklist: _activeWriteChecklist,
-                    showBottomSafeArea: isNewBlankDraft,
+                    showBottomSafeArea: true,
                     onUndo: _handleUndoAction,
                     onRedo: _handleRedoAction,
                     onApplyFormat: (NoteToolbarFormatAction action) =>
                         unawaited(_applyToolbarFormat(action)),
                     onToggleHeadingLevel: (int level) =>
                         unawaited(_handleToggleHeadingLevel(level)),
+                    onConvertToBody: () => unawaited(_handleConvertToBody()),
                     onToggleUnderline: () =>
                         unawaited(_handleToggleUnderline()),
                     onInsertDivider: () => unawaited(_handleInsertDivider()),

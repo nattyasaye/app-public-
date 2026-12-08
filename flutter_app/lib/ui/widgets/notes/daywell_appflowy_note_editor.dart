@@ -108,6 +108,91 @@ class DaywellAppFlowyToolbarSnapshot {
   }
 }
 
+/// Immutable snapshot of an [EditorState] selection captured before opening a
+/// modal route (such as the internal-link picker or external-link dialog) so
+/// that focus loss on Android cannot silently drop or misplace the user's
+/// original caret or expanded range.
+@immutable
+class DaywellEditorSelectionSnapshot {
+  final EditorState editorState;
+  final Selection? selection;
+
+  const DaywellEditorSelectionSnapshot({
+    required this.editorState,
+    required this.selection,
+  });
+
+  /// Captures the current selection of [editorState], copying node paths so
+  /// later tree edits cannot mutate the saved coordinates.
+  factory DaywellEditorSelectionSnapshot.capture(EditorState editorState) {
+    final Selection? raw = editorState.isDisposed ? null : editorState.selection;
+    final Selection? cloned = raw == null
+        ? null
+        : Selection(
+            start: Position(
+              path: List<int>.from(raw.start.path),
+              offset: raw.start.offset,
+            ),
+            end: Position(
+              path: List<int>.from(raw.end.path),
+              offset: raw.end.offset,
+            ),
+          );
+    return DaywellEditorSelectionSnapshot(
+      editorState: editorState,
+      selection: cloned,
+    );
+  }
+
+  /// Returns whether [candidate] still points to valid positions inside
+  /// [document].
+  static bool isSelectionValidForDocument(
+    Document document,
+    Selection candidate,
+  ) {
+    bool isPositionValid(Position pos) {
+      if (pos.path.isEmpty || pos.offset < 0) return false;
+      final Node? node = document.nodeAtPath(pos.path);
+      if (node == null) return false;
+      final Delta? delta = node.delta;
+      if (delta == null) {
+        return pos.offset == 0;
+      }
+      return pos.offset <= delta.length;
+    }
+
+    return isPositionValid(candidate.start) && isPositionValid(candidate.end);
+  }
+
+  /// Restores [selection] onto [activeEditorState] only when:
+  /// - [activeEditorState] is still the exact same, non-disposed instance,
+  /// - [activeEditorState.selection] was cleared (`null`), never overwriting
+  ///   a surviving or newer non-null selection made by the user, and
+  /// - [selection] is still valid for the current document.
+  Future<bool> restoreIfCleared(
+    EditorState activeEditorState, {
+    SelectionUpdateReason reason = SelectionUpdateReason.uiEvent,
+  }) async {
+    final Selection? saved = selection;
+    if (saved == null ||
+        !identical(activeEditorState, editorState) ||
+        activeEditorState.isDisposed) {
+      return false;
+    }
+    if (activeEditorState.selection != null) {
+      return false;
+    }
+    if (!isSelectionValidForDocument(activeEditorState.document, saved)) {
+      return false;
+    }
+    await activeEditorState.updateSelectionWithReason(
+      saved,
+      reason: reason,
+    );
+    return true;
+  }
+}
+
 /// Unified AppFlowy rich-text reading and editing surface for Daywell Notes
 /// (Stage N6.2).
 ///
@@ -479,8 +564,11 @@ class _DaywellAppFlowyNoteEditorState extends State<DaywellAppFlowyNoteEditor> {
       _invalidateRenderCaches();
       _resetReadContentHeightMeasurement();
       _releaseEditorFocusAndKeyboard(oldWidget.editorState);
-      _editorScrollController.dispose();
+      final oldScrollController = _editorScrollController;
       _editorScrollController = _createScrollController(widget.editorState);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        oldScrollController.dispose();
+      });
       _disposeRecognizers();
       final oldFocusScopeNode = _editorFocusScopeNode;
       oldFocusScopeNode.canRequestFocus = false;
@@ -1195,29 +1283,59 @@ class _DaywellAppFlowyNoteEditorState extends State<DaywellAppFlowyNoteEditor> {
         final Selection? mountFocusedSelection =
             shouldAutoFocusOnMount ? widget.editorState.selection : null;
 
-        final Widget paddedEditor = Padding(
-          padding: verticalOuterPadding,
-          child: AppFlowyEditor(
-            key: _editorKey,
+        Widget rawEditor = AppFlowyEditor(
+          key: _editorKey,
+          editorState: widget.editorState,
+          editorScrollController: _editorScrollController,
+          editorStyle: editorStyle,
+          blockComponentBuilders: builders,
+          characterShortcutEvents: widget.editable
+              ? _editableCharacterShortcutEvents
+              : const <CharacterShortcutEvent>[],
+          commandShortcutEvents: widget.editable
+              ? _instanceCommandShortcutEvents
+              : const <CommandShortcutEvent>[],
+          shrinkWrap: !widget.editable,
+          disableScrollService: !widget.editable,
+          disableKeyboardService: !widget.editable,
+          disableSelectionService: !widget.editable,
+          disableAutoScroll: !widget.editable,
+          autoFocus: shouldAutoFocusOnMount,
+          focusedSelection: mountFocusedSelection,
+          editable: widget.editable,
+        );
+
+        // AppFlowy Editor 6.2.0 does not mount a native selection toolbar in
+        // mobile Edit mode. Wrap only editable mobile sessions in the opt-in
+        // MobileFloatingToolbar, keyed by (editorState, scrollController) so
+        // switching notes disposes and recreates state cleanly (avoiding the
+        // upstream didUpdateWidget listener leak on oldEditorState).
+        if (widget.editable && _isMobilePlatform) {
+          rawEditor = MobileFloatingToolbar(
+            key: ValueKey<(EditorState, EditorScrollController)>(
+              (widget.editorState, _editorScrollController),
+            ),
             editorState: widget.editorState,
             editorScrollController: _editorScrollController,
-            editorStyle: editorStyle,
-            blockComponentBuilders: builders,
-            characterShortcutEvents: widget.editable
-                ? _editableCharacterShortcutEvents
-                : const <CharacterShortcutEvent>[],
-            commandShortcutEvents: widget.editable
-                ? _instanceCommandShortcutEvents
-                : const <CommandShortcutEvent>[],
-            shrinkWrap: !widget.editable,
-            disableScrollService: !widget.editable,
-            disableKeyboardService: !widget.editable,
-            disableSelectionService: !widget.editable,
-            disableAutoScroll: !widget.editable,
-            autoFocus: shouldAutoFocusOnMount,
-            focusedSelection: mountFocusedSelection,
-            editable: widget.editable,
-          ),
+            floatingToolbarHeight: _DaywellMobileClipboardToolbar.toolbarHeight,
+            toolbarBuilder: (
+              BuildContext overlayContext,
+              Offset anchor,
+              VoidCallback closeToolbar,
+            ) {
+              return _DaywellMobileClipboardToolbar(
+                editorState: widget.editorState,
+                anchor: anchor,
+                onClose: closeToolbar,
+              );
+            },
+            child: rawEditor,
+          );
+        }
+
+        final Widget paddedEditor = Padding(
+          padding: verticalOuterPadding,
+          child: rawEditor,
         );
 
         final Widget constrainedEditor = unboundedReadHost
@@ -4228,3 +4346,253 @@ class _RenderDaywellReadContentSizeObserver extends RenderProxyBox {
     });
   }
 }
+
+/// Lightweight, non-focus-stealing floating clipboard toolbar for Android/iOS
+/// Edit mode, hosted inside AppFlowy's [MobileFloatingToolbar] overlay entry.
+class _DaywellMobileClipboardToolbar extends StatelessWidget {
+  static const Key toolbarKey = Key('daywell_mobile_clipboard_toolbar');
+  static const double toolbarHeight = 48.0;
+  static const double _edgePadding = SharedDesignTokens.spacingSm;
+  static const double _fallbackLineHeight = 24.0;
+
+  final EditorState editorState;
+  final Offset anchor;
+  final VoidCallback onClose;
+
+  const _DaywellMobileClipboardToolbar({
+    required this.editorState,
+    required this.anchor,
+    required this.onClose,
+  });
+
+  static bool _hasNonEmptyTextSelection(EditorState editorState) {
+    if (editorState.isDisposed) return false;
+    final Selection? selection = editorState.selection?.normalized;
+    if (selection == null || selection.isCollapsed) return false;
+    return editorState.getTextInSelection(selection).join('\n').isNotEmpty;
+  }
+
+  void _handleCopy() {
+    if (!_hasNonEmptyTextSelection(editorState)) return;
+    copyCommand.execute(editorState);
+    onClose();
+  }
+
+  void _handleCut() {
+    if (!_hasNonEmptyTextSelection(editorState)) return;
+    cutCommand.execute(editorState);
+    onClose();
+  }
+
+  void _handlePaste() {
+    if (editorState.isDisposed || editorState.selection == null) return;
+    onClose();
+    unawaited(_pasteSafely(editorState));
+  }
+
+  static Future<void> _pasteSafely(EditorState editorState) async {
+    try {
+      final AppFlowyClipboardData data = await AppFlowyClipboard.getData();
+      final bool hasHtml = data.html != null && data.html!.isNotEmpty;
+      final bool hasText = data.text != null && data.text!.isNotEmpty;
+      if (!hasHtml && !hasText) return;
+      if (editorState.isDisposed || editorState.selection == null) return;
+      pasteCommand.execute(editorState);
+    } catch (_) {
+      // Ignore platform clipboard access failures safely without mutating.
+    }
+  }
+
+  void _handleSelectAll() {
+    if (editorState.isDisposed || editorState.document.root.children.isEmpty) {
+      return;
+    }
+    selectAllCommand.execute(editorState);
+    final Selection? updated = editorState.selection;
+    if (updated == null || updated.isCollapsed) {
+      onClose();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (editorState.isDisposed || editorState.selection == null) {
+      return const SizedBox.shrink();
+    }
+
+    final ThemeData theme = Theme.of(context);
+    final ColorScheme colorScheme = theme.colorScheme;
+    final DaywellSemanticColors semantic = context.daywellColors;
+    final MediaQueryData mediaQuery = MediaQuery.of(context);
+
+    final bool canCopyOrCut = _hasNonEmptyTextSelection(editorState);
+    final bool canSelectAll = editorState.document.root.children.isNotEmpty;
+
+    double lineBottom = anchor.dy + _fallbackLineHeight;
+    final List<Rect> rects = editorState.selectionRects();
+    for (final Rect rect in rects) {
+      if ((rect.top - anchor.dy).abs() < 1.0 && rect.bottom > anchor.dy) {
+        lineBottom = rect.bottom;
+        break;
+      }
+    }
+
+    final double padLeft = mediaQuery.padding.left + _edgePadding;
+    final double padTop = mediaQuery.padding.top + _edgePadding;
+    final double padRight = mediaQuery.padding.right + _edgePadding;
+    final double padBottom = math.max(
+          mediaQuery.padding.bottom,
+          mediaQuery.viewInsets.bottom,
+        ) +
+        _edgePadding;
+
+    final Offset localAnchorAbove = Offset(
+      anchor.dx - padLeft,
+      anchor.dy - _edgePadding - padTop,
+    );
+    final Offset localAnchorBelow = Offset(
+      anchor.dx - padLeft,
+      lineBottom + _edgePadding - padTop,
+    );
+
+    final BorderRadius radius = BorderRadius.circular(
+      SharedDesignTokens.radiusMd,
+    );
+
+    return Padding(
+      padding: EdgeInsets.fromLTRB(padLeft, padTop, padRight, padBottom),
+      child: CustomSingleChildLayout(
+        delegate: TextSelectionToolbarLayoutDelegate(
+          anchorAbove: localAnchorAbove,
+          anchorBelow: localAnchorBelow,
+        ),
+        child: Focus(
+          canRequestFocus: false,
+          descendantsAreFocusable: false,
+          child: Semantics(
+            key: toolbarKey,
+            container: true,
+            label: 'Text selection actions',
+            child: Material(
+              color: semantic.elevated,
+              elevation: 4,
+              shadowColor: colorScheme.shadow.withValues(alpha: 0.24),
+              shape: RoundedRectangleBorder(
+                borderRadius: radius,
+                side: BorderSide(color: semantic.border),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: SizedBox(
+                height: toolbarHeight,
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: <Widget>[
+                      _DaywellMobileClipboardButton(
+                        label: 'Copy',
+                        enabled: canCopyOrCut,
+                        onPressed: _handleCopy,
+                      ),
+                      SizedBox(
+                        height: 24.0,
+                        child: VerticalDivider(
+                          width: 1,
+                          thickness: 1,
+                          color: semantic.divider,
+                        ),
+                      ),
+                      _DaywellMobileClipboardButton(
+                        label: 'Cut',
+                        enabled: canCopyOrCut,
+                        onPressed: _handleCut,
+                      ),
+                      SizedBox(
+                        height: 24.0,
+                        child: VerticalDivider(
+                          width: 1,
+                          thickness: 1,
+                          color: semantic.divider,
+                        ),
+                      ),
+                      _DaywellMobileClipboardButton(
+                        label: 'Paste',
+                        enabled: true,
+                        onPressed: _handlePaste,
+                      ),
+                      SizedBox(
+                        height: 24.0,
+                        child: VerticalDivider(
+                          width: 1,
+                          thickness: 1,
+                          color: semantic.divider,
+                        ),
+                      ),
+                      _DaywellMobileClipboardButton(
+                        label: 'Select all',
+                        enabled: canSelectAll,
+                        onPressed: _handleSelectAll,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _DaywellMobileClipboardButton extends StatelessWidget {
+  final String label;
+  final bool enabled;
+  final VoidCallback onPressed;
+
+  const _DaywellMobileClipboardButton({
+    required this.label,
+    required this.enabled,
+    required this.onPressed,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final DaywellSemanticColors semantic = context.daywellColors;
+    final TextStyle baseStyle = Theme.of(context).textTheme.labelLarge ??
+        const TextStyle(fontSize: 14, fontWeight: FontWeight.w500);
+
+    return Semantics(
+      button: true,
+      enabled: enabled,
+      label: label,
+      child: InkWell(
+        canRequestFocus: false,
+        onTap: enabled ? onPressed : null,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(
+            minWidth: 48.0,
+            minHeight: _DaywellMobileClipboardToolbar.toolbarHeight,
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: SharedDesignTokens.spacingCompact,
+            ),
+            child: Center(
+              child: Text(
+                label,
+                maxLines: 1,
+                softWrap: false,
+                style: baseStyle.copyWith(
+                  color: enabled ? semantic.textPrimary : semantic.textDisabled,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
