@@ -648,8 +648,7 @@ class DriftNotesRepository implements INotesRepository, INotesFolderRepository {
       }
 
       final now = EthiopiaClock.nowUtc();
-      await (_db.update(_db.notes)
-            ..where((tbl) => tbl.id.equals(cleanNoteId)))
+      await (_db.update(_db.notes)..where((tbl) => tbl.id.equals(cleanNoteId)))
           .write(
         NotesCompanion(
           folderId: Value(folderRow.id),

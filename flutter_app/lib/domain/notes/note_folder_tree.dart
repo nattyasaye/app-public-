@@ -254,18 +254,17 @@ class NoteFolderTree {
       final frame = stack.removeLast();
       if (!visited.add(frame.folder.id)) continue;
 
-      final children = (adj.childrenByParent[frame.folder.id] ??
-              const <NoteFolderEntity>[])
-          .where((c) => !visited.contains(c.id))
-          .toList(growable: false);
+      final children =
+          (adj.childrenByParent[frame.folder.id] ?? const <NoteFolderEntity>[])
+              .where((c) => !visited.contains(c.id))
+              .toList(growable: false);
 
       flattened.add(
         FlattenedNoteFolder(
           folder: frame.folder,
           depth: frame.depth,
           hasChildren: children.isNotEmpty,
-          breadcrumbNames:
-              List<String>.unmodifiable(frame.breadcrumbNames),
+          breadcrumbNames: List<String>.unmodifiable(frame.breadcrumbNames),
           ancestorIds: List<String>.unmodifiable(frame.ancestorIds),
         ),
       );
