@@ -155,6 +155,7 @@ void main() {
       selection,
       reason: SelectionUpdateReason.uiEvent,
     );
+    tester.binding.scheduleFrame();
     await tester.pump();
     await pending;
     await tester.pump();
@@ -411,10 +412,7 @@ void main() {
           startOffset: 0,
           endOffset: 5,
         );
-        await noteA.updateSelectionWithReason(
-          selA,
-          reason: SelectionUpdateReason.uiEvent,
-        );
+        await setSelection(tester, noteA, selA);
         final DaywellEditorSelectionSnapshot snapshotA =
             DaywellEditorSelectionSnapshot.capture(noteA);
 
@@ -438,10 +436,7 @@ void main() {
         final Transaction tx = noteA.transaction;
         tx.deleteText(noteA.document.nodeAtPath(<int>[0])!, 4, 11);
         await noteA.apply(tx);
-        await noteA.updateSelectionWithReason(
-          null,
-          reason: SelectionUpdateReason.uiEvent,
-        );
+        await setSelection(tester, noteA, null);
         final bool restoredOutOfBounds =
             await staleLengthSnapshot.restoreIfCleared(noteA);
         expect(restoredOutOfBounds, isFalse);

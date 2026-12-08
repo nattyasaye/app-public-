@@ -105,6 +105,7 @@ void main() {
       selection,
       reason: reason,
     );
+    tester.binding.scheduleFrame();
     await tester.pump();
     await pending;
     await tester.pump();

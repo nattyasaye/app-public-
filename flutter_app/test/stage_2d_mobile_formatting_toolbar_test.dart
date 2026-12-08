@@ -462,6 +462,7 @@ void main() {
           Selection.collapsed(Position(path: <int>[0], offset: 3)),
           reason: SelectionUpdateReason.uiEvent,
         );
+        tester.binding.scheduleFrame();
         await tester.pump();
         await selHeading;
         await tester.pumpWidget(
@@ -518,10 +519,13 @@ void main() {
         expect(converted.delta!.toPlainText(), 'Heading line');
 
         // Bulleted list remains untouched even if convertSelectionToParagraph runs.
-        await editorState.updateSelectionWithReason(
+        final Future<void> selBullet = editorState.updateSelectionWithReason(
           Selection.collapsed(Position(path: <int>[1], offset: 2)),
           reason: SelectionUpdateReason.uiEvent,
         );
+        tester.binding.scheduleFrame();
+        await tester.pump();
+        await selBullet;
         await DaywellAppFlowyEditorCommands.convertSelectionToParagraph(
           editorState,
         );
@@ -664,6 +668,7 @@ void main() {
           range,
           reason: SelectionUpdateReason.uiEvent,
         );
+        tester.binding.scheduleFrame();
         await tester.pump();
         await selUpdate;
         await tester.pump();
