@@ -666,9 +666,6 @@ void main() {
         String? openedSettingsChannel;
 
         final db = AppDatabase(NativeDatabase.memory());
-        await db.ensureInitialized();
-        addTearDown(db.close);
-
         final service = LocalNotificationService(
           diagnosticsOverride: () async => currentDiag,
           requestPermissionOverride: () async {
@@ -686,15 +683,24 @@ void main() {
             return true;
           },
         );
-        addTearDown(service.dispose);
-
         final controller = NotificationsController(
           notificationService: service,
           readAppSetting: db.readAppSetting,
           writeAppSetting: db.writeAppSetting,
         );
-        addTearDown(controller.dispose);
-        await controller.loadAll();
+        addTearDown(() async {
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.pump();
+          controller.dispose();
+          service.dispose();
+          await tester.runAsync(
+            () => db.close().timeout(const Duration(seconds: 10)),
+          );
+        });
+        await tester.runAsync(() async {
+          await db.ensureInitialized();
+          await controller.loadAll();
+        });
 
         await tester.pumpWidget(
           MaterialApp(
