@@ -565,8 +565,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(editorState.selection, boldRange);
-        final Delta delta =
-            editorState.document.nodeAtPath(<int>[0])!.delta!;
+        final Delta delta = editorState.document.nodeAtPath(<int>[0])!.delta!;
         final bool hasBoldSpan = delta.whereType<TextInsert>().any(
               (TextInsert op) =>
                   op.text == 'bold' &&

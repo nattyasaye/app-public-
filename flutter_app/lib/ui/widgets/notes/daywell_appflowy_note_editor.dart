@@ -1458,20 +1458,20 @@ class _DaywellAppFlowyNoteEditorState extends State<DaywellAppFlowyNoteEditor> {
           );
         }
       } else {
-      final isStruck =
-          text.attributes?[BuiltInAttributeKey.strikethrough] == true;
-      final linkStyle = baseStyle.copyWith(
-        color: colorScheme.primary,
-        decoration: isStruck
-            ? TextDecoration.combine(
-                const <TextDecoration>[
-                  TextDecoration.underline,
-                  TextDecoration.lineThrough,
-                ],
-              )
-            : TextDecoration.underline,
-        decorationColor: colorScheme.primary,
-      );
+        final isStruck =
+            text.attributes?[BuiltInAttributeKey.strikethrough] == true;
+        final linkStyle = baseStyle.copyWith(
+          color: colorScheme.primary,
+          decoration: isStruck
+              ? TextDecoration.combine(
+                  const <TextDecoration>[
+                    TextDecoration.underline,
+                    TextDecoration.lineThrough,
+                  ],
+                )
+              : TextDecoration.underline,
+          decorationColor: colorScheme.primary,
+        );
         return TextSpan(
           text: after.text ?? text.text,
           style: linkStyle,
@@ -2127,8 +2127,7 @@ class DaywellAppFlowyEditorCommands {
 
     final targets = _collectSelectedBlockNodes(editorState.document, selection)
         .where(
-          (Node n) =>
-              n.type == HeadingBlockKeys.type && !_isInsideTableCell(n),
+          (Node n) => n.type == HeadingBlockKeys.type && !_isInsideTableCell(n),
         )
         .toList();
     if (targets.isEmpty) return;
@@ -4596,4 +4595,3 @@ class _DaywellMobileClipboardButton extends StatelessWidget {
     );
   }
 }
-
