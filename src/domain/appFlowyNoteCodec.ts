@@ -49,7 +49,7 @@ function hasControlChars(value: string): boolean {
 function sanitizeMarkdownUrl(rawUrl: unknown): string | null {
   if (typeof rawUrl !== 'string') return null;
   const trimmed = rawUrl.trim();
-  if (!trimmed || hasControlChars(trimmed) || /\s/.test(trimmed)) {
+  if (!trimmed || hasControlChars(trimmed) || /\s/.test(trimmed) || /[\\<>"']/.test(trimmed)) {
     return null;
   }
   if (trimmed.startsWith('//')) {
@@ -72,6 +72,20 @@ function sanitizeMarkdownUrl(rawUrl: unknown): string | null {
     const delimMatch = AUTHORITY_DELIM_RE.exec(rest);
     const authority = delimMatch ? rest.slice(0, delimMatch.index) : rest;
     if (!authority || authority.startsWith('@')) {
+      return null;
+    }
+    try {
+      const parsed = new URL(trimmed);
+      if ((parsed.protocol !== 'http:' && parsed.protocol !== 'https:') || !parsed.hostname) {
+        return null;
+      }
+      if (parsed.port) {
+        const portNum = Number(parsed.port);
+        if (!Number.isInteger(portNum) || portNum < 1 || portNum > 65535) {
+          return null;
+        }
+      }
+    } catch {
       return null;
     }
     return trimmed;

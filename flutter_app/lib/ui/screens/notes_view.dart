@@ -4164,8 +4164,10 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
     if (!mounted || _isDisposed) return;
     final verified = NoteDocumentCodec.sanitizeUrl(safeUrl);
     if (verified == null) return;
-    ScaffoldMessenger.of(context).clearSnackBars();
-    ScaffoldMessenger.of(context).showSnackBar(
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    if (messenger == null) return;
+    messenger.clearSnackBars();
+    messenger.showSnackBar(
       SnackBar(
         content: Text('External link: $verified'),
         action: SnackBarAction(

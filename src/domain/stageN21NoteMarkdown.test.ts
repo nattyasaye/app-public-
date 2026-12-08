@@ -144,6 +144,32 @@ describe('Stage N2.1 — Lightweight Markdown Parser & Preview Renderer', () => 
         `URL sanitization mismatch for "${testCase.url}"`
       );
     }
+
+    const malformedOrRelative = [
+      'https://:80',
+      'https://user@',
+      'https://user:pass@',
+      'https://example.com:notaport',
+      'https://example.com:99999',
+      'https://[invalid',
+      'https://example.com\\backslash',
+      'https://example.com"quote',
+      'https://example.com<tag>',
+      '/relative/path',
+      './local.html',
+      '../parent',
+      'example.com/no-scheme',
+      'tel:+251911000000',
+      'ftp://example.com/file.zip',
+      'blob:https://example.com/id',
+    ];
+    for (const bad of malformedOrRelative) {
+      assert.equal(
+        sanitizeMarkdownUrl(bad),
+        null,
+        `Expected malformed/relative URL "${bad}" to be rejected`
+      );
+    }
   });
 
   it('supports every required syntax category, multiline paragraphs, blank lines, and non-mutation', () => {

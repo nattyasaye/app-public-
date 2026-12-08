@@ -11,6 +11,7 @@ import {
   NoteMarkdownBlock,
   NoteMarkdownInline,
   parseNoteMarkdown,
+  sanitizeMarkdownUrl,
 } from '../../domain/noteMarkdown';
 import {
   NoteLinkCandidateShape,
@@ -175,11 +176,15 @@ function renderInlineNodes(
             {node.code}
           </code>
         );
-      case 'link':
+      case 'link': {
+        const safeUrl = sanitizeMarkdownUrl(node.url);
+        if (!safeUrl) {
+          return <React.Fragment key={key}>{node.label}</React.Fragment>;
+        }
         return (
           <a
             key={key}
-            href={node.url}
+            href={safeUrl}
             target="_blank"
             rel="noopener noreferrer nofollow"
             className="text-[var(--dw-primary)] underline underline-offset-2 hover:opacity-80 break-words"
@@ -187,6 +192,7 @@ function renderInlineNodes(
             {node.label}
           </a>
         );
+      }
       case 'internalLink':
         return renderInternalLinkNode(node.targetTitle, key, ctx);
     }

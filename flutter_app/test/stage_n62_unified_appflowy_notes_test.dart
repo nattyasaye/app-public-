@@ -724,5 +724,152 @@ void main() {
         }
       },
     );
+
+    testWidgets(
+      '7. Raw image block nodes route to unsupported-block fallback, preserve node data, keep supported blocks rendering, and preserve Markdown image fallback',
+      (WidgetTester tester) async {
+        final rawImageDocJson = jsonEncode(<String, dynamic>{
+          'document': <String, dynamic>{
+            'type': 'page',
+            'children': <Map<String, dynamic>>[
+              <String, dynamic>{
+                'type': 'heading',
+                'data': <String, dynamic>{
+                  'level': 2,
+                  'delta': <Map<String, dynamic>>[
+                    <String, dynamic>{'insert': 'Image Contract Heading'},
+                  ],
+                },
+              },
+              <String, dynamic>{
+                'type': 'paragraph',
+                'data': <String, dynamic>{
+                  'delta': <Map<String, dynamic>>[
+                    <String, dynamic>{'insert': 'Supported body paragraph'},
+                  ],
+                },
+              },
+              <String, dynamic>{
+                'type': 'todo_list',
+                'data': <String, dynamic>{
+                  'checked': false,
+                  'delta': <Map<String, dynamic>>[
+                    <String, dynamic>{'insert': 'Supported checklist item'},
+                  ],
+                },
+              },
+              <String, dynamic>{
+                'type': ImageBlockKeys.type,
+                'data': <String, dynamic>{
+                  'url': 'https://example.org/photo.png',
+                  'width': 320,
+                  'alt': 'Offline test image',
+                },
+              },
+            ],
+          },
+        });
+
+        final inspection = NoteDocumentCodec.inspectContent(rawImageDocJson);
+        expect(inspection.unsupportedNodeTypes, contains(ImageBlockKeys.type));
+
+        final repo = _N62InMemoryNotesRepository();
+        repo.seed(
+          NoteEntity(
+            id: 'note-raw-image',
+            title: 'Raw Image Block Note',
+            content: rawImageDocJson,
+            category: 'general',
+          ),
+        );
+        final controller = NotesController(repository: repo);
+        addTearDown(controller.dispose);
+        await controller.loadNotes();
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: DaywellTheme.light,
+            home: NotesView(controller: controller),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('Raw Image Block Note'));
+        await tester.pumpAndSettle();
+
+        final editor = tester.widget<AppFlowyEditor>(
+          find.byType(AppFlowyEditor),
+        );
+        final imageBuilder = editor.blockComponentBuilders[ImageBlockKeys.type];
+        expect(imageBuilder, isNotNull);
+        expect(imageBuilder, isNot(isA<ImageBlockComponentBuilder>()));
+        expect(
+          identical(
+            imageBuilder,
+            standardBlockComponentBuilderMap[ImageBlockKeys.type],
+          ),
+          isFalse,
+        );
+        expect(find.byType(Image), findsNothing);
+
+        expect(
+          find.text('Unsupported note formatting preserved'),
+          findsOneWidget,
+        );
+        expect(find.text('Unsupported block (image)'), findsOneWidget);
+        expect(
+          find.text('Content preserved in note storage.'),
+          findsOneWidget,
+        );
+
+        // Supported sibling blocks continue to render normally.
+        expect(
+          find.text('Image Contract Heading', findRichText: true),
+          findsOneWidget,
+        );
+        expect(
+          find.text('Supported body paragraph', findRichText: true),
+          findsOneWidget,
+        );
+        expect(
+          find.text('Supported checklist item', findRichText: true),
+          findsOneWidget,
+        );
+
+        // Editing title preserves the raw image node payload in storage.
+        await tester.enterText(
+          find.widgetWithText(TextField, 'Raw Image Block Note'),
+          'Raw Image Block Edited',
+        );
+        await tester.pump(const Duration(milliseconds: 650));
+        await tester.pumpAndSettle();
+
+        final saved = repo.store['note-raw-image']?.content ?? '';
+        expect(saved, contains('"type":"image"'));
+        expect(saved, contains('https://example.org/photo.png'));
+        expect(saved, contains('"width":320'));
+        expect(saved, contains('Offline test image'));
+
+        // Direct buildBlockComponentBuilders map also excludes built-in image renderer.
+        final directBuilders = DaywellAppFlowyTheme.buildBlockComponentBuilders(
+          tester.element(find.byType(AppFlowyEditor)),
+        );
+        expect(
+          directBuilders[ImageBlockKeys.type],
+          isNot(isA<ImageBlockComponentBuilder>()),
+        );
+
+        // Existing Markdown image fallback remains literal paragraph text.
+        const markdownWithImage =
+            'Before\n\n![Alt label](https://example.org/banner.png)\n\nAfter';
+        final decodedFromMd = NoteDocumentCodec.fromMarkdown(markdownWithImage);
+        expect(decodedFromMd, isNot(contains('"type":"image"')));
+        expect(
+          NoteDocumentCodec.toPlainText(decodedFromMd),
+          contains('![Alt label](https://example.org/banner.png)'),
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
 }

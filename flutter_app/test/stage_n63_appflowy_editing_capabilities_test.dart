@@ -866,5 +866,992 @@ void main() {
         expect(tester.takeException(), isNull);
       },
     );
+
+    testWidgets(
+      '8. Heading keyboard shortcuts (H1-H3, Body, #..######) are consistent with toolbar, preserve text/selection, clamp H4-H6 to H3, and avoid duplicate handlers',
+      (WidgetTester tester) async {
+        final doc = Document.blank()
+          ..insert(<int>[0], <Node>[
+            paragraphNode(text: 'Target heading line'),
+            paragraphNode(text: 'Ordinary sibling paragraph'),
+          ]);
+        final editorState = EditorState(document: doc);
+        addTearDown(editorState.dispose);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: DaywellTheme.light,
+            home: Scaffold(
+              body: DaywellAppFlowyNoteEditor(
+                editorState: editorState,
+                editable: true,
+                viewportHeight: 420,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final editorFirst = tester.widget<AppFlowyEditor>(
+          find.byType(AppFlowyEditor),
+        );
+        final cmdEvents = editorFirst.commandShortcutEvents;
+        final charEvents = editorFirst.characterShortcutEvents;
+
+        // No duplicate heading command handlers or formatSignToHeading entries.
+        for (final key in const <String>[
+          'toggle into Heading 1',
+          'toggle into Heading 2',
+          'toggle into Heading 3',
+          'toggle Body',
+        ]) {
+          expect(
+            cmdEvents.where((CommandShortcutEvent e) => e.key == key).length,
+            1,
+            reason: 'Expected exactly one handler for "$key"',
+          );
+        }
+        expect(
+          charEvents
+              .where(
+                (CharacterShortcutEvent e) => e.key == formatSignToHeading.key,
+              )
+              .length,
+          1,
+        );
+
+        // Existing standard commands (undo/redo and all other non-replaced
+        // commands) remain registered.
+        expect(
+          cmdEvents.any((CommandShortcutEvent e) => e.key == undoCommand.key),
+          isTrue,
+        );
+        expect(
+          cmdEvents.any((CommandShortcutEvent e) => e.key == redoCommand.key),
+          isTrue,
+        );
+        const replacedKeys = <String>{
+          'toggle into Heading 1',
+          'toggle into Heading 2',
+          'toggle into Heading 3',
+          'toggle Body',
+          showLinkMenuCommand.key,
+        };
+        for (final std in standardCommandShortcutEvents) {
+          if (replacedKeys.contains(std.key)) continue;
+          expect(
+            cmdEvents.any((CommandShortcutEvent e) => e.key == std.key),
+            isTrue,
+            reason:
+                'Expected standard command "${std.key}" to remain registered',
+          );
+        }
+
+        // Conflicting legacy Shift-based aliases must NOT be registered.
+        List<String> splitTokens(String? raw) => (raw ?? '')
+            .split(',')
+            .map((String s) => s.trim().toLowerCase())
+            .where((String s) => s.isNotEmpty)
+            .toList();
+
+        final allNonMacTokens = cmdEvents
+            .expand((CommandShortcutEvent e) => splitTokens(e.command))
+            .toList();
+        final allMacTokens = cmdEvents
+            .expand((CommandShortcutEvent e) => splitTokens(e.macOSCommand))
+            .toList();
+        for (final forbidden in const <String>[
+          'ctrl+shift+t',
+          'ctrl+shift+g',
+          'ctrl+shift+j',
+          'ctrl+shift+b',
+        ]) {
+          expect(
+            allNonMacTokens,
+            isNot(contains(forbidden)),
+            reason: 'Conflicting legacy alias "$forbidden" must be removed',
+          );
+        }
+        for (final forbidden in const <String>[
+          'cmd+shift+t',
+          'cmd+shift+g',
+          'cmd+shift+j',
+          'cmd+shift+b',
+        ]) {
+          expect(
+            allMacTokens,
+            isNot(contains(forbidden)),
+            reason: 'Conflicting legacy alias "$forbidden" must be removed',
+          );
+        }
+
+        // Each primary shortcut has exactly one active handler.
+        for (final token in const <String>[
+          'ctrl+alt+1',
+          'ctrl+alt+2',
+          'ctrl+alt+3',
+          'ctrl+alt+0',
+        ]) {
+          expect(
+            allNonMacTokens.where((String t) => t == token).length,
+            1,
+            reason: 'Expected exactly one active handler for "$token"',
+          );
+        }
+        for (final token in const <String>[
+          'cmd+alt+1',
+          'cmd+alt+2',
+          'cmd+alt+3',
+          'cmd+alt+0',
+        ]) {
+          expect(
+            allMacTokens.where((String t) => t == token).length,
+            1,
+            reason: 'Expected exactly one active handler for "$token"',
+          );
+        }
+
+        // Rebuilding editor reuses identical unmodifiable shortcut lists.
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: DaywellTheme.light,
+            home: Scaffold(
+              body: DaywellAppFlowyNoteEditor(
+                editorState: editorState,
+                editable: true,
+                viewportHeight: 460,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final editorSecond = tester.widget<AppFlowyEditor>(
+          find.byType(AppFlowyEditor),
+        );
+        expect(
+          identical(
+            editorFirst.commandShortcutEvents,
+            editorSecond.commandShortcutEvents,
+          ),
+          isTrue,
+        );
+        expect(
+          identical(
+            editorFirst.characterShortcutEvents,
+            editorSecond.characterShortcutEvents,
+          ),
+          isTrue,
+        );
+
+        CommandShortcutEvent findCmd(String key) =>
+            cmdEvents.firstWhere((CommandShortcutEvent e) => e.key == key);
+
+        // No selection -> returns ignored without mutating ordinary text.
+        editorState.selection = null;
+        expect(
+          findCmd('toggle into Heading 1').handler(editorState),
+          KeyEventResult.ignored,
+        );
+        expect(
+          editorState.document.nodeAtPath(<int>[0])?.type,
+          ParagraphBlockKeys.type,
+        );
+
+        // Verify H1, H2, H3 exact bindings & behavior preserve text, selection, and sibling.
+        final midSelection = Selection.collapsed(
+          Position(path: <int>[0], offset: 6),
+        );
+        editorState.selection = midSelection;
+
+        for (final entry in const <(String, int, String, String)>[
+          ('toggle into Heading 1', 1, 'ctrl+alt+1', 'cmd+alt+1'),
+          ('toggle into Heading 2', 2, 'ctrl+alt+2', 'cmd+alt+2'),
+          ('toggle into Heading 3', 3, 'ctrl+alt+3', 'cmd+alt+3'),
+        ]) {
+          final cmd = findCmd(entry.$1);
+          expect(cmd.command, entry.$3);
+          expect(cmd.macOSCommand, entry.$4);
+          expect(cmd.handler(editorState), KeyEventResult.handled);
+          await tester.pumpAndSettle();
+
+          final node = editorState.document.nodeAtPath(<int>[0])!;
+          expect(node.type, HeadingBlockKeys.type);
+          expect(node.attributes[HeadingBlockKeys.level], entry.$2);
+          expect(node.delta?.toPlainText(), 'Target heading line');
+          expect(editorState.selection, midSelection);
+
+          final snap = DaywellAppFlowyEditorCommands.inspectSelection(
+            editorState,
+          );
+          expect(snap.heading1, entry.$2 == 1);
+          expect(snap.heading2, entry.$2 == 2);
+          expect(snap.heading3, entry.$2 == 3);
+        }
+
+        // Body shortcut (Ctrl/Cmd+Alt+0) converts back to paragraph with no stale level attr.
+        final bodyCmd = findCmd('toggle Body');
+        expect(bodyCmd.command, 'ctrl+alt+0');
+        expect(bodyCmd.macOSCommand, 'cmd+alt+0');
+        expect(bodyCmd.handler(editorState), KeyEventResult.handled);
+        await tester.pumpAndSettle();
+
+        final reverted = editorState.document.nodeAtPath(<int>[0])!;
+        expect(reverted.type, ParagraphBlockKeys.type);
+        expect(reverted.attributes.containsKey(HeadingBlockKeys.level), isFalse);
+        expect(reverted.delta?.toPlainText(), 'Target heading line');
+        expect(editorState.selection, midSelection);
+        expect(
+          editorState.document.nodeAtPath(<int>[1])?.delta?.toPlainText(),
+          'Ordinary sibling paragraph',
+        );
+
+        // Calling Body on an already plain paragraph leaves text untouched.
+        expect(bodyCmd.handler(editorState), KeyEventResult.handled);
+        await tester.pumpAndSettle();
+        expect(
+          editorState.document.nodeAtPath(<int>[0])?.delta?.toPlainText(),
+          'Target heading line',
+        );
+
+        // Typing `#### ` character shortcut clamps H4-H6 to H3 cleanly.
+        final signEvent = charEvents.firstWhere(
+          (CharacterShortcutEvent e) => e.key == formatSignToHeading.key,
+        );
+        final tx = editorState.transaction;
+        tx.insertNode(<int>[2], paragraphNode(text: '####'));
+        tx.afterSelection = Selection.collapsed(
+          Position(path: <int>[2], offset: 4),
+        );
+        await editorState.apply(tx);
+
+        final handled = await signEvent.handler(editorState);
+        expect(handled, isTrue);
+        await tester.pumpAndSettle();
+        final clampedHeading = editorState.document.nodeAtPath(<int>[2])!;
+        expect(clampedHeading.type, HeadingBlockKeys.type);
+        expect(clampedHeading.attributes[HeadingBlockKeys.level], 3);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      '9. Body shortcut (convertSelectionToParagraph) converts H1-H3 headings only and leaves all other block types unchanged',
+      (WidgetTester tester) async {
+        final headingsDoc = Document.blank()
+          ..insert(<int>[0], <Node>[
+            headingNode(level: 1, delta: Delta()..insert('Heading One')),
+            headingNode(level: 2, delta: Delta()..insert('Heading Two')),
+            headingNode(level: 3, delta: Delta()..insert('Heading Three')),
+            paragraphNode(text: 'Surrounding sibling'),
+          ]);
+        final headingsState = EditorState(document: headingsDoc);
+        addTearDown(headingsState.dispose);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: DaywellTheme.light,
+            home: Scaffold(
+              body: DaywellAppFlowyNoteEditor(
+                editorState: headingsState,
+                editable: true,
+                viewportHeight: 420,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final bodyCmd = tester
+            .widget<AppFlowyEditor>(find.byType(AppFlowyEditor))
+            .commandShortcutEvents
+            .firstWhere((CommandShortcutEvent e) => e.key == 'toggle Body');
+
+        // 1. H1, H2, and H3 each convert cleanly to plain paragraph, removing
+        //    stale level attributes while preserving text, cursor offset, and
+        //    surrounding document content.
+        for (final entry in const <(int, String, int)>[
+          (0, 'Heading One', 4),
+          (1, 'Heading Two', 5),
+          (2, 'Heading Three', 6),
+        ]) {
+          final sel = Selection.collapsed(
+            Position(path: <int>[entry.$1], offset: entry.$3),
+          );
+          headingsState.selection = sel;
+          expect(bodyCmd.handler(headingsState), KeyEventResult.handled);
+          await tester.pumpAndSettle();
+
+          final node = headingsState.document.nodeAtPath(<int>[entry.$1])!;
+          expect(node.type, ParagraphBlockKeys.type);
+          expect(node.attributes.containsKey(HeadingBlockKeys.level), isFalse);
+          expect(node.delta?.toPlainText(), entry.$2);
+          expect(headingsState.selection, sel);
+        }
+        expect(
+          headingsState.document.nodeAtPath(<int>[3])?.delta?.toPlainText(),
+          'Surrounding sibling',
+        );
+
+        // 2. Non-heading block types (and table / table cell contents) remain
+        //    completely unchanged with no spurious undo entries.
+        final tableGrid = List<List<Node>>.generate(
+          2,
+          (_) => List<Node>.generate(2, (_) => paragraphNode()),
+        );
+        final nonHeadingDoc = Document.blank()
+          ..insert(<int>[0], <Node>[
+            paragraphNode(text: 'Plain paragraph'),
+            bulletedListNode(delta: Delta()..insert('Bullet item')),
+            numberedListNode(delta: Delta()..insert('Numbered item')),
+            todoListNode(checked: true, delta: Delta()..insert('Todo item')),
+            quoteNode(delta: Delta()..insert('Quoted thought')),
+            Node(
+              type: 'code',
+              attributes: <String, dynamic>{
+                blockComponentDelta: (Delta()..insert('final x = 1;')).toJson(),
+              },
+            ),
+            dividerNode(),
+            Node(
+              type: 'callout',
+              attributes: <String, dynamic>{
+                'icon': 'info',
+                blockComponentDelta: (Delta()..insert('Callout note')).toJson(),
+              },
+            ),
+            paragraphNode(text: 'Anchor for table'),
+            TableNode.fromList<Node>(tableGrid).node,
+          ]);
+        final nonHeadingState = EditorState(document: nonHeadingDoc);
+        addTearDown(nonHeadingState.dispose);
+        expect(nonHeadingState.undoManager.undoStack.isNonEmpty, isFalse);
+
+        final nonHeadingChecks = <(List<int>, String, String?)>[
+          (<int>[0], ParagraphBlockKeys.type, 'Plain paragraph'),
+          (<int>[1], BulletedListBlockKeys.type, 'Bullet item'),
+          (<int>[2], NumberedListBlockKeys.type, 'Numbered item'),
+          (<int>[3], TodoListBlockKeys.type, 'Todo item'),
+          (<int>[4], QuoteBlockKeys.type, 'Quoted thought'),
+          (<int>[5], 'code', 'final x = 1;'),
+          (<int>[6], DividerBlockKeys.type, null),
+          (<int>[7], 'callout', 'Callout note'),
+          (<int>[9], TableBlockKeys.type, null),
+        ];
+
+        for (final check in nonHeadingChecks) {
+          final path = check.$1;
+          final expectedType = check.$2;
+          final expectedText = check.$3;
+          nonHeadingState.selection = Selection.collapsed(
+            Position(path: path, offset: 0),
+          );
+          expect(bodyCmd.handler(nonHeadingState), KeyEventResult.handled);
+          await _pumpFrame(tester);
+
+          final after = nonHeadingState.document.nodeAtPath(path)!;
+          expect(
+            after.type,
+            expectedType,
+            reason: 'Body shortcut must not convert "$expectedType" block',
+          );
+          if (expectedText != null) {
+            expect(after.delta?.toPlainText(), expectedText);
+          }
+        }
+        // Todo checked attribute preserved and no undo entry pushed.
+        expect(
+          nonHeadingState.document
+              .nodeAtPath(<int>[3])!
+              .attributes[TodoListBlockKeys.checked],
+          isTrue,
+        );
+
+        // Table cell and its inner paragraph remain unchanged.
+        final tableNode = nonHeadingState.document.nodeAtPath(<int>[9])!;
+        expect(tableNode.type, TableBlockKeys.type);
+        final firstCell = tableNode.children.first;
+        expect(firstCell.type, TableCellBlockKeys.type);
+        final firstCellParagraph = firstCell.children.first;
+
+        for (final targetPath in <List<int>>[
+          firstCell.path,
+          firstCellParagraph.path,
+        ]) {
+          nonHeadingState.selection = Selection.collapsed(
+            Position(path: targetPath, offset: 0),
+          );
+          expect(bodyCmd.handler(nonHeadingState), KeyEventResult.handled);
+          await _pumpFrame(tester);
+        }
+        expect(
+          nonHeadingState.document.nodeAtPath(<int>[9])?.type,
+          TableBlockKeys.type,
+        );
+        expect(
+          nonHeadingState.document.nodeAtPath(firstCell.path)?.type,
+          TableCellBlockKeys.type,
+        );
+        expect(
+          nonHeadingState.document.nodeAtPath(firstCellParagraph.path)?.type,
+          ParagraphBlockKeys.type,
+        );
+        expect(nonHeadingState.undoManager.undoStack.isNonEmpty, isFalse);
+
+        // 3. Mixed multi-block selection converts only headings and leaves
+        //    interleaved bulleted list and quote blocks intact.
+        final mixedDoc = Document.blank()
+          ..insert(<int>[0], <Node>[
+            headingNode(level: 1, delta: Delta()..insert('Top H1')),
+            bulletedListNode(delta: Delta()..insert('Keep bullet')),
+            headingNode(level: 2, delta: Delta()..insert('Mid H2')),
+            quoteNode(delta: Delta()..insert('Keep quote')),
+          ]);
+        final mixedState = EditorState(document: mixedDoc);
+        addTearDown(mixedState.dispose);
+        mixedState.selection = Selection(
+          start: Position(path: <int>[0], offset: 0),
+          end: Position(path: <int>[3], offset: 4),
+        );
+        await DaywellAppFlowyEditorCommands.convertSelectionToParagraph(
+          mixedState,
+        );
+        expect(
+          mixedState.document.nodeAtPath(<int>[0])?.type,
+          ParagraphBlockKeys.type,
+        );
+        expect(
+          mixedState.document
+              .nodeAtPath(<int>[0])
+              ?.attributes
+              .containsKey(HeadingBlockKeys.level),
+          isFalse,
+        );
+        expect(
+          mixedState.document.nodeAtPath(<int>[1])?.type,
+          BulletedListBlockKeys.type,
+        );
+        expect(
+          mixedState.document.nodeAtPath(<int>[2])?.type,
+          ParagraphBlockKeys.type,
+        );
+        expect(
+          mixedState.document
+              .nodeAtPath(<int>[2])
+              ?.attributes
+              .containsKey(HeadingBlockKeys.level),
+          isFalse,
+        );
+        expect(
+          mixedState.document.nodeAtPath(<int>[3])?.type,
+          QuoteBlockKeys.type,
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      '10. External link safety enforces URL parsing on insertion and activation, blocks unsafe canonical docs and shortcuts, preserves internal links, and never crashes on rejected/failing activation',
+      (WidgetTester tester) async {
+        // 1. Valid HTTP, HTTPS, and mailto URLs pass validation.
+        for (final valid in const <String>[
+          'https://daywell.example/docs?q=1#top',
+          'http://example.com:8080/path',
+          '  https://example.org/trimmed  ',
+          'mailto:support@daywell.example',
+        ]) {
+          expect(
+            NoteDocumentCodec.sanitizeUrl(valid),
+            valid.trim(),
+            reason: 'Expected valid URL "$valid" to pass sanitizeUrl',
+          );
+        }
+
+        // 2. Dangerous schemes, malformed authorities/ports, and relative URLs fail closed.
+        for (final unsafe in const <String>[
+          'javascript:alert(1)',
+          'JaVaScRiPt:alert(1)',
+          'data:text/html,<script>alert(1)</script>',
+          'file:///etc/passwd',
+          'vbscript:msgbox(1)',
+          'tel:+251911000000',
+          'intent://scan/#Intent;end',
+          'ftp://example.com/archive.zip',
+          'blob:https://example.com/1234',
+          '/relative/path',
+          './local.html',
+          '../parent',
+          'example.com/no-scheme',
+          '//protocol-relative.example/phish',
+          'https://',
+          'https://:80',
+          'https://user@',
+          'https://user:pass@',
+          'https://example.com:notaport',
+          'https://example.com:99999',
+          'https://[invalid',
+          'https://example.com\\backslash',
+          'https://example.com"quote',
+          'https://example.com<tag>',
+          'mailto:',
+          'mailto:bad<x>@example.com',
+          '',
+          '   ',
+        ]) {
+          expect(
+            NoteDocumentCodec.sanitizeUrl(unsafe),
+            isNull,
+            reason: 'Expected unsafe/malformed URL "$unsafe" to be rejected',
+          );
+        }
+
+        // 3. Canonical document containing pre-existing unsafe, relative, malformed,
+        //    valid external links, and an internal note link.
+        final canonicalJson = jsonEncode(<String, dynamic>{
+          'document': <String, dynamic>{
+            'type': 'page',
+            'children': <Map<String, dynamic>>[
+              <String, dynamic>{
+                'type': 'paragraph',
+                'data': <String, dynamic>{
+                  'delta': <Map<String, dynamic>>[
+                    <String, dynamic>{
+                      'insert': 'Safe HTTPS',
+                      'attributes': <String, dynamic>{
+                        'href': 'https://daywell.example/safe',
+                      },
+                    },
+                    <String, dynamic>{'insert': ' | '},
+                    <String, dynamic>{
+                      'insert': 'Bad JS',
+                      'attributes': <String, dynamic>{
+                        'href': 'javascript:alert(1)',
+                      },
+                    },
+                    <String, dynamic>{'insert': ' | '},
+                    <String, dynamic>{
+                      'insert': 'Bad File',
+                      'attributes': <String, dynamic>{
+                        'href': 'file:///etc/passwd',
+                      },
+                    },
+                    <String, dynamic>{'insert': ' | '},
+                    <String, dynamic>{
+                      'insert': 'Bad Rel',
+                      'attributes': <String, dynamic>{
+                        'href': '/relative/secret',
+                      },
+                    },
+                    <String, dynamic>{'insert': ' | '},
+                    <String, dynamic>{
+                      'insert': 'Bad Port',
+                      'attributes': <String, dynamic>{
+                        'href': 'https://example.com:99999',
+                      },
+                    },
+                    <String, dynamic>{'insert': ' | '},
+                    <String, dynamic>{
+                      'insert': 'Internal Target',
+                      'attributes': <String, dynamic>{
+                        NoteDocumentCodec.internalLinkAttributeKey:
+                            'Internal Target',
+                      },
+                    },
+                  ],
+                },
+              },
+              <String, dynamic>{
+                'type': 'paragraph',
+                'data': <String, dynamic>{
+                  'delta': <Map<String, dynamic>>[
+                    <String, dynamic>{'insert': 'Surrounding body text'},
+                  ],
+                },
+              },
+            ],
+          },
+        });
+
+        final doc = DaywellAppFlowyDocumentAdapter.decodeDocument(canonicalJson);
+        final editorState = EditorState(document: doc);
+        addTearDown(editorState.dispose);
+
+        final openedUrls = <String>[];
+        var shouldThrowOnOpen = false;
+        final openedInternalTargets = <String>[];
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: DaywellTheme.light,
+            home: Scaffold(
+              body: DaywellAppFlowyNoteEditor(
+                editorState: editorState,
+                editable: true,
+                viewportHeight: 420,
+                onOpenExternalUrl: (String url) {
+                  if (shouldThrowOnOpen) {
+                    throw StateError('Simulated launcher failure');
+                  }
+                  openedUrls.add(url);
+                },
+                onOpenInternalNote: (NoteEntity note) {
+                  openedInternalTargets.add(note.title);
+                },
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final appFlowyWidget = tester.widget<AppFlowyEditor>(
+          find.byType(AppFlowyEditor),
+        );
+        final cmdEvents = appFlowyWidget.commandShortcutEvents;
+        final charEvents = appFlowyWidget.characterShortcutEvents;
+
+        // AppFlowy's unsanitized built-in showLinkMenuCommand must be removed.
+        expect(
+          cmdEvents.any(
+            (CommandShortcutEvent e) => e.key == showLinkMenuCommand.key,
+          ),
+          isFalse,
+        );
+
+        // openInlineLinkCommand and openLinksCommand must be replaced with
+        // Daywell's validated handlers (not calling AppFlowy's unsafe launcher).
+        final inlineOpenCmd = cmdEvents.firstWhere(
+          (CommandShortcutEvent e) => e.key == openInlineLinkCommand.key,
+        );
+        final multiOpenCmd = cmdEvents.firstWhere(
+          (CommandShortcutEvent e) => e.key == openLinksCommand.key,
+        );
+        expect(identical(inlineOpenCmd, openInlineLinkCommand), isFalse);
+        expect(identical(multiOpenCmd, openLinksCommand), isFalse);
+
+        final firstLineText =
+            editorState.document.nodeAtPath(<int>[0])!.delta!.toPlainText();
+
+        // Triggering openLinks across the entire paragraph activates ONLY the
+        // valid HTTPS link and ignores javascript:, file:, relative, and bad-port links.
+        editorState.selection = Selection(
+          start: Position(path: <int>[0], offset: 0),
+          end: Position(path: <int>[0], offset: firstLineText.length),
+        );
+        expect(multiOpenCmd.handler(editorState), KeyEventResult.handled);
+        expect(openedUrls, <String>['https://daywell.example/safe']);
+
+        // Triggering openInlineLink directly on an unsafe link activates nothing.
+        openedUrls.clear();
+        final badJsStart = firstLineText.indexOf('Bad JS');
+        editorState.selection = Selection(
+          start: Position(path: <int>[0], offset: badJsStart),
+          end: Position(path: <int>[0], offset: badJsStart + 'Bad JS'.length),
+        );
+        expect(inlineOpenCmd.handler(editorState), KeyEventResult.handled);
+        expect(openedUrls, isEmpty);
+
+        // A throwing external URL handler must not crash the editor.
+        shouldThrowOnOpen = true;
+        editorState.selection = Selection(
+          start: Position(path: <int>[0], offset: 0),
+          end: Position(path: <int>[0], offset: 'Safe HTTPS'.length),
+        );
+        expect(inlineOpenCmd.handler(editorState), KeyEventResult.handled);
+        expect(tester.takeException(), isNull);
+        shouldThrowOnOpen = false;
+
+        // Markdown link character shortcut `)` must NOT be AppFlowy's raw handler.
+        expect(
+          charEvents.any(
+            (CharacterShortcutEvent e) => identical(e, formatMarkdownLinkToLink),
+          ),
+          isFalse,
+        );
+        final linkCharEvent = charEvents.firstWhere(
+          (CharacterShortcutEvent e) =>
+              e.key == 'daywell_format_markdown_link_to_link',
+        );
+
+        // Typing `[Evil](javascript:alert(1)` + `)` is rejected; text stays plain.
+        final txUnsafe = editorState.transaction;
+        txUnsafe.insertNode(
+          <int>[2],
+          paragraphNode(text: '[Evil](javascript:alert(1)'),
+        );
+        txUnsafe.afterSelection = Selection.collapsed(
+          Position(path: <int>[2], offset: '[Evil](javascript:alert(1)'.length),
+        );
+        await editorState.apply(txUnsafe);
+        expect(await linkCharEvent.handler(editorState), isFalse);
+        final unsafeOps = editorState.document
+            .nodeAtPath(<int>[2])!
+            .delta!
+            .whereType<TextInsert>()
+            .toList();
+        expect(
+          unsafeOps.any(
+            (TextInsert op) => op.attributes?[BuiltInAttributeKey.href] != null,
+          ),
+          isFalse,
+        );
+
+        // Typing `[Good](https://daywell.example/ok` + `)` creates safe href and preserves label.
+        final txSafe = editorState.transaction;
+        txSafe.insertNode(
+          <int>[3],
+          paragraphNode(text: '[Good](https://daywell.example/ok'),
+        );
+        txSafe.afterSelection = Selection.collapsed(
+          Position(
+            path: <int>[3],
+            offset: '[Good](https://daywell.example/ok'.length,
+          ),
+        );
+        await editorState.apply(txSafe);
+        expect(await linkCharEvent.handler(editorState), isTrue);
+        final safeNode = editorState.document.nodeAtPath(<int>[3])!;
+        expect(safeNode.delta!.toPlainText(), 'Good');
+        expect(
+          safeNode.delta!
+              .whereType<TextInsert>()
+              .first
+              .attributes?[BuiltInAttributeKey.href],
+          'https://daywell.example/ok',
+        );
+
+        // setOrUpdateExternalLink rejects malformed/relative/unsafe URLs without mutating text.
+        editorState.selection = Selection(
+          start: Position(path: <int>[1], offset: 0),
+          end: Position(path: <int>[1], offset: 'Surrounding'.length),
+        );
+        expect(
+          await DaywellAppFlowyEditorCommands.setOrUpdateExternalLink(
+            editorState,
+            rawUrl: '/relative/path',
+            label: 'Changed',
+          ),
+          isFalse,
+        );
+        expect(
+          await DaywellAppFlowyEditorCommands.setOrUpdateExternalLink(
+            editorState,
+            rawUrl: 'https://:80',
+            label: 'Changed',
+          ),
+          isFalse,
+        );
+        expect(
+          editorState.document.nodeAtPath(<int>[1])?.delta?.toPlainText(),
+          'Surrounding body text',
+        );
+
+        // Switch to read mode: internal link still routes via onOpenInternalLink
+        // and is never treated as an external URL; unsafe links render plain text.
+        final targetNote = NoteEntity(
+          id: 'note-internal-1c',
+          title: 'Internal Target',
+          content: NoteDocumentCodec.fromMarkdown('Target content'),
+          category: 'general',
+        );
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: DaywellTheme.light,
+            home: Scaffold(
+              body: DaywellAppFlowyNoteEditor(
+                editorState: editorState,
+                editable: false,
+                viewportHeight: 420,
+                notes: <NoteEntity>[targetNote],
+                onOpenExternalUrl: (String url) => openedUrls.add(url),
+                onOpenInternalNote: (NoteEntity note) =>
+                    openedInternalTargets.add(note.title),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        openedUrls.clear();
+        await tester.tap(find.byTooltip('Open "Internal Target"'));
+        await tester.pump();
+        expect(openedInternalTargets, <String>['Internal Target']);
+        expect(openedUrls, isEmpty);
+
+        // Link text and surrounding document content remain preserved.
+        expect(firstLineText, contains('Bad JS'));
+        expect(firstLineText, contains('Bad File'));
+        expect(firstLineText, contains('Bad Rel'));
+        expect(firstLineText, contains('Bad Port'));
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      '11. Table command shortcuts are registered once without duplicates, stay stable across rebuilds, and preserve table operations plus undo/redo/heading/link shortcuts',
+      (WidgetTester tester) async {
+        final doc = Document.blank()
+          ..insert(<int>[0], <Node>[paragraphNode(text: 'Before table')]);
+        final editorState = EditorState(document: doc);
+        addTearDown(editorState.dispose);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: DaywellTheme.light,
+            home: Scaffold(
+              body: DaywellAppFlowyNoteEditor(
+                editorState: editorState,
+                editable: true,
+                viewportHeight: 420,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final firstEditor = tester.widget<AppFlowyEditor>(
+          find.byType(AppFlowyEditor),
+        );
+        final cmdEvents = firstEditor.commandShortcutEvents;
+
+        // Every table command from AppFlowy's tableCommands must be registered
+        // exactly once (by key and instance identity).
+        expect(tableCommands, isNotEmpty);
+        for (final tableCmd in tableCommands) {
+          expect(
+            cmdEvents
+                .where((CommandShortcutEvent e) => e.key == tableCmd.key)
+                .length,
+            1,
+            reason:
+                'Expected exactly one registration for table command "${tableCmd.key}"',
+          );
+          expect(
+            cmdEvents
+                .where((CommandShortcutEvent e) => identical(e, tableCmd))
+                .length,
+            1,
+            reason:
+                'Expected identical instance once for table command "${tableCmd.key}"',
+          );
+        }
+
+        // Rebuilding editor preserves identical shortcut list without multiplying handlers.
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: DaywellTheme.light,
+            home: Scaffold(
+              body: DaywellAppFlowyNoteEditor(
+                editorState: editorState,
+                editable: true,
+                viewportHeight: 480,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final rebuiltEditor = tester.widget<AppFlowyEditor>(
+          find.byType(AppFlowyEditor),
+        );
+        expect(
+          identical(
+            firstEditor.commandShortcutEvents,
+            rebuiltEditor.commandShortcutEvents,
+          ),
+          isTrue,
+        );
+
+        // Existing undo/redo, heading/Body, and safe link shortcuts remain registered once.
+        for (final requiredKey in <String>[
+          undoCommand.key,
+          redoCommand.key,
+          'toggle into Heading 1',
+          'toggle into Heading 2',
+          'toggle into Heading 3',
+          'toggle Body',
+          openInlineLinkCommand.key,
+          openLinksCommand.key,
+        ]) {
+          expect(
+            rebuiltEditor.commandShortcutEvents
+                .where((CommandShortcutEvent e) => e.key == requiredKey)
+                .length,
+            1,
+            reason: 'Expected exactly one handler for "$requiredKey"',
+          );
+        }
+        expect(
+          rebuiltEditor.commandShortcutEvents.any(
+            (CommandShortcutEvent e) => e.key == showLinkMenuCommand.key,
+          ),
+          isFalse,
+        );
+
+        // Table insertion, row/column operations, cell editing, and navigation continue working.
+        final initSel = editorState.updateSelectionWithReason(
+          Selection.collapsed(Position(path: <int>[0], offset: 12)),
+          reason: SelectionUpdateReason.uiEvent,
+        );
+        await tester.pump();
+        await initSel;
+
+        expect(
+          await DaywellAppFlowyEditorCommands.insertTable(
+            editorState,
+            rows: 2,
+            cols: 2,
+          ),
+          isTrue,
+        );
+        await tester.pumpAndSettle();
+
+        var snap = DaywellAppFlowyEditorCommands.inspectSelection(editorState);
+        expect(snap.inTable, isTrue);
+        expect(snap.tableRowsLen, 2);
+        expect(snap.tableColsLen, 2);
+        expect(snap.tableRowIndex, 0);
+        expect(snap.tableColIndex, 0);
+
+        final cellNode =
+            editorState.document.nodeAtPath(editorState.selection!.start.path)!;
+        final editTx = editorState.transaction..insertText(cellNode, 0, 'Cell');
+        await editorState.apply(editTx);
+        await tester.pumpAndSettle();
+        expect(cellNode.delta?.toPlainText(), 'Cell');
+
+        final forwardNav = DaywellAppFlowyEditorCommands.navigateTableCell(
+          editorState,
+          forward: true,
+        );
+        await tester.pump();
+        expect(await forwardNav, isTrue);
+        snap = DaywellAppFlowyEditorCommands.inspectSelection(editorState);
+        expect(snap.tableRowIndex, 0);
+        expect(snap.tableColIndex, 1);
+
+        expect(
+          await DaywellAppFlowyEditorCommands.insertTableRow(editorState),
+          isTrue,
+        );
+        expect(
+          await DaywellAppFlowyEditorCommands.insertTableColumn(editorState),
+          isTrue,
+        );
+        snap = DaywellAppFlowyEditorCommands.inspectSelection(editorState);
+        expect(snap.tableRowsLen, 3);
+        expect(snap.tableColsLen, 3);
+
+        expect(
+          await DaywellAppFlowyEditorCommands.removeTableColumn(editorState),
+          isTrue,
+        );
+        expect(
+          await DaywellAppFlowyEditorCommands.removeTableRow(editorState),
+          isTrue,
+        );
+        snap = DaywellAppFlowyEditorCommands.inspectSelection(editorState);
+        expect(snap.tableRowsLen, 2);
+        expect(snap.tableColsLen, 2);
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
 }

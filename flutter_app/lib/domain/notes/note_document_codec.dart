@@ -172,15 +172,19 @@ class NoteDocumentCodec {
     return false;
   }
 
-  /// Validates a link URL using a strict fail-closed scheme allowlist.
-  /// Permits only explicit `http:`, `https:`, and `mailto:` URLs with no control
-  /// characters or whitespace. Returns null for unsafe or malformed URLs.
+  static final RegExp _urlForbiddenCharsRe = RegExp(r'''[\\<>"']''');
+
+  /// Validates a link URL using a strict fail-closed scheme allowlist and
+  /// structural URI parsing. Permits only explicit `http:`, `https:`, and
+  /// `mailto:` URLs with no control characters, whitespace, backslashes, or
+  /// angle brackets/quotes. Returns null for unsafe, relative, or malformed URLs.
   static String? sanitizeUrl(String? rawUrl) {
     if (rawUrl == null) return null;
     final trimmed = rawUrl.trim();
     if (trimmed.isEmpty ||
         _hasControlChars(trimmed) ||
-        _whitespaceRe.hasMatch(trimmed)) {
+        _whitespaceRe.hasMatch(trimmed) ||
+        _urlForbiddenCharsRe.hasMatch(trimmed)) {
       return null;
     }
     if (trimmed.startsWith('//')) {
@@ -207,11 +211,28 @@ class NoteDocumentCodec {
       if (authority.isEmpty || authority.startsWith('@')) {
         return null;
       }
+      final parsed = Uri.tryParse(trimmed);
+      if (parsed == null ||
+          !parsed.hasScheme ||
+          (parsed.scheme != 'http' && parsed.scheme != 'https') ||
+          !parsed.hasAuthority ||
+          parsed.host.isEmpty) {
+        return null;
+      }
+      if (parsed.hasPort && (parsed.port < 1 || parsed.port > 65535)) {
+        return null;
+      }
       return trimmed;
     }
 
     final target = trimmed.substring('mailto:'.length);
     if (target.isEmpty || _mailtoForbiddenRe.hasMatch(target)) {
+      return null;
+    }
+    final parsedMailto = Uri.tryParse(trimmed);
+    if (parsedMailto == null ||
+        parsedMailto.scheme != 'mailto' ||
+        parsedMailto.path.isEmpty) {
       return null;
     }
     return trimmed;

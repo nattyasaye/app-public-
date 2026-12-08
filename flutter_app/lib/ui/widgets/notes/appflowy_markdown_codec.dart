@@ -333,6 +333,9 @@ class DaywellAppFlowyTheme {
         ),
       ),
       DaywellAppFlowyMarkdownCodec.codeBlockType: codeBlockBuilder,
+      // Enforce Daywell's offline non-image contract: never inherit AppFlowy's
+      // built-in ImageBlockComponentBuilder (which fetches remote URLs).
+      ImageBlockKeys.type: buildUnsupportedBlockBuilder(context),
     };
   }
 }

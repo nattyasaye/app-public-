@@ -161,11 +161,210 @@ class DaywellAppFlowyNoteEditor extends StatefulWidget {
 }
 
 class _DaywellAppFlowyNoteEditorState extends State<DaywellAppFlowyNoteEditor> {
-  static final List<CommandShortcutEvent> _editableCommandShortcutEvents =
+  static const Set<String> _replacedCommandKeys = <String>{
+    'toggle into Heading 1',
+    'toggle into Heading 2',
+    'toggle into Heading 3',
+    'toggle Body',
+    'open inline link',
+    'open links',
+    'link menu',
+  };
+
+  static final RegExp _markdownLinkTrailingRe = RegExp(
+    r'\[([^\]]+)\]\(([^)\r\n]+)\)$',
+  );
+
+  static KeyEventResult _handleHeadingShortcut(
+    EditorState editorState,
+    int level,
+  ) {
+    if (editorState.selection == null) {
+      return KeyEventResult.ignored;
+    }
+    unawaited(
+      DaywellAppFlowyEditorCommands.toggleHeadingLevel(editorState, level),
+    );
+    return KeyEventResult.handled;
+  }
+
+  static KeyEventResult _handleBodyShortcut(EditorState editorState) {
+    if (editorState.selection == null) {
+      return KeyEventResult.ignored;
+    }
+    unawaited(
+      DaywellAppFlowyEditorCommands.convertSelectionToParagraph(editorState),
+    );
+    return KeyEventResult.handled;
+  }
+
+  /// Primary cross-platform heading and Body shortcuts.
+  ///
+  /// Replaces AppFlowy's built-in `toggleHeadingCommands` keys so legacy
+  /// `Ctrl/Cmd+Shift+T/G/J/B` aliases (which conflict with browser/OS tab
+  /// restore, find-previous, console/downloads, and bookmarks bar shortcuts)
+  /// are not registered.
+  static final List<CommandShortcutEvent> _daywellHeadingCommandShortcutEvents =
       List<CommandShortcutEvent>.unmodifiable(
     <CommandShortcutEvent>[
-      ...tableCommands,
-      ...standardCommandShortcutEvents,
+      CommandShortcutEvent(
+        key: 'toggle into Heading 1',
+        getDescription: () => 'Toggle Heading 1',
+        command: 'ctrl+alt+1',
+        macOSCommand: 'cmd+alt+1',
+        handler: (EditorState editorState) =>
+            _handleHeadingShortcut(editorState, 1),
+      ),
+      CommandShortcutEvent(
+        key: 'toggle into Heading 2',
+        getDescription: () => 'Toggle Heading 2',
+        command: 'ctrl+alt+2',
+        macOSCommand: 'cmd+alt+2',
+        handler: (EditorState editorState) =>
+            _handleHeadingShortcut(editorState, 2),
+      ),
+      CommandShortcutEvent(
+        key: 'toggle into Heading 3',
+        getDescription: () => 'Toggle Heading 3',
+        command: 'ctrl+alt+3',
+        macOSCommand: 'cmd+alt+3',
+        handler: (EditorState editorState) =>
+            _handleHeadingShortcut(editorState, 3),
+      ),
+      CommandShortcutEvent(
+        key: 'toggle Body',
+        getDescription: () => 'Convert Heading to Body Paragraph',
+        command: 'ctrl+alt+0',
+        macOSCommand: 'cmd+alt+0',
+        handler: _handleBodyShortcut,
+      ),
+    ],
+  );
+
+  /// Wraps AppFlowy's `# `..`###### ` character shortcut so H4-H6 clamp to H3,
+  /// matching Daywell Notes' documented H1-H3 heading schema.
+  static final CharacterShortcutEvent _daywellFormatSignToHeading =
+      CharacterShortcutEvent(
+    key: formatSignToHeading.key,
+    character: formatSignToHeading.character,
+    handler: (EditorState editorState) async {
+      final handled = await formatSignToHeading.handler(editorState);
+      if (!handled) return false;
+      final selection = editorState.selection;
+      if (selection == null) return true;
+      final node = editorState.getNodeAtPath(selection.start.path);
+      if (node != null && node.type == HeadingBlockKeys.type) {
+        final rawLevel = (node.attributes[HeadingBlockKeys.level] as int?) ?? 1;
+        if (rawLevel < 1 || rawLevel > 3) {
+          final tx = editorState.transaction;
+          tx.updateNode(node, <String, dynamic>{
+            HeadingBlockKeys.level: rawLevel.clamp(1, 3),
+          });
+          tx.afterSelection = selection;
+          await editorState.apply(tx);
+        }
+      }
+      return true;
+    },
+  );
+
+  /// Replaces AppFlowy's built-in `formatMarkdownLinkToLink` (`)`) shortcut so
+  /// typed `[label](url)` syntax only creates a hyperlink when the target passes
+  /// [NoteDocumentCodec.sanitizeUrl]. Unsafe, relative, or malformed URLs stay
+  /// plain literal text without writing an unsafe `href` attribute.
+  static final CharacterShortcutEvent _daywellFormatMarkdownLinkToLink =
+      CharacterShortcutEvent(
+    key: 'daywell_format_markdown_link_to_link',
+    character: ')',
+    handler: (EditorState editorState) async {
+      final selection = editorState.selection;
+      if (selection == null ||
+          !selection.isCollapsed ||
+          selection.end.offset < 6) {
+        return false;
+      }
+      final node = editorState.getNodeAtPath(selection.end.path);
+      final delta = node?.delta;
+      if (node == null ||
+          delta == null ||
+          node.type == DaywellAppFlowyMarkdownCodec.codeBlockType) {
+        return false;
+      }
+      final slicedText = delta.slice(0, selection.end.offset).toPlainText();
+      final match = _markdownLinkTrailingRe.firstMatch('$slicedText)');
+      if (match == null) {
+        return false;
+      }
+      final title = match.group(1) ?? '';
+      final rawUrl = match.group(2) ?? '';
+      if (title.isEmpty) {
+        return false;
+      }
+      final safeUrl = NoteDocumentCodec.sanitizeUrl(rawUrl);
+      if (safeUrl == null) {
+        return false;
+      }
+      final tx = editorState.transaction
+        ..deleteText(
+          node,
+          match.start,
+          match.end - match.start - 1,
+        )
+        ..insertText(
+          node,
+          match.start,
+          title,
+          attributes: <String, dynamic>{
+            BuiltInAttributeKey.href: safeUrl,
+          },
+        );
+      tx.afterSelection = Selection.collapsed(
+        Position(
+          path: List<int>.from(node.path),
+          offset: match.start + title.length,
+        ),
+      );
+      await editorState.apply(tx);
+      return true;
+    },
+  );
+
+  static final List<CharacterShortcutEvent> _editableCharacterShortcutEvents =
+      List<CharacterShortcutEvent>.unmodifiable(
+    standardCharacterShortcutEvents.map((CharacterShortcutEvent event) {
+      if (identical(event, formatSignToHeading) ||
+          event.key == formatSignToHeading.key) {
+        return _daywellFormatSignToHeading;
+      }
+      if (identical(event, formatMarkdownLinkToLink)) {
+        return _daywellFormatMarkdownLinkToLink;
+      }
+      return event;
+    }),
+  );
+
+  late final List<CommandShortcutEvent> _instanceCommandShortcutEvents =
+      List<CommandShortcutEvent>.unmodifiable(
+    <CommandShortcutEvent>[
+      ..._daywellHeadingCommandShortcutEvents,
+      CommandShortcutEvent(
+        key: openInlineLinkCommand.key,
+        getDescription: () => 'Open inline link safely',
+        command: openInlineLinkCommand.command,
+        macOSCommand: openInlineLinkCommand.macOSCommand,
+        handler: _handleOpenInlineLinkShortcut,
+      ),
+      CommandShortcutEvent(
+        key: openLinksCommand.key,
+        getDescription: () => 'Open links in selection safely',
+        command: openLinksCommand.command,
+        macOSCommand: openLinksCommand.macOSCommand,
+        handler: _handleOpenLinksShortcut,
+      ),
+      ...standardCommandShortcutEvents.where(
+        (CommandShortcutEvent event) =>
+            !_replacedCommandKeys.contains(event.key),
+      ),
     ],
   );
 
@@ -657,17 +856,84 @@ class _DaywellAppFlowyNoteEditorState extends State<DaywellAppFlowyNoteEditor> {
     widget.onEditableSurfaceTapped?.call();
   }
 
-  TapGestureRecognizer? _obtainExternalLinkRecognizer(String safeUrl) {
+  bool _openValidatedExternalUrl(String? rawUrl) {
+    final verified = NoteDocumentCodec.sanitizeUrl(rawUrl);
+    if (verified == null) {
+      return false;
+    }
+    final callback = widget.onOpenExternalUrl;
+    if (callback == null) {
+      return false;
+    }
+    try {
+      callback(verified);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  KeyEventResult _handleOpenInlineLinkShortcut(EditorState editorState) {
+    final selection = editorState.selection;
+    if (selection == null || selection.isCollapsed) {
+      return KeyEventResult.ignored;
+    }
+    final nodes = editorState.getNodesInSelection(selection);
+    final isHref = nodes.allSatisfyInSelection(selection, (Delta delta) {
+      return delta.everyAttributes(
+        (Attributes attributes) => attributes[BuiltInAttributeKey.href] != null,
+      );
+    });
+    if (isHref) {
+      final rawHref = editorState.getDeltaAttributeValueInSelection<dynamic>(
+        BuiltInAttributeKey.href,
+        selection,
+      );
+      if (rawHref is String) {
+        _openValidatedExternalUrl(rawHref);
+      }
+    }
+    return KeyEventResult.handled;
+  }
+
+  KeyEventResult _handleOpenLinksShortcut(EditorState editorState) {
+    final selection = editorState.selection;
+    if (selection == null || selection.isCollapsed) {
+      return KeyEventResult.ignored;
+    }
+    final nodes = editorState.getNodesInSelection(selection);
+    final links = <String>{};
+    for (final node in nodes) {
+      final delta = node.delta;
+      if (delta == null) continue;
+      for (final op in delta) {
+        final raw = op.attributes?[BuiltInAttributeKey.href];
+        if (raw is String) {
+          links.add(raw);
+        }
+      }
+    }
+    for (final link in links) {
+      _openValidatedExternalUrl(link);
+    }
+    return KeyEventResult.handled;
+  }
+
+  TapGestureRecognizer? _obtainExternalLinkRecognizer(String rawUrl) {
     if (widget.editable || widget.onOpenExternalUrl == null) {
+      return null;
+    }
+    final safeUrl = NoteDocumentCodec.sanitizeUrl(rawUrl);
+    if (safeUrl == null) {
       return null;
     }
     final existing = _externalLinkRecognizers[safeUrl];
     if (existing != null) {
-      existing.onTap = () => widget.onOpenExternalUrl?.call(safeUrl);
+      existing.onTap = () => _openValidatedExternalUrl(safeUrl);
       return existing;
     }
     final created = TapGestureRecognizer()
-      ..onTap = () => widget.onOpenExternalUrl?.call(safeUrl);
+      ..onTap = () => _openValidatedExternalUrl(safeUrl);
     _externalLinkRecognizers[safeUrl] = created;
     return created;
   }
@@ -791,7 +1057,7 @@ class _DaywellAppFlowyNoteEditorState extends State<DaywellAppFlowyNoteEditor> {
       TodoListBlockKeys.type,
       TableBlockKeys.type,
       DaywellAppFlowyMarkdownCodec.codeBlockType,
-    };
+    }..remove(ImageBlockKeys.type);
     final unknownTypes = <String>{};
     _collectUnknownBlockTypes(
       widget.editorState.document.root.children,
@@ -938,10 +1204,10 @@ class _DaywellAppFlowyNoteEditorState extends State<DaywellAppFlowyNoteEditor> {
             editorStyle: editorStyle,
             blockComponentBuilders: builders,
             characterShortcutEvents: widget.editable
-                ? standardCharacterShortcutEvents
+                ? _editableCharacterShortcutEvents
                 : const <CharacterShortcutEvent>[],
             commandShortcutEvents: widget.editable
-                ? _editableCommandShortcutEvents
+                ? _instanceCommandShortcutEvents
                 : const <CommandShortcutEvent>[],
             shrinkWrap: !widget.editable,
             disableScrollService: !widget.editable,
@@ -1039,6 +1305,13 @@ class _DaywellAppFlowyNoteEditorState extends State<DaywellAppFlowyNoteEditor> {
   ) {
     if (node.type == DaywellAppFlowyMarkdownCodec.codeBlockType ||
         text.attributes?[BuiltInAttributeKey.code] == true) {
+      if (after.recognizer != null) {
+        return TextSpan(
+          text: after.text,
+          children: after.children,
+          style: after.style,
+        );
+      }
       return after;
     }
 
@@ -1051,17 +1324,21 @@ class _DaywellAppFlowyNoteEditorState extends State<DaywellAppFlowyNoteEditor> {
         );
 
     final rawHref = text.attributes?[BuiltInAttributeKey.href];
+    final rawInternalAttr =
+        text.attributes?[DaywellAppFlowyMarkdownCodec.internalLinkAttributeKey];
     if (rawHref != null) {
       final safeHref = NoteDocumentCodec.sanitizeUrl(rawHref.toString());
       if (safeHref == null) {
-        return TextSpan(
-          text: after.text ?? text.text,
-          style: baseStyle.copyWith(
-            color: semantic.textPrimary,
-            decoration: TextDecoration.none,
-          ),
-        );
-      }
+        if (rawInternalAttr is! String || rawInternalAttr.trim().isEmpty) {
+          return TextSpan(
+            text: after.text ?? text.text,
+            style: baseStyle.copyWith(
+              color: semantic.textPrimary,
+              decoration: TextDecoration.none,
+            ),
+          );
+        }
+      } else {
       final isStruck =
           text.attributes?[BuiltInAttributeKey.strikethrough] == true;
       final linkStyle = baseStyle.copyWith(
@@ -1076,15 +1353,14 @@ class _DaywellAppFlowyNoteEditorState extends State<DaywellAppFlowyNoteEditor> {
             : TextDecoration.underline,
         decorationColor: colorScheme.primary,
       );
-      return TextSpan(
-        text: after.text ?? text.text,
-        style: linkStyle,
-        recognizer: _obtainExternalLinkRecognizer(safeHref),
-      );
+        return TextSpan(
+          text: after.text ?? text.text,
+          style: linkStyle,
+          recognizer: _obtainExternalLinkRecognizer(safeHref),
+        );
+      }
     }
 
-    final rawInternalAttr =
-        text.attributes?[DaywellAppFlowyMarkdownCodec.internalLinkAttributeKey];
     if (rawInternalAttr is String && rawInternalAttr.trim().isNotEmpty) {
       final targetTitle = rawInternalAttr.trim();
       if (!widget.editable) {
@@ -1716,6 +1992,37 @@ class DaywellAppFlowyEditorCommands {
                 HeadingBlockKeys.level: clampedLevel,
               },
             ),
+      targetIsNumberedList: false,
+    );
+  }
+
+  /// Converts selected heading block(s) (H1-H3) outside tables back to plain
+  /// body paragraphs without leaving stale `level` attributes, preserving text
+  /// and selection. Leaves paragraphs and all other non-heading block types
+  /// unchanged.
+  static Future<void> convertSelectionToParagraph(
+    EditorState editorState,
+  ) async {
+    final selection = _ensureSelection(editorState);
+    if (selection == null) return;
+
+    final targets = _collectSelectedBlockNodes(editorState.document, selection)
+        .where(
+          (Node n) =>
+              n.type == HeadingBlockKeys.type && !_isInsideTableCell(n),
+        )
+        .toList();
+    if (targets.isEmpty) return;
+
+    await _applyBlockConversions(
+      editorState,
+      selection: selection,
+      targets: targets,
+      buildReplacement: (Node node, int _) => _buildReplacementNode(
+        node,
+        type: ParagraphBlockKeys.type,
+        extraAttributes: const <String, dynamic>{},
+      ),
       targetIsNumberedList: false,
     );
   }
