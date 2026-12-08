@@ -335,8 +335,14 @@ describe('Stage N2.2 — Practical Formatting Toolbar & Smart List Continuation'
         true,
         `Web toolbar missing action ${action}`
       );
+      const hasFlutterAction =
+        action === 'heading2'
+          ? flutterNotesToolbar.includes('NoteToolbarFormatAction.heading2') ||
+            (flutterNotesToolbar.includes("tooltip: 'Heading 2'") &&
+              flutterNotesToolbar.includes('onToggleHeadingLevel(2)'))
+          : flutterNotesToolbar.includes(`NoteToolbarFormatAction.${action}`);
       assert.equal(
-        flutterNotesToolbar.includes(`NoteToolbarFormatAction.${action}`),
+        hasFlutterAction,
         true,
         `Flutter toolbar missing action ${action}`
       );
