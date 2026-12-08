@@ -20,7 +20,7 @@ class NotesModuleState {
   final String
       dateFilter; // 'all', 'updated_7d', 'updated_30d', 'created_7d', 'created_30d'
   final String
-      sectionFilter; // 'active', 'pinned', 'favorites', 'archive', 'trash'
+      sectionFilter; // 'active', 'recent', 'pinned', 'favorites', 'archive', 'trash'
   final String sortBy; // 'recent', 'created', 'alpha', 'oldest'
   final bool isGridView;
   final bool isLoading;
@@ -225,7 +225,8 @@ class NotesModuleState {
                 ...NoteFolderTree.getDescendantIds(folders, selectedFolderId!),
               }
             : <String>{selectedFolderId!});
-    final list = notes.where((note) {
+    final sourceNotes = sectionFilter == 'recent' ? recentlyOpenedNotes : notes;
+    final list = sourceNotes.where((note) {
       if (sectionFilter == 'trash') {
         if (!NoteDomainHelpers.isTrashed(note)) return false;
       } else if (sectionFilter == 'archive') {
@@ -273,14 +274,21 @@ class NotesModuleState {
       return true;
     });
 
+    if (sectionFilter == 'recent' && sortBy == 'recent') {
+      return List<NoteEntity>.unmodifiable(list);
+    }
+
     return NoteDomainHelpers.sortNotes(
       list,
       sortBy: NoteDomainHelpers.parseSortMode(sortBy),
-      pinFirst: sectionFilter != 'trash' && sectionFilter != 'archive',
+      pinFirst: sectionFilter != 'trash' &&
+          sectionFilter != 'archive' &&
+          sectionFilter != 'recent',
     );
   }
 
   int get activeNotesCount => notes.where(NoteDomainHelpers.isActive).length;
+  int get recentlyOpenedNotesCount => recentlyOpenedNotes.length;
   int get pinnedNotesCount =>
       notes.where(NoteDomainHelpers.isPinnedActive).length;
   int get favoriteNotesCount =>

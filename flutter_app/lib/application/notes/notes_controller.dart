@@ -152,6 +152,63 @@ class NotesController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Selects the Quick Access "All Notes" destination and clears conflicting
+  /// folder/category filters without altering search or note data.
+  void selectAllNotes() {
+    _state = _state.copyWith(
+      sectionFilter: 'active',
+      categoryFilter: 'all',
+      clearSelectedFolder: true,
+      includeSubfolderNotes: false,
+    );
+    notifyListeners();
+  }
+
+  /// Selects the Quick Access "Favorites" destination and clears conflicting
+  /// folder/category filters.
+  void selectFavorites() {
+    _state = _state.copyWith(
+      sectionFilter: 'favorites',
+      categoryFilter: 'all',
+      clearSelectedFolder: true,
+      includeSubfolderNotes: false,
+    );
+    notifyListeners();
+  }
+
+  /// Selects the Quick Access "Recently Opened" destination, clearing
+  /// conflicting folder/category filters and restoring stored open ordering.
+  void selectRecentlyOpened() {
+    _state = _state.copyWith(
+      sectionFilter: 'recent',
+      categoryFilter: 'all',
+      clearSelectedFolder: true,
+      includeSubfolderNotes: false,
+      sortBy: 'recent',
+    );
+    notifyListeners();
+  }
+
+  /// Selects a nested-folder destination from workspace navigation, resetting
+  /// Quick Access section and legacy category filters to avoid conflicts.
+  void selectFolderDestination(
+    String folderId, {
+    bool includeSubfolders = false,
+  }) {
+    final trimmed = folderId.trim();
+    if (trimmed.isEmpty) {
+      selectAllNotes();
+      return;
+    }
+    _state = _state.copyWith(
+      sectionFilter: 'active',
+      categoryFilter: 'all',
+      selectedFolderId: trimmed,
+      includeSubfolderNotes: includeSubfolders,
+    );
+    notifyListeners();
+  }
+
   void clearFilters() {
     _state = _state.copyWith(
       searchQuery: '',

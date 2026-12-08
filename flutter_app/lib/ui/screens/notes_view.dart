@@ -25,6 +25,7 @@ import '../app_state.dart';
 import '../widgets/notes/appflowy_markdown_codec.dart';
 import '../widgets/notes/daywell_appflowy_note_editor.dart';
 import '../widgets/notes/daywell_notes_formatting_toolbar.dart';
+import '../widgets/notes/notes_workspace_nav_panel.dart';
 import '../shell/daywell_shell_routes.dart';
 import '../widgets/shared_ui_widgets.dart';
 
@@ -217,6 +218,8 @@ class _NotesViewState extends State<NotesView> {
   int _selectionSwitchSeq = 0;
   Future<void> _selectionOperationQueue = Future<void>.value();
   bool _isWideLayout = false;
+  bool _isSidebarCollapsed = false;
+  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   final GlobalKey<_NoteEditorSurfaceState> _editorSurfaceKey =
       GlobalKey<_NoteEditorSurfaceState>();
   final List<_NarrowEditorRouteEntry> _narrowEditorStack =
@@ -396,6 +399,10 @@ class _NotesViewState extends State<NotesView> {
 
   Future<bool> _handleModuleBack() async {
     if (!mounted) return false;
+    if (_scaffoldKey.currentState?.isDrawerOpen ?? false) {
+      Navigator.of(context).pop();
+      return true;
+    }
     if (_isWideLayout && (_selectedNoteId != null || _isNewDraftSelected)) {
       final surface = _editorSurfaceKey.currentState;
       if (surface != null && surface.hasPendingChanges) {
@@ -928,6 +935,28 @@ class _NotesViewState extends State<NotesView> {
     return completer.future;
   }
 
+  void _navigateWorkspaceDestination(
+    VoidCallback applyDestination, {
+    bool closeDrawer = false,
+  }) {
+    if (closeDrawer && (_scaffoldKey.currentState?.isDrawerOpen ?? false)) {
+      Navigator.of(context).pop();
+    }
+    final wideSurface = _editorSurfaceKey.currentState;
+    if (_isWideLayout &&
+        wideSurface != null &&
+        wideSurface.hasPendingChanges &&
+        !wideSurface.isNewBlankDraft) {
+      unawaited(() async {
+        await wideSurface.flushPendingSaves();
+        if (!mounted) return;
+        applyDestination();
+      }());
+      return;
+    }
+    applyDestination();
+  }
+
   void _openNoteEditor([NoteEntity? existingNote]) {
     if (existingNote != null && existingNote.isTrashed) {
       return;
@@ -1304,11 +1333,32 @@ class _NotesViewState extends State<NotesView> {
       );
     }
 
+    if (section == 'recent') {
+      return DaywellEmptyState(
+        icon: Icons.history_rounded,
+        message: 'No recently opened notes yet',
+        subtitle:
+            'Notes you open will appear here in the order you viewed them.',
+        actionLabel: 'Browse All Notes',
+        onActionPressed: controller.selectAllNotes,
+      );
+    }
+
     if (section == 'favorites') {
       return DaywellEmptyState(
         icon: Icons.star_outline_rounded,
         message: 'No favorite notes yet',
         subtitle: 'Star notes you revisit often for quick access.',
+        actionLabel: 'Create First Note',
+        onActionPressed: () => _openNoteEditor(),
+      );
+    }
+
+    if (moduleState.selectedFolder != null) {
+      return DaywellEmptyState(
+        icon: Icons.folder_open_outlined,
+        message: 'No notes in ${moduleState.selectedFolder!.name}',
+        subtitle: 'Create a note in this folder or choose another destination.',
         actionLabel: 'Create First Note',
         onActionPressed: () => _openNoteEditor(),
       );
@@ -1335,6 +1385,8 @@ class _NotesViewState extends State<NotesView> {
 
   String _sectionDisplayLabel(String section) {
     switch (section) {
+      case 'recent':
+        return 'Recently Opened';
       case 'pinned':
         return 'Pinned';
       case 'favorites':
@@ -1444,13 +1496,17 @@ class _NotesViewState extends State<NotesView> {
         final hasError = moduleState.errorMessage != null &&
             moduleState.errorMessage!.trim().isNotEmpty;
         final hasActiveFilters = moduleState.searchQuery.isNotEmpty ||
+            moduleState.selectedFolderId != null ||
             moduleState.categoryFilter != 'all' ||
             moduleState.tagFilter != 'all' ||
             moduleState.dateFilter != 'all' ||
             moduleState.sectionFilter != 'active' ||
             moduleState.sortBy != 'recent';
+        final String destinationLabel = moduleState.selectedFolder != null
+            ? moduleState.selectedFolder!.name
+            : _sectionDisplayLabel(moduleState.sectionFilter);
         final String? activeSummary = hasActiveFilters
-            ? '${notes.length} ${notes.length == 1 ? 'note' : 'notes'} · ${_sectionDisplayLabel(moduleState.sectionFilter)}'
+            ? '${notes.length} ${notes.length == 1 ? 'note' : 'notes'} · $destinationLabel'
                 '${moduleState.categoryFilter != 'all' ? ' · ${_formatFolderLabel(moduleState.categoryFilter)}' : ''}'
                 '${moduleState.tagFilter != 'all' ? ' · #${moduleState.tagFilter}' : ''}'
                 '${moduleState.dateFilter != 'all' ? ' · ${_dateFilterDisplayLabel(moduleState.dateFilter)}' : ''}'
@@ -1478,7 +1534,10 @@ class _NotesViewState extends State<NotesView> {
           });
         }
 
-        Widget buildMasterColumn({required bool isWide}) {
+        Widget buildMasterColumn({
+          required bool isWide,
+          required bool inlineSidebarVisible,
+        }) {
           final Widget masterHeader = Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1495,7 +1554,7 @@ class _NotesViewState extends State<NotesView> {
                     children: [
                       Expanded(
                         child: Text(
-                          '${notes.length} ${notes.length == 1 ? 'note' : 'notes'} · ${_sectionDisplayLabel(moduleState.sectionFilter)}',
+                          '${notes.length} ${notes.length == 1 ? 'note' : 'notes'} · $destinationLabel',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: DaywellTypography.label(
@@ -1554,13 +1613,19 @@ class _NotesViewState extends State<NotesView> {
                 ),
                 child: Row(
                   children: [
-                    for (final sec in const [
-                      ('active', 'All Notes'),
-                      ('pinned', 'Pinned'),
-                      ('favorites', 'Favorites'),
-                      ('archive', 'Archive'),
-                      ('trash', 'Trash'),
-                    ]) ...[
+                    for (final sec in inlineSidebarVisible
+                        ? const [
+                            ('pinned', 'Pinned'),
+                            ('archive', 'Archive'),
+                            ('trash', 'Trash'),
+                          ]
+                        : const [
+                            ('active', 'All Notes'),
+                            ('pinned', 'Pinned'),
+                            ('favorites', 'Favorites'),
+                            ('archive', 'Archive'),
+                            ('trash', 'Trash'),
+                          ]) ...[
                       ChoiceChip(
                         visualDensity: VisualDensity.compact,
                         label: Text(
@@ -1573,14 +1638,15 @@ class _NotesViewState extends State<NotesView> {
                         ),
                         selected: moduleState.sectionFilter == sec.$1,
                         onSelected: (_) {
-                          final wideSurface = _editorSurfaceKey.currentState;
-                          if (_isWideLayout &&
-                              wideSurface != null &&
-                              wideSurface.hasPendingChanges &&
-                              !wideSurface.isNewBlankDraft) {
-                            unawaited(wideSurface.flushPendingSaves());
-                          }
-                          controller.setSectionFilter(sec.$1);
+                          _navigateWorkspaceDestination(() {
+                            if (sec.$1 == 'active') {
+                              controller.selectAllNotes();
+                            } else if (sec.$1 == 'favorites') {
+                              controller.selectFavorites();
+                            } else {
+                              controller.setSectionFilter(sec.$1);
+                            }
+                          });
                         },
                       ),
                       const SizedBox(width: SharedDesignTokens.spacingSm),
@@ -1977,13 +2043,117 @@ class _NotesViewState extends State<NotesView> {
 
         return LayoutBuilder(
           builder: (context, viewportConstraints) {
-            final bool isWide = viewportConstraints.maxWidth >=
-                SharedDesignTokens.breakpointExpanded;
+            final double viewportWidth = viewportConstraints.maxWidth;
+            final bool supportsInlineSidebar =
+                viewportWidth >= SharedDesignTokens.breakpointMedium;
+            final bool showInlineSidebar =
+                supportsInlineSidebar && !_isSidebarCollapsed;
+            final bool isWide =
+                viewportWidth >= SharedDesignTokens.breakpointExpanded;
             _isWideLayout = isWide;
 
+            Widget buildNavPanel({required bool isDrawer}) {
+              return NotesWorkspaceNavPanel(
+                moduleState: moduleState,
+                showCloseButton: isDrawer,
+                onClose: isDrawer ? () => Navigator.of(context).pop() : null,
+                onSelectAllNotes: () => _navigateWorkspaceDestination(
+                  controller.selectAllNotes,
+                  closeDrawer: isDrawer,
+                ),
+                onSelectFavorites: () => _navigateWorkspaceDestination(
+                  controller.selectFavorites,
+                  closeDrawer: isDrawer,
+                ),
+                onSelectRecentlyOpened: () => _navigateWorkspaceDestination(
+                  controller.selectRecentlyOpened,
+                  closeDrawer: isDrawer,
+                ),
+                onSelectFolder: (folderId) => _navigateWorkspaceDestination(
+                  () => controller.selectFolderDestination(folderId),
+                  closeDrawer: isDrawer,
+                ),
+              );
+            }
+
+            final double wideMasterWidth = showInlineSidebar
+                ? ((viewportWidth -
+                            NotesWorkspaceNavPanel.sidebarWidth -
+                            1.0) *
+                        0.44)
+                    .clamp(240.0, 340.0)
+                    .toDouble()
+                : (viewportWidth * 0.36).clamp(320.0, 380.0).toDouble();
+
+            final Widget notesContent = isWide
+                ? Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      SizedBox(
+                        width: wideMasterWidth,
+                        child: buildMasterColumn(
+                          isWide: true,
+                          inlineSidebarVisible: showInlineSidebar,
+                        ),
+                      ),
+                      VerticalDivider(
+                        width: 1,
+                        thickness: 1,
+                        color: semantic.divider,
+                      ),
+                      Expanded(
+                        child: _buildWideDetailPane(
+                          context,
+                          controller,
+                          tasksController,
+                          selectedWideNote,
+                          notes.isEmpty,
+                        ),
+                      ),
+                    ],
+                  )
+                : buildMasterColumn(
+                    isWide: false,
+                    inlineSidebarVisible: showInlineSidebar,
+                  );
+
             return Scaffold(
+              key: _scaffoldKey,
+              drawer: supportsInlineSidebar
+                  ? null
+                  : Drawer(
+                      width: (viewportWidth * 0.82)
+                          .clamp(248.0, 304.0)
+                          .toDouble(),
+                      child: buildNavPanel(isDrawer: true),
+                    ),
               appBar: AppBar(
                 toolbarHeight: adaptiveToolbarHeight,
+                leading: DaywellIconButton(
+                  key: const ValueKey<String>('notes_nav_toggle_btn'),
+                  icon: showInlineSidebar
+                      ? Icons.menu_open_rounded
+                      : Icons.menu_rounded,
+                  tooltip: supportsInlineSidebar
+                      ? (showInlineSidebar
+                          ? 'Collapse sidebar'
+                          : 'Expand sidebar')
+                      : 'Open workspace navigation',
+                  semanticLabel: supportsInlineSidebar
+                      ? (showInlineSidebar
+                          ? 'Collapse workspace sidebar'
+                          : 'Expand workspace sidebar')
+                      : 'Open workspace navigation',
+                  onPressed: () {
+                    if (supportsInlineSidebar) {
+                      setState(() {
+                        _isSidebarCollapsed = !_isSidebarCollapsed;
+                      });
+                    } else {
+                      _scaffoldKey.currentState?.openDrawer();
+                    }
+                  },
+                ),
                 title: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -2100,36 +2270,30 @@ class _NotesViewState extends State<NotesView> {
                     ),
               body: Center(
                 child: ConstrainedBox(
-                  constraints: const BoxConstraints(
-                    maxWidth: SharedDesignTokens.breakpointMaxWideWidth,
+                  constraints: BoxConstraints(
+                    maxWidth: showInlineSidebar && isWide
+                        ? SharedDesignTokens.breakpointMaxWideWidth +
+                            NotesWorkspaceNavPanel.sidebarWidth +
+                            1.0
+                        : SharedDesignTokens.breakpointMaxWideWidth,
                   ),
-                  child: isWide
+                  child: showInlineSidebar
                       ? Row(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             SizedBox(
-                              width: (viewportConstraints.maxWidth * 0.36)
-                                  .clamp(320.0, 380.0)
-                                  .toDouble(),
-                              child: buildMasterColumn(isWide: true),
+                              width: NotesWorkspaceNavPanel.sidebarWidth,
+                              child: buildNavPanel(isDrawer: false),
                             ),
                             VerticalDivider(
                               width: 1,
                               thickness: 1,
                               color: semantic.divider,
                             ),
-                            Expanded(
-                              child: _buildWideDetailPane(
-                                context,
-                                controller,
-                                tasksController,
-                                selectedWideNote,
-                                notes.isEmpty,
-                              ),
-                            ),
+                            Expanded(child: notesContent),
                           ],
                         )
-                      : buildMasterColumn(isWide: false),
+                      : notesContent,
                 ),
               ),
             );
