@@ -718,33 +718,6 @@ void main() {
         expect(find.text('Permission not requested'), findsOneWidget);
         expect(find.text('Request permission'), findsOneWidget);
         expect(find.text('Open Task Reminders'), findsOneWidget);
-        final settingsScrollable = find
-            .descendant(
-              of: find.byType(NotificationsSettingsScreen),
-              matching: find.byType(Scrollable),
-            )
-            .first;
-        final financeReminderDesc = find.text(
-          '20:00 (08:00 PM) · Africa/Addis_Ababa (UTC+3). Used for daily Finance check-ins once enabled.',
-        );
-        await tester.scrollUntilVisible(
-          financeReminderDesc,
-          200,
-          scrollable: settingsScrollable,
-        );
-        await tester.ensureVisible(financeReminderDesc);
-        await settle(tester);
-        expect(financeReminderDesc, findsOneWidget);
-
-        // Scroll back to top so the permission actions are visible and tappable.
-        await tester.scrollUntilVisible(
-          find.text('Request permission'),
-          -200,
-          scrollable: settingsScrollable,
-        );
-        await tester.ensureVisible(find.text('Request permission'));
-        await settle(tester);
-
         // Request permission -> transitions to permanentlyDenied -> shows Open Android settings.
         await tester.tap(find.text('Request permission'));
         await settle(tester);
@@ -774,6 +747,25 @@ void main() {
           find.text('Some notification channels are turned off'),
           findsOneWidget,
         );
+
+        // Scroll down to verify the Finance daily reminder description.
+        final settingsScrollable = find
+            .descendant(
+              of: find.byType(NotificationsSettingsScreen),
+              matching: find.byType(Scrollable),
+            )
+            .first;
+        final financeReminderDesc = find.text(
+          '20:00 (08:00 PM) · Africa/Addis_Ababa (UTC+3). Used for daily Finance check-ins once enabled.',
+        );
+        await tester.scrollUntilVisible(
+          financeReminderDesc,
+          200,
+          scrollable: settingsScrollable,
+        );
+        await tester.ensureVisible(financeReminderDesc);
+        await settle(tester);
+        expect(financeReminderDesc, findsOneWidget);
         expect(tester.takeException(), isNull);
       },
     );
