@@ -1280,44 +1280,48 @@ void main() {
             quoteNode(delta: Delta()..insert('Keep quote')),
           ]);
         final mixedState = EditorState(document: mixedDoc);
-        addTearDown(mixedState.dispose);
-        mixedState.selection = Selection(
-          start: Position(path: <int>[0], offset: 0),
-          end: Position(path: <int>[3], offset: 4),
-        );
-        await DaywellAppFlowyEditorCommands.convertSelectionToParagraph(
-          mixedState,
-        );
-        expect(
-          mixedState.document.nodeAtPath(<int>[0])?.type,
-          ParagraphBlockKeys.type,
-        );
-        expect(
-          mixedState.document
-              .nodeAtPath(<int>[0])
-              ?.attributes
-              .containsKey(HeadingBlockKeys.level),
-          isFalse,
-        );
-        expect(
-          mixedState.document.nodeAtPath(<int>[1])?.type,
-          BulletedListBlockKeys.type,
-        );
-        expect(
-          mixedState.document.nodeAtPath(<int>[2])?.type,
-          ParagraphBlockKeys.type,
-        );
-        expect(
-          mixedState.document
-              .nodeAtPath(<int>[2])
-              ?.attributes
-              .containsKey(HeadingBlockKeys.level),
-          isFalse,
-        );
-        expect(
-          mixedState.document.nodeAtPath(<int>[3])?.type,
-          QuoteBlockKeys.type,
-        );
+        try {
+          mixedState.selection = Selection(
+            start: Position(path: <int>[0], offset: 0),
+            end: Position(path: <int>[3], offset: 4),
+          );
+          await DaywellAppFlowyEditorCommands.convertSelectionToParagraph(
+            mixedState,
+          );
+          await tester.pump(const Duration(milliseconds: 100));
+          expect(
+            mixedState.document.nodeAtPath(<int>[0])?.type,
+            ParagraphBlockKeys.type,
+          );
+          expect(
+            mixedState.document
+                .nodeAtPath(<int>[0])
+                ?.attributes
+                .containsKey(HeadingBlockKeys.level),
+            isFalse,
+          );
+          expect(
+            mixedState.document.nodeAtPath(<int>[1])?.type,
+            BulletedListBlockKeys.type,
+          );
+          expect(
+            mixedState.document.nodeAtPath(<int>[2])?.type,
+            ParagraphBlockKeys.type,
+          );
+          expect(
+            mixedState.document
+                .nodeAtPath(<int>[2])
+                ?.attributes
+                .containsKey(HeadingBlockKeys.level),
+            isFalse,
+          );
+          expect(
+            mixedState.document.nodeAtPath(<int>[3])?.type,
+            QuoteBlockKeys.type,
+          );
+        } finally {
+          mixedState.dispose();
+        }
         expect(tester.takeException(), isNull);
       },
     );
@@ -1822,6 +1826,7 @@ void main() {
           await DaywellAppFlowyEditorCommands.removeTableRow(editorState),
           isTrue,
         );
+        await tester.pump(const Duration(milliseconds: 100));
         snap = DaywellAppFlowyEditorCommands.inspectSelection(editorState);
         expect(snap.tableRowsLen, 2);
         expect(snap.tableColsLen, 2);
