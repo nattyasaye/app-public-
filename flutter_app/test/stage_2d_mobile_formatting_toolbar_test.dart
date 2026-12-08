@@ -169,9 +169,13 @@ void main() {
 
           final Finder formatToggle = find.byTooltip('More formatting');
           expect(formatToggle, findsOneWidget);
+          final Rect toolbarRect = tester.getRect(
+            find.byType(DaywellNotesFormattingToolbar),
+          );
+          expect(toolbarRect.width, closeTo(width, 0.5));
           final Rect rect = tester.getRect(formatToggle);
-          expect(rect.left, greaterThanOrEqualTo(0.0));
-          expect(rect.right, lessThanOrEqualTo(width + 0.5));
+          expect(rect.left, greaterThanOrEqualTo(toolbarRect.left));
+          expect(rect.right, lessThanOrEqualTo(toolbarRect.right + 0.5));
           expect(rect.height, greaterThanOrEqualTo(48.0));
 
           // Tappable immediately WITHOUT scrolling first.

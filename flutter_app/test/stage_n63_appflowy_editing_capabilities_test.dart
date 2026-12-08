@@ -1670,7 +1670,12 @@ void main() {
         final doc = Document.blank()
           ..insert(<int>[0], <Node>[paragraphNode(text: 'Before table')]);
         final editorState = EditorState(document: doc);
-        addTearDown(editorState.dispose);
+        var editorDisposed = false;
+        addTearDown(() {
+          if (!editorDisposed) {
+            editorState.dispose();
+          }
+        });
 
         await tester.pumpWidget(
           MaterialApp(
@@ -1826,11 +1831,15 @@ void main() {
           await DaywellAppFlowyEditorCommands.removeTableRow(editorState),
           isTrue,
         );
-        await tester.pump(const Duration(milliseconds: 100));
         snap = DaywellAppFlowyEditorCommands.inspectSelection(editorState);
         expect(snap.tableRowsLen, 2);
         expect(snap.tableColsLen, 2);
         expect(tester.takeException(), isNull);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump(const Duration(milliseconds: 100));
+        editorState.dispose();
+        editorDisposed = true;
       },
     );
   });

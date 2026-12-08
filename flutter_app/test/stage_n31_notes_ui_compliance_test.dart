@@ -487,10 +487,23 @@ void main() {
               matching: find.byType(SingleChildScrollView),
             )
             .first;
-        // 5 toolbar groups: History | Headings/Inline | Lists/Quote | Code/Table | Links
+        final toolbarRow = find
+            .ancestor(
+              of: toolbarScrollView,
+              matching: find.byType(Row),
+            )
+            .first;
+        // 5 toolbar groups: History | Inline | Lists | Links (scrollable) | Format (pinned)
         expect(
           find.descendant(
             of: toolbarScrollView,
+            matching: find.byType(VerticalDivider),
+          ),
+          findsNWidgets(3),
+        );
+        expect(
+          find.descendant(
+            of: toolbarRow,
             matching: find.byType(VerticalDivider),
           ),
           findsNWidgets(4),
