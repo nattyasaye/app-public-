@@ -284,6 +284,30 @@ class NoteFolderTree {
     return List<FlattenedNoteFolder>.unmodifiable(flattened);
   }
 
+  /// Flattens only the folders whose full ancestor chain is contained in
+  /// [expandedFolderIds], preserving DFS preorder and sibling sort order.
+  static List<FlattenedNoteFolder> flattenVisibleTree(
+    Iterable<NoteFolderEntity> folders,
+    Set<String> expandedFolderIds,
+  ) {
+    final flattened = flattenTree(folders);
+    if (flattened.isEmpty) return flattened;
+    final visible = <FlattenedNoteFolder>[];
+    for (final entry in flattened) {
+      var allAncestorsExpanded = true;
+      for (final ancestorId in entry.ancestorIds) {
+        if (!expandedFolderIds.contains(ancestorId)) {
+          allAncestorsExpanded = false;
+          break;
+        }
+      }
+      if (allAncestorsExpanded) {
+        visible.add(entry);
+      }
+    }
+    return List<FlattenedNoteFolder>.unmodifiable(visible);
+  }
+
   /// Returns all descendants of [folderId] (excluding [folderId] itself) in
   /// iterative BFS order, sorted cleanly at each level.
   static List<NoteFolderEntity> getDescendants(

@@ -382,6 +382,12 @@ void main() {
       await tester.pumpAndSettle();
       expect(controller.state.sectionFilter, 'favorites');
 
+      await tester.tap(
+        find.byKey(NotesWorkspaceNavPanel.folderToggleKey('f-p')),
+      );
+      await tester.pumpAndSettle();
+      expect(controller.state.sectionFilter, 'favorites');
+
       await tester.tap(find.byKey(NotesWorkspaceNavPanel.folderItemKey('f-c')));
       await tester.pumpAndSettle();
       expect(controller.state.selectedFolderId, 'f-c');

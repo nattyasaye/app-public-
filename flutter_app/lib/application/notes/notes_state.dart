@@ -16,6 +16,7 @@ class NotesModuleState {
       categoryFilter; // 'all', 'general', 'reference', 'reflection', 'learning', or custom folder
   final String? selectedFolderId; // Authoritative nested-folder ID filter
   final bool includeSubfolderNotes;
+  final Set<String> expandedFolderIds;
   final String tagFilter; // 'all' or tag name
   final String
       dateFilter; // 'all', 'updated_7d', 'updated_30d', 'created_7d', 'created_30d'
@@ -35,6 +36,7 @@ class NotesModuleState {
     this.categoryFilter = 'all',
     this.selectedFolderId,
     this.includeSubfolderNotes = false,
+    this.expandedFolderIds = const <String>{},
     this.tagFilter = 'all',
     this.dateFilter = 'all',
     this.sectionFilter = 'active',
@@ -54,6 +56,7 @@ class NotesModuleState {
     String? selectedFolderId,
     bool clearSelectedFolder = false,
     bool? includeSubfolderNotes,
+    Set<String>? expandedFolderIds,
     String? tagFilter,
     String? dateFilter,
     String? sectionFilter,
@@ -76,6 +79,7 @@ class NotesModuleState {
           : (selectedFolderId ?? this.selectedFolderId),
       includeSubfolderNotes:
           includeSubfolderNotes ?? this.includeSubfolderNotes,
+      expandedFolderIds: expandedFolderIds ?? this.expandedFolderIds,
       tagFilter: tagFilter ?? this.tagFilter,
       dateFilter: dateFilter ?? this.dateFilter,
       sectionFilter: sectionFilter ?? this.sectionFilter,
@@ -114,7 +118,7 @@ class NotesModuleState {
     return List<NoteEntity>.unmodifiable(ordered);
   }
 
-  // --- Nested Folder Hierarchy Queries (Stage 3C.1) ---
+  // --- Nested Folder Hierarchy Queries (Stage 3C.1 / Stage 3E.2) ---
 
   NoteFolderEntity? findFolderById(String id) {
     final cleanId = id.trim();
@@ -128,10 +132,18 @@ class NotesModuleState {
   NoteFolderEntity? get selectedFolder =>
       selectedFolderId == null ? null : findFolderById(selectedFolderId!);
 
+  bool isFolderExpanded(String folderId) {
+    final cleanId = folderId.trim();
+    return cleanId.isNotEmpty && expandedFolderIds.contains(cleanId);
+  }
+
   List<NoteFolderTreeNode> get folderTree => NoteFolderTree.buildTree(folders);
 
   List<FlattenedNoteFolder> get flattenedFolders =>
       NoteFolderTree.flattenTree(folders);
+
+  List<FlattenedNoteFolder> get visibleFlattenedFolders =>
+      NoteFolderTree.flattenVisibleTree(folders, expandedFolderIds);
 
   List<NoteFolderEntity> childFoldersOf(String? parentId) {
     final normalizedParent =

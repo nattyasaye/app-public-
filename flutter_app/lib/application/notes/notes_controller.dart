@@ -133,16 +133,114 @@ class NotesController extends ChangeNotifier {
     notifyListeners();
   }
 
+  Set<String> _withAncestorsExpanded(
+    Set<String> base,
+    String? folderId,
+    List<NoteFolderEntity> folders,
+  ) {
+    final cleanId = folderId?.trim();
+    if (cleanId == null || cleanId.isEmpty) return base;
+    final ancestors = NoteFolderTree.getAncestors(
+      folders,
+      cleanId,
+      includeSelf: false,
+    );
+    if (ancestors.isEmpty) return base;
+    var changed = false;
+    final next = Set<String>.from(base);
+    for (final ancestor in ancestors) {
+      if (next.add(ancestor.id)) {
+        changed = true;
+      }
+    }
+    return changed ? Set<String>.unmodifiable(next) : base;
+  }
+
+  Set<String> _reconcileExpandedFolderIds({
+    required Set<String> current,
+    required List<NoteFolderEntity> folders,
+    String? selectedFolderId,
+    bool pruneMissing = true,
+  }) {
+    final validIds = <String>{for (final folder in folders) folder.id};
+    final next = <String>{
+      for (final id in current)
+        if (!pruneMissing || validIds.contains(id)) id,
+    };
+    final withAncestors = _withAncestorsExpanded(
+      next,
+      selectedFolderId,
+      folders,
+    );
+    return Set<String>.unmodifiable(withAncestors);
+  }
+
+  /// Toggles expansion for [folderId] only, leaving all other expanded folders
+  /// and active selection/filters untouched.
+  void toggleFolderExpanded(String folderId) {
+    final cleanId = folderId.trim();
+    if (cleanId.isEmpty) return;
+    final next = Set<String>.from(_state.expandedFolderIds);
+    if (!next.remove(cleanId)) {
+      next.add(cleanId);
+    }
+    _state = _state.copyWith(
+      expandedFolderIds: Set<String>.unmodifiable(next),
+    );
+    notifyListeners();
+  }
+
+  /// Explicitly expands or collapses [folderId] without affecting siblings or
+  /// unrelated branches.
+  void setFolderExpanded(String folderId, bool expanded) {
+    final cleanId = folderId.trim();
+    if (cleanId.isEmpty) return;
+    final currentlyExpanded = _state.expandedFolderIds.contains(cleanId);
+    if (currentlyExpanded == expanded) return;
+    final next = Set<String>.from(_state.expandedFolderIds);
+    if (expanded) {
+      next.add(cleanId);
+    } else {
+      next.remove(cleanId);
+    }
+    _state = _state.copyWith(
+      expandedFolderIds: Set<String>.unmodifiable(next),
+    );
+    notifyListeners();
+  }
+
+  void expandFolder(String folderId) => setFolderExpanded(folderId, true);
+
+  void collapseFolder(String folderId) => setFolderExpanded(folderId, false);
+
+  /// Expands all ancestors of [folderId] so nested destinations are visible.
+  void expandFolderAncestors(String folderId) {
+    final next = _withAncestorsExpanded(
+      _state.expandedFolderIds,
+      folderId,
+      _state.folders,
+    );
+    if (identical(next, _state.expandedFolderIds)) return;
+    _state = _state.copyWith(expandedFolderIds: next);
+    notifyListeners();
+  }
+
   void setSelectedFolder(
     String? folderId, {
     bool? includeSubfolders,
   }) {
     final trimmed = folderId?.trim();
     final normalized = (trimmed == null || trimmed.isEmpty) ? null : trimmed;
+    final nextExpanded = _withAncestorsExpanded(
+      _state.expandedFolderIds,
+      normalized,
+      _state.folders,
+    );
     _state = _state.copyWith(
       selectedFolderId: normalized,
       clearSelectedFolder: normalized == null,
       includeSubfolderNotes: includeSubfolders ?? _state.includeSubfolderNotes,
+      expandedFolderIds: nextExpanded,
     );
     notifyListeners();
   }
@@ -153,7 +251,7 @@ class NotesController extends ChangeNotifier {
   }
 
   /// Selects the Quick Access "All Notes" destination and clears conflicting
-  /// folder/category filters without altering search or note data.
+  /// folder/category filters without altering search, expansion state, or note data.
   void selectAllNotes() {
     _state = _state.copyWith(
       sectionFilter: 'active',
@@ -165,7 +263,7 @@ class NotesController extends ChangeNotifier {
   }
 
   /// Selects the Quick Access "Favorites" destination and clears conflicting
-  /// folder/category filters.
+  /// folder/category filters while preserving folder expansion state.
   void selectFavorites() {
     _state = _state.copyWith(
       sectionFilter: 'favorites',
@@ -177,7 +275,8 @@ class NotesController extends ChangeNotifier {
   }
 
   /// Selects the Quick Access "Recently Opened" destination, clearing
-  /// conflicting folder/category filters and restoring stored open ordering.
+  /// conflicting folder/category filters and restoring stored open ordering
+  /// while preserving folder expansion state.
   void selectRecentlyOpened() {
     _state = _state.copyWith(
       sectionFilter: 'recent',
@@ -190,7 +289,8 @@ class NotesController extends ChangeNotifier {
   }
 
   /// Selects a nested-folder destination from workspace navigation, resetting
-  /// Quick Access section and legacy category filters to avoid conflicts.
+  /// Quick Access section and legacy category filters to avoid conflicts and
+  /// expanding any ancestors so nested destinations remain visible.
   void selectFolderDestination(
     String folderId, {
     bool includeSubfolders = false,
@@ -200,11 +300,17 @@ class NotesController extends ChangeNotifier {
       selectAllNotes();
       return;
     }
+    final nextExpanded = _withAncestorsExpanded(
+      _state.expandedFolderIds,
+      trimmed,
+      _state.folders,
+    );
     _state = _state.copyWith(
       sectionFilter: 'active',
       categoryFilter: 'all',
       selectedFolderId: trimmed,
       includeSubfolderNotes: includeSubfolders,
+      expandedFolderIds: nextExpanded,
     );
     notifyListeners();
   }
@@ -457,10 +563,17 @@ class NotesController extends ChangeNotifier {
         }
         final clearSelection = _folderRepository != null &&
             _shouldClearSelectedFolder(loadedFolders);
+        final nextExpanded = _reconcileExpandedFolderIds(
+          current: _state.expandedFolderIds,
+          folders: loadedFolders,
+          selectedFolderId: clearSelection ? null : _state.selectedFolderId,
+          pruneMissing: _folderRepository != null,
+        );
         _state = _state.copyWith(
           notes: List<NoteEntity>.unmodifiable(persisted),
           folders: loadedFolders,
           clearSelectedFolder: clearSelection,
+          expandedFolderIds: nextExpanded,
           customFolders: loadedCustomFolders,
           recentlyOpenedNoteIds: reconciledRecentIds,
           isLoading: false,
@@ -496,9 +609,17 @@ class NotesController extends ChangeNotifier {
       }
       try {
         final loaded = _sortFolders(await folderRepo.getFolders());
+        final clearSelection = _shouldClearSelectedFolder(loaded);
+        final nextExpanded = _reconcileExpandedFolderIds(
+          current: _state.expandedFolderIds,
+          folders: loaded,
+          selectedFolderId: clearSelection ? null : _state.selectedFolderId,
+          pruneMissing: true,
+        );
         _state = _state.copyWith(
           folders: loaded,
-          clearSelectedFolder: _shouldClearSelectedFolder(loaded),
+          clearSelectedFolder: clearSelection,
+          expandedFolderIds: nextExpanded,
           clearError: true,
         );
         notifyListeners();
@@ -1070,6 +1191,47 @@ class NotesController extends ChangeNotifier {
     }
   }
 
+  String _formatNestedFolderError(Object error) {
+    if (error is ArgumentError) {
+      final msg = error.message?.toString().trim() ?? '';
+      return msg.isNotEmpty ? msg : 'Invalid folder input.';
+    }
+    if (error is StateError) {
+      final msg = error.message.trim();
+      if (msg.startsWith('Parent folder ') && msg.endsWith(' not found.')) {
+        return 'Parent folder no longer exists. It may have been deleted.';
+      }
+      if (msg.startsWith('Destination folder ') && msg.endsWith(' not found.')) {
+        return 'Destination folder no longer exists. It may have been deleted.';
+      }
+      if (msg.startsWith('Folder ') && msg.endsWith(' not found.')) {
+        return 'Folder no longer exists. It may have been deleted.';
+      }
+      if (msg.isNotEmpty) return msg;
+    }
+    return error.toString();
+  }
+
+  bool _isNestedFolderValidationException(Object error) {
+    if (error is ArgumentError) return true;
+    if (error is StateError) {
+      final msg = error.message.trim();
+      return msg.endsWith('is a reserved view name.') ||
+          (msg.startsWith('Parent folder ') && msg.endsWith(' not found.')) ||
+          (msg.startsWith('Destination folder ') &&
+              msg.endsWith(' not found.')) ||
+          (msg.startsWith('Folder ') && msg.endsWith(' not found.')) ||
+          msg.endsWith('already exists in this location.') ||
+          msg.endsWith('already exists in the destination.') ||
+          msg == 'A folder cannot be its own parent.' ||
+          msg.contains('into itself or one of its subfolders.') ||
+          msg.contains('protected system ID') ||
+          msg.contains('cannot be renamed.') ||
+          msg.contains('cannot be moved.');
+    }
+    return false;
+  }
+
   Future<({bool ok, NoteFolderEntity? folder, String? errorMessage})>
       createNestedFolder({
     String? id,
@@ -1085,25 +1247,101 @@ class NotesController extends ChangeNotifier {
         notifyListeners();
         return (ok: false, folder: null, errorMessage: reason);
       }
+
+      final trimmedName = name.trim();
+      if (trimmedName.isEmpty) {
+        return (
+          ok: false,
+          folder: null,
+          errorMessage: 'Folder name cannot be empty.',
+        );
+      }
+
+      final normalizedParentId =
+          (parentId?.trim().isEmpty ?? true) ? null : parentId!.trim();
+      final requestedId =
+          (id?.trim().isEmpty ?? true) ? null : id!.trim();
+      if (normalizedParentId != null &&
+          requestedId != null &&
+          normalizedParentId == requestedId) {
+        return (
+          ok: false,
+          folder: null,
+          errorMessage: 'A folder cannot be its own parent.',
+        );
+      }
+      if (requestedId != null &&
+          BuiltInNoteFolderIds.isProtectedSystemId(requestedId)) {
+        return (
+          ok: false,
+          folder: null,
+          errorMessage:
+              'Cannot create custom folder with protected system ID "$requestedId".',
+        );
+      }
+      if (normalizedParentId == null &&
+          NoteDomainHelpers.isReservedFolderName(trimmedName)) {
+        return (
+          ok: false,
+          folder: null,
+          errorMessage: '"$trimmedName" is a reserved view name.',
+        );
+      }
+      if (!NoteFolderTree.isSiblingNameUnique(
+        folders: _state.folders,
+        parentId: normalizedParentId,
+        candidateName: trimmedName,
+      )) {
+        return (
+          ok: false,
+          folder: null,
+          errorMessage:
+              'A folder named "$trimmedName" already exists in this location.',
+        );
+      }
+
       try {
         final created = await folderRepo.createFolder(
-          id: id,
-          name: name,
-          parentId: parentId,
+          id: requestedId,
+          name: trimmedName,
+          parentId: normalizedParentId,
           sortOrder: sortOrder,
         );
         final refreshed = _sortFolders(await folderRepo.getFolders());
-        _state = _state.copyWith(folders: refreshed, clearError: true);
+        final nextExpanded = created.parentId != null
+            ? _withAncestorsExpanded(
+                _state.expandedFolderIds,
+                created.id,
+                refreshed,
+              )
+            : _state.expandedFolderIds;
+        _state = _state.copyWith(
+          folders: refreshed,
+          expandedFolderIds: nextExpanded,
+          clearError: true,
+        );
         notifyListeners();
         return (ok: true, folder: created, errorMessage: null);
       } catch (e) {
-        final reason = e.toString();
+        final reason = _formatNestedFolderError(e);
+        final isValidation = _isNestedFolderValidationException(e);
         final resynced = await _safeFetchFolders(folderRepo);
+        final clearSelected =
+            resynced != null && _shouldClearSelectedFolder(resynced);
+        final nextExpanded = resynced != null
+            ? _reconcileExpandedFolderIds(
+                current: _state.expandedFolderIds,
+                folders: resynced,
+                selectedFolderId:
+                    clearSelected ? null : _state.selectedFolderId,
+                pruneMissing: true,
+              )
+            : _state.expandedFolderIds;
         _state = _state.copyWith(
           folders: resynced,
-          clearSelectedFolder:
-              resynced != null && _shouldClearSelectedFolder(resynced),
-          errorMessage: reason,
+          clearSelectedFolder: clearSelected,
+          expandedFolderIds: nextExpanded,
+          errorMessage: isValidation ? _state.errorMessage : reason,
         );
         notifyListeners();
         return (ok: false, folder: null, errorMessage: reason);
@@ -1124,31 +1362,94 @@ class NotesController extends ChangeNotifier {
         notifyListeners();
         return (ok: false, folder: null, errorMessage: reason);
       }
-      final existing = _state.findFolderById(folderId);
-      if (existing != null && !NoteFolderTree.canRenameFolder(existing)) {
-        final reason =
-            'Built-in system folder "${existing.name}" cannot be renamed.';
-        _state = _state.copyWith(errorMessage: reason);
-        notifyListeners();
-        return (ok: false, folder: null, errorMessage: reason);
+      final cleanId = folderId.trim();
+      if (cleanId.isEmpty) {
+        return (
+          ok: false,
+          folder: null,
+          errorMessage: 'Folder no longer exists. It may have been deleted.',
+        );
+      }
+      final existing = _state.findFolderById(cleanId);
+      if (BuiltInNoteFolderIds.isProtectedSystemId(cleanId) ||
+          (existing != null && !NoteFolderTree.canRenameFolder(existing))) {
+        final label = existing?.name ?? cleanId;
+        return (
+          ok: false,
+          folder: null,
+          errorMessage: 'Built-in system folder "$label" cannot be renamed.',
+        );
+      }
+      final trimmedNew = newName.trim();
+      if (trimmedNew.isEmpty) {
+        return (
+          ok: false,
+          folder: null,
+          errorMessage: 'Folder name cannot be empty.',
+        );
+      }
+      if (existing != null) {
+        if (existing.parentId == null &&
+            NoteDomainHelpers.isReservedFolderName(trimmedNew)) {
+          return (
+            ok: false,
+            folder: null,
+            errorMessage: '"$trimmedNew" is a reserved view name.',
+          );
+        }
+        if (!NoteFolderTree.isSiblingNameUnique(
+          folders: _state.folders,
+          parentId: existing.parentId,
+          candidateName: trimmedNew,
+          excludeFolderId: existing.id,
+        )) {
+          return (
+            ok: false,
+            folder: null,
+            errorMessage:
+                'A folder named "$trimmedNew" already exists in this location.',
+          );
+        }
       }
       try {
         final renamed = await folderRepo.renameFolder(
-          folderId: folderId,
-          newName: newName,
+          folderId: cleanId,
+          newName: trimmedNew,
         );
         final refreshed = _sortFolders(await folderRepo.getFolders());
-        _state = _state.copyWith(folders: refreshed, clearError: true);
+        final nextExpanded = _reconcileExpandedFolderIds(
+          current: _state.expandedFolderIds,
+          folders: refreshed,
+          selectedFolderId: _state.selectedFolderId,
+          pruneMissing: true,
+        );
+        _state = _state.copyWith(
+          folders: refreshed,
+          expandedFolderIds: nextExpanded,
+          clearError: true,
+        );
         notifyListeners();
         return (ok: true, folder: renamed, errorMessage: null);
       } catch (e) {
-        final reason = e.toString();
+        final reason = _formatNestedFolderError(e);
+        final isValidation = _isNestedFolderValidationException(e);
         final resynced = await _safeFetchFolders(folderRepo);
+        final clearSelected =
+            resynced != null && _shouldClearSelectedFolder(resynced);
+        final nextExpanded = resynced != null
+            ? _reconcileExpandedFolderIds(
+                current: _state.expandedFolderIds,
+                folders: resynced,
+                selectedFolderId:
+                    clearSelected ? null : _state.selectedFolderId,
+                pruneMissing: true,
+              )
+            : _state.expandedFolderIds;
         _state = _state.copyWith(
           folders: resynced,
-          clearSelectedFolder:
-              resynced != null && _shouldClearSelectedFolder(resynced),
-          errorMessage: reason,
+          clearSelectedFolder: clearSelected,
+          expandedFolderIds: nextExpanded,
+          errorMessage: isValidation ? _state.errorMessage : reason,
         );
         notifyListeners();
         return (ok: false, folder: null, errorMessage: reason);
@@ -1169,31 +1470,108 @@ class NotesController extends ChangeNotifier {
         notifyListeners();
         return (ok: false, folder: null, errorMessage: reason);
       }
-      final existing = _state.findFolderById(folderId);
-      if (existing != null && !NoteFolderTree.canMoveFolder(existing)) {
-        final reason =
-            'Built-in system folder "${existing.name}" cannot be moved.';
-        _state = _state.copyWith(errorMessage: reason);
-        notifyListeners();
-        return (ok: false, folder: null, errorMessage: reason);
+      final cleanId = folderId.trim();
+      if (cleanId.isEmpty) {
+        return (
+          ok: false,
+          folder: null,
+          errorMessage: 'Folder no longer exists. It may have been deleted.',
+        );
+      }
+      final normalizedParentId =
+          (newParentId?.trim().isEmpty ?? true) ? null : newParentId!.trim();
+      final existing = _state.findFolderById(cleanId);
+      if (BuiltInNoteFolderIds.isProtectedSystemId(cleanId) ||
+          (existing != null && !NoteFolderTree.canMoveFolder(existing))) {
+        final label = existing?.name ?? cleanId;
+        return (
+          ok: false,
+          folder: null,
+          errorMessage: 'Built-in system folder "$label" cannot be moved.',
+        );
+      }
+      if (normalizedParentId == cleanId ||
+          (existing != null &&
+              NoteFolderTree.wouldCreateCycle(
+                folders: _state.folders,
+                folderId: existing.id,
+                targetParentId: normalizedParentId,
+              ))) {
+        final label = existing?.name ?? cleanId;
+        return (
+          ok: false,
+          folder: null,
+          errorMessage:
+              'Cannot move folder "$label" into itself or one of its subfolders.',
+        );
+      }
+      if (existing != null) {
+        if (normalizedParentId == null &&
+            NoteDomainHelpers.isReservedFolderName(existing.name)) {
+          return (
+            ok: false,
+            folder: null,
+            errorMessage: '"${existing.name}" is a reserved view name.',
+          );
+        }
+        if (!NoteFolderTree.isSiblingNameUnique(
+          folders: _state.folders,
+          parentId: normalizedParentId,
+          candidateName: existing.name,
+          excludeFolderId: existing.id,
+        )) {
+          return (
+            ok: false,
+            folder: null,
+            errorMessage:
+                'A folder named "${existing.name}" already exists in the destination.',
+          );
+        }
       }
       try {
         final moved = await folderRepo.moveFolder(
-          folderId: folderId,
-          newParentId: newParentId,
+          folderId: cleanId,
+          newParentId: normalizedParentId,
         );
         final refreshed = _sortFolders(await folderRepo.getFolders());
-        _state = _state.copyWith(folders: refreshed, clearError: true);
+        final withDestinationAncestors = _withAncestorsExpanded(
+          _state.expandedFolderIds,
+          moved.id,
+          refreshed,
+        );
+        final nextExpanded = _reconcileExpandedFolderIds(
+          current: withDestinationAncestors,
+          folders: refreshed,
+          selectedFolderId: _state.selectedFolderId,
+          pruneMissing: true,
+        );
+        _state = _state.copyWith(
+          folders: refreshed,
+          expandedFolderIds: nextExpanded,
+          clearError: true,
+        );
         notifyListeners();
         return (ok: true, folder: moved, errorMessage: null);
       } catch (e) {
-        final reason = e.toString();
+        final reason = _formatNestedFolderError(e);
+        final isValidation = _isNestedFolderValidationException(e);
         final resynced = await _safeFetchFolders(folderRepo);
+        final clearSelected =
+            resynced != null && _shouldClearSelectedFolder(resynced);
+        final nextExpanded = resynced != null
+            ? _reconcileExpandedFolderIds(
+                current: _state.expandedFolderIds,
+                folders: resynced,
+                selectedFolderId:
+                    clearSelected ? null : _state.selectedFolderId,
+                pruneMissing: true,
+              )
+            : _state.expandedFolderIds;
         _state = _state.copyWith(
           folders: resynced,
-          clearSelectedFolder:
-              resynced != null && _shouldClearSelectedFolder(resynced),
-          errorMessage: reason,
+          clearSelectedFolder: clearSelected,
+          expandedFolderIds: nextExpanded,
+          errorMessage: isValidation ? _state.errorMessage : reason,
         );
         notifyListeners();
         return (ok: false, folder: null, errorMessage: reason);
@@ -1232,11 +1610,19 @@ class NotesController extends ChangeNotifier {
           includeArchived: true,
           includeTrashed: true,
         );
+        final clearSelection = _state.selectedFolderId == cleanId ||
+            _shouldClearSelectedFolder(refreshedFolders);
+        final nextExpanded = _reconcileExpandedFolderIds(
+          current: _state.expandedFolderIds,
+          folders: refreshedFolders,
+          selectedFolderId: clearSelection ? null : _state.selectedFolderId,
+          pruneMissing: true,
+        );
         _state = _state.copyWith(
           folders: refreshedFolders,
           notes: List<NoteEntity>.unmodifiable(refreshedNotes),
-          clearSelectedFolder: _state.selectedFolderId == cleanId ||
-              _shouldClearSelectedFolder(refreshedFolders),
+          clearSelectedFolder: clearSelection,
+          expandedFolderIds: nextExpanded,
           clearError: true,
         );
         notifyListeners();

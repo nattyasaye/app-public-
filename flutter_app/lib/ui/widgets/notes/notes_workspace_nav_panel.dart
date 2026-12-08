@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../../application/notes/notes_state.dart';
@@ -6,31 +8,86 @@ import '../../../core/theme/daywell_theme.dart';
 import '../../../domain/notes/note_folder_models.dart';
 import '../shared_ui_widgets.dart';
 
-/// Dedicated Notion-inspired Notes workspace navigation panel (Stage 3E.1).
+/// Dedicated Notion-inspired Notes workspace navigation panel
+/// (Stages 3E.1–3E.3.3.1).
 ///
-/// Renders Quick Access (`All Notes`, `Favorites`, `Recently Opened`) and the
-/// `Folders` section connected to [NotesModuleState.flattenedFolders].
-/// Full expand/collapse and folder CRUD/context menus belong to Stages 3E.2+.
+/// Renders Quick Access (`All Notes`, `Favorites`, `Recently Opened`),
+/// interactive nested `Folders` tree connected to
+/// [NotesModuleState.visibleFlattenedFolders], root-folder creation, and
+/// compact folder quick actions (`New Note Here`, `New Subfolder`, plus
+/// `Rename Folder` and `Move Folder` on non-protected folders).
+/// Folder deletion remains a future substage.
 class NotesWorkspaceNavPanel extends StatelessWidget {
   static const double sidebarWidth = 248.0;
   static const double _minRowHeight = 48.0;
-  static const double _depthIndentStep = 14.0;
-  static const double _maxDepthIndent = 56.0;
+  static const double _depthIndentStep = 12.0;
+  static const double _maxDepthIndent = 48.0;
 
   static const Key panelKey = ValueKey<String>('notes_nav_panel');
   static const Key allNotesKey = ValueKey<String>('notes_nav_all');
   static const Key favoritesKey = ValueKey<String>('notes_nav_favorites');
   static const Key recentKey = ValueKey<String>('notes_nav_recent');
   static const Key closeButtonKey = ValueKey<String>('notes_nav_close_btn');
+  static const Key newFolderButtonKey =
+      ValueKey<String>('notes_nav_new_folder_btn');
+  static const Key folderActionsSheetKey =
+      ValueKey<String>('notes_nav_folder_actions_sheet');
+  static const Key folderActionNewNoteKey =
+      ValueKey<String>('notes_nav_action_new_note');
+  static const Key folderActionNewSubfolderKey =
+      ValueKey<String>('notes_nav_action_new_subfolder');
+  static const Key folderActionRenameKey =
+      ValueKey<String>('notes_nav_action_rename');
+  static const Key folderActionMoveKey =
+      ValueKey<String>('notes_nav_action_move');
+  static const Key folderDialogKey = ValueKey<String>('notes_nav_folder_dialog');
+  static const Key folderDialogInputKey =
+      ValueKey<String>('notes_nav_folder_dialog_input');
+  static const Key folderDialogSubmitKey =
+      ValueKey<String>('notes_nav_folder_dialog_submit');
+  static const Key folderDialogCancelKey =
+      ValueKey<String>('notes_nav_folder_dialog_cancel');
+  static const Key folderRenameDialogKey =
+      ValueKey<String>('notes_nav_folder_rename_dialog');
+  static const Key folderRenameDialogInputKey =
+      ValueKey<String>('notes_nav_folder_rename_input');
+  static const Key folderRenameDialogSubmitKey =
+      ValueKey<String>('notes_nav_folder_rename_submit');
+  static const Key folderRenameDialogCancelKey =
+      ValueKey<String>('notes_nav_folder_rename_cancel');
+  static const Key folderMoveDialogKey =
+      ValueKey<String>('notes_nav_folder_move_dialog');
+  static const Key folderMoveRootOptionKey =
+      ValueKey<String>('notes_nav_folder_move_root');
+  static const Key folderMoveDialogSubmitKey =
+      ValueKey<String>('notes_nav_folder_move_submit');
+  static const Key folderMoveDialogCancelKey =
+      ValueKey<String>('notes_nav_folder_move_cancel');
 
   static Key folderItemKey(String folderId) =>
       ValueKey<String>('notes_nav_folder_$folderId');
+
+  static Key folderToggleKey(String folderId) =>
+      ValueKey<String>('notes_nav_folder_toggle_$folderId');
+
+  static Key folderActionsKey(String folderId) =>
+      ValueKey<String>('notes_nav_folder_actions_$folderId');
+
+  static Key folderMoveOptionKey(String folderId) =>
+      ValueKey<String>('notes_nav_folder_move_opt_$folderId');
 
   final NotesModuleState moduleState;
   final VoidCallback onSelectAllNotes;
   final VoidCallback onSelectFavorites;
   final VoidCallback onSelectRecentlyOpened;
   final ValueChanged<String> onSelectFolder;
+  final ValueChanged<String>? onToggleFolderExpanded;
+  final VoidCallback? onCreateRootFolder;
+  final ValueChanged<String>? onCreateSubfolder;
+  final ValueChanged<String>? onCreateNoteInFolder;
+  final ValueChanged<String>? onRenameFolder;
+  final ValueChanged<String>? onMoveFolder;
+  final bool isDrawer;
   final bool showCloseButton;
   final VoidCallback? onClose;
 
@@ -41,16 +98,26 @@ class NotesWorkspaceNavPanel extends StatelessWidget {
     required this.onSelectFavorites,
     required this.onSelectRecentlyOpened,
     required this.onSelectFolder,
+    this.onToggleFolderExpanded,
+    this.onCreateRootFolder,
+    this.onCreateSubfolder,
+    this.onCreateNoteInFolder,
+    this.onRenameFolder,
+    this.onMoveFolder,
+    this.isDrawer = false,
     this.showCloseButton = false,
     this.onClose,
   });
 
-  IconData _folderIcon(NoteFolderEntity folder, {required bool isSelected}) {
+  IconData _folderIcon(
+    NoteFolderEntity folder, {
+    required bool isSelected,
+    required bool isExpanded,
+    required bool hasChildren,
+  }) {
     switch (folder.id) {
       case BuiltInNoteFolderIds.general:
-        return isSelected
-            ? Icons.inbox_rounded
-            : Icons.inbox_outlined;
+        return isSelected ? Icons.inbox_rounded : Icons.inbox_outlined;
       case BuiltInNoteFolderIds.reference:
         return isSelected
             ? Icons.menu_book_rounded
@@ -60,13 +127,14 @@ class NotesWorkspaceNavPanel extends StatelessWidget {
             ? Icons.auto_stories_rounded
             : Icons.auto_stories_outlined;
       case BuiltInNoteFolderIds.learning:
-        return isSelected
-            ? Icons.school_rounded
-            : Icons.school_outlined;
+        return isSelected ? Icons.school_rounded : Icons.school_outlined;
       default:
-        return isSelected
-            ? Icons.folder_rounded
-            : Icons.folder_outlined;
+        if (hasChildren && isExpanded) {
+          return isSelected
+              ? Icons.folder_open_rounded
+              : Icons.folder_open_outlined;
+        }
+        return isSelected ? Icons.folder_rounded : Icons.folder_outlined;
     }
   }
 
@@ -76,6 +144,8 @@ class NotesWorkspaceNavPanel extends StatelessWidget {
     final colorScheme = theme.colorScheme;
     final textTheme = theme.textTheme;
     final semantic = context.daywellColors;
+    final useBottomSheetActions = isDrawer ||
+        MediaQuery.sizeOf(context).width < SharedDesignTokens.breakpointMedium;
 
     final selectedFolderId = moduleState.selectedFolderId;
     final isAllActive = selectedFolderId == null &&
@@ -85,7 +155,7 @@ class NotesWorkspaceNavPanel extends StatelessWidget {
         moduleState.sectionFilter == 'favorites';
     final isRecentActive =
         selectedFolderId == null && moduleState.sectionFilter == 'recent';
-    final flattened = moduleState.flattenedFolders;
+    final visibleFolders = moduleState.visibleFlattenedFolders;
 
     return ColoredBox(
       key: panelKey,
@@ -209,9 +279,20 @@ class NotesWorkspaceNavPanel extends StatelessWidget {
                   _SectionHeader(
                     label: 'FOLDERS',
                     color: semantic.textMuted,
+                    trailing: onCreateRootFolder == null
+                        ? null
+                        : DaywellIconButton(
+                            key: newFolderButtonKey,
+                            icon: Icons.create_new_folder_outlined,
+                            iconSize: DaywellIconSize.sm,
+                            tooltip: 'New Folder',
+                            semanticLabel: 'New Folder',
+                            foregroundColor: colorScheme.primary,
+                            onPressed: onCreateRootFolder,
+                          ),
                   ),
                   const SizedBox(height: SharedDesignTokens.spacingXs),
-                  if (flattened.isEmpty)
+                  if (visibleFolders.isEmpty)
                     Padding(
                       padding: const EdgeInsets.symmetric(
                         horizontal: SharedDesignTokens.spacingSm,
@@ -225,24 +306,53 @@ class NotesWorkspaceNavPanel extends StatelessWidget {
                       ),
                     )
                   else
-                    for (final entry in flattened)
-                      _NavRow(
-                        itemKey: folderItemKey(entry.folder.id),
-                        label: entry.folder.name,
+                    for (final entry in visibleFolders) ...[
+                      _FolderNavRow(
+                        folder: entry.folder,
+                        depth: entry.depth,
+                        hasChildren: entry.hasChildren,
+                        isExpanded: entry.hasChildren &&
+                            moduleState.isFolderExpanded(entry.folder.id),
+                        isSelected: selectedFolderId == entry.folder.id,
+                        count: moduleState.noteCountInFolder(entry.folder.id),
                         icon: _folderIcon(
                           entry.folder,
                           isSelected: selectedFolderId == entry.folder.id,
+                          isExpanded: entry.hasChildren &&
+                              moduleState.isFolderExpanded(entry.folder.id),
+                          hasChildren: entry.hasChildren,
                         ),
-                        count: moduleState.noteCountInFolder(entry.folder.id),
-                        isSelected: selectedFolderId == entry.folder.id,
-                        leadingIndent: (entry.depth * _depthIndentStep)
-                            .clamp(0.0, _maxDepthIndent)
-                            .toDouble(),
                         colorScheme: colorScheme,
                         semantic: semantic,
                         textTheme: textTheme,
-                        onTap: () => onSelectFolder(entry.folder.id),
+                        useBottomSheetActions: useBottomSheetActions,
+                        onSelect: () => onSelectFolder(entry.folder.id),
+                        onToggleExpanded: entry.hasChildren &&
+                                onToggleFolderExpanded != null
+                            ? () => onToggleFolderExpanded!(entry.folder.id)
+                            : null,
+                        onCreateNoteInFolder: onCreateNoteInFolder == null
+                            ? null
+                            : () => onCreateNoteInFolder!(entry.folder.id),
+                        onCreateSubfolder: onCreateSubfolder == null
+                            ? null
+                            : () => onCreateSubfolder!(entry.folder.id),
+                        onRenameFolder: onRenameFolder == null ||
+                                entry.folder.isProtected ||
+                                BuiltInNoteFolderIds.isProtectedSystemId(
+                                  entry.folder.id,
+                                )
+                            ? null
+                            : () => onRenameFolder!(entry.folder.id),
+                        onMoveFolder: onMoveFolder == null ||
+                                entry.folder.isProtected ||
+                                BuiltInNoteFolderIds.isProtectedSystemId(
+                                  entry.folder.id,
+                                )
+                            ? null
+                            : () => onMoveFolder!(entry.folder.id),
                       ),
+                    ],
                 ],
               ),
             ),
@@ -256,29 +366,57 @@ class NotesWorkspaceNavPanel extends StatelessWidget {
 class _SectionHeader extends StatelessWidget {
   final String label;
   final Color color;
+  final Widget? trailing;
 
   const _SectionHeader({
     required this.label,
     required this.color,
+    this.trailing,
   });
 
   @override
   Widget build(BuildContext context) {
+    if (trailing == null) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(
+          SharedDesignTokens.spacingSm,
+          SharedDesignTokens.spacingXs,
+          SharedDesignTokens.spacingSm,
+          0,
+        ),
+        child: Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: DaywellTypography.caption(color: color).copyWith(
+            fontWeight: FontWeight.w700,
+            letterSpacing: 1.0,
+          ),
+        ),
+      );
+    }
     return Padding(
       padding: const EdgeInsets.fromLTRB(
         SharedDesignTokens.spacingSm,
-        SharedDesignTokens.spacingXs,
-        SharedDesignTokens.spacingSm,
+        0,
+        0,
         0,
       ),
-      child: Text(
-        label,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: DaywellTypography.caption(color: color).copyWith(
-          fontWeight: FontWeight.w700,
-          letterSpacing: 1.0,
-        ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: DaywellTypography.caption(color: color).copyWith(
+                fontWeight: FontWeight.w700,
+                letterSpacing: 1.0,
+              ),
+            ),
+          ),
+          trailing!,
+        ],
       ),
     );
   }
@@ -290,7 +428,6 @@ class _NavRow extends StatelessWidget {
   final IconData icon;
   final int count;
   final bool isSelected;
-  final double leadingIndent;
   final ColorScheme colorScheme;
   final DaywellSemanticColors semantic;
   final TextTheme textTheme;
@@ -302,7 +439,6 @@ class _NavRow extends StatelessWidget {
     required this.icon,
     required this.count,
     required this.isSelected,
-    this.leadingIndent = 0.0,
     required this.colorScheme,
     required this.semantic,
     required this.textTheme,
@@ -338,8 +474,8 @@ class _NavRow extends StatelessWidget {
                 minHeight: NotesWorkspaceNavPanel._minRowHeight,
               ),
               child: Padding(
-                padding: EdgeInsets.fromLTRB(
-                  SharedDesignTokens.spacingXs + leadingIndent,
+                padding: const EdgeInsets.fromLTRB(
+                  SharedDesignTokens.spacingXs,
                   SharedDesignTokens.spacingXs,
                   SharedDesignTokens.spacingSm,
                   SharedDesignTokens.spacingXs,
@@ -396,6 +532,591 @@ class _NavRow extends StatelessWidget {
                 ),
               ),
             ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _FolderNavRow extends StatelessWidget {
+  final NoteFolderEntity folder;
+  final int depth;
+  final bool hasChildren;
+  final bool isExpanded;
+  final bool isSelected;
+  final int count;
+  final IconData icon;
+  final ColorScheme colorScheme;
+  final DaywellSemanticColors semantic;
+  final TextTheme textTheme;
+  final bool useBottomSheetActions;
+  final VoidCallback onSelect;
+  final VoidCallback? onToggleExpanded;
+  final VoidCallback? onCreateNoteInFolder;
+  final VoidCallback? onCreateSubfolder;
+  final VoidCallback? onRenameFolder;
+  final VoidCallback? onMoveFolder;
+
+  const _FolderNavRow({
+    required this.folder,
+    required this.depth,
+    required this.hasChildren,
+    required this.isExpanded,
+    required this.isSelected,
+    required this.count,
+    required this.icon,
+    required this.colorScheme,
+    required this.semantic,
+    required this.textTheme,
+    required this.useBottomSheetActions,
+    required this.onSelect,
+    required this.onToggleExpanded,
+    required this.onCreateNoteInFolder,
+    required this.onCreateSubfolder,
+    required this.onRenameFolder,
+    required this.onMoveFolder,
+  });
+
+  bool get _canRename =>
+      onRenameFolder != null &&
+      !folder.isProtected &&
+      !BuiltInNoteFolderIds.isProtectedSystemId(folder.id);
+
+  bool get _canMove =>
+      onMoveFolder != null &&
+      !folder.isProtected &&
+      !BuiltInNoteFolderIds.isProtectedSystemId(folder.id);
+
+  bool get _hasQuickActions =>
+      onCreateNoteInFolder != null ||
+      onCreateSubfolder != null ||
+      _canRename ||
+      _canMove;
+
+  void _triggerRenameWithGuard(BuildContext context) {
+    if (folder.isProtected ||
+        BuiltInNoteFolderIds.isProtectedSystemId(folder.id)) {
+      ScaffoldMessenger.of(context).clearSnackBars();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Built-in system folder "${folder.name}" cannot be renamed.',
+          ),
+        ),
+      );
+      return;
+    }
+    onRenameFolder?.call();
+  }
+
+  void _triggerMoveWithGuard(BuildContext context) {
+    if (folder.isProtected ||
+        BuiltInNoteFolderIds.isProtectedSystemId(folder.id)) {
+      ScaffoldMessenger.of(context).clearSnackBars();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Built-in system folder "${folder.name}" cannot be moved.',
+          ),
+        ),
+      );
+      return;
+    }
+    onMoveFolder?.call();
+  }
+
+  Future<void> _showFolderActionsSheet(BuildContext context) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: semantic.card,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(SharedDesignTokens.radiusSheet),
+        ),
+      ),
+      builder: (BuildContext sheetContext) {
+        return SafeArea(
+          top: false,
+          child: Padding(
+            key: NotesWorkspaceNavPanel.folderActionsSheetKey,
+            padding: const EdgeInsets.fromLTRB(
+              SharedDesignTokens.spacingMd,
+              SharedDesignTokens.spacingCompact,
+              SharedDesignTokens.spacingMd,
+              SharedDesignTokens.spacingMd,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Icon(
+                      Icons.folder_outlined,
+                      size: DaywellIconSize.md,
+                      color: colorScheme.primary,
+                    ),
+                    const SizedBox(width: SharedDesignTokens.spacingSm),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            folder.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: textTheme.titleSmall?.copyWith(
+                              color: semantic.textPrimary,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          Text(
+                            folder.isProtected
+                                ? 'Built-in folder · cannot be renamed'
+                                : 'Folder actions',
+                            style: DaywellTypography.caption(
+                              color: semantic.textMuted,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: SharedDesignTokens.spacingCompact),
+                Divider(height: 1, thickness: 1, color: semantic.divider),
+                const SizedBox(height: SharedDesignTokens.spacingXs),
+                if (onCreateNoteInFolder != null)
+                  _FolderActionSheetTile(
+                    itemKey: NotesWorkspaceNavPanel.folderActionNewNoteKey,
+                    icon: Icons.note_add_outlined,
+                    iconColor: colorScheme.primary,
+                    label: 'New Note Here',
+                    textColor: semantic.textPrimary,
+                    onTap: () {
+                      Navigator.of(sheetContext).pop();
+                      onCreateNoteInFolder!();
+                    },
+                  ),
+                if (onCreateSubfolder != null)
+                  _FolderActionSheetTile(
+                    itemKey: NotesWorkspaceNavPanel.folderActionNewSubfolderKey,
+                    icon: Icons.create_new_folder_outlined,
+                    iconColor: semantic.textSecondary,
+                    label: 'New Subfolder',
+                    textColor: semantic.textPrimary,
+                    onTap: () {
+                      Navigator.of(sheetContext).pop();
+                      onCreateSubfolder!();
+                    },
+                  ),
+                if (_canRename)
+                  _FolderActionSheetTile(
+                    itemKey: NotesWorkspaceNavPanel.folderActionRenameKey,
+                    icon: Icons.drive_file_rename_outline_rounded,
+                    iconColor: semantic.textSecondary,
+                    label: 'Rename Folder',
+                    textColor: semantic.textPrimary,
+                    onTap: () {
+                      Navigator.of(sheetContext).pop();
+                      _triggerRenameWithGuard(context);
+                    },
+                  ),
+                if (_canMove)
+                  _FolderActionSheetTile(
+                    itemKey: NotesWorkspaceNavPanel.folderActionMoveKey,
+                    icon: Icons.drive_file_move_outlined,
+                    iconColor: semantic.textSecondary,
+                    label: 'Move Folder',
+                    textColor: semantic.textPrimary,
+                    onTap: () {
+                      Navigator.of(sheetContext).pop();
+                      _triggerMoveWithGuard(context);
+                    },
+                  ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildQuickActionTrigger(BuildContext context) {
+    final String actionsLabel = 'Folder actions for ${folder.name}';
+    if (useBottomSheetActions) {
+      return DaywellIconButton(
+        key: NotesWorkspaceNavPanel.folderActionsKey(folder.id),
+        icon: Icons.more_horiz_rounded,
+        iconSize: DaywellIconSize.sm,
+        tooltip: actionsLabel,
+        semanticLabel: actionsLabel,
+        foregroundColor: isSelected ? colorScheme.primary : semantic.textMuted,
+        onPressed: () => unawaited(_showFolderActionsSheet(context)),
+      );
+    }
+
+    return PopupMenuButton<String>(
+      key: NotesWorkspaceNavPanel.folderActionsKey(folder.id),
+      tooltip: actionsLabel,
+      color: semantic.card,
+      onSelected: (String value) {
+        if (value == 'new_note') {
+          onCreateNoteInFolder?.call();
+        } else if (value == 'new_subfolder') {
+          onCreateSubfolder?.call();
+        } else if (value == 'rename_folder') {
+          _triggerRenameWithGuard(context);
+        } else if (value == 'move_folder') {
+          _triggerMoveWithGuard(context);
+        }
+      },
+      itemBuilder: (_) => <PopupMenuEntry<String>>[
+        if (onCreateNoteInFolder != null)
+          PopupMenuItem<String>(
+            key: NotesWorkspaceNavPanel.folderActionNewNoteKey,
+            value: 'new_note',
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.note_add_outlined,
+                  size: DaywellIconSize.sm,
+                  color: colorScheme.primary,
+                ),
+                const SizedBox(width: SharedDesignTokens.spacingSm),
+                Text(
+                  'New Note Here',
+                  style: textTheme.bodyMedium?.copyWith(
+                    color: semantic.textPrimary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        if (onCreateSubfolder != null)
+          PopupMenuItem<String>(
+            key: NotesWorkspaceNavPanel.folderActionNewSubfolderKey,
+            value: 'new_subfolder',
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.create_new_folder_outlined,
+                  size: DaywellIconSize.sm,
+                  color: semantic.textSecondary,
+                ),
+                const SizedBox(width: SharedDesignTokens.spacingSm),
+                Text(
+                  'New Subfolder',
+                  style: textTheme.bodyMedium?.copyWith(
+                    color: semantic.textPrimary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        if (_canRename)
+          PopupMenuItem<String>(
+            key: NotesWorkspaceNavPanel.folderActionRenameKey,
+            value: 'rename_folder',
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.drive_file_rename_outline_rounded,
+                  size: DaywellIconSize.sm,
+                  color: semantic.textSecondary,
+                ),
+                const SizedBox(width: SharedDesignTokens.spacingSm),
+                Text(
+                  'Rename Folder',
+                  style: textTheme.bodyMedium?.copyWith(
+                    color: semantic.textPrimary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        if (_canMove)
+          PopupMenuItem<String>(
+            key: NotesWorkspaceNavPanel.folderActionMoveKey,
+            value: 'move_folder',
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.drive_file_move_outlined,
+                  size: DaywellIconSize.sm,
+                  color: semantic.textSecondary,
+                ),
+                const SizedBox(width: SharedDesignTokens.spacingSm),
+                Text(
+                  'Move Folder',
+                  style: textTheme.bodyMedium?.copyWith(
+                    color: semantic.textPrimary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+      ],
+      child: SizedBox(
+        width: NotesWorkspaceNavPanel._minRowHeight,
+        height: NotesWorkspaceNavPanel._minRowHeight,
+        child: Center(
+          child: Icon(
+            Icons.more_horiz_rounded,
+            size: DaywellIconSize.sm,
+            color: isSelected ? colorScheme.primary : semantic.textMuted,
+            semanticLabel: actionsLabel,
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final radius = BorderRadius.circular(SharedDesignTokens.radiusSm);
+    final bgColor = isSelected
+        ? colorScheme.primaryContainer.withValues(alpha: 0.72)
+        : semantic.surfaceSubtle;
+    final iconColor =
+        isSelected ? colorScheme.primary : semantic.textSecondary;
+    final textColor =
+        isSelected ? colorScheme.onPrimaryContainer : semantic.textPrimary;
+    final double indentWidth = (depth * NotesWorkspaceNavPanel._depthIndentStep)
+        .clamp(0.0, NotesWorkspaceNavPanel._maxDepthIndent)
+        .toDouble();
+    final int visibleGuideCount =
+        indentWidth ~/ NotesWorkspaceNavPanel._depthIndentStep;
+    final String toggleLabel =
+        isExpanded ? 'Collapse ${folder.name}' : 'Expand ${folder.name}';
+    final String selectLabel =
+        count > 0 ? '${folder.name}, $count' : folder.name;
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 2.0),
+      child: Material(
+        color: bgColor,
+        borderRadius: radius,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(
+            minHeight: NotesWorkspaceNavPanel._minRowHeight,
+          ),
+          child: Row(
+            children: [
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 160),
+                width: 3.0,
+                height: isSelected ? 20.0 : 0.0,
+                margin: const EdgeInsets.only(
+                  left: SharedDesignTokens.spacingXs,
+                ),
+                decoration: BoxDecoration(
+                  color: colorScheme.primary,
+                  borderRadius: BorderRadius.circular(
+                    SharedDesignTokens.radiusFull,
+                  ),
+                ),
+              ),
+              if (indentWidth > 0)
+                SizedBox(
+                  width: indentWidth,
+                  height: NotesWorkspaceNavPanel._minRowHeight,
+                  child: Row(
+                    children: [
+                      for (var i = 0; i < visibleGuideCount; i++)
+                        SizedBox(
+                          width: NotesWorkspaceNavPanel._depthIndentStep,
+                          height: NotesWorkspaceNavPanel._minRowHeight,
+                          child: Center(
+                            child: Container(
+                              width: 1.0,
+                              height: 22.0,
+                              color: isSelected
+                                  ? colorScheme.primary.withValues(alpha: 0.25)
+                                  : semantic.divider,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              if (hasChildren)
+                Semantics(
+                  container: true,
+                  button: true,
+                  toggled: isExpanded,
+                  label: toggleLabel,
+                  onTap: onToggleExpanded,
+                  excludeSemantics: true,
+                  child: Tooltip(
+                    message: toggleLabel,
+                    child: InkWell(
+                      key: NotesWorkspaceNavPanel.folderToggleKey(folder.id),
+                      borderRadius: radius,
+                      onTap: onToggleExpanded,
+                      child: SizedBox(
+                        width: NotesWorkspaceNavPanel._minRowHeight,
+                        height: NotesWorkspaceNavPanel._minRowHeight,
+                        child: Center(
+                          child: AnimatedRotation(
+                            turns: isExpanded ? 0.25 : 0.0,
+                            duration: const Duration(milliseconds: 180),
+                            curve: Curves.easeOutCubic,
+                            child: Icon(
+                              Icons.chevron_right_rounded,
+                              size: DaywellIconSize.md,
+                              color: isSelected
+                                  ? colorScheme.primary
+                                  : semantic.textSecondary,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                )
+              else
+                const SizedBox(
+                  width: NotesWorkspaceNavPanel._minRowHeight,
+                  height: NotesWorkspaceNavPanel._minRowHeight,
+                ),
+              Expanded(
+                child: Semantics(
+                  container: true,
+                  button: true,
+                  selected: isSelected,
+                  label: selectLabel,
+                  onTap: onSelect,
+                  excludeSemantics: true,
+                  child: InkWell(
+                    key: NotesWorkspaceNavPanel.folderItemKey(folder.id),
+                    borderRadius: radius,
+                    onTap: onSelect,
+                    onLongPress: _hasQuickActions && useBottomSheetActions
+                        ? () => unawaited(_showFolderActionsSheet(context))
+                        : null,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(
+                        minHeight: NotesWorkspaceNavPanel._minRowHeight,
+                      ),
+                      child: Padding(
+                        padding: EdgeInsets.fromLTRB(
+                          SharedDesignTokens.spacingXs,
+                          SharedDesignTokens.spacingXs,
+                          _hasQuickActions ? 0.0 : SharedDesignTokens.spacingSm,
+                          SharedDesignTokens.spacingXs,
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              icon,
+                              size: DaywellIconSize.sm,
+                              color: iconColor,
+                            ),
+                            const SizedBox(
+                              width: SharedDesignTokens.spacingSm,
+                            ),
+                            Expanded(
+                              child: Text(
+                                folder.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: textTheme.bodyMedium?.copyWith(
+                                  color: textColor,
+                                  fontWeight: isSelected
+                                      ? FontWeight.w600
+                                      : FontWeight.w500,
+                                ),
+                              ),
+                            ),
+                            if (count > 0) ...[
+                              const SizedBox(
+                                width: SharedDesignTokens.spacingXs,
+                              ),
+                              Text(
+                                '$count',
+                                style: DaywellTypography.caption(
+                                  color: isSelected
+                                      ? colorScheme.onPrimaryContainer
+                                      : semantic.textMuted,
+                                ).copyWith(
+                                  fontWeight: isSelected
+                                      ? FontWeight.w600
+                                      : FontWeight.w500,
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              if (_hasQuickActions) _buildQuickActionTrigger(context),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _FolderActionSheetTile extends StatelessWidget {
+  final Key itemKey;
+  final IconData icon;
+  final Color iconColor;
+  final String label;
+  final Color textColor;
+  final VoidCallback onTap;
+
+  const _FolderActionSheetTile({
+    required this.itemKey,
+    required this.icon,
+    required this.iconColor,
+    required this.label,
+    required this.textColor,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final radius = BorderRadius.circular(SharedDesignTokens.radiusSm);
+    return InkWell(
+      key: itemKey,
+      borderRadius: radius,
+      onTap: onTap,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(
+          minHeight: NotesWorkspaceNavPanel._minRowHeight,
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+            horizontal: SharedDesignTokens.spacingSm,
+            vertical: SharedDesignTokens.spacingCompact,
+          ),
+          child: Row(
+            children: [
+              Icon(icon, size: DaywellIconSize.md, color: iconColor),
+              const SizedBox(width: SharedDesignTokens.spacingCompact),
+              Expanded(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                        color: textColor,
+                        fontWeight: FontWeight.w500,
+                      ),
+                ),
+              ),
+            ],
           ),
         ),
       ),

@@ -9,6 +9,8 @@ import '../../core/theme/daywell_theme.dart';
 import '../../domain/calendar/calendar_models.dart';
 import '../../domain/notes/calendar_notes_helpers.dart';
 import '../../domain/notes/note_document_codec.dart';
+import '../../domain/notes/note_folder_models.dart';
+import '../../domain/notes/note_folder_tree.dart';
 import '../../domain/notes/note_helpers.dart';
 import '../../domain/notes/note_links.dart';
 import '../../domain/notes/note_models.dart';
@@ -34,6 +36,7 @@ typedef _NoteDraftSnapshot = ({
   String title,
   String content,
   String category,
+  String? folderId,
   List<String> tags,
   String? projectId,
   String? linkedModule,
@@ -159,6 +162,629 @@ class _NotesFolderNameDialogState extends State<_NotesFolderNameDialog> {
   }
 }
 
+Future<NoteFolderEntity?> _showNestedFolderCreationDialog(
+  BuildContext context,
+  NotesController controller, {
+  NoteFolderEntity? parentFolder,
+}) {
+  return showDialog<NoteFolderEntity>(
+    context: context,
+    builder: (_) => _NestedFolderCreationDialog(
+      controller: controller,
+      parentFolder: parentFolder,
+    ),
+  );
+}
+
+class _NestedFolderCreationDialog extends StatefulWidget {
+  final NotesController controller;
+  final NoteFolderEntity? parentFolder;
+
+  const _NestedFolderCreationDialog({
+    required this.controller,
+    this.parentFolder,
+  });
+
+  @override
+  State<_NestedFolderCreationDialog> createState() =>
+      _NestedFolderCreationDialogState();
+}
+
+class _NestedFolderCreationDialogState
+    extends State<_NestedFolderCreationDialog> {
+  final TextEditingController _ctrl = TextEditingController();
+  String? _errorText;
+  bool _isSubmitting = false;
+
+  bool get _isSubfolder => widget.parentFolder != null;
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (_isSubmitting) return;
+    final trimmed = _ctrl.text.trim();
+    if (trimmed.isEmpty) {
+      setState(() => _errorText = 'Folder name cannot be empty.');
+      return;
+    }
+    setState(() {
+      _isSubmitting = true;
+      _errorText = null;
+    });
+    final res = await widget.controller.createNestedFolder(
+      name: _ctrl.text,
+      parentId: widget.parentFolder?.id,
+    );
+    if (!mounted) return;
+    if (!res.ok || res.folder == null) {
+      setState(() {
+        _isSubmitting = false;
+        _errorText = res.errorMessage ?? 'Could not create folder.';
+      });
+      return;
+    }
+    Navigator.of(context).pop(res.folder);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final semantic = context.daywellColors;
+    final colorScheme = Theme.of(context).colorScheme;
+    return AlertDialog(
+      key: NotesWorkspaceNavPanel.folderDialogKey,
+      title: Text(_isSubfolder ? 'New Subfolder' : 'New Folder'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (_isSubfolder) ...[
+              Row(
+                children: [
+                  Icon(
+                    Icons.subdirectory_arrow_right_rounded,
+                    size: DaywellIconSize.sm,
+                    color: colorScheme.primary,
+                  ),
+                  const SizedBox(width: SharedDesignTokens.spacingXs),
+                  Expanded(
+                    child: Text(
+                      'Inside ${widget.parentFolder!.name}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: DaywellTypography.caption(
+                        color: semantic.textSecondary,
+                      ).copyWith(fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: SharedDesignTokens.spacingCompact),
+            ],
+            DaywellTextField(
+              key: NotesWorkspaceNavPanel.folderDialogInputKey,
+              controller: _ctrl,
+              enabled: !_isSubmitting,
+              label: _isSubfolder ? 'Subfolder name' : 'Folder name',
+              hintText: _isSubfolder ? 'e.g. Specs' : 'e.g. Work',
+              errorText: _errorText,
+              autofocus: true,
+              textInputAction: TextInputAction.done,
+              onFieldSubmitted: (_) => unawaited(_submit()),
+              onChanged: (_) {
+                if (_errorText != null) {
+                  setState(() => _errorText = null);
+                }
+              },
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        DaywellButton(
+          key: NotesWorkspaceNavPanel.folderDialogCancelKey,
+          label: 'Cancel',
+          variant: DaywellButtonVariant.text,
+          size: DaywellButtonSize.compact,
+          onPressed: _isSubmitting ? null : () => Navigator.of(context).pop(),
+        ),
+        DaywellButton(
+          key: NotesWorkspaceNavPanel.folderDialogSubmitKey,
+          label: 'Create',
+          variant: DaywellButtonVariant.primary,
+          size: DaywellButtonSize.compact,
+          isLoading: _isSubmitting,
+          onPressed: _isSubmitting ? null : () => unawaited(_submit()),
+        ),
+      ],
+    );
+  }
+}
+
+Future<NoteFolderEntity?> _showNestedFolderRenameDialog(
+  BuildContext context,
+  NotesController controller,
+  NoteFolderEntity folder,
+) {
+  return showDialog<NoteFolderEntity>(
+    context: context,
+    builder: (_) => _NestedFolderRenameDialog(
+      controller: controller,
+      folder: folder,
+    ),
+  );
+}
+
+class _NestedFolderRenameDialog extends StatefulWidget {
+  final NotesController controller;
+  final NoteFolderEntity folder;
+
+  const _NestedFolderRenameDialog({
+    required this.controller,
+    required this.folder,
+  });
+
+  @override
+  State<_NestedFolderRenameDialog> createState() =>
+      _NestedFolderRenameDialogState();
+}
+
+class _NestedFolderRenameDialogState extends State<_NestedFolderRenameDialog> {
+  late final TextEditingController _ctrl;
+  String? _errorText;
+  bool _isSubmitting = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = TextEditingController(text: widget.folder.name);
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (_isSubmitting) return;
+    if (BuiltInNoteFolderIds.isProtectedSystemId(widget.folder.id) ||
+        !NoteFolderTree.canRenameFolder(widget.folder)) {
+      setState(() {
+        _errorText =
+            'Built-in system folder "${widget.folder.name}" cannot be renamed.';
+      });
+      return;
+    }
+    final trimmed = _ctrl.text.trim();
+    if (trimmed.isEmpty) {
+      setState(() => _errorText = 'Folder name cannot be empty.');
+      return;
+    }
+    setState(() {
+      _isSubmitting = true;
+      _errorText = null;
+    });
+    final res = await widget.controller.renameNestedFolder(
+      folderId: widget.folder.id,
+      newName: trimmed,
+    );
+    if (!mounted) return;
+    if (!res.ok || res.folder == null) {
+      setState(() {
+        _isSubmitting = false;
+        _errorText = res.errorMessage ?? 'Could not rename folder.';
+      });
+      return;
+    }
+    Navigator.of(context).pop(res.folder);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bool isProtected =
+        BuiltInNoteFolderIds.isProtectedSystemId(widget.folder.id) ||
+            !NoteFolderTree.canRenameFolder(widget.folder);
+    return AlertDialog(
+      key: NotesWorkspaceNavPanel.folderRenameDialogKey,
+      title: const Text('Rename Folder'),
+      content: SingleChildScrollView(
+        child: DaywellTextField(
+          key: NotesWorkspaceNavPanel.folderRenameDialogInputKey,
+          controller: _ctrl,
+          enabled: !_isSubmitting && !isProtected,
+          label: 'Folder name',
+          hintText: 'e.g. Work',
+          errorText: isProtected
+              ? 'Built-in system folder "${widget.folder.name}" cannot be renamed.'
+              : _errorText,
+          autofocus: !isProtected,
+          textInputAction: TextInputAction.done,
+          onFieldSubmitted: (_) => unawaited(_submit()),
+          onChanged: (_) {
+            if (_errorText != null) {
+              setState(() => _errorText = null);
+            }
+          },
+        ),
+      ),
+      actions: [
+        DaywellButton(
+          key: NotesWorkspaceNavPanel.folderRenameDialogCancelKey,
+          label: 'Cancel',
+          variant: DaywellButtonVariant.text,
+          size: DaywellButtonSize.compact,
+          onPressed: _isSubmitting ? null : () => Navigator.of(context).pop(),
+        ),
+        DaywellButton(
+          key: NotesWorkspaceNavPanel.folderRenameDialogSubmitKey,
+          label: 'Save',
+          variant: DaywellButtonVariant.primary,
+          size: DaywellButtonSize.compact,
+          isLoading: _isSubmitting,
+          onPressed:
+              _isSubmitting || isProtected ? null : () => unawaited(_submit()),
+        ),
+      ],
+    );
+  }
+}
+
+Future<NoteFolderEntity?> _showNestedFolderMoveDialog(
+  BuildContext context,
+  NotesController controller,
+  NoteFolderEntity folder,
+) {
+  return showDialog<NoteFolderEntity>(
+    context: context,
+    builder: (_) => _NestedFolderMoveDialog(
+      controller: controller,
+      folder: folder,
+    ),
+  );
+}
+
+class _NestedFolderMoveDialog extends StatefulWidget {
+  final NotesController controller;
+  final NoteFolderEntity folder;
+
+  const _NestedFolderMoveDialog({
+    required this.controller,
+    required this.folder,
+  });
+
+  @override
+  State<_NestedFolderMoveDialog> createState() =>
+      _NestedFolderMoveDialogState();
+}
+
+class _NestedFolderMoveDialogState extends State<_NestedFolderMoveDialog> {
+  late String? _selectedParentId;
+  String? _errorText;
+  bool _isSubmitting = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _selectedParentId = widget.folder.parentId;
+  }
+
+  Future<void> _submit() async {
+    if (_isSubmitting) return;
+    if (BuiltInNoteFolderIds.isProtectedSystemId(widget.folder.id) ||
+        !NoteFolderTree.canMoveFolder(widget.folder)) {
+      setState(() {
+        _errorText =
+            'Built-in system folder "${widget.folder.name}" cannot be moved.';
+      });
+      return;
+    }
+    setState(() {
+      _isSubmitting = true;
+      _errorText = null;
+    });
+    final res = await widget.controller.moveNestedFolder(
+      folderId: widget.folder.id,
+      newParentId: _selectedParentId,
+    );
+    if (!mounted) return;
+    if (!res.ok || res.folder == null) {
+      setState(() {
+        _isSubmitting = false;
+        _errorText = res.errorMessage ?? 'Could not move folder.';
+      });
+      return;
+    }
+    Navigator.of(context).pop(res.folder);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final semantic = context.daywellColors;
+    final colorScheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+    final allFolders = widget.controller.state.folders;
+    final bool isProtected =
+        BuiltInNoteFolderIds.isProtectedSystemId(widget.folder.id) ||
+            !NoteFolderTree.canMoveFolder(widget.folder);
+    final excludedIds = <String>{
+      widget.folder.id,
+      ...NoteFolderTree.getDescendantIds(allFolders, widget.folder.id),
+    };
+    final eligibleEntries = NoteFolderTree.flattenTree(allFolders)
+        .where((entry) => !excludedIds.contains(entry.folder.id))
+        .toList(growable: false);
+
+    final String currentLocationLabel;
+    if (widget.folder.parentId == null) {
+      currentLocationLabel = 'Current location: Root level';
+    } else {
+      final path = NoteFolderTree.getBreadcrumbPath(
+        allFolders,
+        widget.folder.parentId!,
+      );
+      currentLocationLabel = path.isNotEmpty
+          ? 'Current location: ${path.map((f) => f.name).join(' / ')}'
+          : 'Current location: Unassigned';
+    }
+
+    return AlertDialog(
+      key: NotesWorkspaceNavPanel.folderMoveDialogKey,
+      title: const Text('Move Folder'),
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 420),
+        child: SizedBox(
+          width: double.maxFinite,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Choose a destination for "${widget.folder.name}"',
+                style: textTheme.bodyMedium?.copyWith(
+                  color: semantic.textPrimary,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: SharedDesignTokens.spacingXs),
+              Text(
+                currentLocationLabel,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: DaywellTypography.caption(
+                  color: semantic.textSecondary,
+                ),
+              ),
+              const SizedBox(height: SharedDesignTokens.spacingCompact),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 260),
+                child: ListView(
+                  shrinkWrap: true,
+                  children: [
+                    _MoveDestinationOptionTile(
+                      itemKey: NotesWorkspaceNavPanel.folderMoveRootOptionKey,
+                      label: 'Root level',
+                      depth: 0,
+                      icon: Icons.workspaces_outlined,
+                      isSelected: _selectedParentId == null,
+                      isCurrent: widget.folder.parentId == null,
+                      enabled: !_isSubmitting && !isProtected,
+                      semantic: semantic,
+                      colorScheme: colorScheme,
+                      textTheme: textTheme,
+                      onTap: () {
+                        setState(() {
+                          _selectedParentId = null;
+                          _errorText = null;
+                        });
+                      },
+                    ),
+                    for (final entry in eligibleEntries)
+                      _MoveDestinationOptionTile(
+                        itemKey: NotesWorkspaceNavPanel.folderMoveOptionKey(
+                          entry.folder.id,
+                        ),
+                        label: entry.folder.name,
+                        breadcrumbText: entry.depth > 0
+                            ? entry.breadcrumbNames.join(' / ')
+                            : null,
+                        depth: entry.depth,
+                        icon: Icons.folder_outlined,
+                        isSelected: _selectedParentId == entry.folder.id,
+                        isCurrent: widget.folder.parentId == entry.folder.id,
+                        enabled: !_isSubmitting && !isProtected,
+                        semantic: semantic,
+                        colorScheme: colorScheme,
+                        textTheme: textTheme,
+                        onTap: () {
+                          setState(() {
+                            _selectedParentId = entry.folder.id;
+                            _errorText = null;
+                          });
+                        },
+                      ),
+                  ],
+                ),
+              ),
+              if (isProtected) ...[
+                const SizedBox(height: SharedDesignTokens.spacingCompact),
+                DaywellStatusBanner(
+                  tone: DaywellStatusTone.error,
+                  title: 'Cannot move folder',
+                  message:
+                      'Built-in system folder "${widget.folder.name}" cannot be moved.',
+                ),
+              ] else if (_errorText != null) ...[
+                const SizedBox(height: SharedDesignTokens.spacingCompact),
+                DaywellStatusBanner(
+                  tone: DaywellStatusTone.error,
+                  liveRegion: true,
+                  title: 'Cannot move folder',
+                  message: _errorText!,
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        DaywellButton(
+          key: NotesWorkspaceNavPanel.folderMoveDialogCancelKey,
+          label: 'Cancel',
+          variant: DaywellButtonVariant.text,
+          size: DaywellButtonSize.compact,
+          onPressed: _isSubmitting ? null : () => Navigator.of(context).pop(),
+        ),
+        DaywellButton(
+          key: NotesWorkspaceNavPanel.folderMoveDialogSubmitKey,
+          label: 'Move',
+          variant: DaywellButtonVariant.primary,
+          size: DaywellButtonSize.compact,
+          isLoading: _isSubmitting,
+          onPressed:
+              _isSubmitting || isProtected ? null : () => unawaited(_submit()),
+        ),
+      ],
+    );
+  }
+}
+
+class _MoveDestinationOptionTile extends StatelessWidget {
+  final Key itemKey;
+  final String label;
+  final String? breadcrumbText;
+  final int depth;
+  final IconData icon;
+  final bool isSelected;
+  final bool isCurrent;
+  final bool enabled;
+  final DaywellSemanticColors semantic;
+  final ColorScheme colorScheme;
+  final TextTheme textTheme;
+  final VoidCallback onTap;
+
+  const _MoveDestinationOptionTile({
+    required this.itemKey,
+    required this.label,
+    this.breadcrumbText,
+    required this.depth,
+    required this.icon,
+    required this.isSelected,
+    required this.isCurrent,
+    required this.enabled,
+    required this.semantic,
+    required this.colorScheme,
+    required this.textTheme,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final radius = BorderRadius.circular(SharedDesignTokens.radiusSm);
+    final double indentWidth = (depth * 14.0).clamp(0.0, 56.0).toDouble();
+    final Color bgColor = isSelected
+        ? colorScheme.primaryContainer.withValues(alpha: 0.65)
+        : semantic.canvas;
+    final Color fgColor =
+        isSelected ? colorScheme.onPrimaryContainer : semantic.textPrimary;
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 2.0),
+      child: Semantics(
+        container: true,
+        button: true,
+        selected: isSelected,
+        label: isCurrent ? '$label (Current)' : label,
+        onTap: enabled ? onTap : null,
+        excludeSemantics: true,
+        child: Material(
+          color: bgColor,
+          borderRadius: radius,
+          child: InkWell(
+            key: itemKey,
+            borderRadius: radius,
+            onTap: enabled ? onTap : null,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 48.0),
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(
+                  SharedDesignTokens.spacingSm + indentWidth,
+                  SharedDesignTokens.spacingXs,
+                  SharedDesignTokens.spacingSm,
+                  SharedDesignTokens.spacingXs,
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      icon,
+                      size: DaywellIconSize.sm,
+                      color: isSelected
+                          ? colorScheme.primary
+                          : semantic.textSecondary,
+                    ),
+                    const SizedBox(width: SharedDesignTokens.spacingSm),
+                    Expanded(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: textTheme.bodyMedium?.copyWith(
+                              color: fgColor,
+                              fontWeight: isSelected
+                                  ? FontWeight.w600
+                                  : FontWeight.w500,
+                            ),
+                          ),
+                          if (breadcrumbText != null)
+                            Text(
+                              breadcrumbText!,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: DaywellTypography.caption(
+                                color: semantic.textMuted,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    if (isCurrent) ...[
+                      const SizedBox(width: SharedDesignTokens.spacingXs),
+                      Text(
+                        'Current',
+                        style: DaywellTypography.caption(
+                          color: semantic.textMuted,
+                        ).copyWith(fontWeight: FontWeight.w600),
+                      ),
+                    ],
+                    const SizedBox(width: SharedDesignTokens.spacingSm),
+                    Icon(
+                      isSelected
+                          ? Icons.radio_button_checked_rounded
+                          : Icons.radio_button_unchecked_rounded,
+                      size: DaywellIconSize.sm,
+                      color: isSelected
+                          ? colorScheme.primary
+                          : semantic.textMuted,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class NotesView extends StatefulWidget {
   final AppStateManager? state;
   final NotesController? controller;
@@ -213,6 +839,7 @@ class _NotesViewState extends State<NotesView> {
   String? _selectedNoteId;
   bool _isNewDraftSelected = false;
   String _newDraftInitialCategory = 'reflection';
+  String? _newDraftInitialFolderId;
   bool _showSecondaryFilters = false;
   int _editorSessionToken = 0;
   int _selectionSwitchSeq = 0;
@@ -668,10 +1295,34 @@ class _NotesViewState extends State<NotesView> {
     super.dispose();
   }
 
+  String? _normalizeOptionalFolderId(String? raw) {
+    final trimmed = raw?.trim();
+    if (trimmed == null || trimmed.isEmpty) return null;
+    return trimmed;
+  }
+
+  String _resolveDefaultCategoryForTargetFolder(
+    String? targetFolderId,
+    String activeCategoryFilter,
+  ) {
+    final normalizedId = _normalizeOptionalFolderId(targetFolderId);
+    if (normalizedId != null) {
+      for (final spec in BuiltInNoteFolderIds.definitions) {
+        if (spec.id == normalizedId) {
+          return spec.legacyCategory;
+        }
+      }
+      return 'general';
+    }
+    return activeCategoryFilter != 'all' ? activeCategoryFilter : 'reflection';
+  }
+
   Future<void> _selectWideDetailTarget({
     NoteEntity? existingNote,
     bool createNew = false,
     bool clearSelection = false,
+    String? targetFolderId,
+    VoidCallback? beforeCommit,
   }) {
     final seq = ++_selectionSwitchSeq;
     final completer = Completer<void>();
@@ -696,12 +1347,21 @@ class _NotesViewState extends State<NotesView> {
           return;
         }
 
+        final String? resolvedTargetFolderId = createNew
+            ? _normalizeOptionalFolderId(
+                targetFolderId ??
+                    widget.effectiveController.state.selectedFolderId,
+              )
+            : null;
         final currentSurface = _editorSurfaceKey.currentState;
         if (currentSurface != null) {
           if (createNew &&
               _isNewDraftSelected &&
               currentSurface.noteId == null &&
-              currentSurface.isNewBlankDraft) {
+              currentSurface.isNewBlankDraft &&
+              _normalizeOptionalFolderId(currentSurface.folderId) ==
+                  resolvedTargetFolderId) {
+            beforeCommit?.call();
             return;
           }
 
@@ -726,20 +1386,25 @@ class _NotesViewState extends State<NotesView> {
           setState(() {
             _selectedNoteId = null;
             _isNewDraftSelected = false;
+            _newDraftInitialFolderId = null;
             _editorSessionToken++;
           });
           return;
         }
 
         if (createNew) {
-          final activeCategoryFilter =
-              widget.effectiveController.state.categoryFilter;
-          final defaultNewCategory = activeCategoryFilter != 'all'
-              ? activeCategoryFilter
-              : 'reflection';
+          beforeCommit?.call();
+          final finalTargetFolderId = _normalizeOptionalFolderId(
+            targetFolderId ?? widget.effectiveController.state.selectedFolderId,
+          );
+          final defaultNewCategory = _resolveDefaultCategoryForTargetFolder(
+            finalTargetFolderId,
+            widget.effectiveController.state.categoryFilter,
+          );
           setState(() {
             _selectedNoteId = null;
             _isNewDraftSelected = true;
+            _newDraftInitialFolderId = finalTargetFolderId;
             _newDraftInitialCategory = defaultNewCategory;
             _editorSessionToken++;
           });
@@ -750,6 +1415,7 @@ class _NotesViewState extends State<NotesView> {
           setState(() {
             _selectedNoteId = null;
             _isNewDraftSelected = false;
+            _newDraftInitialFolderId = null;
             _editorSessionToken++;
           });
           return;
@@ -766,6 +1432,7 @@ class _NotesViewState extends State<NotesView> {
         setState(() {
           _selectedNoteId = fresh.id;
           _isNewDraftSelected = false;
+          _newDraftInitialFolderId = null;
           _editorSessionToken++;
         });
         if (!fresh.isArchived && !fresh.isTrashed) {
@@ -784,6 +1451,7 @@ class _NotesViewState extends State<NotesView> {
   void _pushNarrowRouteImmediate(
     NoteEntity? existingNote, {
     required bool replaceActiveRoute,
+    String? targetFolderId,
   }) {
     if (!mounted) return;
     if (existingNote != null &&
@@ -791,10 +1459,15 @@ class _NotesViewState extends State<NotesView> {
         !existingNote.isTrashed) {
       unawaited(widget.effectiveController.recordNoteOpened(existingNote.id));
     }
-    final activeCategoryFilter =
-        widget.effectiveController.state.categoryFilter;
-    final defaultNewCategory =
-        activeCategoryFilter != 'all' ? activeCategoryFilter : 'reflection';
+    final resolvedTargetFolderId = existingNote == null
+        ? _normalizeOptionalFolderId(
+            targetFolderId ?? widget.effectiveController.state.selectedFolderId,
+          )
+        : null;
+    final defaultNewCategory = _resolveDefaultCategoryForTargetFolder(
+      resolvedTargetFolderId,
+      widget.effectiveController.state.categoryFilter,
+    );
     final surfaceKey = GlobalKey<_NoteEditorSurfaceState>();
     final route = MaterialPageRoute<void>(
       builder: (_) => _NoteEditorScreen(
@@ -806,6 +1479,7 @@ class _NotesViewState extends State<NotesView> {
         onOpenCalendarEvent: widget.onOpenCalendarEvent,
         existingNote: existingNote,
         initialCategory: defaultNewCategory,
+        initialFolderId: resolvedTargetFolderId,
         editorSurfaceKey: surfaceKey,
         onSelectInternalNote: (NoteEntity targetNote) =>
             _openNarrowNoteEditor(targetNote),
@@ -847,7 +1521,13 @@ class _NotesViewState extends State<NotesView> {
   Future<void> _openNarrowNoteEditor(
     NoteEntity? existingNote, {
     bool replaceActiveRoute = false,
+    String? targetFolderId,
   }) {
+    final resolvedTargetFolderId = existingNote == null
+        ? _normalizeOptionalFolderId(
+            targetFolderId ?? widget.effectiveController.state.selectedFolderId,
+          )
+        : null;
     final currentTop = _topActiveNarrowEntry;
     if (!_isNarrowOperationRunning && currentTop == null) {
       if (existingNote != null && existingNote.isTrashed) {
@@ -857,6 +1537,7 @@ class _NotesViewState extends State<NotesView> {
       _pushNarrowRouteImmediate(
         existingNote,
         replaceActiveRoute: replaceActiveRoute,
+        targetFolderId: resolvedTargetFolderId,
       );
       return Future<void>.value();
     }
@@ -884,7 +1565,9 @@ class _NotesViewState extends State<NotesView> {
             currentSurface != null) {
           if (existingNote == null &&
               currentSurface.noteId == null &&
-              currentSurface.isNewBlankDraft) {
+              currentSurface.isNewBlankDraft &&
+              _normalizeOptionalFolderId(currentSurface.folderId) ==
+                  resolvedTargetFolderId) {
             return;
           }
           if (existingNote != null &&
@@ -923,6 +1606,7 @@ class _NotesViewState extends State<NotesView> {
         _pushNarrowRouteImmediate(
           resolvedNote,
           replaceActiveRoute: replaceActiveRoute,
+          targetFolderId: resolvedTargetFolderId,
         );
       } finally {
         _isNarrowOperationRunning = false;
@@ -957,20 +1641,177 @@ class _NotesViewState extends State<NotesView> {
     applyDestination();
   }
 
-  void _openNoteEditor([NoteEntity? existingNote]) {
+  void _openNoteEditor([
+    NoteEntity? existingNote,
+    String? targetFolderId,
+  ]) {
     if (existingNote != null && existingNote.isTrashed) {
       return;
     }
+    final resolvedTargetFolderId = existingNote == null
+        ? _normalizeOptionalFolderId(
+            targetFolderId ?? widget.effectiveController.state.selectedFolderId,
+          )
+        : null;
     if (_isWideLayout) {
       unawaited(
         _selectWideDetailTarget(
           existingNote: existingNote,
           createNew: existingNote == null,
+          targetFolderId: resolvedTargetFolderId,
         ),
       );
       return;
     }
-    unawaited(_openNarrowNoteEditor(existingNote));
+    unawaited(
+      _openNarrowNoteEditor(
+        existingNote,
+        targetFolderId: resolvedTargetFolderId,
+      ),
+    );
+  }
+
+  void _handleCreateRootFolderFromNav(NotesController controller) {
+    unawaited(() async {
+      final created = await _showNestedFolderCreationDialog(
+        context,
+        controller,
+      );
+      if (created == null || !mounted) return;
+      _navigateWorkspaceDestination(
+        () => controller.selectFolderDestination(created.id),
+      );
+    }());
+  }
+
+  void _handleCreateSubfolderFromNav(
+    NotesController controller,
+    String parentFolderId,
+  ) {
+    final parent = controller.getFolderById(parentFolderId);
+    if (parent == null) {
+      unawaited(controller.loadFolders());
+      ScaffoldMessenger.of(context).clearSnackBars();
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Parent folder is no longer available.'),
+        ),
+      );
+      return;
+    }
+    unawaited(() async {
+      final created = await _showNestedFolderCreationDialog(
+        context,
+        controller,
+        parentFolder: parent,
+      );
+      if (created == null || !mounted) return;
+      _navigateWorkspaceDestination(
+        () => controller.selectFolderDestination(created.id),
+      );
+    }());
+  }
+
+  void _handleRenameFolderFromNav(
+    NotesController controller,
+    String folderId,
+  ) {
+    final target = controller.getFolderById(folderId);
+    if (target == null) {
+      unawaited(controller.loadFolders());
+      ScaffoldMessenger.of(context).clearSnackBars();
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Folder is no longer available.'),
+        ),
+      );
+      return;
+    }
+    if (BuiltInNoteFolderIds.isProtectedSystemId(folderId) ||
+        !NoteFolderTree.canRenameFolder(target)) {
+      ScaffoldMessenger.of(context).clearSnackBars();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Built-in system folder "${target.name}" cannot be renamed.',
+          ),
+        ),
+      );
+      return;
+    }
+    unawaited(_showNestedFolderRenameDialog(context, controller, target));
+  }
+
+  void _handleMoveFolderFromNav(
+    NotesController controller,
+    String folderId,
+  ) {
+    final target = controller.getFolderById(folderId);
+    if (target == null) {
+      unawaited(controller.loadFolders());
+      ScaffoldMessenger.of(context).clearSnackBars();
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Folder is no longer available.'),
+        ),
+      );
+      return;
+    }
+    if (BuiltInNoteFolderIds.isProtectedSystemId(folderId) ||
+        !NoteFolderTree.canMoveFolder(target)) {
+      ScaffoldMessenger.of(context).clearSnackBars();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Built-in system folder "${target.name}" cannot be moved.',
+          ),
+        ),
+      );
+      return;
+    }
+    unawaited(_showNestedFolderMoveDialog(context, controller, target));
+  }
+
+  void _handleNewNoteInFolder(
+    NotesController controller,
+    String folderId, {
+    required bool closeDrawer,
+  }) {
+    final folder = controller.getFolderById(folderId);
+    if (folder == null) {
+      unawaited(controller.loadFolders());
+      ScaffoldMessenger.of(context).clearSnackBars();
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Target folder is no longer available.'),
+        ),
+      );
+      return;
+    }
+    if (closeDrawer && (_scaffoldKey.currentState?.isDrawerOpen ?? false)) {
+      _scaffoldKey.currentState?.closeDrawer();
+    }
+    if (_isWideLayout) {
+      unawaited(
+        _selectWideDetailTarget(
+          createNew: true,
+          targetFolderId: folderId,
+          beforeCommit: () {
+            if (controller.getFolderById(folderId) != null) {
+              controller.selectFolderDestination(folderId);
+            }
+          },
+        ),
+      );
+      return;
+    }
+    controller.selectFolderDestination(folderId);
+    unawaited(
+      _openNarrowNoteEditor(
+        null,
+        targetFolderId: folderId,
+      ),
+    );
   }
 
   void _promptRestoreTrashedNote(NoteEntity note) {
@@ -1502,9 +2343,15 @@ class _NotesViewState extends State<NotesView> {
             moduleState.dateFilter != 'all' ||
             moduleState.sectionFilter != 'active' ||
             moduleState.sortBy != 'recent';
-        final String destinationLabel = moduleState.selectedFolder != null
-            ? moduleState.selectedFolder!.name
-            : _sectionDisplayLabel(moduleState.sectionFilter);
+        final List<NoteFolderEntity> selectedBreadcrumbs =
+            moduleState.selectedFolder != null
+                ? moduleState.folderBreadcrumbs(moduleState.selectedFolder!.id)
+                : const <NoteFolderEntity>[];
+        final String destinationLabel = selectedBreadcrumbs.isNotEmpty
+            ? selectedBreadcrumbs.map((f) => f.name).join(' / ')
+            : (moduleState.selectedFolder != null
+                ? moduleState.selectedFolder!.name
+                : _sectionDisplayLabel(moduleState.sectionFilter));
         final String? activeSummary = hasActiveFilters
             ? '${notes.length} ${notes.length == 1 ? 'note' : 'notes'} · $destinationLabel'
                 '${moduleState.categoryFilter != 'all' ? ' · ${_formatFolderLabel(moduleState.categoryFilter)}' : ''}'
@@ -2053,8 +2900,10 @@ class _NotesViewState extends State<NotesView> {
             _isWideLayout = isWide;
 
             Widget buildNavPanel({required bool isDrawer}) {
+              final bool hasFolders = controller.hasFolderRepository;
               return NotesWorkspaceNavPanel(
                 moduleState: moduleState,
+                isDrawer: isDrawer,
                 showCloseButton: isDrawer,
                 onClose: isDrawer ? () => Navigator.of(context).pop() : null,
                 onSelectAllNotes: () => _navigateWorkspaceDestination(
@@ -2073,6 +2922,29 @@ class _NotesViewState extends State<NotesView> {
                   () => controller.selectFolderDestination(folderId),
                   closeDrawer: isDrawer,
                 ),
+                onToggleFolderExpanded: controller.toggleFolderExpanded,
+                onCreateRootFolder: hasFolders
+                    ? () => _handleCreateRootFolderFromNav(controller)
+                    : null,
+                onCreateSubfolder: hasFolders
+                    ? (folderId) =>
+                        _handleCreateSubfolderFromNav(controller, folderId)
+                    : null,
+                onCreateNoteInFolder: hasFolders
+                    ? (folderId) => _handleNewNoteInFolder(
+                          controller,
+                          folderId,
+                          closeDrawer: isDrawer,
+                        )
+                    : null,
+                onRenameFolder: hasFolders
+                    ? (folderId) =>
+                        _handleRenameFolderFromNav(controller, folderId)
+                    : null,
+                onMoveFolder: hasFolders
+                    ? (folderId) =>
+                        _handleMoveFolderFromNav(controller, folderId)
+                    : null,
               );
             }
 
@@ -2334,6 +3206,7 @@ class _NotesViewState extends State<NotesView> {
       onOpenCalendarEvent: widget.onOpenCalendarEvent,
       existingNote: activeSelected,
       initialCategory: _newDraftInitialCategory,
+      initialFolderId: _newDraftInitialFolderId,
       isEmbedded: true,
       editorSessionToken: _editorSessionToken,
       onNoteCreated: (NoteEntity created) {
@@ -2341,6 +3214,7 @@ class _NotesViewState extends State<NotesView> {
         setState(() {
           _selectedNoteId = created.id;
           _isNewDraftSelected = false;
+          _newDraftInitialFolderId = null;
         });
       },
       onSelectInternalNote: (NoteEntity targetNote) => _selectWideDetailTarget(
@@ -2966,6 +3840,7 @@ class _NoteEditorScreen extends StatelessWidget {
   final void Function(CalendarEventEntity event)? onOpenCalendarEvent;
   final NoteEntity? existingNote;
   final String initialCategory;
+  final String? initialFolderId;
   final Key? editorSurfaceKey;
   final Future<void> Function(NoteEntity targetNote)? onSelectInternalNote;
 
@@ -2978,6 +3853,7 @@ class _NoteEditorScreen extends StatelessWidget {
     this.onOpenCalendarEvent,
     required this.existingNote,
     this.initialCategory = 'reflection',
+    this.initialFolderId,
     this.editorSurfaceKey,
     this.onSelectInternalNote,
   });
@@ -2994,6 +3870,7 @@ class _NoteEditorScreen extends StatelessWidget {
       onOpenCalendarEvent: onOpenCalendarEvent,
       existingNote: existingNote,
       initialCategory: initialCategory,
+      initialFolderId: initialFolderId,
       isEmbedded: false,
       onSelectInternalNote: onSelectInternalNote,
     );
@@ -3009,6 +3886,7 @@ class _NoteEditorSurface extends StatefulWidget {
   final void Function(CalendarEventEntity event)? onOpenCalendarEvent;
   final NoteEntity? existingNote;
   final String initialCategory;
+  final String? initialFolderId;
   final bool isEmbedded;
   final int editorSessionToken;
   final void Function(NoteEntity createdNote)? onNoteCreated;
@@ -3027,6 +3905,7 @@ class _NoteEditorSurface extends StatefulWidget {
     this.onOpenCalendarEvent,
     required this.existingNote,
     this.initialCategory = 'reflection',
+    this.initialFolderId,
     this.isEmbedded = false,
     this.editorSessionToken = 0,
     this.onNoteCreated,
@@ -3059,6 +3938,7 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
   bool _requestBodyAutoFocus = false;
   int _bodyFocusRequestNonce = 0;
   late String _category;
+  String? _folderId;
   late List<String> _tags;
   String? _noteId;
   String? _projectId;
@@ -3084,6 +3964,8 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
 
   String? get noteId => _noteId;
 
+  String? get folderId => _folderId;
+
   bool get isEditingBody => _isEditingBody;
 
   NoteChecklistLineStatus? get _activeWriteChecklist =>
@@ -3107,10 +3989,33 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
     _allowDiscardOnNextPop = true;
   }
 
+  String? _normalizeOptionalFolderId(String? raw) {
+    final trimmed = raw?.trim();
+    if (trimmed == null || trimmed.isEmpty) return null;
+    return trimmed;
+  }
+
+  String _resolveInitialCategoryForDraft(
+    String? folderId,
+    String fallbackCategory,
+  ) {
+    final normalizedId = _normalizeOptionalFolderId(folderId);
+    if (normalizedId != null) {
+      for (final spec in BuiltInNoteFolderIds.definitions) {
+        if (spec.id == normalizedId) {
+          return spec.legacyCategory;
+        }
+      }
+      return 'general';
+    }
+    return NoteDomainHelpers.normalizeFlutterCategory(fallbackCategory);
+  }
+
   String _buildSnapshotContentSignature({
     required String title,
     required String content,
     required String category,
+    String? folderId,
     required List<String> tags,
     required String? projectId,
     required String? linkedModule,
@@ -3118,6 +4023,7 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
   }) {
     final normTitle = NoteDomainHelpers.normalizeTitle(title);
     final normCategory = NoteDomainHelpers.normalizeFlutterCategory(category);
+    final normFolderId = _normalizeOptionalFolderId(folderId);
     final normTags = NoteDomainHelpers.normalizeTags(tags);
     final normProjectId = ProjectNotesHelper.normalizeProjectId(projectId);
     final linkPair = NoteEntity.normalizeLinkPair(linkedModule, linkedId);
@@ -3125,6 +4031,7 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
       normTitle,
       content,
       normCategory,
+      normFolderId,
       normTags,
       normProjectId,
       linkPair.$1,
@@ -3291,9 +4198,12 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
       _isApplyingProgrammaticContentEdit = false;
     }
 
+    _folderId = entity != null
+        ? _normalizeOptionalFolderId(entity.folderId)
+        : _normalizeOptionalFolderId(widget.initialFolderId);
     _category = entity != null
         ? NoteDomainHelpers.normalizeFlutterCategory(entity.category)
-        : NoteDomainHelpers.normalizeFlutterCategory(widget.initialCategory);
+        : _resolveInitialCategoryForDraft(_folderId, widget.initialCategory);
     _tags = NoteDomainHelpers.normalizeTags(entity?.tags ?? const []).toList();
     _projectId = ProjectNotesHelper.normalizeProjectId(entity?.projectId);
     _linkedModule = entity?.linkedModule;
@@ -3309,6 +4219,7 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
             title: nextTitle,
             content: _currentBodyDocumentJson,
             category: _category,
+            folderId: _folderId,
             tags: _tags,
             projectId: _projectId,
             linkedModule: _linkedModule,
@@ -3401,6 +4312,10 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
         );
         metadataUpdated = true;
       }
+      if (widget.existingNote!.folderId != oldWidget.existingNote!.folderId) {
+        _folderId = _normalizeOptionalFolderId(widget.existingNote!.folderId);
+        metadataUpdated = true;
+      }
       if (widget.existingNote!.projectId != oldWidget.existingNote!.projectId) {
         _projectId = ProjectNotesHelper.normalizeProjectId(
           widget.existingNote!.projectId,
@@ -3419,6 +4334,7 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
           title: _titleController.text,
           content: _currentBodyDocumentJson,
           category: _category,
+          folderId: _folderId,
           tags: _tags,
           projectId: _projectId,
           linkedModule: _linkedModule,
@@ -3494,6 +4410,7 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
       title: _titleController.text,
       content: _currentBodyDocumentJson,
       category: _category,
+      folderId: _folderId,
       tags: List<String>.unmodifiable(_tags),
       projectId: overrideProject ? projectIdOverride : _projectId,
       linkedModule: overrideLink ? linkedModuleOverride : _linkedModule,
@@ -3654,6 +4571,7 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
       title: persistTitle,
       content: snapshot.content,
       category: snapshot.category,
+      folderId: snapshot.folderId,
       tags: snapshot.tags,
       projectId: snapshot.projectId,
       linkedModule: snapshot.linkedModule,
@@ -3679,6 +4597,7 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
         title: persistTitle,
         content: snapshot.content,
         category: snapshot.category,
+        folderId: snapshot.folderId,
         tags: snapshot.tags,
         projectId: snapshot.projectId,
         linkedModule: snapshot.linkedModule,
@@ -3695,6 +4614,7 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
         return false;
       }
       _noteId = persisted.id;
+      _folderId = _normalizeOptionalFolderId(persisted.folderId);
       _savedRevision = snapshot.revision;
       _lastPersistedSignature = snapshotSignature;
       if (!fromDispose) {
@@ -4926,6 +5846,48 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
     DaywellSemanticColors semantic,
     ColorScheme colorScheme,
   ) {
+    final String? activeFolderId = _folderId;
+    final NoteFolderEntity? nestedFolder = activeFolderId != null
+        ? widget.controller.state.findFolderById(activeFolderId)
+        : null;
+    if (widget.controller.hasFolderRepository &&
+        nestedFolder != null &&
+        !nestedFolder.isProtected) {
+      return Container(
+        padding: const EdgeInsets.symmetric(
+          horizontal: SharedDesignTokens.spacingCompact,
+          vertical: SharedDesignTokens.spacingXs,
+        ),
+        decoration: BoxDecoration(
+          color: semantic.surfaceSubtle,
+          borderRadius: BorderRadius.circular(
+            SharedDesignTokens.radiusSm,
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              Icons.folder_outlined,
+              size: DaywellIconSize.xs,
+              color: colorScheme.primary,
+            ),
+            const SizedBox(width: SharedDesignTokens.spacingXs),
+            Flexible(
+              child: Text(
+                nestedFolder.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: DaywellTypography.label(
+                  color: semantic.textSecondary,
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
     return Container(
       padding: const EdgeInsets.symmetric(
         horizontal: SharedDesignTokens.spacingCompact,
@@ -4965,7 +5927,20 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
                 ],
                 onChanged: (val) {
                   if (val != null && val != _category) {
-                    setState(() => _category = val);
+                    setState(() {
+                      _category = val;
+                      if (_noteId == null &&
+                          widget.controller.hasFolderRepository &&
+                          (_folderId == null ||
+                              BuiltInNoteFolderIds.isProtectedSystemId(
+                                _folderId,
+                              ))) {
+                        _folderId =
+                            BuiltInNoteFolderIds.builtInFolderIdForCategory(
+                          val,
+                        );
+                      }
+                    });
                     _markDirty();
                   }
                 },

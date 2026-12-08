@@ -403,6 +403,9 @@ class DriftNotesRepository implements INotesRepository, INotesFolderRepository {
       final resolvedId = (requestedId != null && requestedId.isNotEmpty)
           ? requestedId
           : 'folder-${_uuid.v4()}';
+      if (normalizedParentId != null && normalizedParentId == resolvedId) {
+        throw StateError('A folder cannot be its own parent.');
+      }
       if (BuiltInNoteFolderIds.isProtectedSystemId(resolvedId)) {
         throw StateError(
           'Cannot create custom folder with protected system ID "$resolvedId".',
@@ -480,6 +483,9 @@ class DriftNotesRepository implements INotesRepository, INotesFolderRepository {
           'A folder named "$trimmedName" already exists in this location.',
         );
       }
+      if (target.name == trimmedName) {
+        return target;
+      }
 
       final now = EthiopiaClock.nowUtc();
       await (_db.update(_db.notesFolders)
@@ -545,11 +551,12 @@ class DriftNotesRepository implements INotesRepository, INotesFolderRepository {
           'A folder named "${target.name}" already exists in the destination.',
         );
       }
+      if (target.parentId == normalizedParentId) {
+        return target;
+      }
 
       final now = EthiopiaClock.nowUtc();
-      final nextSortOrder = target.parentId == normalizedParentId
-          ? target.sortOrder
-          : _nextSortOrder(existingFolders, normalizedParentId);
+      final nextSortOrder = _nextSortOrder(existingFolders, normalizedParentId);
 
       await (_db.update(_db.notesFolders)
             ..where((tbl) => tbl.id.equals(target.id)))
