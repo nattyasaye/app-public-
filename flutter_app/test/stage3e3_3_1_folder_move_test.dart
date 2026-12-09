@@ -844,7 +844,8 @@ void main() {
         findsOneWidget,
       );
       expect(
-        find.text('Destination folder no longer exists. It may have been deleted.'),
+        find.text(
+            'Destination folder no longer exists. It may have been deleted.'),
         findsOneWidget,
       );
       expect((await repo.getFolderById(moving.id))?.parentId, validDest.id);
@@ -1080,7 +1081,8 @@ void main() {
         find.byKey(NotesWorkspaceNavPanel.folderDialogInputKey),
         'Parent Hub',
       );
-      await tester.tap(find.byKey(NotesWorkspaceNavPanel.folderDialogSubmitKey));
+      await tester
+          .tap(find.byKey(NotesWorkspaceNavPanel.folderDialogSubmitKey));
       await tester.pumpAndSettle();
 
       await tester.tap(find.byKey(NotesWorkspaceNavPanel.newFolderButtonKey));
@@ -1089,7 +1091,8 @@ void main() {
         find.byKey(NotesWorkspaceNavPanel.folderDialogInputKey),
         'Movable Leaf',
       );
-      await tester.tap(find.byKey(NotesWorkspaceNavPanel.folderDialogSubmitKey));
+      await tester
+          .tap(find.byKey(NotesWorkspaceNavPanel.folderDialogSubmitKey));
       await tester.pumpAndSettle();
 
       final hub =
@@ -1150,7 +1153,8 @@ void main() {
         find.byKey(NotesWorkspaceNavPanel.folderDialogInputKey),
         'Deep Note Folder',
       );
-      await tester.tap(find.byKey(NotesWorkspaceNavPanel.folderDialogSubmitKey));
+      await tester
+          .tap(find.byKey(NotesWorkspaceNavPanel.folderDialogSubmitKey));
       await tester.pumpAndSettle();
 
       final deep = (await repo.getFolders())

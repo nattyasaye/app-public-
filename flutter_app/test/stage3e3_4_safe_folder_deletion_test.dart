@@ -583,7 +583,8 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(await repo.getFolderById(customRoot.id), isNotNull);
-      expect((await repo.getNoteById('n-cancel-check'))?.folderId, customRoot.id);
+      expect(
+          (await repo.getNoteById('n-cancel-check'))?.folderId, customRoot.id);
       expect(controller.state.selectedFolderId, customRoot.id);
 
       // Reopen and choose nested destination folder.

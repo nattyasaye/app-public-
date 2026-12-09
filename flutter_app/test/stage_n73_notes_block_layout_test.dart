@@ -898,7 +898,8 @@ void main() {
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
 
-        final num0 = tester.getRect(_richTextFinderContaining('Num level zero'));
+        final num0 =
+            tester.getRect(_richTextFinderContaining('Num level zero'));
         final num1 = tester.getRect(_richTextFinderContaining('Num level one'));
         final num2 = tester.getRect(_richTextFinderContaining('Num level two'));
 
@@ -915,7 +916,8 @@ void main() {
         final bulletUnderNumUnderBullet = tester.getRect(
           _richTextFinderContaining('Bullet under num under bullet'),
         );
-        expect(numUnderBullet.left - bulletRoot.left, greaterThanOrEqualTo(20.0));
+        expect(
+            numUnderBullet.left - bulletRoot.left, greaterThanOrEqualTo(20.0));
         expect(
           bulletUnderNumUnderBullet.left - bulletRoot.left,
           greaterThanOrEqualTo(40.0),
@@ -1002,8 +1004,8 @@ void main() {
           final editM1 = tester.getRect(find.text('1.'));
           final editM10 = tester.getRect(find.text('10.'));
           final editT1 = tester.getRect(_richTextFinderContaining('Alpha'));
-          final editT10 =
-              tester.getRect(_richTextFinderContaining('Wrapped numbered item'));
+          final editT10 = tester
+              .getRect(_richTextFinderContaining('Wrapped numbered item'));
           final nestedBullet =
               tester.getRect(_richTextFinderContaining('Nested mixed bullet'));
           final nestedTodo =
@@ -1041,8 +1043,8 @@ void main() {
           );
 
           final readM10 = tester.getRect(find.text('10.'));
-          final readT10 =
-              tester.getRect(_richTextFinderContaining('Wrapped numbered item'));
+          final readT10 = tester
+              .getRect(_richTextFinderContaining('Wrapped numbered item'));
           expect((readM10.left - editM10.left).abs(), lessThanOrEqualTo(1.0));
           expect((readT10.left - editT10.left).abs(), lessThanOrEqualTo(1.0));
 
@@ -1092,7 +1094,8 @@ void main() {
         );
         expect(
           tester
-              .widget<AppFlowyRichText>(_richTextFinderContaining('First LTR item'))
+              .widget<AppFlowyRichText>(
+                  _richTextFinderContaining('First LTR item'))
               .textDirection,
           equals(TextDirection.ltr),
         );
@@ -1154,7 +1157,8 @@ void main() {
         expect(m1Widget.textDirection, equals(TextDirection.rtl));
         expect(
           tester
-              .widget<AppFlowyRichText>(_richTextFinderContaining('العنصر الأول'))
+              .widget<AppFlowyRichText>(
+                  _richTextFinderContaining('العنصر الأول'))
               .textDirection,
           equals(TextDirection.rtl),
         );
@@ -1258,7 +1262,8 @@ void main() {
         final m1 = tester.getRect(find.text('1.'));
         final m2 = tester.getRect(find.text('2.'));
         final m3 = tester.getRect(find.text('3.'));
-        final t1 = tester.getRect(_richTextFinderContaining('English item one'));
+        final t1 =
+            tester.getRect(_richTextFinderContaining('English item one'));
         final t2 = tester.getRect(
           _richTextFinderContaining('عنصر عربي داخل مستند إنجليزي'),
         );
@@ -1515,12 +1520,14 @@ void main() {
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
 
-        final shortText = tester.getRect(_richTextFinderContaining('عنصر قصير'));
+        final shortText =
+            tester.getRect(_richTextFinderContaining('عنصر قصير'));
         final long2Text = tester.getRect(
           _richTextFinderContaining('هذا عنصر طويل جدا في القائمة المرقمة'),
         );
         final long10Text = tester.getRect(
-          _richTextFinderContaining('هذا البند العاشر طويل ايضا باللغة العربية'),
+          _richTextFinderContaining(
+              'هذا البند العاشر طويل ايضا باللغة العربية'),
         );
         final m2 = tester.getRect(find.text('2.'));
         final m10 = tester.getRect(find.text('10.'));

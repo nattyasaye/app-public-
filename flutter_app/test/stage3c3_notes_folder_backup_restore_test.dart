@@ -686,8 +686,8 @@ void main() {
 
       // Built-in renamed
       final renamed = builtInFoldersJson();
-      ((renamed['noteFolders'] as List).first
-          as Map<String, dynamic>)['name'] = 'Renamed';
+      ((renamed['noteFolders'] as List).first as Map<String, dynamic>)['name'] =
+          'Renamed';
       await expectLater(
         targetCoordinator.importSnapshot(renamed),
         throwsA(isA<BackupValidationException>()),

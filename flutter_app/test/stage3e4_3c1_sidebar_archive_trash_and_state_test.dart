@@ -21,7 +21,8 @@ import 'support/sqlite_test_helper.dart';
 void main() {
   setUpAll(configureSqliteForHostTests);
 
-  group('Stage 3E.4.3C-1 — Sidebar Archive/Trash Navigation & State Exclusivity',
+  group(
+      'Stage 3E.4.3C-1 — Sidebar Archive/Trash Navigation & State Exclusivity',
       () {
     late AppDatabase db;
     late DriftNotesRepository repo;
@@ -67,7 +68,8 @@ void main() {
     }
 
     Future<void> openNavDrawer(WidgetTester tester) async {
-      await tester.tap(find.byKey(const ValueKey<String>('notes_nav_toggle_btn')));
+      await tester
+          .tap(find.byKey(const ValueKey<String>('notes_nav_toggle_btn')));
       await tester.pumpAndSettle();
     }
 
@@ -239,8 +241,10 @@ void main() {
 
       // Reopen drawer -> tapping already-active Archive closes drawer cleanly.
       await openNavDrawer(tester);
-      expect(isWidgetSelected(tester, NotesWorkspaceNavPanel.archiveKey), isTrue);
-      expect(isWidgetSelected(tester, NotesWorkspaceNavPanel.trashKey), isFalse);
+      expect(
+          isWidgetSelected(tester, NotesWorkspaceNavPanel.archiveKey), isTrue);
+      expect(
+          isWidgetSelected(tester, NotesWorkspaceNavPanel.trashKey), isFalse);
       await tapVisible(tester, find.byKey(NotesWorkspaceNavPanel.archiveKey));
       expect(find.byKey(NotesWorkspaceNavPanel.panelKey), findsNothing);
 
@@ -286,21 +290,28 @@ void main() {
       await controller.loadNotes();
       await pumpNotesView(tester);
 
-      expect(isWidgetSelected(tester, NotesWorkspaceNavPanel.allNotesKey), isTrue);
-      expect(isWidgetSelected(tester, NotesWorkspaceNavPanel.archiveKey), isFalse);
-      expect(isWidgetSelected(tester, NotesWorkspaceNavPanel.trashKey), isFalse);
+      expect(
+          isWidgetSelected(tester, NotesWorkspaceNavPanel.allNotesKey), isTrue);
+      expect(
+          isWidgetSelected(tester, NotesWorkspaceNavPanel.archiveKey), isFalse);
+      expect(
+          isWidgetSelected(tester, NotesWorkspaceNavPanel.trashKey), isFalse);
 
       // Tap Archive in wide sidebar.
       await tapVisible(tester, find.byKey(NotesWorkspaceNavPanel.archiveKey));
       expect(controller.state.sectionFilter, 'archive');
-      expect(isWidgetSelected(tester, NotesWorkspaceNavPanel.archiveKey), isTrue);
-      expect(isWidgetSelected(tester, NotesWorkspaceNavPanel.trashKey), isFalse);
-      expect(isWidgetSelected(tester, NotesWorkspaceNavPanel.allNotesKey), isFalse);
+      expect(
+          isWidgetSelected(tester, NotesWorkspaceNavPanel.archiveKey), isTrue);
+      expect(
+          isWidgetSelected(tester, NotesWorkspaceNavPanel.trashKey), isFalse);
+      expect(isWidgetSelected(tester, NotesWorkspaceNavPanel.allNotesKey),
+          isFalse);
       expect(
         isWidgetSelected(tester, NotesWorkspaceNavPanel.favoritesKey),
         isFalse,
       );
-      expect(isWidgetSelected(tester, NotesWorkspaceNavPanel.recentKey), isFalse);
+      expect(
+          isWidgetSelected(tester, NotesWorkspaceNavPanel.recentKey), isFalse);
       expect(find.text('Archived Spec'), findsOneWidget);
       expect(find.text('Active Roadmap'), findsNothing);
 
@@ -308,8 +319,10 @@ void main() {
       await tapVisible(tester, find.byKey(NotesWorkspaceNavPanel.trashKey));
       expect(controller.state.sectionFilter, 'trash');
       expect(isWidgetSelected(tester, NotesWorkspaceNavPanel.trashKey), isTrue);
-      expect(isWidgetSelected(tester, NotesWorkspaceNavPanel.archiveKey), isFalse);
-      expect(isWidgetSelected(tester, NotesWorkspaceNavPanel.allNotesKey), isFalse);
+      expect(
+          isWidgetSelected(tester, NotesWorkspaceNavPanel.archiveKey), isFalse);
+      expect(isWidgetSelected(tester, NotesWorkspaceNavPanel.allNotesKey),
+          isFalse);
       expect(find.text('Trashed Scratch'), findsOneWidget);
       expect(find.text('Archived Spec'), findsNothing);
     });
@@ -459,7 +472,8 @@ void main() {
       );
       expect(controller.state.sectionFilter, 'active');
       expect(controller.state.selectedFolderId, work.id);
-      expect(isWidgetSelected(tester, NotesWorkspaceNavPanel.archiveKey), isFalse);
+      expect(
+          isWidgetSelected(tester, NotesWorkspaceNavPanel.archiveKey), isFalse);
       expect(
         isWidgetSelected(tester, NotesWorkspaceNavPanel.folderItemKey(work.id)),
         isTrue,
@@ -496,7 +510,8 @@ void main() {
       );
       expect(controller.state.sectionFilter, 'active');
       expect(controller.state.selectedFolderId, work.id);
-      expect(isWidgetSelected(tester, NotesWorkspaceNavPanel.trashKey), isFalse);
+      expect(
+          isWidgetSelected(tester, NotesWorkspaceNavPanel.trashKey), isFalse);
       expect(
         isWidgetSelected(
           tester,

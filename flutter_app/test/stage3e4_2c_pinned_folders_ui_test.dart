@@ -48,7 +48,8 @@ void main() {
     }
 
     Future<void> openNavDrawer(WidgetTester tester) async {
-      await tester.tap(find.byKey(const ValueKey<String>('notes_nav_toggle_btn')));
+      await tester
+          .tap(find.byKey(const ValueKey<String>('notes_nav_toggle_btn')));
       await tester.pumpAndSettle();
     }
 
@@ -116,7 +117,8 @@ void main() {
     testWidgets('1. Pinned section is hidden when no folders are pinned',
         (tester) async {
       await setViewport(tester, const Size(1280, 800));
-      await repo.createFolder(id: 'f-empty-check', name: 'Projects', sortOrder: 10);
+      await repo.createFolder(
+          id: 'f-empty-check', name: 'Projects', sortOrder: 10);
       await controller.loadNotes();
       await pumpNotesView(tester);
 
@@ -157,8 +159,7 @@ void main() {
 
       final double quickAccessY =
           tester.getTopLeft(find.text('QUICK ACCESS')).dy;
-      final double pinnedY =
-          tester.getTopLeft(find.text('PINNED FOLDERS')).dy;
+      final double pinnedY = tester.getTopLeft(find.text('PINNED FOLDERS')).dy;
       final double foldersY = tester.getTopLeft(find.text('FOLDERS')).dy;
 
       expect(quickAccessY, lessThan(pinnedY));
@@ -647,9 +648,12 @@ void main() {
         find.byKey(NotesWorkspaceNavPanel.folderActionPinKey(builtInId)),
         findsOneWidget,
       );
-      expect(find.byKey(NotesWorkspaceNavPanel.folderActionRenameKey), findsNothing);
-      expect(find.byKey(NotesWorkspaceNavPanel.folderActionMoveKey), findsNothing);
-      expect(find.byKey(NotesWorkspaceNavPanel.folderActionDeleteKey), findsNothing);
+      expect(find.byKey(NotesWorkspaceNavPanel.folderActionRenameKey),
+          findsNothing);
+      expect(
+          find.byKey(NotesWorkspaceNavPanel.folderActionMoveKey), findsNothing);
+      expect(find.byKey(NotesWorkspaceNavPanel.folderActionDeleteKey),
+          findsNothing);
 
       await tester.tap(
         find.byKey(NotesWorkspaceNavPanel.folderActionPinKey(builtInId)),
@@ -668,7 +672,8 @@ void main() {
         find.byKey(NotesWorkspaceNavPanel.pinnedFolderActionsKey(builtInId)),
       );
       await tester.tap(
-        find.byKey(NotesWorkspaceNavPanel.pinnedFolderActionUnpinKey(builtInId)),
+        find.byKey(
+            NotesWorkspaceNavPanel.pinnedFolderActionUnpinKey(builtInId)),
       );
       await tester.pumpAndSettle();
 
@@ -746,7 +751,8 @@ void main() {
       // Select note and enter unsaved title change before debounce finishes.
       await tester.tap(find.text('Initial Draft').last);
       await tester.pumpAndSettle();
-      await tester.enterText(editorTitleFieldFinder(), 'Edited Before Pinned Switch');
+      await tester.enterText(
+          editorTitleFieldFinder(), 'Edited Before Pinned Switch');
       await tester.pump(const Duration(milliseconds: 50));
 
       // Re-tapping already-active pinned shortcut preserves unsaved editor state.
@@ -782,7 +788,8 @@ void main() {
       );
       final nested = await repo.createFolder(
         id: 'f-resp-child',
-        name: 'Extremely Long Nested Pinned Folder Name For Ellipsis Verification',
+        name:
+            'Extremely Long Nested Pinned Folder Name For Ellipsis Verification',
         parentId: parent.id,
         sortOrder: 0,
       );
@@ -841,7 +848,8 @@ void main() {
       );
 
       final canonicalSemantics = tester
-          .getSemantics(find.byKey(NotesWorkspaceNavPanel.folderItemKey(nested.id)))
+          .getSemantics(find.byKey(
+              NotesWorkspaceNavPanel.folderItemKey(nested.id)))
           .getSemanticsData();
       expect(canonicalSemantics.hint, contains('pinned'));
       expect(canonicalSemantics.hasFlag(SemanticsFlag.isSelected), isTrue);

@@ -809,7 +809,8 @@ void main() {
           findsNothing,
         );
         expect(find.text('Rename Folder'), findsNothing);
-        expect(find.text('Built-in folder · cannot be renamed'), findsOneWidget);
+        expect(
+            find.text('Built-in folder · cannot be renamed'), findsOneWidget);
 
         // Dismiss modal bottom sheet.
         await tester.tapAt(const Offset(10, 10));
@@ -956,7 +957,8 @@ void main() {
         find.byKey(NotesWorkspaceNavPanel.folderRenameDialogKey),
         findsOneWidget,
       );
-      expect(find.textContaining('Injected rename failure'), findsAtLeastNWidgets(1));
+      expect(find.textContaining('Injected rename failure'),
+          findsAtLeastNWidgets(1));
       expect((await repo.getFolderById(target.id))?.name, 'Settled Name');
       await teardownTree(tester);
     });
@@ -1041,7 +1043,8 @@ void main() {
         find.byKey(NotesWorkspaceNavPanel.folderDialogInputKey),
         'Origin',
       );
-      await tester.tap(find.byKey(NotesWorkspaceNavPanel.folderDialogSubmitKey));
+      await tester
+          .tap(find.byKey(NotesWorkspaceNavPanel.folderDialogSubmitKey));
       await tester.pumpAndSettle();
 
       final root =
@@ -1078,11 +1081,12 @@ void main() {
         find.byKey(NotesWorkspaceNavPanel.folderDialogInputKey),
         'Nested Child',
       );
-      await tester.tap(find.byKey(NotesWorkspaceNavPanel.folderDialogSubmitKey));
+      await tester
+          .tap(find.byKey(NotesWorkspaceNavPanel.folderDialogSubmitKey));
       await tester.pumpAndSettle();
 
-      final child = (await repo.getFolders())
-          .firstWhere((f) => f.name == 'Nested Child');
+      final child =
+          (await repo.getFolders()).firstWhere((f) => f.name == 'Nested Child');
       expect(child.parentId, root.id);
 
       // Create note inside subfolder via New Note Here.

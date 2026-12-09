@@ -51,7 +51,8 @@ class NotesWorkspaceNavPanel extends StatelessWidget {
       ValueKey<String>('notes_nav_action_move');
   static const Key folderActionDeleteKey =
       ValueKey<String>('notes_nav_action_delete');
-  static const Key folderDialogKey = ValueKey<String>('notes_nav_folder_dialog');
+  static const Key folderDialogKey =
+      ValueKey<String>('notes_nav_folder_dialog');
   static const Key folderDialogInputKey =
       ValueKey<String>('notes_nav_folder_dialog_input');
   static const Key folderDialogSubmitKey =
@@ -177,9 +178,7 @@ class NotesWorkspaceNavPanel extends StatelessWidget {
       case BuiltInNoteFolderIds.general:
         return isSelected ? Icons.inbox_rounded : Icons.inbox_outlined;
       case BuiltInNoteFolderIds.reference:
-        return isSelected
-            ? Icons.menu_book_rounded
-            : Icons.menu_book_outlined;
+        return isSelected ? Icons.menu_book_rounded : Icons.menu_book_outlined;
       case BuiltInNoteFolderIds.reflection:
         return isSelected
             ? Icons.auto_stories_rounded
@@ -356,13 +355,12 @@ class NotesWorkspaceNavPanel extends StatelessWidget {
                             builder: (_) {
                               final breadcrumbs =
                                   moduleState.folderBreadcrumbs(folder.id);
-                              final String? parentPath =
-                                  breadcrumbs.length > 1
-                                      ? breadcrumbs
-                                          .take(breadcrumbs.length - 1)
-                                          .map((f) => f.name)
-                                          .join(' / ')
-                                      : null;
+                              final String? parentPath = breadcrumbs.length > 1
+                                  ? breadcrumbs
+                                      .take(breadcrumbs.length - 1)
+                                      .map((f) => f.name)
+                                      .join(' / ')
+                                  : null;
                               final bool isSelected = isFolderSectionActive &&
                                   selectedFolderId == folder.id;
                               final VoidCallback? unpinHandler =
@@ -460,10 +458,10 @@ class NotesWorkspaceNavPanel extends StatelessWidget {
                         textTheme: textTheme,
                         useBottomSheetActions: useBottomSheetActions,
                         onSelect: () => onSelectFolder(entry.folder.id),
-                        onToggleExpanded: entry.hasChildren &&
-                                onToggleFolderExpanded != null
-                            ? () => onToggleFolderExpanded!(entry.folder.id)
-                            : null,
+                        onToggleExpanded:
+                            entry.hasChildren && onToggleFolderExpanded != null
+                                ? () => onToggleFolderExpanded!(entry.folder.id)
+                                : null,
                         onTogglePinFolder: onTogglePinFolder == null
                             ? null
                             : () => onTogglePinFolder!(entry.folder.id),
@@ -647,8 +645,7 @@ class _NavRow extends StatelessWidget {
     final bgColor = isSelected
         ? colorScheme.primaryContainer.withValues(alpha: 0.78)
         : semantic.surfaceSubtle;
-    final iconColor =
-        isSelected ? colorScheme.primary : semantic.textSecondary;
+    final iconColor = isSelected ? colorScheme.primary : semantic.textSecondary;
     final textColor =
         isSelected ? colorScheme.onPrimaryContainer : semantic.textPrimary;
 
@@ -962,7 +959,8 @@ class _FolderNavRow extends StatelessWidget {
                   ),
                 if (onTogglePinFolder != null)
                   _FolderActionSheetTile(
-                    itemKey: NotesWorkspaceNavPanel.folderActionPinKey(folder.id),
+                    itemKey:
+                        NotesWorkspaceNavPanel.folderActionPinKey(folder.id),
                     icon: isPinned
                         ? Icons.push_pin_rounded
                         : Icons.push_pin_outlined,
@@ -1106,9 +1104,7 @@ class _FolderNavRow extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Icon(
-                  isPinned
-                      ? Icons.push_pin_rounded
-                      : Icons.push_pin_outlined,
+                  isPinned ? Icons.push_pin_rounded : Icons.push_pin_outlined,
                   size: DaywellIconSize.sm,
                   color:
                       isPinned ? colorScheme.primary : semantic.textSecondary,
@@ -1213,8 +1209,7 @@ class _FolderNavRow extends StatelessWidget {
     final bgColor = isSelected
         ? colorScheme.primaryContainer.withValues(alpha: 0.78)
         : semantic.surfaceSubtle;
-    final iconColor =
-        isSelected ? colorScheme.primary : semantic.textSecondary;
+    final iconColor = isSelected ? colorScheme.primary : semantic.textSecondary;
     final textColor =
         isSelected ? colorScheme.onPrimaryContainer : semantic.textPrimary;
     final double indentWidth = (depth * NotesWorkspaceNavPanel._depthIndentStep)
@@ -1628,8 +1623,7 @@ class _PinnedFolderNavRow extends StatelessWidget {
     final bgColor = isSelected
         ? colorScheme.primaryContainer.withValues(alpha: 0.78)
         : semantic.surfaceSubtle;
-    final iconColor =
-        isSelected ? colorScheme.primary : semantic.textSecondary;
+    final iconColor = isSelected ? colorScheme.primary : semantic.textSecondary;
     final textColor =
         isSelected ? colorScheme.onPrimaryContainer : semantic.textPrimary;
     final String selectLabel = [

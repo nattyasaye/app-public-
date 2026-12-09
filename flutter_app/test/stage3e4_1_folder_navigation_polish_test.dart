@@ -115,7 +115,8 @@ void main() {
       expect(find.byKey(NotesView.folderBreadcrumbsBarKey), findsNothing);
 
       // Root folder shows All Notes > Engineering.
-      await tester.tap(find.byKey(NotesWorkspaceNavPanel.folderItemKey(root.id)));
+      await tester
+          .tap(find.byKey(NotesWorkspaceNavPanel.folderItemKey(root.id)));
       await tester.pumpAndSettle();
       expect(find.byKey(NotesView.folderBreadcrumbsBarKey), findsOneWidget);
       expect(find.byKey(NotesView.folderBreadcrumbRootKey), findsOneWidget);
@@ -190,7 +191,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(controller.state.selectedFolderId, root.id);
       expect(find.text('Study Syllabus'), findsWidgets);
-      expect(find.byKey(NotesView.folderBreadcrumbItemKey(grand.id)), findsNothing);
+      expect(find.byKey(NotesView.folderBreadcrumbItemKey(grand.id)),
+          findsNothing);
 
       // Navigate back to All Notes root breadcrumb.
       await tester.tap(find.byKey(NotesView.folderBreadcrumbRootKey));
@@ -259,7 +261,8 @@ void main() {
       await setViewport(tester, const Size(320, 640));
       final f1 = await repo.createFolder(
         id: 'f-deep-1',
-        name: 'Very Long Level One Organization Folder Name That Should Truncate',
+        name:
+            'Very Long Level One Organization Folder Name That Should Truncate',
         sortOrder: 10,
       );
       final f2 = await repo.createFolder(
@@ -338,16 +341,20 @@ void main() {
       expect(inactiveText.style?.fontWeight, FontWeight.w500);
 
       final activeMaterial = tester.widget<Material>(
-        find.ancestor(
-          of: find.byKey(NotesWorkspaceNavPanel.folderItemKey(active.id)),
-          matching: find.byType(Material),
-        ).first,
+        find
+            .ancestor(
+              of: find.byKey(NotesWorkspaceNavPanel.folderItemKey(active.id)),
+              matching: find.byType(Material),
+            )
+            .first,
       );
       final inactiveMaterial = tester.widget<Material>(
-        find.ancestor(
-          of: find.byKey(NotesWorkspaceNavPanel.folderItemKey(inactive.id)),
-          matching: find.byType(Material),
-        ).first,
+        find
+            .ancestor(
+              of: find.byKey(NotesWorkspaceNavPanel.folderItemKey(inactive.id)),
+              matching: find.byType(Material),
+            )
+            .first,
       );
       expect(activeMaterial.color, isNot(equals(inactiveMaterial.color)));
       expect(activeMaterial.shape, isA<RoundedRectangleBorder>());
@@ -375,7 +382,8 @@ void main() {
       await pumpNotesView(tester);
 
       // Tapping chevron expands without changing selectedFolderId from General.
-      await tester.tap(find.byKey(NotesWorkspaceNavPanel.folderToggleKey(p.id)));
+      await tester
+          .tap(find.byKey(NotesWorkspaceNavPanel.folderToggleKey(p.id)));
       await tester.pumpAndSettle();
       expect(controller.state.isFolderExpanded(p.id), isTrue);
       expect(controller.state.selectedFolderId, BuiltInNoteFolderIds.general);
@@ -420,9 +428,11 @@ void main() {
       await controller.loadNotes();
       await pumpNotesView(tester);
 
-      await tester.tap(find.byKey(NotesWorkspaceNavPanel.folderToggleKey(b1.id)));
+      await tester
+          .tap(find.byKey(NotesWorkspaceNavPanel.folderToggleKey(b1.id)));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(NotesWorkspaceNavPanel.folderToggleKey(b2.id)));
+      await tester
+          .tap(find.byKey(NotesWorkspaceNavPanel.folderToggleKey(b2.id)));
       await tester.pumpAndSettle();
       expect(find.text('Child One'), findsOneWidget);
       expect(find.text('Child Two'), findsOneWidget);
@@ -466,7 +476,8 @@ void main() {
       await pumpNotesView(tester);
 
       expect(tester.takeException(), isNull);
-      final panelRect = tester.getRect(find.byKey(NotesWorkspaceNavPanel.panelKey));
+      final panelRect =
+          tester.getRect(find.byKey(NotesWorkspaceNavPanel.panelKey));
       final actionsFinder = find.byKey(
         NotesWorkspaceNavPanel.folderActionsKey(l3.id),
       );
@@ -506,7 +517,8 @@ void main() {
       expect(find.byKey(NotesView.folderEmptyStateKey), findsOneWidget);
       expect(find.text('No notes in Field Notes'), findsOneWidget);
       expect(
-        find.textContaining('In Research Hub. This folder currently contains no notes.'),
+        find.textContaining(
+            'In Research Hub. This folder currently contains no notes.'),
         findsOneWidget,
       );
 
@@ -635,9 +647,11 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(NotesWorkspaceNavPanel.panelKey), findsOneWidget);
 
-      await tester.tap(find.byKey(NotesWorkspaceNavPanel.folderToggleKey(work.id)));
+      await tester
+          .tap(find.byKey(NotesWorkspaceNavPanel.folderToggleKey(work.id)));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(NotesWorkspaceNavPanel.folderItemKey(sub.id)));
+      await tester
+          .tap(find.byKey(NotesWorkspaceNavPanel.folderItemKey(sub.id)));
       await tester.pumpAndSettle();
 
       // Drawer closes after selecting destination; breadcrumbs show full path.
@@ -660,7 +674,8 @@ void main() {
         findsOneWidget,
       );
       final subSemantics = tester
-          .getSemantics(find.byKey(NotesWorkspaceNavPanel.folderItemKey(sub.id)))
+          .getSemantics(
+              find.byKey(NotesWorkspaceNavPanel.folderItemKey(sub.id)))
           .getSemanticsData();
       expect(subSemantics.hasFlag(SemanticsFlag.isSelected), isTrue);
     });
@@ -684,7 +699,8 @@ void main() {
       await pumpNotesView(tester);
 
       expect(find.byKey(NotesWorkspaceNavPanel.panelKey), findsOneWidget);
-      await tester.tap(find.byKey(NotesWorkspaceNavPanel.folderToggleKey(p.id)));
+      await tester
+          .tap(find.byKey(NotesWorkspaceNavPanel.folderToggleKey(p.id)));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(NotesWorkspaceNavPanel.folderItemKey(c.id)));
       await tester.pumpAndSettle();
@@ -696,14 +712,16 @@ void main() {
       );
 
       // Collapse sidebar and confirm breadcrumbs & destination stay visible.
-      await tester.tap(find.byKey(const ValueKey<String>('notes_nav_toggle_btn')));
+      await tester
+          .tap(find.byKey(const ValueKey<String>('notes_nav_toggle_btn')));
       await tester.pumpAndSettle();
       expect(find.byKey(NotesWorkspaceNavPanel.panelKey), findsNothing);
       expect(find.byKey(NotesView.folderBreadcrumbsBarKey), findsOneWidget);
       expect(find.text('No notes in Checklists'), findsOneWidget);
 
       // Expand sidebar again and confirm active state remains selected.
-      await tester.tap(find.byKey(const ValueKey<String>('notes_nav_toggle_btn')));
+      await tester
+          .tap(find.byKey(const ValueKey<String>('notes_nav_toggle_btn')));
       await tester.pumpAndSettle();
       expect(find.byKey(NotesWorkspaceNavPanel.panelKey), findsOneWidget);
       expect(controller.state.selectedFolderId, c.id);
@@ -809,7 +827,8 @@ void main() {
         findsOneWidget,
       );
       expect(
-        find.textContaining('In Archive Hub. This folder currently contains no notes.'),
+        find.textContaining(
+            'In Archive Hub. This folder currently contains no notes.'),
         findsOneWidget,
       );
     });
@@ -855,7 +874,8 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(controller.state.selectedFolderId, parent.id);
-      expect(find.byKey(NotesView.folderBreadcrumbItemKey(child.id)), findsNothing);
+      expect(find.byKey(NotesView.folderBreadcrumbItemKey(child.id)),
+          findsNothing);
       expect(
         find.byKey(NotesView.folderBreadcrumbItemKey(parent.id)),
         findsOneWidget,
@@ -893,11 +913,13 @@ void main() {
       // Select note in wide detail pane and type unsaved change before debounce fires.
       await tester.tap(find.text('Original Heading').last);
       await tester.pumpAndSettle();
-      await tester.enterText(editorTitleFieldFinder(), 'Updated Heading Before Switch');
+      await tester.enterText(
+          editorTitleFieldFinder(), 'Updated Heading Before Switch');
       await tester.pump(const Duration(milliseconds: 50));
 
       // Clicking already-active folder crumb does not wipe or disturb the pending editor.
-      await tester.tap(find.byKey(NotesWorkspaceNavPanel.folderItemKey(sub.id)));
+      await tester
+          .tap(find.byKey(NotesWorkspaceNavPanel.folderItemKey(sub.id)));
       await tester.pump();
       expect(
         tester.widget<TextField>(editorTitleFieldFinder()).controller?.text,
@@ -953,7 +975,8 @@ void main() {
       expect(find.text('Key Takeaways'), findsWidgets);
 
       // Returning to folder restores breadcrumbs cleanly.
-      await tester.tap(find.byKey(NotesWorkspaceNavPanel.folderItemKey(folder.id)));
+      await tester
+          .tap(find.byKey(NotesWorkspaceNavPanel.folderItemKey(folder.id)));
       await tester.pumpAndSettle();
       expect(find.byKey(NotesView.folderBreadcrumbsBarKey), findsOneWidget);
 
@@ -995,7 +1018,8 @@ void main() {
         );
         expect(
           tester
-              .getSize(find.byKey(NotesView.folderEmptyChildFolderKey(child.id)))
+              .getSize(
+                  find.byKey(NotesView.folderEmptyChildFolderKey(child.id)))
               .height,
           greaterThanOrEqualTo(48.0),
         );
@@ -1009,16 +1033,19 @@ void main() {
       final barSemantics = tester
           .getSemantics(find.byKey(NotesView.folderBreadcrumbsBarKey))
           .getSemanticsData();
-      expect(barSemantics.label, 'Folder path: All Notes / Projects / Daywell App');
+      expect(barSemantics.label,
+          'Folder path: All Notes / Projects / Daywell App');
 
       final childNavSemantics = tester
-          .getSemantics(find.byKey(NotesWorkspaceNavPanel.folderItemKey(child.id)))
+          .getSemantics(
+              find.byKey(NotesWorkspaceNavPanel.folderItemKey(child.id)))
           .getSemanticsData();
       expect(childNavSemantics.hint, 'Level 2 folder');
       expect(childNavSemantics.hasFlag(SemanticsFlag.isSelected), isTrue);
 
       final parentNavSemantics = tester
-          .getSemantics(find.byKey(NotesWorkspaceNavPanel.folderItemKey(parent.id)))
+          .getSemantics(
+              find.byKey(NotesWorkspaceNavPanel.folderItemKey(parent.id)))
           .getSemanticsData();
       expect(parentNavSemantics.hint, 'Level 1 folder, expanded');
 

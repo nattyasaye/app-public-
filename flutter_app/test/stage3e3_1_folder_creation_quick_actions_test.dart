@@ -179,19 +179,20 @@ void main() {
       await tester.tap(find.byKey(NotesWorkspaceNavPanel.newFolderButtonKey));
       await tester.pumpAndSettle();
 
-      expect(find.byKey(NotesWorkspaceNavPanel.folderDialogKey), findsOneWidget);
+      expect(
+          find.byKey(NotesWorkspaceNavPanel.folderDialogKey), findsOneWidget);
       await tester.enterText(
         find.byKey(NotesWorkspaceNavPanel.folderDialogInputKey),
         '  Work Projects  ',
       );
-      await tester.tap(find.byKey(NotesWorkspaceNavPanel.folderDialogSubmitKey));
+      await tester
+          .tap(find.byKey(NotesWorkspaceNavPanel.folderDialogSubmitKey));
       await tester.pumpAndSettle();
 
       expect(find.byKey(NotesWorkspaceNavPanel.folderDialogKey), findsNothing);
       final persistedFolders = await repo.getFolders();
-      final created = persistedFolders
-          .where((f) => f.name == 'Work Projects')
-          .firstOrNull;
+      final created =
+          persistedFolders.where((f) => f.name == 'Work Projects').firstOrNull;
       expect(created, isNotNull);
       expect(created!.parentId, isNull);
       expect(created.isSystem, isFalse);
@@ -229,10 +230,12 @@ void main() {
         find.byKey(NotesWorkspaceNavPanel.folderDialogInputKey),
         '   ',
       );
-      await tester.tap(find.byKey(NotesWorkspaceNavPanel.folderDialogSubmitKey));
+      await tester
+          .tap(find.byKey(NotesWorkspaceNavPanel.folderDialogSubmitKey));
       await tester.pumpAndSettle();
 
-      expect(find.byKey(NotesWorkspaceNavPanel.folderDialogKey), findsOneWidget);
+      expect(
+          find.byKey(NotesWorkspaceNavPanel.folderDialogKey), findsOneWidget);
       expect(find.text('Folder name cannot be empty.'), findsOneWidget);
       expect((await repo.getFolders()).length, initialCount);
       await teardownTree(tester);
@@ -254,10 +257,12 @@ void main() {
         find.byKey(NotesWorkspaceNavPanel.folderDialogInputKey),
         'wOrK',
       );
-      await tester.tap(find.byKey(NotesWorkspaceNavPanel.folderDialogSubmitKey));
+      await tester
+          .tap(find.byKey(NotesWorkspaceNavPanel.folderDialogSubmitKey));
       await tester.pumpAndSettle();
 
-      expect(find.byKey(NotesWorkspaceNavPanel.folderDialogKey), findsOneWidget);
+      expect(
+          find.byKey(NotesWorkspaceNavPanel.folderDialogKey), findsOneWidget);
       expect(
         find.text('A folder named "wOrK" already exists in this location.'),
         findsOneWidget,
@@ -269,10 +274,12 @@ void main() {
         find.byKey(NotesWorkspaceNavPanel.folderDialogInputKey),
         'Favorites',
       );
-      await tester.tap(find.byKey(NotesWorkspaceNavPanel.folderDialogSubmitKey));
+      await tester
+          .tap(find.byKey(NotesWorkspaceNavPanel.folderDialogSubmitKey));
       await tester.pumpAndSettle();
 
-      expect(find.byKey(NotesWorkspaceNavPanel.folderDialogKey), findsOneWidget);
+      expect(
+          find.byKey(NotesWorkspaceNavPanel.folderDialogKey), findsOneWidget);
       expect(
         find.text('"Favorites" is a reserved view name.'),
         findsOneWidget,
@@ -283,10 +290,12 @@ void main() {
         find.byKey(NotesWorkspaceNavPanel.folderDialogInputKey),
         'learning',
       );
-      await tester.tap(find.byKey(NotesWorkspaceNavPanel.folderDialogSubmitKey));
+      await tester
+          .tap(find.byKey(NotesWorkspaceNavPanel.folderDialogSubmitKey));
       await tester.pumpAndSettle();
 
-      expect(find.byKey(NotesWorkspaceNavPanel.folderDialogKey), findsOneWidget);
+      expect(
+          find.byKey(NotesWorkspaceNavPanel.folderDialogKey), findsOneWidget);
       expect(
         find.text('A folder named "learning" already exists in this location.'),
         findsOneWidget,
@@ -332,7 +341,8 @@ void main() {
         find.byKey(NotesWorkspaceNavPanel.folderDialogInputKey),
         'Architecture',
       );
-      await tester.tap(find.byKey(NotesWorkspaceNavPanel.folderDialogSubmitKey));
+      await tester
+          .tap(find.byKey(NotesWorkspaceNavPanel.folderDialogSubmitKey));
       await tester.pumpAndSettle();
 
       final folders = await repo.getFolders();
@@ -391,14 +401,17 @@ void main() {
         find.byKey(NotesWorkspaceNavPanel.folderDialogInputKey),
         'specs',
       );
-      await tester.tap(find.byKey(NotesWorkspaceNavPanel.folderDialogSubmitKey));
+      await tester
+          .tap(find.byKey(NotesWorkspaceNavPanel.folderDialogSubmitKey));
       await tester.pumpAndSettle();
-      expect(find.byKey(NotesWorkspaceNavPanel.folderDialogKey), findsOneWidget);
+      expect(
+          find.byKey(NotesWorkspaceNavPanel.folderDialogKey), findsOneWidget);
       expect(
         find.text('A folder named "specs" already exists in this location.'),
         findsOneWidget,
       );
-      await tester.tap(find.byKey(NotesWorkspaceNavPanel.folderDialogCancelKey));
+      await tester
+          .tap(find.byKey(NotesWorkspaceNavPanel.folderDialogCancelKey));
       await tester.pumpAndSettle();
 
       // Same name 'Specs' under Beta succeeds.
@@ -414,7 +427,8 @@ void main() {
         find.byKey(NotesWorkspaceNavPanel.folderDialogInputKey),
         'Specs',
       );
-      await tester.tap(find.byKey(NotesWorkspaceNavPanel.folderDialogSubmitKey));
+      await tester
+          .tap(find.byKey(NotesWorkspaceNavPanel.folderDialogSubmitKey));
       await tester.pumpAndSettle();
 
       final folders = await repo.getFolders();
@@ -431,7 +445,8 @@ void main() {
         '6. Creating a subfolder preserves other unrelated expanded folders',
         (tester) async {
       await setViewport(tester, const Size(1280, 800));
-      final p1 = await repo.createFolder(id: 'f-p1', name: 'Home', sortOrder: 10);
+      final p1 =
+          await repo.createFolder(id: 'f-p1', name: 'Home', sortOrder: 10);
       final c1 = await repo.createFolder(
         id: 'f-c1',
         name: 'Repairs',
@@ -464,7 +479,8 @@ void main() {
         find.byKey(NotesWorkspaceNavPanel.folderDialogInputKey),
         'Flights',
       );
-      await tester.tap(find.byKey(NotesWorkspaceNavPanel.folderDialogSubmitKey));
+      await tester
+          .tap(find.byKey(NotesWorkspaceNavPanel.folderDialogSubmitKey));
       await tester.pumpAndSettle();
 
       expect(controller.state.isFolderExpanded(p1.id), isTrue);
@@ -674,7 +690,8 @@ void main() {
         find.byKey(NotesWorkspaceNavPanel.folderDialogInputKey),
         'Inbox Child',
       );
-      await tester.tap(find.byKey(NotesWorkspaceNavPanel.folderDialogSubmitKey));
+      await tester
+          .tap(find.byKey(NotesWorkspaceNavPanel.folderDialogSubmitKey));
       await tester.pumpAndSettle();
 
       final folders = await repo.getFolders();
@@ -685,7 +702,8 @@ void main() {
       // System folder also supports New Note Here assigning built-in folderId.
       await tester.tap(
         find.byKey(
-          NotesWorkspaceNavPanel.folderActionsKey(BuiltInNoteFolderIds.learning),
+          NotesWorkspaceNavPanel.folderActionsKey(
+              BuiltInNoteFolderIds.learning),
         ),
       );
       await tester.pumpAndSettle();
@@ -800,7 +818,8 @@ void main() {
         find.byKey(NotesWorkspaceNavPanel.folderDialogInputKey),
         'Mobile Root',
       );
-      await tester.tap(find.byKey(NotesWorkspaceNavPanel.folderDialogSubmitKey));
+      await tester
+          .tap(find.byKey(NotesWorkspaceNavPanel.folderDialogSubmitKey));
       await tester.pumpAndSettle();
 
       final mobileRoot =
@@ -906,7 +925,8 @@ void main() {
       );
 
       // Tap submit twice while async folder creation is pending.
-      await tester.tap(find.byKey(NotesWorkspaceNavPanel.folderDialogSubmitKey));
+      await tester
+          .tap(find.byKey(NotesWorkspaceNavPanel.folderDialogSubmitKey));
       await tester.pump();
       await tester.tap(
         find.byKey(NotesWorkspaceNavPanel.folderDialogSubmitKey),
@@ -920,8 +940,9 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(spyRepo.createFolderCallCount, 1);
-      final matches =
-          (await repo.getFolders()).where((f) => f.name == 'Once Only').toList();
+      final matches = (await repo.getFolders())
+          .where((f) => f.name == 'Once Only')
+          .toList();
       expect(matches.length, 1);
       await teardownTree(tester);
     });
@@ -954,11 +975,13 @@ void main() {
         find.byKey(NotesWorkspaceNavPanel.folderDialogInputKey),
         'Orphan Candidate',
       );
-      await tester.tap(find.byKey(NotesWorkspaceNavPanel.folderDialogSubmitKey));
+      await tester
+          .tap(find.byKey(NotesWorkspaceNavPanel.folderDialogSubmitKey));
       await tester.pumpAndSettle();
 
       // Dialog stays open showing clean error; controller resyncs without orphan.
-      expect(find.byKey(NotesWorkspaceNavPanel.folderDialogKey), findsOneWidget);
+      expect(
+          find.byKey(NotesWorkspaceNavPanel.folderDialogKey), findsOneWidget);
       expect(
         find.text('Parent folder no longer exists. It may have been deleted.'),
         findsOneWidget,

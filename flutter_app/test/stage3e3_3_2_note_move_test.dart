@@ -189,7 +189,8 @@ void main() {
       await controller.loadNotes();
       await pumpNotesView(tester);
 
-      final menuBtn = find.byKey(NotesView.noteCardActionsKey('note-card-menu'));
+      final menuBtn =
+          find.byKey(NotesView.noteCardActionsKey('note-card-menu'));
       expect(menuBtn, findsOneWidget);
       expect(tester.getSize(menuBtn).height, greaterThanOrEqualTo(48.0));
       expect(tester.getSize(menuBtn).width, greaterThanOrEqualTo(48.0));
@@ -511,7 +512,8 @@ void main() {
       expect(persisted.isPinned, isTrue);
       expect(persisted.isFavorite, isTrue);
       expect(persisted.createdAt, createdAt);
-      expect(controller.state.notes.where((n) => n.id == original.id).length, 1);
+      expect(
+          controller.state.notes.where((n) => n.id == original.id).length, 1);
 
       // Moving to built-in Learning preserves legacy 'reflection' category too.
       final resBuiltIn = await controller.moveNoteBetweenFolders(
@@ -524,7 +526,8 @@ void main() {
       expect(persistedBuiltIn?.category, 'reflection');
     });
 
-    testWidgets('12. Recently Opened and Favorites remain functional after move',
+    testWidgets(
+        '12. Recently Opened and Favorites remain functional after move',
         (tester) async {
       await setViewport(tester, const Size(1280, 800));
       final target = await repo.createFolder(
@@ -627,7 +630,8 @@ void main() {
       await tester.ensureVisible(archiveChip);
       await tester.tap(archiveChip);
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(NotesView.noteCardActionsKey('note-archived')));
+      await tester
+          .tap(find.byKey(NotesView.noteCardActionsKey('note-archived')));
       await tester.pumpAndSettle();
       expect(find.byKey(NotesView.noteCardMoveToFolderActionKey), findsNothing);
       await tester.tapAt(const Offset(10, 10));
@@ -642,7 +646,8 @@ void main() {
       await tester.ensureVisible(trashChip);
       await tester.tap(trashChip);
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(NotesView.noteCardActionsKey('note-trashed')));
+      await tester
+          .tap(find.byKey(NotesView.noteCardActionsKey('note-trashed')));
       await tester.pumpAndSettle();
       expect(find.byKey(NotesView.noteCardMoveToFolderActionKey), findsNothing);
       await tester.tapAt(const Offset(10, 10));
@@ -720,7 +725,8 @@ void main() {
 
       expect(find.byKey(NotesView.noteMoveDialogKey), findsOneWidget);
       expect(
-        find.text('Destination folder no longer exists. It may have been deleted.'),
+        find.text(
+            'Destination folder no longer exists. It may have been deleted.'),
         findsOneWidget,
       );
       expect(
@@ -1053,7 +1059,8 @@ void main() {
       );
 
       // Destination folder list shows moved note immediately.
-      await tester.tap(find.byKey(NotesWorkspaceNavPanel.folderItemKey(dest.id)));
+      await tester
+          .tap(find.byKey(NotesWorkspaceNavPanel.folderItemKey(dest.id)));
       await tester.pumpAndSettle();
       expect(
         find.byKey(const ValueKey<String>('note-card-note-relocate-list')),
@@ -1132,7 +1139,8 @@ void main() {
         find.byKey(NotesWorkspaceNavPanel.folderActionsKey(folderA.id)),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(NotesWorkspaceNavPanel.folderActionRenameKey));
+      await tester
+          .tap(find.byKey(NotesWorkspaceNavPanel.folderActionRenameKey));
       await tester.pumpAndSettle();
       await tester.enterText(
         find.byKey(NotesWorkspaceNavPanel.folderRenameDialogInputKey),
@@ -1174,7 +1182,8 @@ void main() {
         find.byKey(NotesWorkspaceNavPanel.folderDialogInputKey),
         'Gamma Subfolder',
       );
-      await tester.tap(find.byKey(NotesWorkspaceNavPanel.folderDialogSubmitKey));
+      await tester
+          .tap(find.byKey(NotesWorkspaceNavPanel.folderDialogSubmitKey));
       await tester.pumpAndSettle();
 
       final gamma = (await repo.getFolders())

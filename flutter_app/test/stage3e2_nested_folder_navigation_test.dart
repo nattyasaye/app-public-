@@ -408,7 +408,8 @@ void main() {
       expect(find.text('Sub B1'), findsOneWidget);
     });
 
-    testWidgets('8. Tapping a folder name selects it without toggling expansion',
+    testWidgets(
+        '8. Tapping a folder name selects it without toggling expansion',
         (tester) async {
       await setViewport(tester, const Size(1024, 768));
       final parent = await repo.createFolder(
@@ -591,8 +592,7 @@ void main() {
       expect(childAfterAll.hasFlag(SemanticsFlag.isSelected), isFalse);
     });
 
-    testWidgets(
-        '11. Expansion state survives Quick Access destination changes',
+    testWidgets('11. Expansion state survives Quick Access destination changes',
         (tester) async {
       await setViewport(tester, const Size(1024, 768));
       final p = await repo.createFolder(
@@ -636,8 +636,7 @@ void main() {
       expect(controller.state.isFolderExpanded('f-p'), isTrue);
     });
 
-    testWidgets(
-        '12. Expansion state survives mobile drawer close and reopen',
+    testWidgets('12. Expansion state survives mobile drawer close and reopen',
         (tester) async {
       await setViewport(tester, const Size(360, 780));
       final p = await repo.createFolder(
@@ -758,8 +757,7 @@ void main() {
         );
         final d2 = await repo.createFolder(
           id: 'f-long-2',
-          name:
-              'Third Level Hierarchical Archive Collection Name With Count',
+          name: 'Third Level Hierarchical Archive Collection Name With Count',
           parentId: d1.id,
           sortOrder: 0,
         );

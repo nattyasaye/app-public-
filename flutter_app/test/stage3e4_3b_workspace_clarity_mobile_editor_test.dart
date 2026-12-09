@@ -391,7 +391,8 @@ void main() {
         expect((await repo.getAllNotes()), isEmpty);
 
         // Select target folder and confirm. Still zero notes persisted until content is entered.
-        final targetOpt = find.byKey(NotesView.noteMoveOptionKey(targetFolder.id));
+        final targetOpt =
+            find.byKey(NotesView.noteMoveOptionKey(targetFolder.id));
         await tester.ensureVisible(targetOpt);
         await tester.tap(targetOpt);
         await tester.pumpAndSettle();

@@ -290,8 +290,10 @@ void main() {
         expect(leafLabelRect.width, greaterThan(parentLabelRect.width));
 
         // 4. Both parent and leaf rows maintain >=48dp vertical touch height and shared left alignment.
-        expect(tester.getSize(parentItemFinder).height, greaterThanOrEqualTo(48.0));
-        expect(tester.getSize(leafItemFinder).height, greaterThanOrEqualTo(48.0));
+        expect(tester.getSize(parentItemFinder).height,
+            greaterThanOrEqualTo(48.0));
+        expect(
+            tester.getSize(leafItemFinder).height, greaterThanOrEqualTo(48.0));
         expect(
           tester.getRect(leafSpacerFinder).left,
           closeTo(tester.getRect(parentToggleFinder).left, 0.5),
@@ -345,7 +347,8 @@ void main() {
           findsOneWidget,
         );
         // Selecting depth-4 folder works distinctly.
-        await tester.tap(find.byKey(NotesWorkspaceNavPanel.folderItemKey(d4.id)));
+        await tester
+            .tap(find.byKey(NotesWorkspaceNavPanel.folderItemKey(d4.id)));
         await tester.pumpAndSettle();
         expect(controller.state.selectedFolderId, d4.id);
         expect(tester.takeException(), isNull);
@@ -476,7 +479,8 @@ void main() {
           await pumpNotesView(tester);
 
           // Select note so live AppFlowy editor pane mounts in wide detail area.
-          await tester.tap(find.byKey(ValueKey<String>('note-card-${note.id}')));
+          await tester
+              .tap(find.byKey(ValueKey<String>('note-card-${note.id}')));
           await tester.pumpAndSettle();
           expect(find.byType(DaywellAppFlowyNoteEditor), findsOneWidget);
 
@@ -557,7 +561,8 @@ void main() {
           );
           await tester.pumpAndSettle();
           expect(find.byKey(NotesWorkspaceNavPanel.panelKey), findsOneWidget);
-          expect(find.byKey(NotesWorkspaceNavPanel.closeButtonKey), findsOneWidget);
+          expect(find.byKey(NotesWorkspaceNavPanel.closeButtonKey),
+              findsOneWidget);
 
           await tester.tap(
             find.byKey(NotesWorkspaceNavPanel.closeButtonKey),
@@ -635,7 +640,8 @@ void main() {
           NoteEntity(
             id: 'n-all-1',
             title: 'Cross-Viewport Verification Note',
-            content: NoteDocumentCodec.fromPlainText('Zero overflow verification'),
+            content:
+                NoteDocumentCodec.fromPlainText('Zero overflow verification'),
             folderId: sub.id,
             tags: const <String>['layout'],
             isPinned: true,

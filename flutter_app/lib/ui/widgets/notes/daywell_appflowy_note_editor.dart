@@ -3996,10 +3996,9 @@ class DaywellAppFlowyEditorCommands {
 
     if (lastPromoted.isNotEmpty) {
       if (lastPromoted.last.type == NumberedListBlockKeys.type) {
-        final trailingNum =
-            (lastPromoted.last.attributes[NumberedListBlockKeys.number]
-                    as int?) ??
-                1;
+        final trailingNum = (lastPromoted
+                .last.attributes[NumberedListBlockKeys.number] as int?) ??
+            1;
         _appendSiblingRenumberUpdates(
           tx,
           lastNode.next,
