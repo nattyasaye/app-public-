@@ -1204,6 +1204,10 @@ class NotesController extends ChangeNotifier {
       if (msg.startsWith('Destination folder ') && msg.endsWith(' not found.')) {
         return 'Destination folder no longer exists. It may have been deleted.';
       }
+      if (msg.startsWith('Reassignment target folder ') &&
+          msg.endsWith(' not found.')) {
+        return 'Destination folder no longer exists. It may have been deleted.';
+      }
       if (msg.startsWith('Folder ') && msg.endsWith(' not found.')) {
         return 'Folder no longer exists. It may have been deleted.';
       }
@@ -1220,6 +1224,8 @@ class NotesController extends ChangeNotifier {
           (msg.startsWith('Parent folder ') && msg.endsWith(' not found.')) ||
           (msg.startsWith('Destination folder ') &&
               msg.endsWith(' not found.')) ||
+          (msg.startsWith('Reassignment target folder ') &&
+              msg.endsWith(' not found.')) ||
           (msg.startsWith('Folder ') && msg.endsWith(' not found.')) ||
           msg.endsWith('already exists in this location.') ||
           msg.endsWith('already exists in the destination.') ||
@@ -1227,7 +1233,11 @@ class NotesController extends ChangeNotifier {
           msg.contains('into itself or one of its subfolders.') ||
           msg.contains('protected system ID') ||
           msg.contains('cannot be renamed.') ||
-          msg.contains('cannot be moved.');
+          msg.contains('cannot be moved.') ||
+          msg.contains('cannot be deleted.') ||
+          msg.contains('while it contains') ||
+          msg.contains('while it still contains subfolders.') ||
+          msg.startsWith('Cannot reassign notes to the folder being deleted');
     }
     return false;
   }
@@ -1582,6 +1592,7 @@ class NotesController extends ChangeNotifier {
   Future<({bool ok, String? errorMessage})> deleteNestedFolder(
     String folderId, {
     String? reassignNotesToFolderId,
+    bool? selectDestinationOnDelete,
   }) {
     return _enqueue(() async {
       final folderRepo = _folderRepository;
@@ -1592,35 +1603,131 @@ class NotesController extends ChangeNotifier {
         return (ok: false, errorMessage: reason);
       }
       final cleanId = folderId.trim();
+      if (cleanId.isEmpty) {
+        return (
+          ok: false,
+          errorMessage: 'Folder no longer exists. It may have been deleted.',
+        );
+      }
       final existing = _state.findFolderById(cleanId);
-      if (existing != null && !NoteFolderTree.canDeleteFolder(existing)) {
-        final reason =
-            'Built-in system folder "${existing.name}" cannot be deleted.';
-        _state = _state.copyWith(errorMessage: reason);
-        notifyListeners();
+      if (BuiltInNoteFolderIds.isProtectedSystemId(cleanId) ||
+          (existing != null && !NoteFolderTree.canDeleteFolder(existing))) {
+        final label = existing?.name ?? cleanId;
+        final reason = 'Built-in system folder "$label" cannot be deleted.';
         return (ok: false, errorMessage: reason);
       }
+
+      final rawTarget = reassignNotesToFolderId?.trim();
+      final explicitTarget =
+          (rawTarget != null && rawTarget.isNotEmpty) ? rawTarget : null;
+      if (explicitTarget != null && explicitTarget == cleanId) {
+        return (
+          ok: false,
+          errorMessage:
+              'Notes cannot be reassigned to the folder being deleted.',
+        );
+      }
+      if (existing != null) {
+        final childCount =
+            _state.folders.where((f) => f.parentId == existing.id).length;
+        if (childCount > 0) {
+          return (
+            ok: false,
+            errorMessage:
+                'Cannot delete "${existing.name}" while it contains $childCount child '
+                '${childCount == 1 ? 'folder' : 'folders'}. Move child folders elsewhere first.',
+          );
+        }
+      }
+      if (explicitTarget != null) {
+        final destFolder = await folderRepo.getFolderById(explicitTarget);
+        if (destFolder == null) {
+          final resyncedFolders = await _safeFetchFolders(folderRepo);
+          final clearSelected = resyncedFolders != null &&
+              _shouldClearSelectedFolder(resyncedFolders);
+          final nextExpanded = resyncedFolders != null
+              ? _reconcileExpandedFolderIds(
+                  current: _state.expandedFolderIds,
+                  folders: resyncedFolders,
+                  selectedFolderId:
+                      clearSelected ? null : _state.selectedFolderId,
+                  pruneMissing: true,
+                )
+              : _state.expandedFolderIds;
+          _state = _state.copyWith(
+            folders: resyncedFolders,
+            clearSelectedFolder: clearSelected,
+            expandedFolderIds: nextExpanded,
+          );
+          notifyListeners();
+          return (
+            ok: false,
+            errorMessage:
+                'Destination folder no longer exists. It may have been deleted.',
+          );
+        }
+      }
+
       try {
         await folderRepo.deleteFolder(
           cleanId,
-          reassignNotesToFolderId: reassignNotesToFolderId,
+          reassignNotesToFolderId: explicitTarget,
         );
         final refreshedFolders = _sortFolders(await folderRepo.getFolders());
         final refreshedNotes = await _repository.getNotes(
           includeArchived: true,
           includeTrashed: true,
         );
-        final clearSelection = _state.selectedFolderId == cleanId ||
-            _shouldClearSelectedFolder(refreshedFolders);
+        final fallbackDestinationId = explicitTarget ??
+            (existing?.parentId != null &&
+                    existing!.parentId!.trim().isNotEmpty
+                ? existing.parentId!.trim()
+                : BuiltInNoteFolderIds.general);
+        final resolvedDestExists =
+            refreshedFolders.any((f) => f.id == fallbackDestinationId);
+        final safeFallbackDestinationId = resolvedDestExists
+            ? fallbackDestinationId
+            : (refreshedFolders
+                    .any((f) => f.id == BuiltInNoteFolderIds.general)
+                ? BuiltInNoteFolderIds.general
+                : null);
+
+        final currentSelected = _state.selectedFolderId;
+        final bool wasDeletedSelected = currentSelected == cleanId;
+        final bool wasOrphanedSelection = currentSelected != null &&
+            !wasDeletedSelected &&
+            !refreshedFolders.any((f) => f.id == currentSelected);
+        final bool shouldSelectDestination =
+            selectDestinationOnDelete ?? (explicitTarget != null);
+
+        String? nextSelectedFolderId = currentSelected;
+        bool clearSelection = false;
+        if (wasOrphanedSelection) {
+          if (safeFallbackDestinationId != null) {
+            nextSelectedFolderId = safeFallbackDestinationId;
+          } else {
+            nextSelectedFolderId = null;
+            clearSelection = true;
+          }
+        } else if (wasDeletedSelected) {
+          if (shouldSelectDestination && safeFallbackDestinationId != null) {
+            nextSelectedFolderId = safeFallbackDestinationId;
+          } else {
+            nextSelectedFolderId = null;
+            clearSelection = true;
+          }
+        }
+
         final nextExpanded = _reconcileExpandedFolderIds(
           current: _state.expandedFolderIds,
           folders: refreshedFolders,
-          selectedFolderId: clearSelection ? null : _state.selectedFolderId,
+          selectedFolderId: nextSelectedFolderId,
           pruneMissing: true,
         );
         _state = _state.copyWith(
           folders: refreshedFolders,
           notes: List<NoteEntity>.unmodifiable(refreshedNotes),
+          selectedFolderId: clearSelection ? null : nextSelectedFolderId,
           clearSelectedFolder: clearSelection,
           expandedFolderIds: nextExpanded,
           clearError: true,
@@ -1628,15 +1735,27 @@ class NotesController extends ChangeNotifier {
         notifyListeners();
         return (ok: true, errorMessage: null);
       } catch (e) {
-        final reason = e.toString();
+        final reason = _formatNestedFolderError(e);
+        final isValidation = _isNestedFolderValidationException(e);
         final resyncedFolders = await _safeFetchFolders(folderRepo);
         final resyncedNotes = await _safeFetchNotes();
+        final clearSelected = resyncedFolders != null &&
+            _shouldClearSelectedFolder(resyncedFolders);
+        final nextExpanded = resyncedFolders != null
+            ? _reconcileExpandedFolderIds(
+                current: _state.expandedFolderIds,
+                folders: resyncedFolders,
+                selectedFolderId:
+                    clearSelected ? null : _state.selectedFolderId,
+                pruneMissing: true,
+              )
+            : _state.expandedFolderIds;
         _state = _state.copyWith(
           folders: resyncedFolders,
           notes: resyncedNotes,
-          clearSelectedFolder: resyncedFolders != null &&
-              _shouldClearSelectedFolder(resyncedFolders),
-          errorMessage: reason,
+          clearSelectedFolder: clearSelected,
+          expandedFolderIds: nextExpanded,
+          errorMessage: isValidation ? _state.errorMessage : reason,
         );
         notifyListeners();
         return (ok: false, errorMessage: reason);
@@ -1644,12 +1763,33 @@ class NotesController extends ChangeNotifier {
     });
   }
 
-  /// Assigns an existing non-trashed note to [folderId] without altering its
-  /// legacy [NoteEntity.category] field.
+  bool _isNoteMoveValidationException(Object error) {
+    if (_isNestedFolderValidationException(error)) return true;
+    if (error is StateError) {
+      final msg = error.message.trim();
+      return msg.startsWith('Note ') && msg.endsWith(' not found.');
+    }
+    return false;
+  }
+
+  String _formatNoteMoveError(Object error) {
+    if (error is StateError) {
+      final msg = error.message.trim();
+      if (msg.startsWith('Note ') && msg.endsWith(' not found.')) {
+        return 'Note no longer exists. It may have been deleted.';
+      }
+      if (msg.startsWith('Folder ') && msg.endsWith(' not found.')) {
+        return 'Destination folder no longer exists. It may have been deleted.';
+      }
+    }
+    return _formatNestedFolderError(error);
+  }
+
   Future<({bool saved, NoteEntity? note, String? errorMessage})>
-      assignNoteToFolder({
+      _assignNoteToFolderInternal({
     required String noteId,
     required String folderId,
+    required bool activeOnly,
   }) {
     return _enqueue(() async {
       final folderRepo = _folderRepository;
@@ -1666,15 +1806,91 @@ class NotesController extends ChangeNotifier {
         final reason = existing == null
             ? 'Note no longer exists.'
             : 'Restore note from Trash before moving folders.';
-        _state = _state.copyWith(errorMessage: reason);
-        notifyListeners();
+        if (!activeOnly) {
+          _state = _state.copyWith(errorMessage: reason);
+          notifyListeners();
+        }
         return (saved: false, note: null, errorMessage: reason);
+      }
+      if (activeOnly && NoteDomainHelpers.isArchived(existing)) {
+        return (
+          saved: false,
+          note: null,
+          errorMessage: 'Unarchive note before moving folders.',
+        );
       }
       if (cleanFolderId.isEmpty) {
         const reason = 'Target folder ID cannot be empty.';
-        _state = _state.copyWith(errorMessage: reason);
-        notifyListeners();
+        if (!activeOnly) {
+          _state = _state.copyWith(errorMessage: reason);
+          notifyListeners();
+        }
         return (saved: false, note: null, errorMessage: reason);
+      }
+      if (activeOnly) {
+        final freshNote = await _repository.getNoteById(cleanNoteId);
+        if (freshNote == null) {
+          final resyncedNotes = await _safeFetchNotes();
+          _state = _state.copyWith(notes: resyncedNotes);
+          notifyListeners();
+          return (
+            saved: false,
+            note: null,
+            errorMessage: 'Note no longer exists. It may have been deleted.',
+          );
+        }
+        if (NoteDomainHelpers.isTrashed(freshNote)) {
+          final resyncedNotes = await _safeFetchNotes();
+          _state = _state.copyWith(notes: resyncedNotes);
+          notifyListeners();
+          return (
+            saved: false,
+            note: null,
+            errorMessage: 'Restore note from Trash before moving folders.',
+          );
+        }
+        if (NoteDomainHelpers.isArchived(freshNote)) {
+          final resyncedNotes = await _safeFetchNotes();
+          _state = _state.copyWith(notes: resyncedNotes);
+          notifyListeners();
+          return (
+            saved: false,
+            note: null,
+            errorMessage: 'Unarchive note before moving folders.',
+          );
+        }
+        if (freshNote.folderId == cleanFolderId) {
+          final destFolder = await folderRepo.getFolderById(cleanFolderId);
+          if (destFolder == null) {
+            final resyncedFolders = await _safeFetchFolders(folderRepo);
+            final clearSelected = resyncedFolders != null &&
+                _shouldClearSelectedFolder(resyncedFolders);
+            final nextExpanded = resyncedFolders != null
+                ? _reconcileExpandedFolderIds(
+                    current: _state.expandedFolderIds,
+                    folders: resyncedFolders,
+                    selectedFolderId:
+                        clearSelected ? null : _state.selectedFolderId,
+                    pruneMissing: true,
+                  )
+                : _state.expandedFolderIds;
+            _state = _state.copyWith(
+              folders: resyncedFolders,
+              clearSelectedFolder: clearSelected,
+              expandedFolderIds: nextExpanded,
+            );
+            notifyListeners();
+            return (
+              saved: false,
+              note: null,
+              errorMessage:
+                  'Destination folder no longer exists. It may have been deleted.',
+            );
+          }
+          _upsertInState(freshNote);
+          notifyListeners();
+          return (saved: true, note: freshNote, errorMessage: null);
+        }
       }
       try {
         final saved = await folderRepo.assignNoteToFolder(
@@ -1685,11 +1901,27 @@ class NotesController extends ChangeNotifier {
         notifyListeners();
         return (saved: true, note: saved, errorMessage: null);
       } catch (e) {
-        final reason = e.toString();
+        final reason = _formatNoteMoveError(e);
+        final isValidation = _isNoteMoveValidationException(e);
+        final resyncedFolders = await _safeFetchFolders(folderRepo);
         final resyncedNotes = await _safeFetchNotes();
+        final clearSelected = resyncedFolders != null &&
+            _shouldClearSelectedFolder(resyncedFolders);
+        final nextExpanded = resyncedFolders != null
+            ? _reconcileExpandedFolderIds(
+                current: _state.expandedFolderIds,
+                folders: resyncedFolders,
+                selectedFolderId:
+                    clearSelected ? null : _state.selectedFolderId,
+                pruneMissing: true,
+              )
+            : _state.expandedFolderIds;
         _state = _state.copyWith(
           notes: resyncedNotes,
-          errorMessage: reason,
+          folders: resyncedFolders,
+          clearSelectedFolder: clearSelected,
+          expandedFolderIds: nextExpanded,
+          errorMessage: isValidation ? _state.errorMessage : reason,
         );
         notifyListeners();
         return (saved: false, note: null, errorMessage: reason);
@@ -1697,13 +1929,32 @@ class NotesController extends ChangeNotifier {
     });
   }
 
-  /// Moves a non-trashed note to [targetFolderId] using [assignNoteToFolder].
+  /// Assigns an existing non-trashed note to [folderId] without altering its
+  /// legacy [NoteEntity.category] field.
+  Future<({bool saved, NoteEntity? note, String? errorMessage})>
+      assignNoteToFolder({
+    required String noteId,
+    required String folderId,
+  }) {
+    return _assignNoteToFolderInternal(
+      noteId: noteId,
+      folderId: folderId,
+      activeOnly: false,
+    );
+  }
+
+  /// Moves an active note to [targetFolderId] without modifying its legacy
+  /// [NoteEntity.category] field.
   Future<({bool saved, NoteEntity? note, String? errorMessage})>
       moveNoteBetweenFolders({
     required String noteId,
     required String targetFolderId,
   }) {
-    return assignNoteToFolder(noteId: noteId, folderId: targetFolderId);
+    return _assignNoteToFolderInternal(
+      noteId: noteId,
+      folderId: targetFolderId,
+      activeOnly: true,
+    );
   }
 
   Future<NoteEntity?> linkNoteToEntity(

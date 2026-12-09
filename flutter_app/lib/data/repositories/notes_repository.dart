@@ -589,14 +589,18 @@ class DriftNotesRepository implements INotesRepository, INotesFolderRepository {
       if (target == null) {
         throw StateError('Folder "$cleanId" not found.');
       }
-      if (!NoteFolderTree.canDeleteFolder(target)) {
+      if (BuiltInNoteFolderIds.isProtectedSystemId(target.id) ||
+          !NoteFolderTree.canDeleteFolder(target)) {
         throw StateError(
           'Built-in system folder "${target.name}" cannot be deleted.',
         );
       }
-      if (existingFolders.any((f) => f.parentId == target.id)) {
+      final childCount =
+          existingFolders.where((f) => f.parentId == target.id).length;
+      if (childCount > 0) {
         throw StateError(
-          'Cannot delete folder "${target.name}" while it still contains subfolders.',
+          'Cannot delete "${target.name}" while it contains $childCount child '
+          '${childCount == 1 ? 'folder' : 'folders'}. Move child folders elsewhere first.',
         );
       }
 
@@ -615,13 +619,11 @@ class DriftNotesRepository implements INotesRepository, INotesFolderRepository {
         );
       }
 
-      final now = EthiopiaClock.nowUtc();
       await (_db.update(_db.notes)
             ..where((tbl) => tbl.folderId.equals(target.id)))
           .write(
         NotesCompanion(
           folderId: Value(fallbackFolderId),
-          updatedAt: Value(now),
         ),
       );
 

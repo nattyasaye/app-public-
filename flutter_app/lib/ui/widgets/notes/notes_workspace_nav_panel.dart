@@ -9,14 +9,14 @@ import '../../../domain/notes/note_folder_models.dart';
 import '../shared_ui_widgets.dart';
 
 /// Dedicated Notion-inspired Notes workspace navigation panel
-/// (Stages 3E.1–3E.3.3.1).
+/// (Stages 3E.1–3E.4.1).
 ///
 /// Renders Quick Access (`All Notes`, `Favorites`, `Recently Opened`),
 /// interactive nested `Folders` tree connected to
 /// [NotesModuleState.visibleFlattenedFolders], root-folder creation, and
 /// compact folder quick actions (`New Note Here`, `New Subfolder`, plus
-/// `Rename Folder` and `Move Folder` on non-protected folders).
-/// Folder deletion remains a future substage.
+/// `Rename Folder`, `Move Folder`, and `Delete Folder` on non-protected
+/// folders).
 class NotesWorkspaceNavPanel extends StatelessWidget {
   static const double sidebarWidth = 248.0;
   static const double _minRowHeight = 48.0;
@@ -40,6 +40,8 @@ class NotesWorkspaceNavPanel extends StatelessWidget {
       ValueKey<String>('notes_nav_action_rename');
   static const Key folderActionMoveKey =
       ValueKey<String>('notes_nav_action_move');
+  static const Key folderActionDeleteKey =
+      ValueKey<String>('notes_nav_action_delete');
   static const Key folderDialogKey = ValueKey<String>('notes_nav_folder_dialog');
   static const Key folderDialogInputKey =
       ValueKey<String>('notes_nav_folder_dialog_input');
@@ -63,6 +65,22 @@ class NotesWorkspaceNavPanel extends StatelessWidget {
       ValueKey<String>('notes_nav_folder_move_submit');
   static const Key folderMoveDialogCancelKey =
       ValueKey<String>('notes_nav_folder_move_cancel');
+  static const Key folderDeleteBlockedDialogKey =
+      ValueKey<String>('notes_nav_folder_delete_blocked_dialog');
+  static const Key folderDeleteBlockedSheetKey =
+      ValueKey<String>('notes_nav_folder_delete_blocked_sheet');
+  static const Key folderDeleteBlockedMoveChildKey =
+      ValueKey<String>('notes_nav_folder_delete_blocked_move_child');
+  static const Key folderDeleteBlockedBackKey =
+      ValueKey<String>('notes_nav_folder_delete_blocked_back');
+  static const Key folderDeleteDialogKey =
+      ValueKey<String>('notes_nav_folder_delete_dialog');
+  static const Key folderDeleteSheetKey =
+      ValueKey<String>('notes_nav_folder_delete_sheet');
+  static const Key folderDeleteConfirmKey =
+      ValueKey<String>('notes_nav_folder_delete_confirm');
+  static const Key folderDeleteCancelKey =
+      ValueKey<String>('notes_nav_folder_delete_cancel');
 
   static Key folderItemKey(String folderId) =>
       ValueKey<String>('notes_nav_folder_$folderId');
@@ -76,6 +94,9 @@ class NotesWorkspaceNavPanel extends StatelessWidget {
   static Key folderMoveOptionKey(String folderId) =>
       ValueKey<String>('notes_nav_folder_move_opt_$folderId');
 
+  static Key folderDeleteOptionKey(String folderId) =>
+      ValueKey<String>('notes_nav_folder_delete_opt_$folderId');
+
   final NotesModuleState moduleState;
   final VoidCallback onSelectAllNotes;
   final VoidCallback onSelectFavorites;
@@ -87,6 +108,7 @@ class NotesWorkspaceNavPanel extends StatelessWidget {
   final ValueChanged<String>? onCreateNoteInFolder;
   final ValueChanged<String>? onRenameFolder;
   final ValueChanged<String>? onMoveFolder;
+  final ValueChanged<String>? onDeleteFolder;
   final bool isDrawer;
   final bool showCloseButton;
   final VoidCallback? onClose;
@@ -104,6 +126,7 @@ class NotesWorkspaceNavPanel extends StatelessWidget {
     this.onCreateNoteInFolder,
     this.onRenameFolder,
     this.onMoveFolder,
+    this.onDeleteFolder,
     this.isDrawer = false,
     this.showCloseButton = false,
     this.onClose,
@@ -351,6 +374,13 @@ class NotesWorkspaceNavPanel extends StatelessWidget {
                                 )
                             ? null
                             : () => onMoveFolder!(entry.folder.id),
+                        onDeleteFolder: onDeleteFolder == null ||
+                                entry.folder.isProtected ||
+                                BuiltInNoteFolderIds.isProtectedSystemId(
+                                  entry.folder.id,
+                                )
+                            ? null
+                            : () => onDeleteFolder!(entry.folder.id),
                       ),
                     ],
                 ],
@@ -449,8 +479,8 @@ class _NavRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final radius = BorderRadius.circular(SharedDesignTokens.radiusSm);
     final bgColor = isSelected
-        ? colorScheme.primaryContainer.withValues(alpha: 0.72)
-        : null;
+        ? colorScheme.primaryContainer.withValues(alpha: 0.78)
+        : semantic.surfaceSubtle;
     final iconColor =
         isSelected ? colorScheme.primary : semantic.textSecondary;
     final textColor =
@@ -463,8 +493,13 @@ class _NavRow extends StatelessWidget {
         selected: isSelected,
         label: count > 0 ? '$label, $count' : label,
         child: Material(
-          color: bgColor ?? semantic.surfaceSubtle,
-          borderRadius: radius,
+          color: bgColor,
+          shape: RoundedRectangleBorder(
+            borderRadius: radius,
+            side: isSelected
+                ? BorderSide(color: colorScheme.primary.withValues(alpha: 0.35))
+                : BorderSide.none,
+          ),
           child: InkWell(
             key: itemKey,
             borderRadius: radius,
@@ -510,21 +545,39 @@ class _NavRow extends StatelessWidget {
                         style: textTheme.bodyMedium?.copyWith(
                           color: textColor,
                           fontWeight:
-                              isSelected ? FontWeight.w600 : FontWeight.w500,
+                              isSelected ? FontWeight.w700 : FontWeight.w500,
                         ),
                       ),
                     ),
                     if (count > 0) ...[
                       const SizedBox(width: SharedDesignTokens.spacingXs),
-                      Text(
-                        '$count',
-                        style: DaywellTypography.caption(
-                          color: isSelected
-                              ? colorScheme.onPrimaryContainer
-                              : semantic.textMuted,
-                        ).copyWith(
-                          fontWeight:
-                              isSelected ? FontWeight.w600 : FontWeight.w500,
+                      Container(
+                        padding: isSelected
+                            ? const EdgeInsets.symmetric(
+                                horizontal: 6.0,
+                                vertical: 2.0,
+                              )
+                            : EdgeInsets.zero,
+                        decoration: isSelected
+                            ? BoxDecoration(
+                                color: colorScheme.primary.withValues(
+                                  alpha: 0.14,
+                                ),
+                                borderRadius: BorderRadius.circular(
+                                  SharedDesignTokens.radiusFull,
+                                ),
+                              )
+                            : null,
+                        child: Text(
+                          '$count',
+                          style: DaywellTypography.caption(
+                            color: isSelected
+                                ? colorScheme.primary
+                                : semantic.textMuted,
+                          ).copyWith(
+                            fontWeight:
+                                isSelected ? FontWeight.w700 : FontWeight.w500,
+                          ),
                         ),
                       ),
                     ],
@@ -557,6 +610,7 @@ class _FolderNavRow extends StatelessWidget {
   final VoidCallback? onCreateSubfolder;
   final VoidCallback? onRenameFolder;
   final VoidCallback? onMoveFolder;
+  final VoidCallback? onDeleteFolder;
 
   const _FolderNavRow({
     required this.folder,
@@ -576,6 +630,7 @@ class _FolderNavRow extends StatelessWidget {
     required this.onCreateSubfolder,
     required this.onRenameFolder,
     required this.onMoveFolder,
+    required this.onDeleteFolder,
   });
 
   bool get _canRename =>
@@ -588,11 +643,17 @@ class _FolderNavRow extends StatelessWidget {
       !folder.isProtected &&
       !BuiltInNoteFolderIds.isProtectedSystemId(folder.id);
 
+  bool get _canDelete =>
+      onDeleteFolder != null &&
+      !folder.isProtected &&
+      !BuiltInNoteFolderIds.isProtectedSystemId(folder.id);
+
   bool get _hasQuickActions =>
       onCreateNoteInFolder != null ||
       onCreateSubfolder != null ||
       _canRename ||
-      _canMove;
+      _canMove ||
+      _canDelete;
 
   void _triggerRenameWithGuard(BuildContext context) {
     if (folder.isProtected ||
@@ -624,6 +685,22 @@ class _FolderNavRow extends StatelessWidget {
       return;
     }
     onMoveFolder?.call();
+  }
+
+  void _triggerDeleteWithGuard(BuildContext context) {
+    if (folder.isProtected ||
+        BuiltInNoteFolderIds.isProtectedSystemId(folder.id)) {
+      ScaffoldMessenger.of(context).clearSnackBars();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Built-in system folder "${folder.name}" cannot be deleted.',
+          ),
+        ),
+      );
+      return;
+    }
+    onDeleteFolder?.call();
   }
 
   Future<void> _showFolderActionsSheet(BuildContext context) async {
@@ -674,7 +751,7 @@ class _FolderNavRow extends StatelessWidget {
                           ),
                           Text(
                             folder.isProtected
-                                ? 'Built-in folder · cannot be renamed'
+                                ? 'Built-in folder · protected'
                                 : 'Folder actions',
                             style: DaywellTypography.caption(
                               color: semantic.textMuted,
@@ -736,6 +813,18 @@ class _FolderNavRow extends StatelessWidget {
                       _triggerMoveWithGuard(context);
                     },
                   ),
+                if (_canDelete)
+                  _FolderActionSheetTile(
+                    itemKey: NotesWorkspaceNavPanel.folderActionDeleteKey,
+                    icon: Icons.delete_outline_rounded,
+                    iconColor: colorScheme.error,
+                    label: 'Delete Folder',
+                    textColor: colorScheme.error,
+                    onTap: () {
+                      Navigator.of(sheetContext).pop();
+                      _triggerDeleteWithGuard(context);
+                    },
+                  ),
               ],
             ),
           ),
@@ -771,6 +860,8 @@ class _FolderNavRow extends StatelessWidget {
           _triggerRenameWithGuard(context);
         } else if (value == 'move_folder') {
           _triggerMoveWithGuard(context);
+        } else if (value == 'delete_folder') {
+          _triggerDeleteWithGuard(context);
         }
       },
       itemBuilder: (_) => <PopupMenuEntry<String>>[
@@ -844,6 +935,7 @@ class _FolderNavRow extends StatelessWidget {
           PopupMenuItem<String>(
             key: NotesWorkspaceNavPanel.folderActionMoveKey,
             value: 'move_folder',
+            height: NotesWorkspaceNavPanel._minRowHeight,
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -857,6 +949,29 @@ class _FolderNavRow extends StatelessWidget {
                   'Move Folder',
                   style: textTheme.bodyMedium?.copyWith(
                     color: semantic.textPrimary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        if (_canDelete)
+          PopupMenuItem<String>(
+            key: NotesWorkspaceNavPanel.folderActionDeleteKey,
+            value: 'delete_folder',
+            height: NotesWorkspaceNavPanel._minRowHeight,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.delete_outline_rounded,
+                  size: DaywellIconSize.sm,
+                  color: colorScheme.error,
+                ),
+                const SizedBox(width: SharedDesignTokens.spacingSm),
+                Text(
+                  'Delete Folder',
+                  style: textTheme.bodyMedium?.copyWith(
+                    color: colorScheme.error,
                   ),
                 ),
               ],
@@ -882,7 +997,7 @@ class _FolderNavRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final radius = BorderRadius.circular(SharedDesignTokens.radiusSm);
     final bgColor = isSelected
-        ? colorScheme.primaryContainer.withValues(alpha: 0.72)
+        ? colorScheme.primaryContainer.withValues(alpha: 0.78)
         : semantic.surfaceSubtle;
     final iconColor =
         isSelected ? colorScheme.primary : semantic.textSecondary;
@@ -897,12 +1012,20 @@ class _FolderNavRow extends StatelessWidget {
         isExpanded ? 'Collapse ${folder.name}' : 'Expand ${folder.name}';
     final String selectLabel =
         count > 0 ? '${folder.name}, $count' : folder.name;
+    final String hierarchyHint = hasChildren
+        ? 'Level ${depth + 1} folder, ${isExpanded ? 'expanded' : 'collapsed'}'
+        : 'Level ${depth + 1} folder';
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 2.0),
       child: Material(
         color: bgColor,
-        borderRadius: radius,
+        shape: RoundedRectangleBorder(
+          borderRadius: radius,
+          side: isSelected
+              ? BorderSide(color: colorScheme.primary.withValues(alpha: 0.35))
+              : BorderSide.none,
+        ),
         child: ConstrainedBox(
           constraints: const BoxConstraints(
             minHeight: NotesWorkspaceNavPanel._minRowHeight,
@@ -912,7 +1035,7 @@ class _FolderNavRow extends StatelessWidget {
               AnimatedContainer(
                 duration: const Duration(milliseconds: 160),
                 width: 3.0,
-                height: isSelected ? 20.0 : 0.0,
+                height: isSelected ? 22.0 : 0.0,
                 margin: const EdgeInsets.only(
                   left: SharedDesignTokens.spacingXs,
                 ),
@@ -938,7 +1061,7 @@ class _FolderNavRow extends StatelessWidget {
                               width: 1.0,
                               height: 22.0,
                               color: isSelected
-                                  ? colorScheme.primary.withValues(alpha: 0.25)
+                                  ? colorScheme.primary.withValues(alpha: 0.35)
                                   : semantic.divider,
                             ),
                           ),
@@ -973,7 +1096,9 @@ class _FolderNavRow extends StatelessWidget {
                               size: DaywellIconSize.md,
                               color: isSelected
                                   ? colorScheme.primary
-                                  : semantic.textSecondary,
+                                  : (isExpanded
+                                      ? semantic.textPrimary
+                                      : semantic.textSecondary),
                             ),
                           ),
                         ),
@@ -992,6 +1117,7 @@ class _FolderNavRow extends StatelessWidget {
                   button: true,
                   selected: isSelected,
                   label: selectLabel,
+                  hint: hierarchyHint,
                   onTap: onSelect,
                   excludeSemantics: true,
                   child: InkWell(
@@ -1030,7 +1156,7 @@ class _FolderNavRow extends StatelessWidget {
                                 style: textTheme.bodyMedium?.copyWith(
                                   color: textColor,
                                   fontWeight: isSelected
-                                      ? FontWeight.w600
+                                      ? FontWeight.w700
                                       : FontWeight.w500,
                                 ),
                               ),
@@ -1039,16 +1165,34 @@ class _FolderNavRow extends StatelessWidget {
                               const SizedBox(
                                 width: SharedDesignTokens.spacingXs,
                               ),
-                              Text(
-                                '$count',
-                                style: DaywellTypography.caption(
-                                  color: isSelected
-                                      ? colorScheme.onPrimaryContainer
-                                      : semantic.textMuted,
-                                ).copyWith(
-                                  fontWeight: isSelected
-                                      ? FontWeight.w600
-                                      : FontWeight.w500,
+                              Container(
+                                padding: isSelected
+                                    ? const EdgeInsets.symmetric(
+                                        horizontal: 6.0,
+                                        vertical: 2.0,
+                                      )
+                                    : EdgeInsets.zero,
+                                decoration: isSelected
+                                    ? BoxDecoration(
+                                        color: colorScheme.primary.withValues(
+                                          alpha: 0.14,
+                                        ),
+                                        borderRadius: BorderRadius.circular(
+                                          SharedDesignTokens.radiusFull,
+                                        ),
+                                      )
+                                    : null,
+                                child: Text(
+                                  '$count',
+                                  style: DaywellTypography.caption(
+                                    color: isSelected
+                                        ? colorScheme.primary
+                                        : semantic.textMuted,
+                                  ).copyWith(
+                                    fontWeight: isSelected
+                                        ? FontWeight.w700
+                                        : FontWeight.w500,
+                                  ),
                                 ),
                               ),
                             ],

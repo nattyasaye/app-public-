@@ -653,6 +653,653 @@ class _NestedFolderMoveDialogState extends State<_NestedFolderMoveDialog> {
   }
 }
 
+IconData _folderDestinationIcon(NoteFolderEntity folder) {
+  switch (folder.id) {
+    case BuiltInNoteFolderIds.general:
+      return Icons.inbox_outlined;
+    case BuiltInNoteFolderIds.reference:
+      return Icons.menu_book_outlined;
+    case BuiltInNoteFolderIds.reflection:
+      return Icons.auto_stories_outlined;
+    case BuiltInNoteFolderIds.learning:
+      return Icons.school_outlined;
+    default:
+      return Icons.folder_outlined;
+  }
+}
+
+Future<NoteFolderEntity?> _showNestedFolderDeleteBlockedModal(
+  BuildContext context,
+  NoteFolderEntity folder,
+  List<NoteFolderEntity> childFolders,
+) {
+  final useBottomSheet =
+      MediaQuery.sizeOf(context).width < SharedDesignTokens.breakpointMedium;
+  if (useBottomSheet) {
+    return showModalBottomSheet<NoteFolderEntity>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(SharedDesignTokens.radiusSheet),
+        ),
+      ),
+      builder: (_) => _NestedFolderDeleteBlockedModal(
+        folder: folder,
+        childFolders: childFolders,
+        isBottomSheet: true,
+      ),
+    );
+  }
+  return showDialog<NoteFolderEntity>(
+    context: context,
+    builder: (_) => _NestedFolderDeleteBlockedModal(
+      folder: folder,
+      childFolders: childFolders,
+      isBottomSheet: false,
+    ),
+  );
+}
+
+class _NestedFolderDeleteBlockedModal extends StatelessWidget {
+  final NoteFolderEntity folder;
+  final List<NoteFolderEntity> childFolders;
+  final bool isBottomSheet;
+
+  const _NestedFolderDeleteBlockedModal({
+    required this.folder,
+    required this.childFolders,
+    required this.isBottomSheet,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final semantic = context.daywellColors;
+    final colorScheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+    final int childCount = childFolders.length;
+    final previewNames =
+        childFolders.take(3).map((f) => f.name).toList(growable: false);
+    final int remainingCount = childCount - previewNames.length;
+    final NoteFolderEntity? singleChild =
+        childCount == 1 ? childFolders.first : null;
+
+    final bodyContent = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          '"${folder.name}" contains $childCount child '
+          '${childCount == 1 ? 'folder' : 'folders'}. Move '
+          '${childCount == 1 ? 'that child folder' : 'those child folders'} '
+          'elsewhere before deleting "${folder.name}".',
+          style: textTheme.bodyMedium?.copyWith(
+            color: semantic.textPrimary,
+            fontWeight: FontWeight.w500,
+          ),
+        ),
+        const SizedBox(height: SharedDesignTokens.spacingCompact),
+        DaywellStatusBanner(
+          tone: DaywellStatusTone.warning,
+          title: 'Child folders must be moved first',
+          message:
+              'Notes will not automatically delete, merge, or move child folders.',
+        ),
+        if (previewNames.isNotEmpty) ...[
+          const SizedBox(height: SharedDesignTokens.spacingCompact),
+          Text(
+            'Child folders ($childCount): '
+            '${previewNames.join(', ')}'
+            '${remainingCount > 0 ? ' (+$remainingCount more)' : ''}',
+            style: DaywellTypography.caption(
+              color: semantic.textSecondary,
+            ),
+          ),
+        ],
+      ],
+    );
+
+    if (isBottomSheet) {
+      return SafeArea(
+        child: Padding(
+          key: NotesWorkspaceNavPanel.folderDeleteBlockedSheetKey,
+          padding: EdgeInsets.fromLTRB(
+            SharedDesignTokens.spacingMd,
+            SharedDesignTokens.spacingMd,
+            SharedDesignTokens.spacingMd,
+            MediaQuery.of(context).viewInsets.bottom +
+                SharedDesignTokens.spacingMd,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Icon(
+                    Icons.folder_copy_outlined,
+                    size: DaywellIconSize.md,
+                    color: colorScheme.error,
+                  ),
+                  const SizedBox(width: SharedDesignTokens.spacingSm),
+                  Expanded(
+                    child: Text(
+                      'Cannot Delete Folder',
+                      style: DaywellTypography.fromToken(
+                        SharedDesignTokens.typeTitle,
+                        color: semantic.textPrimary,
+                      ),
+                    ),
+                  ),
+                  DaywellIconButton(
+                    icon: Icons.close_rounded,
+                    tooltip: 'Close',
+                    onPressed: () => Navigator.of(context).pop(),
+                  ),
+                ],
+              ),
+              const SizedBox(height: SharedDesignTokens.spacingSm),
+              bodyContent,
+              const SizedBox(height: SharedDesignTokens.spacingMd),
+              Row(
+                children: [
+                  Expanded(
+                    child: DaywellButton(
+                      key: NotesWorkspaceNavPanel.folderDeleteBlockedBackKey,
+                      label: 'Back to Folders',
+                      variant: singleChild != null
+                          ? DaywellButtonVariant.outlined
+                          : DaywellButtonVariant.primary,
+                      size: DaywellButtonSize.regular,
+                      onPressed: () => Navigator.of(context).pop(),
+                    ),
+                  ),
+                  if (singleChild != null) ...[
+                    const SizedBox(width: SharedDesignTokens.spacingSm),
+                    Expanded(
+                      child: DaywellButton(
+                        key: NotesWorkspaceNavPanel
+                            .folderDeleteBlockedMoveChildKey,
+                        label: 'Move Child Folder',
+                        variant: DaywellButtonVariant.primary,
+                        size: DaywellButtonSize.regular,
+                        onPressed: () => Navigator.of(context).pop(singleChild),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return AlertDialog(
+      key: NotesWorkspaceNavPanel.folderDeleteBlockedDialogKey,
+      title: const Text('Cannot Delete Folder'),
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 420),
+        child: SizedBox(
+          width: double.maxFinite,
+          child: bodyContent,
+        ),
+      ),
+      actions: [
+        DaywellButton(
+          key: NotesWorkspaceNavPanel.folderDeleteBlockedBackKey,
+          label: 'Back to Folders',
+          variant: singleChild != null
+              ? DaywellButtonVariant.text
+              : DaywellButtonVariant.primary,
+          size: DaywellButtonSize.compact,
+          onPressed: () => Navigator.of(context).pop(),
+        ),
+        if (singleChild != null)
+          DaywellButton(
+            key: NotesWorkspaceNavPanel.folderDeleteBlockedMoveChildKey,
+            label: 'Move Child Folder',
+            variant: DaywellButtonVariant.primary,
+            size: DaywellButtonSize.compact,
+            onPressed: () => Navigator.of(context).pop(singleChild),
+          ),
+      ],
+    );
+  }
+}
+
+Future<({bool deleted, String folderName, String destinationId})?>
+    _showNestedFolderDeleteConfirmationModal(
+  BuildContext context,
+  NotesController controller,
+  NoteFolderEntity folder,
+) {
+  final useBottomSheet =
+      MediaQuery.sizeOf(context).width < SharedDesignTokens.breakpointMedium;
+  if (useBottomSheet) {
+    return showModalBottomSheet<
+        ({bool deleted, String folderName, String destinationId})>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(SharedDesignTokens.radiusSheet),
+        ),
+      ),
+      builder: (_) => _NestedFolderDeleteModal(
+        controller: controller,
+        folder: folder,
+        isBottomSheet: true,
+      ),
+    );
+  }
+  return showDialog<
+      ({bool deleted, String folderName, String destinationId})>(
+    context: context,
+    builder: (_) => _NestedFolderDeleteModal(
+      controller: controller,
+      folder: folder,
+      isBottomSheet: false,
+    ),
+  );
+}
+
+class _NestedFolderDeleteModal extends StatefulWidget {
+  final NotesController controller;
+  final NoteFolderEntity folder;
+  final bool isBottomSheet;
+
+  const _NestedFolderDeleteModal({
+    required this.controller,
+    required this.folder,
+    required this.isBottomSheet,
+  });
+
+  @override
+  State<_NestedFolderDeleteModal> createState() =>
+      _NestedFolderDeleteModalState();
+}
+
+class _NestedFolderDeleteModalState extends State<_NestedFolderDeleteModal> {
+  String? _selectedDestinationId;
+  String? _errorText;
+  bool _isSubmitting = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final folders = widget.controller.state.folders;
+    final parentId = widget.folder.parentId?.trim();
+    final hasValidParent = parentId != null &&
+        parentId.isNotEmpty &&
+        parentId != widget.folder.id &&
+        folders.any((f) => f.id == parentId);
+    if (hasValidParent) {
+      _selectedDestinationId = parentId;
+    } else if (widget.folder.id != BuiltInNoteFolderIds.general &&
+        folders.any((f) => f.id == BuiltInNoteFolderIds.general)) {
+      _selectedDestinationId = BuiltInNoteFolderIds.general;
+    } else {
+      final firstEligible = NoteFolderTree.flattenTree(folders)
+          .where((e) => e.folder.id != widget.folder.id)
+          .firstOrNull;
+      _selectedDestinationId = firstEligible?.folder.id;
+    }
+  }
+
+  Future<void> _submit() async {
+    if (_isSubmitting) return;
+    final liveFolder =
+        widget.controller.getFolderById(widget.folder.id) ?? widget.folder;
+    if (BuiltInNoteFolderIds.isProtectedSystemId(widget.folder.id) ||
+        !NoteFolderTree.canDeleteFolder(liveFolder)) {
+      setState(() {
+        _errorText =
+            'Built-in system folder "${liveFolder.name}" cannot be deleted.';
+      });
+      return;
+    }
+    final childCount = widget.controller.state.folders
+        .where((f) => f.parentId == widget.folder.id)
+        .length;
+    if (childCount > 0) {
+      setState(() {
+        _errorText = 'Cannot delete "${liveFolder.name}" while it contains '
+            '$childCount child ${childCount == 1 ? 'folder' : 'folders'}. '
+            'Move child folders elsewhere first.';
+      });
+      return;
+    }
+    final destId = _selectedDestinationId?.trim();
+    if (destId == null || destId.isEmpty) {
+      setState(() {
+        _errorText = 'Choose a destination folder for this folder\'s notes.';
+      });
+      return;
+    }
+    if (destId == widget.folder.id) {
+      setState(() {
+        _errorText = 'Cannot move notes to the folder being deleted.';
+      });
+      return;
+    }
+    if (widget.controller.getFolderById(destId) == null) {
+      setState(() {
+        _errorText =
+            'Destination folder no longer exists. Choose another folder.';
+      });
+      return;
+    }
+
+    setState(() {
+      _isSubmitting = true;
+      _errorText = null;
+    });
+
+    final res = await widget.controller.deleteNestedFolder(
+      widget.folder.id,
+      reassignNotesToFolderId: destId,
+      selectDestinationOnDelete: true,
+    );
+    if (!mounted) return;
+    if (!res.ok) {
+      setState(() {
+        _isSubmitting = false;
+        _errorText = res.errorMessage ?? 'Could not delete folder.';
+      });
+      return;
+    }
+    Navigator.of(context).pop((
+      deleted: true,
+      folderName: liveFolder.name,
+      destinationId: destId,
+    ));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: widget.controller,
+      builder: (context, _) {
+        final semantic = context.daywellColors;
+        final colorScheme = Theme.of(context).colorScheme;
+        final textTheme = Theme.of(context).textTheme;
+        final allFolders = widget.controller.state.folders;
+        final liveFolder =
+            widget.controller.getFolderById(widget.folder.id) ?? widget.folder;
+        final bool isProtected =
+            BuiltInNoteFolderIds.isProtectedSystemId(widget.folder.id) ||
+                !NoteFolderTree.canDeleteFolder(liveFolder);
+        final int childCount =
+            allFolders.where((f) => f.parentId == widget.folder.id).length;
+        final eligibleEntries = NoteFolderTree.flattenTree(allFolders)
+            .where((entry) => entry.folder.id != widget.folder.id)
+            .toList(growable: false);
+        final int directNoteCount = widget.controller.state.notes
+            .where((n) => n.folderId == widget.folder.id)
+            .length;
+        final NoteFolderEntity? selectedDestFolder =
+            _selectedDestinationId != null
+                ? allFolders
+                    .where((f) => f.id == _selectedDestinationId)
+                    .firstOrNull
+                : null;
+
+        final Widget? errorBanner;
+        if (isProtected) {
+          errorBanner = DaywellStatusBanner(
+            tone: DaywellStatusTone.error,
+            title: 'Cannot delete folder',
+            message:
+                'Built-in system folder "${liveFolder.name}" cannot be deleted.',
+          );
+        } else if (childCount > 0) {
+          errorBanner = DaywellStatusBanner(
+            tone: DaywellStatusTone.error,
+            title: 'Child folders present',
+            message: 'Cannot delete "${liveFolder.name}" while it contains '
+                '$childCount child ${childCount == 1 ? 'folder' : 'folders'}. '
+                'Move child folders elsewhere first.',
+          );
+        } else if (_errorText != null) {
+          errorBanner = DaywellStatusBanner(
+            tone: DaywellStatusTone.error,
+            liveRegion: true,
+            title: 'Cannot delete folder',
+            message: _errorText!,
+          );
+        } else {
+          errorBanner = null;
+        }
+
+        final Widget destinationList = eligibleEntries.isEmpty
+            ? const Padding(
+                padding: EdgeInsets.symmetric(
+                  vertical: SharedDesignTokens.spacingMd,
+                ),
+                child: DaywellEmptyState(
+                  icon: Icons.folder_off_outlined,
+                  message: 'No destination folders available.',
+                ),
+              )
+            : ListView.builder(
+                shrinkWrap: !widget.isBottomSheet,
+                itemCount: eligibleEntries.length,
+                itemBuilder: (_, index) {
+                  final entry = eligibleEntries[index];
+                  final bool isParent = entry.folder.id == liveFolder.parentId;
+                  final String? breadcrumbText;
+                  if (isParent) {
+                    breadcrumbText = entry.depth > 0
+                        ? '${entry.breadcrumbNames.join(' / ')} · Parent folder'
+                        : 'Parent folder';
+                  } else if (entry.depth > 0) {
+                    breadcrumbText = entry.breadcrumbNames.join(' / ');
+                  } else {
+                    breadcrumbText = null;
+                  }
+                  return _MoveDestinationOptionTile(
+                    itemKey: NotesWorkspaceNavPanel.folderDeleteOptionKey(
+                      entry.folder.id,
+                    ),
+                    label: entry.folder.name,
+                    breadcrumbText: breadcrumbText,
+                    depth: entry.depth,
+                    icon: _folderDestinationIcon(entry.folder),
+                    isSelected: _selectedDestinationId == entry.folder.id,
+                    isCurrent: false,
+                    enabled: !_isSubmitting && !isProtected && childCount == 0,
+                    semantic: semantic,
+                    colorScheme: colorScheme,
+                    textTheme: textTheme,
+                    onTap: () {
+                      setState(() {
+                        _selectedDestinationId = entry.folder.id;
+                        _errorText = null;
+                      });
+                    },
+                  );
+                },
+              );
+
+        final Widget introSection = Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'Delete "${liveFolder.name}"?',
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: textTheme.bodyMedium?.copyWith(
+                color: semantic.textPrimary,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: SharedDesignTokens.spacingXs),
+            Text(
+              'Deleting this folder will not delete its notes. '
+              '${directNoteCount > 0 ? '$directNoteCount direct ${directNoteCount == 1 ? 'note' : 'notes'} (including archived and trashed notes) will move safely to ' : 'Choose where any notes in this folder should go — currently moving to '}'
+              '${selectedDestFolder != null ? '"${selectedDestFolder.name}".' : 'the selected destination.'}',
+              style: DaywellTypography.caption(
+                color: semantic.textSecondary,
+              ),
+            ),
+            const SizedBox(height: SharedDesignTokens.spacingCompact),
+            Text(
+              'Move notes to:',
+              style: DaywellTypography.caption(
+                color: semantic.textMuted,
+              ).copyWith(fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(height: SharedDesignTokens.spacingXs),
+          ],
+        );
+
+        final bool canConfirm = !_isSubmitting &&
+            !isProtected &&
+            childCount == 0 &&
+            eligibleEntries.isNotEmpty &&
+            _selectedDestinationId != null;
+
+        if (widget.isBottomSheet) {
+          final double maxSheetHeight =
+              (MediaQuery.sizeOf(context).height * 0.80)
+                  .clamp(340.0, 640.0)
+                  .toDouble();
+          return SafeArea(
+            child: ConstrainedBox(
+              key: NotesWorkspaceNavPanel.folderDeleteSheetKey,
+              constraints: BoxConstraints(maxHeight: maxSheetHeight),
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(
+                  SharedDesignTokens.spacingMd,
+                  SharedDesignTokens.spacingMd,
+                  SharedDesignTokens.spacingMd,
+                  MediaQuery.of(context).viewInsets.bottom +
+                      SharedDesignTokens.spacingMd,
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(
+                          Icons.folder_delete_outlined,
+                          size: DaywellIconSize.md,
+                          color: colorScheme.error,
+                        ),
+                        const SizedBox(width: SharedDesignTokens.spacingSm),
+                        Expanded(
+                          child: Text(
+                            'Delete Folder',
+                            style: DaywellTypography.fromToken(
+                              SharedDesignTokens.typeTitle,
+                              color: semantic.textPrimary,
+                            ),
+                          ),
+                        ),
+                        DaywellIconButton(
+                          icon: Icons.close_rounded,
+                          tooltip: 'Close',
+                          onPressed: _isSubmitting
+                              ? null
+                              : () => Navigator.of(context).pop(),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: SharedDesignTokens.spacingXs),
+                    introSection,
+                    Flexible(child: destinationList),
+                    if (errorBanner != null) ...[
+                      const SizedBox(height: SharedDesignTokens.spacingCompact),
+                      errorBanner,
+                    ],
+                    const SizedBox(height: SharedDesignTokens.spacingCompact),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: DaywellButton(
+                            key: NotesWorkspaceNavPanel.folderDeleteCancelKey,
+                            label: 'Cancel',
+                            variant: DaywellButtonVariant.outlined,
+                            size: DaywellButtonSize.regular,
+                            onPressed: _isSubmitting
+                                ? null
+                                : () => Navigator.of(context).pop(),
+                          ),
+                        ),
+                        const SizedBox(width: SharedDesignTokens.spacingSm),
+                        Expanded(
+                          child: DaywellButton(
+                            key: NotesWorkspaceNavPanel.folderDeleteConfirmKey,
+                            label: 'Delete Folder',
+                            variant: DaywellButtonVariant.destructive,
+                            size: DaywellButtonSize.regular,
+                            isLoading: _isSubmitting,
+                            onPressed:
+                                canConfirm ? () => unawaited(_submit()) : null,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        }
+
+        return AlertDialog(
+          key: NotesWorkspaceNavPanel.folderDeleteDialogKey,
+          title: const Text('Delete Folder'),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 440),
+            child: SizedBox(
+              width: double.maxFinite,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  introSection,
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 260),
+                    child: destinationList,
+                  ),
+                  if (errorBanner != null) ...[
+                    const SizedBox(height: SharedDesignTokens.spacingCompact),
+                    errorBanner,
+                  ],
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            DaywellButton(
+              key: NotesWorkspaceNavPanel.folderDeleteCancelKey,
+              label: 'Cancel',
+              variant: DaywellButtonVariant.text,
+              size: DaywellButtonSize.compact,
+              onPressed:
+                  _isSubmitting ? null : () => Navigator.of(context).pop(),
+            ),
+            DaywellButton(
+              key: NotesWorkspaceNavPanel.folderDeleteConfirmKey,
+              label: 'Delete Folder',
+              variant: DaywellButtonVariant.destructive,
+              size: DaywellButtonSize.compact,
+              isLoading: _isSubmitting,
+              onPressed: canConfirm ? () => unawaited(_submit()) : null,
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
 class _MoveDestinationOptionTile extends StatelessWidget {
   final Key itemKey;
   final String label;
@@ -785,7 +1432,673 @@ class _MoveDestinationOptionTile extends StatelessWidget {
   }
 }
 
+class _FolderBreadcrumbBar extends StatefulWidget {
+  final List<NoteFolderEntity> breadcrumbs;
+  final bool isCompact;
+  final VoidCallback onSelectAllNotes;
+  final ValueChanged<String> onSelectFolder;
+
+  const _FolderBreadcrumbBar({
+    required this.breadcrumbs,
+    required this.isCompact,
+    required this.onSelectAllNotes,
+    required this.onSelectFolder,
+  });
+
+  @override
+  State<_FolderBreadcrumbBar> createState() => _FolderBreadcrumbBarState();
+}
+
+class _FolderBreadcrumbBarState extends State<_FolderBreadcrumbBar> {
+  final ScrollController _scrollController = ScrollController();
+
+  @override
+  void initState() {
+    super.initState();
+    _scheduleScrollToCurrent();
+  }
+
+  @override
+  void didUpdateWidget(covariant _FolderBreadcrumbBar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final prevId = oldWidget.breadcrumbs.isNotEmpty
+        ? oldWidget.breadcrumbs.last.id
+        : null;
+    final nextId =
+        widget.breadcrumbs.isNotEmpty ? widget.breadcrumbs.last.id : null;
+    if (prevId != nextId ||
+        oldWidget.breadcrumbs.length != widget.breadcrumbs.length) {
+      _scheduleScrollToCurrent();
+    }
+  }
+
+  void _scheduleScrollToCurrent() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scrollController.hasClients) return;
+      final maxExtent = _scrollController.position.maxScrollExtent;
+      if (maxExtent > 0) {
+        _scrollController.jumpTo(maxExtent);
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final semantic = context.daywellColors;
+    final colorScheme = Theme.of(context).colorScheme;
+    final radius = BorderRadius.circular(SharedDesignTokens.radiusSm);
+    final fullPathText =
+        'All Notes / ${widget.breadcrumbs.map((f) => f.name).join(' / ')}';
+    final double maxAncestorWidth = widget.isCompact ? 132.0 : 180.0;
+    final double maxCurrentWidth = widget.isCompact ? 164.0 : 216.0;
+
+    return Padding(
+      key: NotesView.folderBreadcrumbsBarKey,
+      padding: EdgeInsets.fromLTRB(
+        SharedDesignTokens.spacingMd,
+        widget.isCompact ? SharedDesignTokens.spacingXs : 2.0,
+        SharedDesignTokens.spacingMd,
+        0,
+      ),
+      child: Semantics(
+        container: true,
+        label: 'Folder path: $fullPathText',
+        child: SingleChildScrollView(
+          controller: _scrollController,
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Semantics(
+                container: true,
+                button: true,
+                selected: false,
+                label: 'All Notes, return to root notes view',
+                onTap: widget.onSelectAllNotes,
+                excludeSemantics: true,
+                child: Tooltip(
+                  message: 'All Notes',
+                  child: InkWell(
+                    key: NotesView.folderBreadcrumbRootKey,
+                    borderRadius: radius,
+                    onTap: widget.onSelectAllNotes,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(minHeight: 48.0),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: SharedDesignTokens.spacingSm,
+                          vertical: SharedDesignTokens.spacingXs,
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.notes_rounded,
+                              size: DaywellIconSize.xs,
+                              color: semantic.textSecondary,
+                            ),
+                            const SizedBox(
+                              width: SharedDesignTokens.spacingXs,
+                            ),
+                            Text(
+                              'All Notes',
+                              style: DaywellTypography.caption(
+                                color: semantic.textSecondary,
+                              ).copyWith(fontWeight: FontWeight.w500),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              for (var i = 0; i < widget.breadcrumbs.length; i++) ...[
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 2.0),
+                  child: ExcludeSemantics(
+                    child: Icon(
+                      Icons.chevron_right_rounded,
+                      size: DaywellIconSize.xs,
+                      color: semantic.textMuted,
+                    ),
+                  ),
+                ),
+                _buildBreadcrumbSegment(
+                  folder: widget.breadcrumbs[i],
+                  isCurrent: i == widget.breadcrumbs.length - 1,
+                  radius: radius,
+                  maxAncestorWidth: maxAncestorWidth,
+                  maxCurrentWidth: maxCurrentWidth,
+                  semantic: semantic,
+                  colorScheme: colorScheme,
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildBreadcrumbSegment({
+    required NoteFolderEntity folder,
+    required bool isCurrent,
+    required BorderRadius radius,
+    required double maxAncestorWidth,
+    required double maxCurrentWidth,
+    required DaywellSemanticColors semantic,
+    required ColorScheme colorScheme,
+  }) {
+    if (!isCurrent) {
+      return Semantics(
+        container: true,
+        button: true,
+        selected: false,
+        label: 'Open folder ${folder.name}',
+        onTap: () => widget.onSelectFolder(folder.id),
+        excludeSemantics: true,
+        child: Tooltip(
+          message: folder.name,
+          child: InkWell(
+            key: NotesView.folderBreadcrumbItemKey(folder.id),
+            borderRadius: radius,
+            onTap: () => widget.onSelectFolder(folder.id),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                minHeight: 48.0,
+                maxWidth: maxAncestorWidth,
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: SharedDesignTokens.spacingSm,
+                  vertical: SharedDesignTokens.spacingXs,
+                ),
+                child: Center(
+                  widthFactor: 1.0,
+                  child: Text(
+                    folder.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: DaywellTypography.caption(
+                      color: semantic.textSecondary,
+                    ).copyWith(fontWeight: FontWeight.w500),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Semantics(
+      container: true,
+      selected: true,
+      label: 'Current folder: ${folder.name}',
+      excludeSemantics: true,
+      child: Tooltip(
+        message: folder.name,
+        child: ConstrainedBox(
+          key: NotesView.folderBreadcrumbItemKey(folder.id),
+          constraints: BoxConstraints(
+            minHeight: 48.0,
+            maxWidth: maxCurrentWidth,
+          ),
+          child: Center(
+            widthFactor: 1.0,
+            child: Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: SharedDesignTokens.spacingCompact,
+                vertical: 5.0,
+              ),
+              decoration: BoxDecoration(
+                color: colorScheme.primaryContainer.withValues(alpha: 0.78),
+                borderRadius: radius,
+                border: Border.all(
+                  color: colorScheme.primary.withValues(alpha: 0.35),
+                ),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.folder_rounded,
+                    size: DaywellIconSize.xs,
+                    color: colorScheme.primary,
+                  ),
+                  const SizedBox(width: SharedDesignTokens.spacingXs),
+                  Flexible(
+                    child: Text(
+                      folder.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: DaywellTypography.caption(
+                        color: colorScheme.onPrimaryContainer,
+                      ).copyWith(fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+Future<NoteEntity?> _showNoteMoveToFolderPicker(
+  BuildContext context,
+  NotesController controller,
+  NoteEntity note,
+) {
+  final useBottomSheet =
+      MediaQuery.sizeOf(context).width < SharedDesignTokens.breakpointMedium;
+  if (useBottomSheet) {
+    return showModalBottomSheet<NoteEntity>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(SharedDesignTokens.radiusSheet),
+        ),
+      ),
+      builder: (_) => _NoteMoveToFolderPicker(
+        controller: controller,
+        note: note,
+        isBottomSheet: true,
+      ),
+    );
+  }
+  return showDialog<NoteEntity>(
+    context: context,
+    builder: (_) => _NoteMoveToFolderPicker(
+      controller: controller,
+      note: note,
+      isBottomSheet: false,
+    ),
+  );
+}
+
+class _NoteMoveToFolderPicker extends StatefulWidget {
+  final NotesController controller;
+  final NoteEntity note;
+  final bool isBottomSheet;
+
+  const _NoteMoveToFolderPicker({
+    required this.controller,
+    required this.note,
+    required this.isBottomSheet,
+  });
+
+  @override
+  State<_NoteMoveToFolderPicker> createState() =>
+      _NoteMoveToFolderPickerState();
+}
+
+class _NoteMoveToFolderPickerState extends State<_NoteMoveToFolderPicker> {
+  String? _selectedFolderId;
+  String? _errorText;
+  bool _isSubmitting = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final trimmed = widget.note.folderId?.trim();
+    _selectedFolderId = (trimmed == null || trimmed.isEmpty) ? null : trimmed;
+  }
+
+  IconData _destinationIcon(NoteFolderEntity folder) =>
+      _folderDestinationIcon(folder);
+
+  Future<void> _submit() async {
+    if (_isSubmitting) return;
+    final liveNote = widget.controller.state.findById(widget.note.id);
+    if (liveNote != null) {
+      if (liveNote.isTrashed) {
+        setState(() {
+          _errorText = 'Restore note from Trash before moving folders.';
+        });
+        return;
+      }
+      if (liveNote.isArchived) {
+        setState(() {
+          _errorText = 'Unarchive note before moving folders.';
+        });
+        return;
+      }
+    }
+    final targetFolderId = _selectedFolderId?.trim();
+    if (targetFolderId == null || targetFolderId.isEmpty) {
+      setState(() {
+        _errorText = 'Choose a destination folder.';
+      });
+      return;
+    }
+
+    setState(() {
+      _isSubmitting = true;
+      _errorText = null;
+    });
+
+    final res = await widget.controller.moveNoteBetweenFolders(
+      noteId: widget.note.id,
+      targetFolderId: targetFolderId,
+    );
+    if (!mounted) return;
+    if (!res.saved || res.note == null) {
+      setState(() {
+        _isSubmitting = false;
+        _errorText = res.errorMessage ?? 'Could not move note.';
+      });
+      return;
+    }
+    Navigator.of(context).pop(res.note);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: widget.controller,
+      builder: (context, _) {
+        final semantic = context.daywellColors;
+        final colorScheme = Theme.of(context).colorScheme;
+        final textTheme = Theme.of(context).textTheme;
+        final allFolders = widget.controller.state.folders;
+        final flattenedEntries = NoteFolderTree.flattenTree(allFolders);
+        final currentNote =
+            widget.controller.state.findById(widget.note.id) ?? widget.note;
+        final String? currentFolderId =
+            (currentNote.folderId?.trim().isEmpty ?? true)
+                ? null
+                : currentNote.folderId!.trim();
+        final bool isBlockedLifecycle = !NoteDomainHelpers.isActive(currentNote);
+
+        final String currentLocationLabel;
+        if (currentFolderId == null) {
+          currentLocationLabel = 'Current location: Unassigned';
+        } else {
+          final path =
+              NoteFolderTree.getBreadcrumbPath(allFolders, currentFolderId);
+          currentLocationLabel = path.isNotEmpty
+              ? 'Current location: ${path.map((f) => f.name).join(' / ')}'
+              : 'Current location: Unassigned';
+        }
+
+        final Widget folderList = flattenedEntries.isEmpty
+            ? const Padding(
+                padding: EdgeInsets.symmetric(
+                  vertical: SharedDesignTokens.spacingMd,
+                ),
+                child: DaywellEmptyState(
+                  icon: Icons.folder_off_outlined,
+                  message: 'No folders available.',
+                ),
+              )
+            : ListView.builder(
+                shrinkWrap: !widget.isBottomSheet,
+                itemCount: flattenedEntries.length,
+                itemBuilder: (_, index) {
+                  final entry = flattenedEntries[index];
+                  return _MoveDestinationOptionTile(
+                    itemKey: NotesView.noteMoveOptionKey(entry.folder.id),
+                    label: entry.folder.name,
+                    breadcrumbText: entry.depth > 0
+                        ? entry.breadcrumbNames.join(' / ')
+                        : null,
+                    depth: entry.depth,
+                    icon: _destinationIcon(entry.folder),
+                    isSelected: _selectedFolderId == entry.folder.id,
+                    isCurrent: currentFolderId == entry.folder.id,
+                    enabled: !_isSubmitting && !isBlockedLifecycle,
+                    semantic: semantic,
+                    colorScheme: colorScheme,
+                    textTheme: textTheme,
+                    onTap: () {
+                      setState(() {
+                        _selectedFolderId = entry.folder.id;
+                        _errorText = null;
+                      });
+                    },
+                  );
+                },
+              );
+
+        final Widget? errorBanner;
+        if (isBlockedLifecycle) {
+          errorBanner = DaywellStatusBanner(
+            tone: DaywellStatusTone.error,
+            title: 'Cannot move note',
+            message: currentNote.isTrashed
+                ? 'Restore note from Trash before moving folders.'
+                : 'Unarchive note before moving folders.',
+          );
+        } else if (_errorText != null) {
+          errorBanner = DaywellStatusBanner(
+            tone: DaywellStatusTone.error,
+            liveRegion: true,
+            title: 'Cannot move note',
+            message: _errorText!,
+          );
+        } else {
+          errorBanner = null;
+        }
+
+        if (widget.isBottomSheet) {
+          final double maxSheetHeight =
+              (MediaQuery.sizeOf(context).height * 0.78)
+                  .clamp(320.0, 620.0)
+                  .toDouble();
+          return SafeArea(
+            child: ConstrainedBox(
+              key: NotesView.noteMoveSheetKey,
+              constraints: BoxConstraints(maxHeight: maxSheetHeight),
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(
+                  SharedDesignTokens.spacingMd,
+                  SharedDesignTokens.spacingMd,
+                  SharedDesignTokens.spacingMd,
+                  MediaQuery.of(context).viewInsets.bottom +
+                      SharedDesignTokens.spacingMd,
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'Move to Folder',
+                            style: DaywellTypography.fromToken(
+                              SharedDesignTokens.typeTitle,
+                              color: semantic.textPrimary,
+                            ),
+                          ),
+                        ),
+                        DaywellIconButton(
+                          icon: Icons.close_rounded,
+                          tooltip: 'Close',
+                          onPressed: _isSubmitting
+                              ? null
+                              : () => Navigator.of(context).pop(),
+                        ),
+                      ],
+                    ),
+                    Text(
+                      'Choose a destination for "${currentNote.displayTitle}"',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: textTheme.bodyMedium?.copyWith(
+                        color: semantic.textPrimary,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: SharedDesignTokens.spacingXs),
+                    Text(
+                      currentLocationLabel,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: DaywellTypography.caption(
+                        color: semantic.textSecondary,
+                      ),
+                    ),
+                    const SizedBox(height: SharedDesignTokens.spacingCompact),
+                    Flexible(child: folderList),
+                    if (errorBanner != null) ...[
+                      const SizedBox(height: SharedDesignTokens.spacingCompact),
+                      errorBanner,
+                    ],
+                    const SizedBox(height: SharedDesignTokens.spacingCompact),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: DaywellButton(
+                            key: NotesView.noteMoveCancelKey,
+                            label: 'Cancel',
+                            variant: DaywellButtonVariant.outlined,
+                            size: DaywellButtonSize.regular,
+                            onPressed: _isSubmitting
+                                ? null
+                                : () => Navigator.of(context).pop(),
+                          ),
+                        ),
+                        const SizedBox(width: SharedDesignTokens.spacingSm),
+                        Expanded(
+                          child: DaywellButton(
+                            key: NotesView.noteMoveSubmitKey,
+                            label: 'Move',
+                            variant: DaywellButtonVariant.primary,
+                            size: DaywellButtonSize.regular,
+                            isLoading: _isSubmitting,
+                            onPressed: _isSubmitting ||
+                                    isBlockedLifecycle ||
+                                    _selectedFolderId == null
+                                ? null
+                                : () => unawaited(_submit()),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        }
+
+        return AlertDialog(
+          key: NotesView.noteMoveDialogKey,
+          title: const Text('Move to Folder'),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 420),
+            child: SizedBox(
+              width: double.maxFinite,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    'Choose a destination for "${currentNote.displayTitle}"',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: textTheme.bodyMedium?.copyWith(
+                      color: semantic.textPrimary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: SharedDesignTokens.spacingXs),
+                  Text(
+                    currentLocationLabel,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: DaywellTypography.caption(
+                      color: semantic.textSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: SharedDesignTokens.spacingCompact),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 280),
+                    child: folderList,
+                  ),
+                  if (errorBanner != null) ...[
+                    const SizedBox(height: SharedDesignTokens.spacingCompact),
+                    errorBanner,
+                  ],
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            DaywellButton(
+              key: NotesView.noteMoveCancelKey,
+              label: 'Cancel',
+              variant: DaywellButtonVariant.text,
+              size: DaywellButtonSize.compact,
+              onPressed: _isSubmitting ? null : () => Navigator.of(context).pop(),
+            ),
+            DaywellButton(
+              key: NotesView.noteMoveSubmitKey,
+              label: 'Move',
+              variant: DaywellButtonVariant.primary,
+              size: DaywellButtonSize.compact,
+              isLoading: _isSubmitting,
+              onPressed: _isSubmitting ||
+                      isBlockedLifecycle ||
+                      _selectedFolderId == null
+                  ? null
+                  : () => unawaited(_submit()),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
 class NotesView extends StatefulWidget {
+  static const Key noteCardMoveToFolderActionKey =
+      ValueKey<String>('notes_card_action_move_folder');
+  static const Key noteEditorOverflowMenuKey =
+      ValueKey<String>('notes_editor_overflow_menu');
+  static const Key noteEditorMoveToFolderActionKey =
+      ValueKey<String>('notes_editor_action_move_folder');
+  static const Key noteMoveDialogKey =
+      ValueKey<String>('notes_move_note_dialog');
+  static const Key noteMoveSheetKey =
+      ValueKey<String>('notes_move_note_sheet');
+  static const Key noteMoveSubmitKey =
+      ValueKey<String>('notes_move_note_submit');
+  static const Key noteMoveCancelKey =
+      ValueKey<String>('notes_move_note_cancel');
+
+  static const Key folderBreadcrumbsBarKey =
+      ValueKey<String>('notes_folder_breadcrumbs_bar');
+  static const Key folderBreadcrumbRootKey =
+      ValueKey<String>('notes_folder_breadcrumb_all');
+  static const Key folderEmptyStateKey =
+      ValueKey<String>('notes_folder_empty_state');
+
+  static Key noteCardActionsKey(String noteId) =>
+      ValueKey<String>('notes_card_actions_$noteId');
+
+  static Key noteMoveOptionKey(String folderId) =>
+      ValueKey<String>('notes_move_note_opt_$folderId');
+
+  static Key folderBreadcrumbItemKey(String folderId) =>
+      ValueKey<String>('notes_folder_breadcrumb_$folderId');
+
+  static Key folderEmptyChildFolderKey(String folderId) =>
+      ValueKey<String>('notes_folder_empty_child_$folderId');
+
   final AppStateManager? state;
   final NotesController? controller;
   final TasksController? tasksController;
@@ -1622,9 +2935,13 @@ class _NotesViewState extends State<NotesView> {
   void _navigateWorkspaceDestination(
     VoidCallback applyDestination, {
     bool closeDrawer = false,
+    bool isAlreadyActive = false,
   }) {
     if (closeDrawer && (_scaffoldKey.currentState?.isDrawerOpen ?? false)) {
       Navigator.of(context).pop();
+    }
+    if (isAlreadyActive) {
+      return;
     }
     final wideSurface = _editorSurfaceKey.currentState;
     if (_isWideLayout &&
@@ -1770,6 +3087,71 @@ class _NotesViewState extends State<NotesView> {
       return;
     }
     unawaited(_showNestedFolderMoveDialog(context, controller, target));
+  }
+
+  void _handleDeleteFolderFromNav(
+    NotesController controller,
+    String folderId,
+  ) {
+    final target = controller.getFolderById(folderId);
+    if (target == null) {
+      unawaited(controller.loadFolders());
+      ScaffoldMessenger.of(context).clearSnackBars();
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Folder is no longer available.'),
+        ),
+      );
+      return;
+    }
+    if (BuiltInNoteFolderIds.isProtectedSystemId(folderId) ||
+        !NoteFolderTree.canDeleteFolder(target)) {
+      ScaffoldMessenger.of(context).clearSnackBars();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Built-in system folder "${target.name}" cannot be deleted.',
+          ),
+        ),
+      );
+      return;
+    }
+
+    unawaited(() async {
+      final childFolders = controller.state.folders
+          .where((f) => f.parentId == target.id)
+          .toList(growable: false);
+      if (childFolders.isNotEmpty) {
+        final childToMove = await _showNestedFolderDeleteBlockedModal(
+          context,
+          target,
+          childFolders,
+        );
+        if (!mounted) return;
+        controller.expandFolder(target.id);
+        if (childToMove != null) {
+          _handleMoveFolderFromNav(controller, childToMove.id);
+        }
+        return;
+      }
+
+      final result = await _showNestedFolderDeleteConfirmationModal(
+        context,
+        controller,
+        target,
+      );
+      if (result == null || !result.deleted || !mounted) return;
+      final destName =
+          controller.getFolderById(result.destinationId)?.name ?? 'destination';
+      ScaffoldMessenger.of(context).clearSnackBars();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Deleted "${result.folderName}" — notes moved safely to "$destName".',
+          ),
+        ),
+      );
+    }());
   }
 
   void _handleNewNoteInFolder(
@@ -1975,6 +3357,60 @@ class _NotesViewState extends State<NotesView> {
   }
 
   void _showMoveNoteFolderDialog(NotesController controller, NoteEntity note) {
+    if (!controller.hasFolderRepository) {
+      _showLegacyMoveNoteFolderDialog(controller, note);
+      return;
+    }
+
+    final latestNote = controller.state.findById(note.id);
+    if (latestNote == null) {
+      ScaffoldMessenger.of(context).clearSnackBars();
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Note no longer exists.')),
+      );
+      return;
+    }
+    if (!NoteDomainHelpers.isActive(latestNote)) {
+      ScaffoldMessenger.of(context).clearSnackBars();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            latestNote.isTrashed
+                ? 'Restore note from Trash before moving folders.'
+                : 'Unarchive note before moving folders.',
+          ),
+        ),
+      );
+      return;
+    }
+
+    unawaited(() async {
+      final moved = await _showNoteMoveToFolderPicker(
+        context,
+        controller,
+        latestNote,
+      );
+      if (moved == null || !mounted) return;
+      final destName = moved.folderId != null
+          ? controller.getFolderById(moved.folderId!)?.name
+          : null;
+      ScaffoldMessenger.of(context).clearSnackBars();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            destName != null
+                ? 'Moved to "$destName"'
+                : 'Moved note to folder',
+          ),
+        ),
+      );
+    }());
+  }
+
+  void _showLegacyMoveNoteFolderDialog(
+    NotesController controller,
+    NoteEntity note,
+  ) {
     const defaultOrder = ['reflection', 'reference', 'learning', 'general'];
     final extra = controller.state.availableCategories
         .where((c) => !defaultOrder.contains(c))
@@ -2118,6 +3554,94 @@ class _NotesViewState extends State<NotesView> {
     );
   }
 
+  Widget _buildEmptyStateSubfolderTile({
+    required NotesController controller,
+    required NotesModuleState moduleState,
+    required NoteFolderEntity child,
+    required DaywellSemanticColors semantic,
+    required ColorScheme colorScheme,
+    required TextTheme textTheme,
+  }) {
+    final int directCount = moduleState.noteCountInFolder(child.id);
+    final int childSubfolderCount = moduleState.childFoldersOf(child.id).length;
+    final String countLabel = directCount > 0
+        ? '$directCount ${directCount == 1 ? 'note' : 'notes'}'
+        : (childSubfolderCount > 0
+            ? '$childSubfolderCount ${childSubfolderCount == 1 ? 'subfolder' : 'subfolders'}'
+            : 'Empty');
+    final BorderRadius radius =
+        BorderRadius.circular(SharedDesignTokens.radiusSm);
+
+    return Semantics(
+      container: true,
+      button: true,
+      label: 'Open subfolder ${child.name}, $countLabel',
+      onTap: () => _navigateWorkspaceDestination(
+        () => controller.selectFolderDestination(child.id),
+      ),
+      excludeSemantics: true,
+      child: Material(
+        color: semantic.card,
+        shape: RoundedRectangleBorder(
+          borderRadius: radius,
+          side: BorderSide(color: semantic.divider),
+        ),
+        child: InkWell(
+          key: NotesView.folderEmptyChildFolderKey(child.id),
+          borderRadius: radius,
+          onTap: () => _navigateWorkspaceDestination(
+            () => controller.selectFolderDestination(child.id),
+          ),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 48.0),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: SharedDesignTokens.spacingCompact,
+                vertical: SharedDesignTokens.spacingSm,
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    childSubfolderCount > 0
+                        ? Icons.folder_copy_outlined
+                        : Icons.folder_outlined,
+                    size: DaywellIconSize.sm,
+                    color: colorScheme.primary,
+                  ),
+                  const SizedBox(width: SharedDesignTokens.spacingSm),
+                  Expanded(
+                    child: Text(
+                      child.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: textTheme.bodyMedium?.copyWith(
+                        color: semantic.textPrimary,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: SharedDesignTokens.spacingSm),
+                  Text(
+                    countLabel,
+                    style: DaywellTypography.caption(
+                      color: semantic.textMuted,
+                    ),
+                  ),
+                  const SizedBox(width: SharedDesignTokens.spacingXs),
+                  Icon(
+                    Icons.chevron_right_rounded,
+                    size: DaywellIconSize.sm,
+                    color: semantic.textMuted,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildEmptyState(
     BuildContext context,
     NotesController controller,
@@ -2133,12 +3657,16 @@ class _NotesViewState extends State<NotesView> {
         tagFilter != 'all' ||
         dateFilter != 'all' ||
         (category != 'all' && section != 'active')) {
+      final selectedFolder = moduleState.selectedFolder;
+      final String searchSubtitle = selectedFolder != null
+          ? 'No matching notes in "${selectedFolder.name}". Try another keyword or clear filters.'
+          : 'Try another keyword or clear your active filters.';
       return DaywellEmptyState(
         icon: Icons.search_off_rounded,
         message: query.isNotEmpty
             ? 'No notes match "$query"'
             : 'No notes match your active filters',
-        subtitle: 'Try another keyword or clear your active filters.',
+        subtitle: searchSubtitle,
         actionLabel: 'Clear filters',
         onActionPressed: () {
           _searchController.clear();
@@ -2196,12 +3724,134 @@ class _NotesViewState extends State<NotesView> {
     }
 
     if (moduleState.selectedFolder != null) {
-      return DaywellEmptyState(
-        icon: Icons.folder_open_outlined,
-        message: 'No notes in ${moduleState.selectedFolder!.name}',
-        subtitle: 'Create a note in this folder or choose another destination.',
-        actionLabel: 'Create First Note',
-        onActionPressed: () => _openNoteEditor(),
+      final selectedFolder = moduleState.selectedFolder!;
+      final childFolders = moduleState.childFoldersOf(selectedFolder.id);
+      final breadcrumbs = moduleState.folderBreadcrumbs(selectedFolder.id);
+      final String? parentPath = breadcrumbs.length > 1
+          ? breadcrumbs
+              .take(breadcrumbs.length - 1)
+              .map((f) => f.name)
+              .join(' / ')
+          : null;
+      final String baseSubtitle = parentPath != null
+          ? 'In $parentPath. This folder currently contains no notes.'
+          : 'This folder currently contains no notes.';
+      final String subtitle = childFolders.isNotEmpty
+          ? '$baseSubtitle Open a subfolder below or create a note here.'
+          : '$baseSubtitle Create a note directly inside this folder.';
+      final semantic = context.daywellColors;
+      final colorScheme = Theme.of(context).colorScheme;
+      final textTheme = Theme.of(context).textTheme;
+
+      if (childFolders.isEmpty) {
+        return KeyedSubtree(
+          key: NotesView.folderEmptyStateKey,
+          child: DaywellEmptyState(
+            icon: Icons.folder_open_outlined,
+            message: 'No notes in ${selectedFolder.name}',
+            subtitle: subtitle,
+            actionLabel: 'Create First Note',
+            onActionPressed: () => _openNoteEditor(null, selectedFolder.id),
+          ),
+        );
+      }
+
+      return Center(
+        key: NotesView.folderEmptyStateKey,
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.symmetric(
+            horizontal: SharedDesignTokens.spacingLg,
+            vertical: SharedDesignTokens.spacingXl,
+          ),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 420.0),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                ExcludeSemantics(
+                  child: Icon(
+                    Icons.folder_open_outlined,
+                    size: DaywellIconSize.hero,
+                    color: semantic.textMuted,
+                  ),
+                ),
+                const SizedBox(height: SharedDesignTokens.spacingCompact),
+                Text(
+                  'No notes in ${selectedFolder.name}',
+                  textAlign: TextAlign.center,
+                  style: textTheme.bodyMedium?.copyWith(
+                    color: semantic.textSecondary,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+                const SizedBox(height: SharedDesignTokens.spacingSm),
+                Text(
+                  subtitle,
+                  textAlign: TextAlign.center,
+                  style: textTheme.bodySmall?.copyWith(
+                    color: semantic.textMuted,
+                  ),
+                ),
+                const SizedBox(height: SharedDesignTokens.spacingMd),
+                DaywellButton(
+                  label: 'Create First Note',
+                  leadingIcon: Icons.add,
+                  variant: DaywellButtonVariant.primary,
+                  onPressed: () => _openNoteEditor(null, selectedFolder.id),
+                ),
+                const SizedBox(height: SharedDesignTokens.spacingLg),
+                DaywellCard(
+                  padding: const EdgeInsets.all(
+                    SharedDesignTokens.spacingCompact,
+                  ),
+                  color: semantic.surfaceSubtle,
+                  borderColor: semantic.divider,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(
+                            Icons.account_tree_outlined,
+                            size: DaywellIconSize.sm,
+                            color: colorScheme.primary,
+                          ),
+                          const SizedBox(
+                            width: SharedDesignTokens.spacingSm,
+                          ),
+                          Expanded(
+                            child: Text(
+                              'Subfolders in ${selectedFolder.name} (${childFolders.length})',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: DaywellTypography.label(
+                                color: semantic.textSecondary,
+                              ).copyWith(fontWeight: FontWeight.w700),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: SharedDesignTokens.spacingSm),
+                      for (var i = 0; i < childFolders.length; i++) ...[
+                        if (i > 0)
+                          const SizedBox(height: SharedDesignTokens.spacingXs),
+                        _buildEmptyStateSubfolderTile(
+                          controller: controller,
+                          moduleState: moduleState,
+                          child: childFolders[i],
+                          semantic: semantic,
+                          colorScheme: colorScheme,
+                          textTheme: textTheme,
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       );
     }
 
@@ -2418,6 +4068,23 @@ class _NotesViewState extends State<NotesView> {
                         onPressed: () => _openNoteEditor(),
                       ),
                     ],
+                  ),
+                ),
+              if (selectedBreadcrumbs.isNotEmpty)
+                _FolderBreadcrumbBar(
+                  breadcrumbs: selectedBreadcrumbs,
+                  isCompact: !isWide,
+                  onSelectAllNotes: () => _navigateWorkspaceDestination(
+                    controller.selectAllNotes,
+                    isAlreadyActive: moduleState.selectedFolderId == null &&
+                        moduleState.sectionFilter == 'active' &&
+                        moduleState.categoryFilter == 'all',
+                  ),
+                  onSelectFolder: (folderId) => _navigateWorkspaceDestination(
+                    () => controller.selectFolderDestination(folderId),
+                    isAlreadyActive: moduleState.selectedFolderId == folderId &&
+                        moduleState.sectionFilter == 'active' &&
+                        moduleState.categoryFilter == 'all',
                   ),
                 ),
               DaywellSearchFilterBar(
@@ -2909,18 +4576,30 @@ class _NotesViewState extends State<NotesView> {
                 onSelectAllNotes: () => _navigateWorkspaceDestination(
                   controller.selectAllNotes,
                   closeDrawer: isDrawer,
+                  isAlreadyActive: moduleState.selectedFolderId == null &&
+                      moduleState.sectionFilter == 'active' &&
+                      moduleState.categoryFilter == 'all',
                 ),
                 onSelectFavorites: () => _navigateWorkspaceDestination(
                   controller.selectFavorites,
                   closeDrawer: isDrawer,
+                  isAlreadyActive: moduleState.selectedFolderId == null &&
+                      moduleState.sectionFilter == 'favorites' &&
+                      moduleState.categoryFilter == 'all',
                 ),
                 onSelectRecentlyOpened: () => _navigateWorkspaceDestination(
                   controller.selectRecentlyOpened,
                   closeDrawer: isDrawer,
+                  isAlreadyActive: moduleState.selectedFolderId == null &&
+                      moduleState.sectionFilter == 'recent' &&
+                      moduleState.categoryFilter == 'all',
                 ),
                 onSelectFolder: (folderId) => _navigateWorkspaceDestination(
                   () => controller.selectFolderDestination(folderId),
                   closeDrawer: isDrawer,
+                  isAlreadyActive: moduleState.selectedFolderId == folderId &&
+                      moduleState.sectionFilter == 'active' &&
+                      moduleState.categoryFilter == 'all',
                 ),
                 onToggleFolderExpanded: controller.toggleFolderExpanded,
                 onCreateRootFolder: hasFolders
@@ -2944,6 +4623,10 @@ class _NotesViewState extends State<NotesView> {
                 onMoveFolder: hasFolders
                     ? (folderId) =>
                         _handleMoveFolderFromNav(controller, folderId)
+                    : null,
+                onDeleteFolder: hasFolders
+                    ? (folderId) =>
+                        _handleDeleteFolderFromNav(controller, folderId)
                     : null,
               );
             }
@@ -3185,12 +4868,23 @@ class _NotesViewState extends State<NotesView> {
     final activeSelected =
         selectedNote != null && !selectedNote.isTrashed ? selectedNote : null;
     if (activeSelected == null && !_isNewDraftSelected) {
+      final selectedFolder = controller.state.selectedFolder;
+      final String wideEmptySubtitle;
+      if (isFilteredListEmpty &&
+          selectedFolder != null &&
+          controller.state.searchQuery.isEmpty) {
+        wideEmptySubtitle =
+            'Create a note in "${selectedFolder.name}" or choose another folder.';
+      } else if (isFilteredListEmpty) {
+        wideEmptySubtitle = 'Create a new note or adjust filters on the left.';
+      } else {
+        wideEmptySubtitle =
+            'Choose a note from the list on the left, or start a new note.';
+      }
       return DaywellEmptyState(
         icon: Icons.note_alt_outlined,
         message: 'Select a note to read or edit',
-        subtitle: isFilteredListEmpty
-            ? 'Create a new note or adjust filters on the left.'
-            : 'Choose a note from the list on the left, or start a new note.',
+        subtitle: wideEmptySubtitle,
         actionLabel: 'Create Note',
         onActionPressed: () => _openNoteEditor(),
       );
@@ -3499,9 +5193,7 @@ class _NotesViewState extends State<NotesView> {
                   ),
                 ],
                 PopupMenuButton<String>(
-                  padding: EdgeInsets.zero,
-                  iconSize: DaywellIconSize.md,
-                  iconColor: semantic.textMuted,
+                  key: NotesView.noteCardActionsKey(note.id),
                   tooltip: 'Note actions',
                   onSelected: (action) => unawaited(
                       _handleCardMenuAction(controller, note, action)),
@@ -3518,9 +5210,11 @@ class _NotesViewState extends State<NotesView> {
                         ),
                       ),
                     ],
-                    if (!note.isTrashed)
+                    if (NoteDomainHelpers.isActive(note))
                       const PopupMenuItem(
+                        key: NotesView.noteCardMoveToFolderActionKey,
                         value: 'move_folder',
+                        height: 48.0,
                         child: Text('Move to Folder'),
                       ),
                     if (!note.isTrashed)
@@ -3560,6 +5254,18 @@ class _NotesViewState extends State<NotesView> {
                         ),
                       ),
                   ],
+                  child: SizedBox(
+                    width: 48.0,
+                    height: 48.0,
+                    child: Center(
+                      child: Icon(
+                        Icons.more_vert_rounded,
+                        size: DaywellIconSize.md,
+                        color: semantic.textMuted,
+                        semanticLabel: 'Note actions',
+                      ),
+                    ),
+                  ),
                 ),
               ],
             ),
@@ -3590,7 +5296,17 @@ class _NotesViewState extends State<NotesView> {
                         BorderRadius.circular(SharedDesignTokens.radiusSm),
                   ),
                   child: Text(
-                    _formatFolderLabel(note.category),
+                    () {
+                      if (controller.hasFolderRepository &&
+                          note.folderId != null) {
+                        final assignedFolder =
+                            controller.state.findFolderById(note.folderId!);
+                        if (assignedFolder != null) {
+                          return assignedFolder.name;
+                        }
+                      }
+                      return _formatFolderLabel(note.category);
+                    }(),
                     style: DaywellTypography.caption(
                       color: semantic.textSecondary,
                     ).copyWith(fontWeight: FontWeight.w600),
@@ -4234,7 +5950,43 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
   void _handleControllerChanged() {
     if (_isDisposed || !mounted) return;
     final nextEpoch = widget.controller.reloadEpoch;
-    if (nextEpoch == _lastControllerReloadEpoch) return;
+    if (nextEpoch == _lastControllerReloadEpoch) {
+      if (_noteId != null) {
+        final live = widget.controller.state.findById(_noteId!);
+        if (live != null) {
+          final nextFolderId = _normalizeOptionalFolderId(live.folderId);
+          if (nextFolderId != _folderId) {
+            setState(() {
+              _folderId = nextFolderId;
+              if (!_hasPendingChanges && _lastPersistedSignature != null) {
+                _lastPersistedSignature = _buildSnapshotContentSignature(
+                  title: _titleController.text,
+                  content: _currentBodyDocumentJson,
+                  category: _category,
+                  folderId: _folderId,
+                  tags: _tags,
+                  projectId: _projectId,
+                  linkedModule: _linkedModule,
+                  linkedId: _linkedId,
+                );
+              }
+            });
+          }
+        }
+      } else if (_folderId != null &&
+          widget.controller.getFolderById(_folderId!) == null) {
+        final fallback = _normalizeOptionalFolderId(
+              widget.controller.state.selectedFolderId,
+            ) ??
+            BuiltInNoteFolderIds.general;
+        if (fallback != _folderId) {
+          setState(() {
+            _folderId = fallback;
+          });
+        }
+      }
+      return;
+    }
     _lastControllerReloadEpoch = nextEpoch;
     _autosaveTimer?.cancel();
     _allowDiscardOnNextPop = true;
@@ -4303,33 +6055,38 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
 
     if (widget.existingNote != null &&
         oldWidget.existingNote != null &&
-        widget.existingNote!.id == _noteId &&
-        !_hasPendingChanges) {
+        widget.existingNote!.id == _noteId) {
       var metadataUpdated = false;
-      if (widget.existingNote!.category != oldWidget.existingNote!.category) {
-        _category = NoteDomainHelpers.normalizeFlutterCategory(
-          widget.existingNote!.category,
-        );
-        metadataUpdated = true;
-      }
       if (widget.existingNote!.folderId != oldWidget.existingNote!.folderId) {
         _folderId = _normalizeOptionalFolderId(widget.existingNote!.folderId);
         metadataUpdated = true;
       }
-      if (widget.existingNote!.projectId != oldWidget.existingNote!.projectId) {
-        _projectId = ProjectNotesHelper.normalizeProjectId(
-          widget.existingNote!.projectId,
-        );
-        metadataUpdated = true;
+      if (!_hasPendingChanges) {
+        if (widget.existingNote!.category != oldWidget.existingNote!.category) {
+          _category = NoteDomainHelpers.normalizeFlutterCategory(
+            widget.existingNote!.category,
+          );
+          metadataUpdated = true;
+        }
+        if (widget.existingNote!.projectId !=
+            oldWidget.existingNote!.projectId) {
+          _projectId = ProjectNotesHelper.normalizeProjectId(
+            widget.existingNote!.projectId,
+          );
+          metadataUpdated = true;
+        }
+        if (widget.existingNote!.linkedModule !=
+                oldWidget.existingNote!.linkedModule ||
+            widget.existingNote!.linkedId !=
+                oldWidget.existingNote!.linkedId) {
+          _linkedModule = widget.existingNote!.linkedModule;
+          _linkedId = widget.existingNote!.linkedId;
+          metadataUpdated = true;
+        }
       }
-      if (widget.existingNote!.linkedModule !=
-              oldWidget.existingNote!.linkedModule ||
-          widget.existingNote!.linkedId != oldWidget.existingNote!.linkedId) {
-        _linkedModule = widget.existingNote!.linkedModule;
-        _linkedId = widget.existingNote!.linkedId;
-        metadataUpdated = true;
-      }
-      if (metadataUpdated && _lastPersistedSignature != null) {
+      if (!_hasPendingChanges &&
+          metadataUpdated &&
+          _lastPersistedSignature != null) {
         _lastPersistedSignature = _buildSnapshotContentSignature(
           title: _titleController.text,
           content: _currentBodyDocumentJson,
@@ -5618,6 +7375,69 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
     );
   }
 
+  Future<void> _handleMoveToFolderFromEditor() async {
+    final activeNoteId = _noteId;
+    if (activeNoteId == null || !widget.controller.hasFolderRepository) return;
+    final latest = widget.controller.state.findById(activeNoteId);
+    if (latest == null) {
+      if (!mounted || _isDisposed) return;
+      ScaffoldMessenger.of(context).clearSnackBars();
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Note no longer exists.')),
+      );
+      return;
+    }
+    if (!NoteDomainHelpers.isActive(latest)) {
+      if (!mounted || _isDisposed) return;
+      ScaffoldMessenger.of(context).clearSnackBars();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            latest.isTrashed
+                ? 'Restore note from Trash before moving folders.'
+                : 'Unarchive note before moving folders.',
+          ),
+        ),
+      );
+      return;
+    }
+
+    final moved = await _showNoteMoveToFolderPicker(
+      context,
+      widget.controller,
+      latest,
+    );
+    if (moved == null || !mounted || _isDisposed) return;
+
+    setState(() {
+      _folderId = _normalizeOptionalFolderId(moved.folderId);
+    });
+    if (!_hasPendingChanges && _lastPersistedSignature != null) {
+      _lastPersistedSignature = _buildSnapshotContentSignature(
+        title: _titleController.text,
+        content: _currentBodyDocumentJson,
+        category: _category,
+        folderId: _folderId,
+        tags: _tags,
+        projectId: _projectId,
+        linkedModule: _linkedModule,
+        linkedId: _linkedId,
+      );
+    }
+
+    final destName = moved.folderId != null
+        ? widget.controller.getFolderById(moved.folderId!)?.name
+        : null;
+    ScaffoldMessenger.of(context).clearSnackBars();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          destName != null ? 'Moved to "$destName"' : 'Moved note to folder',
+        ),
+      ),
+    );
+  }
+
   void _applyTagCandidate(String rawCandidate) {
     final resolved = NoteDomainHelpers.resolveTagForReuse(
       rawCandidate,
@@ -5846,13 +7666,15 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
     DaywellSemanticColors semantic,
     ColorScheme colorScheme,
   ) {
-    final String? activeFolderId = _folderId;
+    final NoteEntity? liveNote =
+        _noteId != null ? widget.controller.state.findById(_noteId!) : null;
+    final String? activeFolderId = _noteId != null
+        ? (_normalizeOptionalFolderId(liveNote?.folderId) ?? _folderId)
+        : _folderId;
     final NoteFolderEntity? nestedFolder = activeFolderId != null
         ? widget.controller.state.findFolderById(activeFolderId)
         : null;
-    if (widget.controller.hasFolderRepository &&
-        nestedFolder != null &&
-        !nestedFolder.isProtected) {
+    if (widget.controller.hasFolderRepository && nestedFolder != null) {
       return Container(
         padding: const EdgeInsets.symmetric(
           horizontal: SharedDesignTokens.spacingCompact,
@@ -6176,6 +7998,50 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
               );
             },
           ),
+          if (widget.controller.hasFolderRepository &&
+              _noteId != null &&
+              currentNote != null &&
+              NoteDomainHelpers.isActive(currentNote))
+            PopupMenuButton<String>(
+              key: NotesView.noteEditorOverflowMenuKey,
+              tooltip: 'Note options',
+              onSelected: (value) {
+                if (value == 'move_folder') {
+                  unawaited(_handleMoveToFolderFromEditor());
+                }
+              },
+              itemBuilder: (_) => <PopupMenuEntry<String>>[
+                PopupMenuItem<String>(
+                  key: NotesView.noteEditorMoveToFolderActionKey,
+                  value: 'move_folder',
+                  height: 48.0,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.drive_file_move_outlined,
+                        size: DaywellIconSize.sm,
+                        color: semantic.textSecondary,
+                      ),
+                      const SizedBox(width: SharedDesignTokens.spacingSm),
+                      const Text('Move to Folder'),
+                    ],
+                  ),
+                ),
+              ],
+              child: SizedBox(
+                width: 48.0,
+                height: 48.0,
+                child: Center(
+                  child: Icon(
+                    Icons.more_vert_rounded,
+                    size: DaywellIconSize.lg,
+                    color: semantic.textSecondary,
+                    semanticLabel: 'Note options',
+                  ),
+                ),
+              ),
+            ),
           if (widget.isEmbedded && widget.onCloseEmbedded != null)
             DaywellIconButton(
               icon: Icons.close_rounded,
@@ -7056,8 +8922,9 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
                           ],
                         ],
                       ),
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
+                      Wrap(
+                        alignment: WrapAlignment.end,
+                        crossAxisAlignment: WrapCrossAlignment.center,
                         children: editorActionButtons,
                       ),
                     ],
