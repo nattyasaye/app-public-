@@ -645,9 +645,8 @@ class NotesController extends ChangeNotifier {
       _lastRecordedOpenedAtUtc = null;
     }
     final current = _state.recentlyOpenedNoteIds;
-    final filtered = current
-        .where((id) => !removedIds.contains(id))
-        .toList(growable: false);
+    final filtered =
+        current.where((id) => !removedIds.contains(id)).toList(growable: false);
     if (_stringListsEqual(current, filtered)) return;
     final next = List<String>.unmodifiable(filtered);
     _state = _state.copyWith(recentlyOpenedNoteIds: next);
@@ -1440,7 +1439,8 @@ class NotesController extends ChangeNotifier {
       if (msg.startsWith('Parent folder ') && msg.endsWith(' not found.')) {
         return 'Parent folder no longer exists. It may have been deleted.';
       }
-      if (msg.startsWith('Destination folder ') && msg.endsWith(' not found.')) {
+      if (msg.startsWith('Destination folder ') &&
+          msg.endsWith(' not found.')) {
         return 'Destination folder no longer exists. It may have been deleted.';
       }
       if (msg.startsWith('Reassignment target folder ') &&
@@ -1508,8 +1508,7 @@ class NotesController extends ChangeNotifier {
 
       final normalizedParentId =
           (parentId?.trim().isEmpty ?? true) ? null : parentId!.trim();
-      final requestedId =
-          (id?.trim().isEmpty ?? true) ? null : id!.trim();
+      final requestedId = (id?.trim().isEmpty ?? true) ? null : id!.trim();
       if (normalizedParentId != null &&
           requestedId != null &&
           normalizedParentId == requestedId) {
@@ -1918,16 +1917,14 @@ class NotesController extends ChangeNotifier {
           includeTrashed: true,
         );
         final fallbackDestinationId = explicitTarget ??
-            (existing?.parentId != null &&
-                    existing!.parentId!.trim().isNotEmpty
+            (existing?.parentId != null && existing!.parentId!.trim().isNotEmpty
                 ? existing.parentId!.trim()
                 : BuiltInNoteFolderIds.general);
         final resolvedDestExists =
             refreshedFolders.any((f) => f.id == fallbackDestinationId);
         final safeFallbackDestinationId = resolvedDestExists
             ? fallbackDestinationId
-            : (refreshedFolders
-                    .any((f) => f.id == BuiltInNoteFolderIds.general)
+            : (refreshedFolders.any((f) => f.id == BuiltInNoteFolderIds.general)
                 ? BuiltInNoteFolderIds.general
                 : null);
 

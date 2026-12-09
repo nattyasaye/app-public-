@@ -895,8 +895,7 @@ Future<({bool deleted, String folderName, String destinationId})?>
       ),
     );
   }
-  return showDialog<
-      ({bool deleted, String folderName, String destinationId})>(
+  return showDialog<({bool deleted, String folderName, String destinationId})>(
     context: context,
     builder: (_) => _NestedFolderDeleteModal(
       controller: controller,
@@ -1417,9 +1416,8 @@ class _MoveDestinationOptionTile extends StatelessWidget {
                           ? Icons.radio_button_checked_rounded
                           : Icons.radio_button_unchecked_rounded,
                       size: DaywellIconSize.sm,
-                      color: isSelected
-                          ? colorScheme.primary
-                          : semantic.textMuted,
+                      color:
+                          isSelected ? colorScheme.primary : semantic.textMuted,
                     ),
                   ],
                 ),
@@ -1461,9 +1459,8 @@ class _FolderBreadcrumbBarState extends State<_FolderBreadcrumbBar> {
   @override
   void didUpdateWidget(covariant _FolderBreadcrumbBar oldWidget) {
     super.didUpdateWidget(oldWidget);
-    final prevId = oldWidget.breadcrumbs.isNotEmpty
-        ? oldWidget.breadcrumbs.last.id
-        : null;
+    final prevId =
+        oldWidget.breadcrumbs.isNotEmpty ? oldWidget.breadcrumbs.last.id : null;
     final nextId =
         widget.breadcrumbs.isNotEmpty ? widget.breadcrumbs.last.id : null;
     if (prevId != nextId ||
@@ -1901,7 +1898,8 @@ class _NoteMoveToFolderPickerState<T>
           displayNoteTitle = currentNote.displayTitle;
         } else {
           final trimmedDraft = widget.draftTitle?.trim() ?? '';
-          displayNoteTitle = trimmedDraft.isEmpty ? 'Untitled draft' : trimmedDraft;
+          displayNoteTitle =
+              trimmedDraft.isEmpty ? 'Untitled draft' : trimmedDraft;
         }
         final String pickerHeading = widget.isDraft
             ? 'Choose a folder for "$displayNoteTitle"'
@@ -2118,7 +2116,8 @@ class _NoteMoveToFolderPickerState<T>
               label: 'Cancel',
               variant: DaywellButtonVariant.text,
               size: DaywellButtonSize.compact,
-              onPressed: _isSubmitting ? null : () => Navigator.of(context).pop(),
+              onPressed:
+                  _isSubmitting ? null : () => Navigator.of(context).pop(),
             ),
             DaywellButton(
               key: NotesView.noteMoveSubmitKey,
@@ -2154,8 +2153,7 @@ class NotesView extends StatefulWidget {
       ValueKey<String>('notes_editor_folder_chip');
   static const Key noteMoveDialogKey =
       ValueKey<String>('notes_move_note_dialog');
-  static const Key noteMoveSheetKey =
-      ValueKey<String>('notes_move_note_sheet');
+  static const Key noteMoveSheetKey = ValueKey<String>('notes_move_note_sheet');
   static const Key noteMoveSubmitKey =
       ValueKey<String>('notes_move_note_submit');
   static const Key noteMoveCancelKey =
@@ -2167,8 +2165,7 @@ class NotesView extends StatefulWidget {
       ValueKey<String>('notes_folder_breadcrumb_all');
   static const Key folderEmptyStateKey =
       ValueKey<String>('notes_folder_empty_state');
-  static const Key filtersButtonKey =
-      ValueKey<String>('notes_filters_btn');
+  static const Key filtersButtonKey = ValueKey<String>('notes_filters_btn');
   static const Key filtersActiveCountKey =
       ValueKey<String>('notes_filters_active_count');
 
@@ -3541,9 +3538,7 @@ class _NotesViewState extends State<NotesView> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            destName != null
-                ? 'Moved to "$destName"'
-                : 'Moved note to folder',
+            destName != null ? 'Moved to "$destName"' : 'Moved note to folder',
           ),
         ),
       );
@@ -4281,7 +4276,8 @@ class _NotesViewState extends State<NotesView> {
                               vertical: 1.0,
                             ),
                             decoration: BoxDecoration(
-                              color: colorScheme.primary.withValues(alpha: 0.16),
+                              color:
+                                  colorScheme.primary.withValues(alpha: 0.16),
                               borderRadius: BorderRadius.circular(
                                 SharedDesignTokens.radiusFull,
                               ),
@@ -4450,7 +4446,8 @@ class _NotesViewState extends State<NotesView> {
                                     ),
                                   ),
                                   selected: moduleState.categoryFilter == cat,
-                                  onSelected: (_) => controller.setCategoryFilter(
+                                  onSelected: (_) =>
+                                      controller.setCategoryFilter(
                                     moduleState.categoryFilter == cat &&
                                             cat != 'all'
                                         ? 'all'
@@ -4949,9 +4946,8 @@ class _NotesViewState extends State<NotesView> {
               drawer: supportsInlineSidebar
                   ? null
                   : Drawer(
-                      width: (viewportWidth * 0.82)
-                          .clamp(248.0, 304.0)
-                          .toDouble(),
+                      width:
+                          (viewportWidth * 0.82).clamp(248.0, 304.0).toDouble(),
                       child: buildNavPanel(isDrawer: true),
                     ),
               appBar: AppBar(
@@ -6349,8 +6345,7 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
         }
         if (widget.existingNote!.linkedModule !=
                 oldWidget.existingNote!.linkedModule ||
-            widget.existingNote!.linkedId !=
-                oldWidget.existingNote!.linkedId) {
+            widget.existingNote!.linkedId != oldWidget.existingNote!.linkedId) {
           _linkedModule = widget.existingNote!.linkedModule;
           _linkedId = widget.existingNote!.linkedId;
           metadataUpdated = true;
@@ -7750,12 +7745,15 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
               linkedId: _linkedId,
             );
           }
-          final destName = widget.controller.getFolderById(normalizedChosen)?.name;
+          final destName =
+              widget.controller.getFolderById(normalizedChosen)?.name;
           ScaffoldMessenger.of(context).clearSnackBars();
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               content: Text(
-                destName != null ? 'Moved to "$destName"' : 'Moved note to folder',
+                destName != null
+                    ? 'Moved to "$destName"'
+                    : 'Moved note to folder',
               ),
             ),
           );
@@ -8089,8 +8087,7 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
       final BorderRadius chipRadius = BorderRadius.circular(
         SharedDesignTokens.radiusSm,
       );
-      final String semanticText =
-          'Folder: $folderLabel. Move to folder';
+      final String semanticText = 'Folder: $folderLabel. Move to folder';
       return ConstrainedBox(
         constraints: BoxConstraints(maxWidth: maxWidth),
         child: Semantics(

@@ -2512,8 +2512,8 @@ class DatabasePersistenceCoordinator {
     ];
 
     // 8. NotesFolders & Notes (Tier 2: projectId, goalId, folderId)
-    final hasExplicitNoteFolders = stateMap.containsKey('noteFolders') &&
-        stateMap['noteFolders'] != null;
+    final hasExplicitNoteFolders =
+        stateMap.containsKey('noteFolders') && stateMap['noteFolders'] != null;
     final rawNotes = listOf('notes');
     final noteFolderCompanions = <NotesFoldersCompanion>[];
     final targetNoteFolderIds = <String>{

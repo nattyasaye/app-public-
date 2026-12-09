@@ -848,8 +848,8 @@ void main() {
       );
 
       final canonicalSemantics = tester
-          .getSemantics(find.byKey(
-              NotesWorkspaceNavPanel.folderItemKey(nested.id)))
+          .getSemantics(
+              find.byKey(NotesWorkspaceNavPanel.folderItemKey(nested.id)))
           .getSemanticsData();
       expect(canonicalSemantics.hint, contains('pinned'));
       expect(canonicalSemantics.hasFlag(SemanticsFlag.isSelected), isTrue);
