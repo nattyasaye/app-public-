@@ -71,8 +71,9 @@ class NotesController extends ChangeNotifier {
     if (folderRepository != null) {
       return folderRepository;
     }
-    if (repository is INotesFolderRepository) {
-      return repository;
+    final Object candidate = repository;
+    if (candidate is INotesFolderRepository) {
+      return candidate;
     }
     return null;
   }
