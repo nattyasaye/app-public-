@@ -8,9 +8,6 @@ import 'package:personal_management_app/application/notes/notes_controller.dart'
 import 'package:personal_management_app/core/theme/daywell_theme.dart';
 import 'package:personal_management_app/data/database/app_database.dart';
 import 'package:personal_management_app/data/repositories/notes_repository.dart';
-import 'package:personal_management_app/domain/notes/note_folder_models.dart';
-import 'package:personal_management_app/domain/notes/note_folder_tree.dart';
-import 'package:personal_management_app/domain/notes/note_models.dart';
 import 'package:personal_management_app/ui/screens/notes_view.dart';
 import 'package:personal_management_app/ui/widgets/notes/notes_workspace_nav_panel.dart';
 
@@ -1010,7 +1007,7 @@ void main() {
       expect(blank.ok, isFalse);
       expect(blank.errorMessage, 'Folder name cannot be empty.');
       expect(
-        NoteFolderTree.flattenedOrder(controller.state.folders)
+        NoteFolderTree.flattenTree(controller.state.folders)
             .any((e) => e.folder.id == 'f-cycle'),
         isFalse,
       );

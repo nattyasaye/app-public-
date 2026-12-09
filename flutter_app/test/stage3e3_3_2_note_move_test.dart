@@ -10,8 +10,6 @@ import 'package:personal_management_app/core/theme/daywell_theme.dart';
 import 'package:personal_management_app/data/database/app_database.dart';
 import 'package:personal_management_app/data/repositories/notes_repository.dart';
 import 'package:personal_management_app/domain/notes/note_document_codec.dart';
-import 'package:personal_management_app/domain/notes/note_folder_models.dart';
-import 'package:personal_management_app/domain/notes/note_models.dart';
 import 'package:personal_management_app/ui/screens/notes_view.dart';
 import 'package:personal_management_app/ui/widgets/notes/notes_workspace_nav_panel.dart';
 
@@ -553,7 +551,9 @@ void main() {
         contains('note-fav-recent'),
       );
       expect(
-        controller.favoriteNotes.map((n) => n.id),
+        controller.state.notes
+            .where((n) => n.isFavorite && !n.isArchived && !n.isTrashed)
+            .map((n) => n.id),
         contains('note-fav-recent'),
       );
 
@@ -572,16 +572,14 @@ void main() {
       await tester.pumpAndSettle();
 
       // Switch to Favorites & Recently Opened quick views.
-      final favQuick = find.byKey(NotesWorkspaceNavPanel.quickFavoritesKey);
+      final favQuick = find.byKey(NotesWorkspaceNavPanel.favoritesKey);
       await tester.ensureVisible(favQuick);
       await tester.tap(favQuick);
       await tester.pumpAndSettle();
       expect(find.text('Starred Journal'), findsOneWidget);
       expect(find.text('Target Space'), findsAtLeastNWidgets(1));
 
-      final recentQuick = find.byKey(
-        NotesWorkspaceNavPanel.quickRecentlyOpenedKey,
-      );
+      final recentQuick = find.byKey(NotesWorkspaceNavPanel.recentKey);
       await tester.ensureVisible(recentQuick);
       await tester.tap(recentQuick);
       await tester.pumpAndSettle();

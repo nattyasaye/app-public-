@@ -54,8 +54,7 @@ class NotesController extends ChangeNotifier {
     Future<void> Function(List<String> folderIds)? savePinnedFolderIds,
     DateTime Function()? nowUtcProvider,
   })  : _repository = repository,
-        _folderRepository = folderRepository ??
-            (repository is INotesFolderRepository ? repository : null),
+        _folderRepository = _resolveFolderRepo(repository, folderRepository),
         _loadCustomFolders = loadCustomFolders,
         _saveCustomFolders = saveCustomFolders,
         _loadRecentOpenedIds = loadRecentOpenedIds,
@@ -64,6 +63,19 @@ class NotesController extends ChangeNotifier {
         _savePinnedFolderIds = savePinnedFolderIds,
         _nowUtcProvider = nowUtcProvider ?? EthiopiaClock.nowUtc,
         _state = initialState ?? const NotesModuleState();
+
+  static INotesFolderRepository? _resolveFolderRepo(
+    INotesRepository repository,
+    INotesFolderRepository? folderRepository,
+  ) {
+    if (folderRepository != null) {
+      return folderRepository;
+    }
+    if (repository is INotesFolderRepository) {
+      return repository;
+    }
+    return null;
+  }
 
   NotesModuleState get state => _state;
   int get reloadEpoch => _reloadEpoch;

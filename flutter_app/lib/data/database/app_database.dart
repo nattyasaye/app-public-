@@ -54,6 +54,8 @@ class AppDatabase extends _$AppDatabase {
 
   AppDatabase([QueryExecutor? e]) : super(e ?? _openConnection());
 
+  AppDatabase.forTesting(super.e);
+
   @override
   int get schemaVersion => 17;
 

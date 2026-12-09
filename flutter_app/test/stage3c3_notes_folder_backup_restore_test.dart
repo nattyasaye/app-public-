@@ -308,16 +308,15 @@ void main() {
               id: 'g-1',
               title: 'Ship v2',
               createdAt: ts,
-              updatedAt: ts,
             ),
           );
       await sourceDb.into(sourceDb.projects).insert(
             ProjectsCompanion.insert(
               id: 'p-1',
-              name: 'Daywell Notes',
+              title: 'Daywell Notes',
               goalId: const Value('g-1'),
               createdAt: ts,
-              updatedAt: ts,
+              updatedAt: Value(ts),
             ),
           );
       await sourceDb.into(sourceDb.tasks).insert(

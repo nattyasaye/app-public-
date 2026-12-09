@@ -740,7 +740,7 @@ class _NestedFolderDeleteBlockedModal extends StatelessWidget {
           ),
         ),
         const SizedBox(height: SharedDesignTokens.spacingCompact),
-        DaywellStatusBanner(
+        const DaywellStatusBanner(
           tone: DaywellStatusTone.warning,
           title: 'Child folders must be moved first',
           message:

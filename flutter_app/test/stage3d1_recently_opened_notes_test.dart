@@ -8,7 +8,6 @@ import 'package:personal_management_app/data/database/app_settings_policy.dart';
 import 'package:personal_management_app/data/database/database_persistence_coordinator.dart';
 import 'package:personal_management_app/data/repositories/notes_repository.dart';
 import 'package:personal_management_app/domain/notes/note_helpers.dart';
-import 'package:personal_management_app/domain/notes/note_models.dart';
 
 import 'support/sqlite_test_helper.dart';
 

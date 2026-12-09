@@ -147,7 +147,7 @@ void main() {
               title: 'Daywell Notes',
               goalId: const Value('goal-1'),
               createdAt: now,
-              updatedAt: now,
+              updatedAt: Value(now),
             ),
           );
 
@@ -327,7 +327,7 @@ void main() {
         '9. Rejects dangling folder refs, duplicate IDs, cycles, '
         'and inconsistent system folders', () async {
       final ts = DateTime.utc(2026, 12, 8);
-      final validate =
+      const validate =
           DatabasePersistenceCoordinator.validateAndOrderNoteFoldersForExport;
 
       // Duplicate folder ID.

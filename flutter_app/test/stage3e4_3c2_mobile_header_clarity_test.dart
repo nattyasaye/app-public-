@@ -7,10 +7,7 @@ import 'package:personal_management_app/application/notes/notes_controller.dart'
 import 'package:personal_management_app/core/theme/daywell_theme.dart';
 import 'package:personal_management_app/data/database/app_database.dart';
 import 'package:personal_management_app/data/repositories/notes_repository.dart';
-import 'package:personal_management_app/domain/notes/note_contracts.dart';
 import 'package:personal_management_app/domain/notes/note_document_codec.dart';
-import 'package:personal_management_app/domain/notes/note_folder_models.dart';
-import 'package:personal_management_app/domain/notes/note_models.dart';
 import 'package:personal_management_app/ui/screens/notes_view.dart';
 import 'package:personal_management_app/ui/widgets/notes/notes_workspace_nav_panel.dart';
 import 'package:personal_management_app/ui/widgets/shared_ui_widgets.dart';
@@ -19,7 +16,6 @@ import 'support/sqlite_test_helper.dart';
 
 class _LegacyInMemoryNotesRepository implements INotesRepository {
   final Map<String, NoteEntity> store = <String, NoteEntity>{};
-  final Set<String> customFolders = <String>{};
 
   void seed(NoteEntity note) {
     store[note.id] = note;
@@ -35,73 +31,69 @@ class _LegacyInMemoryNotesRepository implements INotesRepository {
   Future<NoteEntity?> getNoteById(String id) async => store[id];
 
   @override
-  Future<List<NoteEntity>> getAllNotes() async => store.values.toList();
-
-  @override
-  Future<List<NoteEntity>> getNotes({bool includeArchived = false}) async {
+  Future<List<NoteEntity>> getNotes({
+    String? category,
+    String? projectId,
+    String? goalId,
+    String? linkedModule,
+    String? linkedId,
+    bool includeArchived = false,
+    bool includeTrashed = false,
+  }) async {
     return store.values.where((NoteEntity n) {
-      if (n.isTrashed) return false;
+      if (category != null &&
+          category != 'all' &&
+          n.category != NoteEntity.normalizeCategory(category)) {
+        return false;
+      }
+      if (!includeTrashed && n.isTrashed) return false;
       if (!includeArchived && n.isArchived) return false;
       return true;
     }).toList();
   }
 
   @override
-  Future<List<NoteEntity>> getNotesForTask(String taskId) async => store.values
-      .where(
-        (NoteEntity n) =>
-            !n.isTrashed &&
-            n.linkedModule == NoteEntity.taskLinkModule &&
-            n.linkedId == taskId,
-      )
-      .toList();
+  Future<List<NoteEntity>> getNotesByLink({
+    required String linkedModule,
+    required String linkedId,
+    bool includeArchived = true,
+    bool includeTrashed = false,
+  }) async {
+    return store.values
+        .where(
+          (NoteEntity n) =>
+              n.linkedModule == linkedModule &&
+              n.linkedId == linkedId &&
+              (includeArchived || !n.isArchived) &&
+              (includeTrashed || !n.isTrashed),
+        )
+        .toList();
+  }
 
   @override
-  Future<List<NoteEntity>> getNotesForProject(String projectId) async =>
-      store.values
-          .where((NoteEntity n) => !n.isTrashed && n.projectId == projectId)
-          .toList();
-
-  @override
-  Future<void> updateNote(NoteEntity note) async {
+  Future<NoteEntity> updateNote(NoteEntity note) async {
     store[note.id] = note;
+    return note;
+  }
+
+  @override
+  Future<int> clearLinksForTarget({
+    required String linkedModule,
+    required String linkedId,
+  }) async {
+    return 0;
   }
 
   @override
   Future<void> deleteNote(String id) async {
-    final existing = store[id];
-    if (existing != null) {
-      store[id] = existing.copyWith(isTrashed: true, isPinned: false);
-    }
-  }
-
-  @override
-  Future<void> restoreNote(String id) async {
-    final existing = store[id];
-    if (existing != null) {
-      store[id] = existing.copyWith(isTrashed: false);
-    }
-  }
-
-  @override
-  Future<void> permanentlyDeleteNote(String id) async {
     store.remove(id);
   }
 
   @override
-  Future<void> emptyTrash() async {
-    store.removeWhere((_, NoteEntity n) => n.isTrashed);
-  }
-
-  @override
-  Future<List<String>> loadCustomFolders() async =>
-      customFolders.toList()..sort();
-
-  @override
-  Future<void> saveCustomFolders(List<String> folders) async {
-    customFolders
-      ..clear()
-      ..addAll(folders);
+  Future<List<NoteEntity>> searchNotes(String query) async {
+    return store.values
+        .where((NoteEntity n) => !n.isTrashed && n.matchesQuery(query))
+        .toList();
   }
 }
 

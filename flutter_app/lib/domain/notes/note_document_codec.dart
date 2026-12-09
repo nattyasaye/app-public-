@@ -612,6 +612,39 @@ class NoteDocumentCodec {
     }
   }
 
+  /// Encodes literal plain text deterministically into canonical AppFlowy
+  /// Document JSON without interpreting Markdown syntax.
+  static String fromPlainText(String? rawText) {
+    if (rawText == null) {
+      return blankDocumentJson();
+    }
+    final normalized = rawText.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
+    if (normalized.trim().isEmpty) {
+      return blankDocumentJson();
+    }
+    final children = <Map<String, dynamic>>[];
+    for (final line in normalized.split('\n')) {
+      if (line.isEmpty) {
+        children.add(_blankParagraphMap());
+      } else {
+        children.add(<String, dynamic>{
+          'type': paragraphType,
+          'data': <String, dynamic>{
+            'delta': <Map<String, dynamic>>[
+              <String, dynamic>{'insert': line},
+            ],
+          },
+        });
+      }
+    }
+    return jsonEncode(<String, dynamic>{
+      rootDocumentKey: <String, dynamic>{
+        'type': pageNodeType,
+        'children': children,
+      },
+    });
+  }
+
   static Map<String, dynamic> _singleParagraphDocument(String text) {
     final trimmedLines = text.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
     final delta = trimmedLines.isEmpty
