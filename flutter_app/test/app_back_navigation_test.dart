@@ -760,9 +760,10 @@ void main() {
       expect(shell.currentTab, DaywellTabId.notes);
 
       // Switch section filter to Archive, back restores All Notes before leaving tab
-      await tester.ensureVisible(find.text('Archive'));
+      final archiveChip = find.widgetWithText(ChoiceChip, 'Archive');
+      await tester.ensureVisible(archiveChip);
       await settle(tester);
-      await tester.tap(find.text('Archive'));
+      await tester.tap(archiveChip);
       await settle(tester);
       expect(notesController.state.sectionFilter, 'archive');
 

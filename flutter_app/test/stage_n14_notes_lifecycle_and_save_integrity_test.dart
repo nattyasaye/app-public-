@@ -536,7 +536,7 @@ void main() {
         await tester.pumpAndSettle();
 
         // Trashed note cannot be opened directly in editor
-        await tester.tap(find.text('Trash'));
+        await tester.tap(find.widgetWithText(ChoiceChip, 'Trash'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('In Trash'));
         await tester.pumpAndSettle();

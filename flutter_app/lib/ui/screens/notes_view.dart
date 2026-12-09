@@ -1711,7 +1711,7 @@ Future<NoteEntity?> _showNoteMoveToFolderPicker(
           top: Radius.circular(SharedDesignTokens.radiusSheet),
         ),
       ),
-      builder: (_) => _NoteMoveToFolderPicker(
+      builder: (_) => _NoteMoveToFolderPicker<NoteEntity>(
         controller: controller,
         note: note,
         isBottomSheet: true,
@@ -1720,7 +1720,7 @@ Future<NoteEntity?> _showNoteMoveToFolderPicker(
   }
   return showDialog<NoteEntity>(
     context: context,
-    builder: (_) => _NoteMoveToFolderPicker(
+    builder: (_) => _NoteMoveToFolderPicker<NoteEntity>(
       controller: controller,
       note: note,
       isBottomSheet: false,
@@ -1728,23 +1728,67 @@ Future<NoteEntity?> _showNoteMoveToFolderPicker(
   );
 }
 
-class _NoteMoveToFolderPicker extends StatefulWidget {
+Future<String?> _showNoteDraftFolderPicker(
+  BuildContext context,
+  NotesController controller, {
+  String? initialFolderId,
+  required String draftTitle,
+}) {
+  final useBottomSheet =
+      MediaQuery.sizeOf(context).width < SharedDesignTokens.breakpointMedium;
+  if (useBottomSheet) {
+    return showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(SharedDesignTokens.radiusSheet),
+        ),
+      ),
+      builder: (_) => _NoteMoveToFolderPicker<String>(
+        controller: controller,
+        initialFolderId: initialFolderId,
+        draftTitle: draftTitle,
+        isBottomSheet: true,
+      ),
+    );
+  }
+  return showDialog<String>(
+    context: context,
+    builder: (_) => _NoteMoveToFolderPicker<String>(
+      controller: controller,
+      initialFolderId: initialFolderId,
+      draftTitle: draftTitle,
+      isBottomSheet: false,
+    ),
+  );
+}
+
+class _NoteMoveToFolderPicker<T> extends StatefulWidget {
   final NotesController controller;
-  final NoteEntity note;
+  final NoteEntity? note;
+  final String? initialFolderId;
+  final String? draftTitle;
   final bool isBottomSheet;
 
   const _NoteMoveToFolderPicker({
     required this.controller,
-    required this.note,
+    this.note,
+    this.initialFolderId,
+    this.draftTitle,
     required this.isBottomSheet,
   });
 
+  bool get isDraft => note == null;
+
   @override
-  State<_NoteMoveToFolderPicker> createState() =>
-      _NoteMoveToFolderPickerState();
+  State<_NoteMoveToFolderPicker<T>> createState() =>
+      _NoteMoveToFolderPickerState<T>();
 }
 
-class _NoteMoveToFolderPickerState extends State<_NoteMoveToFolderPicker> {
+class _NoteMoveToFolderPickerState<T>
+    extends State<_NoteMoveToFolderPicker<T>> {
   String? _selectedFolderId;
   String? _errorText;
   bool _isSubmitting = false;
@@ -1752,7 +1796,8 @@ class _NoteMoveToFolderPickerState extends State<_NoteMoveToFolderPicker> {
   @override
   void initState() {
     super.initState();
-    final trimmed = widget.note.folderId?.trim();
+    final rawFolderId = widget.note?.folderId ?? widget.initialFolderId;
+    final trimmed = rawFolderId?.trim();
     _selectedFolderId = (trimmed == null || trimmed.isEmpty) ? null : trimmed;
   }
 
@@ -1761,7 +1806,27 @@ class _NoteMoveToFolderPickerState extends State<_NoteMoveToFolderPicker> {
 
   Future<void> _submit() async {
     if (_isSubmitting) return;
-    final liveNote = widget.controller.state.findById(widget.note.id);
+    final targetFolderId = _selectedFolderId?.trim();
+    if (targetFolderId == null || targetFolderId.isEmpty) {
+      setState(() {
+        _errorText = 'Choose a destination folder.';
+      });
+      return;
+    }
+
+    if (widget.isDraft) {
+      if (widget.controller.getFolderById(targetFolderId) == null) {
+        setState(() {
+          _errorText = 'Selected folder is no longer available.';
+        });
+        return;
+      }
+      Navigator.of(context).pop(targetFolderId);
+      return;
+    }
+
+    final targetNote = widget.note!;
+    final liveNote = widget.controller.state.findById(targetNote.id);
     if (liveNote != null) {
       if (liveNote.isTrashed) {
         setState(() {
@@ -1776,13 +1841,6 @@ class _NoteMoveToFolderPickerState extends State<_NoteMoveToFolderPicker> {
         return;
       }
     }
-    final targetFolderId = _selectedFolderId?.trim();
-    if (targetFolderId == null || targetFolderId.isEmpty) {
-      setState(() {
-        _errorText = 'Choose a destination folder.';
-      });
-      return;
-    }
 
     setState(() {
       _isSubmitting = true;
@@ -1790,7 +1848,7 @@ class _NoteMoveToFolderPickerState extends State<_NoteMoveToFolderPicker> {
     });
 
     final res = await widget.controller.moveNoteBetweenFolders(
-      noteId: widget.note.id,
+      noteId: targetNote.id,
       targetFolderId: targetFolderId,
     );
     if (!mounted) return;
@@ -1814,13 +1872,18 @@ class _NoteMoveToFolderPickerState extends State<_NoteMoveToFolderPicker> {
         final textTheme = Theme.of(context).textTheme;
         final allFolders = widget.controller.state.folders;
         final flattenedEntries = NoteFolderTree.flattenTree(allFolders);
-        final currentNote =
-            widget.controller.state.findById(widget.note.id) ?? widget.note;
+        final NoteEntity? currentNote = widget.note == null
+            ? null
+            : (widget.controller.state.findById(widget.note!.id) ??
+                widget.note);
+        final rawCurrentFolderId =
+            currentNote?.folderId ?? widget.initialFolderId;
         final String? currentFolderId =
-            (currentNote.folderId?.trim().isEmpty ?? true)
+            (rawCurrentFolderId?.trim().isEmpty ?? true)
                 ? null
-                : currentNote.folderId!.trim();
-        final bool isBlockedLifecycle = !NoteDomainHelpers.isActive(currentNote);
+                : rawCurrentFolderId!.trim();
+        final bool isBlockedLifecycle =
+            currentNote != null && !NoteDomainHelpers.isActive(currentNote);
 
         final String currentLocationLabel;
         if (currentFolderId == null) {
@@ -1832,6 +1895,18 @@ class _NoteMoveToFolderPickerState extends State<_NoteMoveToFolderPicker> {
               ? 'Current location: ${path.map((f) => f.name).join(' / ')}'
               : 'Current location: Unassigned';
         }
+
+        final String displayNoteTitle;
+        if (currentNote != null) {
+          displayNoteTitle = currentNote.displayTitle;
+        } else {
+          final trimmedDraft = widget.draftTitle?.trim() ?? '';
+          displayNoteTitle = trimmedDraft.isEmpty ? 'Untitled draft' : trimmedDraft;
+        }
+        final String pickerHeading = widget.isDraft
+            ? 'Choose a folder for "$displayNoteTitle"'
+            : 'Choose a destination for "$displayNoteTitle"';
+        final String submitLabel = widget.isDraft ? 'Select' : 'Move';
 
         final Widget folderList = flattenedEntries.isEmpty
             ? const Padding(
@@ -1934,7 +2009,7 @@ class _NoteMoveToFolderPickerState extends State<_NoteMoveToFolderPicker> {
                       ],
                     ),
                     Text(
-                      'Choose a destination for "${currentNote.displayTitle}"',
+                      pickerHeading,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: textTheme.bodyMedium?.copyWith(
@@ -1975,7 +2050,7 @@ class _NoteMoveToFolderPickerState extends State<_NoteMoveToFolderPicker> {
                         Expanded(
                           child: DaywellButton(
                             key: NotesView.noteMoveSubmitKey,
-                            label: 'Move',
+                            label: submitLabel,
                             variant: DaywellButtonVariant.primary,
                             size: DaywellButtonSize.regular,
                             isLoading: _isSubmitting,
@@ -1997,7 +2072,7 @@ class _NoteMoveToFolderPickerState extends State<_NoteMoveToFolderPicker> {
 
         return AlertDialog(
           key: NotesView.noteMoveDialogKey,
-          title: const Text('Move to Folder'),
+          title: Text(widget.isDraft ? 'Select Folder' : 'Move to Folder'),
           content: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 420),
             child: SizedBox(
@@ -2007,7 +2082,7 @@ class _NoteMoveToFolderPickerState extends State<_NoteMoveToFolderPicker> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Text(
-                    'Choose a destination for "${currentNote.displayTitle}"',
+                    pickerHeading,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: textTheme.bodyMedium?.copyWith(
@@ -2047,7 +2122,7 @@ class _NoteMoveToFolderPickerState extends State<_NoteMoveToFolderPicker> {
             ),
             DaywellButton(
               key: NotesView.noteMoveSubmitKey,
-              label: 'Move',
+              label: submitLabel,
               variant: DaywellButtonVariant.primary,
               size: DaywellButtonSize.compact,
               isLoading: _isSubmitting,
@@ -2071,6 +2146,12 @@ class NotesView extends StatefulWidget {
       ValueKey<String>('notes_editor_overflow_menu');
   static const Key noteEditorMoveToFolderActionKey =
       ValueKey<String>('notes_editor_action_move_folder');
+  static const Key noteEditorArchiveActionKey =
+      ValueKey<String>('notes_editor_action_archive');
+  static const Key noteEditorTrashActionKey =
+      ValueKey<String>('notes_editor_action_trash');
+  static const Key noteEditorFolderChipKey =
+      ValueKey<String>('notes_editor_folder_chip');
   static const Key noteMoveDialogKey =
       ValueKey<String>('notes_move_note_dialog');
   static const Key noteMoveSheetKey =
@@ -2086,6 +2167,10 @@ class NotesView extends StatefulWidget {
       ValueKey<String>('notes_folder_breadcrumb_all');
   static const Key folderEmptyStateKey =
       ValueKey<String>('notes_folder_empty_state');
+  static const Key filtersButtonKey =
+      ValueKey<String>('notes_filters_btn');
+  static const Key filtersActiveCountKey =
+      ValueKey<String>('notes_filters_active_count');
 
   static Key noteCardActionsKey(String noteId) =>
       ValueKey<String>('notes_card_actions_$noteId');
@@ -2158,7 +2243,7 @@ class _NotesViewState extends State<NotesView> {
   int _selectionSwitchSeq = 0;
   Future<void> _selectionOperationQueue = Future<void>.value();
   bool _isWideLayout = false;
-  bool _isSidebarCollapsed = false;
+  bool? _userSidebarCollapsedOverride;
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   final GlobalKey<_NoteEditorSurfaceState> _editorSurfaceKey =
       GlobalKey<_NoteEditorSurfaceState>();
@@ -2390,7 +2475,27 @@ class _NotesViewState extends State<NotesView> {
       final previousSection = _sectionHistory.last;
       _isPoppingSection = true;
       try {
-        widget.effectiveController.setSectionFilter(previousSection);
+        final ctrl = widget.effectiveController;
+        switch (previousSection) {
+          case 'active':
+            ctrl.selectAllNotes();
+            break;
+          case 'favorites':
+            ctrl.selectFavorites();
+            break;
+          case 'recent':
+            ctrl.selectRecentlyOpened();
+            break;
+          case 'archive':
+            ctrl.selectArchive();
+            break;
+          case 'trash':
+            ctrl.selectTrash();
+            break;
+          default:
+            ctrl.setSectionFilter(previousSection);
+            break;
+        }
       } finally {
         _isPoppingSection = false;
       }
@@ -3154,6 +3259,44 @@ class _NotesViewState extends State<NotesView> {
     }());
   }
 
+  void _handleTogglePinFolderFromNav(
+    NotesController controller,
+    String folderId,
+  ) {
+    unawaited(() async {
+      final result = await controller.togglePinFolder(folderId);
+      if (!mounted) return;
+      if (!result.ok) {
+        final message = result.errorMessage;
+        if (message != null && message.trim().isNotEmpty) {
+          ScaffoldMessenger.of(context).clearSnackBars();
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(message)),
+          );
+        }
+      }
+    }());
+  }
+
+  void _handleUnpinFolderFromNav(
+    NotesController controller,
+    String folderId,
+  ) {
+    unawaited(() async {
+      final result = await controller.unpinFolder(folderId);
+      if (!mounted) return;
+      if (!result.ok) {
+        final message = result.errorMessage;
+        if (message != null && message.trim().isNotEmpty) {
+          ScaffoldMessenger.of(context).clearSnackBars();
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(message)),
+          );
+        }
+      }
+    }());
+  }
+
   void _handleNewNoteInFolder(
     NotesController controller,
     String folderId, {
@@ -3670,7 +3813,7 @@ class _NotesViewState extends State<NotesView> {
         actionLabel: 'Clear filters',
         onActionPressed: () {
           _searchController.clear();
-          controller.clearFilters();
+          controller.clearFilters(resetNavigation: false);
         },
       );
     }
@@ -3879,7 +4022,7 @@ class _NotesViewState extends State<NotesView> {
       case 'recent':
         return 'Recently Opened';
       case 'pinned':
-        return 'Pinned';
+        return 'Pinned Notes';
       case 'favorites':
         return 'Favorites';
       case 'archive':
@@ -3987,11 +4130,9 @@ class _NotesViewState extends State<NotesView> {
         final hasError = moduleState.errorMessage != null &&
             moduleState.errorMessage!.trim().isNotEmpty;
         final hasActiveFilters = moduleState.searchQuery.isNotEmpty ||
-            moduleState.selectedFolderId != null ||
             moduleState.categoryFilter != 'all' ||
             moduleState.tagFilter != 'all' ||
             moduleState.dateFilter != 'all' ||
-            moduleState.sectionFilter != 'active' ||
             moduleState.sortBy != 'recent';
         final List<NoteFolderEntity> selectedBreadcrumbs =
             moduleState.selectedFolder != null
@@ -4002,15 +4143,26 @@ class _NotesViewState extends State<NotesView> {
             : (moduleState.selectedFolder != null
                 ? moduleState.selectedFolder!.name
                 : _sectionDisplayLabel(moduleState.sectionFilter));
+        final String trimmedQuery = moduleState.searchQuery.trim();
+        final String? querySummary = trimmedQuery.isEmpty
+            ? null
+            : (trimmedQuery.length > 24
+                ? '${trimmedQuery.substring(0, 24)}…'
+                : trimmedQuery);
+        final bool includeSectionScopeInSummary =
+            moduleState.selectedFolder == null &&
+                moduleState.sectionFilter != 'active';
         final String? activeSummary = hasActiveFilters
-            ? '${notes.length} ${notes.length == 1 ? 'note' : 'notes'} · $destinationLabel'
+            ? '${notes.length} ${notes.length == 1 ? 'note' : 'notes'}'
+                '${includeSectionScopeInSummary ? ' · ${_sectionDisplayLabel(moduleState.sectionFilter)}' : ''}'
+                '${querySummary != null ? ' · "$querySummary"' : ''}'
                 '${moduleState.categoryFilter != 'all' ? ' · ${_formatFolderLabel(moduleState.categoryFilter)}' : ''}'
                 '${moduleState.tagFilter != 'all' ? ' · #${moduleState.tagFilter}' : ''}'
                 '${moduleState.dateFilter != 'all' ? ' · ${_dateFilterDisplayLabel(moduleState.dateFilter)}' : ''}'
                 '${moduleState.sortBy != 'recent' ? ' · ${_sortDisplayLabel(moduleState.sortBy)}' : ''}'
             : null;
-        final bool canManageSelectedFolder = moduleState.categoryFilter !=
-                'all' &&
+        final bool canManageSelectedFolder = !controller.hasFolderRepository &&
+            moduleState.categoryFilter != 'all' &&
             !NoteEntity.defaultCategories.contains(moduleState.categoryFilter);
         final NoteEntity? selectedWideNote = _selectedNoteId != null
             ? moduleState.findById(_selectedNoteId!)
@@ -4070,7 +4222,8 @@ class _NotesViewState extends State<NotesView> {
                     ],
                   ),
                 ),
-              if (selectedBreadcrumbs.isNotEmpty)
+              if (moduleState.sectionFilter == 'active' &&
+                  selectedBreadcrumbs.isNotEmpty)
                 _FolderBreadcrumbBar(
                   breadcrumbs: selectedBreadcrumbs,
                   isCompact: !isWide,
@@ -4087,163 +4240,249 @@ class _NotesViewState extends State<NotesView> {
                         moduleState.categoryFilter == 'all',
                   ),
                 ),
-              DaywellSearchFilterBar(
-                searchController: _searchController,
-                searchHintText: 'Search notes, tags, or folders...',
-                searchSemanticLabel: 'Search notes, tags, or folders',
-                onSearchChanged: (value) {
-                  final wideSurface = _editorSurfaceKey.currentState;
-                  if (_isWideLayout &&
-                      wideSurface != null &&
-                      wideSurface.hasPendingChanges &&
-                      !wideSurface.isNewBlankDraft) {
-                    unawaited(wideSurface.flushPendingSaves());
-                  }
-                  controller.setSearchQuery(value);
-                },
-                onSearchCleared: () {
-                  _searchController.clear();
-                  controller.setSearchQuery('');
-                },
-                hasActiveFilters: hasActiveFilters,
-                activeSummary: activeSummary,
-                onClearFilters: () {
-                  _searchController.clear();
-                  controller.clearFilters();
-                },
-                showBottomDivider: false,
-                padding: const EdgeInsets.fromLTRB(
-                  SharedDesignTokens.spacingMd,
-                  SharedDesignTokens.spacingSm,
-                  SharedDesignTokens.spacingMd,
-                  SharedDesignTokens.spacingXs,
-                ),
-              ),
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: SharedDesignTokens.spacingMd,
-                  vertical: SharedDesignTokens.spacingXs,
-                ),
-                child: Row(
-                  children: [
-                    for (final sec in inlineSidebarVisible
-                        ? const [
-                            ('pinned', 'Pinned'),
-                            ('archive', 'Archive'),
-                            ('trash', 'Trash'),
-                          ]
-                        : const [
-                            ('active', 'All Notes'),
-                            ('pinned', 'Pinned'),
-                            ('favorites', 'Favorites'),
-                            ('archive', 'Archive'),
-                            ('trash', 'Trash'),
-                          ]) ...[
-                      ChoiceChip(
-                        visualDensity: VisualDensity.compact,
-                        label: Text(
-                          sec.$2,
-                          style: DaywellTypography.label(
-                            color: moduleState.sectionFilter == sec.$1
-                                ? colorScheme.onPrimaryContainer
-                                : semantic.textSecondary,
-                          ),
-                        ),
-                        selected: moduleState.sectionFilter == sec.$1,
-                        onSelected: (_) {
-                          _navigateWorkspaceDestination(() {
-                            if (sec.$1 == 'active') {
-                              controller.selectAllNotes();
-                            } else if (sec.$1 == 'favorites') {
-                              controller.selectFavorites();
-                            } else {
-                              controller.setSectionFilter(sec.$1);
-                            }
-                          });
-                        },
-                      ),
-                      const SizedBox(width: SharedDesignTokens.spacingSm),
-                    ],
-                  ],
-                ),
-              ),
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.fromLTRB(
-                  SharedDesignTokens.spacingMd,
-                  0,
-                  SharedDesignTokens.spacingMd,
-                  SharedDesignTokens.spacingSm,
-                ),
-                child: Row(
-                  children: [
-                    for (final cat in categoryChips) ...[
-                      FilterChip(
-                        visualDensity: VisualDensity.compact,
-                        label: Text(
-                          _formatFolderLabel(cat),
+              Builder(
+                builder: (_) {
+                  final int activeSecondaryFilterCount =
+                      (moduleState.tagFilter != 'all' ? 1 : 0) +
+                          (moduleState.dateFilter != 'all' ? 1 : 0);
+                  final bool isFiltersSelected =
+                      _showSecondaryFilters || activeSecondaryFilterCount > 0;
+                  final Widget filtersChip = FilterChip(
+                    key: NotesView.filtersButtonKey,
+                    materialTapTargetSize: MaterialTapTargetSize.padded,
+                    showCheckmark: false,
+                    tooltip: activeSecondaryFilterCount > 0
+                        ? 'Filters ($activeSecondaryFilterCount active)'
+                        : 'Filters',
+                    avatar: Icon(
+                      Icons.tune_rounded,
+                      size: DaywellIconSize.xs,
+                      color: isFiltersSelected
+                          ? colorScheme.onPrimaryContainer
+                          : semantic.textSecondary,
+                    ),
+                    label: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          'Filters',
                           style: DaywellTypography.caption(
-                            color: moduleState.categoryFilter == cat
+                            color: isFiltersSelected
                                 ? colorScheme.onPrimaryContainer
                                 : semantic.textSecondary,
+                          ).copyWith(fontWeight: FontWeight.w600),
+                        ),
+                        if (activeSecondaryFilterCount > 0) ...[
+                          const SizedBox(width: SharedDesignTokens.spacingXs),
+                          Container(
+                            key: NotesView.filtersActiveCountKey,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 5.0,
+                              vertical: 1.0,
+                            ),
+                            decoration: BoxDecoration(
+                              color: colorScheme.primary.withValues(alpha: 0.16),
+                              borderRadius: BorderRadius.circular(
+                                SharedDesignTokens.radiusFull,
+                              ),
+                            ),
+                            child: Text(
+                              '$activeSecondaryFilterCount',
+                              style: DaywellTypography.caption(
+                                color: colorScheme.onPrimaryContainer,
+                              ).copyWith(fontWeight: FontWeight.w700),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                    selected: isFiltersSelected,
+                    onSelected: (selected) => setState(
+                      () => _showSecondaryFilters = selected,
+                    ),
+                  );
+                  final List<(String, String)> sectionChips =
+                      controller.hasFolderRepository
+                          ? const <(String, String)>[
+                              ('pinned', 'Pinned Notes'),
+                              ('archive', 'Archive'),
+                              ('trash', 'Trash'),
+                            ]
+                          : (inlineSidebarVisible
+                              ? const <(String, String)>[
+                                  ('pinned', 'Pinned Notes'),
+                                  ('archive', 'Archive'),
+                                  ('trash', 'Trash'),
+                                ]
+                              : const <(String, String)>[
+                                  ('active', 'All Notes'),
+                                  ('pinned', 'Pinned Notes'),
+                                  ('favorites', 'Favorites'),
+                                  ('archive', 'Archive'),
+                                  ('trash', 'Trash'),
+                                ]);
+                  return Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      DaywellSearchFilterBar(
+                        searchController: _searchController,
+                        searchHintText: 'Search notes, tags, or folders...',
+                        searchSemanticLabel: 'Search notes, tags, or folders',
+                        onSearchChanged: (value) {
+                          final wideSurface = _editorSurfaceKey.currentState;
+                          if (_isWideLayout &&
+                              wideSurface != null &&
+                              wideSurface.hasPendingChanges &&
+                              !wideSurface.isNewBlankDraft) {
+                            unawaited(wideSurface.flushPendingSaves());
+                          }
+                          controller.setSearchQuery(value);
+                        },
+                        onSearchCleared: () {
+                          _searchController.clear();
+                          controller.setSearchQuery('');
+                        },
+                        trailingAction: filtersChip,
+                        hasActiveFilters: hasActiveFilters,
+                        activeSummary: activeSummary,
+                        onClearFilters: () {
+                          _searchController.clear();
+                          controller.clearFilters(resetNavigation: false);
+                        },
+                        showBottomDivider: false,
+                        padding: const EdgeInsets.fromLTRB(
+                          SharedDesignTokens.spacingMd,
+                          SharedDesignTokens.spacingSm,
+                          SharedDesignTokens.spacingMd,
+                          SharedDesignTokens.spacingXs,
+                        ),
+                      ),
+                      SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        padding: EdgeInsets.fromLTRB(
+                          SharedDesignTokens.spacingMd,
+                          SharedDesignTokens.spacingXs,
+                          SharedDesignTokens.spacingMd,
+                          controller.hasFolderRepository
+                              ? SharedDesignTokens.spacingSm
+                              : SharedDesignTokens.spacingXs,
+                        ),
+                        child: Row(
+                          children: [
+                            for (int i = 0; i < sectionChips.length; i++) ...[
+                              if (i > 0)
+                                const SizedBox(
+                                  width: SharedDesignTokens.spacingSm,
+                                ),
+                              Builder(
+                                builder: (_) {
+                                  final sec = sectionChips[i];
+                                  final bool isSelected =
+                                      moduleState.sectionFilter == sec.$1;
+                                  return ChoiceChip(
+                                    materialTapTargetSize:
+                                        MaterialTapTargetSize.padded,
+                                    visualDensity: VisualDensity.compact,
+                                    showCheckmark: sec.$1 != 'pinned',
+                                    avatar: sec.$1 == 'pinned'
+                                        ? Icon(
+                                            isSelected
+                                                ? Icons.push_pin_rounded
+                                                : Icons.push_pin_outlined,
+                                            size: DaywellIconSize.xs,
+                                            color: isSelected
+                                                ? colorScheme.onPrimaryContainer
+                                                : semantic.textSecondary,
+                                          )
+                                        : null,
+                                    label: Text(
+                                      sec.$2,
+                                      style: DaywellTypography.label(
+                                        color: isSelected
+                                            ? colorScheme.onPrimaryContainer
+                                            : semantic.textSecondary,
+                                      ),
+                                    ),
+                                    selected: isSelected,
+                                    onSelected: (_) {
+                                      _navigateWorkspaceDestination(() {
+                                        if (sec.$1 == 'active') {
+                                          controller.selectAllNotes();
+                                        } else if (sec.$1 == 'favorites') {
+                                          controller.selectFavorites();
+                                        } else if (sec.$1 == 'archive') {
+                                          controller.selectArchive();
+                                        } else if (sec.$1 == 'trash') {
+                                          controller.selectTrash();
+                                        } else {
+                                          controller.setSectionFilter(sec.$1);
+                                        }
+                                      });
+                                    },
+                                  );
+                                },
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                      if (!controller.hasFolderRepository)
+                        SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          padding: const EdgeInsets.fromLTRB(
+                            SharedDesignTokens.spacingMd,
+                            0,
+                            SharedDesignTokens.spacingMd,
+                            SharedDesignTokens.spacingSm,
+                          ),
+                          child: Row(
+                            children: [
+                              for (final cat in categoryChips) ...[
+                                FilterChip(
+                                  visualDensity: VisualDensity.compact,
+                                  label: Text(
+                                    _formatFolderLabel(cat),
+                                    style: DaywellTypography.caption(
+                                      color: moduleState.categoryFilter == cat
+                                          ? colorScheme.onPrimaryContainer
+                                          : semantic.textSecondary,
+                                    ),
+                                  ),
+                                  selected: moduleState.categoryFilter == cat,
+                                  onSelected: (_) => controller.setCategoryFilter(
+                                    moduleState.categoryFilter == cat &&
+                                            cat != 'all'
+                                        ? 'all'
+                                        : cat,
+                                  ),
+                                ),
+                                const SizedBox(
+                                  width: SharedDesignTokens.spacingSm,
+                                ),
+                              ],
+                              ActionChip(
+                                visualDensity: VisualDensity.compact,
+                                avatar: Icon(
+                                  Icons.create_new_folder_outlined,
+                                  size: DaywellIconSize.xs,
+                                  color: colorScheme.primary,
+                                ),
+                                label: Text(
+                                  'New Folder',
+                                  style: DaywellTypography.caption(
+                                    color: colorScheme.primary,
+                                  ).copyWith(fontWeight: FontWeight.w600),
+                                ),
+                                onPressed: () =>
+                                    _handleCreateFolderFromList(controller),
+                              ),
+                            ],
                           ),
                         ),
-                        selected: moduleState.categoryFilter == cat,
-                        onSelected: (_) => controller.setCategoryFilter(
-                          moduleState.categoryFilter == cat && cat != 'all'
-                              ? 'all'
-                              : cat,
-                        ),
-                      ),
-                      const SizedBox(width: SharedDesignTokens.spacingSm),
                     ],
-                    ActionChip(
-                      visualDensity: VisualDensity.compact,
-                      avatar: Icon(
-                        Icons.create_new_folder_outlined,
-                        size: DaywellIconSize.xs,
-                        color: colorScheme.primary,
-                      ),
-                      label: Text(
-                        'New Folder',
-                        style: DaywellTypography.caption(
-                          color: colorScheme.primary,
-                        ).copyWith(fontWeight: FontWeight.w600),
-                      ),
-                      onPressed: () => _handleCreateFolderFromList(controller),
-                    ),
-                    const SizedBox(width: SharedDesignTokens.spacingSm),
-                    FilterChip(
-                      visualDensity: VisualDensity.compact,
-                      avatar: Icon(
-                        Icons.tune_rounded,
-                        size: DaywellIconSize.xs,
-                        color: (_showSecondaryFilters ||
-                                moduleState.tagFilter != 'all' ||
-                                moduleState.dateFilter != 'all')
-                            ? colorScheme.onPrimaryContainer
-                            : semantic.textSecondary,
-                      ),
-                      label: Text(
-                        'Filters',
-                        style: DaywellTypography.caption(
-                          color: (_showSecondaryFilters ||
-                                  moduleState.tagFilter != 'all' ||
-                                  moduleState.dateFilter != 'all')
-                              ? colorScheme.onPrimaryContainer
-                              : semantic.textSecondary,
-                        ).copyWith(fontWeight: FontWeight.w600),
-                      ),
-                      selected: _showSecondaryFilters ||
-                          moduleState.tagFilter != 'all' ||
-                          moduleState.dateFilter != 'all',
-                      onSelected: (selected) => setState(
-                        () => _showSecondaryFilters = selected,
-                      ),
-                    ),
-                  ],
-                ),
+                  );
+                },
               ),
               if (canManageSelectedFolder)
                 Padding(
@@ -4560,8 +4799,12 @@ class _NotesViewState extends State<NotesView> {
             final double viewportWidth = viewportConstraints.maxWidth;
             final bool supportsInlineSidebar =
                 viewportWidth >= SharedDesignTokens.breakpointMedium;
+            final bool defaultSidebarCollapsed = supportsInlineSidebar &&
+                viewportWidth < SharedDesignTokens.breakpointExpanded;
+            final bool isSidebarCollapsed =
+                _userSidebarCollapsedOverride ?? defaultSidebarCollapsed;
             final bool showInlineSidebar =
-                supportsInlineSidebar && !_isSidebarCollapsed;
+                supportsInlineSidebar && !isSidebarCollapsed;
             final bool isWide =
                 viewportWidth >= SharedDesignTokens.breakpointExpanded;
             _isWideLayout = isWide;
@@ -4594,6 +4837,20 @@ class _NotesViewState extends State<NotesView> {
                       moduleState.sectionFilter == 'recent' &&
                       moduleState.categoryFilter == 'all',
                 ),
+                onSelectArchive: () => _navigateWorkspaceDestination(
+                  controller.selectArchive,
+                  closeDrawer: isDrawer,
+                  isAlreadyActive: moduleState.selectedFolderId == null &&
+                      moduleState.sectionFilter == 'archive' &&
+                      moduleState.categoryFilter == 'all',
+                ),
+                onSelectTrash: () => _navigateWorkspaceDestination(
+                  controller.selectTrash,
+                  closeDrawer: isDrawer,
+                  isAlreadyActive: moduleState.selectedFolderId == null &&
+                      moduleState.sectionFilter == 'trash' &&
+                      moduleState.categoryFilter == 'all',
+                ),
                 onSelectFolder: (folderId) => _navigateWorkspaceDestination(
                   () => controller.selectFolderDestination(folderId),
                   closeDrawer: isDrawer,
@@ -4602,6 +4859,14 @@ class _NotesViewState extends State<NotesView> {
                       moduleState.categoryFilter == 'all',
                 ),
                 onToggleFolderExpanded: controller.toggleFolderExpanded,
+                onTogglePinFolder: hasFolders
+                    ? (folderId) =>
+                        _handleTogglePinFolderFromNav(controller, folderId)
+                    : null,
+                onUnpinFolder: hasFolders
+                    ? (folderId) =>
+                        _handleUnpinFolderFromNav(controller, folderId)
+                    : null,
                 onCreateRootFolder: hasFolders
                     ? () => _handleCreateRootFolderFromNav(controller)
                     : null,
@@ -4631,14 +4896,21 @@ class _NotesViewState extends State<NotesView> {
               );
             }
 
+            final double effectiveMasterHostWidth = showInlineSidebar
+                ? viewportWidth
+                : viewportWidth
+                    .clamp(0.0, SharedDesignTokens.breakpointMaxWideWidth)
+                    .toDouble();
             final double wideMasterWidth = showInlineSidebar
-                ? ((viewportWidth -
+                ? ((effectiveMasterHostWidth -
                             NotesWorkspaceNavPanel.sidebarWidth -
                             1.0) *
-                        0.44)
+                        0.36)
                     .clamp(240.0, 340.0)
                     .toDouble()
-                : (viewportWidth * 0.36).clamp(320.0, 380.0).toDouble();
+                : (effectiveMasterHostWidth * 0.34)
+                    .clamp(280.0, 360.0)
+                    .toDouble();
 
             final Widget notesContent = isWide
                 ? Row(
@@ -4702,7 +4974,7 @@ class _NotesViewState extends State<NotesView> {
                   onPressed: () {
                     if (supportsInlineSidebar) {
                       setState(() {
-                        _isSidebarCollapsed = !_isSidebarCollapsed;
+                        _userSidebarCollapsedOverride = !isSidebarCollapsed;
                       });
                     } else {
                       _scaffoldKey.currentState?.openDrawer();
@@ -6422,22 +6694,86 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
     await widget.controller.toggleFavorite(_noteId!);
   }
 
-  Future<void> _handleEmbeddedToggleArchive() async {
+  Future<void> _handleToggleArchiveFromEditor() async {
     final ok = await _flushPendingSaves();
     if (!ok || _noteId == null || !mounted || _isDisposed) return;
     final id = _noteId!;
     await widget.controller.toggleArchive(id);
     if (!mounted || _isDisposed) return;
-    widget.onNoteArchivedToggled?.call(id);
+    if (widget.onNoteArchivedToggled != null) {
+      widget.onNoteArchivedToggled!(id);
+      return;
+    }
+    final updated = widget.controller.state.findById(id);
+    if (updated != null) {
+      final messenger = ScaffoldMessenger.maybeOf(context);
+      messenger?.clearSnackBars();
+      messenger?.showSnackBar(
+        SnackBar(
+          content: Text(
+            updated.isArchived
+                ? 'Note moved to archive'
+                : 'Note restored from archive',
+          ),
+          action: SnackBarAction(
+            label: 'Undo',
+            onPressed: () => unawaited(widget.controller.toggleArchive(id)),
+          ),
+          duration: const Duration(seconds: 4),
+        ),
+      );
+    }
   }
 
-  Future<void> _handleEmbeddedMoveToTrash() async {
+  Future<void> _handleMoveToTrashFromEditor({
+    required bool requireConfirmation,
+  }) async {
+    if (_noteId == null || !mounted || _isDisposed) return;
+    if (requireConfirmation) {
+      final existingTitle = _titleController.text.trim();
+      final fallbackTitle =
+          widget.controller.state.findById(_noteId!)?.displayTitle ??
+              'Untitled note';
+      final displayTitle =
+          existingTitle.isEmpty ? fallbackTitle : existingTitle;
+      final confirmed = await DaywellConfirmationDialog.show(
+        context,
+        title: 'Move to Trash?',
+        message:
+            'Move "$displayTitle" to Trash? You can restore it from Trash later.',
+        cancelLabel: 'Cancel',
+        confirmLabel: 'Move to Trash',
+        isDestructive: true,
+        icon: Icons.delete_outline_rounded,
+      );
+      if (!confirmed || !mounted || _isDisposed) return;
+    }
     final ok = await _flushPendingSaves();
     if (!ok || _noteId == null || !mounted || _isDisposed) return;
     final id = _noteId!;
+    final messenger = ScaffoldMessenger.maybeOf(context);
     await widget.controller.deleteNote(id);
     if (!mounted || _isDisposed) return;
-    widget.onNoteMovedToTrash?.call(id);
+    if (widget.onNoteMovedToTrash != null) {
+      widget.onNoteMovedToTrash!(id);
+      return;
+    }
+    messenger?.clearSnackBars();
+    messenger?.showSnackBar(
+      SnackBar(
+        content: const Text('Moved note to Trash'),
+        action: SnackBarAction(
+          label: 'Undo',
+          onPressed: () => unawaited(widget.controller.restoreFromTrash(id)),
+        ),
+        duration: const Duration(seconds: 4),
+      ),
+    );
+    final route = ModalRoute.of(context);
+    if (route == null || route.isCurrent) {
+      _hasPopped = true;
+      Navigator.of(context).pop();
+    }
   }
 
   Future<void> _handleExportAndShareMarkdown() async {
@@ -7376,8 +7712,76 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
   }
 
   Future<void> _handleMoveToFolderFromEditor() async {
+    if (!widget.controller.hasFolderRepository) return;
     final activeNoteId = _noteId;
-    if (activeNoteId == null || !widget.controller.hasFolderRepository) return;
+    if (activeNoteId == null) {
+      final chosenFolderId = await _showNoteDraftFolderPicker(
+        context,
+        widget.controller,
+        initialFolderId: _folderId,
+        draftTitle: _titleController.text,
+      );
+      if (chosenFolderId == null || !mounted || _isDisposed) return;
+      final normalizedChosen = _normalizeOptionalFolderId(chosenFolderId);
+      if (normalizedChosen == null) return;
+
+      // If autosave persisted the draft while the picker was open, move the
+      // saved note cleanly instead of mutating draft-only state.
+      final liveCreatedId = _noteId;
+      if (liveCreatedId != null) {
+        final moved = await widget.controller.moveNoteBetweenFolders(
+          noteId: liveCreatedId,
+          targetFolderId: normalizedChosen,
+        );
+        if (!mounted || _isDisposed) return;
+        if (moved.saved && moved.note != null) {
+          setState(() {
+            _folderId = _normalizeOptionalFolderId(moved.note!.folderId);
+          });
+          if (!_hasPendingChanges && _lastPersistedSignature != null) {
+            _lastPersistedSignature = _buildSnapshotContentSignature(
+              title: _titleController.text,
+              content: _currentBodyDocumentJson,
+              category: _category,
+              folderId: _folderId,
+              tags: _tags,
+              projectId: _projectId,
+              linkedModule: _linkedModule,
+              linkedId: _linkedId,
+            );
+          }
+          final destName = widget.controller.getFolderById(normalizedChosen)?.name;
+          ScaffoldMessenger.of(context).clearSnackBars();
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                destName != null ? 'Moved to "$destName"' : 'Moved note to folder',
+              ),
+            ),
+          );
+        }
+        return;
+      }
+
+      setState(() {
+        _folderId = normalizedChosen;
+        _category = _resolveInitialCategoryForDraft(_folderId, _category);
+      });
+      if (!isNewBlankDraft) {
+        _markDirty();
+      }
+      final destName = widget.controller.getFolderById(normalizedChosen)?.name;
+      ScaffoldMessenger.of(context).clearSnackBars();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            destName != null ? 'Folder set to "$destName"' : 'Folder selected',
+          ),
+        ),
+      );
+      return;
+    }
+
     final latest = widget.controller.state.findById(activeNoteId);
     if (latest == null) {
       if (!mounted || _isDisposed) return;
@@ -7664,8 +8068,9 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
   Widget _buildEditorFolderChip(
     List<String> dropdownCategories,
     DaywellSemanticColors semantic,
-    ColorScheme colorScheme,
-  ) {
+    ColorScheme colorScheme, {
+    required double maxWidth,
+  }) {
     final NoteEntity? liveNote =
         _noteId != null ? widget.controller.state.findById(_noteId!) : null;
     final String? activeFolderId = _noteId != null
@@ -7674,38 +8079,88 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
     final NoteFolderEntity? nestedFolder = activeFolderId != null
         ? widget.controller.state.findFolderById(activeFolderId)
         : null;
-    if (widget.controller.hasFolderRepository && nestedFolder != null) {
-      return Container(
-        padding: const EdgeInsets.symmetric(
-          horizontal: SharedDesignTokens.spacingCompact,
-          vertical: SharedDesignTokens.spacingXs,
-        ),
-        decoration: BoxDecoration(
-          color: semantic.surfaceSubtle,
-          borderRadius: BorderRadius.circular(
-            SharedDesignTokens.radiusSm,
-          ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Icons.folder_outlined,
-              size: DaywellIconSize.xs,
-              color: colorScheme.primary,
-            ),
-            const SizedBox(width: SharedDesignTokens.spacingXs),
-            Flexible(
-              child: Text(
-                nestedFolder.name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: DaywellTypography.label(
-                  color: semantic.textSecondary,
+    if (widget.controller.hasFolderRepository) {
+      final List<NoteFolderEntity> breadcrumbs = nestedFolder != null
+          ? widget.controller.state.folderBreadcrumbs(nestedFolder.id)
+          : const <NoteFolderEntity>[];
+      final String folderLabel = breadcrumbs.isNotEmpty
+          ? breadcrumbs.map((NoteFolderEntity f) => f.name).join(' / ')
+          : (nestedFolder?.name ?? 'Choose folder');
+      final BorderRadius chipRadius = BorderRadius.circular(
+        SharedDesignTokens.radiusSm,
+      );
+      final String semanticText =
+          'Folder: $folderLabel. Move to folder';
+      return ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: maxWidth),
+        child: Semantics(
+          container: true,
+          button: true,
+          label: semanticText,
+          onTap: () => unawaited(_handleMoveToFolderFromEditor()),
+          excludeSemantics: true,
+          child: Tooltip(
+            message: 'Folder: $folderLabel',
+            child: Material(
+              type: MaterialType.transparency,
+              child: InkWell(
+                key: NotesView.noteEditorFolderChipKey,
+                borderRadius: chipRadius,
+                onTap: () => unawaited(_handleMoveToFolderFromEditor()),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(
+                    minWidth: 48.0,
+                    minHeight: 48.0,
+                  ),
+                  child: Center(
+                    widthFactor: 1.0,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: SharedDesignTokens.spacingCompact,
+                        vertical: 6.0,
+                      ),
+                      decoration: BoxDecoration(
+                        color: semantic.surfaceSubtle,
+                        borderRadius: chipRadius,
+                        border: Border.all(color: semantic.divider),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.folder_outlined,
+                            size: DaywellIconSize.xs,
+                            color: colorScheme.primary,
+                          ),
+                          const SizedBox(
+                            width: SharedDesignTokens.spacingXs,
+                          ),
+                          Flexible(
+                            child: Text(
+                              folderLabel,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: DaywellTypography.label(
+                                color: semantic.textPrimary,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(
+                            width: SharedDesignTokens.spacingXs,
+                          ),
+                          Icon(
+                            Icons.unfold_more_rounded,
+                            size: DaywellIconSize.xs,
+                            color: semantic.textSecondary,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 ),
               ),
             ),
-          ],
+          ),
         ),
       );
     }
@@ -7943,6 +8398,15 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
 
         final bool isArchivedNote = currentNote?.isArchived ?? false;
         final bool isTrashedNote = currentNote?.isTrashed ?? false;
+        final bool canMoveFolderInOverflow =
+            widget.controller.hasFolderRepository &&
+                _noteId != null &&
+                currentNote != null &&
+                NoteDomainHelpers.isActive(currentNote);
+        final bool showNarrowLifecycleInOverflow = !widget.isEmbedded &&
+            _noteId != null &&
+            currentNote != null &&
+            !isTrashedNote;
         final List<Widget> editorActionButtons = [
           if (_noteId != null) ...[
             DaywellIconButton(
@@ -7966,13 +8430,15 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
                     : Icons.archive_outlined,
                 isSelected: isArchivedNote,
                 tooltip: isArchivedNote ? 'Unarchive note' : 'Archive note',
-                onPressed: () => unawaited(_handleEmbeddedToggleArchive()),
+                onPressed: () => unawaited(_handleToggleArchiveFromEditor()),
               ),
               DaywellIconButton(
                 icon: Icons.delete_outline_rounded,
                 foregroundColor: colorScheme.error,
                 tooltip: 'Move to Trash',
-                onPressed: () => unawaited(_handleEmbeddedMoveToTrash()),
+                onPressed: () => unawaited(
+                  _handleMoveToTrashFromEditor(requireConfirmation: false),
+                ),
               ),
             ],
           ],
@@ -7998,36 +8464,84 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
               );
             },
           ),
-          if (widget.controller.hasFolderRepository &&
-              _noteId != null &&
-              currentNote != null &&
-              NoteDomainHelpers.isActive(currentNote))
+          if (canMoveFolderInOverflow || showNarrowLifecycleInOverflow)
             PopupMenuButton<String>(
               key: NotesView.noteEditorOverflowMenuKey,
               tooltip: 'Note options',
               onSelected: (value) {
                 if (value == 'move_folder') {
                   unawaited(_handleMoveToFolderFromEditor());
+                } else if (value == 'archive') {
+                  unawaited(_handleToggleArchiveFromEditor());
+                } else if (value == 'trash') {
+                  unawaited(
+                    _handleMoveToTrashFromEditor(requireConfirmation: true),
+                  );
                 }
               },
               itemBuilder: (_) => <PopupMenuEntry<String>>[
-                PopupMenuItem<String>(
-                  key: NotesView.noteEditorMoveToFolderActionKey,
-                  value: 'move_folder',
-                  height: 48.0,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.drive_file_move_outlined,
-                        size: DaywellIconSize.sm,
-                        color: semantic.textSecondary,
-                      ),
-                      const SizedBox(width: SharedDesignTokens.spacingSm),
-                      const Text('Move to Folder'),
-                    ],
+                if (canMoveFolderInOverflow)
+                  PopupMenuItem<String>(
+                    key: NotesView.noteEditorMoveToFolderActionKey,
+                    value: 'move_folder',
+                    height: 48.0,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.drive_file_move_outlined,
+                          size: DaywellIconSize.sm,
+                          color: semantic.textSecondary,
+                        ),
+                        const SizedBox(width: SharedDesignTokens.spacingSm),
+                        const Text('Move to Folder'),
+                      ],
+                    ),
                   ),
-                ),
+                if (showNarrowLifecycleInOverflow) ...[
+                  PopupMenuItem<String>(
+                    key: NotesView.noteEditorArchiveActionKey,
+                    value: 'archive',
+                    height: 48.0,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          isArchivedNote
+                              ? Icons.unarchive_outlined
+                              : Icons.archive_outlined,
+                          size: DaywellIconSize.sm,
+                          color: semantic.textSecondary,
+                        ),
+                        const SizedBox(width: SharedDesignTokens.spacingSm),
+                        Text(
+                          isArchivedNote ? 'Unarchive note' : 'Archive note',
+                        ),
+                      ],
+                    ),
+                  ),
+                  const PopupMenuDivider(),
+                  PopupMenuItem<String>(
+                    key: NotesView.noteEditorTrashActionKey,
+                    value: 'trash',
+                    height: 48.0,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.delete_outline_rounded,
+                          size: DaywellIconSize.sm,
+                          color: colorScheme.error,
+                        ),
+                        const SizedBox(width: SharedDesignTokens.spacingSm),
+                        Text(
+                          'Move to Trash',
+                          style: TextStyle(color: colorScheme.error),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ],
               child: SizedBox(
                 width: 48.0,
@@ -8070,15 +8584,31 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
                   child: Row(
                     children: [
                       Expanded(
-                        child: Text(
-                          _isEditingBody
-                              ? 'Editing Rich Text'
-                              : 'Tap text to edit',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: DaywellTypography.caption(
-                            color: semantic.textMuted,
-                          ),
+                        child: Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                _isEditingBody
+                                    ? 'Editing Rich Text'
+                                    : 'Tap text to edit',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: DaywellTypography.caption(
+                                  color: semantic.textMuted,
+                                ),
+                              ),
+                            ),
+                            if (!widget.isEmbedded && isArchivedNote) ...[
+                              const SizedBox(
+                                width: SharedDesignTokens.spacingSm,
+                              ),
+                              const DaywellStatusBadge(
+                                label: 'Archived',
+                                tone: DaywellStatusTone.warning,
+                                showIcon: false,
+                              ),
+                            ],
+                          ],
                         ),
                       ),
                       if (_isEditingBody)
@@ -8272,6 +8802,20 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
                                             dropdownCategories,
                                             semantic,
                                             colorScheme,
+                                            maxWidth: ((viewportConstraints
+                                                            .hasBoundedWidth
+                                                        ? viewportConstraints
+                                                            .maxWidth
+                                                        : MediaQuery.sizeOf(
+                                                                context)
+                                                            .width) -
+                                                    editorHorizGutter * 2)
+                                                .clamp(
+                                                  140.0,
+                                                  SharedDesignTokens
+                                                      .breakpointMaxContentWidth,
+                                                )
+                                                .toDouble(),
                                           ),
                                           for (final t in _tags)
                                             _buildEditorTagChip(t, semantic),

@@ -9,6 +9,7 @@ class NotesModuleState {
   final List<NoteFolderEntity> folders;
   final List<String> customFolders;
   final List<String> recentlyOpenedNoteIds;
+  final List<String> pinnedFolderIds;
 
   // Presentation / Filter State
   final String searchQuery;
@@ -32,6 +33,7 @@ class NotesModuleState {
     this.folders = const [],
     this.customFolders = const [],
     this.recentlyOpenedNoteIds = const [],
+    this.pinnedFolderIds = const [],
     this.searchQuery = '',
     this.categoryFilter = 'all',
     this.selectedFolderId,
@@ -51,6 +53,7 @@ class NotesModuleState {
     List<NoteFolderEntity>? folders,
     List<String>? customFolders,
     List<String>? recentlyOpenedNoteIds,
+    List<String>? pinnedFolderIds,
     String? searchQuery,
     String? categoryFilter,
     String? selectedFolderId,
@@ -72,6 +75,7 @@ class NotesModuleState {
       customFolders: customFolders ?? this.customFolders,
       recentlyOpenedNoteIds:
           recentlyOpenedNoteIds ?? this.recentlyOpenedNoteIds,
+      pinnedFolderIds: pinnedFolderIds ?? this.pinnedFolderIds,
       searchQuery: searchQuery ?? this.searchQuery,
       categoryFilter: categoryFilter ?? this.categoryFilter,
       selectedFolderId: clearSelectedFolder
@@ -131,6 +135,32 @@ class NotesModuleState {
 
   NoteFolderEntity? get selectedFolder =>
       selectedFolderId == null ? null : findFolderById(selectedFolderId!);
+
+  bool isFolderPinned(String folderId) {
+    final cleanId = folderId.trim();
+    if (cleanId.isEmpty) return false;
+    return pinnedFolderIds.contains(cleanId);
+  }
+
+  /// Resolves device-local pinned folder IDs in pin order against loaded folders.
+  List<NoteFolderEntity> get pinnedFolders {
+    if (pinnedFolderIds.isEmpty || folders.isEmpty) {
+      return const <NoteFolderEntity>[];
+    }
+    final byId = <String, NoteFolderEntity>{
+      for (final folder in folders) folder.id: folder,
+    };
+    final ordered = <NoteFolderEntity>[];
+    final seen = <String>{};
+    for (final rawId in pinnedFolderIds) {
+      final id = rawId.trim();
+      if (id.isEmpty || !seen.add(id)) continue;
+      final folder = byId[id];
+      if (folder == null) continue;
+      ordered.add(folder);
+    }
+    return List<NoteFolderEntity>.unmodifiable(ordered);
+  }
 
   bool isFolderExpanded(String folderId) {
     final cleanId = folderId.trim();

@@ -411,7 +411,7 @@ void main() {
         expect(controller.state.searchQuery, '');
 
         // Switch to Trash -> shows warning banner + confirmation dialog on Empty Trash
-        await tester.tap(find.text('Trash'));
+        await tester.tap(find.widgetWithText(ChoiceChip, 'Trash'));
         await tester.pumpAndSettle();
         expect(find.byType(DaywellStatusBanner), findsOneWidget);
         expect(find.text('Empty Trash'), findsOneWidget);

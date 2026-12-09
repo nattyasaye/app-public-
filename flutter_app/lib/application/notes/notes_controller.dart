@@ -20,7 +20,10 @@ class NotesController extends ChangeNotifier {
 
   static const String customFoldersSettingKey = 'notes_custom_folders';
   static const String recentOpenedIdsCacheKey = 'local_cache_notes_recent_ids';
+  static const String pinnedFolderIdsCacheKey =
+      'local_cache_notes_pinned_folder_ids';
   static const int maxRecentOpenedNotes = 20;
+  static const int maxPinnedFolders = 5;
   static const Duration recentOpenedThrottleWindow = Duration(seconds: 60);
 
   final INotesRepository _repository;
@@ -29,6 +32,8 @@ class NotesController extends ChangeNotifier {
   final Future<void> Function(List<String> folders)? _saveCustomFolders;
   final Future<List<String>> Function()? _loadRecentOpenedIds;
   final Future<void> Function(List<String> noteIds)? _saveRecentOpenedIds;
+  final Future<List<String>> Function()? _loadPinnedFolderIds;
+  final Future<void> Function(List<String> folderIds)? _savePinnedFolderIds;
   final DateTime Function() _nowUtcProvider;
   NotesModuleState _state;
   Future<void>? _mutationQueue;
@@ -45,6 +50,8 @@ class NotesController extends ChangeNotifier {
     Future<void> Function(List<String> folders)? saveCustomFolders,
     Future<List<String>> Function()? loadRecentOpenedIds,
     Future<void> Function(List<String> noteIds)? saveRecentOpenedIds,
+    Future<List<String>> Function()? loadPinnedFolderIds,
+    Future<void> Function(List<String> folderIds)? savePinnedFolderIds,
     DateTime Function()? nowUtcProvider,
   })  : _repository = repository,
         _folderRepository = folderRepository ??
@@ -53,6 +60,8 @@ class NotesController extends ChangeNotifier {
         _saveCustomFolders = saveCustomFolders,
         _loadRecentOpenedIds = loadRecentOpenedIds,
         _saveRecentOpenedIds = saveRecentOpenedIds,
+        _loadPinnedFolderIds = loadPinnedFolderIds,
+        _savePinnedFolderIds = savePinnedFolderIds,
         _nowUtcProvider = nowUtcProvider ?? EthiopiaClock.nowUtc,
         _state = initialState ?? const NotesModuleState();
 
@@ -60,6 +69,7 @@ class NotesController extends ChangeNotifier {
   int get reloadEpoch => _reloadEpoch;
   bool get hasFolderRepository => _folderRepository != null;
   List<NoteEntity> get recentlyOpenedNotes => _state.recentlyOpenedNotes;
+  List<NoteFolderEntity> get pinnedFolders => _state.pinnedFolders;
 
   Future<T> _enqueue<T>(Future<T> Function() action) {
     final previous = _mutationQueue;
@@ -119,8 +129,32 @@ class NotesController extends ChangeNotifier {
   }
 
   void setSectionFilter(String section) {
-    _state = _state.copyWith(sectionFilter: section);
-    notifyListeners();
+    switch (section) {
+      case 'archive':
+        selectArchive();
+        return;
+      case 'trash':
+        selectTrash();
+        return;
+      case 'favorites':
+        selectFavorites();
+        return;
+      case 'recent':
+        selectRecentlyOpened();
+        return;
+      case 'pinned':
+        _state = _state.copyWith(
+          sectionFilter: 'pinned',
+          clearSelectedFolder: true,
+          includeSubfolderNotes: false,
+        );
+        notifyListeners();
+        return;
+      default:
+        _state = _state.copyWith(sectionFilter: section);
+        notifyListeners();
+        return;
+    }
   }
 
   void setSortBy(String sortBy) {
@@ -250,42 +284,49 @@ class NotesController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Selects the Quick Access "All Notes" destination and clears conflicting
-  /// folder/category filters without altering search, expansion state, or note data.
-  void selectAllNotes() {
+  void _selectWorkspaceSection(
+    String section, {
+    String? sortBy,
+  }) {
     _state = _state.copyWith(
-      sectionFilter: 'active',
+      sectionFilter: section,
       categoryFilter: 'all',
       clearSelectedFolder: true,
       includeSubfolderNotes: false,
+      sortBy: sortBy,
     );
     notifyListeners();
+  }
+
+  /// Selects the Quick Access "All Notes" destination and clears conflicting
+  /// folder/category filters without altering search, expansion state, or note data.
+  void selectAllNotes() {
+    _selectWorkspaceSection('active');
   }
 
   /// Selects the Quick Access "Favorites" destination and clears conflicting
   /// folder/category filters while preserving folder expansion state.
   void selectFavorites() {
-    _state = _state.copyWith(
-      sectionFilter: 'favorites',
-      categoryFilter: 'all',
-      clearSelectedFolder: true,
-      includeSubfolderNotes: false,
-    );
-    notifyListeners();
+    _selectWorkspaceSection('favorites');
   }
 
   /// Selects the Quick Access "Recently Opened" destination, clearing
   /// conflicting folder/category filters and restoring stored open ordering
   /// while preserving folder expansion state.
   void selectRecentlyOpened() {
-    _state = _state.copyWith(
-      sectionFilter: 'recent',
-      categoryFilter: 'all',
-      clearSelectedFolder: true,
-      includeSubfolderNotes: false,
-      sortBy: 'recent',
-    );
-    notifyListeners();
+    _selectWorkspaceSection('recent', sortBy: 'recent');
+  }
+
+  /// Selects the workspace "Archive" destination and clears conflicting
+  /// folder/category filters while preserving folder expansion and pinned-folder state.
+  void selectArchive() {
+    _selectWorkspaceSection('archive');
+  }
+
+  /// Selects the workspace "Trash" destination and clears conflicting
+  /// folder/category filters while preserving folder expansion and pinned-folder state.
+  void selectTrash() {
+    _selectWorkspaceSection('trash');
   }
 
   /// Selects a nested-folder destination from workspace navigation, resetting
@@ -315,15 +356,15 @@ class NotesController extends ChangeNotifier {
     notifyListeners();
   }
 
-  void clearFilters() {
+  void clearFilters({bool resetNavigation = true}) {
     _state = _state.copyWith(
       searchQuery: '',
       categoryFilter: 'all',
-      clearSelectedFolder: true,
-      includeSubfolderNotes: false,
+      clearSelectedFolder: resetNavigation,
+      includeSubfolderNotes: resetNavigation ? false : null,
       tagFilter: 'all',
       dateFilter: 'all',
-      sectionFilter: 'active',
+      sectionFilter: resetNavigation ? 'active' : null,
       sortBy: 'recent',
     );
     notifyListeners();
@@ -428,6 +469,172 @@ class NotesController extends ChangeNotifier {
     } catch (_) {
       // Device-local history cache failures must never block note workflows.
     }
+  }
+
+  List<String> _normalizePinnedFolderIds(
+    Iterable<String> raw, {
+    Iterable<NoteFolderEntity>? eligibleFolders,
+  }) {
+    Set<String>? validIds;
+    if (eligibleFolders != null) {
+      validIds = <String>{
+        for (final folder in eligibleFolders)
+          if (folder.id.trim().isNotEmpty) folder.id.trim(),
+      };
+    }
+    final seen = <String>{};
+    final out = <String>[];
+    for (final entry in raw) {
+      final id = entry.trim();
+      if (id.isEmpty) continue;
+      if (validIds != null && !validIds.contains(id)) continue;
+      if (seen.add(id)) {
+        out.add(id);
+        if (out.length >= maxPinnedFolders) break;
+      }
+    }
+    return List<String>.unmodifiable(out);
+  }
+
+  Future<void> _persistPinnedFolderIdsSafely(List<String> ids) async {
+    final saver = _savePinnedFolderIds;
+    if (saver == null) return;
+    try {
+      await saver(ids);
+    } catch (_) {
+      // Device-local pinned-folder cache failures must never block note workflows.
+    }
+  }
+
+  Future<({bool ok, String? errorMessage})> _pinFolderInternal(
+    String folderId,
+  ) async {
+    final cleanId = folderId.trim();
+    if (cleanId.isEmpty) {
+      return (
+        ok: false,
+        errorMessage: 'Folder no longer exists. It may have been deleted.',
+      );
+    }
+
+    final currentNormalized = _normalizePinnedFolderIds(
+      _state.pinnedFolderIds,
+      eligibleFolders: _folderRepository != null ? _state.folders : null,
+    );
+
+    if (currentNormalized.contains(cleanId)) {
+      if (!_stringListsEqual(_state.pinnedFolderIds, currentNormalized)) {
+        _state = _state.copyWith(pinnedFolderIds: currentNormalized);
+        notifyListeners();
+        await _persistPinnedFolderIdsSafely(currentNormalized);
+      }
+      return (ok: true, errorMessage: null);
+    }
+
+    var latestFolders = _state.folders;
+    final folderRepo = _folderRepository;
+    var target = _state.findFolderById(cleanId);
+    if (target == null && folderRepo != null) {
+      final fetched = await folderRepo.getFolderById(cleanId);
+      if (fetched != null) {
+        final refreshed = await _safeFetchFolders(folderRepo);
+        if (refreshed != null) {
+          latestFolders = refreshed;
+          target = refreshed.where((f) => f.id == cleanId).firstOrNull;
+        } else {
+          target = fetched;
+        }
+      }
+    }
+
+    final shouldValidateFolderExistence =
+        folderRepo != null || latestFolders.isNotEmpty;
+    if (shouldValidateFolderExistence && target == null) {
+      return (
+        ok: false,
+        errorMessage: 'Folder no longer exists. It may have been deleted.',
+      );
+    }
+
+    final reconciled = _normalizePinnedFolderIds(
+      currentNormalized,
+      eligibleFolders: folderRepo != null ? latestFolders : null,
+    );
+    if (reconciled.length >= maxPinnedFolders) {
+      return (
+        ok: false,
+        errorMessage:
+            'You can pin up to $maxPinnedFolders folders. Unpin one to add another.',
+      );
+    }
+
+    final nextIds = List<String>.unmodifiable(<String>[...reconciled, cleanId]);
+    _state = _state.copyWith(
+      folders: latestFolders,
+      pinnedFolderIds: nextIds,
+    );
+    notifyListeners();
+    await _persistPinnedFolderIdsSafely(nextIds);
+    return (ok: true, errorMessage: null);
+  }
+
+  Future<({bool ok, String? errorMessage})> _unpinFolderInternal(
+    String folderId,
+  ) async {
+    final cleanId = folderId.trim();
+    if (cleanId.isEmpty || !_state.pinnedFolderIds.contains(cleanId)) {
+      return (ok: true, errorMessage: null);
+    }
+    final filtered = _state.pinnedFolderIds
+        .where((id) => id.trim() != cleanId)
+        .toList(growable: false);
+    final nextIds = _normalizePinnedFolderIds(
+      filtered,
+      eligibleFolders: _folderRepository != null ? _state.folders : null,
+    );
+    if (_stringListsEqual(_state.pinnedFolderIds, nextIds)) {
+      return (ok: true, errorMessage: null);
+    }
+    _state = _state.copyWith(pinnedFolderIds: nextIds);
+    notifyListeners();
+    await _persistPinnedFolderIdsSafely(nextIds);
+    return (ok: true, errorMessage: null);
+  }
+
+  /// Pins [folderId] in device-local Quick Access (`local_cache_notes_pinned_folder_ids`).
+  ///
+  /// Preserves existing pin order, treats duplicate pins as no-ops, enforces
+  /// [maxPinnedFolders] (`5`), and never alters folder hierarchy or protection.
+  Future<({bool ok, String? errorMessage})> pinFolder(String folderId) {
+    return _enqueue(() => _pinFolderInternal(folderId));
+  }
+
+  /// Unpins [folderId] from device-local Quick Access. Absent IDs are no-ops.
+  Future<({bool ok, String? errorMessage})> unpinFolder(String folderId) {
+    return _enqueue(() => _unpinFolderInternal(folderId));
+  }
+
+  /// Toggles pinned status for [folderId] inside the serialized mutation queue.
+  Future<({bool ok, bool isPinned, String? errorMessage})> togglePinFolder(
+    String folderId,
+  ) {
+    return _enqueue(() async {
+      final cleanId = folderId.trim();
+      if (_state.isFolderPinned(cleanId)) {
+        final res = await _unpinFolderInternal(cleanId);
+        return (
+          ok: res.ok,
+          isPinned: _state.isFolderPinned(cleanId),
+          errorMessage: res.errorMessage,
+        );
+      }
+      final res = await _pinFolderInternal(cleanId);
+      return (
+        ok: res.ok,
+        isPinned: _state.isFolderPinned(cleanId),
+        errorMessage: res.errorMessage,
+      );
+    });
   }
 
   Future<void> _pruneRecentOpenedIds(Set<String> removedIds) async {
@@ -561,6 +768,20 @@ class NotesController extends ChangeNotifier {
           _lastRecordedOpenedNoteId = null;
           _lastRecordedOpenedAtUtc = null;
         }
+        var rawPinnedFolderIds = _state.pinnedFolderIds;
+        var loadedPinnedFromStorage = false;
+        if (_loadPinnedFolderIds != null) {
+          try {
+            rawPinnedFolderIds = await _loadPinnedFolderIds();
+            loadedPinnedFromStorage = true;
+          } catch (_) {
+            // Keep in-memory pinned folder IDs when local cache read fails.
+          }
+        }
+        final reconciledPinnedFolderIds = _normalizePinnedFolderIds(
+          rawPinnedFolderIds,
+          eligibleFolders: _folderRepository != null ? loadedFolders : null,
+        );
         final clearSelection = _folderRepository != null &&
             _shouldClearSelectedFolder(loadedFolders);
         final nextExpanded = _reconcileExpandedFolderIds(
@@ -576,6 +797,7 @@ class NotesController extends ChangeNotifier {
           expandedFolderIds: nextExpanded,
           customFolders: loadedCustomFolders,
           recentlyOpenedNoteIds: reconciledRecentIds,
+          pinnedFolderIds: reconciledPinnedFolderIds,
           isLoading: false,
           clearError: true,
         );
@@ -585,6 +807,13 @@ class NotesController extends ChangeNotifier {
               reconciledRecentIds,
             )) {
           await _persistRecentOpenedIdsSafely(reconciledRecentIds);
+        }
+        if (loadedPinnedFromStorage &&
+            !_stringListsEqual(
+              rawPinnedFolderIds.toList(growable: false),
+              reconciledPinnedFolderIds,
+            )) {
+          await _persistPinnedFolderIdsSafely(reconciledPinnedFolderIds);
         }
         if (fromRestore) {
           _reloadEpoch++;
@@ -616,12 +845,22 @@ class NotesController extends ChangeNotifier {
           selectedFolderId: clearSelection ? null : _state.selectedFolderId,
           pruneMissing: true,
         );
+        final reconciledPinned = _normalizePinnedFolderIds(
+          _state.pinnedFolderIds,
+          eligibleFolders: loaded,
+        );
+        final pinnedChanged =
+            !_stringListsEqual(_state.pinnedFolderIds, reconciledPinned);
         _state = _state.copyWith(
           folders: loaded,
           clearSelectedFolder: clearSelection,
           expandedFolderIds: nextExpanded,
+          pinnedFolderIds: reconciledPinned,
           clearError: true,
         );
+        if (pinnedChanged) {
+          await _persistPinnedFolderIdsSafely(reconciledPinned);
+        }
         notifyListeners();
         return loaded;
       } catch (e) {
@@ -1724,14 +1963,24 @@ class NotesController extends ChangeNotifier {
           selectedFolderId: nextSelectedFolderId,
           pruneMissing: true,
         );
+        final reconciledPinned = _normalizePinnedFolderIds(
+          _state.pinnedFolderIds,
+          eligibleFolders: refreshedFolders,
+        );
+        final pinnedChanged =
+            !_stringListsEqual(_state.pinnedFolderIds, reconciledPinned);
         _state = _state.copyWith(
           folders: refreshedFolders,
           notes: List<NoteEntity>.unmodifiable(refreshedNotes),
           selectedFolderId: clearSelection ? null : nextSelectedFolderId,
           clearSelectedFolder: clearSelection,
           expandedFolderIds: nextExpanded,
+          pinnedFolderIds: reconciledPinned,
           clearError: true,
         );
+        if (pinnedChanged) {
+          await _persistPinnedFolderIdsSafely(reconciledPinned);
+        }
         notifyListeners();
         return (ok: true, errorMessage: null);
       } catch (e) {
@@ -1750,13 +1999,25 @@ class NotesController extends ChangeNotifier {
                 pruneMissing: true,
               )
             : _state.expandedFolderIds;
+        final reconciledPinned = resyncedFolders != null
+            ? _normalizePinnedFolderIds(
+                _state.pinnedFolderIds,
+                eligibleFolders: resyncedFolders,
+              )
+            : _state.pinnedFolderIds;
+        final pinnedChanged = resyncedFolders != null &&
+            !_stringListsEqual(_state.pinnedFolderIds, reconciledPinned);
         _state = _state.copyWith(
           folders: resyncedFolders,
           notes: resyncedNotes,
           clearSelectedFolder: clearSelected,
           expandedFolderIds: nextExpanded,
+          pinnedFolderIds: reconciledPinned,
           errorMessage: isValidation ? _state.errorMessage : reason,
         );
+        if (pinnedChanged) {
+          await _persistPinnedFolderIdsSafely(reconciledPinned);
+        }
         notifyListeners();
         return (ok: false, errorMessage: reason);
       }
