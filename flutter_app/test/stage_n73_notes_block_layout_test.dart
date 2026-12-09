@@ -102,31 +102,43 @@ Widget _buildEditorHarness({
   ThemeData? theme,
   double textScaleFactor = 1.0,
   double viewportHeight = 820.0,
+  TextDirection textDirection = TextDirection.ltr,
   void Function(Node node)? onToggleTodoNode,
 }) {
   return MaterialApp(
     theme: theme ?? DaywellTheme.light,
-    home: Builder(
-      builder: (BuildContext context) {
-        final baseMedia = MediaQuery.of(context);
-        return MediaQuery(
-          data: baseMedia.copyWith(
-            textScaler: TextScaler.linear(textScaleFactor),
-          ),
-          child: Scaffold(
-            body: SingleChildScrollView(
-              child: DaywellAppFlowyNoteEditor(
-                editorState: editorState,
-                editable: editable,
-                viewportHeight: viewportHeight,
-                onToggleTodoNode: onToggleTodoNode,
+    home: Directionality(
+      textDirection: textDirection,
+      child: Builder(
+        builder: (BuildContext context) {
+          final baseMedia = MediaQuery.of(context);
+          return MediaQuery(
+            data: baseMedia.copyWith(
+              textScaler: TextScaler.linear(textScaleFactor),
+            ),
+            child: Scaffold(
+              body: SingleChildScrollView(
+                child: DaywellAppFlowyNoteEditor(
+                  editorState: editorState,
+                  editable: editable,
+                  viewportHeight: viewportHeight,
+                  onToggleTodoNode: onToggleTodoNode,
+                ),
               ),
             ),
-          ),
-        );
-      },
+          );
+        },
+      ),
     ),
   );
+}
+
+Row _numberedRowForMarker(WidgetTester tester, String markerLabel) {
+  final rowFinder = find.ancestor(
+    of: find.text(markerLabel),
+    matching: find.byType(Row),
+  );
+  return tester.widget<Row>(rowFinder.first);
 }
 
 Finder _richTextFinderContaining(String snippet) {
@@ -1039,6 +1051,1514 @@ void main() {
 
         tester.view.resetPhysicalSize();
         tester.view.resetDevicePixelRatio();
+      },
+    );
+  });
+
+  group('Stage 1D.2 — Mixed-Direction RTL Numbered List Alignment', () {
+    testWidgets(
+      '1. LTR numbered list in an LTR document preserves LTR marker, Row, and text alignment',
+      (WidgetTester tester) async {
+        tester.view.devicePixelRatio = 1.0;
+        tester.view.physicalSize = const Size(390, 844);
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        final doc = DaywellAppFlowyDocumentAdapter.fromMarkdown(
+          'Lead LTR paragraph\n\n1. First LTR item\n2. Second LTR item',
+        );
+        final editorState = EditorState(document: doc);
+        addTearDown(editorState.dispose);
+
+        await tester.pumpWidget(
+          _buildEditorHarness(
+            editorState: editorState,
+            editable: true,
+            textDirection: TextDirection.ltr,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+
+        expect(
+          _numberedRowForMarker(tester, '1.').textDirection,
+          equals(TextDirection.ltr),
+        );
+        expect(
+          tester.widget<Text>(find.text('1.')).textDirection,
+          equals(TextDirection.ltr),
+        );
+        expect(
+          tester
+              .widget<AppFlowyRichText>(_richTextFinderContaining('First LTR item'))
+              .textDirection,
+          equals(TextDirection.ltr),
+        );
+
+        final paraRect =
+            tester.getRect(_richTextFinderContaining('Lead LTR paragraph'));
+        final m1 = tester.getRect(find.text('1.'));
+        final m2 = tester.getRect(find.text('2.'));
+        final t1 = tester.getRect(_richTextFinderContaining('First LTR item'));
+        final t2 = tester.getRect(_richTextFinderContaining('Second LTR item'));
+
+        expect(m1.left, greaterThanOrEqualTo(paraRect.left - 1.0));
+        expect(t1.left, greaterThan(m1.right));
+        expect(
+          (t1.left - m1.right - SharedDesignTokens.spacingSm).abs(),
+          lessThanOrEqualTo(1.5),
+        );
+        expect((m2.right - m1.right).abs(), lessThanOrEqualTo(0.5));
+        expect((t2.left - t1.left).abs(), lessThanOrEqualTo(0.5));
+        expect((m1.top - t1.top).abs(), lessThanOrEqualTo(2.5));
+      },
+    );
+
+    testWidgets(
+      '2. RTL numbered list in an RTL document aligns markers on the right with consistent RTL direction and spacing',
+      (WidgetTester tester) async {
+        tester.view.devicePixelRatio = 1.0;
+        tester.view.physicalSize = const Size(390, 844);
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        final doc = DaywellAppFlowyDocumentAdapter.fromMarkdown(
+          'فقرة تمهيدية عربية\n\n1. العنصر الأول\n2. العنصر الثاني',
+        );
+        final editorState = EditorState(document: doc);
+        addTearDown(editorState.dispose);
+
+        await tester.pumpWidget(
+          _buildEditorHarness(
+            editorState: editorState,
+            editable: true,
+            textDirection: TextDirection.rtl,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+
+        expect(
+          _numberedRowForMarker(tester, '1.').textDirection,
+          equals(TextDirection.rtl),
+        );
+        expect(
+          _numberedRowForMarker(tester, '2.').textDirection,
+          equals(TextDirection.rtl),
+        );
+        final m1Widget = tester.widget<Text>(find.text('1.'));
+        expect(m1Widget.textDirection, equals(TextDirection.rtl));
+        expect(
+          tester
+              .widget<AppFlowyRichText>(_richTextFinderContaining('العنصر الأول'))
+              .textDirection,
+          equals(TextDirection.rtl),
+        );
+
+        final paraRect =
+            tester.getRect(_richTextFinderContaining('فقرة تمهيدية عربية'));
+        final m1 = tester.getRect(find.text('1.'));
+        final m2 = tester.getRect(find.text('2.'));
+        final t1 = tester.getRect(_richTextFinderContaining('العنصر الأول'));
+        final t2 = tester.getRect(_richTextFinderContaining('العنصر الثاني'));
+
+        expect(m1.left, greaterThan(t1.right));
+        expect(m2.left, greaterThan(t2.right));
+        expect(
+          (m1.left - t1.right - SharedDesignTokens.spacingSm).abs(),
+          lessThanOrEqualTo(1.5),
+        );
+        expect(
+          (m2.left - t2.right - SharedDesignTokens.spacingSm).abs(),
+          lessThanOrEqualTo(1.5),
+        );
+        expect(m1.right, lessThanOrEqualTo(paraRect.right + 1.0));
+        expect((m2.left - m1.left).abs(), lessThanOrEqualTo(0.5));
+        expect((t2.right - t1.right).abs(), lessThanOrEqualTo(0.5));
+        expect((m1.top - t1.top).abs(), lessThanOrEqualTo(2.5));
+
+        final BuildContext markerContext = tester.element(find.text('1.'));
+        final baseStyle = editorState.editorStyle.textStyleConfiguration.text;
+        final rtlMeasuredWidth =
+            DaywellNoteBlockMetrics.measureNumberedMarkerWidth(
+          markerContext,
+          maxNumber: 2,
+          numberTextStyle: m1Widget.style!,
+          textDirection: TextDirection.rtl,
+        );
+        final rtlSlotWidth = DaywellNoteBlockMetrics.numberedListSlotWidth(
+          markerContext,
+          baseStyle,
+          maxNumber: 2,
+          numberTextStyle: m1Widget.style!,
+          textDirection: TextDirection.rtl,
+        );
+        expect(rtlMeasuredWidth, greaterThan(0.0));
+        expect(rtlSlotWidth, greaterThanOrEqualTo(m1.width));
+      },
+    );
+
+    testWidgets(
+      '3. RTL numbered item inside an otherwise LTR document moves marker to the right side matching RTL text without global RTL',
+      (WidgetTester tester) async {
+        tester.view.devicePixelRatio = 1.0;
+        tester.view.physicalSize = const Size(390, 844);
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        final doc = DaywellAppFlowyDocumentAdapter.fromMarkdown(
+          'Leading English paragraph\n\n1. English item one\n2. عنصر عربي داخل مستند إنجليزي\n3. Another English item',
+        );
+        final editorState = EditorState(document: doc);
+        addTearDown(editorState.dispose);
+
+        await tester.pumpWidget(
+          _buildEditorHarness(
+            editorState: editorState,
+            editable: true,
+            textDirection: TextDirection.ltr,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+
+        expect(
+          _numberedRowForMarker(tester, '1.').textDirection,
+          equals(TextDirection.ltr),
+        );
+        expect(
+          _numberedRowForMarker(tester, '2.').textDirection,
+          equals(TextDirection.rtl),
+        );
+        expect(
+          _numberedRowForMarker(tester, '3.').textDirection,
+          equals(TextDirection.ltr),
+        );
+        expect(
+          tester.widget<Text>(find.text('2.')).textDirection,
+          equals(TextDirection.rtl),
+        );
+        expect(
+          tester
+              .widget<AppFlowyRichText>(
+                _richTextFinderContaining('عنصر عربي داخل مستند إنجليزي'),
+              )
+              .textDirection,
+          equals(TextDirection.rtl),
+        );
+
+        final paraRect = tester
+            .getRect(_richTextFinderContaining('Leading English paragraph'));
+        final m1 = tester.getRect(find.text('1.'));
+        final m2 = tester.getRect(find.text('2.'));
+        final m3 = tester.getRect(find.text('3.'));
+        final t1 = tester.getRect(_richTextFinderContaining('English item one'));
+        final t2 = tester.getRect(
+          _richTextFinderContaining('عنصر عربي داخل مستند إنجليزي'),
+        );
+        final t3 =
+            tester.getRect(_richTextFinderContaining('Another English item'));
+
+        // LTR siblings remain left-aligned with markers on the left.
+        expect(t1.left, greaterThan(m1.right));
+        expect(
+          (t1.left - m1.right - SharedDesignTokens.spacingSm).abs(),
+          lessThanOrEqualTo(1.5),
+        );
+        expect((m3.right - m1.right).abs(), lessThanOrEqualTo(0.5));
+        expect((t3.left - t1.left).abs(), lessThanOrEqualTo(0.5));
+
+        // RTL item inside the LTR document places its marker on the right side of its text.
+        expect(m2.left, greaterThan(t2.right));
+        expect(m2.left, greaterThan(m1.right));
+        expect(
+          (m2.left - t2.right - SharedDesignTokens.spacingSm).abs(),
+          lessThanOrEqualTo(1.5),
+        );
+        expect(m2.right, lessThanOrEqualTo(paraRect.right + 1.0));
+        expect((m2.top - t2.top).abs(), lessThanOrEqualTo(2.5));
+      },
+    );
+
+    testWidgets(
+      '4. Mixed-direction numbered items with LTR digits and RTL text keep marker, Row, and text direction synchronized',
+      (WidgetTester tester) async {
+        tester.view.devicePixelRatio = 1.0;
+        tester.view.physicalSize = const Size(390, 844);
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        // Case A: RTL item with embedded LTR digits inside an LTR document.
+        final mixedDoc = Document.blank()
+          ..insert(
+            <int>[0],
+            <Node>[
+              paragraphNode(delta: Delta()..insert('Mixed direction note')),
+              numberedListNode(
+                number: 1,
+                delta: Delta()..insert('المرحلة 2026 للتقرير العربي'),
+              ),
+              numberedListNode(
+                number: 2,
+                delta: Delta()..insert('2026 مرحبا بالعالم'),
+              ),
+            ],
+          );
+        final mixedState = EditorState(document: mixedDoc);
+        addTearDown(mixedState.dispose);
+
+        await tester.pumpWidget(
+          _buildEditorHarness(
+            editorState: mixedState,
+            editable: true,
+            textDirection: TextDirection.ltr,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+
+        // Item 1 (RTL text + embedded LTR digits) resolves to RTL even inside an LTR doc.
+        expect(
+          _numberedRowForMarker(tester, '1.').textDirection,
+          equals(TextDirection.rtl),
+        );
+        expect(
+          tester.widget<Text>(find.text('1.')).textDirection,
+          equals(TextDirection.rtl),
+        );
+        expect(
+          tester
+              .widget<AppFlowyRichText>(
+                _richTextFinderContaining('المرحلة 2026 للتقرير العربي'),
+              )
+              .textDirection,
+          equals(TextDirection.rtl),
+        );
+        final m1 = tester.getRect(find.text('1.'));
+        final t1 = tester.getRect(
+          _richTextFinderContaining('المرحلة 2026 للتقرير العربي'),
+        );
+        expect(m1.left, greaterThan(t1.right));
+        expect(
+          (m1.left - t1.right - SharedDesignTokens.spacingSm).abs(),
+          lessThanOrEqualTo(1.5),
+        );
+
+        // Item 2 (leading LTR digits + RTL text) always keeps Row, marker Text, and RichText synchronized.
+        final row2Dir = _numberedRowForMarker(tester, '2.').textDirection;
+        final text2Dir = tester.widget<Text>(find.text('2.')).textDirection;
+        final rich2Dir = tester
+            .widget<AppFlowyRichText>(
+              _richTextFinderContaining('2026 مرحبا بالعالم'),
+            )
+            .textDirection;
+        expect(row2Dir, equals(rich2Dir));
+        expect(text2Dir, equals(rich2Dir));
+        final m2 = tester.getRect(find.text('2.'));
+        final t2 =
+            tester.getRect(_richTextFinderContaining('2026 مرحبا بالعالم'));
+        if (rich2Dir == TextDirection.rtl) {
+          expect(m2.left, greaterThan(t2.right));
+          expect(
+            (m2.left - t2.right - SharedDesignTokens.spacingSm).abs(),
+            lessThanOrEqualTo(1.5),
+          );
+        } else {
+          expect(t2.left, greaterThan(m2.right));
+          expect(
+            (t2.left - m2.right - SharedDesignTokens.spacingSm).abs(),
+            lessThanOrEqualTo(1.5),
+          );
+        }
+
+        // Case B: Leading LTR digits + RTL text in an RTL document always resolves RTL.
+        await tester.pumpWidget(
+          _buildEditorHarness(
+            editorState: mixedState,
+            editable: true,
+            textDirection: TextDirection.rtl,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+
+        expect(
+          _numberedRowForMarker(tester, '2.').textDirection,
+          equals(TextDirection.rtl),
+        );
+        expect(
+          tester.widget<Text>(find.text('2.')).textDirection,
+          equals(TextDirection.rtl),
+        );
+        final rtlM2 = tester.getRect(find.text('2.'));
+        final rtlT2 =
+            tester.getRect(_richTextFinderContaining('2026 مرحبا بالعالم'));
+        expect(rtlM2.left, greaterThan(rtlT2.right));
+        expect(
+          (rtlM2.left - rtlT2.right - SharedDesignTokens.spacingSm).abs(),
+          lessThanOrEqualTo(1.5),
+        );
+      },
+    );
+
+    testWidgets(
+      '5. Multi-digit numbered markers in RTL align shared inner-end edge and text start column',
+      (WidgetTester tester) async {
+        tester.view.devicePixelRatio = 1.0;
+        tester.view.physicalSize = const Size(390, 1200);
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        final doc = DaywellAppFlowyDocumentAdapter.fromMarkdown(
+          'فقرة مرجعية عربية\n\n1. البند الأول\n2. البند الثاني\n3. البند الثالث\n4. البند الرابع\n5. البند الخامس\n6. البند السادس\n7. البند السابع\n8. البند الثامن\n9. البند التاسع\n10. البند العاشر\n\n---\n\n98. البند ثمانية وتسعون\n99. البند تسعة وتسعون\n100. البند مئة',
+        );
+        final editorState = EditorState(document: doc);
+        addTearDown(editorState.dispose);
+
+        await tester.pumpWidget(
+          _buildEditorHarness(
+            editorState: editorState,
+            editable: true,
+            viewportHeight: 1100,
+            textDirection: TextDirection.rtl,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+
+        final paraRect =
+            tester.getRect(_richTextFinderContaining('فقرة مرجعية عربية'));
+        final m1 = tester.getRect(find.text('1.'));
+        final m9 = tester.getRect(find.text('9.'));
+        final m10 = tester.getRect(find.text('10.'));
+        final t1 = tester.getRect(_richTextFinderContaining('البند الأول'));
+        final t9 = tester.getRect(_richTextFinderContaining('البند التاسع'));
+        final t10 = tester.getRect(_richTextFinderContaining('البند العاشر'));
+
+        expect((t9.right - t1.right).abs(), lessThanOrEqualTo(0.5));
+        expect((t10.right - t1.right).abs(), lessThanOrEqualTo(0.5));
+        expect((m9.left - m1.left).abs(), lessThanOrEqualTo(0.5));
+        expect((m10.left - m1.left).abs(), lessThanOrEqualTo(0.5));
+        expect(m1.right, lessThanOrEqualTo(paraRect.right + 1.0));
+        expect(m10.right, lessThanOrEqualTo(paraRect.right + 1.0));
+        expect(
+          (m1.left - t1.right - SharedDesignTokens.spacingSm).abs(),
+          lessThanOrEqualTo(1.5),
+        );
+        expect(
+          (m10.left - t10.right - SharedDesignTokens.spacingSm).abs(),
+          lessThanOrEqualTo(1.5),
+        );
+
+        final m98 = tester.getRect(find.text('98.'));
+        final m100 = tester.getRect(find.text('100.'));
+        final t98 =
+            tester.getRect(_richTextFinderContaining('البند ثمانية وتسعون'));
+        final t100 = tester.getRect(_richTextFinderContaining('البند مئة'));
+
+        expect((t100.right - t98.right).abs(), lessThanOrEqualTo(0.5));
+        expect((m100.left - m98.left).abs(), lessThanOrEqualTo(0.5));
+        expect(m100.right, lessThanOrEqualTo(paraRect.right + 1.0));
+        expect(
+          (m100.left - t100.right - SharedDesignTokens.spacingSm).abs(),
+          lessThanOrEqualTo(1.5),
+        );
+
+        final BuildContext markerContext = tester.element(find.text('100.'));
+        final baseStyle = editorState.editorStyle.textStyleConfiguration.text;
+        final m100Style = tester.widget<Text>(find.text('100.')).style!;
+        final rtlSlot100 = DaywellNoteBlockMetrics.numberedListSlotWidth(
+          markerContext,
+          baseStyle,
+          maxNumber: 100,
+          numberTextStyle: m100Style,
+          textDirection: TextDirection.rtl,
+        );
+        expect(rtlSlot100, greaterThanOrEqualTo(m100.width));
+      },
+    );
+
+    testWidgets(
+      '6. Wrapped RTL text preserves hanging indentation without flowing under the marker column',
+      (WidgetTester tester) async {
+        tester.view.devicePixelRatio = 1.0;
+        tester.view.physicalSize = const Size(360, 800);
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        final doc = DaywellAppFlowyDocumentAdapter.fromMarkdown(
+          '1. عنصر قصير\n2. هذا عنصر طويل جدا في القائمة المرقمة باللغة العربية ويجب ان يلتف على عدة اسطر مع الحفاظ على المسافة البادئة المعلقة بشكل صحيح دون ان ينزل النص تحت رقم القائمة\n3. عنصر ثالث\n4. رابع\n5. خامس\n6. سادس\n7. سابع\n8. ثامن\n9. تاسع\n10. هذا البند العاشر طويل ايضا باللغة العربية للتحقق من التفاف السطور المتعددة مع الارقام المزدوجة دون تداخل',
+        );
+        final editorState = EditorState(document: doc);
+        addTearDown(editorState.dispose);
+
+        await tester.pumpWidget(
+          _buildEditorHarness(
+            editorState: editorState,
+            editable: true,
+            viewportHeight: 900,
+            textDirection: TextDirection.rtl,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+
+        final shortText = tester.getRect(_richTextFinderContaining('عنصر قصير'));
+        final long2Text = tester.getRect(
+          _richTextFinderContaining('هذا عنصر طويل جدا في القائمة المرقمة'),
+        );
+        final long10Text = tester.getRect(
+          _richTextFinderContaining('هذا البند العاشر طويل ايضا باللغة العربية'),
+        );
+        final m2 = tester.getRect(find.text('2.'));
+        final m10 = tester.getRect(find.text('10.'));
+
+        expect(long2Text.height, greaterThan(shortText.height * 1.8));
+        expect(long10Text.height, greaterThan(shortText.height * 1.8));
+        expect(
+          (long2Text.right - shortText.right).abs(),
+          lessThanOrEqualTo(0.5),
+        );
+        expect(
+          (long10Text.right - shortText.right).abs(),
+          lessThanOrEqualTo(0.5),
+        );
+        expect(
+          (long2Text.left - shortText.left).abs(),
+          lessThanOrEqualTo(0.5),
+        );
+        expect(long2Text.right, lessThan(m2.left));
+        expect(long10Text.right, lessThan(m10.left));
+        expect(
+          (m2.left - long2Text.right - SharedDesignTokens.spacingSm).abs(),
+          lessThanOrEqualTo(1.5),
+        );
+        expect(
+          (m10.left - long10Text.right - SharedDesignTokens.spacingSm).abs(),
+          lessThanOrEqualTo(1.5),
+        );
+
+        expect((m2.top - long2Text.top).abs(), lessThanOrEqualTo(2.5));
+        expect(m2.center.dy, lessThan(long2Text.center.dy));
+        expect((m10.top - long10Text.top).abs(), lessThanOrEqualTo(2.5));
+        expect(m10.center.dy, lessThan(long10Text.center.dy));
+      },
+    );
+
+    testWidgets(
+      '7. Read and Edit modes preserve identical RTL and mixed-direction numbered list alignment',
+      (WidgetTester tester) async {
+        tester.view.devicePixelRatio = 1.0;
+        tester.view.physicalSize = const Size(390, 844);
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        final mixedDoc = DaywellAppFlowyDocumentAdapter.fromMarkdown(
+          '1. English item stable\n2. عنصر عربي ثابت في القراءة والتحرير',
+        );
+        final mixedState = EditorState(document: mixedDoc);
+        addTearDown(mixedState.dispose);
+
+        await tester.pumpWidget(
+          _buildEditorHarness(
+            editorState: mixedState,
+            editable: false,
+            textDirection: TextDirection.ltr,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+
+        final readM1 = tester.getRect(find.text('1.'));
+        final readM2 = tester.getRect(find.text('2.'));
+        final readT1 =
+            tester.getRect(_richTextFinderContaining('English item stable'));
+        final readT2 = tester.getRect(
+          _richTextFinderContaining('عنصر عربي ثابت في القراءة والتحرير'),
+        );
+
+        await tester.pumpWidget(
+          _buildEditorHarness(
+            editorState: mixedState,
+            editable: true,
+            textDirection: TextDirection.ltr,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+
+        final editM1 = tester.getRect(find.text('1.'));
+        final editM2 = tester.getRect(find.text('2.'));
+        final editT1 =
+            tester.getRect(_richTextFinderContaining('English item stable'));
+        final editT2 = tester.getRect(
+          _richTextFinderContaining('عنصر عربي ثابت في القراءة والتحرير'),
+        );
+
+        expect((editM1.left - readM1.left).abs(), lessThanOrEqualTo(1.0));
+        expect((editM1.right - readM1.right).abs(), lessThanOrEqualTo(1.0));
+        expect((editM1.top - readM1.top).abs(), lessThanOrEqualTo(1.0));
+        expect((editT1.left - readT1.left).abs(), lessThanOrEqualTo(1.0));
+        expect((editT1.top - readT1.top).abs(), lessThanOrEqualTo(1.0));
+
+        expect((editM2.left - readM2.left).abs(), lessThanOrEqualTo(1.0));
+        expect((editM2.right - readM2.right).abs(), lessThanOrEqualTo(1.0));
+        expect((editM2.top - readM2.top).abs(), lessThanOrEqualTo(1.0));
+        expect((editT2.left - readT2.left).abs(), lessThanOrEqualTo(1.0));
+        expect((editT2.right - readT2.right).abs(), lessThanOrEqualTo(1.0));
+        expect((editT2.top - readT2.top).abs(), lessThanOrEqualTo(1.0));
+        expect(editM2.left, greaterThan(editT2.right));
+      },
+    );
+  });
+
+  group('Stage 1D.3 — Numbered List Mutation and Stale-Numbering Protection',
+      () {
+    List<int?> storedNumbers(List<Node> nodes) {
+      return nodes
+          .where((Node n) => n.type == NumberedListBlockKeys.type)
+          .map((Node n) => n.attributes[NumberedListBlockKeys.number] as int?)
+          .toList();
+    }
+
+    Future<bool> dispatchCharShortcut(
+      WidgetTester tester,
+      EditorState editorState,
+      String character,
+    ) async {
+      final editor = tester.widget<AppFlowyEditor>(find.byType(AppFlowyEditor));
+      for (final event in editor.characterShortcutEvents) {
+        if (event.character == character) {
+          if (await event.handler(editorState)) {
+            await tester.pumpAndSettle();
+            return true;
+          }
+        }
+      }
+      await tester.pumpAndSettle();
+      return false;
+    }
+
+    Future<KeyEventResult> dispatchCommandByKey(
+      WidgetTester tester,
+      EditorState editorState,
+      String key,
+    ) async {
+      final editor = tester.widget<AppFlowyEditor>(find.byType(AppFlowyEditor));
+      final cmd = editor.commandShortcutEvents.firstWhere(
+        (CommandShortcutEvent e) => e.key == key,
+      );
+      final result = cmd.handler(editorState);
+      await tester.pumpAndSettle();
+      return result;
+    }
+
+    testWidgets(
+      '1. Deleting item 2 (and item 1) from a 1-10 list updates stored attributes and rendered markers without gaps',
+      (WidgetTester tester) async {
+        tester.view.devicePixelRatio = 1.0;
+        tester.view.physicalSize = const Size(390, 1200);
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        final doc = DaywellAppFlowyDocumentAdapter.fromMarkdown(
+          '1. Item one\n2. Item two\n3. Item three\n4. Item four\n5. Item five\n6. Item six\n7. Item seven\n8. Item eight\n9. Item nine\n10. Item ten',
+        );
+        final editorState = EditorState(document: doc);
+        addTearDown(editorState.dispose);
+
+        await tester.pumpWidget(
+          _buildEditorHarness(
+            editorState: editorState,
+            editable: true,
+            viewportHeight: 1100,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(
+          storedNumbers(editorState.document.root.children),
+          equals(<int>[1, 2, 3, 4, 5, 6, 7, 8, 9, 10]),
+        );
+
+        // Delete item 2.
+        final item2 = editorState.document.nodeAtPath(<int>[1])!;
+        final deleteTwoTx = editorState.transaction..deleteNode(item2);
+        await editorState.apply(deleteTwoTx);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+
+        expect(editorState.document.root.children.length, equals(9));
+        expect(
+          storedNumbers(editorState.document.root.children),
+          equals(<int>[1, 2, 3, 4, 5, 6, 7, 8, 9]),
+        );
+        for (var n = 1; n <= 9; n++) {
+          expect(find.text('$n.'), findsOneWidget);
+        }
+        expect(find.text('10.'), findsNothing);
+        expect(_richTextFinderContaining('Item two'), findsNothing);
+        expect(
+          DaywellAppFlowyDocumentAdapter.toMarkdown(editorState.document),
+          contains('9. Item ten'),
+        );
+
+        // Deleting item 1 must reset surviving head item ("Item three") to 1.
+        final item1 = editorState.document.nodeAtPath(<int>[0])!;
+        final deleteOneTx = editorState.transaction..deleteNode(item1);
+        await editorState.apply(deleteOneTx);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+
+        expect(
+          storedNumbers(editorState.document.root.children),
+          equals(<int>[1, 2, 3, 4, 5, 6, 7, 8]),
+        );
+        expect(find.text('1.'), findsOneWidget);
+        expect(find.text('8.'), findsOneWidget);
+        expect(find.text('9.'), findsNothing);
+        expect(
+          editorState.document.nodeAtPath(<int>[0])?.delta?.toPlainText(),
+          equals('Item three'),
+        );
+      },
+    );
+
+    testWidgets(
+      '2. Inserting an item between existing numbered items renumbers subsequent items consistently',
+      (WidgetTester tester) async {
+        tester.view.devicePixelRatio = 1.0;
+        tester.view.physicalSize = const Size(390, 844);
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        final doc = DaywellAppFlowyDocumentAdapter.fromMarkdown(
+          '1. Alpha\n2. Beta\n3. Gamma',
+        );
+        final editorState = EditorState(document: doc);
+        addTearDown(editorState.dispose);
+
+        await tester.pumpWidget(
+          _buildEditorHarness(
+            editorState: editorState,
+            editable: true,
+            viewportHeight: 820,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+
+        final insertTx = editorState.transaction
+          ..insertNode(
+            <int>[1],
+            numberedListNode(delta: Delta()..insert('Inserted middle')),
+          );
+        await editorState.apply(insertTx);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+
+        expect(
+          storedNumbers(editorState.document.root.children),
+          equals(<int>[1, 2, 3, 4]),
+        );
+        expect(
+          editorState.document.root.children
+              .map((Node n) => n.delta?.toPlainText())
+              .toList(),
+          equals(<String>['Alpha', 'Inserted middle', 'Beta', 'Gamma']),
+        );
+        for (var n = 1; n <= 4; n++) {
+          expect(find.text('$n.'), findsOneWidget);
+        }
+        expect(
+          DaywellAppFlowyDocumentAdapter.toMarkdown(editorState.document),
+          equals('1. Alpha\n2. Inserted middle\n3. Beta\n4. Gamma'),
+        );
+      },
+    );
+
+    testWidgets(
+      '3. Splitting a numbered item with Enter and appending with Enter updates all following numbers',
+      (WidgetTester tester) async {
+        tester.view.devicePixelRatio = 1.0;
+        tester.view.physicalSize = const Size(390, 844);
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        final doc = DaywellAppFlowyDocumentAdapter.fromMarkdown(
+          '1. First\n2. AlphaBeta\n3. Third',
+        );
+        final editorState = EditorState(document: doc);
+        addTearDown(editorState.dispose);
+
+        await tester.pumpWidget(
+          _buildEditorHarness(
+            editorState: editorState,
+            editable: true,
+            viewportHeight: 820,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+
+        await editorState.updateSelectionWithReason(
+          Selection.collapsed(Position(path: <int>[1], offset: 5)),
+          reason: SelectionUpdateReason.uiEvent,
+        );
+        await tester.pumpAndSettle();
+
+        expect(await dispatchCharShortcut(tester, editorState, '\n'), isTrue);
+        expect(tester.takeException(), isNull);
+
+        expect(
+          storedNumbers(editorState.document.root.children),
+          equals(<int>[1, 2, 3, 4]),
+        );
+        expect(
+          editorState.document.root.children
+              .map((Node n) => n.delta?.toPlainText())
+              .toList(),
+          equals(<String>['First', 'Alpha', 'Beta', 'Third']),
+        );
+        for (var n = 1; n <= 4; n++) {
+          expect(find.text('$n.'), findsOneWidget);
+        }
+
+        // Appending from the last item via Enter produces item 5.
+        final lastNode = editorState.document.nodeAtPath(<int>[3])!;
+        await editorState.updateSelectionWithReason(
+          Selection.collapsed(
+            Position(path: <int>[3], offset: lastNode.delta?.length ?? 0),
+          ),
+          reason: SelectionUpdateReason.uiEvent,
+        );
+        await tester.pumpAndSettle();
+
+        expect(await dispatchCharShortcut(tester, editorState, '\n'), isTrue);
+        expect(tester.takeException(), isNull);
+        expect(
+          storedNumbers(editorState.document.root.children),
+          equals(<int>[1, 2, 3, 4, 5]),
+        );
+        expect(find.text('5.'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      '4. Exiting a numbered list with Enter on an empty item resets the split trailing list cleanly to 1',
+      (WidgetTester tester) async {
+        tester.view.devicePixelRatio = 1.0;
+        tester.view.physicalSize = const Size(390, 844);
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        final doc = Document.blank()
+          ..insert(
+            <int>[0],
+            <Node>[
+              numberedListNode(number: 1, delta: Delta()..insert('Alpha')),
+              numberedListNode(number: 2, delta: Delta()),
+              numberedListNode(number: 3, delta: Delta()..insert('Gamma')),
+              numberedListNode(number: 4, delta: Delta()..insert('Delta')),
+            ],
+          );
+        final editorState = EditorState(document: doc);
+        addTearDown(editorState.dispose);
+
+        await tester.pumpWidget(
+          _buildEditorHarness(
+            editorState: editorState,
+            editable: true,
+            viewportHeight: 820,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+
+        await editorState.updateSelectionWithReason(
+          Selection.collapsed(Position(path: <int>[1], offset: 0)),
+          reason: SelectionUpdateReason.uiEvent,
+        );
+        await tester.pumpAndSettle();
+
+        expect(await dispatchCharShortcut(tester, editorState, '\n'), isTrue);
+        expect(tester.takeException(), isNull);
+
+        final children = editorState.document.root.children;
+        expect(children.length, equals(4));
+        expect(children[0].type, equals(NumberedListBlockKeys.type));
+        expect(
+          children[0].attributes[NumberedListBlockKeys.number],
+          equals(1),
+        );
+        expect(children[1].type, equals(ParagraphBlockKeys.type));
+        expect(children[2].type, equals(NumberedListBlockKeys.type));
+        expect(
+          children[2].attributes[NumberedListBlockKeys.number],
+          equals(1),
+        );
+        expect(children[3].type, equals(NumberedListBlockKeys.type));
+        expect(
+          children[3].attributes[NumberedListBlockKeys.number],
+          equals(2),
+        );
+
+        expect(find.text('1.'), findsNWidgets(2));
+        expect(find.text('2.'), findsOneWidget);
+        expect(find.text('3.'), findsNothing);
+        expect(find.text('4.'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      '5. Merging numbered items with Backspace renumbers trailing items and resetting item 1 updates item 2 to 1',
+      (WidgetTester tester) async {
+        tester.view.devicePixelRatio = 1.0;
+        tester.view.physicalSize = const Size(390, 844);
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        final doc = DaywellAppFlowyDocumentAdapter.fromMarkdown(
+          '1. Alpha\n2. Beta\n3. Gamma',
+        );
+        final editorState = EditorState(document: doc);
+        addTearDown(editorState.dispose);
+
+        await tester.pumpWidget(
+          _buildEditorHarness(
+            editorState: editorState,
+            editable: true,
+            viewportHeight: 820,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+
+        // Merge "2. Beta" into "1. Alpha" via Backspace at offset 0.
+        await editorState.updateSelectionWithReason(
+          Selection.collapsed(Position(path: <int>[1], offset: 0)),
+          reason: SelectionUpdateReason.uiEvent,
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          await dispatchCommandByKey(
+            tester,
+            editorState,
+            backspaceCommand.key,
+          ),
+          equals(KeyEventResult.handled),
+        );
+        expect(tester.takeException(), isNull);
+
+        expect(editorState.document.root.children.length, equals(2));
+        expect(
+          editorState.document.nodeAtPath(<int>[0])?.delta?.toPlainText(),
+          equals('AlphaBeta'),
+        );
+        expect(
+          storedNumbers(editorState.document.root.children),
+          equals(<int>[1, 2]),
+        );
+        expect(find.text('1.'), findsOneWidget);
+        expect(find.text('2.'), findsOneWidget);
+        expect(find.text('3.'), findsNothing);
+
+        // Backspace at offset 0 of the first item exits it to paragraph and resets Gamma to 1.
+        await editorState.updateSelectionWithReason(
+          Selection.collapsed(Position(path: <int>[0], offset: 0)),
+          reason: SelectionUpdateReason.uiEvent,
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          await dispatchCommandByKey(
+            tester,
+            editorState,
+            backspaceCommand.key,
+          ),
+          equals(KeyEventResult.handled),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+
+        expect(
+          editorState.document.nodeAtPath(<int>[0])?.type,
+          equals(ParagraphBlockKeys.type),
+        );
+        expect(
+          editorState.document
+              .nodeAtPath(<int>[1])?.attributes[NumberedListBlockKeys.number],
+          equals(1),
+        );
+        expect(find.text('1.'), findsOneWidget);
+        expect(find.text('2.'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      '6. Undo and redo after insertion and deletion restore exact stored attributes and rendered numbers',
+      (WidgetTester tester) async {
+        tester.view.devicePixelRatio = 1.0;
+        tester.view.physicalSize = const Size(390, 844);
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        final doc = DaywellAppFlowyDocumentAdapter.fromMarkdown(
+          '1. One\n2. Two\n3. Three',
+        );
+        final editorState = EditorState(document: doc);
+        addTearDown(editorState.dispose);
+
+        await tester.pumpWidget(
+          _buildEditorHarness(
+            editorState: editorState,
+            editable: true,
+            viewportHeight: 820,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+
+        // Step 1: Insert between One and Two.
+        final insertTx = editorState.transaction
+          ..insertNode(
+            <int>[1],
+            numberedListNode(delta: Delta()..insert('Inserted')),
+          );
+        await editorState.apply(insertTx);
+        await tester.pumpAndSettle();
+        // Allow UndoManager's 50ms debounce window to seal Step 1 as its own entry.
+        await tester.pump(const Duration(milliseconds: 100));
+
+        expect(
+          storedNumbers(editorState.document.root.children),
+          equals(<int>[1, 2, 3, 4]),
+        );
+        expect(find.text('4.'), findsOneWidget);
+
+        // Step 2: Delete Two at path [2].
+        final twoNode = editorState.document.nodeAtPath(<int>[2])!;
+        final deleteTx = editorState.transaction..deleteNode(twoNode);
+        await editorState.apply(deleteTx);
+        await tester.pumpAndSettle();
+        await tester.pump(const Duration(milliseconds: 100));
+
+        expect(
+          storedNumbers(editorState.document.root.children),
+          equals(<int>[1, 2, 3]),
+        );
+        expect(
+          editorState.document.root.children
+              .map((Node n) => n.delta?.toPlainText())
+              .toList(),
+          equals(<String>['One', 'Inserted', 'Three']),
+        );
+        expect(find.text('3.'), findsOneWidget);
+        expect(find.text('4.'), findsNothing);
+
+        // Undo deletion -> restores Two and [1, 2, 3, 4].
+        expect(DaywellAppFlowyEditorCommands.undo(editorState), isTrue);
+        await tester.pumpAndSettle();
+        expect(
+          storedNumbers(editorState.document.root.children),
+          equals(<int>[1, 2, 3, 4]),
+        );
+        expect(
+          editorState.document.root.children
+              .map((Node n) => n.delta?.toPlainText())
+              .toList(),
+          equals(<String>['One', 'Inserted', 'Two', 'Three']),
+        );
+        expect(find.text('4.'), findsOneWidget);
+
+        // Undo insertion -> restores [1, 2, 3].
+        expect(DaywellAppFlowyEditorCommands.undo(editorState), isTrue);
+        await tester.pumpAndSettle();
+        expect(
+          storedNumbers(editorState.document.root.children),
+          equals(<int>[1, 2, 3]),
+        );
+        expect(
+          editorState.document.root.children
+              .map((Node n) => n.delta?.toPlainText())
+              .toList(),
+          equals(<String>['One', 'Two', 'Three']),
+        );
+        expect(find.text('3.'), findsOneWidget);
+        expect(find.text('4.'), findsNothing);
+
+        // Redo insertion -> restores [1, 2, 3, 4].
+        expect(DaywellAppFlowyEditorCommands.redo(editorState), isTrue);
+        await tester.pumpAndSettle();
+        expect(
+          storedNumbers(editorState.document.root.children),
+          equals(<int>[1, 2, 3, 4]),
+        );
+        expect(find.text('4.'), findsOneWidget);
+
+        // Redo deletion -> restores [1, 2, 3].
+        expect(DaywellAppFlowyEditorCommands.redo(editorState), isTrue);
+        await tester.pumpAndSettle();
+        expect(
+          storedNumbers(editorState.document.root.children),
+          equals(<int>[1, 2, 3]),
+        );
+        expect(
+          editorState.document.root.children
+              .map((Node n) => n.delta?.toPlainText())
+              .toList(),
+          equals(<String>['One', 'Inserted', 'Three']),
+        );
+        expect(find.text('4.'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      '7. Explicit non-1 starts (3, 4, 5) are preserved across insertions, deletions, appends, and round-trip export',
+      (WidgetTester tester) async {
+        tester.view.devicePixelRatio = 1.0;
+        tester.view.physicalSize = const Size(390, 844);
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        final doc = DaywellAppFlowyDocumentAdapter.fromMarkdown(
+          '3. Three\n4. Four\n5. Five',
+        );
+        final editorState = EditorState(document: doc);
+        addTearDown(editorState.dispose);
+
+        await tester.pumpWidget(
+          _buildEditorHarness(
+            editorState: editorState,
+            editable: true,
+            viewportHeight: 820,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(
+          storedNumbers(editorState.document.root.children),
+          equals(<int>[3, 4, 5]),
+        );
+        expect(find.text('3.'), findsOneWidget);
+        expect(find.text('4.'), findsOneWidget);
+        expect(find.text('5.'), findsOneWidget);
+        expect(find.text('1.'), findsNothing);
+
+        // Insert item between 3. Three and 4. Four -> explicit start 3 stays 3 -> [3, 4, 5, 6].
+        final insertTx = editorState.transaction
+          ..insertNode(
+            <int>[1],
+            numberedListNode(delta: Delta()..insert('Inserted')),
+          );
+        await editorState.apply(insertTx);
+        await tester.pumpAndSettle();
+        expect(
+          storedNumbers(editorState.document.root.children),
+          equals(<int>[3, 4, 5, 6]),
+        );
+        expect(find.text('3.'), findsOneWidget);
+        expect(find.text('6.'), findsOneWidget);
+
+        // Delete inserted item [1] -> back to [3, 4, 5].
+        final inserted = editorState.document.nodeAtPath(<int>[1])!;
+        final deleteTx = editorState.transaction..deleteNode(inserted);
+        await editorState.apply(deleteTx);
+        await tester.pumpAndSettle();
+        expect(
+          storedNumbers(editorState.document.root.children),
+          equals(<int>[3, 4, 5]),
+        );
+        expect(find.text('6.'), findsNothing);
+
+        // Append with Enter on 5. Five -> [3, 4, 5, 6].
+        final fiveNode = editorState.document.nodeAtPath(<int>[2])!;
+        await editorState.updateSelectionWithReason(
+          Selection.collapsed(
+            Position(path: <int>[2], offset: fiveNode.delta?.length ?? 0),
+          ),
+          reason: SelectionUpdateReason.uiEvent,
+        );
+        await tester.pumpAndSettle();
+        expect(await dispatchCharShortcut(tester, editorState, '\n'), isTrue);
+        expect(
+          storedNumbers(editorState.document.root.children),
+          equals(<int>[3, 4, 5, 6]),
+        );
+        expect(find.text('3.'), findsOneWidget);
+        expect(find.text('6.'), findsOneWidget);
+        expect(
+          DaywellAppFlowyDocumentAdapter.toMarkdown(editorState.document),
+          startsWith('3. Three\n4. Four\n5. Five\n6.'),
+        );
+      },
+    );
+
+    testWidgets(
+      '8. Nested numbered lists preserve independent numbering across deletions, insertions, indent, and outdent',
+      (WidgetTester tester) async {
+        tester.view.devicePixelRatio = 1.0;
+        tester.view.physicalSize = const Size(390, 900);
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        final doc = DaywellAppFlowyDocumentAdapter.fromMarkdown(
+          '1. Parent one\n  1. Child one\n  2. Child two\n2. Parent two\n  1. Second child one',
+        );
+        final editorState = EditorState(document: doc);
+        addTearDown(editorState.dispose);
+
+        await tester.pumpWidget(
+          _buildEditorHarness(
+            editorState: editorState,
+            editable: true,
+            viewportHeight: 860,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+
+        // Delete Child one [0, 0] -> Child two becomes 1 while root stays [1, 2].
+        final childOne = editorState.document.nodeAtPath(<int>[0, 0])!;
+        final deleteChildTx = editorState.transaction..deleteNode(childOne);
+        await editorState.apply(deleteChildTx);
+        await tester.pumpAndSettle();
+
+        expect(
+          storedNumbers(editorState.document.root.children),
+          equals(<int>[1, 2]),
+        );
+        expect(
+          storedNumbers(editorState.document.nodeAtPath(<int>[0])!.children),
+          equals(<int>[1]),
+        );
+        expect(
+          storedNumbers(editorState.document.nodeAtPath(<int>[1])!.children),
+          equals(<int>[1]),
+        );
+        expect(find.text('1.'), findsNWidgets(3));
+        expect(find.text('2.'), findsOneWidget);
+
+        // Insert nested item at [0, 1] -> Parent one children become [1, 2].
+        final insertChildTx = editorState.transaction
+          ..insertNode(
+            <int>[0, 1],
+            numberedListNode(delta: Delta()..insert('Child added')),
+          );
+        await editorState.apply(insertChildTx);
+        await tester.pumpAndSettle();
+
+        expect(
+          storedNumbers(editorState.document.nodeAtPath(<int>[0])!.children),
+          equals(<int>[1, 2]),
+        );
+        expect(
+          storedNumbers(editorState.document.root.children),
+          equals(<int>[1, 2]),
+        );
+
+        // Indent Parent two via keyboard Tab command -> becomes child 3 of Parent one.
+        await editorState.updateSelectionWithReason(
+          Selection.collapsed(Position(path: <int>[1], offset: 0)),
+          reason: SelectionUpdateReason.uiEvent,
+        );
+        await tester.pumpAndSettle();
+        expect(
+          await dispatchCommandByKey(tester, editorState, indentCommand.key),
+          equals(KeyEventResult.handled),
+        );
+
+        expect(
+          storedNumbers(editorState.document.root.children),
+          equals(<int>[1]),
+        );
+        expect(
+          storedNumbers(editorState.document.nodeAtPath(<int>[0])!.children),
+          equals(<int>[1, 2, 3]),
+        );
+        expect(find.text('3.'), findsOneWidget);
+
+        // Outdent Parent two back via Shift+Tab command -> restores root [1, 2].
+        await editorState.updateSelectionWithReason(
+          Selection.collapsed(Position(path: <int>[0, 2], offset: 0)),
+          reason: SelectionUpdateReason.uiEvent,
+        );
+        await tester.pumpAndSettle();
+        expect(
+          await dispatchCommandByKey(tester, editorState, outdentCommand.key),
+          equals(KeyEventResult.handled),
+        );
+
+        expect(
+          storedNumbers(editorState.document.root.children),
+          equals(<int>[1, 2]),
+        );
+        expect(
+          storedNumbers(editorState.document.nodeAtPath(<int>[0])!.children),
+          equals(<int>[1, 2]),
+        );
+        expect(
+          storedNumbers(editorState.document.nodeAtPath(<int>[1])!.children),
+          equals(<int>[1]),
+        );
+      },
+    );
+
+    testWidgets(
+      '9. Converting between numbered, bulleted, checklist, paragraph, and promoting nested children preserves valid numbering',
+      (WidgetTester tester) async {
+        tester.view.devicePixelRatio = 1.0;
+        tester.view.physicalSize = const Size(390, 900);
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        final doc = DaywellAppFlowyDocumentAdapter.fromMarkdown(
+          '1. One\n2. Two\n3. Three',
+        );
+        final editorState = EditorState(document: doc);
+        addTearDown(editorState.dispose);
+
+        await tester.pumpWidget(
+          _buildEditorHarness(
+            editorState: editorState,
+            editable: true,
+            viewportHeight: 860,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+
+        // Numbered -> Bulleted on middle item resets Three to 1.
+        await editorState.updateSelectionWithReason(
+          Selection.collapsed(Position(path: <int>[1], offset: 1)),
+          reason: SelectionUpdateReason.uiEvent,
+        );
+        await tester.pumpAndSettle();
+        await DaywellAppFlowyEditorCommands.applyAction(
+          editorState,
+          NoteToolbarFormatAction.bulletList,
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          editorState.document.nodeAtPath(<int>[1])?.type,
+          equals(BulletedListBlockKeys.type),
+        );
+        expect(
+          editorState.document
+              .nodeAtPath(<int>[0])?.attributes[NumberedListBlockKeys.number],
+          equals(1),
+        );
+        expect(
+          editorState.document
+              .nodeAtPath(<int>[2])?.attributes[NumberedListBlockKeys.number],
+          equals(1),
+        );
+        expect(find.text('1.'), findsNWidgets(2));
+        expect(find.text('3.'), findsNothing);
+
+        // Bulleted -> Checklist keeps Three at 1.
+        await DaywellAppFlowyEditorCommands.applyAction(
+          editorState,
+          NoteToolbarFormatAction.checklist,
+        );
+        await tester.pumpAndSettle();
+        expect(
+          editorState.document.nodeAtPath(<int>[1])?.type,
+          equals(TodoListBlockKeys.type),
+        );
+        expect(
+          editorState.document
+              .nodeAtPath(<int>[2])?.attributes[NumberedListBlockKeys.number],
+          equals(1),
+        );
+
+        // Checklist -> Numbered rejoins into [1, 2, 3].
+        await DaywellAppFlowyEditorCommands.applyAction(
+          editorState,
+          NoteToolbarFormatAction.numberedList,
+        );
+        await tester.pumpAndSettle();
+        expect(
+          storedNumbers(editorState.document.root.children),
+          equals(<int>[1, 2, 3]),
+        );
+        expect(find.text('1.'), findsOneWidget);
+        expect(find.text('2.'), findsOneWidget);
+        expect(find.text('3.'), findsOneWidget);
+
+        // Numbered -> Paragraph resets Three back to 1.
+        await DaywellAppFlowyEditorCommands.applyAction(
+          editorState,
+          NoteToolbarFormatAction.numberedList,
+        );
+        await tester.pumpAndSettle();
+        expect(
+          editorState.document.nodeAtPath(<int>[1])?.type,
+          equals(ParagraphBlockKeys.type),
+        );
+        expect(
+          editorState.document
+              .nodeAtPath(<int>[2])?.attributes[NumberedListBlockKeys.number],
+          equals(1),
+        );
+        expect(find.text('1.'), findsNWidgets(2));
+
+        // Converting a numbered parent WITH nested numbered children into Paragraph
+        // continues numbering from promoted children into the trailing sibling.
+        final nestedDoc = DaywellAppFlowyDocumentAdapter.fromMarkdown(
+          '1. Parent\n  1. Nested A\n  2. Nested B\n2. Following',
+        );
+        final nestedState = EditorState(document: nestedDoc);
+        addTearDown(nestedState.dispose);
+
+        await tester.pumpWidget(
+          _buildEditorHarness(
+            editorState: nestedState,
+            editable: true,
+            viewportHeight: 860,
+          ),
+        );
+        await tester.pumpAndSettle();
+        await nestedState.updateSelectionWithReason(
+          Selection.collapsed(Position(path: <int>[0], offset: 1)),
+          reason: SelectionUpdateReason.uiEvent,
+        );
+        await tester.pumpAndSettle();
+        await DaywellAppFlowyEditorCommands.applyAction(
+          nestedState,
+          NoteToolbarFormatAction.numberedList,
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          nestedState.document.nodeAtPath(<int>[0])?.type,
+          equals(ParagraphBlockKeys.type),
+        );
+        expect(
+          storedNumbers(nestedState.document.root.children),
+          equals(<int>[1, 2, 3]),
+        );
+        expect(find.text('1.'), findsOneWidget);
+        expect(find.text('2.'), findsOneWidget);
+        expect(find.text('3.'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      '10. Programmatic reordering via Transaction.moveNode normalizes numbering and supports single-step undo',
+      (WidgetTester tester) async {
+        // Daywell Note editor does not currently expose drag handles or
+        // move-up/move-down UI controls; reordering is supported through
+        // AppFlowy Transaction.moveNode mutations.
+        tester.view.devicePixelRatio = 1.0;
+        tester.view.physicalSize = const Size(390, 844);
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        final doc = DaywellAppFlowyDocumentAdapter.fromMarkdown(
+          '1. Alpha\n2. Beta\n3. Gamma\n4. Delta',
+        );
+        final editorState = EditorState(document: doc);
+        addTearDown(editorState.dispose);
+
+        await tester.pumpWidget(
+          _buildEditorHarness(
+            editorState: editorState,
+            editable: true,
+            viewportHeight: 820,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+
+        // Move "3. Gamma" to the top of the list.
+        final gamma = editorState.document.nodeAtPath(<int>[2])!;
+        final moveUpTx = editorState.transaction..moveNode(<int>[0], gamma);
+        await editorState.apply(moveUpTx);
+        await tester.pumpAndSettle();
+        await tester.pump(const Duration(milliseconds: 100));
+
+        expect(
+          editorState.document.root.children
+              .map((Node n) => n.delta?.toPlainText())
+              .toList(),
+          equals(<String>['Gamma', 'Alpha', 'Beta', 'Delta']),
+        );
+        expect(
+          storedNumbers(editorState.document.root.children),
+          equals(<int>[1, 2, 3, 4]),
+        );
+        for (var n = 1; n <= 4; n++) {
+          expect(find.text('$n.'), findsOneWidget);
+        }
+
+        // Move "4. Delta" to position 1 (between Gamma and Alpha).
+        final delta = editorState.document.nodeAtPath(<int>[3])!;
+        final moveMidTx = editorState.transaction..moveNode(<int>[1], delta);
+        await editorState.apply(moveMidTx);
+        await tester.pumpAndSettle();
+        await tester.pump(const Duration(milliseconds: 100));
+
+        expect(
+          editorState.document.root.children
+              .map((Node n) => n.delta?.toPlainText())
+              .toList(),
+          equals(<String>['Gamma', 'Delta', 'Alpha', 'Beta']),
+        );
+        expect(
+          storedNumbers(editorState.document.root.children),
+          equals(<int>[1, 2, 3, 4]),
+        );
+
+        // Single undo restores [Gamma, Alpha, Beta, Delta] with [1, 2, 3, 4].
+        expect(DaywellAppFlowyEditorCommands.undo(editorState), isTrue);
+        await tester.pumpAndSettle();
+        expect(
+          editorState.document.root.children
+              .map((Node n) => n.delta?.toPlainText())
+              .toList(),
+          equals(<String>['Gamma', 'Alpha', 'Beta', 'Delta']),
+        );
+        expect(
+          storedNumbers(editorState.document.root.children),
+          equals(<int>[1, 2, 3, 4]),
+        );
       },
     );
   });

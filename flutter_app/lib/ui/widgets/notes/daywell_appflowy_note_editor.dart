@@ -415,15 +415,86 @@ class _DaywellAppFlowyNoteEditorState extends State<DaywellAppFlowyNoteEditor> {
     },
   );
 
+  static CharacterShortcutEvent _wrapNumberedListCharacterShortcut(
+    CharacterShortcutEvent event,
+  ) {
+    return CharacterShortcutEvent(
+      key: event.key,
+      character: event.character,
+      handler: (EditorState editorState) async {
+        final preState =
+            DaywellAppFlowyEditorCommands._capturePreNumberedListState(
+          editorState.document,
+        );
+        final handled = await event.handler(editorState);
+        if (!handled) {
+          return false;
+        }
+        await DaywellAppFlowyEditorCommands._normalizeNumberedListsInternal(
+          editorState,
+          preState: preState,
+        );
+        return true;
+      },
+    );
+  }
+
+  static CommandShortcutEvent _wrapCommandShortcutIfNeeded(
+    CommandShortcutEvent event,
+  ) {
+    if (tableCommands.contains(event)) {
+      return event;
+    }
+    if (event.key == indentCommand.key) {
+      return event.copyWith(
+        handler: (EditorState editorState) {
+          final selection = editorState.selection;
+          if (selection != null) {
+            final node = editorState.document.nodeAtPath(selection.start.path);
+            if (DaywellAppFlowyEditorCommands._canIndentNode(node)) {
+              unawaited(
+                DaywellAppFlowyEditorCommands.indentSelection(editorState),
+              );
+              return KeyEventResult.handled;
+            }
+          }
+          return event.handler(editorState);
+        },
+      );
+    }
+    if (event.key == outdentCommand.key) {
+      return event.copyWith(
+        handler: (EditorState editorState) {
+          final selection = editorState.selection;
+          if (selection != null) {
+            final node = editorState.document.nodeAtPath(selection.start.path);
+            if (DaywellAppFlowyEditorCommands._canOutdentNode(node)) {
+              unawaited(
+                DaywellAppFlowyEditorCommands.outdentSelection(editorState),
+              );
+              return KeyEventResult.handled;
+            }
+          }
+          return event.handler(editorState);
+        },
+      );
+    }
+    return event;
+  }
+
   static final List<CharacterShortcutEvent> _editableCharacterShortcutEvents =
       List<CharacterShortcutEvent>.unmodifiable(
     standardCharacterShortcutEvents.map((CharacterShortcutEvent event) {
       if (identical(event, formatSignToHeading) ||
           event.key == formatSignToHeading.key) {
-        return _daywellFormatSignToHeading;
+        return _wrapNumberedListCharacterShortcut(_daywellFormatSignToHeading);
       }
       if (identical(event, formatMarkdownLinkToLink)) {
         return _daywellFormatMarkdownLinkToLink;
+      }
+      if (event.character == '\n' ||
+          event.key == formatNumberToNumberedList.key) {
+        return _wrapNumberedListCharacterShortcut(event);
       }
       return event;
     }),
@@ -441,10 +512,12 @@ class _DaywellAppFlowyNoteEditorState extends State<DaywellAppFlowyNoteEditor> {
         getDescription: () => 'Open links in selection safely',
         handler: _handleOpenLinksShortcut,
       ),
-      ...standardCommandShortcutEvents.where(
-        (CommandShortcutEvent event) =>
-            !_replacedCommandKeys.contains(event.key),
-      ),
+      ...standardCommandShortcutEvents
+          .where(
+            (CommandShortcutEvent event) =>
+                !_replacedCommandKeys.contains(event.key),
+          )
+          .map(_wrapCommandShortcutIfNeeded),
     ],
   );
 
@@ -469,6 +542,11 @@ class _DaywellAppFlowyNoteEditorState extends State<DaywellAppFlowyNoteEditor> {
   ValueNotifier<double?> _readContentHeightNotifier =
       ValueNotifier<double?>(null);
   bool _readModeHasUnboundedHeight = false;
+  StreamSubscription<EditorTransactionValue>? _numberedListTransactionSub;
+  final Map<Transaction, _NumberedListPreMutationState> _pendingPreTxStates =
+      Map<Transaction, _NumberedListPreMutationState>.identity();
+  final Set<Transaction> _inFlightNormalizationTxs =
+      Set<Transaction>.identity();
 
   void _resetReadContentHeightMeasurement() {
     _readMeasurementEpoch++;
@@ -538,11 +616,70 @@ class _DaywellAppFlowyNoteEditorState extends State<DaywellAppFlowyNoteEditor> {
     );
   }
 
+  void _attachNumberedListTransactionListener(EditorState editorState) {
+    _numberedListTransactionSub?.cancel();
+    _pendingPreTxStates.clear();
+    _inFlightNormalizationTxs.clear();
+    if (editorState.isDisposed) {
+      _numberedListTransactionSub = null;
+      return;
+    }
+    _numberedListTransactionSub = editorState.transactionStream.listen(
+      _handleNumberedListTransaction,
+    );
+  }
+
+  void _handleNumberedListTransaction(EditorTransactionValue event) {
+    final (TransactionTime time, Transaction tx, ApplyOptions options) = event;
+    if (!mounted || widget.editorState.isDisposed) {
+      return;
+    }
+    if (_inFlightNormalizationTxs.contains(tx)) {
+      if (time == TransactionTime.after) {
+        _inFlightNormalizationTxs.remove(tx);
+      }
+      return;
+    }
+    if (time == TransactionTime.before) {
+      if (!options.recordUndo) {
+        return;
+      }
+      if (_pendingPreTxStates.length > 16) {
+        _pendingPreTxStates.clear();
+      }
+      _pendingPreTxStates[tx] =
+          DaywellAppFlowyEditorCommands._capturePreNumberedListState(
+        widget.editorState.document,
+      );
+      return;
+    }
+    if (time == TransactionTime.after) {
+      final preState = _pendingPreTxStates.remove(tx);
+      if (!options.recordUndo || tx.operations.isEmpty) {
+        return;
+      }
+      unawaited(
+        DaywellAppFlowyEditorCommands._normalizeNumberedListsInternal(
+          widget.editorState,
+          preState: preState,
+          sourceTransaction: tx,
+          onCreateFixTransaction: (Transaction fixTx) {
+            if (_inFlightNormalizationTxs.length > 16) {
+              _inFlightNormalizationTxs.clear();
+            }
+            _inFlightNormalizationTxs.add(fixTx);
+          },
+        ),
+      );
+    }
+  }
+
   @override
   void initState() {
     super.initState();
     _editorScrollController = _createScrollController(widget.editorState);
     _editorFocusScopeNode = _createFocusScopeNode();
+    _attachNumberedListTransactionListener(widget.editorState);
     if (widget.editable && (widget.autoFocus || widget.focusRequestToken > 0)) {
       _scheduleActivateEditorSession();
     }
@@ -559,6 +696,7 @@ class _DaywellAppFlowyNoteEditorState extends State<DaywellAppFlowyNoteEditor> {
       _invalidateRenderCaches();
       _resetReadContentHeightMeasurement();
       _releaseEditorFocusAndKeyboard(oldWidget.editorState);
+      _attachNumberedListTransactionListener(widget.editorState);
       final oldScrollController = _editorScrollController;
       _editorScrollController = _createScrollController(widget.editorState);
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -606,6 +744,10 @@ class _DaywellAppFlowyNoteEditorState extends State<DaywellAppFlowyNoteEditor> {
   void dispose() {
     _activationTicket++;
     _pendingReadToEditTapGlobalPosition = null;
+    _numberedListTransactionSub?.cancel();
+    _numberedListTransactionSub = null;
+    _pendingPreTxStates.clear();
+    _inFlightNormalizationTxs.clear();
     _invalidateRenderCaches();
     _readContentHeightNotifier.dispose();
     _disposeRecognizers();
@@ -2187,6 +2329,9 @@ class DaywellAppFlowyEditorCommands {
     final dividerPath = <int>[rootIdx + 1];
     final nextSibling = rootAnchor.next;
     tx.insertNode(dividerPath, dividerNode());
+    if (rootAnchor.type == NumberedListBlockKeys.type && nextSibling != null) {
+      _appendSiblingRenumberUpdates(tx, nextSibling, startNumber: 1);
+    }
     if (nextSibling == null) {
       final trailingPath = <int>[rootIdx + 2];
       tx.insertNode(trailingPath, paragraphNode());
@@ -2227,20 +2372,14 @@ class DaywellAppFlowyEditorCommands {
     }
 
     final tx = editorState.transaction;
-    if (targetNode.type == NumberedListBlockKeys.type) {
-      var nextNum = prevSibling.type == NumberedListBlockKeys.type
+    if (targetNode.type == NumberedListBlockKeys.type ||
+        prevSibling.type == NumberedListBlockKeys.type) {
+      final nextNum = prevSibling.type == NumberedListBlockKeys.type
           ? ((prevSibling.attributes[NumberedListBlockKeys.number] as int?) ??
                   1) +
               1
           : 1;
-      Node? sib = targetNode.next;
-      while (sib != null && sib.type == NumberedListBlockKeys.type) {
-        tx.updateNode(
-          sib,
-          <String, dynamic>{NumberedListBlockKeys.number: nextNum++},
-        );
-        sib = sib.next;
-      }
+      _appendSiblingRenumberUpdates(tx, targetNode.next, startNumber: nextNum);
     }
 
     tx.deleteNode(targetNode);
@@ -2423,9 +2562,12 @@ class DaywellAppFlowyEditorCommands {
     }
 
     final tablePath = <int>[rootIdx + 1];
+    final nextSibling = rootAnchor.next;
     tx.insertNode(tablePath, tableNode);
-    if (rootAnchor.next == null) {
+    if (nextSibling == null) {
       tx.insertNode(<int>[rootIdx + 2], paragraphNode());
+    } else if (rootAnchor.type == NumberedListBlockKeys.type) {
+      _appendSiblingRenumberUpdates(tx, nextSibling, startNumber: 1);
     }
     if (firstCellIdx >= 0) {
       tx.afterSelection = Selection.collapsed(
@@ -2566,6 +2708,14 @@ class DaywellAppFlowyEditorCommands {
 
     final prev = tableNode.previous;
     final next = tableNode.next;
+    if (prev != null &&
+        prev.type == NumberedListBlockKeys.type &&
+        next != null &&
+        next.type == NumberedListBlockKeys.type) {
+      final startNum =
+          ((prev.attributes[NumberedListBlockKeys.number] as int?) ?? 1) + 1;
+      _appendSiblingRenumberUpdates(tx, next, startNumber: startNum);
+    }
     tx.deleteNode(tableNode);
     if (prev != null) {
       final leaf = _lastEditableLeaf(prev);
@@ -3180,10 +3330,10 @@ class DaywellAppFlowyEditorCommands {
   }
 
   static int? _lastChildNumberedIndex(Node parent) {
-    for (final child in parent.children.reversed) {
-      if (child.type == NumberedListBlockKeys.type) {
-        return (child.attributes[NumberedListBlockKeys.number] as int?) ?? 1;
-      }
+    if (parent.children.isEmpty) return null;
+    final lastChild = parent.children.last;
+    if (lastChild.type == NumberedListBlockKeys.type) {
+      return (lastChild.attributes[NumberedListBlockKeys.number] as int?) ?? 1;
     }
     return null;
   }
@@ -3194,6 +3344,164 @@ class DaywellAppFlowyEditorCommands {
       return (prev.attributes[NumberedListBlockKeys.number] as int?) ?? 1;
     }
     return null;
+  }
+
+  static void _appendSiblingRenumberUpdates(
+    Transaction tx,
+    Node? firstSibling, {
+    required int startNumber,
+  }) {
+    var nextNum = startNumber;
+    Node? sib = firstSibling;
+    while (sib != null && sib.type == NumberedListBlockKeys.type) {
+      tx.updateNode(
+        sib,
+        <String, dynamic>{NumberedListBlockKeys.number: nextNum++},
+      );
+      sib = sib.next;
+    }
+  }
+
+  /// Normalizes contiguous numbered-list runs across [editorState]'s document
+  /// so stored [NumberedListBlockKeys.number] attributes stay sequential while
+  /// preserving legitimate explicit non-1 starts.
+  static Future<bool> normalizeNumberedLists(EditorState editorState) {
+    return _normalizeNumberedListsInternal(editorState);
+  }
+
+  static _NumberedListPreMutationState _capturePreNumberedListState(
+    Document document,
+  ) {
+    final nonHeadIds = <String>{};
+    final allIds = <String>{};
+
+    void visit(List<Node> nodes) {
+      for (final node in nodes) {
+        if (node.type == NumberedListBlockKeys.type) {
+          allIds.add(node.id);
+          if (node.previous?.type == NumberedListBlockKeys.type) {
+            nonHeadIds.add(node.id);
+          }
+        }
+        if (node.children.isNotEmpty) {
+          visit(node.children);
+        }
+      }
+    }
+
+    visit(document.root.children);
+    return _NumberedListPreMutationState(
+      nonHeadIds: nonHeadIds,
+      allIds: allIds,
+    );
+  }
+
+  static List<({Node node, int number})> _collectNumberedListFixes(
+    Document document, {
+    _NumberedListPreMutationState? preState,
+    Transaction? sourceTransaction,
+  }) {
+    final deletedNonHeadSignatures = <({int? number, String plainText})>{};
+    if (preState != null && sourceTransaction != null) {
+      for (final op in sourceTransaction.operations) {
+        if (op is DeleteOperation) {
+          for (final deleted in op.nodes) {
+            if (deleted.type == NumberedListBlockKeys.type &&
+                preState.nonHeadIds.contains(deleted.id)) {
+              final raw = deleted.attributes[NumberedListBlockKeys.number];
+              deletedNonHeadSignatures.add((
+                number: raw is int && raw > 0 ? raw : null,
+                plainText: deleted.delta?.toPlainText() ?? '',
+              ));
+            }
+          }
+        }
+      }
+    }
+
+    final updates = <({Node node, int number})>[];
+
+    void visit(List<Node> nodes) {
+      int? expectedNumber;
+      for (final child in nodes) {
+        if (child.type != NumberedListBlockKeys.type) {
+          expectedNumber = null;
+          if (child.children.isNotEmpty) {
+            visit(child.children);
+          }
+          continue;
+        }
+
+        final rawNum = child.attributes[NumberedListBlockKeys.number];
+        final positiveNum = rawNum is int && rawNum > 0 ? rawNum : null;
+
+        final int targetNum;
+        if (expectedNumber == null) {
+          var resetToOne = false;
+          if (preState != null) {
+            if (preState.nonHeadIds.contains(child.id)) {
+              resetToOne = true;
+            } else if (!preState.allIds.contains(child.id) &&
+                deletedNonHeadSignatures.contains((
+                  number: positiveNum,
+                  plainText: child.delta?.toPlainText() ?? '',
+                ))) {
+              resetToOne = true;
+            }
+          }
+          targetNum = resetToOne ? 1 : (positiveNum ?? 1);
+        } else {
+          targetNum = expectedNumber;
+        }
+
+        if (rawNum != targetNum) {
+          updates.add((node: child, number: targetNum));
+        }
+        expectedNumber = targetNum + 1;
+        if (child.children.isNotEmpty) {
+          visit(child.children);
+        }
+      }
+    }
+
+    visit(document.root.children);
+    return updates;
+  }
+
+  static Future<bool> _normalizeNumberedListsInternal(
+    EditorState editorState, {
+    _NumberedListPreMutationState? preState,
+    Transaction? sourceTransaction,
+    void Function(Transaction fixTx)? onCreateFixTransaction,
+  }) async {
+    if (editorState.isDisposed) return false;
+    final updates = _collectNumberedListFixes(
+      editorState.document,
+      preState: preState,
+      sourceTransaction: sourceTransaction,
+    );
+    if (updates.isEmpty) {
+      return false;
+    }
+    final fixTx = editorState.transaction;
+    onCreateFixTransaction?.call(fixTx);
+    for (final entry in updates) {
+      fixTx.updateNode(
+        entry.node,
+        <String, dynamic>{NumberedListBlockKeys.number: entry.number},
+      );
+    }
+    final Selection? candidateSelection =
+        sourceTransaction?.afterSelection ?? editorState.selection;
+    if (candidateSelection != null &&
+        DaywellEditorSelectionSnapshot.isSelectionValidForDocument(
+          editorState.document,
+          candidateSelection,
+        )) {
+      fixTx.afterSelection = candidateSelection;
+    }
+    await editorState.apply(fixTx);
+    return true;
   }
 
   static Node? _findRootAncestor(Document document, Node? node) {
@@ -3667,32 +3975,48 @@ class DaywellAppFlowyEditorCommands {
       targets.length,
       (int i) => buildReplacement(targets[i], i),
     );
+    final promotedPerTarget = List<List<Node>>.generate(
+      targets.length,
+      (int i) {
+        final node = targets[i];
+        final replacement = replacements[i];
+        if (_isListNodeType(replacement.type) || node.children.isEmpty) {
+          return const <Node>[];
+        }
+        final promoted = node.children.map(_cloneNode).toList();
+        _normalizeNumberedListSequence(promoted);
+        return promoted;
+      },
+    );
 
     final tx = editorState.transaction;
     final lastNode = targets.last;
     final lastReplacement = replacements.last;
+    final lastPromoted = promotedPerTarget.last;
 
-    if (targetIsNumberedList) {
-      var nextNum = startNumber + targets.length;
-      Node? sib = lastNode.next;
-      while (sib != null && sib.type == NumberedListBlockKeys.type) {
-        tx.updateNode(
-          sib,
-          <String, dynamic>{NumberedListBlockKeys.number: nextNum++},
+    if (lastPromoted.isNotEmpty) {
+      if (lastPromoted.last.type == NumberedListBlockKeys.type) {
+        final trailingNum =
+            (lastPromoted.last.attributes[NumberedListBlockKeys.number]
+                    as int?) ??
+                1;
+        _appendSiblingRenumberUpdates(
+          tx,
+          lastNode.next,
+          startNumber: trailingNum + 1,
         );
-        sib = sib.next;
+      } else if (lastNode.type == NumberedListBlockKeys.type) {
+        _appendSiblingRenumberUpdates(tx, lastNode.next, startNumber: 1);
       }
+    } else if (targetIsNumberedList) {
+      _appendSiblingRenumberUpdates(
+        tx,
+        lastNode.next,
+        startNumber: startNumber + targets.length,
+      );
     } else if (lastNode.type == NumberedListBlockKeys.type &&
         lastReplacement.type != NumberedListBlockKeys.type) {
-      var nextNum = 1;
-      Node? sib = lastNode.next;
-      while (sib != null && sib.type == NumberedListBlockKeys.type) {
-        tx.updateNode(
-          sib,
-          <String, dynamic>{NumberedListBlockKeys.number: nextNum++},
-        );
-        sib = sib.next;
-      }
+      _appendSiblingRenumberUpdates(tx, lastNode.next, startNumber: 1);
     }
 
     var promotedBeforeEndSameParent = 0;
@@ -3704,13 +4028,7 @@ class DaywellAppFlowyEditorCommands {
       final node = targets[i];
       final replacement = replacements[i];
       final targetPath = List<int>.from(node.path);
-      final List<Node> promotedChildren =
-          !_isListNodeType(replacement.type) && node.children.isNotEmpty
-              ? node.children.map(_cloneNode).toList()
-              : const <Node>[];
-      if (promotedChildren.isNotEmpty) {
-        _normalizeNumberedListSequence(promotedChildren);
-      }
+      final List<Node> promotedChildren = promotedPerTarget[i];
 
       // Insert replacement and promoted children at targetPath before deleting
       // the old node so DeleteOperation path transformation never shifts the
@@ -4106,6 +4424,16 @@ class DaywellAppFlowyEditorCommands {
       children: retainedChildren,
     );
   }
+}
+
+class _NumberedListPreMutationState {
+  final Set<String> nonHeadIds;
+  final Set<String> allIds;
+
+  const _NumberedListPreMutationState({
+    required this.nonHeadIds,
+    required this.allIds,
+  });
 }
 
 class _TableSelectionContext {

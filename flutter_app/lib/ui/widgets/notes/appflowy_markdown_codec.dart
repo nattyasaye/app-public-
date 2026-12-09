@@ -418,11 +418,13 @@ class DaywellNoteBlockMetrics {
     BuildContext context, {
     required int maxNumber,
     required TextStyle numberTextStyle,
+    TextDirection? textDirection,
   }) {
     final normalizedMax = math.max(1, maxNumber.abs());
     final digitCount = normalizedMax.toString().length;
     final probes = <String>['${'8' * digitCount}.', '$normalizedMax.'];
-    final direction = Directionality.maybeOf(context) ?? TextDirection.ltr;
+    final direction =
+        textDirection ?? Directionality.maybeOf(context) ?? TextDirection.ltr;
     var maxWidth = 0.0;
     for (final probe in probes) {
       final painter = TextPainter(
@@ -447,6 +449,7 @@ class DaywellNoteBlockMetrics {
     TextStyle baseTextStyle, {
     required int maxNumber,
     required TextStyle numberTextStyle,
+    TextDirection? textDirection,
   }) {
     return math.max(
       checkboxIconSize(context, baseTextStyle),
@@ -454,6 +457,7 @@ class DaywellNoteBlockMetrics {
         context,
         maxNumber: maxNumber,
         numberTextStyle: numberTextStyle,
+        textDirection: textDirection,
       ),
     );
   }
@@ -463,12 +467,14 @@ class DaywellNoteBlockMetrics {
     TextStyle baseTextStyle, {
     required int maxNumber,
     required TextStyle numberTextStyle,
+    TextDirection? textDirection,
   }) {
     return numberedListSlotWidth(
           context,
           baseTextStyle,
           maxNumber: maxNumber,
           numberTextStyle: numberTextStyle,
+          textDirection: textDirection,
         ) +
         SharedDesignTokens.spacingSm;
   }
@@ -963,48 +969,54 @@ class _DaywellNumberedListBlockComponentWidgetState
       baseTextStyle,
       maxNumber: runInfo.maxNumber,
       numberTextStyle: numberStyle,
+      textDirection: textDirection,
     );
     final numberLabel = '${runInfo.number}.';
 
-    Widget child = Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        SizedBox(
-          width: numberSlotWidth,
-          child: Align(
-            alignment: AlignmentDirectional.topEnd,
-            child: Text(
-              numberLabel,
-              textScaler: TextScaler.noScaling,
-              softWrap: false,
-              maxLines: 1,
-              overflow: TextOverflow.visible,
-              style: numberStyle,
+    Widget child = Directionality(
+      textDirection: textDirection,
+      child: Row(
+        textDirection: textDirection,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: numberSlotWidth,
+            child: Align(
+              alignment: AlignmentDirectional.topEnd,
+              child: Text(
+                numberLabel,
+                textDirection: textDirection,
+                textScaler: TextScaler.noScaling,
+                softWrap: false,
+                maxLines: 1,
+                overflow: TextOverflow.visible,
+                style: numberStyle,
+              ),
             ),
           ),
-        ),
-        const SizedBox(width: SharedDesignTokens.spacingSm),
-        Expanded(
-          child: AppFlowyRichText(
-            key: forwardKey,
-            delegate: this,
-            node: widget.node,
-            editorState: editorState,
-            textAlign: alignment?.toTextAlign ?? textAlign,
-            placeholderText: configuration.placeholderText(widget.node),
-            textSpanDecorator: (TextSpan textSpan) => textSpan,
-            placeholderTextSpanDecorator: (TextSpan textSpan) {
-              final style =
-                  placeholderTextStyleWithTextSpan(textSpan: textSpan);
-              return textSpan.updateTextStyle(style);
-            },
-            textDirection: textDirection,
-            cursorColor: editorState.editorStyle.cursorColor,
-            selectionColor: editorState.editorStyle.selectionColor,
-            cursorWidth: editorState.editorStyle.cursorWidth,
+          const SizedBox(width: SharedDesignTokens.spacingSm),
+          Expanded(
+            child: AppFlowyRichText(
+              key: forwardKey,
+              delegate: this,
+              node: widget.node,
+              editorState: editorState,
+              textAlign: alignment?.toTextAlign ?? textAlign,
+              placeholderText: configuration.placeholderText(widget.node),
+              textSpanDecorator: (TextSpan textSpan) => textSpan,
+              placeholderTextSpanDecorator: (TextSpan textSpan) {
+                final style =
+                    placeholderTextStyleWithTextSpan(textSpan: textSpan);
+                return textSpan.updateTextStyle(style);
+              },
+              textDirection: textDirection,
+              cursorColor: editorState.editorStyle.cursorColor,
+              selectionColor: editorState.editorStyle.selectionColor,
+              cursorWidth: editorState.editorStyle.cursorWidth,
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
 
     child = Padding(
