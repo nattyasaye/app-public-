@@ -279,7 +279,7 @@ class DaywellAppFlowyTheme {
           );
         },
       ),
-      NumberedListBlockKeys.type: NumberedListBlockComponentBuilder(
+      NumberedListBlockKeys.type: _DaywellNumberedListBlockComponentBuilder(
         configuration: standardBlockComponentConfiguration.copyWith(
           padding: (Node node) => const EdgeInsets.symmetric(
             vertical: 3.0,
@@ -397,16 +397,131 @@ class DaywellNoteBlockMetrics {
     return checkboxIconSize(context, baseTextStyle) +
         SharedDesignTokens.spacingSm;
   }
+
+  static TextStyle numberedMarkerTextStyle(
+    BuildContext context,
+    TextStyle baseTextStyle, {
+    required Color color,
+  }) {
+    final resolvedFontSize = baseTextStyle.fontSize ??
+        MediaQuery.textScalerOf(context).scale(
+          SharedDesignTokens.typeBody.fontSize,
+        );
+    return baseTextStyle.copyWith(
+      fontSize: resolvedFontSize,
+      color: color,
+      fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
+    );
+  }
+
+  static double measureNumberedMarkerWidth(
+    BuildContext context, {
+    required int maxNumber,
+    required TextStyle numberTextStyle,
+  }) {
+    final normalizedMax = math.max(1, maxNumber.abs());
+    final digitCount = normalizedMax.toString().length;
+    final probes = <String>['${'8' * digitCount}.', '$normalizedMax.'];
+    final direction = Directionality.maybeOf(context) ?? TextDirection.ltr;
+    var maxWidth = 0.0;
+    for (final probe in probes) {
+      final painter = TextPainter(
+        text: TextSpan(
+          text: probe,
+          style: numberTextStyle,
+        ),
+        textDirection: direction,
+        textScaler: TextScaler.noScaling,
+        maxLines: 1,
+      )..layout();
+      if (painter.width > maxWidth) {
+        maxWidth = painter.width;
+      }
+      painter.dispose();
+    }
+    return maxWidth;
+  }
+
+  static double numberedListSlotWidth(
+    BuildContext context,
+    TextStyle baseTextStyle, {
+    required int maxNumber,
+    required TextStyle numberTextStyle,
+  }) {
+    return math.max(
+      checkboxIconSize(context, baseTextStyle),
+      measureNumberedMarkerWidth(
+        context,
+        maxNumber: maxNumber,
+        numberTextStyle: numberTextStyle,
+      ),
+    );
+  }
+
+  static double numberedListLeadingWidth(
+    BuildContext context,
+    TextStyle baseTextStyle, {
+    required int maxNumber,
+    required TextStyle numberTextStyle,
+  }) {
+    return numberedListSlotWidth(
+          context,
+          baseTextStyle,
+          maxNumber: maxNumber,
+          numberTextStyle: numberTextStyle,
+        ) +
+        SharedDesignTokens.spacingSm;
+  }
+}
+
+bool _isListBlockType(String type) {
+  return type == BulletedListBlockKeys.type ||
+      type == NumberedListBlockKeys.type ||
+      type == TodoListBlockKeys.type;
 }
 
 int _listNestingDepth(Node node) {
   var depth = 0;
   var current = node.parent;
-  while (current != null && current.type == node.type) {
+  while (current != null && _isListBlockType(current.type)) {
     depth++;
     current = current.parent;
   }
   return depth;
+}
+
+({int number, int maxNumber}) _resolveNumberedListRun(Node targetNode) {
+  final parent = targetNode.parent;
+  if (parent == null) {
+    final explicit = targetNode.attributes[NumberedListBlockKeys.number];
+    final resolved = explicit is int && explicit > 0 ? explicit : 1;
+    return (number: resolved, maxNumber: resolved);
+  }
+
+  Node firstInRun = targetNode;
+  while (firstInRun.previous != null &&
+      firstInRun.previous!.type == NumberedListBlockKeys.type) {
+    firstInRun = firstInRun.previous!;
+  }
+
+  var nextFallback = 1;
+  var resolvedTargetNumber = 1;
+  var maxRunNumber = 1;
+  Node? cursor = firstInRun;
+  while (cursor != null && cursor.type == NumberedListBlockKeys.type) {
+    final raw = cursor.attributes[NumberedListBlockKeys.number];
+    final currentNumber = raw is int && raw > 0 ? raw : nextFallback;
+    if (identical(cursor, targetNode)) {
+      resolvedTargetNumber = currentNumber;
+    }
+    if (currentNumber > maxRunNumber) {
+      maxRunNumber = currentNumber;
+    }
+    nextFallback = currentNumber + 1;
+    cursor = cursor.next;
+  }
+
+  return (number: resolvedTargetNumber, maxNumber: maxRunNumber);
 }
 
 TextSpan _applyTextStylePreservingWidgets(TextSpan span, TextStyle style) {
@@ -669,6 +784,224 @@ class _DaywellTodoListBlockComponentWidgetState
               selectionColor: editorState.editorStyle.selectionColor,
               cursorWidth: editorState.editorStyle.cursorWidth,
             ),
+          ),
+        ),
+      ],
+    );
+
+    child = Padding(
+      key: blockComponentKey,
+      padding: padding,
+      child: child,
+    );
+
+    child = BlockSelectionContainer(
+      node: node,
+      delegate: this,
+      listenable: editorState.selectionNotifier,
+      remoteSelection: editorState.remoteSelections,
+      blockColor: editorState.editorStyle.selectionColor,
+      supportTypes: const <BlockSelectionType>[BlockSelectionType.block],
+      child: child,
+    );
+
+    if (widget.showActions && widget.actionBuilder != null) {
+      child = BlockComponentActionWrapper(
+        node: node,
+        actionBuilder: widget.actionBuilder!,
+        actionTrailingBuilder: widget.actionTrailingBuilder,
+        child: child,
+      );
+    }
+
+    return child;
+  }
+}
+
+class _DaywellNumberedListBlockComponentBuilder extends BlockComponentBuilder {
+  _DaywellNumberedListBlockComponentBuilder({
+    super.configuration,
+  });
+
+  @override
+  BlockComponentWidget build(BlockComponentContext blockComponentContext) {
+    final node = blockComponentContext.node;
+    return _DaywellNumberedListBlockComponentWidget(
+      key: node.key,
+      node: node,
+      configuration: configuration,
+      showActions: showActions(node),
+      actionBuilder: (BuildContext context, BlockComponentActionState state) =>
+          actionBuilder(blockComponentContext, state),
+      actionTrailingBuilder: (
+        BuildContext context,
+        BlockComponentActionState state,
+      ) {
+        return actionTrailingBuilder(blockComponentContext, state);
+      },
+    );
+  }
+
+  @override
+  BlockComponentValidate get validate => (Node node) => node.delta != null;
+}
+
+class _DaywellNumberedListBlockComponentWidget
+    extends BlockComponentStatefulWidget {
+  const _DaywellNumberedListBlockComponentWidget({
+    super.key,
+    required super.node,
+    super.showActions,
+    super.actionBuilder,
+    super.actionTrailingBuilder,
+    super.configuration = const BlockComponentConfiguration(),
+  });
+
+  @override
+  State<_DaywellNumberedListBlockComponentWidget> createState() =>
+      _DaywellNumberedListBlockComponentWidgetState();
+}
+
+class _DaywellNumberedListBlockComponentWidgetState
+    extends State<_DaywellNumberedListBlockComponentWidget>
+    with
+        SelectableMixin,
+        DefaultSelectableMixin,
+        BlockComponentConfigurable,
+        BlockComponentBackgroundColorMixin,
+        NestedBlockComponentStatefulWidgetMixin,
+        BlockComponentTextDirectionMixin,
+        BlockComponentAlignMixin {
+  @override
+  final GlobalKey forwardKey =
+      GlobalKey(debugLabel: 'daywell_numbered_rich_text');
+
+  EditorState? _subscribedEditorState;
+  StreamSubscription<dynamic>? _transactionSub;
+  int _lastResolvedNumber = 1;
+  int _lastRunMaxNumber = 1;
+
+  @override
+  GlobalKey<State<StatefulWidget>> get containerKey => widget.node.key;
+
+  @override
+  GlobalKey<State<StatefulWidget>> blockComponentKey = GlobalKey(
+    debugLabel: NumberedListBlockKeys.type,
+  );
+
+  @override
+  BlockComponentConfiguration get configuration => widget.configuration;
+
+  @override
+  Node get node => widget.node;
+
+  void _syncNumberRunSnapshot() {
+    final runInfo = _resolveNumberedListRun(widget.node);
+    _lastResolvedNumber = runInfo.number;
+    _lastRunMaxNumber = runInfo.maxNumber;
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final currentEditorState = editorState;
+    if (!identical(_subscribedEditorState, currentEditorState)) {
+      _transactionSub?.cancel();
+      _subscribedEditorState = currentEditorState;
+      _syncNumberRunSnapshot();
+      _transactionSub = currentEditorState.transactionStream.listen((_) {
+        if (!mounted ||
+            currentEditorState.isDisposed ||
+            widget.node.parent == null) {
+          return;
+        }
+        final prevNumber = _lastResolvedNumber;
+        final prevMaxNumber = _lastRunMaxNumber;
+        _syncNumberRunSnapshot();
+        if (prevNumber != _lastResolvedNumber ||
+            prevMaxNumber != _lastRunMaxNumber) {
+          setState(() {});
+        }
+      });
+    }
+  }
+
+  @override
+  void didUpdateWidget(
+    covariant _DaywellNumberedListBlockComponentWidget oldWidget,
+  ) {
+    super.didUpdateWidget(oldWidget);
+    _syncNumberRunSnapshot();
+  }
+
+  @override
+  void dispose() {
+    _transactionSub?.cancel();
+    _transactionSub = null;
+    _subscribedEditorState = null;
+    super.dispose();
+  }
+
+  @override
+  Widget buildComponent(
+    BuildContext context, {
+    bool withBackgroundColor = true,
+  }) {
+    final textDirection = calculateTextDirection(
+      layoutDirection: Directionality.maybeOf(context),
+    );
+    final colors = context.daywellColors;
+    final baseTextStyle = editorState.editorStyle.textStyleConfiguration.text;
+    final numberStyle = DaywellNoteBlockMetrics.numberedMarkerTextStyle(
+      context,
+      baseTextStyle,
+      color: colors.textSecondary,
+    );
+    final runInfo = _resolveNumberedListRun(widget.node);
+    final numberSlotWidth = DaywellNoteBlockMetrics.numberedListSlotWidth(
+      context,
+      baseTextStyle,
+      maxNumber: runInfo.maxNumber,
+      numberTextStyle: numberStyle,
+    );
+    final numberLabel = '${runInfo.number}.';
+
+    Widget child = Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(
+          width: numberSlotWidth,
+          child: Align(
+            alignment: AlignmentDirectional.topEnd,
+            child: Text(
+              numberLabel,
+              textScaler: TextScaler.noScaling,
+              softWrap: false,
+              maxLines: 1,
+              overflow: TextOverflow.visible,
+              style: numberStyle,
+            ),
+          ),
+        ),
+        const SizedBox(width: SharedDesignTokens.spacingSm),
+        Expanded(
+          child: AppFlowyRichText(
+            key: forwardKey,
+            delegate: this,
+            node: widget.node,
+            editorState: editorState,
+            textAlign: alignment?.toTextAlign ?? textAlign,
+            placeholderText: configuration.placeholderText(widget.node),
+            textSpanDecorator: (TextSpan textSpan) => textSpan,
+            placeholderTextSpanDecorator: (TextSpan textSpan) {
+              final style =
+                  placeholderTextStyleWithTextSpan(textSpan: textSpan);
+              return textSpan.updateTextStyle(style);
+            },
+            textDirection: textDirection,
+            cursorColor: editorState.editorStyle.cursorColor,
+            selectionColor: editorState.editorStyle.selectionColor,
+            cursorWidth: editorState.editorStyle.cursorWidth,
           ),
         ),
       ],
