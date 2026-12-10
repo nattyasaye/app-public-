@@ -883,7 +883,7 @@ void main() {
         });
 
         final doc = DaywellAppFlowyDocumentAdapter.fromMarkdown(
-          '1. Num level zero\n  1. Num level one\n    1. Num level two\n\n1. Mix num root\n  - Bullet under num\n    - Bullet under bullet under num\n\n- Bullet root\n  1. Num under bullet\n    - Bullet under num under bullet\n\n- [ ] Todo root\n  1. Num under todo\n    - Bullet under num under todo',
+          '1. Num level zero\n   1. Num level one\n      1. Num level two\n\n1. Mix num root\n   - Bullet under num\n     - Bullet under bullet under num\n\n- Bullet root\n  1. Num under bullet\n     - Bullet under num under bullet\n\n- [ ] Todo root\n  1. Num under todo\n     - Bullet under num under todo',
         );
         final editorState = EditorState(document: doc);
         addTearDown(editorState.dispose);
@@ -977,7 +977,7 @@ void main() {
         ];
 
         const markdown =
-            '1. Alpha\n2. Two\n3. Three\n4. Four\n5. Five\n6. Six\n7. Seven\n8. Eight\n9. Nine\n10. Wrapped numbered item at scale verifying narrow phone layout without clipping or horizontal overflow\n  - Nested mixed bullet\n  - [ ] Nested checklist';
+            '1. Alpha\n2. Two\n3. Three\n4. Four\n5. Five\n6. Six\n7. Seven\n8. Eight\n9. Nine\n10. Wrapped numbered item at scale verifying narrow phone layout without clipping or horizontal overflow\n    - Nested mixed bullet\n    - [ ] Nested checklist';
 
         for (final cfg in configs) {
           tester.view.devicePixelRatio = 1.0;
@@ -2241,7 +2241,7 @@ void main() {
         });
 
         final doc = DaywellAppFlowyDocumentAdapter.fromMarkdown(
-          '1. Parent one\n  1. Child one\n  2. Child two\n2. Parent two\n  1. Second child one',
+          '1. Parent one\n   1. Child one\n   2. Child two\n2. Parent two\n   1. Second child one',
         );
         final editorState = EditorState(document: doc);
         addTearDown(editorState.dispose);
@@ -2447,7 +2447,7 @@ void main() {
         // Converting a numbered parent WITH nested numbered children into Paragraph
         // continues numbering from promoted children into the trailing sibling.
         final nestedDoc = DaywellAppFlowyDocumentAdapter.fromMarkdown(
-          '1. Parent\n  1. Nested A\n  2. Nested B\n2. Following',
+          '1. Parent\n   1. Nested A\n   2. Nested B\n2. Following',
         );
         final nestedState = EditorState(document: nestedDoc);
         addTearDown(nestedState.dispose);

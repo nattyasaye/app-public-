@@ -484,18 +484,26 @@ class _DaywellAppFlowyNoteEditorState extends State<DaywellAppFlowyNoteEditor> {
       if (!options.recordUndo || tx.operations.isEmpty) {
         return;
       }
+      final EditorState targetEditorState = widget.editorState;
       unawaited(
-        DaywellAppFlowyEditorCommands.normalizeNumberedListsInternal(
-          widget.editorState,
-          preState: preState,
-          sourceTransaction: tx,
-          onCreateFixTransaction: (Transaction fixTx) {
-            if (_inFlightNormalizationTxs.length > 16) {
-              _inFlightNormalizationTxs.clear();
-            }
-            _inFlightNormalizationTxs.add(fixTx);
-          },
-        ),
+        Future<void>.microtask(() async {
+          if (!mounted ||
+              !identical(widget.editorState, targetEditorState) ||
+              targetEditorState.isDisposed) {
+            return;
+          }
+          await DaywellAppFlowyEditorCommands.normalizeNumberedListsInternal(
+            targetEditorState,
+            preState: preState,
+            sourceTransaction: tx,
+            onCreateFixTransaction: (Transaction fixTx) {
+              if (_inFlightNormalizationTxs.length > 16) {
+                _inFlightNormalizationTxs.clear();
+              }
+              _inFlightNormalizationTxs.add(fixTx);
+            },
+          );
+        }),
       );
     }
   }

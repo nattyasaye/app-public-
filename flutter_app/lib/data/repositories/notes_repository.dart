@@ -26,6 +26,14 @@ class DriftNotesRepository implements INotesRepository, INotesFolderRepository {
 
   DriftNotesRepository(this._db);
 
+  static DateTime _nowUtcSecondPrecision() {
+    final raw = EthiopiaClock.nowUtc();
+    return DateTime.fromMillisecondsSinceEpoch(
+      (raw.millisecondsSinceEpoch ~/ 1000) * 1000,
+      isUtc: true,
+    );
+  }
+
   static List<String> _decodeTags(String raw) {
     try {
       final decoded = jsonDecode(raw);
@@ -157,7 +165,6 @@ class DriftNotesRepository implements INotesRepository, INotesFolderRepository {
 
   @override
   Future<NoteEntity> createNote(NoteEntity note) async {
-    final now = EthiopiaClock.nowUtc();
     final safeTitle = NoteEntity.clampTitle(note.title);
     final normalizedCat = NoteEntity.normalizeCategory(note.category);
     final normalizedTags = NoteDomainHelpers.normalizeTags(note.tags);
@@ -184,7 +191,7 @@ class DriftNotesRepository implements INotesRepository, INotesFolderRepository {
             isArchived: Value(note.isArchived),
             isTrashed: Value(note.isTrashed),
             createdAt: note.createdAt,
-            updatedAt: now,
+            updatedAt: note.updatedAt,
           ),
         );
 
@@ -198,13 +205,13 @@ class DriftNotesRepository implements INotesRepository, INotesFolderRepository {
       linkedModule: linkPair.$1,
       linkedId: linkPair.$2,
       clearLink: linkPair.$1 == null,
-      updatedAt: now,
+      updatedAt: note.updatedAt,
     );
   }
 
   @override
   Future<NoteEntity> updateNote(NoteEntity note) async {
-    final now = EthiopiaClock.nowUtc();
+    final now = _nowUtcSecondPrecision();
     final safeTitle = NoteEntity.clampTitle(note.title);
     final normalizedCat = NoteEntity.normalizeCategory(note.category);
     final normalizedTags = NoteDomainHelpers.normalizeTags(note.tags);
@@ -258,7 +265,7 @@ class DriftNotesRepository implements INotesRepository, INotesFolderRepository {
   }) async {
     final pair = NoteEntity.normalizeLinkPair(linkedModule, linkedId);
     if (pair.$1 == null || pair.$2 == null) return 0;
-    final now = EthiopiaClock.nowUtc();
+    final now = _nowUtcSecondPrecision();
     return (_db.update(_db.notes)
           ..where(
             (tbl) =>
@@ -415,7 +422,7 @@ class DriftNotesRepository implements INotesRepository, INotesFolderRepository {
         throw StateError('Folder "$resolvedId" already exists.');
       }
 
-      final now = EthiopiaClock.nowUtc();
+      final now = _nowUtcSecondPrecision();
       final resolvedSortOrder =
           sortOrder ?? _nextSortOrder(existingFolders, normalizedParentId);
 
@@ -487,7 +494,7 @@ class DriftNotesRepository implements INotesRepository, INotesFolderRepository {
         return target;
       }
 
-      final now = EthiopiaClock.nowUtc();
+      final now = _nowUtcSecondPrecision();
       await (_db.update(_db.notesFolders)
             ..where((tbl) => tbl.id.equals(target.id)))
           .write(
@@ -555,7 +562,7 @@ class DriftNotesRepository implements INotesRepository, INotesFolderRepository {
         return target;
       }
 
-      final now = EthiopiaClock.nowUtc();
+      final now = _nowUtcSecondPrecision();
       final nextSortOrder = _nextSortOrder(existingFolders, normalizedParentId);
 
       await (_db.update(_db.notesFolders)
@@ -656,7 +663,7 @@ class DriftNotesRepository implements INotesRepository, INotesFolderRepository {
         throw StateError('Note "$cleanNoteId" not found.');
       }
 
-      final now = EthiopiaClock.nowUtc();
+      final now = _nowUtcSecondPrecision();
       await (_db.update(_db.notes)..where((tbl) => tbl.id.equals(cleanNoteId)))
           .write(
         NotesCompanion(

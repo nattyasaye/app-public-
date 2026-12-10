@@ -527,6 +527,84 @@ int _listNestingDepth(Node node) {
   return (number: resolvedTargetNumber, maxNumber: maxRunNumber);
 }
 
+TextDirection _resolveNumberedItemTextDirection(
+  BuildContext context,
+  Node node,
+) {
+  final dynamic explicit = node.attributes[blockComponentTextDirection];
+  if (explicit == blockComponentTextDirectionLTR) {
+    return TextDirection.ltr;
+  }
+  if (explicit == blockComponentTextDirectionRTL) {
+    return TextDirection.rtl;
+  }
+
+  final layoutDirection = Directionality.maybeOf(context) ?? TextDirection.ltr;
+  final plainText = node.delta?.toPlainText() ?? '';
+  return _detectFirstStrongTextDirection(plainText) ?? layoutDirection;
+}
+
+TextDirection? _detectFirstStrongTextDirection(String text) {
+  for (final int rune in text.runes) {
+    if (rune == 0x200F) {
+      return TextDirection.rtl;
+    }
+    if (rune == 0x200E) {
+      return TextDirection.ltr;
+    }
+    if (_isStrongRtlCodePoint(rune)) {
+      return TextDirection.rtl;
+    }
+    if (_isStrongLtrCodePoint(rune)) {
+      return TextDirection.ltr;
+    }
+  }
+  return null;
+}
+
+bool _isStrongRtlCodePoint(int cp) {
+  return (cp >= 0x05D0 && cp <= 0x05EA) ||
+      (cp >= 0x05EF && cp <= 0x05F2) ||
+      (cp >= 0x0620 && cp <= 0x064A) ||
+      (cp >= 0x066E && cp <= 0x066F) ||
+      (cp >= 0x0671 && cp <= 0x06D3) ||
+      cp == 0x06D5 ||
+      (cp >= 0x06EE && cp <= 0x06EF) ||
+      (cp >= 0x06FA && cp <= 0x06FC) ||
+      cp == 0x06FF ||
+      (cp >= 0x0710 && cp <= 0x072F) ||
+      (cp >= 0x0750 && cp <= 0x077F) ||
+      (cp >= 0x0780 && cp <= 0x07A5) ||
+      (cp >= 0x07CA && cp <= 0x07EA) ||
+      (cp >= 0x0800 && cp <= 0x0815) ||
+      (cp >= 0x0840 && cp <= 0x0858) ||
+      (cp >= 0x0870 && cp <= 0x088E) ||
+      (cp >= 0x08A0 && cp <= 0x08C9) ||
+      (cp >= 0xFB1D && cp <= 0xFB4F && cp != 0xFB1E) ||
+      (cp >= 0xFB50 && cp <= 0xFD3D) ||
+      (cp >= 0xFD50 && cp <= 0xFDFC) ||
+      (cp >= 0xFE70 && cp <= 0xFEFC) ||
+      (cp >= 0x10800 && cp <= 0x10FFF) ||
+      (cp >= 0x1E800 && cp <= 0x1EFFF);
+}
+
+bool _isStrongLtrCodePoint(int cp) {
+  return (cp >= 0x0041 && cp <= 0x005A) ||
+      (cp >= 0x0061 && cp <= 0x007A) ||
+      (cp >= 0x00C0 && cp <= 0x00FF && cp != 0x00D7 && cp != 0x00F7) ||
+      (cp >= 0x0100 && cp <= 0x02AF) ||
+      (cp >= 0x0370 && cp <= 0x058F) ||
+      (cp >= 0x0900 && cp <= 0x1FFF) ||
+      (cp >= 0x2C00 && cp <= 0xD7AF) ||
+      (cp >= 0xF900 && cp <= 0xFAFF) ||
+      (cp >= 0xFF21 && cp <= 0xFF3A) ||
+      (cp >= 0xFF41 && cp <= 0xFF5A) ||
+      (cp >= 0xFF66 && cp <= 0xFFDC) ||
+      (cp >= 0x10000 && cp <= 0x107FF) ||
+      (cp >= 0x11000 && cp <= 0x1E7FF) ||
+      (cp >= 0x20000 && cp <= 0x2FFFF);
+}
+
 TextSpan _applyTextStylePreservingWidgets(TextSpan span, TextStyle style) {
   final mergedStyle = span.style == null ? style : span.style!.merge(style);
   final children = span.children;
@@ -950,9 +1028,7 @@ class _DaywellNumberedListBlockComponentWidgetState
     BuildContext context, {
     bool withBackgroundColor = true,
   }) {
-    final textDirection = calculateTextDirection(
-      layoutDirection: Directionality.maybeOf(context),
-    );
+    final textDirection = _resolveNumberedItemTextDirection(context, node);
     final colors = context.daywellColors;
     final baseTextStyle = editorState.editorStyle.textStyleConfiguration.text;
     final numberStyle = DaywellNoteBlockMetrics.numberedMarkerTextStyle(
@@ -998,7 +1074,7 @@ class _DaywellNumberedListBlockComponentWidgetState
               delegate: this,
               node: widget.node,
               editorState: editorState,
-              textAlign: alignment?.toTextAlign ?? textAlign,
+              textAlign: alignment?.toTextAlign ?? TextAlign.start,
               placeholderText: configuration.placeholderText(widget.node),
               textSpanDecorator: (TextSpan textSpan) => textSpan,
               placeholderTextSpanDecorator: (TextSpan textSpan) {
