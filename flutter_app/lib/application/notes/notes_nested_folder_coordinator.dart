@@ -622,8 +622,7 @@ class NotesNestedFolderCoordinator {
     String? reassignNotesToFolderId,
     bool? selectDestinationOnDelete,
   }) async {
-    NotesDeleteFolderOutcome failDelete(String msg, {bool notify = false}) =>
-        (
+    NotesDeleteFolderOutcome failDelete(String msg, {bool notify = false}) => (
           state: notify ? state.copyWith(errorMessage: msg) : state,
           notify: notify,
           pinnedIdsToPersist: null,
