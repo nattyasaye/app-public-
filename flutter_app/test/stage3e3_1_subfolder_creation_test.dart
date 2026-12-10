@@ -250,7 +250,8 @@ void main() {
           findsOneWidget,
         );
         expect(
-          find.text('Parent folder no longer exists. It may have been deleted.'),
+          find.text(
+              'Parent folder no longer exists. It may have been deleted.'),
           findsOneWidget,
         );
         expect(f.controller.state.errorMessage, isNull);
