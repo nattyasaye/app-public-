@@ -265,6 +265,11 @@ describe('Stage N2.3 — Interactive Checklists', () => {
       path.join(repoRoot, 'flutter_app/lib/ui/screens/notes_view.dart'),
       'utf8'
     );
+    const flutterNotesEditorSurface = fs.readFileSync(
+      path.join(repoRoot, 'flutter_app/lib/ui/widgets/notes/notes_editor_surface.dart'),
+      'utf8'
+    );
+    const flutterNotesCombined = `${flutterNotesView}\n${flutterNotesEditorSurface}`;
     const flutterTest = fs.readFileSync(
       path.join(repoRoot, 'flutter_app/test/stage_n23_note_checklists_test.dart'),
       'utf8'
@@ -287,13 +292,15 @@ describe('Stage N2.3 — Interactive Checklists', () => {
     assert.equal(/Colors\.[a-zA-Z0-9_]+/.test(dartUnifiedEditor), false);
     assert.equal(/Color\(0x[0-9A-Fa-f]+\)/.test(dartCodec), false);
     assert.equal(/Colors\.[a-zA-Z0-9_]+/.test(dartCodec), false);
+    assert.equal(/Color\(0x[0-9A-Fa-f]+\)/.test(flutterNotesEditorSurface), false);
+    assert.equal(/Colors\.[a-zA-Z0-9_]+/.test(flutterNotesEditorSurface), false);
 
     // Flutter unified AppFlowy checklist wiring
     assert.equal(dartUnifiedEditor.includes('onToggleTodoNode'), true);
     assert.equal(dartCodec.includes('Mark item complete'), true);
     assert.equal(dartCodec.includes('Mark item incomplete'), true);
-    assert.equal(flutterNotesView.includes('_handleToggleTodoNode'), true);
-    assert.equal(flutterNotesView.includes('_activeWriteChecklist'), true);
+    assert.equal(flutterNotesCombined.includes('_handleToggleTodoNode'), true);
+    assert.equal(flutterNotesCombined.includes('_activeWriteChecklist'), true);
 
     // Matching Flutter test covers vectors & NotesView widget interactions
     assert.equal(flutterTest.includes('note_checklist_vectors.json'), true);

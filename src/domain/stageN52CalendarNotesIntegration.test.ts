@@ -609,6 +609,16 @@ describe('STAGE N5.2 — CALENDAR EVENT NOTES INTEGRATION (WEB, BRIDGE & PARITY)
     const notesViewDart = readRepoFile(
       'flutter_app/lib/ui/screens/notes_view.dart'
     );
+    const notesEditorSurfaceDart = readRepoFile(
+      'flutter_app/lib/ui/widgets/notes/notes_editor_surface.dart'
+    );
+    const notesEditorModalsDart = readRepoFile(
+      'flutter_app/lib/ui/widgets/notes/notes_editor_modals.dart'
+    );
+    const notesNoteCardDart = readRepoFile(
+      'flutter_app/lib/ui/widgets/notes/notes_note_card.dart'
+    );
+    const notesCombinedDart = `${notesViewDart}\n${notesEditorSurfaceDart}\n${notesEditorModalsDart}\n${notesNoteCardDart}`;
     const mainDart = readRepoFile('flutter_app/lib/main.dart');
     const dartTest = readRepoFile(
       'flutter_app/test/stage_n52_calendar_notes_test.dart'
@@ -626,14 +636,20 @@ describe('STAGE N5.2 — CALENDAR EVENT NOTES INTEGRATION (WEB, BRIDGE & PARITY)
     assert.ok(searchRepoDart.includes('linkedEventTitle: linkedEventTitle'));
     assert.ok(calendarViewDart.includes('_buildModalLinkedNotesSection'));
     assert.ok(calendarViewDart.includes('_LinkExistingEventNoteSheet'));
-    assert.ok(notesViewDart.includes('Linked event unavailable'));
-    assert.ok(notesViewDart.includes('Link Event'));
-    assert.ok(notesViewDart.includes('_NoteCalendarEventPickerSheet'));
+    assert.ok(notesCombinedDart.includes('Linked event unavailable'));
+    assert.ok(notesCombinedDart.includes('Link Event'));
+    assert.ok(notesCombinedDart.includes('NoteCalendarEventPickerSheet'));
     assert.ok(mainDart.includes('onOpenCalendarEvent:'));
     assert.ok(mainDart.includes('notesController: _state.notesController'));
     assert.ok(dartTest.includes('Stage N5.2'));
 
-    for (const src of [calendarViewDart, notesViewDart]) {
+    for (const src of [
+      calendarViewDart,
+      notesViewDart,
+      notesEditorSurfaceDart,
+      notesEditorModalsDart,
+      notesNoteCardDart,
+    ]) {
       assert.strictEqual(/Color\(\s*0x/i.test(src), false);
       const materialColors = (
         src.match(/\bColors\.[a-zA-Z0-9_]+/g) || []

@@ -392,6 +392,15 @@ describe('Stage N2.4 — Lightweight Internal Note Links & Backlinks', () => {
       path.join(repoRoot, 'flutter_app/lib/ui/screens/notes_view.dart'),
       'utf8'
     );
+    const dartNotesEditorSurface = fs.readFileSync(
+      path.join(repoRoot, 'flutter_app/lib/ui/widgets/notes/notes_editor_surface.dart'),
+      'utf8'
+    );
+    const dartNotesEditorModals = fs.readFileSync(
+      path.join(repoRoot, 'flutter_app/lib/ui/widgets/notes/notes_editor_modals.dart'),
+      'utf8'
+    );
+    const dartNotesCombined = `${dartNotesView}\n${dartNotesEditorSurface}\n${dartNotesEditorModals}`;
     const dartTest = fs.readFileSync(
       path.join(
         repoRoot,
@@ -417,9 +426,11 @@ describe('Stage N2.4 — Lightweight Internal Note Links & Backlinks', () => {
     assert.equal(/Color\(0x[0-9A-Fa-f]+\)/.test(dartUnifiedEditor), false);
     assert.equal(/Colors\.[a-zA-Z0-9_]+/.test(dartUnifiedEditor), false);
     assert.equal(/Color\(0x[0-9A-Fa-f]+\)/.test(dartNotesView), false);
-    assert.equal(dartNotesView.includes('_openInternalNote'), true);
-    assert.equal(dartNotesView.includes('_openAmbiguousInternalLinkChooser'), true);
-    assert.equal(dartNotesView.includes('NoteToolbarFormatAction.internalLink'), true);
+    assert.equal(/Color\(0x[0-9A-Fa-f]+\)/.test(dartNotesEditorSurface), false);
+    assert.equal(/Color\(0x[0-9A-Fa-f]+\)/.test(dartNotesEditorModals), false);
+    assert.equal(dartNotesCombined.includes('_openInternalNote'), true);
+    assert.equal(dartNotesCombined.includes('_openAmbiguousInternalLinkChooser'), true);
+    assert.equal(dartNotesCombined.includes('NoteToolbarFormatAction.internalLink'), true);
 
     // Dart Stage N2.4 test alignment
     assert.equal(dartTest.includes('note_internal_links_vectors.json'), true);

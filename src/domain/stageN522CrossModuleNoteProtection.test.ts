@@ -393,6 +393,13 @@ describe('STAGE N5.2.2 — CROSS-MODULE NOTE RELATIONSHIP PROTECTION', () => {
       'flutter_app/lib/ui/screens/calendar_view.dart'
     );
     const notesView = readRepoFile('flutter_app/lib/ui/screens/notes_view.dart');
+    const notesEditorSurface = readRepoFile(
+      'flutter_app/lib/ui/widgets/notes/notes_editor_surface.dart'
+    );
+    const notesEditorModals = readRepoFile(
+      'flutter_app/lib/ui/widgets/notes/notes_editor_modals.dart'
+    );
+    const notesCombined = `${notesView}\n${notesEditorSurface}\n${notesEditorModals}`;
     const mainDart = readRepoFile('flutter_app/lib/main.dart');
 
     // NotesController remains generic without 'tasks' string literal and blocks cross-module + Calendar overwrites when allowReassign is omitted/false
@@ -419,10 +426,12 @@ describe('STAGE N5.2.2 — CROSS-MODULE NOTE RELATIONSHIP PROTECTION', () => {
     assert.match(calendarView, /Could not undo: note relationship changed\./);
     assert.doesNotMatch(calendarView, /Color\(0x/);
 
-    // NotesView confirms before cross-module/Calendar replacement in _linkTask/_linkCalendarEvent and protects Undo
-    assert.match(notesView, /_describeCurrentPrimaryLinkTarget/);
-    assert.match(notesView, /Replace existing link\?/);
-    assert.match(notesView, /Could not undo: note relationship changed\./);
+    // NotesView / NotesEditorSurface confirms before cross-module/Calendar replacement in _linkTask/_linkCalendarEvent and protects Undo
+    assert.match(notesCombined, /_describeCurrentPrimaryLinkTarget/);
+    assert.match(notesCombined, /Replace existing link\?/);
+    assert.match(notesCombined, /Could not undo: note relationship changed\./);
     assert.doesNotMatch(notesView, /Color\(0x/);
+    assert.doesNotMatch(notesEditorSurface, /Color\(0x/);
+    assert.doesNotMatch(notesEditorModals, /Color\(0x/);
   });
 });

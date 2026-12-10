@@ -119,8 +119,15 @@ describe('STAGE N3.3 — RESPONSIVE MASTER-DETAIL NOTES EXPERIENCE', () => {
     }
   });
 
-  it('4. Flutter NotesView implements canonical responsive master-detail, single shared _NoteEditorSurface, serialized flush on switch, and clean design tokens', () => {
-    const dartSrc = readRepoFile(flutterNotesPath);
+  it('4. Flutter NotesView implements canonical responsive master-detail, single shared NotesEditorSurface, serialized flush on switch, and clean design tokens', () => {
+    const notesViewSrc = readRepoFile(flutterNotesPath);
+    const editorSurfaceSrc = readRepoFile(
+      'flutter_app/lib/ui/widgets/notes/notes_editor_surface.dart'
+    );
+    const noteCardSrc = readRepoFile(
+      'flutter_app/lib/ui/widgets/notes/notes_note_card.dart'
+    );
+    const dartSrc = `${notesViewSrc}\n${editorSurfaceSrc}\n${noteCardSrc}`;
 
     // Responsive threshold & wide container constraints
     assert.ok(dartSrc.includes('SharedDesignTokens.breakpointExpanded'));
@@ -130,8 +137,8 @@ describe('STAGE N3.3 — RESPONSIVE MASTER-DETAIL NOTES EXPERIENCE', () => {
     assert.ok(dartSrc.includes('Select a note to read or edit'));
 
     // Single shared editor implementation + narrow PopScope preservation
-    assert.ok(dartSrc.includes('class _NoteEditorScreen extends StatelessWidget'));
-    assert.ok(dartSrc.includes('class _NoteEditorSurface extends StatefulWidget'));
+    assert.ok(dartSrc.includes('class NoteEditorScreen extends StatelessWidget'));
+    assert.ok(dartSrc.includes('class NotesEditorSurface extends StatefulWidget'));
     assert.ok(dartSrc.includes('PopScope<Object?>'));
     const markdownEditorHints =
       dartSrc.match(/Start writing \(English & Amharic/g) ?? [];
@@ -147,11 +154,13 @@ describe('STAGE N3.3 — RESPONSIVE MASTER-DETAIL NOTES EXPERIENCE', () => {
     assert.ok(dartSrc.includes('Icons.arrow_right_rounded'));
 
     // Zero raw Color(0x...) or Material Colors.*
-    assert.strictEqual(/Color\(\s*0x/i.test(dartSrc), false);
-    const materialColors = (
-      dartSrc.match(/\bColors\.[a-zA-Z0-9_]+/g) || []
-    ).filter((m) => m !== 'Colors.transparent');
-    assert.strictEqual(materialColors.length, 0);
+    for (const src of [notesViewSrc, editorSurfaceSrc, noteCardSrc]) {
+      assert.strictEqual(/Color\(\s*0x/i.test(src), false);
+      const materialColors = (
+        src.match(/\bColors\.[a-zA-Z0-9_]+/g) || []
+      ).filter((m) => m !== 'Colors.transparent');
+      assert.strictEqual(materialColors.length, 0);
+    }
   });
 
   it('5. Flutter Stage N3.3 widget test suite covers narrow, wide, draft-flush, internal links, lifecycle actions, Dark mode, and 1.6x text scaling', () => {

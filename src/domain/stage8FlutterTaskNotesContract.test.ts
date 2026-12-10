@@ -129,12 +129,19 @@ describe('Stage 8 — Flutter Task–Notes Integration & Schema v11 Contract', (
     assert.doesNotMatch(tasksView, /Color\(0x/);
 
     const notesView = read('flutter_app/lib/ui/screens/notes_view.dart');
-    assert.match(notesView, /tasksController/);
-    assert.match(notesView, /requestedNoteFocus/);
-    assert.match(notesView, /onOpenTask/);
-    assert.match(notesView, /_NoteTaskPickerSheet/);
-    assert.match(notesView, /Linked task unavailable/);
+    const notesEditorSurface = read('flutter_app/lib/ui/widgets/notes/notes_editor_surface.dart');
+    const notesEditorModals = read('flutter_app/lib/ui/widgets/notes/notes_editor_modals.dart');
+    const notesNoteCard = read('flutter_app/lib/ui/widgets/notes/notes_note_card.dart');
+    const notesCombined = `${notesView}\n${notesEditorSurface}\n${notesEditorModals}\n${notesNoteCard}`;
+    assert.match(notesCombined, /tasksController/);
+    assert.match(notesCombined, /requestedNoteFocus/);
+    assert.match(notesCombined, /onOpenTask/);
+    assert.match(notesCombined, /NoteTaskPickerSheet/);
+    assert.match(notesCombined, /Linked task unavailable/);
     assert.doesNotMatch(notesView, /Color\(0x/);
+    assert.doesNotMatch(notesEditorSurface, /Color\(0x/);
+    assert.doesNotMatch(notesEditorModals, /Color\(0x/);
+    assert.doesNotMatch(notesNoteCard, /Color\(0x/);
 
     const mainView = read('flutter_app/lib/main.dart');
     assert.match(mainView, /_requestedNoteFocus/);

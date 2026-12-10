@@ -568,6 +568,16 @@ describe('STAGE N5.1 — PROJECT NOTES INTEGRATION (WEB, BRIDGE & PARITY)', () =
       'flutter_app/lib/ui/screens/projects/project_detail_screen.dart'
     );
     const notesView = readRepoFile('flutter_app/lib/ui/screens/notes_view.dart');
+    const notesEditorSurface = readRepoFile(
+      'flutter_app/lib/ui/widgets/notes/notes_editor_surface.dart'
+    );
+    const notesEditorModals = readRepoFile(
+      'flutter_app/lib/ui/widgets/notes/notes_editor_modals.dart'
+    );
+    const notesNoteCard = readRepoFile(
+      'flutter_app/lib/ui/widgets/notes/notes_note_card.dart'
+    );
+    const notesCombined = `${notesView}\n${notesEditorSurface}\n${notesEditorModals}\n${notesNoteCard}`;
     const dartTest = readRepoFile(
       'flutter_app/test/stage_n51_project_notes_test.dart'
     );
@@ -581,11 +591,18 @@ describe('STAGE N5.1 — PROJECT NOTES INTEGRATION (WEB, BRIDGE & PARITY)', () =
     assert.ok(searchRepo.includes('projectTitle: projectTitle'));
     assert.ok(projectNotesWidget.includes('No notes for this project yet'));
     assert.ok(projectDetailScreen.includes('ProjectNotesWidget'));
-    assert.ok(notesView.includes('Project unavailable'));
-    assert.ok(notesView.includes('Add Project'));
+    assert.ok(notesCombined.includes('Project unavailable'));
+    assert.ok(notesCombined.includes('Add Project'));
     assert.ok(dartTest.includes('Stage N5.1'));
 
-    for (const src of [projectNotesWidget, projectDetailScreen, notesView]) {
+    for (const src of [
+      projectNotesWidget,
+      projectDetailScreen,
+      notesView,
+      notesEditorSurface,
+      notesEditorModals,
+      notesNoteCard,
+    ]) {
       assert.strictEqual(/Color\(\s*0x/i.test(src), false);
       const materialColors = (
         src.match(/\bColors\.[a-zA-Z0-9_]+/g) || []

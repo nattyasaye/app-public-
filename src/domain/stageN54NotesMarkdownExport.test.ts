@@ -348,6 +348,13 @@ describe('Stage N5.4 — Notes Markdown Export & Sharing (Web)', () => {
     const flutterNotesView = readRepoFile(
       'flutter_app/lib/ui/screens/notes_view.dart'
     );
+    const flutterNotesEditorSurface = readRepoFile(
+      'flutter_app/lib/ui/widgets/notes/notes_editor_surface.dart'
+    );
+    const flutterNotesCard = readRepoFile(
+      'flutter_app/lib/ui/widgets/notes/notes_note_card.dart'
+    );
+    const flutterNotesCombined = `${flutterNotesView}\n${flutterNotesEditorSurface}\n${flutterNotesCard}`;
     const webNotesModule = readRepoFile('src/components/DaywellNotesModule.tsx');
 
     // Parity & behavior assertions across Flutter source
@@ -363,16 +370,22 @@ describe('Stage N5.4 — Notes Markdown Export & Sharing (Web)', () => {
         flutterIoService.includes('Share.share(')
     );
     assert.ok(
-      flutterNotesView.includes('_handleExportAndShareMarkdown') &&
-        flutterNotesView.includes("action == 'export_md'") &&
-        flutterNotesView.includes('flushPendingSaves()')
+      flutterNotesCombined.includes('_handleExportAndShareMarkdown') &&
+        flutterNotesCombined.includes("action == 'export_md'") &&
+        flutterNotesCombined.includes('flushPendingSaves()')
     );
 
     // No hardcoded hexes in Web UI / services and no Colors.* / Color(0x...) in migrated Flutter Notes files
     assert.equal(/#[0-9a-fA-F]{3,8}\b/.test(webNotesModule), false);
     assert.equal(/#[0-9a-fA-F]{3,8}\b/.test(webExportService), false);
-    assert.equal(/\bColors\.[A-Za-z0-9_]+\b/.test(flutterNotesView), false);
-    assert.equal(/\bColor\(0x[0-9a-fA-F]+\)/.test(flutterNotesView), false);
-    assert.equal(/\bColors\.[A-Za-z0-9_]+\b/.test(flutterIoService), false);
+    for (const dartSrc of [
+      flutterNotesView,
+      flutterNotesEditorSurface,
+      flutterNotesCard,
+      flutterIoService,
+    ]) {
+      assert.equal(/\bColors\.[A-Za-z0-9_]+\b/.test(dartSrc), false);
+      assert.equal(/\bColor\(0x[0-9a-fA-F]+\)/.test(dartSrc), false);
+    }
   });
 });

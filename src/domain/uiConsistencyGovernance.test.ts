@@ -179,6 +179,29 @@ describe('PERMANENT UI CONSISTENCY & CROSS-PLATFORM DESIGN GOVERNANCE', () => {
       path.join(REPO_ROOT, 'flutter_app', 'lib', 'ui', 'screens', 'notes_view.dart'),
       'utf8'
     );
+    const notesWidgetEntries = [
+      'notes_editor_surface.dart',
+      'notes_editor_modals.dart',
+      'notes_note_card.dart',
+      'notes_note_folder_picker.dart',
+      'notes_workspace_empty_state.dart',
+      'notes_folder_dialogs.dart',
+      'notes_folder_delete_modals.dart',
+      'notes_workspace_nav_panel.dart',
+    ].map(
+      (fileName) =>
+        [
+          fileName,
+          fs.readFileSync(
+            path.join(REPO_ROOT, 'flutter_app', 'lib', 'ui', 'widgets', 'notes', fileName),
+            'utf8'
+          ),
+        ] as const
+    );
+    const notesCombinedSource = [
+      notesSource,
+      ...notesWidgetEntries.map(([, src]) => src),
+    ].join('\n');
     const tasksSource = fs.readFileSync(
       path.join(REPO_ROOT, 'flutter_app', 'lib', 'ui', 'screens', 'tasks_view.dart'),
       'utf8'
@@ -196,6 +219,7 @@ describe('PERMANENT UI CONSISTENCY & CROSS-PLATFORM DESIGN GOVERNANCE', () => {
       ['more_view.dart', moreSource],
       ['dashboard_view.dart', dashboardSource],
       ['notes_view.dart', notesSource],
+      ...notesWidgetEntries,
       ['tasks_view.dart', tasksSource],
       ['quick_capture_dialog.dart', quickCaptureSource],
       ['daily_rhythm_dashboard_widgets.dart', dailyRhythmDashboardSource],
@@ -215,11 +239,11 @@ describe('PERMANENT UI CONSISTENCY & CROSS-PLATFORM DESIGN GOVERNANCE', () => {
     assert.ok(moreSource.includes('DaywellSectionHeader'), 'MoreView must use DaywellSectionHeader');
     assert.ok(moreSource.includes('context.daywellColors'), 'MoreView must use context.daywellColors');
     assert.ok(moreSource.includes('DaywellTypography'), 'MoreView must use DaywellTypography');
-    assert.ok(notesSource.includes('DaywellCard'), 'NotesView must use DaywellCard');
-    assert.ok(notesSource.includes('DaywellSearchFilterBar'), 'NotesView must use DaywellSearchFilterBar');
-    assert.ok(notesSource.includes('DaywellConfirmationDialog'), 'NotesView must use DaywellConfirmationDialog');
-    assert.ok(notesSource.includes('context.daywellColors'), 'NotesView must use context.daywellColors');
-    assert.ok(notesSource.includes('DaywellTypography'), 'NotesView must use DaywellTypography');
+    assert.ok(notesCombinedSource.includes('DaywellCard'), 'NotesView must use DaywellCard');
+    assert.ok(notesCombinedSource.includes('DaywellSearchFilterBar'), 'NotesView must use DaywellSearchFilterBar');
+    assert.ok(notesCombinedSource.includes('DaywellConfirmationDialog'), 'NotesView must use DaywellConfirmationDialog');
+    assert.ok(notesCombinedSource.includes('context.daywellColors'), 'NotesView must use context.daywellColors');
+    assert.ok(notesCombinedSource.includes('DaywellTypography'), 'NotesView must use DaywellTypography');
   });
 
   it('7. Design tokens JSON, TypeScript, CSS variables, and Dart constants match on primary, surface, spacing, radii, and breakpoints', () => {

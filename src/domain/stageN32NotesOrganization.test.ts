@@ -445,7 +445,18 @@ describe('Stage N3.2 — Notes Organization and Filtering', () => {
 
   it('8. Web and Flutter UI modules expose symmetric Stage N3.2 organization controls without token violations', () => {
     const webModule = readRepoFile('src/components/DaywellNotesModule.tsx');
-    const flutterNotesView = readRepoFile('flutter_app/lib/ui/screens/notes_view.dart');
+    const flutterNotesUiSources = [
+      'flutter_app/lib/ui/screens/notes_view.dart',
+      'flutter_app/lib/ui/widgets/notes/notes_editor_surface.dart',
+      'flutter_app/lib/ui/widgets/notes/notes_editor_modals.dart',
+      'flutter_app/lib/ui/widgets/notes/notes_note_card.dart',
+      'flutter_app/lib/ui/widgets/notes/notes_note_folder_picker.dart',
+      'flutter_app/lib/ui/widgets/notes/notes_workspace_empty_state.dart',
+      'flutter_app/lib/ui/widgets/notes/notes_folder_dialogs.dart',
+      'flutter_app/lib/ui/widgets/notes/notes_folder_delete_modals.dart',
+      'flutter_app/lib/ui/widgets/notes/notes_workspace_nav_panel.dart',
+    ].map((relPath) => readRepoFile(relPath));
+    const flutterNotesCombined = flutterNotesUiSources.join('\n');
     const flutterController = readRepoFile(
       'flutter_app/lib/application/notes/notes_controller.dart'
     );
@@ -465,18 +476,20 @@ describe('Stage N3.2 — Notes Organization and Filtering', () => {
     assert.strictEqual(/#[0-9a-fA-F]{3,8}\b/.test(webModule), false);
 
     // Flutter UI Stage N3.2 controls & zero Color(0x...) / Material Colors.*
-    assert.ok(flutterNotesView.includes('New Folder'));
-    assert.ok(flutterNotesView.includes('Delete Folder'));
-    assert.ok(flutterNotesView.includes('Move to Folder'));
-    assert.ok(flutterNotesView.includes('All Tags'));
-    assert.ok(flutterNotesView.includes('Recently Created'));
-    assert.ok(flutterNotesView.includes('Existing tags'));
-    assert.ok(flutterNotesView.includes('initialCategory'));
-    assert.strictEqual(/Color\(\s*0x/i.test(flutterNotesView), false);
-    const flutterMaterialColors = (
-      flutterNotesView.match(/\bColors\.[a-zA-Z0-9_]+/g) || []
-    ).filter((m) => m !== 'Colors.transparent');
-    assert.strictEqual(flutterMaterialColors.length, 0);
+    assert.ok(flutterNotesCombined.includes('New Folder'));
+    assert.ok(flutterNotesCombined.includes('Delete Folder'));
+    assert.ok(flutterNotesCombined.includes('Move to Folder'));
+    assert.ok(flutterNotesCombined.includes('All Tags'));
+    assert.ok(flutterNotesCombined.includes('Recently Created'));
+    assert.ok(flutterNotesCombined.includes('Existing tags'));
+    assert.ok(flutterNotesCombined.includes('initialCategory'));
+    for (const src of flutterNotesUiSources) {
+      assert.strictEqual(/Color\(\s*0x/i.test(src), false);
+      const flutterMaterialColors = (
+        src.match(/\bColors\.[a-zA-Z0-9_]+/g) || []
+      ).filter((m) => m !== 'Colors.transparent');
+      assert.strictEqual(flutterMaterialColors.length, 0);
+    }
 
     // Flutter state/controller N3.2 methods
     assert.ok(flutterController.includes('createFolder'));

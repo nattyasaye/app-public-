@@ -303,6 +303,11 @@ describe('Stage N2.2 — Practical Formatting Toolbar & Smart List Continuation'
       path.join(repoRoot, 'flutter_app/lib/ui/screens/notes_view.dart'),
       'utf8'
     );
+    const flutterNotesEditorSurface = fs.readFileSync(
+      path.join(repoRoot, 'flutter_app/lib/ui/widgets/notes/notes_editor_surface.dart'),
+      'utf8'
+    );
+    const flutterNotesCombined = `${flutterNotesView}\n${flutterNotesEditorSurface}`;
     const flutterNotesToolbar = fs.readFileSync(
       path.join(
         repoRoot,
@@ -315,7 +320,7 @@ describe('Stage N2.2 — Practical Formatting Toolbar & Smart List Continuation'
       'utf8'
     );
 
-    assert.equal(flutterNotesView.includes('DaywellNotesFormattingToolbar'), true);
+    assert.equal(flutterNotesCombined.includes('DaywellNotesFormattingToolbar'), true);
 
     const actions: NoteToolbarFormatAction[] = [
       'heading2',
@@ -359,13 +364,13 @@ describe('Stage N2.2 — Practical Formatting Toolbar & Smart List Continuation'
     assert.equal(dartModels.includes('package:drift/'), false);
     assert.equal(dartModels.includes('enum NoteToolbarFormatAction'), true);
 
-    // Flutter NotesView integrates AppFlowy Editor via
+    // Flutter NotesView / NotesEditorSurface integrates AppFlowy Editor via
     // DaywellAppFlowyNoteEditor, DaywellAppFlowyEditorCommands,
     // DaywellAppFlowyDocumentAdapter, and NoteDocumentCodec.
-    assert.equal(flutterNotesView.includes('DaywellAppFlowyNoteEditor'), true);
-    assert.equal(flutterNotesView.includes('DaywellAppFlowyEditorCommands'), true);
-    assert.equal(flutterNotesView.includes('DaywellAppFlowyDocumentAdapter'), true);
-    assert.equal(flutterNotesView.includes('NoteDocumentCodec'), true);
+    assert.equal(flutterNotesCombined.includes('DaywellAppFlowyNoteEditor'), true);
+    assert.equal(flutterNotesCombined.includes('DaywellAppFlowyEditorCommands'), true);
+    assert.equal(flutterNotesCombined.includes('DaywellAppFlowyDocumentAdapter'), true);
+    assert.equal(flutterNotesCombined.includes('NoteDocumentCodec'), true);
 
     // Matching Flutter test verifies shared vectors + AppFlowy editor commands & NotesView interactions
     assert.equal(flutterTest.includes('note_editor_formatting_vectors.json'), true);
