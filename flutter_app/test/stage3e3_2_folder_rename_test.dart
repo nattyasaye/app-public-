@@ -187,9 +187,12 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(
-        find.byKey(NotesWorkspaceNavPanel.folderActionsKey(custom.id)),
+      final actionsFinder = find.byKey(
+        NotesWorkspaceNavPanel.folderActionsKey(custom.id),
       );
+      await tester.ensureVisible(actionsFinder);
+      await tester.pumpAndSettle();
+      await tester.tap(actionsFinder);
       await tester.pumpAndSettle();
 
       expect(
@@ -212,10 +215,14 @@ void main() {
         find.byKey(NotesWorkspaceNavPanel.folderActionMoveKey),
         findsOneWidget,
       );
+      expect(
+        find.byKey(NotesWorkspaceNavPanel.folderActionDeleteKey),
+        findsOneWidget,
+      );
       expect(find.text('Rename Folder'), findsOneWidget);
       expect(find.text('Move Folder'), findsOneWidget);
+      expect(find.text('Delete Folder'), findsOneWidget);
       expect(find.text('Delete'), findsNothing);
-      expect(find.text('Delete Folder'), findsNothing);
 
       final renameTileSize = tester.getSize(
         find.byKey(NotesWorkspaceNavPanel.folderActionRenameKey),
@@ -225,7 +232,7 @@ void main() {
     });
 
     testWidgets(
-        '2. Wide-screen popup menu exposes Rename Folder and Move Folder without Delete',
+        '2. Wide-screen popup menu exposes Rename Folder and Move Folder alongside quick actions',
         (tester) async {
       await setViewport(tester, const Size(1280, 800));
       final custom = await repo.createFolder(
@@ -257,10 +264,14 @@ void main() {
         find.byKey(NotesWorkspaceNavPanel.folderActionMoveKey),
         findsOneWidget,
       );
+      expect(
+        find.byKey(NotesWorkspaceNavPanel.folderActionDeleteKey),
+        findsOneWidget,
+      );
       expect(find.text('Rename Folder'), findsOneWidget);
       expect(find.text('Move Folder'), findsOneWidget);
+      expect(find.text('Delete Folder'), findsOneWidget);
       expect(find.text('Delete'), findsNothing);
-      expect(find.text('Delete Folder'), findsNothing);
       await teardownTree(tester);
     });
 
@@ -807,8 +818,7 @@ void main() {
           findsNothing,
         );
         expect(find.text('Rename Folder'), findsNothing);
-        expect(
-            find.text('Built-in folder · cannot be renamed'), findsOneWidget);
+        expect(find.text('Built-in folder · protected'), findsOneWidget);
 
         // Dismiss modal bottom sheet.
         await tester.tapAt(const Offset(10, 10));

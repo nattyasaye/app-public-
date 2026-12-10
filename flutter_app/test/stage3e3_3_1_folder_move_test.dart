@@ -211,9 +211,13 @@ void main() {
         find.byKey(NotesWorkspaceNavPanel.folderActionMoveKey),
         findsOneWidget,
       );
+      expect(
+        find.byKey(NotesWorkspaceNavPanel.folderActionDeleteKey),
+        findsOneWidget,
+      );
       expect(find.text('Move Folder'), findsOneWidget);
+      expect(find.text('Delete Folder'), findsOneWidget);
       expect(find.text('Delete'), findsNothing);
-      expect(find.text('Delete Folder'), findsNothing);
 
       final moveTileSize = tester.getSize(
         find.byKey(NotesWorkspaceNavPanel.folderActionMoveKey),

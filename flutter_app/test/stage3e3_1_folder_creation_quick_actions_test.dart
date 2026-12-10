@@ -729,7 +729,7 @@ void main() {
     });
 
     testWidgets(
-        '12. Quick actions expose creation, rename, and move on custom folders without Delete',
+        '12. Quick actions expose creation, rename, move, and delete on custom folders',
         (tester) async {
       await setViewport(tester, const Size(1280, 800));
       final custom = await repo.createFolder(
@@ -761,12 +761,17 @@ void main() {
         find.byKey(NotesWorkspaceNavPanel.folderActionMoveKey),
         findsOneWidget,
       );
+      expect(
+        find.byKey(NotesWorkspaceNavPanel.folderActionDeleteKey),
+        findsOneWidget,
+      );
       expect(find.text('Rename Folder'), findsOneWidget);
       expect(find.text('Move Folder'), findsOneWidget);
+      expect(find.text('Delete Folder'), findsOneWidget);
       expect(find.text('Delete'), findsNothing);
-      expect(find.text('Delete Folder'), findsNothing);
 
-      // Dismiss popup menu, then check built-in protected folder omits Rename & Move.
+      // Dismiss popup menu, then check built-in protected folder omits Rename,
+      // Move, and Delete.
       await tester.tapAt(const Offset(10, 10));
       await tester.pumpAndSettle();
       await tester.tap(
@@ -789,6 +794,10 @@ void main() {
       );
       expect(
         find.byKey(NotesWorkspaceNavPanel.folderActionMoveKey),
+        findsNothing,
+      );
+      expect(
+        find.byKey(NotesWorkspaceNavPanel.folderActionDeleteKey),
         findsNothing,
       );
       await teardownTree(tester);
@@ -827,10 +836,13 @@ void main() {
         findsOneWidget,
       );
 
-      // Open folder quick actions bottom sheet on mobile -> shows ONLY 2 actions.
-      await tester.tap(
-        find.byKey(NotesWorkspaceNavPanel.folderActionsKey(mobileRoot.id)),
+      // Open folder quick actions bottom sheet on mobile.
+      final actionsFinder = find.byKey(
+        NotesWorkspaceNavPanel.folderActionsKey(mobileRoot.id),
       );
+      await tester.ensureVisible(actionsFinder);
+      await tester.pumpAndSettle();
+      await tester.tap(actionsFinder);
       await tester.pumpAndSettle();
       expect(
         find.byKey(NotesWorkspaceNavPanel.folderActionsSheetKey),
@@ -838,9 +850,9 @@ void main() {
       );
       expect(find.text('New Note Here'), findsOneWidget);
       expect(find.text('New Subfolder'), findsOneWidget);
-      expect(find.text('Rename'), findsNothing);
-      expect(find.text('Move'), findsNothing);
-      expect(find.text('Delete Folder'), findsNothing);
+      expect(find.text('Rename Folder'), findsOneWidget);
+      expect(find.text('Move Folder'), findsOneWidget);
+      expect(find.text('Delete Folder'), findsOneWidget);
 
       // Tap New Note Here -> closes drawer and opens narrow editor inside folder.
       await tester.tap(

@@ -176,7 +176,7 @@ class NotesFolderActionsTrigger extends StatelessWidget {
       builder: (BuildContext sheetContext) {
         return SafeArea(
           top: false,
-          child: Padding(
+          child: SingleChildScrollView(
             key: NotesWorkspaceNavKeys.folderActionsSheetKey,
             padding: const EdgeInsets.fromLTRB(
               SharedDesignTokens.spacingMd,
