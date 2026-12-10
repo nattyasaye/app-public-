@@ -300,11 +300,31 @@ export function formatFlutterTestReport(jsonlContent, options = {}) {
       }
     }
     for (const item of interrupted) {
-      lines.push(`⚠️ INTERRUPTED — ${item.displayName} (never completed)`);
+      const firstErrLine =
+        item.errors.length > 0
+          ? trimMultiline(item.errors[0].error, 1)[0] ?? 'never completed'
+          : 'never completed';
+      lines.push(`⚠️ INTERRUPTED — ${item.displayName} (${firstErrLine})`);
       if (emitGithubAnnotations) {
         lines.push(
-          `::error::${escapeGithubCommandValue(`⚠️ INTERRUPTED — ${item.displayName} (never completed)`)}`,
+          `::error::${escapeGithubCommandValue(`⚠️ INTERRUPTED — ${item.displayName} (${firstErrLine})`)}`,
         );
+      }
+      for (const err of item.errors) {
+        for (const errLine of trimMultiline(err.error, MAX_ERROR_LINES)) {
+          lines.push(`    ${errLine}`);
+        }
+        if (err.stackTrace) {
+          lines.push('    Stack trace:');
+          for (const stLine of trimMultiline(err.stackTrace, MAX_STACK_LINES)) {
+            lines.push(`      ${stLine}`);
+          }
+        }
+      }
+      if (item.prints.length > 0) {
+        for (const pLine of item.prints.slice(-MAX_PRINT_LINES)) {
+          lines.push(`    ${pLine}`);
+        }
       }
     }
   }
