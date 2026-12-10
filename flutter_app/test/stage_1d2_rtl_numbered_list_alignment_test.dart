@@ -470,8 +470,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
 
-        final shortText =
-            tester.getRect(richTextFinderContaining('عنصر قصير'));
+        final shortText = tester.getRect(richTextFinderContaining('عنصر قصير'));
         final long2Text = tester.getRect(
           richTextFinderContaining('هذا عنصر طويل جدا في القائمة المرقمة'),
         );

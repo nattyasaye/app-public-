@@ -343,8 +343,8 @@ void main() {
           final editM1 = tester.getRect(find.text('1.'));
           final editM10 = tester.getRect(find.text('10.'));
           final editT1 = tester.getRect(richTextFinderContaining('Alpha'));
-          final editT10 = tester
-              .getRect(richTextFinderContaining('Wrapped numbered item'));
+          final editT10 =
+              tester.getRect(richTextFinderContaining('Wrapped numbered item'));
           final nestedBullet =
               tester.getRect(richTextFinderContaining('Nested mixed bullet'));
           final nestedTodo =
@@ -382,8 +382,8 @@ void main() {
           );
 
           final readM10 = tester.getRect(find.text('10.'));
-          final readT10 = tester
-              .getRect(richTextFinderContaining('Wrapped numbered item'));
+          final readT10 =
+              tester.getRect(richTextFinderContaining('Wrapped numbered item'));
           expect((readM10.left - editM10.left).abs(), lessThanOrEqualTo(1.0));
           expect((readT10.left - editT10.left).abs(), lessThanOrEqualTo(1.0));
 
