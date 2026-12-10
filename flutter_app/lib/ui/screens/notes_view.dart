@@ -4194,10 +4194,15 @@ class _NotesViewState extends State<NotesView> {
                     SharedDesignTokens.spacingMd,
                     0,
                   ),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Text(
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: SharedDesignTokens.spacingSm,
+                      runSpacing: SharedDesignTokens.spacingXs,
+                      children: [
+                        Text(
                           '${notes.length} ${notes.length == 1 ? 'note' : 'notes'} · $destinationLabel',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
@@ -4205,16 +4210,15 @@ class _NotesViewState extends State<NotesView> {
                             color: semantic.textSecondary,
                           ),
                         ),
-                      ),
-                      const SizedBox(width: SharedDesignTokens.spacingSm),
-                      DaywellButton(
-                        label: 'New Note',
-                        leadingIcon: Icons.add,
-                        variant: DaywellButtonVariant.primary,
-                        size: DaywellButtonSize.compact,
-                        onPressed: () => _openNoteEditor(),
-                      ),
-                    ],
+                        DaywellButton(
+                          label: 'New Note',
+                          leadingIcon: Icons.add,
+                          variant: DaywellButtonVariant.primary,
+                          size: DaywellButtonSize.compact,
+                          onPressed: () => _openNoteEditor(),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               if (moduleState.sectionFilter == 'active' &&
@@ -4259,13 +4263,17 @@ class _NotesViewState extends State<NotesView> {
                     label: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Text(
-                          'Filters',
-                          style: DaywellTypography.caption(
-                            color: isFiltersSelected
-                                ? colorScheme.onPrimaryContainer
-                                : semantic.textSecondary,
-                          ).copyWith(fontWeight: FontWeight.w600),
+                        Flexible(
+                          child: Text(
+                            'Filters',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: DaywellTypography.caption(
+                              color: isFiltersSelected
+                                  ? colorScheme.onPrimaryContainer
+                                  : semantic.textSecondary,
+                            ).copyWith(fontWeight: FontWeight.w600),
+                          ),
                         ),
                         if (activeSecondaryFilterCount > 0) ...[
                           const SizedBox(width: SharedDesignTokens.spacingXs),
@@ -8578,10 +8586,16 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
                     editorHorizGutter,
                     SharedDesignTokens.spacingXs,
                   ),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Row(
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: SharedDesignTokens.spacingSm,
+                      runSpacing: SharedDesignTokens.spacingXs,
+                      children: [
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
                           children: [
                             Flexible(
                               child: Text(
@@ -8607,72 +8621,76 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
                             ],
                           ],
                         ),
-                      ),
-                      if (_isEditingBody)
-                        Tooltip(
-                          message: 'Finish editing',
-                          child: TextButton.icon(
-                            onPressed: _exitBodyEditing,
-                            style: TextButton.styleFrom(
-                              backgroundColor: colorScheme.primaryContainer,
-                              visualDensity: VisualDensity.compact,
-                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: SharedDesignTokens.spacingCompact,
-                                vertical: SharedDesignTokens.spacingXs,
-                              ),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(
-                                  SharedDesignTokens.radiusFull,
+                        if (_isEditingBody)
+                          Tooltip(
+                            message: 'Finish editing',
+                            child: TextButton.icon(
+                              onPressed: _exitBodyEditing,
+                              style: TextButton.styleFrom(
+                                backgroundColor: colorScheme.primaryContainer,
+                                visualDensity: VisualDensity.compact,
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: SharedDesignTokens.spacingCompact,
+                                  vertical: SharedDesignTokens.spacingXs,
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(
+                                    SharedDesignTokens.radiusFull,
+                                  ),
                                 ),
                               ),
-                            ),
-                            icon: Icon(
-                              Icons.check_rounded,
-                              size: DaywellIconSize.xs,
-                              color: colorScheme.onPrimaryContainer,
-                            ),
-                            label: Text(
-                              'Finish editing',
-                              style: DaywellTypography.label(
+                              icon: Icon(
+                                Icons.check_rounded,
+                                size: DaywellIconSize.xs,
                                 color: colorScheme.onPrimaryContainer,
                               ),
-                            ),
-                          ),
-                        )
-                      else
-                        Tooltip(
-                          message: 'Edit text',
-                          child: TextButton.icon(
-                            onPressed: _enterBodyEditing,
-                            style: TextButton.styleFrom(
-                              backgroundColor: semantic.surfaceSubtle,
-                              visualDensity: VisualDensity.compact,
-                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: SharedDesignTokens.spacingCompact,
-                                vertical: SharedDesignTokens.spacingXs,
-                              ),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(
-                                  SharedDesignTokens.radiusFull,
+                              label: Text(
+                                'Finish editing',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: DaywellTypography.label(
+                                  color: colorScheme.onPrimaryContainer,
                                 ),
                               ),
                             ),
-                            icon: Icon(
-                              Icons.edit_outlined,
-                              size: DaywellIconSize.xs,
-                              color: colorScheme.primary,
-                            ),
-                            label: Text(
-                              'Edit text',
-                              style: DaywellTypography.label(
+                          )
+                        else
+                          Tooltip(
+                            message: 'Edit text',
+                            child: TextButton.icon(
+                              onPressed: _enterBodyEditing,
+                              style: TextButton.styleFrom(
+                                backgroundColor: semantic.surfaceSubtle,
+                                visualDensity: VisualDensity.compact,
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: SharedDesignTokens.spacingCompact,
+                                  vertical: SharedDesignTokens.spacingXs,
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(
+                                    SharedDesignTokens.radiusFull,
+                                  ),
+                                ),
+                              ),
+                              icon: Icon(
+                                Icons.edit_outlined,
+                                size: DaywellIconSize.xs,
                                 color: colorScheme.primary,
+                              ),
+                              label: Text(
+                                'Edit text',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: DaywellTypography.label(
+                                  color: colorScheme.primary,
+                                ),
                               ),
                             ),
                           ),
-                        ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
                 Expanded(
@@ -9520,11 +9538,15 @@ class _NoteEditorSurfaceState extends State<_NoteEditorSurface>
                     : semantic.textMuted,
               ),
               const SizedBox(width: 6),
-              Text(
-                'BACKLINKS (${backlinks.length})',
-                style: DaywellTypography.caption(
-                  color: semantic.textMuted,
-                ).copyWith(fontWeight: FontWeight.w700, letterSpacing: 0.6),
+              Flexible(
+                child: Text(
+                  'BACKLINKS (${backlinks.length})',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: DaywellTypography.caption(
+                    color: semantic.textMuted,
+                  ).copyWith(fontWeight: FontWeight.w700, letterSpacing: 0.6),
+                ),
               ),
             ],
           ),

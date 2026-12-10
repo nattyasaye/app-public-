@@ -99,24 +99,63 @@ class DaywellSearchFilterBar extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
-                    Expanded(
-                      child: DaywellSearchField(
-                        controller: searchController,
-                        hintText: searchHintText,
-                        semanticLabel: searchSemanticLabel,
-                        onChanged: onSearchChanged,
-                        onCleared: onSearchCleared,
-                      ),
-                    ),
-                    if (trailingAction != null) ...[
-                      const SizedBox(width: SharedDesignTokens.spacingSm),
-                      trailingAction!,
-                    ],
-                  ],
-                ),
+                if (trailingAction == null)
+                  DaywellSearchField(
+                    controller: searchController,
+                    hintText: searchHintText,
+                    semanticLabel: searchSemanticLabel,
+                    onChanged: onSearchChanged,
+                    onCleared: onSearchCleared,
+                  )
+                else
+                  LayoutBuilder(
+                    builder: (context, searchConstraints) {
+                      final double textScale =
+                          MediaQuery.textScalerOf(context).scale(1.0);
+                      final bool stackTrailing =
+                          searchConstraints.maxWidth < 250.0 ||
+                              (searchConstraints.maxWidth < 300.0 &&
+                                  textScale >= 1.5);
+                      if (stackTrailing) {
+                        return Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            DaywellSearchField(
+                              controller: searchController,
+                              hintText: searchHintText,
+                              semanticLabel: searchSemanticLabel,
+                              onChanged: onSearchChanged,
+                              onCleared: onSearchCleared,
+                            ),
+                            const SizedBox(
+                              height: SharedDesignTokens.spacingXs,
+                            ),
+                            Align(
+                              alignment: Alignment.centerRight,
+                              child: trailingAction!,
+                            ),
+                          ],
+                        );
+                      }
+                      return Row(
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          Expanded(
+                            child: DaywellSearchField(
+                              controller: searchController,
+                              hintText: searchHintText,
+                              semanticLabel: searchSemanticLabel,
+                              onChanged: onSearchChanged,
+                              onCleared: onSearchCleared,
+                            ),
+                          ),
+                          const SizedBox(width: SharedDesignTokens.spacingSm),
+                          trailingAction!,
+                        ],
+                      );
+                    },
+                  ),
                 if (filterControls.isNotEmpty) ...[
                   const SizedBox(height: SharedDesignTokens.spacingCompact),
                   _buildFilterSection(),
