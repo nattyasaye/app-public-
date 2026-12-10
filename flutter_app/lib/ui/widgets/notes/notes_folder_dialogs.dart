@@ -48,9 +48,8 @@ class _NotesFolderNameDialogState extends State<_NotesFolderNameDialog> {
   void initState() {
     super.initState();
     _ctrl = TextEditingController(
-      text: _isRename
-          ? NoteDomainHelpers.formatFolderLabel(widget.oldName!)
-          : '',
+      text:
+          _isRename ? NoteDomainHelpers.formatFolderLabel(widget.oldName!) : '',
     );
   }
 

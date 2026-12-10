@@ -233,7 +233,11 @@ class NotesWorkflowCoordinator {
     );
     try {
       final created = await _repository.createNote(note);
-      return (state: upsertInState(state, created), notify: true, note: created);
+      return (
+        state: upsertInState(state, created),
+        notify: true,
+        note: created,
+      );
     } catch (e) {
       return (
         state: state.copyWith(errorMessage: e.toString()),

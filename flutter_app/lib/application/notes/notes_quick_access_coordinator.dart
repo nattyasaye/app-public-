@@ -271,7 +271,10 @@ class NotesQuickAccessCoordinator {
     );
 
     if (currentNormalized.contains(cleanId)) {
-      final changed = !stringListsEqual(state.pinnedFolderIds, currentNormalized);
+      final changed = !stringListsEqual(
+        state.pinnedFolderIds,
+        currentNormalized,
+      );
       return (
         state: changed
             ? state.copyWith(pinnedFolderIds: currentNormalized)
@@ -388,7 +391,10 @@ class NotesQuickAccessCoordinator {
       return (state: state, idsToPersist: null);
     }
     final next = List<String>.unmodifiable(filtered);
-    return (state: state.copyWith(recentlyOpenedNoteIds: next), idsToPersist: next);
+    return (
+      state: state.copyWith(recentlyOpenedNoteIds: next),
+      idsToPersist: next,
+    );
   }
 
   ({

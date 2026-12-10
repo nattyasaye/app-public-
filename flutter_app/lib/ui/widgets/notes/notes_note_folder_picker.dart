@@ -759,8 +759,7 @@ void showLegacyNoteMoveFolderDialog(
   final folders = <String>[
     ...defaultOrder,
     ...extra,
-    if (!defaultOrder.contains(note.category) &&
-        !extra.contains(note.category))
+    if (!defaultOrder.contains(note.category) && !extra.contains(note.category))
       note.category,
   ];
 

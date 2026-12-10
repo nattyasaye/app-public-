@@ -402,10 +402,10 @@ class NotesNoteCard extends StatelessWidget {
                           borderRadius: BorderRadius.circular(
                             SharedDesignTokens.radiusSm,
                           ),
-                          onTap: linkedEvent != null &&
-                                  onOpenCalendarEvent != null
-                              ? () => onOpenCalendarEvent!(linkedEvent)
-                              : null,
+                          onTap:
+                              linkedEvent != null && onOpenCalendarEvent != null
+                                  ? () => onOpenCalendarEvent!(linkedEvent)
+                                  : null,
                           child: Container(
                             constraints: BoxConstraints(maxWidth: maxPillWidth),
                             padding: const EdgeInsets.symmetric(

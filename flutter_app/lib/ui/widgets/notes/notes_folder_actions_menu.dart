@@ -252,7 +252,8 @@ class NotesFolderActionsTrigger extends StatelessWidget {
                   ),
                 if (onTogglePinFolder != null)
                   NotesFolderActionSheetTile(
-                    itemKey: NotesWorkspaceNavKeys.folderActionPinKey(folder.id),
+                    itemKey:
+                        NotesWorkspaceNavKeys.folderActionPinKey(folder.id),
                     icon: isPinned
                         ? Icons.push_pin_rounded
                         : Icons.push_pin_outlined,

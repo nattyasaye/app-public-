@@ -399,7 +399,11 @@ class NotesNestedFolderCoordinator {
       );
       final refreshed = sortFolders(await folderRepo.getFolders());
       final nextExpanded = created.parentId != null
-          ? withAncestorsExpanded(state.expandedFolderIds, created.id, refreshed)
+          ? withAncestorsExpanded(
+              state.expandedFolderIds,
+              created.id,
+              refreshed,
+            )
           : state.expandedFolderIds;
       return (
         state: state.copyWith(
@@ -553,7 +557,10 @@ class NotesNestedFolderCoordinator {
     if (existing != null) {
       if (normalizedParentId == null &&
           NoteDomainHelpers.isReservedFolderName(existing.name)) {
-        return _failFolder(state, '"${existing.name}" is a reserved view name.');
+        return _failFolder(
+          state,
+          '"${existing.name}" is a reserved view name.',
+        );
       }
       if (!NoteFolderTree.isSiblingNameUnique(
         folders: state.folders,
@@ -625,7 +632,9 @@ class NotesNestedFolderCoordinator {
         );
 
     final folderRepo = _folderRepository;
-    if (folderRepo == null) return failDelete(_repoUnavailableMsg, notify: true);
+    if (folderRepo == null) {
+      return failDelete(_repoUnavailableMsg, notify: true);
+    }
     final cleanId = folderId.trim();
     if (cleanId.isEmpty) {
       return failDelete('Folder no longer exists. It may have been deleted.');

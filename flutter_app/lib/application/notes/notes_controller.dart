@@ -105,7 +105,10 @@ class NotesController extends ChangeNotifier {
     }
 
     if (previous == null) return runAction();
-    return previous.then((_) => runAction(), onError: (Object _) => runAction());
+    return previous.then(
+      (_) => runAction(),
+      onError: (Object _) => runAction(),
+    );
   }
 
   void _commit(NotesModuleState nextState, {bool notify = true}) {
@@ -134,7 +137,9 @@ class NotesController extends ChangeNotifier {
 
   void setDateFilter(String dateFilter) {
     final parsed = NoteDomainHelpers.parseDateFilterMode(dateFilter);
-    _commit(_state.copyWith(dateFilter: NoteDomainHelpers.dateFilterKey(parsed)));
+    _commit(_state.copyWith(
+      dateFilter: NoteDomainHelpers.dateFilterKey(parsed),
+    ));
   }
 
   void setSectionFilter(String section) {
@@ -249,7 +254,10 @@ class NotesController extends ChangeNotifier {
 
   void selectTrash() => _selectWorkspaceSection('trash');
 
-  void selectFolderDestination(String folderId, {bool includeSubfolders = false}) {
+  void selectFolderDestination(
+    String folderId, {
+    bool includeSubfolders = false,
+  }) {
     final trimmed = folderId.trim();
     if (trimmed.isEmpty) {
       selectAllNotes();

@@ -2234,7 +2234,8 @@ class _NotesViewState extends State<NotesView> {
                       key: ValueKey('note-card-${note.id}'),
                       child: ConstrainedBox(
                         constraints: const BoxConstraints(
-                          maxWidth: SharedDesignTokens.breakpointMaxContentWidth,
+                          maxWidth:
+                              SharedDesignTokens.breakpointMaxContentWidth,
                         ),
                         child: Padding(
                           padding: const EdgeInsets.only(
