@@ -692,13 +692,12 @@ class NotesNestedFolderCoordinator {
           (existing?.parentId != null && existing!.parentId!.trim().isNotEmpty
               ? existing.parentId!.trim()
               : BuiltInNoteFolderIds.general);
-      final safeFallbackDestId =
-          refreshedFolders.any((f) => f.id == fallbackDestId)
-              ? fallbackDestId
-              : (refreshedFolders
-                      .any((f) => f.id == BuiltInNoteFolderIds.general)
-                  ? BuiltInNoteFolderIds.general
-                  : null);
+      final safeFallbackDestId = refreshedFolders
+              .any((f) => f.id == fallbackDestId)
+          ? fallbackDestId
+          : (refreshedFolders.any((f) => f.id == BuiltInNoteFolderIds.general)
+              ? BuiltInNoteFolderIds.general
+              : null);
 
       final currentSelected = state.selectedFolderId;
       final wasDeletedSelected = currentSelected == cleanId;
