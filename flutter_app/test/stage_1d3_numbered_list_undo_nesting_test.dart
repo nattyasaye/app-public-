@@ -1,6 +1,7 @@
 import 'package:appflowy_editor/appflowy_editor.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:personal_management_app/domain/notes/note_models.dart';
 import 'package:personal_management_app/ui/widgets/notes/appflowy_markdown_codec.dart';
 import 'package:personal_management_app/ui/widgets/notes/daywell_appflowy_note_editor.dart';
 
