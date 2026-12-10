@@ -1151,7 +1151,8 @@ class _DaywellAppFlowyNoteEditorState extends State<DaywellAppFlowyNoteEditor> {
         context,
         onToggleTodo: hasTodoHandler ? _handleToggleTodoFromBuilder : null,
       );
-      builders[ParagraphBlockKeys.type] = ParagraphBlockComponentBuilder(
+      builders[ParagraphBlockKeys.type] =
+          DaywellAppFlowyTheme.buildParagraphBlockBuilder(
         configuration: standardBlockComponentConfiguration.copyWith(
           padding: (Node node) => const EdgeInsets.symmetric(
             vertical: SharedDesignTokens.spacingXs,

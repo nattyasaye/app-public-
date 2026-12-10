@@ -128,6 +128,20 @@ class DaywellAppFlowyTheme {
     );
   }
 
+  static BlockComponentBuilder buildParagraphBlockBuilder({
+    BlockComponentConfiguration? configuration,
+  }) {
+    return _DaywellParagraphBlockComponentBuilder(
+      configuration: configuration ??
+          standardBlockComponentConfiguration.copyWith(
+            padding: (Node node) => const EdgeInsets.symmetric(
+              vertical: SharedDesignTokens.spacingXs,
+            ),
+            placeholderText: (Node node) => '',
+          ),
+    );
+  }
+
   static Map<String, BlockComponentBuilder> buildBlockComponentBuilders(
     BuildContext context, {
     void Function(Node node)? onToggleTodo,
@@ -176,6 +190,7 @@ class DaywellAppFlowyTheme {
 
     return <String, BlockComponentBuilder>{
       ...standardBlockComponentBuilderMap,
+      ParagraphBlockKeys.type: buildParagraphBlockBuilder(),
       HeadingBlockKeys.type: HeadingBlockComponentBuilder(
         configuration: standardBlockComponentConfiguration.copyWith(
           padding: (Node node) {
@@ -527,7 +542,7 @@ int _listNestingDepth(Node node) {
   return (number: resolvedTargetNumber, maxNumber: maxRunNumber);
 }
 
-TextDirection _resolveNumberedItemTextDirection(
+TextDirection _resolveBlockTextDirection(
   BuildContext context,
   Node node,
 ) {
@@ -1028,7 +1043,7 @@ class _DaywellNumberedListBlockComponentWidgetState
     BuildContext context, {
     bool withBackgroundColor = true,
   }) {
-    final textDirection = _resolveNumberedItemTextDirection(context, node);
+    final textDirection = _resolveBlockTextDirection(context, node);
     final colors = context.daywellColors;
     final baseTextStyle = editorState.editorStyle.textStyleConfiguration.text;
     final numberStyle = DaywellNoteBlockMetrics.numberedMarkerTextStyle(
@@ -1395,6 +1410,138 @@ class _DaywellCodeBlockComponentWidgetState
         cursorColor: editorState.editorStyle.cursorColor,
         selectionColor: editorState.editorStyle.selectionColor,
         cursorWidth: editorState.editorStyle.cursorWidth,
+      ),
+    );
+
+    child = Padding(
+      key: blockComponentKey,
+      padding: padding,
+      child: child,
+    );
+
+    child = BlockSelectionContainer(
+      node: node,
+      delegate: this,
+      listenable: editorState.selectionNotifier,
+      remoteSelection: editorState.remoteSelections,
+      blockColor: editorState.editorStyle.selectionColor,
+      supportTypes: const <BlockSelectionType>[BlockSelectionType.block],
+      child: child,
+    );
+
+    if (widget.showActions && widget.actionBuilder != null) {
+      child = BlockComponentActionWrapper(
+        node: node,
+        actionBuilder: widget.actionBuilder!,
+        actionTrailingBuilder: widget.actionTrailingBuilder,
+        child: child,
+      );
+    }
+
+    return child;
+  }
+}
+
+class _DaywellParagraphBlockComponentBuilder extends BlockComponentBuilder {
+  _DaywellParagraphBlockComponentBuilder({
+    super.configuration,
+  });
+
+  @override
+  BlockComponentWidget build(BlockComponentContext blockComponentContext) {
+    final node = blockComponentContext.node;
+    return _DaywellParagraphBlockComponentWidget(
+      key: node.key,
+      node: node,
+      configuration: configuration,
+      showActions: showActions(node),
+      actionBuilder: (BuildContext context, BlockComponentActionState state) =>
+          actionBuilder(blockComponentContext, state),
+      actionTrailingBuilder: (
+        BuildContext context,
+        BlockComponentActionState state,
+      ) {
+        return actionTrailingBuilder(blockComponentContext, state);
+      },
+    );
+  }
+
+  @override
+  BlockComponentValidate get validate => (Node node) => node.delta != null;
+}
+
+class _DaywellParagraphBlockComponentWidget
+    extends BlockComponentStatefulWidget {
+  const _DaywellParagraphBlockComponentWidget({
+    super.key,
+    required super.node,
+    super.showActions,
+    super.actionBuilder,
+    super.actionTrailingBuilder,
+    super.configuration = const BlockComponentConfiguration(),
+  });
+
+  @override
+  State<_DaywellParagraphBlockComponentWidget> createState() =>
+      _DaywellParagraphBlockComponentWidgetState();
+}
+
+class _DaywellParagraphBlockComponentWidgetState
+    extends State<_DaywellParagraphBlockComponentWidget>
+    with
+        SelectableMixin,
+        DefaultSelectableMixin,
+        BlockComponentConfigurable,
+        BlockComponentBackgroundColorMixin,
+        NestedBlockComponentStatefulWidgetMixin,
+        BlockComponentTextDirectionMixin,
+        BlockComponentAlignMixin {
+  @override
+  final GlobalKey forwardKey =
+      GlobalKey(debugLabel: 'daywell_paragraph_rich_text');
+
+  @override
+  GlobalKey<State<StatefulWidget>> get containerKey => widget.node.key;
+
+  @override
+  GlobalKey<State<StatefulWidget>> blockComponentKey = GlobalKey(
+    debugLabel: ParagraphBlockKeys.type,
+  );
+
+  @override
+  BlockComponentConfiguration get configuration => widget.configuration;
+
+  @override
+  Node get node => widget.node;
+
+  @override
+  Widget buildComponent(
+    BuildContext context, {
+    bool withBackgroundColor = true,
+  }) {
+    final textDirection = _resolveBlockTextDirection(context, node);
+
+    Widget child = Directionality(
+      textDirection: textDirection,
+      child: SizedBox(
+        width: double.infinity,
+        child: AppFlowyRichText(
+          key: forwardKey,
+          delegate: this,
+          node: widget.node,
+          editorState: editorState,
+          textAlign: alignment?.toTextAlign ?? TextAlign.start,
+          placeholderText: configuration.placeholderText(widget.node),
+          textSpanDecorator: (TextSpan textSpan) => textSpan,
+          placeholderTextSpanDecorator: (TextSpan textSpan) {
+            final style = placeholderTextStyleWithTextSpan(textSpan: textSpan);
+            return textSpan.updateTextStyle(style);
+          },
+          textDirection: textDirection,
+          cursorColor: editorState.editorStyle.cursorColor,
+          selectionColor: editorState.editorStyle.selectionColor,
+          cursorWidth: editorState.editorStyle.cursorWidth,
+        ),
       ),
     );
 
