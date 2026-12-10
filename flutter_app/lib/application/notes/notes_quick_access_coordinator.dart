@@ -5,7 +5,7 @@ import '../../domain/notes/note_helpers.dart';
 import '../../domain/notes/note_models.dart';
 import 'notes_state.dart';
 
-typedef _PinFolderOutcome = ({
+typedef NotesPinFolderOutcome = ({
   NotesModuleState state,
   bool notify,
   List<String>? idsToPersist,
@@ -13,13 +13,13 @@ typedef _PinFolderOutcome = ({
   String? errorMessage,
 });
 
-typedef _RecentCacheOutcome = ({
+typedef NotesRecentCacheOutcome = ({
   NotesModuleState state,
   bool notify,
   List<String>? idsToPersist,
 });
 
-typedef _LegacyFolderOutcome = ({
+typedef NotesLegacyFolderOutcome = ({
   NotesModuleState state,
   bool notify,
   bool ok,
@@ -27,7 +27,7 @@ typedef _LegacyFolderOutcome = ({
   String? errorMessage,
 });
 
-typedef _LegacyRenameOutcome = ({
+typedef NotesLegacyRenameOutcome = ({
   NotesModuleState state,
   bool notify,
   bool ok,
@@ -36,7 +36,7 @@ typedef _LegacyRenameOutcome = ({
   String? errorMessage,
 });
 
-typedef _LegacyDeleteOutcome = ({
+typedef NotesLegacyDeleteOutcome = ({
   NotesModuleState state,
   bool notify,
   bool ok,
@@ -248,7 +248,7 @@ class NotesQuickAccessCoordinator {
     return (ids: reconciled, idsToPersist: shouldPersist ? reconciled : null);
   }
 
-  Future<_PinFolderOutcome> pinFolder(
+  Future<NotesPinFolderOutcome> pinFolder(
     NotesModuleState state,
     String folderId,
   ) async {
@@ -337,7 +337,7 @@ class NotesQuickAccessCoordinator {
     );
   }
 
-  _PinFolderOutcome unpinFolder(NotesModuleState state, String folderId) {
+  NotesPinFolderOutcome unpinFolder(NotesModuleState state, String folderId) {
     final cleanId = folderId.trim();
     if (cleanId.isEmpty || !state.pinnedFolderIds.contains(cleanId)) {
       return (
@@ -461,7 +461,7 @@ class NotesQuickAccessCoordinator {
     );
   }
 
-  _RecentCacheOutcome prepareRemoveFromRecentlyOpened(
+  NotesRecentCacheOutcome prepareRemoveFromRecentlyOpened(
     NotesModuleState state,
     String noteId,
   ) {
@@ -478,7 +478,7 @@ class NotesQuickAccessCoordinator {
     );
   }
 
-  _RecentCacheOutcome prepareReconcileRecentlyOpenedNotes(
+  NotesRecentCacheOutcome prepareReconcileRecentlyOpenedNotes(
     NotesModuleState state,
   ) {
     final current = state.recentlyOpenedNoteIds;
@@ -501,11 +501,11 @@ class NotesQuickAccessCoordinator {
 
   // --- Legacy Custom Category Folders (notes_custom_folders) ---
 
-  Future<_LegacyFolderOutcome> createFolder(
+  Future<NotesLegacyFolderOutcome> createFolder(
     NotesModuleState state,
     String rawName,
   ) async {
-    _LegacyFolderOutcome fail(String msg, {bool notify = false}) => (
+    NotesLegacyFolderOutcome fail(String msg, {bool notify = false}) => (
           state: notify ? state.copyWith(errorMessage: msg) : state,
           notify: notify,
           ok: false,
@@ -542,12 +542,12 @@ class NotesQuickAccessCoordinator {
     }
   }
 
-  Future<_LegacyRenameOutcome> renameFolder(
+  Future<NotesLegacyRenameOutcome> renameFolder(
     NotesModuleState state,
     String oldName,
     String newName,
   ) async {
-    _LegacyRenameOutcome fail(
+    NotesLegacyRenameOutcome fail(
       String msg, {
       int affected = 0,
       bool notify = false,
@@ -628,7 +628,7 @@ class NotesQuickAccessCoordinator {
     }
   }
 
-  Future<_LegacyDeleteOutcome> deleteFolder(
+  Future<NotesLegacyDeleteOutcome> deleteFolder(
     NotesModuleState state,
     String folderName, {
     String destinationFolder = 'general',

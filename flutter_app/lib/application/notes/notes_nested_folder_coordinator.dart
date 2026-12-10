@@ -5,14 +5,14 @@ import '../../domain/notes/note_helpers.dart';
 import '../../domain/notes/note_models.dart';
 import 'notes_state.dart';
 
-typedef _LoadFoldersOutcome = ({
+typedef NotesLoadFoldersOutcome = ({
   NotesModuleState state,
   bool notify,
   List<NoteFolderEntity> folders,
   List<String>? pinnedIdsToPersist,
 });
 
-typedef _NestedFolderOutcome = ({
+typedef NotesNestedFolderOutcome = ({
   NotesModuleState state,
   bool notify,
   bool ok,
@@ -20,7 +20,7 @@ typedef _NestedFolderOutcome = ({
   String? errorMessage,
 });
 
-typedef _DeleteNestedFolderOutcome = ({
+typedef NotesDeleteFolderOutcome = ({
   NotesModuleState state,
   bool notify,
   List<String>? pinnedIdsToPersist,
@@ -28,7 +28,7 @@ typedef _DeleteNestedFolderOutcome = ({
   String? errorMessage,
 });
 
-typedef _NoteAssignmentOutcome = ({
+typedef NotesFolderAssignmentOutcome = ({
   NotesModuleState state,
   bool notify,
   bool saved,
@@ -143,7 +143,7 @@ class NotesNestedFolderCoordinator {
     return true;
   }
 
-  _NestedFolderOutcome _failFolder(
+  NotesNestedFolderOutcome _failFolder(
     NotesModuleState state,
     String message, {
     bool notify = false,
@@ -270,7 +270,7 @@ class NotesNestedFolderCoordinator {
     );
   }
 
-  Future<_LoadFoldersOutcome> loadFolders(NotesModuleState state) async {
+  Future<NotesLoadFoldersOutcome> loadFolders(NotesModuleState state) async {
     final folderRepo = _folderRepository;
     if (folderRepo == null) {
       return (
@@ -344,7 +344,7 @@ class NotesNestedFolderCoordinator {
     );
   }
 
-  Future<_NestedFolderOutcome> createNestedFolder(
+  Future<NotesNestedFolderOutcome> createNestedFolder(
     NotesModuleState state, {
     String? id,
     required String name,
@@ -433,7 +433,7 @@ class NotesNestedFolderCoordinator {
     }
   }
 
-  Future<_NestedFolderOutcome> renameNestedFolder(
+  Future<NotesNestedFolderOutcome> renameNestedFolder(
     NotesModuleState state, {
     required String folderId,
     required String newName,
@@ -516,7 +516,7 @@ class NotesNestedFolderCoordinator {
     }
   }
 
-  Future<_NestedFolderOutcome> moveNestedFolder(
+  Future<NotesNestedFolderOutcome> moveNestedFolder(
     NotesModuleState state, {
     required String folderId,
     required String? newParentId,
@@ -616,13 +616,13 @@ class NotesNestedFolderCoordinator {
     }
   }
 
-  Future<_DeleteNestedFolderOutcome> deleteNestedFolder(
+  Future<NotesDeleteFolderOutcome> deleteNestedFolder(
     NotesModuleState state,
     String folderId, {
     String? reassignNotesToFolderId,
     bool? selectDestinationOnDelete,
   }) async {
-    _DeleteNestedFolderOutcome failDelete(String msg, {bool notify = false}) =>
+    NotesDeleteFolderOutcome failDelete(String msg, {bool notify = false}) =>
         (
           state: notify ? state.copyWith(errorMessage: msg) : state,
           notify: notify,
@@ -763,13 +763,13 @@ class NotesNestedFolderCoordinator {
     }
   }
 
-  Future<_NoteAssignmentOutcome> assignNoteToFolder(
+  Future<NotesFolderAssignmentOutcome> assignNoteToFolder(
     NotesModuleState state, {
     required String noteId,
     required String folderId,
     required bool activeOnly,
   }) async {
-    _NoteAssignmentOutcome failMove(
+    NotesFolderAssignmentOutcome failMove(
       NotesModuleState nextState,
       String msg, {
       required bool notify,

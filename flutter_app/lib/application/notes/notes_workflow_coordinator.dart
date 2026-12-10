@@ -7,14 +7,14 @@ import '../../domain/notes/note_helpers.dart';
 import '../../domain/notes/note_models.dart';
 import 'notes_state.dart';
 
-typedef _NotifyOutcome = ({NotesModuleState state, bool notify});
-typedef _SaveOutcome = ({
+typedef NotesNotifyOutcome = ({NotesModuleState state, bool notify});
+typedef NotesSaveOutcome = ({
   NotesModuleState state,
   bool notify,
   bool saved,
   String? errorMessage,
 });
-typedef _NoteOutcome = ({
+typedef NotesNoteOutcome = ({
   NotesModuleState state,
   bool notify,
   NoteEntity? note,
@@ -160,7 +160,7 @@ class NotesWorkflowCoordinator {
     }
   }
 
-  Future<_SaveOutcome> setNoteProject(
+  Future<NotesSaveOutcome> setNoteProject(
     NotesModuleState state, {
     required String noteId,
     String? projectId,
@@ -206,7 +206,7 @@ class NotesWorkflowCoordinator {
     }
   }
 
-  Future<_NoteOutcome> duplicateNote(
+  Future<NotesNoteOutcome> duplicateNote(
     NotesModuleState state,
     String id,
   ) async {
@@ -247,7 +247,7 @@ class NotesWorkflowCoordinator {
     }
   }
 
-  Future<_NotifyOutcome> updateTags(
+  Future<NotesNotifyOutcome> updateTags(
     NotesModuleState state,
     String id,
     List<String> tags,
@@ -268,7 +268,7 @@ class NotesWorkflowCoordinator {
     }
   }
 
-  Future<_SaveOutcome> moveNoteToFolder(
+  Future<NotesSaveOutcome> moveNoteToFolder(
     NotesModuleState state,
     String id,
     String targetFolder,
@@ -332,7 +332,7 @@ class NotesWorkflowCoordinator {
     }
   }
 
-  Future<_NoteOutcome> unlinkNote(NotesModuleState state, String id) async {
+  Future<NotesNoteOutcome> unlinkNote(NotesModuleState state, String id) async {
     final existing = state.findById(id);
     if (existing == null || NoteDomainHelpers.isTrashed(existing)) {
       return (state: state, notify: false, note: null);
@@ -356,7 +356,7 @@ class NotesWorkflowCoordinator {
     }
   }
 
-  Future<_NotifyOutcome> clearLinksForTarget(
+  Future<NotesNotifyOutcome> clearLinksForTarget(
     NotesModuleState state, {
     required String module,
     required String targetId,
@@ -389,7 +389,7 @@ class NotesWorkflowCoordinator {
     }
   }
 
-  Future<_NotifyOutcome> _updateFlag(
+  Future<NotesNotifyOutcome> _updateFlag(
     NotesModuleState state,
     String id, {
     required bool requireTrashed,
@@ -408,7 +408,7 @@ class NotesWorkflowCoordinator {
     }
   }
 
-  Future<_NotifyOutcome> togglePin(NotesModuleState state, String id) =>
+  Future<NotesNotifyOutcome> togglePin(NotesModuleState state, String id) =>
       _updateFlag(
         state,
         id,
@@ -416,7 +416,10 @@ class NotesWorkflowCoordinator {
         transform: (n) => n.copyWith(isPinned: !n.isPinned),
       );
 
-  Future<_NotifyOutcome> toggleFavorite(NotesModuleState state, String id) =>
+  Future<NotesNotifyOutcome> toggleFavorite(
+    NotesModuleState state,
+    String id,
+  ) =>
       _updateFlag(
         state,
         id,
@@ -424,7 +427,10 @@ class NotesWorkflowCoordinator {
         transform: (n) => n.copyWith(isFavorite: !n.isFavorite),
       );
 
-  Future<_NotifyOutcome> restoreFromTrash(NotesModuleState state, String id) =>
+  Future<NotesNotifyOutcome> restoreFromTrash(
+    NotesModuleState state,
+    String id,
+  ) =>
       _updateFlag(
         state,
         id,

@@ -11,6 +11,7 @@ import '../../domain/notes/note_folder_tree.dart';
 import '../../domain/notes/note_helpers.dart';
 import '../../domain/notes/note_models.dart';
 import '../../domain/notes/project_notes_helpers.dart';
+import '../../domain/tasks/task_models.dart';
 import '../../application/calendar/calendar_controller.dart';
 import '../../application/notes/notes_controller.dart';
 import '../../application/notes/notes_state.dart';

@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import '../../core/date/shared_date.dart';
 import '../../domain/notes/note_contracts.dart';
 import '../../domain/notes/note_folder_models.dart';
+import '../../domain/notes/note_folder_tree.dart';
 import '../../domain/notes/note_helpers.dart';
 import '../../domain/notes/note_models.dart';
 import 'notes_nested_folder_coordinator.dart';

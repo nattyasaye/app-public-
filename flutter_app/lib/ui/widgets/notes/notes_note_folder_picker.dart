@@ -806,6 +806,7 @@ void showLegacyNoteMoveFolderDialog(
                             )
                           : null,
                       onTap: () {
+                        final messenger = ScaffoldMessenger.of(context);
                         Navigator.pop(ctx);
                         unawaited(() async {
                           final ok = await onFlushIfSelected();
@@ -815,7 +816,7 @@ void showLegacyNoteMoveFolderDialog(
                             folder,
                           );
                           if (!isContextMounted()) return;
-                          ScaffoldMessenger.of(context).showSnackBar(
+                          messenger.showSnackBar(
                             SnackBar(
                               content: Text(
                                 res.saved
@@ -842,6 +843,7 @@ void showLegacyNoteMoveFolderDialog(
                       ).copyWith(fontWeight: FontWeight.w600),
                     ),
                     onTap: () {
+                      final messenger = ScaffoldMessenger.of(context);
                       Navigator.pop(ctx);
                       unawaited(() async {
                         final ok = await onFlushIfSelected();
@@ -853,7 +855,7 @@ void showLegacyNoteMoveFolderDialog(
                           created,
                         );
                         if (!isContextMounted()) return;
-                        ScaffoldMessenger.of(context).showSnackBar(
+                        messenger.showSnackBar(
                           SnackBar(
                             content: Text(
                               res.saved
