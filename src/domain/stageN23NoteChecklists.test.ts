@@ -254,6 +254,13 @@ describe('Stage N2.3 — Interactive Checklists', () => {
       ),
       'utf8'
     );
+    const dartAppFlowyTheme = fs.readFileSync(
+      path.join(
+        repoRoot,
+        'flutter_app/lib/ui/widgets/notes/daywell_appflowy_theme.dart'
+      ),
+      'utf8'
+    );
     const dartCodec = fs.readFileSync(
       path.join(
         repoRoot,
@@ -290,6 +297,8 @@ describe('Stage N2.3 — Interactive Checklists', () => {
     assert.equal(dartDocumentCodec.includes('package:appflowy_editor/'), false);
     assert.equal(/Color\(0x[0-9A-Fa-f]+\)/.test(dartUnifiedEditor), false);
     assert.equal(/Colors\.[a-zA-Z0-9_]+/.test(dartUnifiedEditor), false);
+    assert.equal(/Color\(0x[0-9A-Fa-f]+\)/.test(dartAppFlowyTheme), false);
+    assert.equal(/Colors\.[a-zA-Z0-9_]+/.test(dartAppFlowyTheme), false);
     assert.equal(/Color\(0x[0-9A-Fa-f]+\)/.test(dartCodec), false);
     assert.equal(/Colors\.[a-zA-Z0-9_]+/.test(dartCodec), false);
     assert.equal(/Color\(0x[0-9A-Fa-f]+\)/.test(flutterNotesEditorSurface), false);
@@ -297,8 +306,8 @@ describe('Stage N2.3 — Interactive Checklists', () => {
 
     // Flutter unified AppFlowy checklist wiring
     assert.equal(dartUnifiedEditor.includes('onToggleTodoNode'), true);
-    assert.equal(dartCodec.includes('Mark item complete'), true);
-    assert.equal(dartCodec.includes('Mark item incomplete'), true);
+    assert.equal(dartAppFlowyTheme.includes('Mark item complete'), true);
+    assert.equal(dartAppFlowyTheme.includes('Mark item incomplete'), true);
     assert.equal(flutterNotesCombined.includes('_handleToggleTodoNode'), true);
     assert.equal(flutterNotesCombined.includes('_activeWriteChecklist'), true);
 

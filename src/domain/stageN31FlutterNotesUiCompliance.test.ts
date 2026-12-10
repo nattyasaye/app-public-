@@ -28,13 +28,15 @@ describe('STAGE N3.1 — FLUTTER NOTES UI DESIGN-SYSTEM COMPLIANCE', () => {
   ];
   const unifiedEditorPath =
     'flutter_app/lib/ui/widgets/notes/daywell_appflowy_note_editor.dart';
+  const appFlowyThemePath =
+    'flutter_app/lib/ui/widgets/notes/daywell_appflowy_theme.dart';
   const codecPath =
     'flutter_app/lib/ui/widgets/notes/appflowy_markdown_codec.dart';
   const allowlistPath = 'scripts/ui_consistency_allowlist.json';
   const flutterTestPath = 'flutter_app/test/stage_n31_notes_ui_compliance_test.dart';
 
-  it('1. NotesView, extracted Notes widgets, DaywellAppFlowyNoteEditor, and AppFlowy codec contain zero raw Color(0x...) and zero Material Colors.* literals', () => {
-    for (const relPath of [notesViewPath, ...notesWidgetPaths, unifiedEditorPath, codecPath]) {
+  it('1. NotesView, extracted Notes widgets, DaywellAppFlowyNoteEditor, AppFlowy theme, and AppFlowy codec contain zero raw Color(0x...) and zero Material Colors.* literals', () => {
+    for (const relPath of [notesViewPath, ...notesWidgetPaths, unifiedEditorPath, appFlowyThemePath, codecPath]) {
       const src = readRepoFile(relPath);
       assert.strictEqual(
         /Color\(\s*0x/i.test(src),
@@ -112,14 +114,14 @@ describe('STAGE N3.1 — FLUTTER NOTES UI DESIGN-SYSTEM COMPLIANCE', () => {
 
   it('4. Unified AppFlowy surface uses canonical tokens and accessible checklist tap targets', () => {
     const editorSrc = readRepoFile(unifiedEditorPath);
-    const codecSrc = readRepoFile(codecPath);
+    const themeSrc = readRepoFile(appFlowyThemePath);
     assert.ok(editorSrc.includes('DaywellTypography'), 'DaywellAppFlowyNoteEditor must use DaywellTypography');
     assert.ok(editorSrc.includes('context.daywellColors'), 'DaywellAppFlowyNoteEditor must use context.daywellColors');
-    assert.ok(codecSrc.includes('DaywellTypography'), 'appflowy_markdown_codec.dart must use DaywellTypography');
+    assert.ok(themeSrc.includes('DaywellTypography'), 'daywell_appflowy_theme.dart must use DaywellTypography');
     assert.ok(
-      codecSrc.includes('DaywellNoteBlockMetrics.minCheckboxTouchHeight') &&
-        codecSrc.includes('checked: isChecked') &&
-        codecSrc.includes('canRequestFocus: false'),
+      themeSrc.includes('DaywellNoteBlockMetrics.minCheckboxTouchHeight') &&
+        themeSrc.includes('checked: isChecked') &&
+        themeSrc.includes('canRequestFocus: false'),
       'Interactive checklist checkboxes must retain dedicated, accessible, non-focusable tap targets'
     );
   });
