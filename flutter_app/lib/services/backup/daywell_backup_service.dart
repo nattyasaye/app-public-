@@ -281,7 +281,7 @@ class DaywellBackupService {
     if (actualChecksum != normalizedChecksum) {
       throw const BackupValidationException(
         BackupFailureKind.integrityFailure,
-        'Backup integrity check failed: SHA-256 checksum mismatch.',
+        'Integrity check failed: SHA-256 checksum mismatch.',
       );
     }
 
