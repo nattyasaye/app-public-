@@ -502,7 +502,10 @@ void main() {
         await tester.pump();
 
         // Smart Link note opens Link Existing Note picker when selection is collapsed
-        await tester.tap(find.byTooltip('Link note'));
+        final linkNoteButton = find.byTooltip('Link note');
+        await tester.ensureVisible(linkNoteButton);
+        await tester.pumpAndSettle();
+        await tester.tap(linkNoteButton);
         await tester.pumpAndSettle();
         expect(find.text('Link Existing Note'), findsOneWidget);
 
