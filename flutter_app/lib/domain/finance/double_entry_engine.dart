@@ -3722,6 +3722,7 @@ class DoubleEntryEngine {
       principalCents: amountCents,
       outstandingCents: amountCents,
       dueDate: dueDate,
+      description: description,
       status: DebtStatus.active,
     );
 
@@ -3790,6 +3791,7 @@ class DoubleEntryEngine {
       principalCents: amountCents,
       outstandingCents: amountCents,
       dueDate: dueDate,
+      description: description,
       status: DebtStatus.active,
     );
 

@@ -2103,11 +2103,66 @@ class DriftFinanceRepository implements IFinanceRepository {
     required List<PostingModel> settlementPostings,
     required DebtModel updatedDebt,
   }) async {
+    if (allocation.allocatedCents <= 0) {
+      throw DoubleEntryValidationError(
+        'Allocated principal must be positive, got ${allocation.allocatedCents}.',
+      );
+    }
+    if (updatedDebt.id != allocation.debtId) {
+      throw DoubleEntryValidationError(
+        'Settlement debt mismatch: allocation targets "${allocation.debtId}" '
+        'but updatedDebt targets "${updatedDebt.id}".',
+      );
+    }
+    if (allocation.settlementEntryId != settlementEntry.id) {
+      throw DoubleEntryValidationError(
+        'Settlement entry mismatch: allocation targets '
+        '"${allocation.settlementEntryId}" but entry is "${settlementEntry.id}".',
+      );
+    }
+    if (settlementEntry.isVoided) {
+      throw DoubleEntryValidationError(
+        'Cannot record a voided settlement entry.',
+      );
+    }
     DoubleEntryEngine.validateBalancedEntry(settlementPostings);
 
     await _db.transaction(() async {
       await V6LedgerMigrator.ensureSystemControlAccounts(_db);
-      await _assertEtbDebtInTx(allocation.debtId);
+
+      final debtRow = await (_db.select(_db.debtsTable)
+            ..where((tbl) => tbl.id.equals(allocation.debtId)))
+          .getSingleOrNull();
+      if (debtRow == null) {
+        throw DoubleEntryValidationError(
+          'Referenced debt "${allocation.debtId}" not found.',
+        );
+      }
+
+      final liveDebt = _mapDebtRow(debtRow);
+      await _assertEtbDebtInTx(debtRow.id, debtOverride: liveDebt);
+
+      // Recompute authoritative pre-settlement status and remaining balance
+      // from the live debt row and non-voided settlement allocations inside
+      // this transaction (never trust the caller-supplied updatedDebt snapshot).
+      await V7LedgerHardener.reconcileAllDebtsV7(_db);
+      final reconciledRow = await (_db.select(_db.debtsTable)
+            ..where((tbl) => tbl.id.equals(allocation.debtId)))
+          .getSingle();
+      final reconciledDebt = _mapDebtRow(reconciledRow);
+
+      if (reconciledDebt.status != DebtStatus.active) {
+        throw DoubleEntryValidationError(
+          'Cannot settle debt in status "${reconciledDebt.status.name}".',
+        );
+      }
+      if (allocation.allocatedCents > reconciledDebt.outstandingCents) {
+        throw DoubleEntryValidationError(
+          'Over-allocation rejected: ${allocation.allocatedCents} exceeds '
+          'outstanding ${reconciledDebt.outstandingCents}.',
+        );
+      }
+
       await _assertSpendableEtbAccountsInTx(
         settlementPostings.map((p) => p.accountId),
         roleLabel: 'Settlement account',
@@ -2124,14 +2179,7 @@ class DriftFinanceRepository implements IFinanceRepository {
             ),
           );
 
-      await (_db.update(_db.debtsTable)
-            ..where((tbl) => tbl.id.equals(updatedDebt.id)))
-          .write(
-        DebtsTableCompanion(
-          outstandingCents: Value(updatedDebt.outstandingCents),
-          status: Value(updatedDebt.status.dbValue),
-        ),
-      );
+      await V7LedgerHardener.reconcileAllDebtsV7(_db);
     });
 
     return allocation;

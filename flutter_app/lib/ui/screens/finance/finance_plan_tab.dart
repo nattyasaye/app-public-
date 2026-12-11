@@ -3256,6 +3256,8 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
       text: FinanceUiFormatters.formatCentsAsInput(debt.outstandingCents),
     );
     final interestCtrl = TextEditingController();
+    final feeCtrl = TextEditingController();
+    final noteCtrl = TextEditingController();
     var date = CalendarDate.today();
     var isSaving = false;
     String? error;
@@ -3328,6 +3330,26 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
                       decimal: true,
                     ),
                   ),
+                  const SizedBox(height: SharedDesignTokens.spacingCompact),
+                  const Divider(),
+                  const SizedBox(height: SharedDesignTokens.spacingXs),
+                  DaywellTextField(
+                    controller: feeCtrl,
+                    label: 'Optional Transaction Fee (ETB)',
+                    hintText: '0.00',
+                    helperText:
+                        "Your expense only — this does not change the person's balance.",
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                  ),
+                  const SizedBox(height: SharedDesignTokens.spacingCompact),
+                  DaywellTextField(
+                    controller: noteCtrl,
+                    label: 'Optional Note',
+                    hintText: 'Reference or payment note',
+                    maxLines: 2,
+                  ),
                   const SizedBox(height: SharedDesignTokens.spacingSm),
                   Wrap(
                     spacing: SharedDesignTokens.spacingSm,
@@ -3369,6 +3391,10 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
                                 : FinanceUiFormatters.parseEtbToCents(
                                     interestRaw,
                                   );
+                            final feeRaw = feeCtrl.text.trim();
+                            final fee = feeRaw.isEmpty
+                                ? 0
+                                : FinanceUiFormatters.parseEtbToCents(feeRaw);
                             if (principal == null ||
                                 principal <= 0 ||
                                 principal > debt.outstandingCents) {
@@ -3385,6 +3411,17 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
                               );
                               return;
                             }
+                            if (fee == null || fee < 0) {
+                              setModalState(
+                                () => error =
+                                    'Enter valid non-negative transaction fee.',
+                              );
+                              return;
+                            }
+                            final cleanNote = noteCtrl.text.trim();
+                            final settlementDescription = cleanNote.isEmpty
+                                ? 'Settlement: $partyName'
+                                : 'Settlement: $partyName — $cleanNote';
                             setModalState(() {
                               isSaving = true;
                               error = null;
@@ -3394,8 +3431,9 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
                               settlementAssetAccountId: accountId!,
                               allocatedCents: principal,
                               interestCents: interest,
+                              feeCents: fee,
                               settlementDate: date.toIsoString(),
-                              description: 'Settlement: $partyName',
+                              description: settlementDescription,
                             );
                             final err = widget.controller.state.errorMessage;
                             if (err != null) {
@@ -3423,7 +3461,7 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
       isScrollControlled: true,
       useSafeArea: true,
       builder: (sheetCtx) => _RouteOwnedDisposables(
-        disposables: [principalCtrl, interestCtrl],
+        disposables: [principalCtrl, interestCtrl, feeCtrl, noteCtrl],
         child: buildSheet(sheetCtx),
       ),
     );

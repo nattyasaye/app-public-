@@ -408,7 +408,7 @@ class FinanceExportService {
       'CREATE TABLE IF NOT EXISTS postings (id TEXT PRIMARY KEY, entry_id TEXT NOT NULL REFERENCES journal_entries(id), account_id TEXT NOT NULL REFERENCES accounts(id), amount_cents INTEGER NOT NULL, direction TEXT NOT NULL, account_movement_date TEXT NOT NULL, category_id TEXT, note TEXT);',
     );
     buffer.writeln(
-      'CREATE TABLE IF NOT EXISTS debts (id TEXT PRIMARY KEY, origin_entry_id TEXT NOT NULL REFERENCES journal_entries(id), party_id TEXT NOT NULL REFERENCES parties(id), debt_type TEXT NOT NULL, principal_cents INTEGER NOT NULL, outstanding_cents INTEGER NOT NULL, due_date TEXT, status TEXT NOT NULL, created_at TEXT NOT NULL);',
+      'CREATE TABLE IF NOT EXISTS debts (id TEXT PRIMARY KEY, origin_entry_id TEXT NOT NULL REFERENCES journal_entries(id), party_id TEXT REFERENCES parties(id), debt_type TEXT NOT NULL, principal_cents INTEGER NOT NULL, outstanding_cents INTEGER NOT NULL, due_date TEXT, description TEXT, status TEXT NOT NULL, write_off_entry_id TEXT REFERENCES journal_entries(id), created_at TEXT NOT NULL);',
     );
     buffer.writeln(
       'CREATE TABLE IF NOT EXISTS settlement_allocations (id TEXT PRIMARY KEY, settlement_entry_id TEXT NOT NULL REFERENCES journal_entries(id), debt_id TEXT NOT NULL REFERENCES debts(id), allocated_cents INTEGER NOT NULL, settlement_date TEXT NOT NULL);',
@@ -482,7 +482,7 @@ class FinanceExportService {
     }
     for (final d in debts) {
       buffer.writeln(
-        'INSERT INTO debts VALUES (${_sqlText(d.id)}, ${_sqlText(d.originEntryId)}, ${_sqlText(d.partyId)}, ${_sqlText(d.debtType.name)}, ${d.principalCents}, ${d.outstandingCents}, ${_sqlText(d.dueDate)}, ${_sqlText(d.status.dbValue)}, ${_sqlText(EthiopiaClock.toUtcIsoString(d.createdAt))});',
+        'INSERT INTO debts VALUES (${_sqlText(d.id)}, ${_sqlText(d.originEntryId)}, ${_sqlText(d.partyId)}, ${_sqlText(d.debtType.name)}, ${d.principalCents}, ${d.outstandingCents}, ${_sqlText(d.dueDate)}, ${_sqlText(d.description)}, ${_sqlText(d.status.dbValue)}, ${_sqlText(d.writeOffEntryId)}, ${_sqlText(EthiopiaClock.toUtcIsoString(d.createdAt))});',
       );
     }
     for (final s in allocations) {
