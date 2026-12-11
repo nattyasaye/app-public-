@@ -524,7 +524,8 @@ void main() {
       expect(financeOnly.containsKey('noteFolders'), isFalse);
     });
 
-    test('11. Preserves nested folders and notes across unencrypted .daywell export/restore',
+    test(
+        '11. Preserves nested folders and notes across unencrypted .daywell export/restore',
         () async {
       final folder = await repo.createFolder(id: 'f-enc', name: 'Private');
       await repo.createNote(

@@ -863,7 +863,8 @@ SELECT id FROM notes;
           rawDatabaseJson: jsonEncode(legacyV12Backup),
           schemaVersion: 5,
         );
-        final extracted = await backupService.extractValidatedSnapshot(envelope);
+        final extracted =
+            await backupService.extractValidatedSnapshot(envelope);
 
         final targetDb = AppDatabase(NativeDatabase.memory());
         await targetDb.ensureInitialized();

@@ -473,8 +473,9 @@ void main() {
       // Tampered snapshot data with old checksum -> integrityFailure
       final tamperedSnapshot =
           jsonDecode(jsonEncode(parsedValid)) as Map<String, dynamic>;
-      (tamperedSnapshot['snapshot'] as Map<String, dynamic>)['openingBalanceCents'] =
-          999999;
+      final tamperedSnapshotMap =
+          tamperedSnapshot['snapshot'] as Map<String, dynamic>;
+      tamperedSnapshotMap['openingBalanceCents'] = 999999;
       await expectLater(
         () async => service.restoreBackupPayload(
           backupEnvelopeJson: jsonEncode(tamperedSnapshot),
@@ -1340,7 +1341,8 @@ void main() {
       await settle();
       expect(find.text('Valid .daywell backup detected'), findsOneWidget);
 
-      final tamperedChecksum = jsonDecode(validEnvelope) as Map<String, dynamic>;
+      final tamperedChecksum =
+          jsonDecode(validEnvelope) as Map<String, dynamic>;
       (tamperedChecksum['header'] as Map<String, dynamic>)['checksum_sha256'] =
           '0' * 64;
       await tester.enterText(

@@ -239,7 +239,8 @@ void main() {
           rawDatabaseJson: jsonEncode(exported),
           schemaVersion: exported['schemaVersion'] as int,
         );
-        final extracted = await backupService.extractValidatedSnapshot(envelope);
+        final extracted =
+            await backupService.extractValidatedSnapshot(envelope);
 
         final targetDb = AppDatabase(NativeDatabase.memory());
         await targetDb.ensureInitialized();

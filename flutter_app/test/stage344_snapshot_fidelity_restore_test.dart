@@ -1426,7 +1426,8 @@ void main() {
             await Future<void>.delayed(const Duration(milliseconds: 5));
           }
 
-          final concurrentRecovery = await manager.restoreBackupInRecoveryDetailed(
+          final concurrentRecovery =
+              await manager.restoreBackupInRecoveryDetailed(
             backupEnvelopeJson: envelope,
           );
           expect(concurrentRecovery.success, isFalse);
