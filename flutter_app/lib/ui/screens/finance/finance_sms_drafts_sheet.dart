@@ -113,15 +113,23 @@ class _InSheetActionBanner {
   });
 }
 
+/// Presentation modes supported by [FinanceSmsDraftsSheet].
+enum FinanceSmsDraftsPresentationMode {
+  modalSheet,
+  embedded,
+}
+
 /// Stage 5 Financial SMS Draft Review & Import Sheet.
 ///
 /// Enforces explicit user review and approval before creating any ledger entry.
 class FinanceSmsDraftsSheet extends StatefulWidget {
   final FinanceController controller;
+  final FinanceSmsDraftsPresentationMode presentationMode;
 
   const FinanceSmsDraftsSheet({
     super.key,
     required this.controller,
+    this.presentationMode = FinanceSmsDraftsPresentationMode.modalSheet,
   });
 
   static Future<void> show(
@@ -933,20 +941,18 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
             matchedRes.pairs.isNotEmpty ||
             readyDrafts.isNotEmpty;
 
-        return DraggableScrollableSheet(
-          expand: false,
-          initialChildSize: 0.92,
-          minChildSize: 0.55,
-          maxChildSize: 0.96,
-          builder: (sheetContext, scrollController) {
-            return Padding(
-              padding: EdgeInsets.only(
-                left: SharedDesignTokens.spacingMd,
-                right: SharedDesignTokens.spacingMd,
-                top: SharedDesignTokens.spacingMd,
-                bottom: MediaQuery.viewInsetsOf(sheetContext).bottom +
-                    SharedDesignTokens.spacingMd,
-              ),
+        Widget buildContent({
+          required ScrollController? scrollController,
+          required double bottomPadding,
+          required bool showCloseButton,
+        }) {
+          return Padding(
+            padding: EdgeInsets.only(
+              left: SharedDesignTokens.spacingMd,
+              right: SharedDesignTokens.spacingMd,
+              top: SharedDesignTokens.spacingMd,
+              bottom: bottomPadding,
+            ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -984,17 +990,22 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                           () => _showSourcesPanel = !_showSourcesPanel,
                         ),
                       ),
-                      const SizedBox(width: SharedDesignTokens.spacingXs),
-                      DaywellIconButton(
-                        icon: Icons.close,
-                        tooltip: 'Close SMS drafts',
-                        onPressed: () => Navigator.of(context).pop(),
-                      ),
+                      if (showCloseButton) ...[
+                        const SizedBox(width: SharedDesignTokens.spacingXs),
+                        DaywellIconButton(
+                          icon: Icons.close,
+                          tooltip: 'Close SMS drafts',
+                          onPressed: () => Navigator.of(context).pop(),
+                        ),
+                      ],
                     ],
                   ),
                   const SizedBox(height: SharedDesignTokens.spacingSm),
                   Expanded(
                     child: ListView(
+                      key: ValueKey<FinanceSmsDraftsPresentationMode>(
+                        widget.presentationMode,
+                      ),
                       controller: scrollController,
                       children: [
                         if (_globalError != null) ...[
@@ -1169,7 +1180,28 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                 ],
               ),
             );
-          },
+        }
+
+        if (widget.presentationMode ==
+            FinanceSmsDraftsPresentationMode.embedded) {
+          return buildContent(
+            scrollController: null,
+            bottomPadding: SharedDesignTokens.spacingMd,
+            showCloseButton: false,
+          );
+        }
+
+        return DraggableScrollableSheet(
+          expand: false,
+          initialChildSize: 0.92,
+          minChildSize: 0.55,
+          maxChildSize: 0.96,
+          builder: (sheetContext, scrollController) => buildContent(
+            scrollController: scrollController,
+            bottomPadding: MediaQuery.viewInsetsOf(sheetContext).bottom +
+                SharedDesignTokens.spacingMd,
+            showCloseButton: true,
+          ),
         );
       },
     );

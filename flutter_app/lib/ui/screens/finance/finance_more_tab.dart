@@ -23,6 +23,10 @@ enum FinanceMoreViewMode {
   /// Standalone Balance Check & Reconciliation view, displayed immediately
   /// expanded without collapse controls or the other four More sections.
   balanceCheckOnly,
+
+  /// Standalone Categories Manager view, displayed immediately expanded
+  /// without collapse controls or the other four More sections.
+  categoriesOnly,
 }
 
 /// Stage 4 More Tab: hosts Planning (Bills, Budgets, Goals & People),
@@ -66,14 +70,21 @@ class _FinanceMoreTabState extends State<FinanceMoreTab> {
     final textTheme = Theme.of(context).textTheme;
 
     final isAllMode = widget.viewMode == FinanceMoreViewMode.all;
-    final summaries = FinanceReconciliationHelper.buildAccountSummaries(
-      accounts: state.accounts,
-      entries: state.journalEntries,
-      postings: state.postings,
-      smsDrafts: state.smsDrafts,
-    );
-    final discrepancies =
-        summaries.where((s) => s.isDiscrepancy).toList(growable: false);
+    final showBalanceCheck =
+        isAllMode || widget.viewMode == FinanceMoreViewMode.balanceCheckOnly;
+    final showCategories =
+        isAllMode || widget.viewMode == FinanceMoreViewMode.categoriesOnly;
+    final summaries = showBalanceCheck
+        ? FinanceReconciliationHelper.buildAccountSummaries(
+            accounts: state.accounts,
+            entries: state.journalEntries,
+            postings: state.postings,
+            smsDrafts: state.smsDrafts,
+          )
+        : const <AccountReconciliationSummary>[];
+    final discrepancies = showBalanceCheck
+        ? summaries.where((s) => s.isDiscrepancy).toList(growable: false)
+        : const <AccountReconciliationSummary>[];
     final activeGoals = isAllMode
         ? state.savingsGoals
             .where((g) => g.status == SavingsGoalStatus.active)
@@ -233,6 +244,7 @@ class _FinanceMoreTabState extends State<FinanceMoreTab> {
         const SizedBox(height: SharedDesignTokens.spacingMd),
         ],
 
+        if (showBalanceCheck) ...[
         // 2. Balance Check & Reconciliation
         DaywellCard(
           padding: const EdgeInsets.all(SharedDesignTokens.spacingCompact),
@@ -379,8 +391,9 @@ class _FinanceMoreTabState extends State<FinanceMoreTab> {
             ],
           ),
         ),
-        if (isAllMode) ...[
-        const SizedBox(height: SharedDesignTokens.spacingMd),
+        ],
+        if (showCategories) ...[
+        if (isAllMode) const SizedBox(height: SharedDesignTokens.spacingMd),
 
         // 3. Categories Manager (Expandable)
         DaywellCard(
@@ -388,42 +401,67 @@ class _FinanceMoreTabState extends State<FinanceMoreTab> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              InkWell(
-                borderRadius:
-                    BorderRadius.circular(SharedDesignTokens.radiusSm),
-                onTap: () => setState(() => _showCategories = !_showCategories),
-                child: Padding(
+              if (isAllMode)
+                InkWell(
+                  borderRadius:
+                      BorderRadius.circular(SharedDesignTokens.radiusSm),
+                  onTap: () =>
+                      setState(() => _showCategories = !_showCategories),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Categories (${state.activeCategories.length})',
+                                style: textTheme.titleMedium?.copyWith(
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                              Text(
+                                'Organize expense & income groups and subcategories',
+                                style: textTheme.bodySmall?.copyWith(
+                                  color: semantic.textSecondary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Icon(
+                          _showCategories
+                              ? Icons.expand_less
+                              : Icons.expand_more,
+                          color: semantic.textMuted,
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+              else
+                Padding(
                   padding: const EdgeInsets.symmetric(vertical: 4),
-                  child: Row(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Categories (${state.activeCategories.length})',
-                              style: textTheme.titleMedium?.copyWith(
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                            Text(
-                              'Organize expense & income groups and subcategories',
-                              style: textTheme.bodySmall?.copyWith(
-                                color: semantic.textSecondary,
-                              ),
-                            ),
-                          ],
+                      Text(
+                        'Categories (${state.activeCategories.length})',
+                        style: textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.bold,
                         ),
                       ),
-                      Icon(
-                        _showCategories ? Icons.expand_less : Icons.expand_more,
-                        color: semantic.textMuted,
+                      Text(
+                        'Organize expense & income groups and subcategories',
+                        style: textTheme.bodySmall?.copyWith(
+                          color: semantic.textSecondary,
+                        ),
                       ),
                     ],
                   ),
                 ),
-              ),
-              if (_showCategories) ...[
+              if (!isAllMode || _showCategories) ...[
                 const Divider(),
                 Wrap(
                   spacing: SharedDesignTokens.spacingSm,
@@ -462,6 +500,8 @@ class _FinanceMoreTabState extends State<FinanceMoreTab> {
             ],
           ),
         ),
+        ],
+        if (isAllMode) ...[
         const SizedBox(height: SharedDesignTokens.spacingMd),
 
         // 4. Advanced Ledger Tools & Setup
