@@ -643,6 +643,20 @@ void main() {
 
       final createdAt = DateTime.utc(2026, 9, 10, 7, 45);
       final updatedAt = DateTime.utc(2026, 11, 20, 16, 20);
+      await db.into(db.goals).insert(
+            GoalsCompanion.insert(
+              id: 'goal-12',
+              title: 'Goal 12',
+              createdAt: createdAt,
+            ),
+          );
+      await db.into(db.projects).insert(
+            ProjectsCompanion.insert(
+              id: 'proj-99',
+              title: 'Project 99',
+              createdAt: createdAt,
+            ),
+          );
       final richJson = NoteDocumentCodec.fromMarkdown(
         '# Architecture\n\n- [x] Verify **atomic** reassignment',
       );

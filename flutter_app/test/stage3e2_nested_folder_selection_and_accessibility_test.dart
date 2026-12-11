@@ -30,13 +30,17 @@ void main() {
         await f.pumpNotesView(tester);
 
         // Collapsed parent tapped on label -> selected, remains collapsed.
+        final navChild = find.descendant(
+          of: find.byKey(NotesWorkspaceNavPanel.panelKey),
+          matching: find.text('Architecture'),
+        );
         await tester.tap(
           find.byKey(NotesWorkspaceNavPanel.folderItemKey('f-p')),
         );
         await settleNotesUi(tester);
         expect(f.controller.state.selectedFolderId, 'f-p');
         expect(f.controller.state.isFolderExpanded('f-p'), isFalse);
-        expect(find.text('Architecture'), findsNothing);
+        expect(navChild, findsNothing);
 
         // Expand parent via chevron, then tap label -> remains expanded.
         await tester.tap(
@@ -44,7 +48,7 @@ void main() {
         );
         await settleNotesUi(tester);
         expect(f.controller.state.isFolderExpanded('f-p'), isTrue);
-        expect(find.text('Architecture'), findsOneWidget);
+        expect(navChild, findsOneWidget);
 
         await tester.tap(
           find.byKey(NotesWorkspaceNavPanel.folderItemKey('f-p')),
@@ -52,7 +56,7 @@ void main() {
         await settleNotesUi(tester);
         expect(f.controller.state.selectedFolderId, 'f-p');
         expect(f.controller.state.isFolderExpanded('f-p'), isTrue);
-        expect(find.text('Architecture'), findsOneWidget);
+        expect(navChild, findsOneWidget);
       }),
     );
 
@@ -80,7 +84,17 @@ void main() {
         await f.controller.loadNotes();
         await f.pumpNotesView(tester);
 
-        expect(find.text('DeepLeaf'), findsNothing);
+        final navPanel = find.byKey(NotesWorkspaceNavPanel.panelKey);
+        final midInNav = find.descendant(
+          of: navPanel,
+          matching: find.text('MidBranch'),
+        );
+        final deepInNav = find.descendant(
+          of: navPanel,
+          matching: find.text('DeepLeaf'),
+        );
+
+        expect(deepInNav, findsNothing);
 
         f.controller.selectFolderDestination('f-deep');
         await settleNotesUi(tester);
@@ -90,14 +104,14 @@ void main() {
           f.controller.state.expandedFolderIds,
           containsAll(<String>['f-root', 'f-mid']),
         );
-        expect(find.text('MidBranch'), findsOneWidget);
-        expect(find.text('DeepLeaf'), findsOneWidget);
+        expect(midInNav, findsOneWidget);
+        expect(deepInNav, findsOneWidget);
 
         // Also verify setSelectedFolder expands ancestors from collapsed state.
         f.controller.collapseFolder('f-root');
         f.controller.collapseFolder('f-mid');
         await settleNotesUi(tester);
-        expect(find.text('DeepLeaf'), findsNothing);
+        expect(deepInNav, findsNothing);
 
         f.controller.setSelectedFolder('f-deep');
         await settleNotesUi(tester);
@@ -105,7 +119,7 @@ void main() {
           f.controller.state.expandedFolderIds,
           containsAll(<String>['f-root', 'f-mid']),
         );
-        expect(find.text('DeepLeaf'), findsOneWidget);
+        expect(deepInNav, findsOneWidget);
       }),
     );
 
@@ -114,93 +128,95 @@ void main() {
       (WidgetTester tester) => withNotesWidgetFixture(tester, (f) async {
         await setNotesViewport(tester, const Size(1024, 768));
         final semanticsHandle = tester.ensureSemantics();
-        addTearDown(semanticsHandle.dispose);
+        try {
+          final parent = await f.repo.createFolder(
+            id: 'f-p',
+            name: 'Design',
+            sortOrder: 10,
+          );
+          final child = await f.repo.createFolder(
+            id: 'f-c',
+            name: 'Tokens',
+            parentId: parent.id,
+            sortOrder: 0,
+          );
+          await f.repo.createNote(
+            NoteEntity(
+              id: 'n-tok',
+              title: 'Token Note',
+              content: 'Body',
+              folderId: child.id,
+            ),
+          );
+          await f.controller.loadNotes();
+          await f.pumpNotesView(tester);
 
-        final parent = await f.repo.createFolder(
-          id: 'f-p',
-          name: 'Design',
-          sortOrder: 10,
-        );
-        final child = await f.repo.createFolder(
-          id: 'f-c',
-          name: 'Tokens',
-          parentId: parent.id,
-          sortOrder: 0,
-        );
-        await f.repo.createNote(
-          NoteEntity(
-            id: 'n-tok',
-            title: 'Token Note',
-            content: 'Body',
-            folderId: child.id,
-          ),
-        );
-        await f.controller.loadNotes();
-        await f.pumpNotesView(tester);
+          final toggleBefore = tester
+              .getSemantics(
+                find.byKey(NotesWorkspaceNavPanel.folderToggleKey('f-p')),
+              )
+              .getSemanticsData();
+          expect(toggleBefore.hasFlag(SemanticsFlag.isButton), isTrue);
+          expect(toggleBefore.hasFlag(SemanticsFlag.hasToggledState), isTrue);
+          expect(toggleBefore.hasFlag(SemanticsFlag.isToggled), isFalse);
+          expect(toggleBefore.hasAction(SemanticsAction.tap), isTrue);
+          expect(toggleBefore.label, 'Expand Design');
 
-        final toggleBefore = tester
-            .getSemantics(
-              find.byKey(NotesWorkspaceNavPanel.folderToggleKey('f-p')),
-            )
-            .getSemanticsData();
-        expect(toggleBefore.hasFlag(SemanticsFlag.isButton), isTrue);
-        expect(toggleBefore.hasFlag(SemanticsFlag.hasToggledState), isTrue);
-        expect(toggleBefore.hasFlag(SemanticsFlag.isToggled), isFalse);
-        expect(toggleBefore.hasAction(SemanticsAction.tap), isTrue);
-        expect(toggleBefore.label, 'Expand Design');
+          await tester.tap(
+            find.byKey(NotesWorkspaceNavPanel.folderToggleKey('f-p')),
+          );
+          await settleNotesUi(tester);
 
-        await tester.tap(
-          find.byKey(NotesWorkspaceNavPanel.folderToggleKey('f-p')),
-        );
-        await settleNotesUi(tester);
+          final toggleAfter = tester
+              .getSemantics(
+                find.byKey(NotesWorkspaceNavPanel.folderToggleKey('f-p')),
+              )
+              .getSemanticsData();
+          expect(toggleAfter.hasFlag(SemanticsFlag.isToggled), isTrue);
+          expect(toggleAfter.label, 'Collapse Design');
 
-        final toggleAfter = tester
-            .getSemantics(
-              find.byKey(NotesWorkspaceNavPanel.folderToggleKey('f-p')),
-            )
-            .getSemanticsData();
-        expect(toggleAfter.hasFlag(SemanticsFlag.isToggled), isTrue);
-        expect(toggleAfter.label, 'Collapse Design');
+          await tester.tap(
+            find.byKey(NotesWorkspaceNavPanel.folderItemKey('f-c')),
+          );
+          await settleNotesUi(tester);
 
-        await tester.tap(
-          find.byKey(NotesWorkspaceNavPanel.folderItemKey('f-c')),
-        );
-        await settleNotesUi(tester);
+          final childSemantics = tester
+              .getSemantics(
+                find.byKey(NotesWorkspaceNavPanel.folderItemKey('f-c')),
+              )
+              .getSemanticsData();
+          final parentSemantics = tester
+              .getSemantics(
+                find.byKey(NotesWorkspaceNavPanel.folderItemKey('f-p')),
+              )
+              .getSemanticsData();
+          expect(childSemantics.hasFlag(SemanticsFlag.isSelected), isTrue);
+          expect(childSemantics.hasFlag(SemanticsFlag.isButton), isTrue);
+          expect(childSemantics.hasAction(SemanticsAction.tap), isTrue);
+          expect(childSemantics.label, 'Tokens, 1');
+          expect(parentSemantics.hasFlag(SemanticsFlag.isSelected), isFalse);
 
-        final childSemantics = tester
-            .getSemantics(
-              find.byKey(NotesWorkspaceNavPanel.folderItemKey('f-c')),
-            )
-            .getSemanticsData();
-        final parentSemantics = tester
-            .getSemantics(
-              find.byKey(NotesWorkspaceNavPanel.folderItemKey('f-p')),
-            )
-            .getSemanticsData();
-        expect(childSemantics.hasFlag(SemanticsFlag.isSelected), isTrue);
-        expect(childSemantics.hasFlag(SemanticsFlag.isButton), isTrue);
-        expect(childSemantics.hasAction(SemanticsAction.tap), isTrue);
-        expect(childSemantics.label, 'Tokens, 1');
-        expect(parentSemantics.hasFlag(SemanticsFlag.isSelected), isFalse);
+          // Verify animated rotation state on expanded chevron.
+          final rotation = tester.widget<AnimatedRotation>(
+            find.descendant(
+              of: find.byKey(NotesWorkspaceNavPanel.folderToggleKey('f-p')),
+              matching: find.byType(AnimatedRotation),
+            ),
+          );
+          expect(rotation.turns, 0.25);
 
-        // Verify animated rotation state on expanded chevron.
-        final rotation = tester.widget<AnimatedRotation>(
-          find.descendant(
-            of: find.byKey(NotesWorkspaceNavPanel.folderToggleKey('f-p')),
-            matching: find.byType(AnimatedRotation),
-          ),
-        );
-        expect(rotation.turns, 0.25);
-
-        // Switching to All Notes clears folder active state cleanly.
-        await tester.tap(find.byKey(NotesWorkspaceNavPanel.allNotesKey));
-        await settleNotesUi(tester);
-        final childAfterAll = tester
-            .getSemantics(
-              find.byKey(NotesWorkspaceNavPanel.folderItemKey('f-c')),
-            )
-            .getSemanticsData();
-        expect(childAfterAll.hasFlag(SemanticsFlag.isSelected), isFalse);
+          // Switching to All Notes clears folder active state cleanly.
+          await tester.tap(find.byKey(NotesWorkspaceNavPanel.allNotesKey));
+          await settleNotesUi(tester);
+          final childAfterAll = tester
+              .getSemantics(
+                find.byKey(NotesWorkspaceNavPanel.folderItemKey('f-c')),
+              )
+              .getSemanticsData();
+          expect(childAfterAll.hasFlag(SemanticsFlag.isSelected), isFalse);
+        } finally {
+          semanticsHandle.dispose();
+        }
       }),
     );
 

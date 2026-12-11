@@ -76,11 +76,15 @@ void main() {
         await f.controller.loadNotes();
         await f.pumpNotesView(tester);
 
+        final navItinerary = find.descendant(
+          of: find.byKey(NotesWorkspaceNavPanel.panelKey),
+          matching: find.text('Itinerary'),
+        );
         await tester.tap(
           find.byKey(const ValueKey<String>('notes_nav_toggle_btn')),
         );
         await settleNotesUi(tester);
-        expect(find.text('Itinerary'), findsNothing);
+        expect(navItinerary, findsNothing);
 
         // Tapping chevron inside drawer expands folder without closing drawer.
         await tester.tap(
@@ -88,7 +92,7 @@ void main() {
         );
         await settleNotesUi(tester);
         expect(find.byKey(NotesWorkspaceNavPanel.panelKey), findsOneWidget);
-        expect(find.text('Itinerary'), findsOneWidget);
+        expect(navItinerary, findsOneWidget);
 
         // Close drawer explicitly and reopen.
         await tester.tap(find.byKey(NotesWorkspaceNavPanel.closeButtonKey));
@@ -100,7 +104,7 @@ void main() {
         );
         await settleNotesUi(tester);
         expect(f.controller.state.isFolderExpanded('f-mob-p'), isTrue);
-        expect(find.text('Itinerary'), findsOneWidget);
+        expect(navItinerary, findsOneWidget);
 
         // Select nested child -> closes drawer and updates destination.
         await tester.tap(
@@ -115,7 +119,7 @@ void main() {
           find.byKey(const ValueKey<String>('notes_nav_toggle_btn')),
         );
         await settleNotesUi(tester);
-        expect(find.text('Itinerary'), findsOneWidget);
+        expect(navItinerary, findsOneWidget);
       }),
     );
 

@@ -487,7 +487,7 @@ void main() {
       );
       final hubB = await repo.createFolder(
         id: 'f-life-hubb',
-        name: 'Archive',
+        name: 'Archive Hub',
         sortOrder: 20,
       );
       final target = await repo.createFolder(
@@ -540,7 +540,7 @@ void main() {
         findsOneWidget,
       );
 
-      // Move to Archive via canonical folder actions menu.
+      // Move to Archive Hub via canonical folder actions menu.
       await tapVisible(
         tester,
         find.byKey(NotesWorkspaceNavPanel.folderActionsKey(target.id)),
@@ -557,7 +557,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(
-        find.descendant(of: pinnedFinder, matching: find.text('Archive')),
+        find.descendant(of: pinnedFinder, matching: find.text('Archive Hub')),
         findsOneWidget,
       );
 

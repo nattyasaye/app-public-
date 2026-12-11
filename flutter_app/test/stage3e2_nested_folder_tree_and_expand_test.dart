@@ -411,7 +411,12 @@ void main() {
           f.controller.state.expandedFolderIds,
           containsAll(<String>['f-0', 'f-1']),
         );
-        await f.controller.deleteNestedFolder('f-1');
+        final delChild = await f.controller.deleteNestedFolder('f-2');
+        expect(delChild.ok, isTrue);
+        f.controller.selectFolderDestination('f-1');
+        expect(f.controller.state.expandedFolderIds.contains('f-1'), isTrue);
+        final delParent = await f.controller.deleteNestedFolder('f-1');
+        expect(delParent.ok, isTrue);
         expect(f.controller.state.expandedFolderIds.contains('f-1'), isFalse);
         expect(f.controller.state.selectedFolderId, isNull);
       }),

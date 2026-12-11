@@ -362,7 +362,7 @@ void main() {
     test('7. Folder rename and move preserve pinned status and pin order',
         () async {
       await seedFolder('f-parent', 'Projects');
-      await seedFolder('f-target', 'Archive');
+      await seedFolder('f-target', 'Archive Hub');
       await seedFolder('f-child', 'Q1 Plan', parentId: 'f-parent');
 
       final controller = buildController();

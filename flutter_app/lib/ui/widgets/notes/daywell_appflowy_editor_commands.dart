@@ -728,6 +728,48 @@ class DaywellAppFlowyEditorCommands {
     return true;
   }
 
+  /// Returns true when Backspace at offset 0 of a root-leading numbered-list
+  /// block should convert that item into a plain paragraph.
+  static bool canBackspaceLeadingNumbered(EditorState editorState) {
+    final selection = editorState.selection?.normalized;
+    if (selection == null ||
+        !selection.isCollapsed ||
+        selection.start.offset != 0) {
+      return false;
+    }
+    final node = editorState.document.nodeAtPath(selection.start.path);
+    if (node == null || node.type != NumberedListBlockKeys.type) {
+      return false;
+    }
+    if (_isInsideTableCell(node)) {
+      return false;
+    }
+    return node.parent == editorState.document.root && node.previous == null;
+  }
+
+  /// Converts a root-leading numbered-list item at offset 0 into a plain
+  /// paragraph while promoting nested children and resetting trailing siblings.
+  static Future<bool> backspaceLeadingNumbered(EditorState editorState) async {
+    final selection = editorState.selection?.normalized;
+    if (selection == null || !canBackspaceLeadingNumbered(editorState)) {
+      return false;
+    }
+    final node = editorState.document.nodeAtPath(selection.start.path);
+    if (node == null) return false;
+    await _applyBlockConversions(
+      editorState,
+      selection: selection,
+      targets: <Node>[node],
+      targetIsNumberedList: false,
+      buildReplacement: (Node target, int _) => _buildReplacementNode(
+        target,
+        type: ParagraphBlockKeys.type,
+        extraAttributes: const <String, dynamic>{},
+      ),
+    );
+    return true;
+  }
+
   /// Inserts a new table with [rows] rows and [cols] columns at root level and
   /// moves focus into cell `(0, 0)`.
   static Future<bool> insertTable(

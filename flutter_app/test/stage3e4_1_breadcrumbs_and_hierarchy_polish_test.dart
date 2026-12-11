@@ -115,9 +115,12 @@ void main() {
         expect(find.text('Dijkstra Notes'), findsWidgets);
 
         // Navigate back up to Study ancestor breadcrumb.
-        await tester.tap(
-          find.byKey(NotesView.folderBreadcrumbItemKey(root.id)),
+        final rootBreadcrumb = find.byKey(
+          NotesView.folderBreadcrumbItemKey(root.id),
         );
+        await tester.ensureVisible(rootBreadcrumb);
+        await settleNotesUi(tester);
+        await tester.tap(rootBreadcrumb);
         await settleNotesUi(tester);
         expect(f.controller.state.selectedFolderId, root.id);
         expect(find.text('Study Syllabus'), findsWidgets);
@@ -127,7 +130,10 @@ void main() {
         );
 
         // Navigate back to All Notes root breadcrumb.
-        await tester.tap(find.byKey(NotesView.folderBreadcrumbRootKey));
+        final allNotesCrumb = find.byKey(NotesView.folderBreadcrumbRootKey);
+        await tester.ensureVisible(allNotesCrumb);
+        await settleNotesUi(tester);
+        await tester.tap(allNotesCrumb);
         await settleNotesUi(tester);
         expect(f.controller.state.selectedFolderId, isNull);
         expect(f.controller.state.sectionFilter, 'active');

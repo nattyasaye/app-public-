@@ -144,6 +144,7 @@ void main() {
 
           final destOpt = find.byKey(NotesView.noteMoveOptionKey(dest.id));
           await tester.ensureVisible(destOpt);
+          await settleNotesUi(tester);
           await tester.tap(destOpt);
           await settleNotesUi(tester);
 
@@ -209,7 +210,9 @@ void main() {
         await tester.tap(find.text('Initial Note'));
         await settleNotesUi(tester);
 
-        // Make unsaved title & body edits without waiting for 600ms debounce.
+        // Enter edit mode before making unsaved title & body edits.
+        await tester.tap(find.text('Edit text'));
+        await settleNotesUi(tester);
         await tester.enterText(
           _editorTitleFieldFinder(),
           'Unsaved Wide Title',
@@ -238,6 +241,7 @@ void main() {
 
         final destOpt = find.byKey(NotesView.noteMoveOptionKey(dest.id));
         await tester.ensureVisible(destOpt);
+        await settleNotesUi(tester);
         await tester.tap(destOpt);
         await settleNotesUi(tester);
         await tester.tap(find.byKey(NotesView.noteMoveSubmitKey));
@@ -280,6 +284,8 @@ void main() {
         await tester.tap(find.text('Unsaved Wide Title'));
         await settleNotesUi(tester);
 
+        await tester.tap(find.text('Edit text'));
+        await settleNotesUi(tester);
         await tester.enterText(
           _editorTitleFieldFinder(),
           'Unsaved Mobile Title',
@@ -306,6 +312,7 @@ void main() {
 
         final srcOpt = find.byKey(NotesView.noteMoveOptionKey(src.id));
         await tester.ensureVisible(srcOpt);
+        await settleNotesUi(tester);
         await tester.tap(srcOpt);
         await settleNotesUi(tester);
         await tester.tap(find.byKey(NotesView.noteMoveSubmitKey));
@@ -367,6 +374,7 @@ void main() {
 
         final destOpt = find.byKey(NotesView.noteMoveOptionKey(dest.id));
         await tester.ensureVisible(destOpt);
+        await settleNotesUi(tester);
         await tester.tap(destOpt);
         await settleNotesUi(tester);
         await tester.tap(find.byKey(NotesView.noteMoveSubmitKey));
@@ -448,6 +456,7 @@ void main() {
         await settleNotesUi(tester);
         final alphaOpt = find.byKey(NotesView.noteMoveOptionKey(folderA.id));
         await tester.ensureVisible(alphaOpt);
+        await settleNotesUi(tester);
         await tester.tap(alphaOpt);
         await settleNotesUi(tester);
         await tester.tap(find.byKey(NotesView.noteMoveSubmitKey));
@@ -487,7 +496,17 @@ void main() {
         final hubMoveOpt = find.byKey(
           NotesWorkspaceNavPanel.folderMoveOptionKey(hub.id),
         );
+        final dialogListScrollable = find.descendant(
+          of: find.descendant(
+            of: find.byKey(NotesWorkspaceNavPanel.folderMoveDialogKey),
+            matching: find.byType(ListView),
+          ),
+          matching: find.byType(Scrollable),
+        );
+        await tester.drag(dialogListScrollable, const Offset(0, -120));
+        await settleNotesUi(tester);
         await tester.ensureVisible(hubMoveOpt);
+        await settleNotesUi(tester);
         await tester.tap(hubMoveOpt);
         await settleNotesUi(tester);
         await tester.tap(

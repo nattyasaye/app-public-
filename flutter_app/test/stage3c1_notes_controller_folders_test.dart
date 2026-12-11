@@ -273,6 +273,13 @@ void main() {
           (await controller.createNestedFolder(name: 'Alpha')).folder!;
       final folderB =
           (await controller.createNestedFolder(name: 'Beta')).folder!;
+      await db.into(db.projects).insert(
+            ProjectsCompanion.insert(
+              id: 'proj-1',
+              title: 'Architecture Project',
+              createdAt: DateTime.utc(2026, 1, 1),
+            ),
+          );
 
       final note = await controller.createNote(
         title: 'Design Doc',

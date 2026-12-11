@@ -249,20 +249,34 @@ void main() {
           find.byKey(NotesView.noteMoveOptionKey(child.id)),
           findsOneWidget,
         );
-        expect(
-          find.byKey(NotesView.noteMoveOptionKey(grandchild.id)),
-          findsOneWidget,
-        );
         expect(find.text('Company / Engineering'), findsOneWidget);
-        expect(find.text('Company / Engineering / Specs'), findsOneWidget);
         expect(
           find.text('Current location: Company / Engineering'),
           findsOneWidget,
         );
         expect(find.text('Current'), findsOneWidget);
 
-        // No folder create, rename, or delete actions inside picker.
         final dialogFinder = find.byKey(NotesView.noteMoveDialogKey);
+        final dialogListScrollable = find.descendant(
+          of: find.descendant(
+            of: dialogFinder,
+            matching: find.byType(ListView),
+          ),
+          matching: find.byType(Scrollable),
+        );
+        final grandchildOpt = find.byKey(
+          NotesView.noteMoveOptionKey(grandchild.id),
+        );
+        await tester.scrollUntilVisible(
+          grandchildOpt,
+          80.0,
+          scrollable: dialogListScrollable,
+        );
+        await settleNotesUi(tester);
+        expect(grandchildOpt, findsOneWidget);
+        expect(find.text('Company / Engineering / Specs'), findsOneWidget);
+
+        // No folder create, rename, or delete actions inside picker.
         expect(
           find.descendant(
             of: dialogFinder,
@@ -289,7 +303,13 @@ void main() {
         final learningOpt = find.byKey(
           NotesView.noteMoveOptionKey(BuiltInNoteFolderIds.learning),
         );
+        await tester.scrollUntilVisible(
+          learningOpt,
+          -80.0,
+          scrollable: dialogListScrollable,
+        );
         await tester.ensureVisible(learningOpt);
+        await settleNotesUi(tester);
         await tester.tap(learningOpt);
         await settleNotesUi(tester);
         await tester.tap(find.byKey(NotesView.noteMoveSubmitKey));

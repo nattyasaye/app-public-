@@ -304,6 +304,25 @@ class _DaywellAppFlowyNoteEditorState extends State<DaywellAppFlowyNoteEditor> {
         },
       );
     }
+    if (event.key == backspaceCommand.key) {
+      return event.copyWith(
+        handler: (EditorState editorState) {
+          final canReset =
+              DaywellAppFlowyEditorCommands.canBackspaceLeadingNumbered(
+            editorState,
+          );
+          if (canReset) {
+            unawaited(
+              DaywellAppFlowyEditorCommands.backspaceLeadingNumbered(
+                editorState,
+              ),
+            );
+            return KeyEventResult.handled;
+          }
+          return event.handler(editorState);
+        },
+      );
+    }
     return event;
   }
 

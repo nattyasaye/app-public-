@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:personal_management_app/data/database/app_database.dart';
 import 'package:personal_management_app/data/repositories/notes_repository.dart';
 import 'package:personal_management_app/domain/notes/note_document_codec.dart';
 import 'package:personal_management_app/ui/screens/notes_view.dart';
@@ -25,6 +26,20 @@ void main() {
         );
         final createdAt = DateTime.utc(2026, 10, 1, 8, 30);
         final initialUpdatedAt = DateTime.utc(2026, 11, 2, 14, 15);
+        await f.db.into(f.db.goals).insert(
+              GoalsCompanion.insert(
+                id: 'goal-7',
+                title: 'Goal 7',
+                createdAt: createdAt,
+              ),
+            );
+        await f.db.into(f.db.projects).insert(
+              ProjectsCompanion.insert(
+                id: 'proj-42',
+                title: 'Project 42',
+                createdAt: createdAt,
+              ),
+            );
         final original = NoteEntity(
           id: 'note-preserve-all',
           title: 'Immutable Metadata',
