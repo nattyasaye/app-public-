@@ -71,7 +71,8 @@ jobs:
           failed=0
           mkdir -p build
           for test_file in \
-            test/stage_n6c1_appflowy_editor_integration_test.dart \
+            test/stage_n6c1_editor_core_and_persistence_test.dart \
+            test/stage_n6c2_lifecycle_and_layout_reliability_test.dart \
             test/stage_n63_appflowy_editing_capabilities_test.dart \
             test/stage_n22_note_editor_formatting_test.dart \
             test/stage_n24_note_internal_links_test.dart; do
