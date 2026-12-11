@@ -347,8 +347,7 @@ void main() {
       },
     );
 
-    test(
-        'restoreFromBackup uses quarantine swap when builder is present',
+    test('restoreFromBackup uses quarantine swap when builder is present',
         () async {
       final tempDir = Directory.systemTemp.createTempSync('daywell_s416_');
       final dbFile = File(p.join(tempDir.path, 'live.sqlite'));
