@@ -15,6 +15,21 @@ import 'finance_composer_sheet.dart';
 import 'finance_formatters.dart';
 import 'finance_sms_drafts_sheet.dart';
 
+/// Destination display mode for [FinanceTransactionsTab] (Stage F7B).
+enum FinanceTransactionsViewMode {
+  /// Default ledger view: active ETB entries, optional inclusive Show Voided
+  /// chip, and collapsed read-only legacy non-ETB archive card.
+  all,
+
+  /// Voided entries only: eligible ETB voided entries in the primary list, and
+  /// voided legacy/non-ETB entries separated in a collapsed read-only section.
+  voidedOnly,
+
+  /// Legacy/non-ETB archive view: displays both active and voided legacy
+  /// entries directly expanded (read-only) and excludes eligible ETB entries.
+  legacyOnly,
+}
+
 /// Stage 4.9 Transactions & Ledger Tab: powered directly by authoritative
 /// [JournalEntryModel] and [PostingModel] records with search, filters,
 /// audit detail inspection, correction/reversal, and void/unvoid.
@@ -22,12 +37,14 @@ class FinanceTransactionsTab extends StatefulWidget {
   final FinanceController controller;
   final DailyRhythmController? dailyRhythmController;
   final int? requestedShowVoidedNonce;
+  final FinanceTransactionsViewMode viewMode;
 
   const FinanceTransactionsTab({
     super.key,
     required this.controller,
     this.dailyRhythmController,
     this.requestedShowVoidedNonce,
+    this.viewMode = FinanceTransactionsViewMode.all,
   });
 
   @override
@@ -44,7 +61,8 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
   void initState() {
     super.initState();
     _searchCtrl.text = widget.controller.state.searchQuery;
-    if (widget.requestedShowVoidedNonce != null) {
+    if (widget.viewMode == FinanceTransactionsViewMode.all &&
+        widget.requestedShowVoidedNonce != null) {
       _showVoided = true;
       _showMoreFilters = true;
     }
@@ -53,13 +71,24 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
   @override
   void didUpdateWidget(covariant FinanceTransactionsTab oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.requestedShowVoidedNonce != null &&
+    if (widget.viewMode == FinanceTransactionsViewMode.all &&
+        widget.requestedShowVoidedNonce != null &&
         widget.requestedShowVoidedNonce != oldWidget.requestedShowVoidedNonce) {
       setState(() {
         _showVoided = true;
         _showMoreFilters = true;
       });
     }
+  }
+
+  void _clearFilters() {
+    _searchCtrl.clear();
+    if (widget.viewMode == FinanceTransactionsViewMode.all && _showVoided) {
+      setState(() {
+        _showVoided = false;
+      });
+    }
+    widget.controller.clearAllFilters();
   }
 
   @override
@@ -98,11 +127,31 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
         )
         .toList(growable: false);
 
-    final visibleCount = state.txDisplayLimit < etbFiltered.length
+    final isAllMode = widget.viewMode == FinanceTransactionsViewMode.all;
+    final isLegacyMode =
+        widget.viewMode == FinanceTransactionsViewMode.legacyOnly;
+    final primaryFiltered = isLegacyMode ? legacyFiltered : etbFiltered;
+    final visibleCount = state.txDisplayLimit < primaryFiltered.length
         ? state.txDisplayLimit
-        : etbFiltered.length;
+        : primaryFiltered.length;
     final visibleEntries =
-        etbFiltered.take(visibleCount).toList(growable: false);
+        primaryFiltered.take(visibleCount).toList(growable: false);
+    final hasActiveFilters =
+        state.isAnyFilterActive || (isAllMode && _showVoided);
+    final activeSummary = switch (widget.viewMode) {
+      FinanceTransactionsViewMode.all => '${etbFiltered.length} ETB entries',
+      FinanceTransactionsViewMode.voidedOnly =>
+        '${etbFiltered.length} voided ETB entries',
+      FinanceTransactionsViewMode.legacyOnly =>
+        '${legacyFiltered.length} legacy entries',
+    };
+    final isMoreFiltersExpanded = _showMoreFilters ||
+        state.typeFilter == 'split' ||
+        state.typeFilter == 'debt' ||
+        state.typeFilter == 'settlement' ||
+        state.accountFilter != 'all' ||
+        state.datePresetFilter != 'all' ||
+        (isAllMode && _showVoided);
 
     return Column(
       children: [
@@ -139,15 +188,9 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
               ),
             ],
           ),
-          hasActiveFilters: state.isAnyFilterActive || _showVoided,
-          activeSummary: '${etbFiltered.length} ETB entries',
-          onClearFilters: () {
-            _searchCtrl.clear();
-            setState(() {
-              _showVoided = false;
-            });
-            widget.controller.clearAllFilters();
-          },
+          hasActiveFilters: hasActiveFilters,
+          activeSummary: activeSummary,
+          onClearFilters: _clearFilters,
           filterControls: [
             _compactTypeChip('all', 'All'),
             _compactTypeChip('expense', 'Expense'),
@@ -157,30 +200,19 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
               label: Text(
                 _showMoreFilters ? 'Less Filters' : 'More Filters',
               ),
-              selected: _showMoreFilters ||
-                  state.typeFilter == 'split' ||
-                  state.typeFilter == 'debt' ||
-                  state.typeFilter == 'settlement' ||
-                  state.accountFilter != 'all' ||
-                  state.datePresetFilter != 'all' ||
-                  _showVoided,
+              selected: isMoreFiltersExpanded,
               onSelected: (val) => setState(() => _showMoreFilters = val),
             ),
-            if (_showMoreFilters ||
-                state.typeFilter == 'split' ||
-                state.typeFilter == 'debt' ||
-                state.typeFilter == 'settlement' ||
-                state.accountFilter != 'all' ||
-                state.datePresetFilter != 'all' ||
-                _showVoided) ...[
+            if (isMoreFiltersExpanded) ...[
               _compactTypeChip('split', 'Split'),
               _compactTypeChip('debt', 'Debt'),
               _compactTypeChip('settlement', 'Settlement'),
-              FilterChip(
-                label: const Text('Show Voided'),
-                selected: _showVoided,
-                onSelected: (val) => setState(() => _showVoided = val),
-              ),
+              if (isAllMode)
+                FilterChip(
+                  label: const Text('Show Voided'),
+                  selected: _showVoided,
+                  onSelected: (val) => setState(() => _showVoided = val),
+                ),
               _buildAccountFilterDropdown(context),
               _buildDateFilterDropdown(context),
             ],
@@ -190,7 +222,7 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
           child: _buildTransactionsBody(
             context,
             state: state,
-            filtered: etbFiltered,
+            filtered: primaryFiltered,
             legacyFiltered: legacyFiltered,
             visibleEntries: visibleEntries,
             visibleCount: visibleCount,
@@ -258,32 +290,52 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
     required Map<String, TransactionCategoryModel> categoryById,
     required Map<String, AccountModel> accountById,
   }) {
-    final hasCloseCard = widget.dailyRhythmController != null;
-    final hasActiveFilters = state.isAnyFilterActive || _showVoided;
-    final hasLegacySection = legacyFiltered.isNotEmpty;
+    final isAllMode = widget.viewMode == FinanceTransactionsViewMode.all;
+    final isLegacyMode =
+        widget.viewMode == FinanceTransactionsViewMode.legacyOnly;
+    final hasCloseCard = isAllMode && widget.dailyRhythmController != null;
+    final hasActiveFilters =
+        state.isAnyFilterActive || (isAllMode && _showVoided);
+    final hasLegacySection = !isLegacyMode && legacyFiltered.isNotEmpty;
 
     if (visibleEntries.isEmpty && !hasLegacySection) {
-      final emptyState = DaywellEmptyState(
-        icon: Icons.receipt_long_outlined,
-        message: hasActiveFilters
-            ? 'No ledger entries match these filters'
-            : 'No ledger entries recorded yet',
-        subtitle:
-            'Record expenses, income, transfers, split expenses, or settlements.',
-        actionLabel: hasActiveFilters ? 'Clear Filters' : 'Record Entry',
-        onActionPressed: hasActiveFilters
-            ? () {
-                _searchCtrl.clear();
-                setState(() {
-                  _showVoided = false;
-                });
-                widget.controller.clearAllFilters();
-              }
-            : () => FinanceComposerSheet.show(
-                  context,
-                  controller: widget.controller,
-                ),
-      );
+      final emptyState = switch (widget.viewMode) {
+        FinanceTransactionsViewMode.all => DaywellEmptyState(
+            icon: Icons.receipt_long_outlined,
+            message: hasActiveFilters
+                ? 'No ledger entries match these filters'
+                : 'No ledger entries recorded yet',
+            subtitle:
+                'Record expenses, income, transfers, split expenses, or settlements.',
+            actionLabel: hasActiveFilters ? 'Clear Filters' : 'Record Entry',
+            onActionPressed: hasActiveFilters
+                ? _clearFilters
+                : () => FinanceComposerSheet.show(
+                      context,
+                      controller: widget.controller,
+                    ),
+          ),
+        FinanceTransactionsViewMode.voidedOnly => DaywellEmptyState(
+            icon: Icons.block,
+            message: hasActiveFilters
+                ? 'No voided entries match these filters'
+                : 'No voided entries recorded',
+            subtitle:
+                'Voided ledger entries remain preserved here for audit history.',
+            actionLabel: hasActiveFilters ? 'Clear Filters' : null,
+            onActionPressed: hasActiveFilters ? _clearFilters : null,
+          ),
+        FinanceTransactionsViewMode.legacyOnly => DaywellEmptyState(
+            icon: Icons.archive_outlined,
+            message: hasActiveFilters
+                ? 'No legacy non-ETB entries match these filters'
+                : 'No legacy non-ETB entries archived',
+            subtitle:
+                'Historical non-ETB or unclassified entries excluded from ETB totals appear here as read-only.',
+            actionLabel: hasActiveFilters ? 'Clear Filters' : null,
+            onActionPressed: hasActiveFilters ? _clearFilters : null,
+          ),
+      };
       if (!hasCloseCard && state.pendingSmsDraftCount == 0) return emptyState;
       return SingleChildScrollView(
         padding: const EdgeInsets.all(SharedDesignTokens.spacingMd),
@@ -343,8 +395,12 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
             child: Center(
               child: Text(
                 hasActiveFilters
-                    ? 'No matching ETB ledger entries.'
-                    : 'No ETB ledger entries recorded yet.',
+                    ? (isAllMode
+                        ? 'No matching ETB ledger entries.'
+                        : 'No matching voided ETB ledger entries.')
+                    : (isAllMode
+                        ? 'No ETB ledger entries recorded yet.'
+                        : 'No voided ETB ledger entries.'),
                 style: Theme.of(context).textTheme.bodySmall?.copyWith(
                       color: context.daywellColors.textSecondary,
                     ),
@@ -533,7 +589,14 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
     final query = state.searchQuery.trim().toLowerCase();
 
     final list = entries.where((entry) {
-      if (!_showVoided && entry.isVoided) return false;
+      switch (widget.viewMode) {
+        case FinanceTransactionsViewMode.all:
+          if (!_showVoided && entry.isVoided) return false;
+        case FinanceTransactionsViewMode.voidedOnly:
+          if (!entry.isVoided) return false;
+        case FinanceTransactionsViewMode.legacyOnly:
+          break;
+      }
       final ps = postingsByEntry[entry.id] ?? const <PostingModel>[];
 
       if (state.accountFilter != 'all' &&

@@ -15,11 +15,29 @@ import 'finance_formatters.dart';
 /// Stages 4.10 & 4.13 Plan Tab: Monthly Category Budgets, Commitments & Bills,
 /// Recurring Rules, Savings Goals (Vault vs Virtual Reserve), and Debts & Parties.
 class FinancePlanTab extends StatefulWidget {
+  static const String defaultSection = 'all';
+  static const Set<String> supportedSections = <String>{
+    'all',
+    'budgets',
+    'commitments',
+    'recurring',
+    'savings',
+    'debts',
+  };
+
+  /// Returns the normalized section filter if supported, otherwise `'all'`.
+  static String normalizeSection(String section) {
+    final normalized = section.trim().toLowerCase();
+    return supportedSections.contains(normalized) ? normalized : defaultSection;
+  }
+
   final FinanceController controller;
+  final String initialSection;
 
   const FinancePlanTab({
     super.key,
     required this.controller,
+    this.initialSection = defaultSection,
   });
 
   @override
@@ -28,8 +46,7 @@ class FinancePlanTab extends StatefulWidget {
 
 class _FinancePlanTabState extends State<FinancePlanTab> {
   static const Uuid _uuid = Uuid();
-  String _sectionFilter =
-      'all'; // all, budgets, commitments, recurring, savings, debts
+  late String _sectionFilter;
   late int _budgetYear;
   late int _budgetMonth;
   bool _showSettledDebts = false;
@@ -37,9 +54,21 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
   @override
   void initState() {
     super.initState();
+    _sectionFilter = FinancePlanTab.normalizeSection(widget.initialSection);
     final today = CalendarDate.today();
     _budgetYear = today.year;
     _budgetMonth = today.month;
+  }
+
+  @override
+  void didUpdateWidget(covariant FinancePlanTab oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final nextSection = FinancePlanTab.normalizeSection(widget.initialSection);
+    final previousSection =
+        FinancePlanTab.normalizeSection(oldWidget.initialSection);
+    if (nextSection != previousSection) {
+      _sectionFilter = nextSection;
+    }
   }
 
   String get _budgetMonthIso =>

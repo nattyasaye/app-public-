@@ -295,12 +295,12 @@ class NotesWorkspaceNavPanel extends StatelessWidget {
                   SharedDesignTokens.spacingLg,
                 ),
                 children: [
-                  NotesNavSectionHeader(
+                  DaywellWorkspaceNavSectionHeader(
                     label: 'QUICK ACCESS',
                     color: semantic.textMuted,
                   ),
                   const SizedBox(height: SharedDesignTokens.spacingXs),
-                  NotesNavRow(
+                  DaywellWorkspaceNavRow(
                     itemKey: allNotesKey,
                     label: 'All Notes',
                     icon: isAllActive
@@ -313,7 +313,7 @@ class NotesWorkspaceNavPanel extends StatelessWidget {
                     textTheme: textTheme,
                     onTap: onSelectAllNotes,
                   ),
-                  NotesNavRow(
+                  DaywellWorkspaceNavRow(
                     itemKey: favoritesKey,
                     label: 'Favorites',
                     icon: isFavoritesActive
@@ -326,7 +326,7 @@ class NotesWorkspaceNavPanel extends StatelessWidget {
                     textTheme: textTheme,
                     onTap: onSelectFavorites,
                   ),
-                  NotesNavRow(
+                  DaywellWorkspaceNavRow(
                     itemKey: recentKey,
                     label: 'Recently Opened',
                     icon: Icons.history_rounded,
@@ -354,7 +354,7 @@ class NotesWorkspaceNavPanel extends StatelessWidget {
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        NotesNavSectionHeader(
+                        DaywellWorkspaceNavSectionHeader(
                           label: 'PINNED FOLDERS',
                           color: semantic.textMuted,
                         ),
@@ -413,7 +413,7 @@ class NotesWorkspaceNavPanel extends StatelessWidget {
                       color: semantic.divider,
                     ),
                   ),
-                  NotesNavSectionHeader(
+                  DaywellWorkspaceNavSectionHeader(
                     label: 'FOLDERS',
                     color: semantic.textMuted,
                     trailing: onCreateRootFolder == null
@@ -520,13 +520,13 @@ class NotesWorkspaceNavPanel extends StatelessWidget {
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        NotesNavSectionHeader(
+                        DaywellWorkspaceNavSectionHeader(
                           label: 'ARCHIVE & TRASH',
                           color: semantic.textMuted,
                         ),
                         const SizedBox(height: SharedDesignTokens.spacingXs),
                         if (onSelectArchive != null)
-                          NotesNavRow(
+                          DaywellWorkspaceNavRow(
                             itemKey: archiveKey,
                             label: 'Archive',
                             icon: isArchiveActive
@@ -540,7 +540,7 @@ class NotesWorkspaceNavPanel extends StatelessWidget {
                             onTap: onSelectArchive!,
                           ),
                         if (onSelectTrash != null)
-                          NotesNavRow(
+                          DaywellWorkspaceNavRow(
                             itemKey: trashKey,
                             label: 'Trash',
                             icon: isTrashActive

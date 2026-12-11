@@ -104,7 +104,7 @@ class NotesPinnedFolderNavRow extends StatelessWidget {
                 const SizedBox(height: SharedDesignTokens.spacingCompact),
                 Divider(height: 1, thickness: 1, color: semantic.divider),
                 const SizedBox(height: SharedDesignTokens.spacingXs),
-                NotesFolderActionSheetTile(
+                DaywellWorkspaceActionSheetTile(
                   itemKey: NotesWorkspaceNavKeys.pinnedFolderActionUnpinKey(
                     folder.id,
                   ),

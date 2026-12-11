@@ -227,7 +227,7 @@ class NotesFolderActionsTrigger extends StatelessWidget {
                 Divider(height: 1, thickness: 1, color: semantic.divider),
                 const SizedBox(height: SharedDesignTokens.spacingXs),
                 if (onCreateNoteInFolder != null)
-                  NotesFolderActionSheetTile(
+                  DaywellWorkspaceActionSheetTile(
                     itemKey: NotesWorkspaceNavKeys.folderActionNewNoteKey,
                     icon: Icons.note_add_outlined,
                     iconColor: colorScheme.primary,
@@ -239,7 +239,7 @@ class NotesFolderActionsTrigger extends StatelessWidget {
                     },
                   ),
                 if (onCreateSubfolder != null)
-                  NotesFolderActionSheetTile(
+                  DaywellWorkspaceActionSheetTile(
                     itemKey: NotesWorkspaceNavKeys.folderActionNewSubfolderKey,
                     icon: Icons.create_new_folder_outlined,
                     iconColor: semantic.textSecondary,
@@ -251,7 +251,7 @@ class NotesFolderActionsTrigger extends StatelessWidget {
                     },
                   ),
                 if (onTogglePinFolder != null)
-                  NotesFolderActionSheetTile(
+                  DaywellWorkspaceActionSheetTile(
                     itemKey:
                         NotesWorkspaceNavKeys.folderActionPinKey(folder.id),
                     icon: isPinned
@@ -267,7 +267,7 @@ class NotesFolderActionsTrigger extends StatelessWidget {
                     },
                   ),
                 if (canRename)
-                  NotesFolderActionSheetTile(
+                  DaywellWorkspaceActionSheetTile(
                     itemKey: NotesWorkspaceNavKeys.folderActionRenameKey,
                     icon: Icons.drive_file_rename_outline_rounded,
                     iconColor: semantic.textSecondary,
@@ -279,7 +279,7 @@ class NotesFolderActionsTrigger extends StatelessWidget {
                     },
                   ),
                 if (canMove)
-                  NotesFolderActionSheetTile(
+                  DaywellWorkspaceActionSheetTile(
                     itemKey: NotesWorkspaceNavKeys.folderActionMoveKey,
                     icon: Icons.drive_file_move_outlined,
                     iconColor: semantic.textSecondary,
@@ -291,7 +291,7 @@ class NotesFolderActionsTrigger extends StatelessWidget {
                     },
                   ),
                 if (canDelete)
-                  NotesFolderActionSheetTile(
+                  DaywellWorkspaceActionSheetTile(
                     itemKey: NotesWorkspaceNavKeys.folderActionDeleteKey,
                     icon: Icons.delete_outline_rounded,
                     iconColor: colorScheme.error,
