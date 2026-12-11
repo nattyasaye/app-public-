@@ -213,15 +213,13 @@ void main() {
             await setNotesViewport(tester, size);
             final d0 = await f.repo.createFolder(
               id: 'f-long-0',
-              name:
-                  'Extremely Long Top Level Folder Name That Should Ellipsize '
+              name: 'Extremely Long Top Level Folder Name That Should Ellipsize '
                   'Gracefully',
               sortOrder: 10,
             );
             final d1 = await f.repo.createFolder(
               id: 'f-long-1',
-              name:
-                  'Deeply Nested Second Level Subfolder Name Beyond Sidebar '
+              name: 'Deeply Nested Second Level Subfolder Name Beyond Sidebar '
                   'Width',
               parentId: d0.id,
               sortOrder: 0,

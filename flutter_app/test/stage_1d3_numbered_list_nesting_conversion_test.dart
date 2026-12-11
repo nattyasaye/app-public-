@@ -188,14 +188,12 @@ void main() {
         );
         expect(
           editorState.document
-              .nodeAtPath(<int>[0])
-              ?.attributes[NumberedListBlockKeys.number],
+              .nodeAtPath(<int>[0])?.attributes[NumberedListBlockKeys.number],
           equals(1),
         );
         expect(
           editorState.document
-              .nodeAtPath(<int>[2])
-              ?.attributes[NumberedListBlockKeys.number],
+              .nodeAtPath(<int>[2])?.attributes[NumberedListBlockKeys.number],
           equals(1),
         );
         expect(find.text('1.'), findsNWidgets(2));
@@ -213,8 +211,7 @@ void main() {
         );
         expect(
           editorState.document
-              .nodeAtPath(<int>[2])
-              ?.attributes[NumberedListBlockKeys.number],
+              .nodeAtPath(<int>[2])?.attributes[NumberedListBlockKeys.number],
           equals(1),
         );
 
@@ -244,8 +241,7 @@ void main() {
         );
         expect(
           editorState.document
-              .nodeAtPath(<int>[2])
-              ?.attributes[NumberedListBlockKeys.number],
+              .nodeAtPath(<int>[2])?.attributes[NumberedListBlockKeys.number],
           equals(1),
         );
         expect(find.text('1.'), findsNWidgets(2));
