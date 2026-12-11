@@ -84,9 +84,15 @@ void main() {
         expect(yProjects, lessThan(yMobile));
         expect(yMobile, lessThan(yPersonal));
 
-        final xProjects = tester.getTopLeft(find.text('Projects')).dx;
+        final pKey = NotesWorkspaceNavPanel.folderToggleKey('f-projects');
+        final mKey = NotesWorkspaceNavPanel.folderLeafSpacerKey('f-mobile');
+        final leadProjects = tester.getTopLeft(find.byKey(pKey)).dx;
+        final leadMobile = tester.getTopLeft(find.byKey(mKey)).dx;
+        expect(leadMobile, greaterThan(leadProjects));
+
+        final xPersonal = tester.getTopLeft(find.text('Personal')).dx;
         final xMobile = tester.getTopLeft(find.text('Mobile Apps')).dx;
-        expect(xMobile, greaterThan(xProjects));
+        expect(xMobile, greaterThan(xPersonal));
       }),
     );
 
@@ -140,13 +146,23 @@ void main() {
         await settleNotesUi(tester);
         expect(find.text('LevelThree'), findsOneWidget);
 
+        final k0 = NotesWorkspaceNavPanel.folderToggleKey('f-d0');
+        final k1 = NotesWorkspaceNavPanel.folderToggleKey('f-d1');
+        final k2 = NotesWorkspaceNavPanel.folderToggleKey('f-d2');
+        final k3 = NotesWorkspaceNavPanel.folderLeafSpacerKey('f-d3');
+        final lead0 = tester.getTopLeft(find.byKey(k0)).dx;
+        final lead1 = tester.getTopLeft(find.byKey(k1)).dx;
+        final lead2 = tester.getTopLeft(find.byKey(k2)).dx;
+        final lead3 = tester.getTopLeft(find.byKey(k3)).dx;
+        expect(lead0, lessThan(lead1));
+        expect(lead1, lessThan(lead2));
+        expect(lead2, lessThan(lead3));
+
         final x0 = tester.getTopLeft(find.text('LevelZero')).dx;
         final x1 = tester.getTopLeft(find.text('LevelOne')).dx;
         final x2 = tester.getTopLeft(find.text('LevelTwo')).dx;
-        final x3 = tester.getTopLeft(find.text('LevelThree')).dx;
         expect(x0, lessThan(x1));
         expect(x1, lessThan(x2));
-        expect(x2, lessThan(x3));
         expect(
           find.byKey(NotesWorkspaceNavPanel.folderToggleKey('f-d3')),
           findsNothing,
