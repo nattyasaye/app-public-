@@ -15,6 +15,16 @@ import 'finance_formatters.dart';
 import 'finance_plan_tab.dart';
 import 'finance_sms_drafts_sheet.dart';
 
+/// Destination display mode for [FinanceMoreTab] (Stage F9B).
+enum FinanceMoreViewMode {
+  /// Default combined Finance More view with all five sections.
+  all,
+
+  /// Standalone Balance Check & Reconciliation view, displayed immediately
+  /// expanded without collapse controls or the other four More sections.
+  balanceCheckOnly,
+}
+
 /// Stage 4 More Tab: hosts Planning (Bills, Budgets, Goals & People),
 /// SMS-vs-Recorded Balance Check & Reconciliation, Categories Manager,
 /// and Advanced Ledger Tools / Onboarding Re-entry.
@@ -22,12 +32,14 @@ class FinanceMoreTab extends StatefulWidget {
   final FinanceController controller;
   final VoidCallback? onOpenAccounts;
   final VoidCallback? onOpenReports;
+  final FinanceMoreViewMode viewMode;
 
   const FinanceMoreTab({
     super.key,
     required this.controller,
     this.onOpenAccounts,
     this.onOpenReports,
+    this.viewMode = FinanceMoreViewMode.all,
   });
 
   @override
@@ -53,6 +65,7 @@ class _FinanceMoreTabState extends State<FinanceMoreTab> {
     final semantic = context.daywellColors;
     final textTheme = Theme.of(context).textTheme;
 
+    final isAllMode = widget.viewMode == FinanceMoreViewMode.all;
     final summaries = FinanceReconciliationHelper.buildAccountSummaries(
       accounts: state.accounts,
       entries: state.journalEntries,
@@ -61,22 +74,62 @@ class _FinanceMoreTabState extends State<FinanceMoreTab> {
     );
     final discrepancies =
         summaries.where((s) => s.isDiscrepancy).toList(growable: false);
-    final activeGoals = state.savingsGoals
-        .where((g) => g.status == SavingsGoalStatus.active)
-        .length;
-    final unpaidCommitments = state.commitments
-        .where((c) =>
-            c.status == CommitmentStatus.unpaid ||
-            c.status == CommitmentStatus.partial)
-        .length;
-    final openDebts =
-        state.debts.where((d) => d.status == DebtStatus.active).length;
-    final audit = state.debtControlAudit;
+    final activeGoals = isAllMode
+        ? state.savingsGoals
+            .where((g) => g.status == SavingsGoalStatus.active)
+            .length
+        : 0;
+    final unpaidCommitments = isAllMode
+        ? state.commitments
+            .where((c) =>
+                c.status == CommitmentStatus.unpaid ||
+                c.status == CommitmentStatus.partial)
+            .length
+        : 0;
+    final openDebts = isAllMode
+        ? state.debts.where((d) => d.status == DebtStatus.active).length
+        : 0;
+    final audit = isAllMode ? state.debtControlAudit : null;
+
+    final balanceCheckHeader = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Wrap(
+          spacing: SharedDesignTokens.spacingXs,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Text(
+              'Balance Check & Reconciliation',
+              style: textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            DaywellStatusBadge(
+              label: discrepancies.isEmpty
+                  ? 'All Matched'
+                  : '${discrepancies.length} Difference(s)',
+              tone: discrepancies.isEmpty
+                  ? DaywellStatusTone.success
+                  : DaywellStatusTone.warning,
+              showIcon: false,
+            ),
+          ],
+        ),
+        Text(
+          'Compare recorded ETB balances with imported SMS alerts',
+          style: textTheme.bodySmall?.copyWith(
+            color: semantic.textSecondary,
+          ),
+        ),
+      ],
+    );
 
     return ListView(
+      key: ValueKey<FinanceMoreViewMode>(widget.viewMode),
       padding: const EdgeInsets.all(SharedDesignTokens.spacingMd),
       children: [
-        // 0. Top-level SMS Drafts Inbox entry point
+        if (isAllMode) ...[
+          // 0. Top-level SMS Drafts Inbox entry point
         DaywellCard(
           padding: const EdgeInsets.all(SharedDesignTokens.spacingMd),
           child: Row(
@@ -178,6 +231,7 @@ class _FinanceMoreTabState extends State<FinanceMoreTab> {
           ),
         ),
         const SizedBox(height: SharedDesignTokens.spacingMd),
+        ],
 
         // 2. Balance Check & Reconciliation
         DaywellCard(
@@ -185,60 +239,35 @@ class _FinanceMoreTabState extends State<FinanceMoreTab> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              InkWell(
-                borderRadius:
-                    BorderRadius.circular(SharedDesignTokens.radiusSm),
-                onTap: () =>
-                    setState(() => _showReconciliation = !_showReconciliation),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 4),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Wrap(
-                              spacing: SharedDesignTokens.spacingXs,
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              children: [
-                                Text(
-                                  'Balance Check & Reconciliation',
-                                  style: textTheme.titleMedium?.copyWith(
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                                DaywellStatusBadge(
-                                  label: discrepancies.isEmpty
-                                      ? 'All Matched'
-                                      : '${discrepancies.length} Difference(s)',
-                                  tone: discrepancies.isEmpty
-                                      ? DaywellStatusTone.success
-                                      : DaywellStatusTone.warning,
-                                  showIcon: false,
-                                ),
-                              ],
-                            ),
-                            Text(
-                              'Compare recorded ETB balances with imported SMS alerts',
-                              style: textTheme.bodySmall?.copyWith(
-                                color: semantic.textSecondary,
-                              ),
-                            ),
-                          ],
+              if (isAllMode)
+                InkWell(
+                  borderRadius:
+                      BorderRadius.circular(SharedDesignTokens.radiusSm),
+                  onTap: () =>
+                      setState(() => _showReconciliation = !_showReconciliation),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    child: Row(
+                      children: [
+                        Expanded(child: balanceCheckHeader),
+                        Icon(
+                          _showReconciliation
+                              ? Icons.expand_less
+                              : Icons.expand_more,
+                          color: semantic.textMuted,
                         ),
-                      ),
-                      Icon(
-                        _showReconciliation
-                            ? Icons.expand_less
-                            : Icons.expand_more,
-                        color: semantic.textMuted,
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
+                )
+              else
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: balanceCheckHeader,
                 ),
-              ),
-              if (_showReconciliation || discrepancies.isNotEmpty) ...[
+              if (!isAllMode ||
+                  _showReconciliation ||
+                  discrepancies.isNotEmpty) ...[
                 const Divider(),
                 Text(
                   'Imported SMS balances never modify your recorded ledger automatically. Review pending SMS drafts, record a missing transaction, or adjust an account\'s starting balance.',
@@ -350,6 +379,7 @@ class _FinanceMoreTabState extends State<FinanceMoreTab> {
             ],
           ),
         ),
+        if (isAllMode) ...[
         const SizedBox(height: SharedDesignTokens.spacingMd),
 
         // 3. Categories Manager (Expandable)
@@ -503,6 +533,7 @@ class _FinanceMoreTabState extends State<FinanceMoreTab> {
             ],
           ),
         ),
+        ],
         const SizedBox(height: SharedDesignTokens.spacingLg),
       ],
     );

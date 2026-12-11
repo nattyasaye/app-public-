@@ -13,6 +13,20 @@ import '../../../services/export/finance_export_service.dart';
 import '../../widgets/shared_ui_widgets.dart';
 import 'finance_formatters.dart';
 
+/// Destination display mode for [FinanceReportsTab] (Stage F8B).
+enum FinanceReportsViewMode {
+  /// Default combined Reports & Export Hub screen.
+  all,
+
+  /// Financial reports, period comparison, summaries, and toggleable detailed
+  /// financial statements only.
+  reportsOnly,
+
+  /// Ledger integrity diagnostics, Finance-only JSON portability, SQLite
+  /// analytical export, and individual CSV exports rendered directly expanded.
+  auditOnly,
+}
+
 /// Stage F4 Reports & Export Hub Tab:
 /// Dual-calendar period comparison (with Ethiopian Pagume 5/6 leap support),
 /// Occurrence P&L & Liquid Cash Flow deltas, Aligned Balance Sheet,
@@ -22,10 +36,12 @@ import 'finance_formatters.dart';
 /// 13-table SQLite analytical export, and Finance-only JSON portability.
 class FinanceReportsTab extends StatefulWidget {
   final FinanceController controller;
+  final FinanceReportsViewMode viewMode;
 
   const FinanceReportsTab({
     super.key,
     required this.controller,
+    this.viewMode = FinanceReportsViewMode.all,
   });
 
   @override
@@ -94,78 +110,84 @@ class _FinanceReportsTabState extends State<FinanceReportsTab> {
   Widget build(BuildContext context) {
     final state = widget.controller.state;
     final todayIso = CalendarDate.today().toIsoString();
-    final period = DoubleEntryEngine.resolveReportPeriodWithComparison(
-      mode: _periodMode,
-      ethYear: _ethYear,
-      ethMonth: _ethMonth,
-      customStartIso: _customStart?.toIsoString(),
-      customEndIso: _customEnd?.toIsoString(),
-      todayIso: todayIso,
-    );
-    final comparison = DoubleEntryEngine.calculatePeriodComparisonReport(
-      period: period,
-      accounts: state.accounts,
-      entries: state.journalEntries,
-      postings: state.postings,
-      debts: state.debts,
-      allocations: state.settlementAllocations,
-    );
-    final categorySpendReport =
-        DoubleEntryEngine.calculateCanonicalCategorySpend(
-      entries: state.journalEntries,
-      postings: state.postings,
-      accounts: state.accounts,
-      categories: state.categories,
-      debts: state.debts,
-      allocations: state.settlementAllocations,
-      startDateIso: period.currentStart,
-      endDateIso: period.currentEnd,
-    );
-    final accountBalancesReport = DoubleEntryEngine.buildAccountBalancesReport(
-      accounts: state.accounts,
-      entries: state.journalEntries,
-      postings: state.postings,
-    );
-    final savingsVaultsReport =
-        DoubleEntryEngine.buildSavingsVaultsAndGoalsReport(
-      accounts: state.accounts,
-      entries: state.journalEntries,
-      postings: state.postings,
-      savingsGoals: state.savingsGoals,
-    );
-    final activeBudgetMonthIso = DoubleEntryEngine.resolveActiveReportMonthIso(
-      mode: _periodMode,
-      startDateIso: period.currentStart,
-      endDateIso: period.currentEnd,
-      todayIso: todayIso,
-    );
-    final budgetProgressReport =
-        DoubleEntryEngine.buildMonthlyBudgetProgressReport(
-      budgets: state.budgets,
-      categories: state.categories,
-      entries: state.journalEntries,
-      postings: state.postings,
-      accounts: state.accounts,
-      debts: state.debts,
-      allocations: state.settlementAllocations,
-      monthIso: activeBudgetMonthIso,
-    );
-    final alignedBalanceSheet =
-        DoubleEntryEngine.buildAlignedBalanceSheetReport(
-      accounts: state.accounts,
-      entries: state.journalEntries,
-      postings: state.postings,
-      debts: state.debts,
-      allocations: state.settlementAllocations,
-      breakdown: state.availableToSpendBreakdown,
-    );
+    final showReports = widget.viewMode != FinanceReportsViewMode.auditOnly;
+    final showAudit = widget.viewMode != FinanceReportsViewMode.reportsOnly;
+    final isAuditOnly = widget.viewMode == FinanceReportsViewMode.auditOnly;
+    final children = <Widget>[];
 
-    final semantic = context.daywellColors;
-    final textTheme = Theme.of(context).textTheme;
+    if (showReports) {
+      final period = DoubleEntryEngine.resolveReportPeriodWithComparison(
+        mode: _periodMode,
+        ethYear: _ethYear,
+        ethMonth: _ethMonth,
+        customStartIso: _customStart?.toIsoString(),
+        customEndIso: _customEnd?.toIsoString(),
+        todayIso: todayIso,
+      );
+      final comparison = DoubleEntryEngine.calculatePeriodComparisonReport(
+        period: period,
+        accounts: state.accounts,
+        entries: state.journalEntries,
+        postings: state.postings,
+        debts: state.debts,
+        allocations: state.settlementAllocations,
+      );
+      final categorySpendReport =
+          DoubleEntryEngine.calculateCanonicalCategorySpend(
+        entries: state.journalEntries,
+        postings: state.postings,
+        accounts: state.accounts,
+        categories: state.categories,
+        debts: state.debts,
+        allocations: state.settlementAllocations,
+        startDateIso: period.currentStart,
+        endDateIso: period.currentEnd,
+      );
+      final accountBalancesReport =
+          DoubleEntryEngine.buildAccountBalancesReport(
+        accounts: state.accounts,
+        entries: state.journalEntries,
+        postings: state.postings,
+      );
+      final savingsVaultsReport =
+          DoubleEntryEngine.buildSavingsVaultsAndGoalsReport(
+        accounts: state.accounts,
+        entries: state.journalEntries,
+        postings: state.postings,
+        savingsGoals: state.savingsGoals,
+      );
+      final activeBudgetMonthIso =
+          DoubleEntryEngine.resolveActiveReportMonthIso(
+        mode: _periodMode,
+        startDateIso: period.currentStart,
+        endDateIso: period.currentEnd,
+        todayIso: todayIso,
+      );
+      final budgetProgressReport =
+          DoubleEntryEngine.buildMonthlyBudgetProgressReport(
+        budgets: state.budgets,
+        categories: state.categories,
+        entries: state.journalEntries,
+        postings: state.postings,
+        accounts: state.accounts,
+        debts: state.debts,
+        allocations: state.settlementAllocations,
+        monthIso: activeBudgetMonthIso,
+      );
+      final alignedBalanceSheet =
+          DoubleEntryEngine.buildAlignedBalanceSheetReport(
+        accounts: state.accounts,
+        entries: state.journalEntries,
+        postings: state.postings,
+        debts: state.debts,
+        allocations: state.settlementAllocations,
+        breakdown: state.availableToSpendBreakdown,
+      );
 
-    return ListView(
-      padding: const EdgeInsets.all(SharedDesignTokens.spacingMd),
-      children: [
+      final semantic = context.daywellColors;
+      final textTheme = Theme.of(context).textTheme;
+
+      children.addAll(<Widget>[
         // 1. Dual-Calendar Period Selector
         DaywellCard(
           padding: const EdgeInsets.all(SharedDesignTokens.spacingCompact),
@@ -378,7 +400,17 @@ class _FinanceReportsTabState extends State<FinanceReportsTab> {
           _buildAccountBalancesCard(context, accountBalancesReport),
         ],
         const SizedBox(height: SharedDesignTokens.spacingMd),
+      ]);
+    }
 
+    if (isAuditOnly) {
+      children.addAll(<Widget>[
+        _buildAuditCard(context, state),
+        const SizedBox(height: SharedDesignTokens.spacingMd),
+        _buildExportAndPortabilityCard(context, state, todayIso),
+      ]);
+    } else if (showAudit) {
+      children.addAll(<Widget>[
         // 4. Ledger Audit & Data Exports (toggleable, expanded by default)
         DaywellSectionHeader(
           title: 'Diagnostics & Data Exports',
@@ -392,8 +424,15 @@ class _FinanceReportsTabState extends State<FinanceReportsTab> {
           const SizedBox(height: SharedDesignTokens.spacingMd),
           _buildExportAndPortabilityCard(context, state, todayIso),
         ],
-        const SizedBox(height: SharedDesignTokens.spacingLg),
-      ],
+      ]);
+    }
+
+    children.add(const SizedBox(height: SharedDesignTokens.spacingLg));
+
+    return ListView(
+      key: ValueKey<FinanceReportsViewMode>(widget.viewMode),
+      padding: const EdgeInsets.all(SharedDesignTokens.spacingMd),
+      children: children,
     );
   }
 
