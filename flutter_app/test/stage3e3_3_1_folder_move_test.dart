@@ -104,6 +104,33 @@ void main() {
       );
     }
 
+    Finder folderMoveListScrollable() {
+      return find.descendant(
+        of: find.descendant(
+          of: find.byKey(NotesWorkspaceNavPanel.folderMoveDialogKey),
+          matching: find.byType(ListView),
+        ),
+        matching: find.byType(Scrollable),
+      );
+    }
+
+    Future<Finder> scrollToMoveOption(
+      WidgetTester tester,
+      Key key, {
+      double delta = 80.0,
+    }) async {
+      final option = find.byKey(key);
+      await tester.scrollUntilVisible(
+        option,
+        delta,
+        scrollable: folderMoveListScrollable(),
+      );
+      await settleNotesUi(tester);
+      await tester.ensureVisible(option);
+      await settleNotesUi(tester);
+      return option;
+    }
+
     testWidgets(
       '1. Move Folder appears for custom folders in mobile bottom sheet with 48dp target',
       (WidgetTester tester) => withNotesWidgetFixture(tester, (f) async {
@@ -219,6 +246,7 @@ void main() {
             NotesWorkspaceNavPanel.folderActionsKey(sysId),
           );
           await tester.ensureVisible(actionsFinder);
+          await settleNotesUi(tester);
           await tester.tap(actionsFinder);
           await settleNotesUi(tester);
 
@@ -303,22 +331,28 @@ void main() {
           findsOneWidget,
         );
         expect(find.text('Current location: Company'), findsOneWidget);
-        expect(
-          find.byKey(NotesWorkspaceNavPanel.folderMoveRootOptionKey),
-          findsOneWidget,
+        final rootOpt = find.byKey(
+          NotesWorkspaceNavPanel.folderMoveRootOptionKey,
         );
-        expect(
-          find.byKey(NotesWorkspaceNavPanel.folderMoveOptionKey(parentA.id)),
-          findsOneWidget,
+        expect(rootOpt, findsOneWidget);
+        final rootOptSize = tester.getSize(rootOpt);
+        expect(rootOptSize.height, greaterThanOrEqualTo(48.0));
+
+        final parentAOpt = await scrollToMoveOption(
+          tester,
+          NotesWorkspaceNavPanel.folderMoveOptionKey(parentA.id),
         );
-        expect(
-          find.byKey(NotesWorkspaceNavPanel.folderMoveOptionKey(otherRoot.id)),
-          findsOneWidget,
+        expect(parentAOpt, findsOneWidget);
+        final otherRootOpt = await scrollToMoveOption(
+          tester,
+          NotesWorkspaceNavPanel.folderMoveOptionKey(otherRoot.id),
         );
-        expect(
-          find.byKey(NotesWorkspaceNavPanel.folderMoveOptionKey(otherChild.id)),
-          findsOneWidget,
+        expect(otherRootOpt, findsOneWidget);
+        final otherChildOpt = await scrollToMoveOption(
+          tester,
+          NotesWorkspaceNavPanel.folderMoveOptionKey(otherChild.id),
         );
+        expect(otherChildOpt, findsOneWidget);
         expect(find.text('Operations / Playbooks'), findsOneWidget);
 
         // Self and all descendants are excluded.
@@ -339,11 +373,6 @@ void main() {
         expect(find.text('New Folder'), findsNothing);
         expect(find.text('New Subfolder'), findsNothing);
         expect(find.text('Rename Folder'), findsNothing);
-
-        final rootOptSize = tester.getSize(
-          find.byKey(NotesWorkspaceNavPanel.folderMoveRootOptionKey),
-        );
-        expect(rootOptSize.height, greaterThanOrEqualTo(48.0));
       }),
     );
 
@@ -436,10 +465,10 @@ void main() {
         );
         await settleNotesUi(tester);
 
-        final destOpt = find.byKey(
+        final destOpt = await scrollToMoveOption(
+          tester,
           NotesWorkspaceNavPanel.folderMoveOptionKey(destParent.id),
         );
-        await tester.ensureVisible(destOpt);
         await tester.tap(destOpt);
         await settleNotesUi(tester);
         await tester.tap(
@@ -498,10 +527,10 @@ void main() {
         await settleNotesUi(tester);
 
         // Try moving 'specs' under Workspace A (already contains 'SPECS').
-        final conflictOpt = find.byKey(
+        final conflictOpt = await scrollToMoveOption(
+          tester,
           NotesWorkspaceNavPanel.folderMoveOptionKey(p1.id),
         );
-        await tester.ensureVisible(conflictOpt);
         await tester.tap(conflictOpt);
         await settleNotesUi(tester);
         await tester.tap(
@@ -523,10 +552,10 @@ void main() {
         expect((await f.repo.getFolderById(moving.id))?.parentId, isNull);
 
         // Select non-conflicting Workspace B -> succeeds cleanly.
-        final validOpt = find.byKey(
+        final validOpt = await scrollToMoveOption(
+          tester,
           NotesWorkspaceNavPanel.folderMoveOptionKey(p2.id),
         );
-        await tester.ensureVisible(validOpt);
         await tester.tap(validOpt);
         await settleNotesUi(tester);
         await tester.tap(
@@ -743,10 +772,10 @@ void main() {
             find.byKey(NotesWorkspaceNavPanel.folderActionMoveKey),
           );
           await settleNotesUi(tester);
-          final validOpt = find.byKey(
+          final validOpt = await scrollToMoveOption(
+            tester,
             NotesWorkspaceNavPanel.folderMoveOptionKey(validDest.id),
           );
-          await tester.ensureVisible(validOpt);
           await tester.tap(validOpt);
           await settleNotesUi(tester);
 
@@ -779,10 +808,10 @@ void main() {
           );
           await settleNotesUi(tester);
 
-          final vanishOpt = find.byKey(
+          final vanishOpt = await scrollToMoveOption(
+            tester,
             NotesWorkspaceNavPanel.folderMoveOptionKey(vanishingDest.id),
           );
-          await tester.ensureVisible(vanishOpt);
           await tester.tap(vanishOpt);
           await settleNotesUi(tester);
           await f.repo.deleteFolder(vanishingDest.id);
@@ -808,9 +837,12 @@ void main() {
 
           // Injected failure keeps dialog open and state intact.
           spyRepo.injectedMoveError = StateError('Injected move failure');
-          await tester.tap(
-            find.byKey(NotesWorkspaceNavPanel.folderMoveRootOptionKey),
+          final rootOpt = await scrollToMoveOption(
+            tester,
+            NotesWorkspaceNavPanel.folderMoveRootOptionKey,
+            delta: -80.0,
           );
+          await tester.tap(rootOpt);
           await settleNotesUi(tester);
           await tester.tap(
             find.byKey(NotesWorkspaceNavPanel.folderMoveDialogSubmitKey),
@@ -894,10 +926,10 @@ void main() {
         );
         await settleNotesUi(tester);
 
-        final newParentOpt = find.byKey(
+        final newParentOpt = await scrollToMoveOption(
+          tester,
           NotesWorkspaceNavPanel.folderMoveOptionKey(newParent.id),
         );
-        await tester.ensureVisible(newParentOpt);
         await tester.tap(newParentOpt);
         await settleNotesUi(tester);
         await tester.tap(
@@ -963,10 +995,10 @@ void main() {
         );
         await settleNotesUi(tester);
 
-        final destOpt = find.byKey(
+        final destOpt = await scrollToMoveOption(
+          tester,
           NotesWorkspaceNavPanel.folderMoveOptionKey(dest.id),
         );
-        await tester.ensureVisible(destOpt);
         await tester.tap(destOpt);
         await settleNotesUi(tester);
         await tester.tap(
@@ -1080,10 +1112,10 @@ void main() {
           find.byKey(NotesWorkspaceNavPanel.folderActionMoveKey),
         );
         await settleNotesUi(tester);
-        final hubOpt = find.byKey(
+        final hubOpt = await scrollToMoveOption(
+          tester,
           NotesWorkspaceNavPanel.folderMoveOptionKey(hub.id),
         );
-        await tester.ensureVisible(hubOpt);
         await tester.tap(hubOpt);
         await settleNotesUi(tester);
         await tester.tap(

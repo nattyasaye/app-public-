@@ -106,6 +106,30 @@ void main() {
       );
     }
 
+    Future<Finder> scrollToDialogOption(
+      WidgetTester tester, {
+      required Key containerKey,
+      required Key optionKey,
+    }) async {
+      final listScrollable = find.descendant(
+        of: find.descendant(
+          of: find.byKey(containerKey),
+          matching: find.byType(ListView),
+        ),
+        matching: find.byType(Scrollable),
+      );
+      final optFinder = find.byKey(optionKey);
+      await tester.scrollUntilVisible(
+        optFinder,
+        80.0,
+        scrollable: listScrollable,
+      );
+      await settleNotesUi(tester);
+      await tester.ensureVisible(optFinder);
+      await settleNotesUi(tester);
+      return optFinder;
+    }
+
     testWidgets(
       '1. Delete Folder appears on custom folders in mobile bottom sheet '
       'with accessible touch target and existing quick actions intact',
@@ -223,6 +247,7 @@ void main() {
             NotesWorkspaceNavPanel.folderActionsKey(sysId),
           );
           await tester.ensureVisible(actionsFinder);
+          await settleNotesUi(tester);
           await tester.tap(actionsFinder);
           await settleNotesUi(tester);
 
@@ -543,10 +568,13 @@ void main() {
         );
         await settleNotesUi(tester);
 
-        final nestedOpt = find.byKey(
-          NotesWorkspaceNavPanel.folderDeleteOptionKey(destNested.id),
+        final nestedOpt = await scrollToDialogOption(
+          tester,
+          containerKey: NotesWorkspaceNavPanel.folderDeleteSheetKey,
+          optionKey: NotesWorkspaceNavPanel.folderDeleteOptionKey(
+            destNested.id,
+          ),
         );
-        await tester.ensureVisible(nestedOpt);
         await tester.tap(nestedOpt);
         await settleNotesUi(tester);
         await tester.tap(
@@ -795,10 +823,11 @@ void main() {
         );
         await settleNotesUi(tester);
 
-        final destOption = find.byKey(
-          NotesWorkspaceNavPanel.folderDeleteOptionKey(dest.id),
+        final destOption = await scrollToDialogOption(
+          tester,
+          containerKey: NotesWorkspaceNavPanel.folderDeleteDialogKey,
+          optionKey: NotesWorkspaceNavPanel.folderDeleteOptionKey(dest.id),
         );
-        await tester.ensureVisible(destOption);
         await tester.tap(destOption);
         await settleNotesUi(tester);
         await tester.tap(
@@ -913,11 +942,14 @@ void main() {
           await settleNotesUi(tester);
 
           // User selects vanishingDest, which disappears externally before submit.
-          await tester.tap(
-            find.byKey(
-              NotesWorkspaceNavPanel.folderDeleteOptionKey(vanishingDest.id),
+          final vanishingOpt = await scrollToDialogOption(
+            tester,
+            containerKey: NotesWorkspaceNavPanel.folderDeleteDialogKey,
+            optionKey: NotesWorkspaceNavPanel.folderDeleteOptionKey(
+              vanishingDest.id,
             ),
           );
+          await tester.tap(vanishingOpt);
           await settleNotesUi(tester);
           await f.repo.deleteFolder(vanishingDest.id);
 
@@ -934,11 +966,14 @@ void main() {
           );
 
           // Select validDest with gated repository to assert double-submit guard.
-          await tester.tap(
-            find.byKey(
-              NotesWorkspaceNavPanel.folderDeleteOptionKey(validDest.id),
+          final validOpt = await scrollToDialogOption(
+            tester,
+            containerKey: NotesWorkspaceNavPanel.folderDeleteDialogKey,
+            optionKey: NotesWorkspaceNavPanel.folderDeleteOptionKey(
+              validDest.id,
             ),
           );
+          await tester.tap(validOpt);
           await settleNotesUi(tester);
 
           spy.deleteFolderGate = Completer<void>();
@@ -1147,11 +1182,12 @@ void main() {
           find.byKey(NotesWorkspaceNavPanel.folderActionMoveKey),
         );
         await settleNotesUi(tester);
-        await tester.tap(
-          find.byKey(
-            NotesWorkspaceNavPanel.folderMoveOptionKey('f-reg-other'),
-          ),
+        final moveOtherOpt = await scrollToDialogOption(
+          tester,
+          containerKey: NotesWorkspaceNavPanel.folderMoveDialogKey,
+          optionKey: NotesWorkspaceNavPanel.folderMoveOptionKey('f-reg-other'),
         );
+        await tester.tap(moveOtherOpt);
         await settleNotesUi(tester);
         await tester.tap(
           find.byKey(NotesWorkspaceNavPanel.folderMoveDialogSubmitKey),

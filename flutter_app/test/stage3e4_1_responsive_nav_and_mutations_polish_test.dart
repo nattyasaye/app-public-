@@ -214,10 +214,24 @@ void main() {
         );
         await settleNotesUi(tester);
 
+        final dialogListScrollable = find.descendant(
+          of: find.descendant(
+            of: find.byKey(NotesWorkspaceNavPanel.folderMoveDialogKey),
+            matching: find.byType(ListView),
+          ),
+          matching: find.byType(Scrollable),
+        );
         final destOpt = find.byKey(
           NotesWorkspaceNavPanel.folderMoveOptionKey(destParent.id),
         );
+        await tester.scrollUntilVisible(
+          destOpt,
+          80.0,
+          scrollable: dialogListScrollable,
+        );
+        await settleNotesUi(tester);
         await tester.ensureVisible(destOpt);
+        await settleNotesUi(tester);
         await tester.tap(destOpt);
         await settleNotesUi(tester);
         await tester.tap(

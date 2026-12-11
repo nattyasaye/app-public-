@@ -351,7 +351,10 @@ void main() {
         expect(f.controller.state.sectionFilter, 'archive');
         expect(find.text('Archived Charter'), findsOneWidget);
 
-        await tester.tap(find.widgetWithText(ChoiceChip, 'Trash'));
+        final trashChip = find.widgetWithText(ChoiceChip, 'Trash');
+        await tester.ensureVisible(trashChip);
+        await settleNotesUi(tester);
+        await tester.tap(trashChip);
         await settleNotesUi(tester);
         expect(f.controller.state.sectionFilter, 'trash');
         expect(find.text('Trashed Scratch'), findsOneWidget);
@@ -477,7 +480,10 @@ void main() {
           'Archive',
           'Trash',
         ]) {
-          await tester.tap(find.widgetWithText(ChoiceChip, label));
+          final chipFinder = find.widgetWithText(ChoiceChip, label);
+          await tester.ensureVisible(chipFinder);
+          await settleNotesUi(tester);
+          await tester.tap(chipFinder);
           await settleNotesUi(tester);
           expect(find.text('Clear filters'), findsNothing);
         }
@@ -600,7 +606,10 @@ void main() {
           );
 
           // Selecting a legacy category shows active summary & Clear filters.
-          await tester.tap(find.widgetWithText(FilterChip, 'Reference'));
+          final refChip = find.widgetWithText(FilterChip, 'Reference');
+          await tester.ensureVisible(refChip);
+          await settleNotesUi(tester);
+          await tester.tap(refChip);
           await settleNotesUi(tester);
           expect(find.text('1 note · Reference'), findsOneWidget);
           expect(find.text('Clear filters'), findsOneWidget);

@@ -214,9 +214,12 @@ class NotesNavRow extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: 2.0),
       child: Semantics(
+        container: true,
         button: true,
         selected: isSelected,
         label: count > 0 ? '$label, $count' : label,
+        onTap: onTap,
+        excludeSemantics: true,
         child: Material(
           color: bgColor,
           shape: RoundedRectangleBorder(

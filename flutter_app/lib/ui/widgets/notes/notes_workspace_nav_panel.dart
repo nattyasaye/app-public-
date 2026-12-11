@@ -190,6 +190,20 @@ class NotesWorkspaceNavPanel extends StatelessWidget {
     }
   }
 
+  Widget _buildScrollBody({
+    required EdgeInsetsGeometry padding,
+    required List<Widget> children,
+  }) {
+    return SingleChildScrollView(
+      padding: padding,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: children,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -273,7 +287,7 @@ class NotesWorkspaceNavPanel extends StatelessWidget {
               ),
             ),
             Expanded(
-              child: ListView(
+              child: _buildScrollBody(
                 padding: const EdgeInsets.fromLTRB(
                   SharedDesignTokens.spacingSm,
                   SharedDesignTokens.spacingXs,

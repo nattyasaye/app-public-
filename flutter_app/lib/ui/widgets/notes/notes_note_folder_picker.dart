@@ -99,17 +99,18 @@ class _NotesFolderBreadcrumbBarState extends State<NotesFolderBreadcrumbBar> {
     final double maxAncestorWidth = widget.isCompact ? 132.0 : 180.0;
     final double maxCurrentWidth = widget.isCompact ? 164.0 : 216.0;
 
-    return Padding(
+    return Semantics(
       key: NotesNoteFolderPickerKeys.folderBreadcrumbsBarKey,
-      padding: EdgeInsets.fromLTRB(
-        SharedDesignTokens.spacingMd,
-        widget.isCompact ? SharedDesignTokens.spacingXs : 2.0,
-        SharedDesignTokens.spacingMd,
-        0,
-      ),
-      child: Semantics(
-        container: true,
-        label: 'Folder path: $fullPathText',
+      container: true,
+      explicitChildNodes: true,
+      label: 'Folder path: $fullPathText',
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(
+          SharedDesignTokens.spacingMd,
+          widget.isCompact ? SharedDesignTokens.spacingXs : 2.0,
+          SharedDesignTokens.spacingMd,
+          0,
+        ),
         child: SingleChildScrollView(
           controller: _scrollController,
           scrollDirection: Axis.horizontal,

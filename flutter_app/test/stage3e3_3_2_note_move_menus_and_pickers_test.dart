@@ -183,6 +183,7 @@ void main() {
 
         final destOpt = find.byKey(NotesView.noteMoveOptionKey(custom.id));
         await tester.ensureVisible(destOpt);
+        await settleNotesUi(tester);
         await tester.tap(destOpt);
         await settleNotesUi(tester);
         await tester.tap(find.byKey(NotesView.noteMoveSubmitKey));

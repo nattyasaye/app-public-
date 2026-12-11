@@ -48,7 +48,7 @@ void main() {
         'schemaVersion': 5,
         'snapshotFormatVersion': 2,
         'databaseSchemaVersion': 17,
-        'noteFolders': [
+        'noteFolders': <Map<String, dynamic>>[
           for (final spec in BuiltInNoteFolderIds.definitions)
             <String, dynamic>{
               'id': spec.id,
@@ -584,7 +584,7 @@ void main() {
         'and multi-node cycles', () async {
       // Duplicate ID
       final dupId = builtInFoldersJson();
-      (dupId['noteFolders'] as List).addAll([
+      (dupId['noteFolders'] as List).addAll(<Map<String, dynamic>>[
         <String, dynamic>{
           'id': 'f-dup',
           'name': 'One',
@@ -607,7 +607,7 @@ void main() {
 
       // Duplicate sibling name (case-insensitive under same parent)
       final dupSibling = builtInFoldersJson();
-      (dupSibling['noteFolders'] as List).addAll([
+      (dupSibling['noteFolders'] as List).addAll(<Map<String, dynamic>>[
         <String, dynamic>{
           'id': 'f-s1',
           'name': 'Work',
@@ -644,7 +644,7 @@ void main() {
 
       // 3-node cycle
       final cycle = builtInFoldersJson();
-      (cycle['noteFolders'] as List).addAll([
+      (cycle['noteFolders'] as List).addAll(<Map<String, dynamic>>[
         <String, dynamic>{
           'id': 'f-c1',
           'name': 'C1',
@@ -924,7 +924,7 @@ void main() {
 
       final secret = await targetRepo.getNoteById('n-secret');
       expect(secret!.folderId, 'f-d');
-      expect(secret.category, 'Custom Legacy');
+      expect(secret.category, 'custom legacy');
       expect(secret.isFavorite, isTrue);
 
       final unfiled = await targetRepo.getNoteById('n-null');

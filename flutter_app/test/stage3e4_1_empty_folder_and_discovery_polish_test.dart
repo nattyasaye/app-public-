@@ -151,6 +151,8 @@ void main() {
         expect(childCardFinder, findsOneWidget);
         expect(find.text('1 note'), findsWidgets);
 
+        await tester.ensureVisible(childCardFinder);
+        await settleNotesUi(tester);
         await tester.tap(childCardFinder);
         await settleNotesUi(tester);
         expect(f.controller.state.selectedFolderId, child.id);

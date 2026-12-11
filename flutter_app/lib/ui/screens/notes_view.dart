@@ -1841,7 +1841,6 @@ class _NotesViewState extends State<NotesView> {
                                   return ChoiceChip(
                                     materialTapTargetSize:
                                         MaterialTapTargetSize.padded,
-                                    visualDensity: VisualDensity.compact,
                                     showCheckmark: sec.$1 != 'pinned',
                                     avatar: sec.$1 == 'pinned'
                                         ? Icon(

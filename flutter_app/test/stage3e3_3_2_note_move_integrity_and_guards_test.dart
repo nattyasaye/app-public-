@@ -300,6 +300,7 @@ void main() {
           NotesView.noteMoveOptionKey(vanishing.id),
         );
         await tester.ensureVisible(vanishOpt);
+        await settleNotesUi(tester);
         await tester.tap(vanishOpt);
         await settleNotesUi(tester);
         await f.repo.deleteFolder(vanishing.id);
@@ -324,6 +325,7 @@ void main() {
           NotesView.noteMoveOptionKey(BuiltInNoteFolderIds.reference),
         );
         await tester.ensureVisible(refOpt);
+        await settleNotesUi(tester);
         await tester.tap(refOpt);
         await settleNotesUi(tester);
         await f.repo.deleteNote('note-safe-race');
@@ -375,6 +377,7 @@ void main() {
 
         final otherOpt = find.byKey(NotesView.noteMoveOptionKey(other.id));
         await tester.ensureVisible(otherOpt);
+        await settleNotesUi(tester);
         await tester.tap(otherOpt);
         await settleNotesUi(tester);
 

@@ -87,10 +87,25 @@ void main() {
         // Re-open, pick Personal / Specs, and confirm move.
         await tester.tap(folderChip);
         await settleNotesUi(tester);
+        expect(find.byKey(NotesView.noteMoveSheetKey), findsOneWidget);
+        final sheetListScrollable = find.descendant(
+          of: find.descendant(
+            of: find.byKey(NotesView.noteMoveSheetKey),
+            matching: find.byType(ListView),
+          ),
+          matching: find.byType(Scrollable),
+        );
         final destOpt = find.byKey(
           NotesView.noteMoveOptionKey(personalSpecs.id),
         );
+        await tester.scrollUntilVisible(
+          destOpt,
+          80.0,
+          scrollable: sheetListScrollable,
+        );
+        await settleNotesUi(tester);
         await tester.ensureVisible(destOpt);
+        await settleNotesUi(tester);
         await tester.tap(destOpt);
         await settleNotesUi(tester);
         await tester.tap(find.byKey(NotesView.noteMoveSubmitKey));
@@ -140,9 +155,24 @@ void main() {
         );
 
         // Select target folder and confirm. Still zero notes persisted.
-        final targetOpt =
-            find.byKey(NotesView.noteMoveOptionKey(targetFolder.id));
+        final dialogListScrollable = find.descendant(
+          of: find.descendant(
+            of: find.byKey(NotesView.noteMoveDialogKey),
+            matching: find.byType(ListView),
+          ),
+          matching: find.byType(Scrollable),
+        );
+        final targetOpt = find.byKey(
+          NotesView.noteMoveOptionKey(targetFolder.id),
+        );
+        await tester.scrollUntilVisible(
+          targetOpt,
+          80.0,
+          scrollable: dialogListScrollable,
+        );
+        await settleNotesUi(tester);
         await tester.ensureVisible(targetOpt);
+        await settleNotesUi(tester);
         await tester.tap(targetOpt);
         await settleNotesUi(tester);
         await tester.tap(find.byKey(NotesView.noteMoveSubmitKey));

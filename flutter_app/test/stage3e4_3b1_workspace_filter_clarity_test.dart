@@ -99,6 +99,7 @@ void main() {
         expect(newFolderChip, findsOneWidget);
 
         await tester.ensureVisible(newFolderChip);
+        await settleNotesUi(tester);
         await tester.tap(newFolderChip);
         await settleNotesUi(tester);
         await tester.enterText(find.byType(DaywellTextField), 'Field Notes');

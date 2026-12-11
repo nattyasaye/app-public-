@@ -494,10 +494,26 @@ void main() {
           find.byKey(NotesWorkspaceNavPanel.folderActionMoveKey),
         );
         await settleNotesUi(tester);
-        await tapVisible(
-          tester,
-          find.byKey(NotesWorkspaceNavPanel.folderMoveOptionKey(hubB.id)),
+        final dialogListScrollable = find.descendant(
+          of: find.descendant(
+            of: find.byKey(NotesWorkspaceNavPanel.folderMoveDialogKey),
+            matching: find.byType(ListView),
+          ),
+          matching: find.byType(Scrollable),
         );
+        final hubBOpt = find.byKey(
+          NotesWorkspaceNavPanel.folderMoveOptionKey(hubB.id),
+        );
+        await tester.scrollUntilVisible(
+          hubBOpt,
+          80.0,
+          scrollable: dialogListScrollable,
+        );
+        await settleNotesUi(tester);
+        await tester.ensureVisible(hubBOpt);
+        await settleNotesUi(tester);
+        await tester.tap(hubBOpt);
+        await settleNotesUi(tester);
         await tester.tap(
           find.byKey(NotesWorkspaceNavPanel.folderMoveDialogSubmitKey),
         );
