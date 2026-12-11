@@ -317,4 +317,12 @@ class DaywellBackupService {
     final envelope = validateAndParseEnvelope(backupEnvelopeJson);
     return jsonEncode(envelope.snapshot);
   }
+
+  /// Validates an unencrypted `.daywell` backup envelope and returns its
+  /// verified canonical snapshot JSON string.
+  Future<String> restoreBackupPayload({
+    required String backupEnvelopeJson,
+  }) {
+    return extractValidatedSnapshotJson(backupEnvelopeJson);
+  }
 }
