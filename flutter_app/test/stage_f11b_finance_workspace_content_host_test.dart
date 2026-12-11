@@ -1,0 +1,529 @@
+import 'package:drift/native.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:personal_management_app/application/finance/finance_controller.dart';
+import 'package:personal_management_app/core/date/shared_date.dart';
+import 'package:personal_management_app/core/theme/daywell_theme.dart';
+import 'package:personal_management_app/data/database/app_database.dart';
+import 'package:personal_management_app/data/repositories/finance_repository.dart';
+import 'package:personal_management_app/ui/screens/finance/finance_accounts_tab.dart';
+import 'package:personal_management_app/ui/screens/finance/finance_more_tab.dart';
+import 'package:personal_management_app/ui/screens/finance/finance_navigation.dart';
+import 'package:personal_management_app/ui/screens/finance/finance_overview_tab.dart';
+import 'package:personal_management_app/ui/screens/finance/finance_plan_tab.dart';
+import 'package:personal_management_app/ui/screens/finance/finance_reports_tab.dart';
+import 'package:personal_management_app/ui/screens/finance/finance_sms_drafts_sheet.dart';
+import 'package:personal_management_app/ui/screens/finance/finance_transactions_tab.dart';
+import 'package:personal_management_app/ui/widgets/finance/finance_workspace_content_host.dart';
+
+import 'support/sqlite_test_helper.dart';
+
+Future<({AppDatabase db, FinanceController controller})> _createFixture(
+  WidgetTester tester,
+) async {
+  final db = AppDatabase(NativeDatabase.memory());
+  final controller = FinanceController(
+    repository: DriftFinanceRepository(db),
+  );
+  addTearDown(() async {
+    controller.dispose();
+    await tester.runAsync(
+      () => db.close().timeout(const Duration(seconds: 10)),
+    );
+  });
+
+  await tester.runAsync(() async {
+    await db.ensureInitialized();
+    await controller.completeSetup([
+      AccountModel(
+        id: 'acc-cbe',
+        name: 'CBE Checking 5678',
+        type: AccountType.asset,
+        subType: AccountSubType.bank,
+        openingBalanceCents: 2000000,
+        openingBalanceDate: '2026-11-01',
+      ),
+      AccountModel(
+        id: 'acc-cash',
+        name: 'Cash Wallet',
+        type: AccountType.asset,
+        subType: AccountSubType.cash,
+        openingBalanceCents: 500000,
+        openingBalanceDate: '2026-11-01',
+      ),
+    ]);
+  });
+
+  return (db: db, controller: controller);
+}
+
+String _previousMonthIso(CalendarDate today) {
+  final year = today.month == 1 ? today.year - 1 : today.year;
+  final month = today.month == 1 ? 12 : today.month - 1;
+  return '${year.toString().padLeft(4, '0')}-${month.toString().padLeft(2, '0')}';
+}
+
+void main() {
+  setUpAll(configureSqliteForHostTests);
+
+  group('Stage F11B — FinanceWorkspaceContentHost', () {
+    testWidgets(
+      '1, 2, 3, 4 & 5. Maps all 15 visible destinations and legacyMore to their expected unkeyed widgets, presentation modes, and initial sections without IndexedStack',
+      (WidgetTester tester) async {
+        final fixture = await _createFixture(tester);
+        final destinationNotifier = ValueNotifier<FinanceDestination>(
+          FinanceDestination.overview,
+        );
+        addTearDown(destinationNotifier.dispose);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: DaywellTheme.light,
+            home: Scaffold(
+              body: SizedBox(
+                width: 900,
+                height: 800,
+                child: ValueListenableBuilder<FinanceDestination>(
+                  valueListenable: destinationNotifier,
+                  builder: (_, destination, __) => FinanceWorkspaceContentHost(
+                    controller: fixture.controller,
+                    destination: destination,
+                    onSelectDestination: (_) {},
+                    requestedShowVoidedNonce: 7,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(FinanceDestination.values.length, 16);
+        expect(find.byType(IndexedStack), findsNothing);
+
+        Future<void> show(FinanceDestination destination) async {
+          destinationNotifier.value = destination;
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+          expect(find.byType(IndexedStack), findsNothing);
+        }
+
+        // overview
+        final overview = tester.widget<FinanceOverviewTab>(
+          find.byType(FinanceOverviewTab),
+        );
+        expect(overview.key, isNull);
+
+        // allTransactions
+        await show(FinanceDestination.allTransactions);
+        final allTx = tester.widget<FinanceTransactionsTab>(
+          find.byType(FinanceTransactionsTab),
+        );
+        expect(allTx.key, isNull);
+        expect(allTx.viewMode, FinanceTransactionsViewMode.all);
+        expect(allTx.requestedShowVoidedNonce, 7);
+
+        // voidedEntries
+        await show(FinanceDestination.voidedEntries);
+        final voidedTx = tester.widget<FinanceTransactionsTab>(
+          find.byType(FinanceTransactionsTab),
+        );
+        expect(voidedTx.key, isNull);
+        expect(voidedTx.viewMode, FinanceTransactionsViewMode.voidedOnly);
+        expect(voidedTx.requestedShowVoidedNonce, isNull);
+
+        // legacyArchive
+        await show(FinanceDestination.legacyArchive);
+        final legacyTx = tester.widget<FinanceTransactionsTab>(
+          find.byType(FinanceTransactionsTab),
+        );
+        expect(legacyTx.key, isNull);
+        expect(legacyTx.viewMode, FinanceTransactionsViewMode.legacyOnly);
+        expect(legacyTx.requestedShowVoidedNonce, isNull);
+
+        // smsDrafts (embedded inside bounded constraints)
+        await show(FinanceDestination.smsDrafts);
+        final smsDrafts = tester.widget<FinanceSmsDraftsSheet>(
+          find.byType(FinanceSmsDraftsSheet),
+        );
+        expect(smsDrafts.key, isNull);
+        expect(
+          smsDrafts.presentationMode,
+          FinanceSmsDraftsPresentationMode.embedded,
+        );
+        expect(find.byType(DraggableScrollableSheet), findsNothing);
+        expect(find.byTooltip('Close SMS drafts'), findsNothing);
+
+        // accounts
+        await show(FinanceDestination.accounts);
+        final accounts = tester.widget<FinanceAccountsTab>(
+          find.byType(FinanceAccountsTab),
+        );
+        expect(accounts.key, isNull);
+
+        // categories, balanceCheck & legacyMore
+        const moreExpectations = <FinanceDestination, FinanceMoreViewMode>{
+          FinanceDestination.categories: FinanceMoreViewMode.categoriesOnly,
+          FinanceDestination.balanceCheck: FinanceMoreViewMode.balanceCheckOnly,
+          FinanceDestination.legacyMore: FinanceMoreViewMode.all,
+        };
+        for (final entry in moreExpectations.entries) {
+          await show(entry.key);
+          final more = tester.widget<FinanceMoreTab>(
+            find.byType(FinanceMoreTab),
+          );
+          expect(more.key, isNull);
+          expect(more.viewMode, entry.value);
+        }
+
+        // Planning destinations (5 sections)
+        const planExpectations = <FinanceDestination, String>{
+          FinanceDestination.budgets: 'budgets',
+          FinanceDestination.billsCommitments: 'commitments',
+          FinanceDestination.recurringRules: 'recurring',
+          FinanceDestination.savingsGoals: 'savings',
+          FinanceDestination.debtsParties: 'debts',
+        };
+        for (final entry in planExpectations.entries) {
+          await show(entry.key);
+          final plan = tester.widget<FinancePlanTab>(
+            find.byType(FinancePlanTab),
+          );
+          expect(plan.key, isNull);
+          expect(plan.initialSection, entry.value);
+        }
+
+        // reportsStatements & auditExports
+        const reportExpectations =
+            <FinanceDestination, FinanceReportsViewMode>{
+          FinanceDestination.reportsStatements:
+              FinanceReportsViewMode.reportsOnly,
+          FinanceDestination.auditExports: FinanceReportsViewMode.auditOnly,
+        };
+        for (final entry in reportExpectations.entries) {
+          await show(entry.key);
+          final reports = tester.widget<FinanceReportsTab>(
+            find.byType(FinanceReportsTab),
+          );
+          expect(reports.key, isNull);
+          expect(reports.viewMode, entry.value);
+        }
+      },
+    );
+
+    testWidgets(
+      '6. Switching between sibling destinations backed by the same screen class reuses State and preserves widget-local state',
+      (WidgetTester tester) async {
+        final fixture = await _createFixture(tester);
+        final destinationNotifier = ValueNotifier<FinanceDestination>(
+          FinanceDestination.budgets,
+        );
+        addTearDown(destinationNotifier.dispose);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: DaywellTheme.light,
+            home: Scaffold(
+              body: ValueListenableBuilder<FinanceDestination>(
+                valueListenable: destinationNotifier,
+                builder: (_, destination, __) => FinanceWorkspaceContentHost(
+                  controller: fixture.controller,
+                  destination: destination,
+                  onSelectDestination: (_) {},
+                  requestedShowVoidedNonce: 1,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Planning siblings: shift budget month backwards and confirm reuse.
+        final prevMonthIso = _previousMonthIso(CalendarDate.today());
+        final planStateBefore = tester.state(find.byType(FinancePlanTab));
+        await tester.tap(find.byTooltip('Previous month'));
+        await tester.pumpAndSettle();
+        expect(find.text(prevMonthIso), findsOneWidget);
+
+        destinationNotifier.value = FinanceDestination.debtsParties;
+        await tester.pumpAndSettle();
+        expect(
+          identical(planStateBefore, tester.state(find.byType(FinancePlanTab))),
+          isTrue,
+        );
+
+        destinationNotifier.value = FinanceDestination.budgets;
+        await tester.pumpAndSettle();
+        expect(
+          identical(planStateBefore, tester.state(find.byType(FinancePlanTab))),
+          isTrue,
+        );
+        expect(find.text(prevMonthIso), findsOneWidget);
+
+        // Reports siblings: switch to Last 30 Days and confirm State reuse.
+        destinationNotifier.value = FinanceDestination.reportsStatements;
+        await tester.pumpAndSettle();
+        final reportsStateBefore = tester.state(find.byType(FinanceReportsTab));
+        await tester.tap(find.text('Last 30 Days'));
+        await tester.pumpAndSettle();
+
+        destinationNotifier.value = FinanceDestination.auditExports;
+        await tester.pumpAndSettle();
+        expect(
+          identical(
+            reportsStateBefore,
+            tester.state(find.byType(FinanceReportsTab)),
+          ),
+          isTrue,
+        );
+
+        destinationNotifier.value = FinanceDestination.reportsStatements;
+        await tester.pumpAndSettle();
+        expect(
+          identical(
+            reportsStateBefore,
+            tester.state(find.byType(FinanceReportsTab)),
+          ),
+          isTrue,
+        );
+        final last30Chip = tester.widget<ChoiceChip>(
+          find.ancestor(
+            of: find.text('Last 30 Days'),
+            matching: find.byType(ChoiceChip),
+          ),
+        );
+        expect(last30Chip.selected, isTrue);
+
+        // More siblings: switch to Income Categories and confirm State reuse.
+        destinationNotifier.value = FinanceDestination.categories;
+        await tester.pumpAndSettle();
+        final moreStateBefore = tester.state(find.byType(FinanceMoreTab));
+        await tester.tap(find.text('Income Categories'));
+        await tester.pumpAndSettle();
+
+        destinationNotifier.value = FinanceDestination.balanceCheck;
+        await tester.pumpAndSettle();
+        expect(
+          identical(moreStateBefore, tester.state(find.byType(FinanceMoreTab))),
+          isTrue,
+        );
+
+        destinationNotifier.value = FinanceDestination.categories;
+        await tester.pumpAndSettle();
+        expect(
+          identical(moreStateBefore, tester.state(find.byType(FinanceMoreTab))),
+          isTrue,
+        );
+        final incomeChip = tester.widget<ChoiceChip>(
+          find.ancestor(
+            of: find.text('Income Categories'),
+            matching: find.byType(ChoiceChip),
+          ),
+        );
+        expect(incomeChip.selected, isTrue);
+
+        // Transactions siblings: confirm State reuse and preserved Show Voided.
+        destinationNotifier.value = FinanceDestination.allTransactions;
+        await tester.pumpAndSettle();
+        final txStateBefore = tester.state(find.byType(FinanceTransactionsTab));
+        final showVoidedFinder =
+            find.widgetWithText(FilterChip, 'Show Voided');
+        expect(tester.widget<FilterChip>(showVoidedFinder).selected, isTrue);
+
+        destinationNotifier.value = FinanceDestination.voidedEntries;
+        await tester.pumpAndSettle();
+        expect(
+          identical(
+            txStateBefore,
+            tester.state(find.byType(FinanceTransactionsTab)),
+          ),
+          isTrue,
+        );
+
+        destinationNotifier.value = FinanceDestination.allTransactions;
+        await tester.pumpAndSettle();
+        expect(
+          identical(
+            txStateBefore,
+            tester.state(find.byType(FinanceTransactionsTab)),
+          ),
+          isTrue,
+        );
+        expect(tester.widget<FilterChip>(showVoidedFinder).selected, isTrue);
+      },
+    );
+
+    testWidgets(
+      '7. Cross-screen callbacks route through onSelectDestination and honor optional onOpenLegacyPlan',
+      (WidgetTester tester) async {
+        final fixture = await _createFixture(tester);
+        final selected = <FinanceDestination>[];
+        var legacyPlanCalls = 0;
+
+        Future<void> mount(
+          FinanceDestination destination, {
+          VoidCallback? onOpenLegacyPlan,
+        }) async {
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: DaywellTheme.light,
+              home: Scaffold(
+                body: FinanceWorkspaceContentHost(
+                  controller: fixture.controller,
+                  destination: destination,
+                  onSelectDestination: selected.add,
+                  onOpenLegacyPlan: onOpenLegacyPlan,
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+        }
+
+        // Overview callbacks without legacy plan override
+        await mount(FinanceDestination.overview);
+        final overviewDefault = tester.widget<FinanceOverviewTab>(
+          find.byType(FinanceOverviewTab),
+        );
+        overviewDefault.onOpenTransactions!();
+        overviewDefault.onOpenAccounts!();
+        overviewDefault.onOpenReports!();
+        overviewDefault.onOpenMoreTab!();
+        overviewDefault.onOpenPlan!();
+        expect(
+          selected,
+          const <FinanceDestination>[
+            FinanceDestination.allTransactions,
+            FinanceDestination.accounts,
+            FinanceDestination.reportsStatements,
+            FinanceDestination.legacyMore,
+            FinanceDestination.budgets,
+          ],
+        );
+        selected.clear();
+
+        // Overview callback with legacy plan override preserved
+        await mount(
+          FinanceDestination.overview,
+          onOpenLegacyPlan: () => legacyPlanCalls++,
+        );
+        final overviewLegacy = tester.widget<FinanceOverviewTab>(
+          find.byType(FinanceOverviewTab),
+        );
+        overviewLegacy.onOpenPlan!();
+        expect(legacyPlanCalls, 1);
+        expect(selected, isEmpty);
+
+        // Accounts callbacks
+        await mount(FinanceDestination.accounts);
+        final accounts = tester.widget<FinanceAccountsTab>(
+          find.byType(FinanceAccountsTab),
+        );
+        accounts.onOpenTransactions!();
+        accounts.onOpenMoreReconciliation!();
+        expect(
+          selected,
+          const <FinanceDestination>[
+            FinanceDestination.allTransactions,
+            FinanceDestination.balanceCheck,
+          ],
+        );
+        selected.clear();
+
+        // More callbacks across standalone and legacy compatibility modes
+        for (final dest in const <FinanceDestination>[
+          FinanceDestination.categories,
+          FinanceDestination.balanceCheck,
+          FinanceDestination.legacyMore,
+        ]) {
+          await mount(dest);
+          final more = tester.widget<FinanceMoreTab>(
+            find.byType(FinanceMoreTab),
+          );
+          more.onOpenAccounts!();
+          more.onOpenReports!();
+          expect(
+            selected,
+            const <FinanceDestination>[
+              FinanceDestination.accounts,
+              FinanceDestination.reportsStatements,
+            ],
+          );
+          selected.clear();
+        }
+      },
+    );
+
+    testWidgets(
+      '8. FinanceController notifications rebuild FinanceReportsTab and FinancePlanTab without parent setState',
+      (WidgetTester tester) async {
+        final fixture = await _createFixture(tester);
+        final destinationNotifier = ValueNotifier<FinanceDestination>(
+          FinanceDestination.reportsStatements,
+        );
+        addTearDown(destinationNotifier.dispose);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: DaywellTheme.light,
+            home: Scaffold(
+              body: ValueListenableBuilder<FinanceDestination>(
+                valueListenable: destinationNotifier,
+                builder: (_, destination, __) => FinanceWorkspaceContentHost(
+                  controller: fixture.controller,
+                  destination: destination,
+                  onSelectDestination: (_) {},
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final reportsWidgetBefore = tester.widget<FinanceReportsTab>(
+          find.byType(FinanceReportsTab),
+        );
+        final reportsStateBefore = tester.state(find.byType(FinanceReportsTab));
+
+        await tester.runAsync(
+          () => fixture.controller.renameAccount('acc-cbe', 'CBE Renamed'),
+        );
+        await tester.pumpAndSettle();
+
+        final reportsWidgetAfter = tester.widget<FinanceReportsTab>(
+          find.byType(FinanceReportsTab),
+        );
+        expect(identical(reportsWidgetBefore, reportsWidgetAfter), isFalse);
+        expect(
+          identical(
+            reportsStateBefore,
+            tester.state(find.byType(FinanceReportsTab)),
+          ),
+          isTrue,
+        );
+
+        destinationNotifier.value = FinanceDestination.debtsParties;
+        await tester.pumpAndSettle();
+
+        final planWidgetBefore = tester.widget<FinancePlanTab>(
+          find.byType(FinancePlanTab),
+        );
+        final planStateBefore = tester.state(find.byType(FinancePlanTab));
+
+        await tester.runAsync(
+          () => fixture.controller.createParty(name: 'Selam Rebuild Check'),
+        );
+        await tester.pumpAndSettle();
+
+        final planWidgetAfter = tester.widget<FinancePlanTab>(
+          find.byType(FinancePlanTab),
+        );
+        expect(identical(planWidgetBefore, planWidgetAfter), isFalse);
+        expect(
+          identical(planStateBefore, tester.state(find.byType(FinancePlanTab))),
+          isTrue,
+        );
+      },
+    );
+  });
+}
