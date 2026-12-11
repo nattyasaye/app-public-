@@ -155,13 +155,13 @@ void main() {
 
     setUp(() async {
       db = AppDatabase.forTesting(NativeDatabase.memory());
-      await db.ensureInitialized();
+      await db.ensureInitialized().timeout(const Duration(seconds: 15));
       driftRepo = DriftNotesRepository(db);
       saveCallCount = 0;
     });
 
     tearDown(() async {
-      await db.close();
+      await db.close().timeout(const Duration(seconds: 10));
     });
 
     test('1. Empty default state and copyWith preservation', () async {
@@ -572,8 +572,8 @@ void main() {
         '14. Backup restoration keeps device-local cache and reconciles '
         'against restored folders', () async {
       final sourceDb = AppDatabase.forTesting(NativeDatabase.memory());
-      await sourceDb.ensureInitialized();
-      addTearDown(sourceDb.close);
+      await sourceDb.ensureInitialized().timeout(const Duration(seconds: 15));
+      addTearDown(() => sourceDb.close().timeout(const Duration(seconds: 10)));
       final sourceRepo = DriftNotesRepository(sourceDb);
       final sourceCoordinator = DatabasePersistenceCoordinator(sourceDb);
 

@@ -1,17 +1,14 @@
-import 'dart:convert';
-
-import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:personal_management_app/application/notes/notes_controller.dart';
 import 'package:personal_management_app/core/theme/daywell_theme.dart';
-import 'package:personal_management_app/data/database/app_database.dart';
 import 'package:personal_management_app/data/repositories/notes_repository.dart';
 import 'package:personal_management_app/domain/notes/note_document_codec.dart';
 import 'package:personal_management_app/ui/screens/notes_view.dart';
 import 'package:personal_management_app/ui/widgets/notes/notes_workspace_nav_panel.dart';
 import 'package:personal_management_app/ui/widgets/shared_ui_widgets.dart';
 
+import 'support/notes_folder_test_harness.dart';
 import 'support/sqlite_test_helper.dart';
 
 class _LegacyInMemoryNotesRepository implements INotesRepository {
@@ -102,105 +99,28 @@ void main() {
 
   group('Stage 3E.4.3C-2 — Pinned Notes Terminology & Mobile Header Clarity',
       () {
-    late AppDatabase db;
-    late DriftNotesRepository repo;
-    late NotesController controller;
-    late DateTime fakeNow;
-
-    Future<void> setViewport(WidgetTester tester, Size size) async {
-      tester.view.physicalSize = size;
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
-    }
-
-    Future<void> pumpNotesView(
-      WidgetTester tester, {
-      NotesController? customController,
-    }) async {
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: DaywellTheme.light,
-          home: NotesView(controller: customController ?? controller),
-        ),
-      );
-      await tester.pumpAndSettle();
-    }
-
     Future<void> openNavDrawer(WidgetTester tester) async {
       await tester.tap(
         find.byKey(const ValueKey<String>('notes_nav_toggle_btn')),
       );
-      await tester.pumpAndSettle();
+      await settleNotesUi(tester);
     }
-
-    Future<void> teardownTree(WidgetTester tester) async {
-      await tester.pumpWidget(const SizedBox.shrink());
-      await tester.pump(const Duration(milliseconds: 120));
-    }
-
-    setUp(() async {
-      db = AppDatabase.forTesting(NativeDatabase.memory());
-      await db.ensureInitialized();
-      repo = DriftNotesRepository(db);
-      fakeNow = DateTime.utc(2026, 12, 9, 8, 0);
-      controller = NotesController(
-        repository: repo,
-        folderRepository: repo,
-        loadRecentOpenedIds: () async {
-          final raw = await db.readAppSetting(
-            NotesController.recentOpenedIdsCacheKey,
-          );
-          if (raw == null || raw.trim().isEmpty) return const <String>[];
-          final decoded = jsonDecode(raw);
-          if (decoded is! List) return const <String>[];
-          return decoded.whereType<String>().toList(growable: false);
-        },
-        saveRecentOpenedIds: (ids) async {
-          await db.writeAppSetting(
-            NotesController.recentOpenedIdsCacheKey,
-            jsonEncode(ids),
-          );
-        },
-        loadPinnedFolderIds: () async {
-          final raw = await db.readAppSetting(
-            NotesController.pinnedFolderIdsCacheKey,
-          );
-          if (raw == null || raw.trim().isEmpty) return const <String>[];
-          final decoded = jsonDecode(raw);
-          if (decoded is! List) return const <String>[];
-          return decoded.whereType<String>().toList(growable: false);
-        },
-        savePinnedFolderIds: (ids) async {
-          await db.writeAppSetting(
-            NotesController.pinnedFolderIdsCacheKey,
-            jsonEncode(ids),
-          );
-        },
-        nowUtcProvider: () => fakeNow,
-      );
-    });
-
-    tearDown(() async {
-      controller.dispose();
-      await db.close();
-    });
 
     testWidgets(
       '1, 2 & 3. Pinned Notes chip uses clear note-pin terminology & icon, filters pinned notes, and keeps Pinned Folders distinct',
-      (tester) async {
-        await setViewport(tester, const Size(1280, 800));
-        final work = await repo.createFolder(
+      (tester) => withNotesWidgetFixture(tester, (f) async {
+        await setNotesViewport(tester, const Size(1280, 800));
+        final work = await f.repo.createFolder(
           id: 'f-pin-work',
           name: 'Work',
           sortOrder: 10,
         );
-        final unpinnedFolder = await repo.createFolder(
+        final unpinnedFolder = await f.repo.createFolder(
           id: 'f-unpinned',
           name: 'Reading',
           sortOrder: 20,
         );
-        await repo.createNote(
+        await f.repo.createNote(
           NoteEntity(
             id: 'n-pinned-note',
             title: 'Pinned Architecture Note',
@@ -209,7 +129,7 @@ void main() {
             isPinned: true,
           ),
         );
-        await repo.createNote(
+        await f.repo.createNote(
           NoteEntity(
             id: 'n-work-regular',
             title: 'Regular Work Note',
@@ -219,9 +139,9 @@ void main() {
           ),
         );
 
-        await controller.loadNotes();
-        await controller.pinFolder(work.id);
-        await pumpNotesView(tester);
+        await f.controller.loadNotes();
+        await f.controller.pinFolder(work.id);
+        await f.pumpNotesView(tester);
 
         // Old bare 'Pinned' ChoiceChip is replaced by 'Pinned Notes' with a pin icon.
         expect(find.widgetWithText(ChoiceChip, 'Pinned'), findsNothing);
@@ -248,8 +168,8 @@ void main() {
 
         // Selecting Pinned Notes filters individual pinned notes, not pinned folders.
         await tester.tap(pinnedNotesChip);
-        await tester.pumpAndSettle();
-        expect(controller.state.sectionFilter, 'pinned');
+        await settleNotesUi(tester);
+        expect(f.controller.state.sectionFilter, 'pinned');
         expect(
           find.descendant(
             of: pinnedNotesChip,
@@ -266,38 +186,38 @@ void main() {
         await tester.tap(
           find.byKey(NotesWorkspaceNavPanel.pinnedFolderItemKey(work.id)),
         );
-        await tester.pumpAndSettle();
-        expect(controller.state.sectionFilter, 'active');
-        expect(controller.state.selectedFolderId, work.id);
+        await settleNotesUi(tester);
+        expect(f.controller.state.sectionFilter, 'active');
+        expect(f.controller.state.selectedFolderId, work.id);
         expect(find.text('Regular Work Note'), findsWidgets);
         expect(find.text('Pinned Architecture Note'), findsNothing);
-      },
+      }),
     );
 
     testWidgets(
       '4, 5 & 6. Filters is permanently reachable beside search without horizontal scroll across 320/360/390/430dp and shows active filter count',
-      (tester) async {
+      (tester) => withNotesWidgetFixture(tester, (f) async {
         for (final size in const <Size>[
           Size(320, 568),
           Size(360, 780),
           Size(390, 844),
           Size(430, 932),
         ]) {
-          await setViewport(tester, size);
-          await repo.createNote(
+          await setNotesViewport(tester, size);
+          await f.repo.createNote(
             NoteEntity(
               id: 'n-mobile-${size.width.toInt()}',
               title: 'Mobile Sprint Checklist',
               content: NoteDocumentCodec.fromPlainText('Sprint body'),
               tags: const <String>['sprint'],
-              createdAt: fakeNow,
-              updatedAt: fakeNow,
+              createdAt: f.fakeNow,
+              updatedAt: f.fakeNow,
             ),
           );
-          await controller.loadNotes();
-          controller.setTagFilter('all');
-          controller.setDateFilter('all');
-          await pumpNotesView(tester);
+          await f.controller.loadNotes();
+          f.controller.setTagFilter('all');
+          f.controller.setDateFilter('all');
+          await f.pumpNotesView(tester);
 
           final searchBarFinder = find.byType(DaywellSearchFilterBar);
           final filtersFinder = find.byKey(NotesView.filtersButtonKey);
@@ -320,13 +240,13 @@ void main() {
 
           // Tappable immediately without horizontal ensureVisible scrolling.
           await tester.tap(filtersFinder);
-          await tester.pumpAndSettle();
+          await settleNotesUi(tester);
           expect(find.text('All Tags'), findsOneWidget);
           expect(find.text('Updated 7d'), findsOneWidget);
 
           // Selecting tag & date filters shows active filter count indicator.
           await tester.tap(find.widgetWithText(FilterChip, '#sprint'));
-          await tester.pumpAndSettle();
+          await settleNotesUi(tester);
           expect(find.byKey(NotesView.filtersActiveCountKey), findsOneWidget);
           expect(
             find.descendant(
@@ -337,7 +257,7 @@ void main() {
           );
 
           await tester.tap(find.widgetWithText(ChoiceChip, 'Updated 7d'));
-          await tester.pumpAndSettle();
+          await settleNotesUi(tester);
           expect(
             find.descendant(
               of: find.byKey(NotesView.filtersActiveCountKey),
@@ -348,7 +268,7 @@ void main() {
 
           // Closing toggle keeps Filters active when refinements are active.
           await tester.tap(filtersFinder);
-          await tester.pumpAndSettle();
+          await settleNotesUi(tester);
           expect(
             tester.widget<FilterChip>(filtersFinder).selected,
             isTrue,
@@ -356,21 +276,22 @@ void main() {
 
           // Clearing filters hides active count indicator cleanly.
           await tester.tap(find.text('Clear filters'));
-          await tester.pumpAndSettle();
+          await settleNotesUi(tester);
           expect(find.byKey(NotesView.filtersActiveCountKey), findsNothing);
           expect(
             tester.widget<FilterChip>(filtersFinder).selected,
             isFalse,
           );
           expect(tester.takeException(), isNull);
+          await unmountNotesTree(tester);
         }
-      },
+      }),
     );
 
     testWidgets(
       '7, 8 & 9. Master header removes All Notes & Favorites, preserves Archive & Trash shortcuts, and stays identical across mobile, tablet, expanded, and collapsed sidebar states',
-      (tester) async {
-        await repo.createNote(
+      (tester) => withNotesWidgetFixture(tester, (f) async {
+        await f.repo.createNote(
           NoteEntity(
             id: 'n-fav-hdr',
             title: 'Favorite Design Doc',
@@ -378,7 +299,7 @@ void main() {
             isFavorite: true,
           ),
         );
-        await repo.createNote(
+        await f.repo.createNote(
           NoteEntity(
             id: 'n-arch-hdr',
             title: 'Archived Charter',
@@ -386,7 +307,7 @@ void main() {
             isArchived: true,
           ),
         );
-        await repo.createNote(
+        await f.repo.createNote(
           NoteEntity(
             id: 'n-trash-hdr',
             title: 'Trashed Scratch',
@@ -394,7 +315,7 @@ void main() {
             isTrashed: true,
           ),
         );
-        await controller.loadNotes();
+        await f.controller.loadNotes();
 
         void expectSimplifiedMasterHeaderChips() {
           expect(find.widgetWithText(ChoiceChip, 'All Notes'), findsNothing);
@@ -409,91 +330,96 @@ void main() {
         }
 
         // Mobile (390x844): All Notes & Favorites absent from header, present in drawer.
-        await setViewport(tester, const Size(390, 844));
-        await pumpNotesView(tester);
+        await setNotesViewport(tester, const Size(390, 844));
+        await f.pumpNotesView(tester);
         expectSimplifiedMasterHeaderChips();
 
         await openNavDrawer(tester);
         expect(find.byKey(NotesWorkspaceNavPanel.allNotesKey), findsOneWidget);
-        expect(find.byKey(NotesWorkspaceNavPanel.favoritesKey), findsOneWidget);
+        expect(
+          find.byKey(NotesWorkspaceNavPanel.favoritesKey),
+          findsOneWidget,
+        );
         await tester.tap(find.byKey(NotesWorkspaceNavPanel.favoritesKey));
-        await tester.pumpAndSettle();
-        expect(controller.state.sectionFilter, 'favorites');
+        await settleNotesUi(tester);
+        expect(f.controller.state.sectionFilter, 'favorites');
         expect(find.text('Favorite Design Doc'), findsOneWidget);
 
         // Master-header Archive and Trash shortcuts work directly.
         await tester.tap(find.widgetWithText(ChoiceChip, 'Archive'));
-        await tester.pumpAndSettle();
-        expect(controller.state.sectionFilter, 'archive');
+        await settleNotesUi(tester);
+        expect(f.controller.state.sectionFilter, 'archive');
         expect(find.text('Archived Charter'), findsOneWidget);
 
         await tester.tap(find.widgetWithText(ChoiceChip, 'Trash'));
-        await tester.pumpAndSettle();
-        expect(controller.state.sectionFilter, 'trash');
+        await settleNotesUi(tester);
+        expect(f.controller.state.sectionFilter, 'trash');
         expect(find.text('Trashed Scratch'), findsOneWidget);
 
+        await unmountNotesTree(tester);
+
         // Tablet (768x1024): defaults to collapsed sidebar; manual expand/collapse keeps chip set identical.
-        await setViewport(tester, const Size(768, 1024));
-        controller.selectAllNotes();
-        await pumpNotesView(tester);
+        await setNotesViewport(tester, const Size(768, 1024));
+        f.controller.selectAllNotes();
+        await f.pumpNotesView(tester);
         expect(find.byKey(NotesWorkspaceNavPanel.panelKey), findsNothing);
         expectSimplifiedMasterHeaderChips();
 
         await tester.tap(
           find.byKey(const ValueKey<String>('notes_nav_toggle_btn')),
         );
-        await tester.pumpAndSettle();
+        await settleNotesUi(tester);
         expect(find.byKey(NotesWorkspaceNavPanel.panelKey), findsOneWidget);
         expectSimplifiedMasterHeaderChips();
 
         await tester.tap(
           find.byKey(const ValueKey<String>('notes_nav_toggle_btn')),
         );
-        await tester.pumpAndSettle();
+        await settleNotesUi(tester);
         expect(find.byKey(NotesWorkspaceNavPanel.panelKey), findsNothing);
         expectSimplifiedMasterHeaderChips();
 
-        await teardownTree(tester);
+        await unmountNotesTree(tester);
 
         // Wide (1280x800): defaults to expanded sidebar; collapse/expand keeps chip set identical.
-        await setViewport(tester, const Size(1280, 800));
-        controller.selectAllNotes();
-        await pumpNotesView(tester);
+        await setNotesViewport(tester, const Size(1280, 800));
+        f.controller.selectAllNotes();
+        await f.pumpNotesView(tester);
         expect(find.byKey(NotesWorkspaceNavPanel.panelKey), findsOneWidget);
         expectSimplifiedMasterHeaderChips();
 
         await tester.tap(
           find.byKey(const ValueKey<String>('notes_nav_toggle_btn')),
         );
-        await tester.pumpAndSettle();
+        await settleNotesUi(tester);
         expect(find.byKey(NotesWorkspaceNavPanel.panelKey), findsNothing);
         expectSimplifiedMasterHeaderChips();
 
         await tester.tap(
           find.byKey(const ValueKey<String>('notes_nav_toggle_btn')),
         );
-        await tester.pumpAndSettle();
+        await settleNotesUi(tester);
         expect(find.byKey(NotesWorkspaceNavPanel.panelKey), findsOneWidget);
         expectSimplifiedMasterHeaderChips();
-      },
+      }),
     );
 
     testWidgets(
       '10 & 11. Folder breadcrumbs and workspace sections do not show redundant active-summary or Clear filters, while real refinements show concise summary and Clear filters preserves destination',
-      (tester) async {
-        await setViewport(tester, const Size(390, 844));
-        final work = await repo.createFolder(
+      (tester) => withNotesWidgetFixture(tester, (f) async {
+        await setNotesViewport(tester, const Size(390, 844));
+        final work = await f.repo.createFolder(
           id: 'f-sum-work',
           name: 'Work',
           sortOrder: 10,
         );
-        final eng = await repo.createFolder(
+        final eng = await f.repo.createFolder(
           id: 'f-sum-eng',
           name: 'Engineering',
           parentId: work.id,
           sortOrder: 0,
         );
-        await repo.createNote(
+        await f.repo.createNote(
           NoteEntity(
             id: 'n-eng-1',
             title: 'Architecture Blueprint',
@@ -502,34 +428,34 @@ void main() {
             tags: const <String>['arch'],
             isPinned: true,
             isFavorite: true,
-            createdAt: fakeNow,
-            updatedAt: fakeNow,
+            createdAt: f.fakeNow,
+            updatedAt: f.fakeNow,
           ),
         );
-        await repo.createNote(
+        await f.repo.createNote(
           NoteEntity(
             id: 'n-eng-2',
             title: 'Release Notes',
             content: NoteDocumentCodec.fromPlainText('Changelog summary'),
             folderId: eng.id,
             tags: const <String>['release'],
-            createdAt: fakeNow,
-            updatedAt: fakeNow,
+            createdAt: f.fakeNow,
+            updatedAt: f.fakeNow,
           ),
         );
-        await controller.loadNotes();
-        await pumpNotesView(tester);
+        await f.controller.loadNotes();
+        await f.pumpNotesView(tester);
 
         // Select nested folder Work / Engineering -> breadcrumb bar shown, NO Clear filters or redundant summary.
         await openNavDrawer(tester);
         await tester.tap(
           find.byKey(NotesWorkspaceNavPanel.folderToggleKey(work.id)),
         );
-        await tester.pumpAndSettle();
+        await settleNotesUi(tester);
         await tester.tap(
           find.byKey(NotesWorkspaceNavPanel.folderItemKey(eng.id)),
         );
-        await tester.pumpAndSettle();
+        await settleNotesUi(tester);
 
         expect(find.byKey(NotesView.folderBreadcrumbsBarKey), findsOneWidget);
         expect(find.text('Clear filters'), findsNothing);
@@ -543,7 +469,7 @@ void main() {
         ]) {
           await openNavDrawer(tester);
           await tester.tap(find.byKey(key));
-          await tester.pumpAndSettle();
+          await settleNotesUi(tester);
           expect(find.text('Clear filters'), findsNothing);
         }
         for (final label in const <String>[
@@ -552,7 +478,7 @@ void main() {
           'Trash',
         ]) {
           await tester.tap(find.widgetWithText(ChoiceChip, label));
-          await tester.pumpAndSettle();
+          await settleNotesUi(tester);
           expect(find.text('Clear filters'), findsNothing);
         }
 
@@ -561,27 +487,27 @@ void main() {
         await tester.tap(
           find.byKey(NotesWorkspaceNavPanel.folderItemKey(eng.id)),
         );
-        await tester.pumpAndSettle();
+        await settleNotesUi(tester);
         expect(find.byKey(NotesView.folderBreadcrumbsBarKey), findsOneWidget);
 
         await tester.tap(find.byKey(NotesView.filtersButtonKey));
-        await tester.pumpAndSettle();
+        await settleNotesUi(tester);
         await tester.tap(find.widgetWithText(FilterChip, '#arch'));
-        await tester.pumpAndSettle();
+        await settleNotesUi(tester);
         expect(find.text('Clear filters'), findsOneWidget);
         expect(find.text('1 note · #arch'), findsOneWidget);
         // Does NOT repeat folder path already in breadcrumbs.
         expect(find.textContaining('Work / Engineering'), findsNothing);
 
         await tester.tap(find.widgetWithText(ChoiceChip, 'Updated 7d'));
-        await tester.pumpAndSettle();
+        await settleNotesUi(tester);
         expect(find.text('1 note · #arch · Updated 7d'), findsOneWidget);
 
         // Changing workspace destination preserves active refinements!
         await tester.tap(find.widgetWithText(ChoiceChip, 'Pinned Notes'));
-        await tester.pumpAndSettle();
-        expect(controller.state.tagFilter, 'arch');
-        expect(controller.state.dateFilter, 'updated_7d');
+        await settleNotesUi(tester);
+        expect(f.controller.state.tagFilter, 'arch');
+        expect(f.controller.state.dateFilter, 'updated_7d');
         expect(
           find.text('1 note · Pinned Notes · #arch · Updated 7d'),
           findsOneWidget,
@@ -589,9 +515,9 @@ void main() {
 
         // Search + sort refinement summary also works and Clear filters keeps section.
         await tester.enterText(find.byType(DaywellSearchField), 'Blueprint');
-        await tester.pumpAndSettle();
-        controller.setSortBy('alpha');
-        await tester.pumpAndSettle();
+        await settleNotesUi(tester);
+        f.controller.setSortBy('alpha');
+        await settleNotesUi(tester);
         expect(
           find.text(
             '1 note · Pinned Notes · "Blueprint" · #arch · Updated 7d · A–Z',
@@ -604,27 +530,27 @@ void main() {
         await tester.tap(
           find.byKey(NotesWorkspaceNavPanel.folderItemKey(eng.id)),
         );
-        await tester.pumpAndSettle();
-        expect(controller.state.selectedFolderId, eng.id);
+        await settleNotesUi(tester);
+        expect(f.controller.state.selectedFolderId, eng.id);
         expect(find.text('Clear filters'), findsOneWidget);
 
         await tester.tap(find.text('Clear filters'));
-        await tester.pumpAndSettle();
-        expect(controller.state.selectedFolderId, eng.id);
-        expect(controller.state.searchQuery, isEmpty);
-        expect(controller.state.tagFilter, 'all');
-        expect(controller.state.dateFilter, 'all');
-        expect(controller.state.sortBy, 'recent');
+        await settleNotesUi(tester);
+        expect(f.controller.state.selectedFolderId, eng.id);
+        expect(f.controller.state.searchQuery, isEmpty);
+        expect(f.controller.state.tagFilter, 'all');
+        expect(f.controller.state.dateFilter, 'all');
+        expect(f.controller.state.sortBy, 'recent');
         expect(find.text('Clear filters'), findsNothing);
         expect(find.text('Architecture Blueprint'), findsOneWidget);
         expect(find.text('Release Notes'), findsOneWidget);
-      },
+      }),
     );
 
     testWidgets(
       '12. Legacy hasFolderRepository == false controls remain intact without duplicating Filters',
       (tester) async {
-        await setViewport(tester, const Size(390, 844));
+        await setNotesViewport(tester, const Size(390, 844));
         final legacyRepo = _LegacyInMemoryNotesRepository();
         legacyRepo.seed(
           NoteEntity(
@@ -636,56 +562,69 @@ void main() {
           ),
         );
         final legacyController = NotesController(repository: legacyRepo);
-        addTearDown(legacyController.dispose);
-        await legacyController.loadNotes();
 
-        await pumpNotesView(tester, customController: legacyController);
+        try {
+          await legacyController.loadNotes();
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: DaywellTheme.light,
+              home: NotesView(controller: legacyController),
+            ),
+          );
+          await settleNotesUi(tester);
 
-        // Legacy fallback preserves All Notes, Favorites, category chips, and New Folder.
-        expect(find.widgetWithText(ChoiceChip, 'All Notes'), findsOneWidget);
-        expect(
-          find.widgetWithText(ChoiceChip, 'Pinned Notes'),
-          findsOneWidget,
-        );
-        expect(find.widgetWithText(ChoiceChip, 'Favorites'), findsOneWidget);
-        expect(find.widgetWithText(ChoiceChip, 'Archive'), findsOneWidget);
-        expect(find.widgetWithText(ChoiceChip, 'Trash'), findsOneWidget);
-        expect(find.widgetWithText(FilterChip, 'All Folders'), findsOneWidget);
-        expect(find.widgetWithText(FilterChip, 'Reference'), findsOneWidget);
-        expect(find.widgetWithText(ActionChip, 'New Folder'), findsOneWidget);
+          // Legacy fallback preserves All Notes, Favorites, category chips, and New Folder.
+          expect(find.widgetWithText(ChoiceChip, 'All Notes'), findsOneWidget);
+          expect(
+            find.widgetWithText(ChoiceChip, 'Pinned Notes'),
+            findsOneWidget,
+          );
+          expect(find.widgetWithText(ChoiceChip, 'Favorites'), findsOneWidget);
+          expect(find.widgetWithText(ChoiceChip, 'Archive'), findsOneWidget);
+          expect(find.widgetWithText(ChoiceChip, 'Trash'), findsOneWidget);
+          expect(
+            find.widgetWithText(FilterChip, 'All Folders'),
+            findsOneWidget,
+          );
+          expect(find.widgetWithText(FilterChip, 'Reference'), findsOneWidget);
+          expect(find.widgetWithText(ActionChip, 'New Folder'), findsOneWidget);
 
-        // Filters exists once, inside DaywellSearchFilterBar.
-        expect(find.widgetWithText(FilterChip, 'Filters'), findsOneWidget);
-        expect(
-          find.descendant(
-            of: find.byType(DaywellSearchFilterBar),
-            matching: find.byKey(NotesView.filtersButtonKey),
-          ),
-          findsOneWidget,
-        );
+          // Filters exists once, inside DaywellSearchFilterBar.
+          expect(find.widgetWithText(FilterChip, 'Filters'), findsOneWidget);
+          expect(
+            find.descendant(
+              of: find.byType(DaywellSearchFilterBar),
+              matching: find.byKey(NotesView.filtersButtonKey),
+            ),
+            findsOneWidget,
+          );
 
-        // Selecting a legacy category shows active summary & Clear filters.
-        await tester.tap(find.widgetWithText(FilterChip, 'Reference'));
-        await tester.pumpAndSettle();
-        expect(find.text('1 note · Reference'), findsOneWidget);
-        expect(find.text('Clear filters'), findsOneWidget);
+          // Selecting a legacy category shows active summary & Clear filters.
+          await tester.tap(find.widgetWithText(FilterChip, 'Reference'));
+          await settleNotesUi(tester);
+          expect(find.text('1 note · Reference'), findsOneWidget);
+          expect(find.text('Clear filters'), findsOneWidget);
 
-        await tester.tap(find.text('Clear filters'));
-        await tester.pumpAndSettle();
-        expect(legacyController.state.categoryFilter, 'all');
-        expect(find.text('Clear filters'), findsNothing);
+          await tester.tap(find.text('Clear filters'));
+          await settleNotesUi(tester);
+          expect(legacyController.state.categoryFilter, 'all');
+          expect(find.text('Clear filters'), findsNothing);
+        } finally {
+          await unmountNotesTree(tester);
+          legacyController.dispose();
+        }
       },
     );
 
     testWidgets(
       '13 & 14. All 8 target viewports render with zero overflow and >=48dp master-header interactive targets',
-      (tester) async {
-        final work = await repo.createFolder(
+      (tester) => withNotesWidgetFixture(tester, (f) async {
+        final work = await f.repo.createFolder(
           id: 'f-resp-work',
           name: 'Work',
           sortOrder: 10,
         );
-        await repo.createNote(
+        await f.repo.createNote(
           NoteEntity(
             id: 'n-resp-1',
             title: 'Responsive Workspace Note',
@@ -695,7 +634,7 @@ void main() {
             isPinned: true,
           ),
         );
-        await controller.loadNotes();
+        await f.controller.loadNotes();
 
         for (final size in const <Size>[
           Size(320, 568),
@@ -707,9 +646,9 @@ void main() {
           Size(900, 800),
           Size(1280, 800),
         ]) {
-          await setViewport(tester, size);
-          controller.selectFolderDestination(work.id);
-          await pumpNotesView(tester);
+          await setNotesViewport(tester, size);
+          f.controller.selectFolderDestination(work.id);
+          await f.pumpNotesView(tester);
 
           expect(
             tester.takeException(),
@@ -749,9 +688,9 @@ void main() {
             );
           }
 
-          await teardownTree(tester);
+          await unmountNotesTree(tester);
         }
-      },
+      }),
     );
   });
 }

@@ -78,6 +78,21 @@ Future<NotesFolderTestFixture> _createNotesFixture() async {
         jsonEncode(ids),
       );
     },
+    loadPinnedFolderIds: () async {
+      final raw = await db.readAppSetting(
+        NotesController.pinnedFolderIdsCacheKey,
+      );
+      if (raw == null || raw.trim().isEmpty) return const <String>[];
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return const <String>[];
+      return decoded.whereType<String>().toList(growable: false);
+    },
+    savePinnedFolderIds: (ids) async {
+      await db.writeAppSetting(
+        NotesController.pinnedFolderIdsCacheKey,
+        jsonEncode(ids),
+      );
+    },
     nowUtcProvider: () => fakeNow,
   );
   return NotesFolderTestFixture(
@@ -88,7 +103,12 @@ Future<NotesFolderTestFixture> _createNotesFixture() async {
   );
 }
 
-Future<void> _closeNotesDbSafely(
+Future<void> unmountNotesTree(WidgetTester tester) async {
+  await tester.pumpWidget(const SizedBox.shrink());
+  await tester.pump(const Duration(milliseconds: 120));
+}
+
+Future<void> closeNotesDbSafely(
   WidgetTester tester,
   AppDatabase db,
 ) async {
@@ -120,10 +140,9 @@ Future<void> withNotesWidgetFixture(
   try {
     await body(fixture);
   } finally {
-    await tester.pumpWidget(const SizedBox.shrink());
-    await tester.pump(const Duration(milliseconds: 120));
+    await unmountNotesTree(tester);
     fixture.controller.dispose();
-    await _closeNotesDbSafely(tester, fixture.db);
+    await closeNotesDbSafely(tester, fixture.db);
   }
 }
 

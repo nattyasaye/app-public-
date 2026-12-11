@@ -1,12 +1,8 @@
-import 'dart:convert';
-
-import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:personal_management_app/application/notes/notes_controller.dart';
 import 'package:personal_management_app/core/shared_foundation.dart';
 import 'package:personal_management_app/core/theme/daywell_theme.dart';
-import 'package:personal_management_app/data/database/app_database.dart';
 import 'package:personal_management_app/data/repositories/notes_repository.dart';
 import 'package:personal_management_app/domain/notes/note_document_codec.dart';
 import 'package:personal_management_app/ui/screens/notes_view.dart';
@@ -16,48 +12,23 @@ import 'package:personal_management_app/ui/widgets/notes/daywell_appflowy_note_e
 import 'package:personal_management_app/ui/widgets/notes/notes_workspace_nav_panel.dart';
 import 'package:personal_management_app/ui/widgets/shared_ui_widgets.dart';
 
+import 'support/notes_folder_test_harness.dart';
 import 'support/sqlite_test_helper.dart';
 
 void main() {
   setUpAll(configureSqliteForHostTests);
 
   group('Stage 3E.4.3C-3 — Folder Navigation & Responsive Layout Balance', () {
-    late AppDatabase db;
-    late DriftNotesRepository repo;
-    late NotesController controller;
-    late DateTime fakeNow;
-
-    Future<void> setViewport(WidgetTester tester, Size size) async {
-      tester.view.physicalSize = size;
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
-    }
-
-    Future<void> pumpNotesView(
-      WidgetTester tester, {
-      NotesController? customController,
-    }) async {
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: DaywellTheme.light,
-          home: NotesView(controller: customController ?? controller),
-        ),
-      );
-      await tester.pumpAndSettle();
-    }
-
     Future<void> pumpInShell(
-      WidgetTester tester, {
-      DaywellShellController? shellController,
+      WidgetTester tester,
+      NotesController controller, {
+      required DaywellShellController shellController,
     }) async {
-      final shell = shellController ??
-          DaywellShellController(initialTab: DaywellTabId.notes);
       await tester.pumpWidget(
         MaterialApp(
           theme: DaywellTheme.light,
           home: DaywellAdaptiveScaffold(
-            shellController: shell,
+            shellController: shellController,
             tabBuilder: (DaywellTabId tab) {
               if (tab == DaywellTabId.notes) {
                 return NotesView(controller: controller);
@@ -68,15 +39,10 @@ void main() {
           ),
         ),
       );
-      await tester.pumpAndSettle();
+      await settleNotesUi(tester);
     }
 
-    Future<void> teardownTree(WidgetTester tester) async {
-      await tester.pumpWidget(const SizedBox.shrink());
-      await tester.pump(const Duration(milliseconds: 120));
-    }
-
-    Finder wideMasterSizedBox(WidgetTester tester) {
+    Finder wideMasterSizedBox() {
       final searchBar = find.byType(DaywellSearchFilterBar);
       return find
           .ancestor(
@@ -90,11 +56,11 @@ void main() {
     }
 
     Rect wideMasterRect(WidgetTester tester) {
-      return tester.getRect(wideMasterSizedBox(tester));
+      return tester.getRect(wideMasterSizedBox());
     }
 
     Rect wideDetailRect(WidgetTester tester) {
-      final masterSizedBox = wideMasterSizedBox(tester);
+      final masterSizedBox = wideMasterSizedBox();
       final notesContentRow = find
           .ancestor(
             of: masterSizedBox,
@@ -116,126 +82,79 @@ void main() {
       return tester.getRect(detailAncestors.last);
     }
 
-    setUp(() async {
-      db = AppDatabase.forTesting(NativeDatabase.memory());
-      await db.ensureInitialized();
-      repo = DriftNotesRepository(db);
-      fakeNow = DateTime.utc(2026, 12, 9, 10, 0);
-      controller = NotesController(
-        repository: repo,
-        folderRepository: repo,
-        loadRecentOpenedIds: () async {
-          final raw = await db.readAppSetting(
-            NotesController.recentOpenedIdsCacheKey,
-          );
-          if (raw == null || raw.trim().isEmpty) return const <String>[];
-          final decoded = jsonDecode(raw);
-          if (decoded is! List) return const <String>[];
-          return decoded.whereType<String>().toList(growable: false);
-        },
-        saveRecentOpenedIds: (ids) async {
-          await db.writeAppSetting(
-            NotesController.recentOpenedIdsCacheKey,
-            jsonEncode(ids),
-          );
-        },
-        loadPinnedFolderIds: () async {
-          final raw = await db.readAppSetting(
-            NotesController.pinnedFolderIdsCacheKey,
-          );
-          if (raw == null || raw.trim().isEmpty) return const <String>[];
-          final decoded = jsonDecode(raw);
-          if (decoded is! List) return const <String>[];
-          return decoded.whereType<String>().toList(growable: false);
-        },
-        savePinnedFolderIds: (ids) async {
-          await db.writeAppSetting(
-            NotesController.pinnedFolderIdsCacheKey,
-            jsonEncode(ids),
-          );
-        },
-        nowUtcProvider: () => fakeNow,
-      );
-    });
-
-    tearDown(() async {
-      controller.dispose();
-      await db.close();
-    });
-
     testWidgets(
       '1, 2, 3 & 4. Leaf folders use reduced 24dp spacer, parents retain >=48dp toggle & distinct selection semantics, and deep nested long folder names stay readable with pin, count & >=48dp actions',
-      (tester) async {
-        await setViewport(tester, const Size(1280, 800));
+      (WidgetTester tester) => withNotesWidgetFixture(tester, (f) async {
+        await setNotesViewport(tester, const Size(1280, 800));
 
         // Depth 0 parent vs Depth 0 leaf sibling
-        final rootParent = await repo.createFolder(
+        final rootParent = await f.repo.createFolder(
           id: 'f-parent-root',
           name: 'Product Architecture Program',
           sortOrder: 0,
         );
-        final rootLeaf = await repo.createFolder(
+        final rootLeaf = await f.repo.createFolder(
           id: 'f-leaf-root',
           name: 'Quarterly Strategy & Planning Handbook',
           sortOrder: 1,
         );
         // Depth 1 -> 2 -> 3 -> 4 deep nested long folder (pinned + note count)
-        final d1 = await repo.createFolder(
+        final d1 = await f.repo.createFolder(
           id: 'f-d1',
           name: 'Engineering Systems',
           parentId: rootParent.id,
           sortOrder: 0,
         );
-        final d2 = await repo.createFolder(
+        final d2 = await f.repo.createFolder(
           id: 'f-d2',
           name: 'Platform Core',
           parentId: d1.id,
           sortOrder: 0,
         );
-        final d3 = await repo.createFolder(
+        final d3 = await f.repo.createFolder(
           id: 'f-d3',
           name: 'Storage & Persistence Layer Spec',
           parentId: d2.id,
           sortOrder: 0,
         );
-        final d4 = await repo.createFolder(
+        final d4 = await f.repo.createFolder(
           id: 'f-d4',
           name: 'Deterministic Offline Migration & Sync Verification Notes',
           parentId: d3.id,
           sortOrder: 0,
         );
 
-        await repo.createNote(
+        await f.repo.createNote(
           NoteEntity(
             id: 'n-leaf-1',
             title: 'Strategy Overview',
             content: NoteDocumentCodec.fromPlainText('Overview'),
             folderId: rootLeaf.id,
-            createdAt: fakeNow,
-            updatedAt: fakeNow,
+            createdAt: f.fakeNow,
+            updatedAt: f.fakeNow,
           ),
         );
-        await repo.createNote(
+        await f.repo.createNote(
           NoteEntity(
             id: 'n-d4-1',
             title: 'Migration Invariant Notes',
             content: NoteDocumentCodec.fromPlainText('Invariants'),
             folderId: d4.id,
-            createdAt: fakeNow,
-            updatedAt: fakeNow,
+            createdAt: f.fakeNow,
+            updatedAt: f.fakeNow,
           ),
         );
 
-        await controller.loadNotes();
-        await controller.pinFolder(d3.id);
-        await controller.pinFolder(d4.id);
+        await f.controller.loadNotes();
+        await f.controller.pinFolder(d3.id);
+        await f.controller.pinFolder(d4.id);
 
         // Expand nested chain rootParent -> d1 -> d2 -> d3.
         for (final id in <String>[rootParent.id, d1.id, d2.id, d3.id]) {
-          controller.toggleFolderExpanded(id);
+          f.controller.toggleFolderExpanded(id);
         }
 
-        await pumpNotesView(tester);
+        await f.pumpNotesView(tester);
 
         // 1. Leaf spacer uses reduced 24dp width instead of 48dp.
         final leafSpacerFinder = find.byKey(
@@ -289,26 +208,30 @@ void main() {
         expect(leafLabelRect.width, greaterThan(parentLabelRect.width));
 
         // 4. Both parent and leaf rows maintain >=48dp vertical touch height and shared left alignment.
-        expect(tester.getSize(parentItemFinder).height,
-            greaterThanOrEqualTo(48.0));
         expect(
-            tester.getSize(leafItemFinder).height, greaterThanOrEqualTo(48.0));
+          tester.getSize(parentItemFinder).height,
+          greaterThanOrEqualTo(48.0),
+        );
+        expect(
+          tester.getSize(leafItemFinder).height,
+          greaterThanOrEqualTo(48.0),
+        );
         expect(
           tester.getRect(leafSpacerFinder).left,
           closeTo(tester.getRect(parentToggleFinder).left, 0.5),
         );
 
         // Tapping parent toggle collapses children without changing folder selection.
-        expect(controller.state.selectedFolderId, isNull);
+        expect(f.controller.state.selectedFolderId, isNull);
         await tester.tap(parentToggleFinder);
-        await tester.pumpAndSettle();
-        expect(controller.state.isFolderExpanded(rootParent.id), isFalse);
-        expect(controller.state.selectedFolderId, isNull);
+        await settleNotesUi(tester);
+        expect(f.controller.state.isFolderExpanded(rootParent.id), isFalse);
+        expect(f.controller.state.selectedFolderId, isNull);
 
         // Re-expand rootParent to inspect depth 3 & 4 rows cleanly.
         await tester.tap(parentToggleFinder);
-        await tester.pumpAndSettle();
-        expect(controller.state.isFolderExpanded(rootParent.id), isTrue);
+        await settleNotesUi(tester);
+        expect(f.controller.state.isFolderExpanded(rootParent.id), isTrue);
 
         // 3. Depth 3 and depth 4 long folder names keep pin indicator, count, and >=48dp actions menu visible with zero overflow.
         for (final deepFolder in [d3, d4]) {
@@ -316,7 +239,7 @@ void main() {
             NotesWorkspaceNavPanel.folderItemKey(deepFolder.id),
           );
           await tester.ensureVisible(itemFinder);
-          await tester.pumpAndSettle();
+          await settleNotesUi(tester);
 
           expect(itemFinder, findsOneWidget);
           expect(
@@ -346,43 +269,44 @@ void main() {
           findsOneWidget,
         );
         // Selecting depth-4 folder works distinctly.
-        await tester
-            .tap(find.byKey(NotesWorkspaceNavPanel.folderItemKey(d4.id)));
-        await tester.pumpAndSettle();
-        expect(controller.state.selectedFolderId, d4.id);
+        await tester.tap(
+          find.byKey(NotesWorkspaceNavPanel.folderItemKey(d4.id)),
+        );
+        await settleNotesUi(tester);
+        expect(f.controller.state.selectedFolderId, d4.id);
         expect(tester.takeException(), isNull);
-      },
+      }),
     );
 
     testWidgets(
       '5 & 6. Tablet widths (700x800, 768x1024, and shell-embedded 840x800) default sidebar collapsed, honor manual expand/collapse, and preserve override across rebuilds',
-      (tester) async {
-        final work = await repo.createFolder(
+      (WidgetTester tester) => withNotesWidgetFixture(tester, (f) async {
+        final work = await f.repo.createFolder(
           id: 'f-tab-work',
           name: 'Work',
           sortOrder: 0,
         );
-        await repo.createFolder(
+        await f.repo.createFolder(
           id: 'f-tab-sub',
           name: 'Roadmap',
           parentId: work.id,
           sortOrder: 0,
         );
-        await repo.createNote(
+        await f.repo.createNote(
           NoteEntity(
             id: 'n-tab-1',
             title: 'Tablet Master List Note',
             content: NoteDocumentCodec.fromPlainText('Comfortable reading'),
             folderId: work.id,
-            createdAt: fakeNow,
-            updatedAt: fakeNow,
+            createdAt: f.fakeNow,
+            updatedAt: f.fakeNow,
           ),
         );
-        await controller.loadNotes();
+        await f.controller.loadNotes();
 
         for (final size in const <Size>[Size(700, 800), Size(768, 1024)]) {
-          await setViewport(tester, size);
-          await pumpNotesView(tester);
+          await setNotesViewport(tester, size);
+          await f.pumpNotesView(tester);
 
           // 5. Starts collapsed by default on 600-839dp tablet available width.
           expect(find.byKey(NotesWorkspaceNavPanel.panelKey), findsNothing);
@@ -395,59 +319,67 @@ void main() {
           await tester.tap(
             find.byKey(const ValueKey<String>('notes_nav_toggle_btn')),
           );
-          await tester.pumpAndSettle();
+          await settleNotesUi(tester);
           expect(find.byKey(NotesWorkspaceNavPanel.panelKey), findsOneWidget);
 
           // Rebuilds / folder tree interaction inside expanded sidebar do NOT reset manual override.
           await tester.tap(
             find.byKey(NotesWorkspaceNavPanel.folderToggleKey(work.id)),
           );
-          await tester.pumpAndSettle();
+          await settleNotesUi(tester);
           expect(find.byKey(NotesWorkspaceNavPanel.panelKey), findsOneWidget);
 
           await tester.tap(
             find.byKey(NotesWorkspaceNavPanel.folderItemKey(work.id)),
           );
-          await tester.pumpAndSettle();
-          expect(controller.state.selectedFolderId, work.id);
+          await settleNotesUi(tester);
+          expect(f.controller.state.selectedFolderId, work.id);
           expect(find.byKey(NotesWorkspaceNavPanel.panelKey), findsOneWidget);
 
           // Manual collapse also persists across rebuilds.
           await tester.tap(
             find.byKey(const ValueKey<String>('notes_nav_toggle_btn')),
           );
-          await tester.pumpAndSettle();
+          await settleNotesUi(tester);
           expect(find.byKey(NotesWorkspaceNavPanel.panelKey), findsNothing);
 
-          controller.setSortBy('alpha');
-          await tester.pumpAndSettle();
+          f.controller.setSortBy('alpha');
+          await settleNotesUi(tester);
           expect(find.byKey(NotesWorkspaceNavPanel.panelKey), findsNothing);
           expect(tester.takeException(), isNull);
 
-          await teardownTree(tester);
+          await unmountNotesTree(tester);
         }
 
         // Inside DaywellAdaptiveScaffold at 840x800, NavigationRail consumes ~81dp so NotesView gets <840dp and defaults sidebar collapsed.
-        await setViewport(tester, const Size(840, 800));
+        await setNotesViewport(tester, const Size(840, 800));
         final shellController =
             DaywellShellController(initialTab: DaywellTabId.notes);
-        addTearDown(shellController.dispose);
-        await pumpInShell(tester, shellController: shellController);
+        try {
+          await pumpInShell(
+            tester,
+            f.controller,
+            shellController: shellController,
+          );
 
-        expect(find.byType(NavigationRail), findsOneWidget);
-        expect(find.byKey(NotesWorkspaceNavPanel.panelKey), findsNothing);
-        expect(
-          tester.getSize(find.byType(DaywellSearchFilterBar)).width,
-          greaterThan(650.0),
-        );
-        expect(tester.takeException(), isNull);
-      },
+          expect(find.byType(NavigationRail), findsOneWidget);
+          expect(find.byKey(NotesWorkspaceNavPanel.panelKey), findsNothing);
+          expect(
+            tester.getSize(find.byType(DaywellSearchFilterBar)).width,
+            greaterThan(650.0),
+          );
+          expect(tester.takeException(), isNull);
+        } finally {
+          await unmountNotesTree(tester);
+          shellController.dispose();
+        }
+      }),
     );
 
     testWidgets(
       '7 & 8. Narrow-wide (840x800, 900x800, 1024x768) rebalances master vs editor width and 1280x800 preserves comfortable three-pane balance',
-      (tester) async {
-        final work = await repo.createFolder(
+      (WidgetTester tester) => withNotesWidgetFixture(tester, (f) async {
+        final work = await f.repo.createFolder(
           id: 'f-wide-work',
           name: 'Architecture',
           sortOrder: 0,
@@ -459,11 +391,11 @@ void main() {
             'Paragraph checking wide editor pane width across breakpoints.',
           ),
           folderId: work.id,
-          createdAt: fakeNow,
-          updatedAt: fakeNow,
+          createdAt: f.fakeNow,
+          updatedAt: f.fakeNow,
         );
-        await repo.createNote(note);
-        await controller.loadNotes();
+        await f.repo.createNote(note);
+        await f.controller.loadNotes();
 
         final expectedLayouts = <Size, ({double master, double minEditor})>{
           const Size(840, 800): (master: 240.0, minEditor: 349.0),
@@ -474,13 +406,14 @@ void main() {
 
         for (final entry in expectedLayouts.entries) {
           final size = entry.key;
-          await setViewport(tester, size);
-          await pumpNotesView(tester);
+          await setNotesViewport(tester, size);
+          await f.pumpNotesView(tester);
 
           // Select note so live AppFlowy editor pane mounts in wide detail area.
-          await tester
-              .tap(find.byKey(ValueKey<String>('note-card-${note.id}')));
-          await tester.pumpAndSettle();
+          await tester.tap(
+            find.byKey(ValueKey<String>('note-card-${note.id}')),
+          );
+          await settleNotesUi(tester);
           expect(find.byType(DaywellAppFlowyNoteEditor), findsOneWidget);
 
           // Sidebar defaults expanded at >= 840dp available width.
@@ -503,7 +436,7 @@ void main() {
             await tester.tap(
               find.byKey(const ValueKey<String>('notes_nav_toggle_btn')),
             );
-            await tester.pumpAndSettle();
+            await settleNotesUi(tester);
             expect(find.byKey(NotesWorkspaceNavPanel.panelKey), findsNothing);
 
             final collapsedMaster = wideMasterRect(tester);
@@ -514,36 +447,36 @@ void main() {
           }
 
           expect(tester.takeException(), isNull);
-          await teardownTree(tester);
+          await unmountNotesTree(tester);
         }
-      },
+      }),
     );
 
     testWidgets(
       '9 & 10. Phone widths use drawer navigation and resizing across phone, tablet, narrow-wide, and wide preserves navigation state',
-      (tester) async {
-        final work = await repo.createFolder(
+      (WidgetTester tester) => withNotesWidgetFixture(tester, (f) async {
+        final work = await f.repo.createFolder(
           id: 'f-resize-work',
           name: 'Workspace',
           sortOrder: 0,
         );
-        final docs = await repo.createFolder(
+        final docs = await f.repo.createFolder(
           id: 'f-resize-docs',
           name: 'Specs',
           parentId: work.id,
           sortOrder: 0,
         );
-        await repo.createNote(
+        await f.repo.createNote(
           NoteEntity(
             id: 'n-resize-1',
             title: 'Resize Continuity Note',
             content: NoteDocumentCodec.fromPlainText('Continuity body'),
             folderId: docs.id,
-            createdAt: fakeNow,
-            updatedAt: fakeNow,
+            createdAt: f.fakeNow,
+            updatedAt: f.fakeNow,
           ),
         );
-        await controller.loadNotes();
+        await f.controller.loadNotes();
 
         // 10. Compact phones use drawer navigation instead of inline sidebar.
         for (final phoneSize in const <Size>[
@@ -551,105 +484,108 @@ void main() {
           Size(360, 780),
           Size(430, 932),
         ]) {
-          await setViewport(tester, phoneSize);
-          await pumpNotesView(tester);
+          await setNotesViewport(tester, phoneSize);
+          await f.pumpNotesView(tester);
           expect(find.byKey(NotesWorkspaceNavPanel.panelKey), findsNothing);
 
           await tester.tap(
             find.byKey(const ValueKey<String>('notes_nav_toggle_btn')),
           );
-          await tester.pumpAndSettle();
+          await settleNotesUi(tester);
           expect(find.byKey(NotesWorkspaceNavPanel.panelKey), findsOneWidget);
-          expect(find.byKey(NotesWorkspaceNavPanel.closeButtonKey),
-              findsOneWidget);
+          expect(
+            find.byKey(NotesWorkspaceNavPanel.closeButtonKey),
+            findsOneWidget,
+          );
 
           await tester.tap(
             find.byKey(NotesWorkspaceNavPanel.closeButtonKey),
           );
-          await tester.pumpAndSettle();
+          await settleNotesUi(tester);
           expect(find.byKey(NotesWorkspaceNavPanel.panelKey), findsNothing);
           expect(tester.takeException(), isNull);
-          await teardownTree(tester);
+          await unmountNotesTree(tester);
         }
 
         // 9. Mount once at phone width, navigate to nested folder, then resize across tablet -> narrow-wide -> wide.
-        await setViewport(tester, const Size(360, 780));
-        await pumpNotesView(tester);
+        await setNotesViewport(tester, const Size(360, 780));
+        await f.pumpNotesView(tester);
 
         await tester.tap(
           find.byKey(const ValueKey<String>('notes_nav_toggle_btn')),
         );
-        await tester.pumpAndSettle();
+        await settleNotesUi(tester);
         await tester.tap(
           find.byKey(NotesWorkspaceNavPanel.folderToggleKey(work.id)),
         );
-        await tester.pumpAndSettle();
+        await settleNotesUi(tester);
         await tester.tap(
           find.byKey(NotesWorkspaceNavPanel.folderItemKey(docs.id)),
         );
-        await tester.pumpAndSettle();
+        await settleNotesUi(tester);
 
-        expect(controller.state.selectedFolderId, docs.id);
-        expect(controller.state.isFolderExpanded(work.id), isTrue);
+        expect(f.controller.state.selectedFolderId, docs.id);
+        expect(f.controller.state.isFolderExpanded(work.id), isTrue);
 
         // Resize same widget tree to tablet (768x1024): sidebar defaults collapsed, state preserved.
         tester.view.physicalSize = const Size(768, 1024);
-        await tester.pumpAndSettle();
+        await settleNotesUi(tester);
         expect(find.byKey(NotesWorkspaceNavPanel.panelKey), findsNothing);
-        expect(controller.state.selectedFolderId, docs.id);
-        expect(controller.state.isFolderExpanded(work.id), isTrue);
+        expect(f.controller.state.selectedFolderId, docs.id);
+        expect(f.controller.state.isFolderExpanded(work.id), isTrue);
         expect(find.text('Resize Continuity Note'), findsOneWidget);
 
         // Resize same widget tree to narrow-wide (900x800): sidebar defaults expanded, expanded folder stays expanded.
         tester.view.physicalSize = const Size(900, 800);
-        await tester.pumpAndSettle();
+        await settleNotesUi(tester);
         expect(find.byKey(NotesWorkspaceNavPanel.panelKey), findsOneWidget);
         expect(
           find.byKey(NotesWorkspaceNavPanel.folderItemKey(docs.id)),
           findsOneWidget,
         );
-        expect(controller.state.selectedFolderId, docs.id);
-        expect(controller.state.isFolderExpanded(work.id), isTrue);
+        expect(f.controller.state.selectedFolderId, docs.id);
+        expect(f.controller.state.isFolderExpanded(work.id), isTrue);
 
         // Resize same widget tree to wide (1280x800): state remains intact.
         tester.view.physicalSize = const Size(1280, 800);
-        await tester.pumpAndSettle();
+        await settleNotesUi(tester);
         expect(find.byKey(NotesWorkspaceNavPanel.panelKey), findsOneWidget);
-        expect(controller.state.selectedFolderId, docs.id);
-        expect(controller.state.isFolderExpanded(work.id), isTrue);
+        expect(f.controller.state.selectedFolderId, docs.id);
+        expect(f.controller.state.isFolderExpanded(work.id), isTrue);
         expect(tester.takeException(), isNull);
-      },
+      }),
     );
 
     testWidgets(
       '11. All 9 responsive viewport sizes render cleanly with zero layout or overflow exceptions',
-      (tester) async {
-        final work = await repo.createFolder(
+      (WidgetTester tester) => withNotesWidgetFixture(tester, (f) async {
+        final work = await f.repo.createFolder(
           id: 'f-all-work',
           name: 'Workspaces & Research',
           sortOrder: 0,
         );
-        final sub = await repo.createFolder(
+        final sub = await f.repo.createFolder(
           id: 'f-all-sub',
           name: 'Long Leaf Folder Label Without Truncation Issues',
           parentId: work.id,
           sortOrder: 0,
         );
-        await repo.createNote(
+        await f.repo.createNote(
           NoteEntity(
             id: 'n-all-1',
             title: 'Cross-Viewport Verification Note',
-            content:
-                NoteDocumentCodec.fromPlainText('Zero overflow verification'),
+            content: NoteDocumentCodec.fromPlainText(
+              'Zero overflow verification',
+            ),
             folderId: sub.id,
             tags: const <String>['layout'],
             isPinned: true,
           ),
         );
-        await controller.loadNotes();
-        await controller.pinFolder(sub.id);
-        controller.toggleFolderExpanded(work.id);
-        controller.selectFolderDestination(sub.id);
+        await f.controller.loadNotes();
+        await f.controller.pinFolder(sub.id);
+        f.controller.toggleFolderExpanded(work.id);
+        f.controller.selectFolderDestination(sub.id);
 
         for (final size in const <Size>[
           Size(320, 568),
@@ -662,8 +598,8 @@ void main() {
           Size(1024, 768),
           Size(1280, 800),
         ]) {
-          await setViewport(tester, size);
-          await pumpNotesView(tester);
+          await setNotesViewport(tester, size);
+          await f.pumpNotesView(tester);
 
           expect(
             tester.takeException(),
@@ -673,9 +609,9 @@ void main() {
           expect(find.byType(DaywellSearchFilterBar), findsOneWidget);
           expect(find.text('Cross-Viewport Verification Note'), findsWidgets);
 
-          await teardownTree(tester);
+          await unmountNotesTree(tester);
         }
-      },
+      }),
     );
   });
 }
