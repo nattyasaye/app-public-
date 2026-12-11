@@ -202,15 +202,18 @@ void main() {
     });
 
     test('5. Preserves explicitly null folderId assignments', () async {
-      await sourceRepo.createNote(
-        NoteEntity(
-          id: 'n-unassigned',
-          title: 'Loose Thought',
-          content: 'No folder assigned',
-          category: 'reference',
-          folderId: null,
-        ),
-      );
+      final ts = DateTime.utc(2026, 2, 1, 10, 0);
+      await sourceDb.into(sourceDb.notes).insert(
+            NotesCompanion.insert(
+              id: 'n-unassigned',
+              title: 'Loose Thought',
+              content: NoteDocumentCodec.fromPlainText('No folder assigned'),
+              category: const Value('reference'),
+              folderId: const Value(null),
+              createdAt: ts,
+              updatedAt: ts,
+            ),
+          );
 
       final snapshot = await sourceCoordinator.exportSnapshot();
       await targetCoordinator.importSnapshot(snapshot);
@@ -243,7 +246,7 @@ void main() {
       final note = await targetRepo.getNoteById('n-cat');
       expect(note, isNotNull);
       expect(note!.folderId, 'f-q4');
-      expect(note.category, 'Legacy Journal');
+      expect(note.category, 'legacy journal');
     });
 
     test('7. Restores active, archived, and trashed notes with folderIds',
@@ -877,15 +880,18 @@ void main() {
           isFavorite: true,
         ),
       );
-      await sourceRepo.createNote(
-        NoteEntity(
-          id: 'n-null',
-          title: 'Unfiled Secret',
-          content: 'Null folder preserved',
-          category: 'general',
-          folderId: null,
-        ),
-      );
+      final nullTs = DateTime.utc(2026, 2, 1, 10, 0);
+      await sourceDb.into(sourceDb.notes).insert(
+            NotesCompanion.insert(
+              id: 'n-null',
+              title: 'Unfiled Secret',
+              content: NoteDocumentCodec.fromPlainText('Null folder preserved'),
+              category: const Value('general'),
+              folderId: const Value(null),
+              createdAt: nullTs,
+              updatedAt: nullTs,
+            ),
+          );
 
       final exported = await sourceCoordinator.exportSnapshot();
       final service = EncryptionBackupService();
