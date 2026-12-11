@@ -30,7 +30,7 @@ void main() {
             viewportHeight: 1100,
           ),
         );
-        await tester.pumpAndSettle();
+        await settleEditorUi(tester);
         expect(tester.takeException(), isNull);
         expect(
           storedNumberedListNumbers(editorState.document.root.children),
@@ -41,7 +41,7 @@ void main() {
         final item2 = editorState.document.nodeAtPath(<int>[1])!;
         final deleteTwoTx = editorState.transaction..deleteNode(item2);
         await editorState.apply(deleteTwoTx);
-        await tester.pumpAndSettle();
+        await settleEditorUi(tester);
         expect(tester.takeException(), isNull);
 
         expect(editorState.document.root.children.length, equals(9));
@@ -63,7 +63,7 @@ void main() {
         final item1 = editorState.document.nodeAtPath(<int>[0])!;
         final deleteOneTx = editorState.transaction..deleteNode(item1);
         await editorState.apply(deleteOneTx);
-        await tester.pumpAndSettle();
+        await settleEditorUi(tester);
         expect(tester.takeException(), isNull);
 
         expect(
@@ -77,6 +77,7 @@ void main() {
           editorState.document.nodeAtPath(<int>[0])?.delta?.toPlainText(),
           equals('Item three'),
         );
+        await unmountEditorHarness(tester);
       },
     );
 
@@ -103,7 +104,7 @@ void main() {
             viewportHeight: 820,
           ),
         );
-        await tester.pumpAndSettle();
+        await settleEditorUi(tester);
         expect(tester.takeException(), isNull);
 
         final insertTx = editorState.transaction
@@ -112,7 +113,7 @@ void main() {
             numberedListNode(delta: Delta()..insert('Inserted middle')),
           );
         await editorState.apply(insertTx);
-        await tester.pumpAndSettle();
+        await settleEditorUi(tester);
         expect(tester.takeException(), isNull);
 
         expect(
@@ -132,6 +133,7 @@ void main() {
           DaywellAppFlowyDocumentAdapter.toMarkdown(editorState.document),
           equals('1. Alpha\n2. Inserted middle\n3. Beta\n4. Gamma'),
         );
+        await unmountEditorHarness(tester);
       },
     );
 
@@ -158,14 +160,14 @@ void main() {
             viewportHeight: 820,
           ),
         );
-        await tester.pumpAndSettle();
+        await settleEditorUi(tester);
         expect(tester.takeException(), isNull);
 
-        await editorState.updateSelectionWithReason(
+        await setEditorSelection(
+          tester,
+          editorState,
           Selection.collapsed(Position(path: <int>[1], offset: 5)),
-          reason: SelectionUpdateReason.uiEvent,
         );
-        await tester.pumpAndSettle();
 
         expect(
           await dispatchEditorCharShortcut(tester, editorState, '\n'),
@@ -189,13 +191,13 @@ void main() {
 
         // Appending from the last item via Enter produces item 5.
         final lastNode = editorState.document.nodeAtPath(<int>[3])!;
-        await editorState.updateSelectionWithReason(
+        await setEditorSelection(
+          tester,
+          editorState,
           Selection.collapsed(
             Position(path: <int>[3], offset: lastNode.delta?.length ?? 0),
           ),
-          reason: SelectionUpdateReason.uiEvent,
         );
-        await tester.pumpAndSettle();
 
         expect(
           await dispatchEditorCharShortcut(tester, editorState, '\n'),
@@ -207,6 +209,7 @@ void main() {
           equals(<int>[1, 2, 3, 4, 5]),
         );
         expect(find.text('5.'), findsOneWidget);
+        await unmountEditorHarness(tester);
       },
     );
 
@@ -240,14 +243,14 @@ void main() {
             viewportHeight: 820,
           ),
         );
-        await tester.pumpAndSettle();
+        await settleEditorUi(tester);
         expect(tester.takeException(), isNull);
 
-        await editorState.updateSelectionWithReason(
+        await setEditorSelection(
+          tester,
+          editorState,
           Selection.collapsed(Position(path: <int>[1], offset: 0)),
-          reason: SelectionUpdateReason.uiEvent,
         );
-        await tester.pumpAndSettle();
 
         expect(
           await dispatchEditorCharShortcut(tester, editorState, '\n'),
@@ -278,6 +281,7 @@ void main() {
         expect(find.text('2.'), findsOneWidget);
         expect(find.text('3.'), findsNothing);
         expect(find.text('4.'), findsNothing);
+        await unmountEditorHarness(tester);
       },
     );
 
@@ -304,15 +308,15 @@ void main() {
             viewportHeight: 820,
           ),
         );
-        await tester.pumpAndSettle();
+        await settleEditorUi(tester);
         expect(tester.takeException(), isNull);
 
         // Merge "2. Beta" into "1. Alpha" via Backspace at offset 0.
-        await editorState.updateSelectionWithReason(
+        await setEditorSelection(
+          tester,
+          editorState,
           Selection.collapsed(Position(path: <int>[1], offset: 0)),
-          reason: SelectionUpdateReason.uiEvent,
         );
-        await tester.pumpAndSettle();
 
         expect(
           await dispatchEditorCommandByKey(
@@ -338,11 +342,11 @@ void main() {
         expect(find.text('3.'), findsNothing);
 
         // Backspace at offset 0 of first item converts it & resets Gamma to 1.
-        await editorState.updateSelectionWithReason(
+        await setEditorSelection(
+          tester,
+          editorState,
           Selection.collapsed(Position(path: <int>[0], offset: 0)),
-          reason: SelectionUpdateReason.uiEvent,
         );
-        await tester.pumpAndSettle();
 
         expect(
           await dispatchEditorCommandByKey(
@@ -352,7 +356,7 @@ void main() {
           ),
           equals(KeyEventResult.handled),
         );
-        await tester.pumpAndSettle();
+        await settleEditorUi(tester);
         expect(tester.takeException(), isNull);
 
         expect(
@@ -366,6 +370,7 @@ void main() {
         );
         expect(find.text('1.'), findsOneWidget);
         expect(find.text('2.'), findsNothing);
+        await unmountEditorHarness(tester);
       },
     );
   });

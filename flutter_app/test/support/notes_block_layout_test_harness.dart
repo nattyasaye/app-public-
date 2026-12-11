@@ -173,6 +173,42 @@ List<int?> storedNumberedListNumbers(List<Node> nodes) {
       .toList();
 }
 
+Future<void> settleEditorUi(
+  WidgetTester tester, {
+  Duration timeout = const Duration(seconds: 5),
+}) async {
+  await tester.pump();
+  await tester.pumpAndSettle(
+    const Duration(milliseconds: 100),
+    EnginePhase.sendSemanticsUpdate,
+    timeout,
+  );
+}
+
+Future<void> setEditorSelection(
+  WidgetTester tester,
+  EditorState editorState,
+  Selection? selection, {
+  SelectionUpdateReason reason = SelectionUpdateReason.uiEvent,
+}) async {
+  // In appflowy_editor 6.2.0, updateSelectionWithReason(uiEvent) completes
+  // its returned Future inside WidgetsBinding.addPostFrameCallback, so a
+  // frame must be pumped before awaiting it under FakeAsync.
+  final pending = editorState.updateSelectionWithReason(
+    selection,
+    reason: reason,
+  );
+  tester.binding.scheduleFrame();
+  await tester.pump();
+  await pending;
+  await settleEditorUi(tester);
+}
+
+Future<void> unmountEditorHarness(WidgetTester tester) async {
+  await tester.pumpWidget(const SizedBox.shrink());
+  await tester.pump(const Duration(milliseconds: 120));
+}
+
 Future<bool> dispatchEditorCharShortcut(
   WidgetTester tester,
   EditorState editorState,
@@ -182,12 +218,12 @@ Future<bool> dispatchEditorCharShortcut(
   for (final event in editor.characterShortcutEvents) {
     if (event.character == character) {
       if (await event.handler(editorState)) {
-        await tester.pumpAndSettle();
+        await settleEditorUi(tester);
         return true;
       }
     }
   }
-  await tester.pumpAndSettle();
+  await settleEditorUi(tester);
   return false;
 }
 
@@ -201,6 +237,6 @@ Future<KeyEventResult> dispatchEditorCommandByKey(
     (CommandShortcutEvent e) => e.key == key,
   );
   final result = cmd.handler(editorState);
-  await tester.pumpAndSettle();
+  await settleEditorUi(tester);
   return result;
 }
