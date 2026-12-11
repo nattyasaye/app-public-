@@ -307,10 +307,10 @@ export const INITIAL_DEFAULT_STATE: LocalDatabaseState = {
     {
       id: 'log-1',
       timestampUtc: new Date(Date.now() - 86400000).toISOString(),
-      filename: 'personal_management_backup_20261106.pmbackup',
+      filename: 'daywell_backup_20261106.daywell',
       sizeBytes: 4128,
       checksumSha256: 'a3f890b4e28cd82304918e9c20a17f654b9d031e87854cfd3178045e2a9b2449',
-      isEncrypted: true,
+      isEncrypted: false,
       type: 'export',
       status: 'verified',
       summary: '3 tasks, 3 transactions, 2 notes, 2 savings targets',

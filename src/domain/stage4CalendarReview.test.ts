@@ -273,13 +273,13 @@ describe('Calendar Stage 4 — Final Integration & Practical Usability Review', 
       /onOpenCalendarHistory:\s*\(\)\s*\{[\s\S]*?openDateFromNavigation\(CalendarDate\.today\(\)\)/
     );
 
-    // AppStateManager import, purge, and encrypted restore all clear tracked reminders first
+    // AppStateManager import, purge, and backup restore all clear tracked reminders first
     const clearTrackedCalls = flutterAppState.match(
       /calendarController\.reconcileReminders\(clearTrackedFirst:\s*true\)/g
     );
     assert.ok(
       clearTrackedCalls && clearTrackedCalls.length >= 4,
-      'Expected clearTrackedFirst: true across startup recovery, snapshot import, seed purge, and encrypted restore'
+      'Expected clearTrackedFirst: true across startup recovery, snapshot import, seed purge, and backup restore'
     );
 
     // Token discipline in Flutter calendar UI

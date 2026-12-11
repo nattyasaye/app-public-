@@ -8,7 +8,7 @@ import 'package:personal_management_app/core/shared_foundation_core.dart';
 import 'package:personal_management_app/data/database/app_database.dart';
 import 'package:personal_management_app/data/database/database_persistence_coordinator.dart';
 import 'package:personal_management_app/data/repositories/finance_repository.dart';
-import 'package:personal_management_app/services/backup/encryption_backup_service.dart';
+import 'package:personal_management_app/services/backup/daywell_backup_service.dart';
 
 import 'support/sqlite_test_helper.dart';
 
@@ -740,22 +740,18 @@ void main() {
           final exported = await coordinator.exportSnapshot();
           await sourceDb.close();
 
-          // Round-trip into a fresh DB instance via encrypted backup payload
-          final backupService = EncryptionBackupService();
-          final payloadJson = await backupService.encryptDatabasePayload(
+          // Round-trip into a fresh DB instance via unencrypted backup payload
+          final backupService = DaywellBackupService();
+          final payloadJson = await backupService.createBackupPayload(
             rawDatabaseJson: jsonEncode(exported),
-            passphrase: 'stage-a-pass',
             schemaVersion: (exported['schemaVersion'] as int?) ?? 5,
           );
-          final decryptedJson = await backupService.decryptDatabasePayload(
-            encryptedEnvelopeJson: payloadJson,
-            passphrase: 'stage-a-pass',
-          );
-          final decrypted = jsonDecode(decryptedJson) as Map<String, dynamic>;
+          final extracted =
+              await backupService.extractValidatedSnapshot(payloadJson);
 
           final targetDb = AppDatabase(NativeDatabase.memory());
           final targetCoord = DatabasePersistenceCoordinator(targetDb);
-          await targetCoord.importSnapshotDetailed(decrypted);
+          await targetCoord.importSnapshotDetailed(extracted);
 
           final repo = DriftFinanceRepository(targetDb);
           final accounts = await repo.getAccounts(

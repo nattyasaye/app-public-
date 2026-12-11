@@ -44,39 +44,33 @@ abstract class ISecureStorageService {
   Future<bool> hasKey(String key);
 }
 
-/// Abstract contract for encrypted database backup and restoration.
+/// Abstract contract for unencrypted database backup and restoration.
 abstract class IBackupService {
-  /// Generates an encrypted snapshot archive of the local SQLite database.
-  Future<String> createEncryptedBackup({
-    required String passphrase,
+  /// Generates an unencrypted `.daywell` snapshot archive of the local SQLite database.
+  Future<String> createBackup({
     required String destinationDirectoryPath,
   });
 
-  /// Restores database state from an encrypted archive using the user's passphrase.
-  Future<bool> restoreFromEncryptedBackup({
+  /// Restores database state from an unencrypted `.daywell` archive.
+  Future<bool> restoreFromBackup({
     required String archiveFilePath,
-    required String passphrase,
   });
 
   /// Verifies integrity and header metadata of an archive without applying it.
   Future<BackupMetadata> inspectBackupArchive(String archiveFilePath);
 }
 
-/// Metadata header stored inside a backup archive.
+/// Metadata header stored inside an unencrypted `.daywell` backup archive.
 class BackupMetadata {
   final int schemaVersion;
   final String appVersion;
   final DateTime createdAtUtc;
-  final String saltHex;
-  final String ivHex;
   final String sha256Checksum;
 
   const BackupMetadata({
     required this.schemaVersion,
     required this.appVersion,
     required this.createdAtUtc,
-    required this.saltHex,
-    required this.ivHex,
     required this.sha256Checksum,
   });
 }
@@ -91,12 +85,11 @@ abstract class IWidgetSyncService {
       {required int taskCount, required List<String> taskTitles});
 }
 
-/// Structured classification for snapshot import and encrypted backup restore failures.
+/// Structured classification for snapshot import and backup restore failures.
 enum BackupFailureKind {
-  authenticationFailure,
+  unsupportedEncryptedBackup,
   invalidBackupHeader,
   unsupportedFormatVersion,
-  unsupportedKdf,
   unsupportedFutureSchema,
   invalidSnapshotVersion,
   invalidPayload,

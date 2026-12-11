@@ -31,8 +31,7 @@ dependencies:
   appflowy_editor: ^6.2.0
   markdown: ^7.2.1
 
-  # Security & Encryption (AES-GCM-256 + PBKDF2 for backups)
-  cryptography: ^2.7.1
+  # Local Secure Storage (non-backup device secrets)
   flutter_secure_storage: ^9.0.0
 
   # Platform Services (Local Notifications & Sharing)

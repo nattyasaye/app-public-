@@ -6,7 +6,7 @@
  * 3. Bidirectional Ethiopian & Gregorian Calendar & Leap Years
  * 4. Amharic Unicode Text & Search Handling
  * 5. Notifications & Alarm Scheduling Logic
- * 6. Cryptographic Backup & Restore Equivalence (PBKDF2 + AES-GCM)
+ * 6. Unencrypted .daywell Backup & Restore Equivalence (SHA-256 Checksum)
  * 7. Usability & Quick Capture (<5s SLA)
  */
 
@@ -21,10 +21,12 @@ import {
   jdnToEthiopian
 } from '../domain/ethiopianCalendar.ts';
 import { 
-  encryptDatabaseBackup, 
-  decryptDatabaseBackup, 
-  computeSha256 
-} from '../domain/backupCrypto.ts';
+  BackupValidationError,
+  createDatabaseBackup, 
+  restoreDatabaseBackup, 
+  UNENCRYPTED_BACKUP_FORMAT,
+  LEGACY_ENCRYPTED_BACKUP_FORMAT
+} from '../domain/backupEnvelope.ts';
 import { 
   DEFAULT_CATEGORIES, 
   LocalDatabaseState, 
@@ -175,9 +177,9 @@ async function runFullSuite() {
   });
 
   // -------------------------------------------------------------
-  // SUITE 3: CRYPTOGRAPHIC BACKUP & RESTORE (STAGE 6 & 7)
+  // SUITE 3: UNENCRYPTED BACKUP & INTEGRITY VERIFICATION (STAGE 6 & 7)
   // -------------------------------------------------------------
-  console.log('\n▶ Suite 3: Cryptographic Backup, Restore & Tamper Detection Tests');
+  console.log('\n▶ Suite 3: Unencrypted .daywell Backup, Restore & Tamper Detection Tests');
 
   const sampleState: LocalDatabaseState = {
     version: 3,
@@ -245,21 +247,17 @@ async function runFullSuite() {
 
   let exportedEnvelope = '';
 
-  await runTest('Backup', 'Encrypt full database state into PBKDF2 + AES-GCM-256 authenticated envelope', async () => {
-    exportedEnvelope = await encryptDatabaseBackup(sampleState, 'SuperSecretMasterKey2026!');
+  await runTest('Backup', 'Export full database state into unencrypted .daywell envelope with SHA-256 checksum', async () => {
+    exportedEnvelope = await createDatabaseBackup(sampleState);
     const parsed = JSON.parse(exportedEnvelope);
-    expect(parsed.header.format, 'personal_mgmt_encrypted_backup');
-    expect(parsed.header.kdf, 'PBKDF2-HMAC-SHA256');
-    expect(parsed.header.iterations, 100000);
-    assertTrue(parsed.header.salt_base64.length > 0, 'Salt must exist');
-    assertTrue(parsed.header.nonce_base64.length > 0, 'Nonce must exist');
-    assertTrue(parsed.header.mac_base64.length > 0, 'MAC tag must exist');
+    expect(parsed.header.format, UNENCRYPTED_BACKUP_FORMAT);
+    expect(parsed.header.format_version, 2);
     assertTrue(parsed.header.checksum_sha256.length === 64, 'SHA-256 must be 64 hex chars');
-    assertTrue(parsed.ciphertext_base64.length > 0, 'Ciphertext must exist');
+    assertTrue(typeof parsed.snapshot === 'object' && parsed.snapshot !== null, 'Plaintext snapshot object must exist');
   });
 
-  await runTest('Backup', 'Decrypt authenticated envelope and verify exact state equivalence', async () => {
-    const result = await decryptDatabaseBackup(exportedEnvelope, 'SuperSecretMasterKey2026!');
+  await runTest('Backup', 'Restore unencrypted envelope and verify exact state equivalence', async () => {
+    const result = await restoreDatabaseBackup(exportedEnvelope);
     expect(result.state.tasks.length, sampleState.tasks.length);
     expect(result.state.tasks[0].title, sampleState.tasks[0].title);
     expect(result.state.transactions.length, sampleState.transactions.length);
@@ -269,37 +267,51 @@ async function runFullSuite() {
     expect(result.state.savingsGoals[0].currentAllocatedCents, 4500000);
   });
 
-  await runTest('Backup', 'Reject restore when wrong passphrase is provided', async () => {
-    let failedAsExpected = false;
+  await runTest('Backup', 'Explicitly reject legacy encrypted PBKDF2/AES-GCM .daywell backups', async () => {
+    const legacyEncrypted = JSON.stringify({
+      header: {
+        format: LEGACY_ENCRYPTED_BACKUP_FORMAT,
+        format_version: 1,
+        schema_version: 3,
+        kdf: 'PBKDF2-HMAC-SHA256',
+        iterations: 100000,
+        salt_base64: btoa('0123456789abcdef'),
+        nonce_base64: btoa('0123456789ab'),
+        mac_base64: btoa('0123456789abcdef'),
+        checksum_sha256: 'a'.repeat(64),
+      },
+      ciphertext_base64: btoa('legacy-ciphertext'),
+    });
+    let rejectedUnsupported = false;
     try {
-      await decryptDatabaseBackup(exportedEnvelope, 'WrongPasswordEntirely#99');
-    } catch {
-      failedAsExpected = true;
+      await restoreDatabaseBackup(legacyEncrypted);
+    } catch (err) {
+      rejectedUnsupported =
+        err instanceof BackupValidationError &&
+        err.kind === 'unsupported_encrypted_backup';
     }
-    assertTrue(failedAsExpected, 'Decryption must throw on invalid passphrase');
+    assertTrue(rejectedUnsupported, 'Legacy encrypted backup must be rejected as unsupported_encrypted_backup');
   });
 
-  await runTest('Backup', 'Reject restore when ciphertext or MAC tag is tampered', async () => {
+  await runTest('Backup', 'Reject restore when snapshot data or SHA-256 checksum is tampered', async () => {
     const parsed = JSON.parse(exportedEnvelope);
-    // Tamper with ciphertext by altering last characters
-    const orig = parsed.ciphertext_base64;
-    parsed.ciphertext_base64 = orig.slice(0, -4) + 'AAAA';
+    parsed.snapshot.tasks[0].title = 'Tampered task title';
     const tampered = JSON.stringify(parsed);
 
     let rejected = false;
     try {
-      await decryptDatabaseBackup(tampered, 'SuperSecretMasterKey2026!');
-    } catch {
-      rejected = true;
+      await restoreDatabaseBackup(tampered);
+    } catch (err) {
+      rejected =
+        err instanceof BackupValidationError &&
+        err.kind === 'integrity_failure';
     }
-    assertTrue(rejected, 'Tampered ciphertext must be cryptographically rejected by AES-GCM MAC check');
+    assertTrue(rejected, 'Tampered snapshot must be rejected by SHA-256 checksum verification');
   });
 
   await runTest('Backup', 'Clean secondary instance multi-device full restore validation', async () => {
-    // Simulate zero-state secondary instance
-    const cleanSecondaryDeviceDb: Partial<LocalDatabaseState> = {};
-    const decrypted = await decryptDatabaseBackup(exportedEnvelope, 'SuperSecretMasterKey2026!');
-    const restored = decrypted.state;
+    const result = await restoreDatabaseBackup(exportedEnvelope);
+    const restored = result.state;
 
     // Verify all primary entities restored intact
     expect(restored.version, sampleState.version);

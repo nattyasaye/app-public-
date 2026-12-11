@@ -8,7 +8,7 @@ import 'package:personal_management_app/data/database/app_database.dart';
 import 'package:personal_management_app/data/database/database_persistence_coordinator.dart';
 import 'package:personal_management_app/data/repositories/notes_repository.dart';
 import 'package:personal_management_app/domain/notes/note_document_codec.dart';
-import 'package:personal_management_app/services/backup/encryption_backup_service.dart';
+import 'package:personal_management_app/services/backup/daywell_backup_service.dart';
 
 import 'support/sqlite_test_helper.dart';
 
@@ -524,14 +524,14 @@ void main() {
       expect(financeOnly.containsKey('noteFolders'), isFalse);
     });
 
-    test('11. Preserves existing .daywell PBKDF2/AES-GCM encryption round-trip',
+    test('11. Preserves nested folders and notes across unencrypted .daywell export/restore',
         () async {
       final folder = await repo.createFolder(id: 'f-enc', name: 'Private');
       await repo.createNote(
         NoteEntity(
           id: 'n-enc',
-          title: 'Secret Note',
-          content: 'Encrypted content',
+          title: 'Private Note',
+          content: 'Nested folder content',
           category: 'reflection',
           folderId: folder.id,
         ),
@@ -539,45 +539,45 @@ void main() {
 
       final snapshot = await coordinator.exportSnapshot();
       final rawJson = jsonEncode(snapshot);
-      final service = EncryptionBackupService();
+      final service = DaywellBackupService();
 
-      final encrypted = await service.encryptDatabasePayload(
+      final archiveJson = await service.createBackupPayload(
         rawDatabaseJson: rawJson,
-        passphrase: 'correct-horse-battery-staple',
         schemaVersion: snapshot['schemaVersion'] as int,
       );
 
-      final envelope = EncryptionBackupService.validateAndParseEnvelope(
-        encrypted,
+      final envelope = DaywellBackupService.validateAndParseEnvelope(
+        archiveJson,
       );
-      expect(envelope.format, EncryptionBackupService.supportedFormat);
+      expect(envelope.format, DaywellBackupService.supportedFormat);
       expect(
         envelope.formatVersion,
-        EncryptionBackupService.supportedFormatVersion,
+        DaywellBackupService.supportedFormatVersion,
       );
-      expect(envelope.kdf, EncryptionBackupService.supportedKdf);
-      expect(envelope.iterations, 100000);
       expect(envelope.schemaVersion, 5);
+      expect(envelope.checksumSha256, hasLength(64));
 
+      // Tampering checksum triggers integrityFailure
+      final tamperedMap = jsonDecode(archiveJson) as Map<String, dynamic>;
+      (tamperedMap['header'] as Map<String, dynamic>)['checksum_sha256'] =
+          '0' * 64;
       await expectLater(
-        service.decryptDatabasePayload(
-          encryptedEnvelopeJson: encrypted,
-          passphrase: 'wrong-passphrase',
+        service.restoreBackupPayload(
+          backupEnvelopeJson: jsonEncode(tamperedMap),
         ),
         throwsA(
           isA<BackupValidationException>().having(
             (e) => e.kind,
             'kind',
-            BackupFailureKind.authenticationFailure,
+            BackupFailureKind.integrityFailure,
           ),
         ),
       );
 
-      final decryptedJson = await service.decryptDatabasePayload(
-        encryptedEnvelopeJson: encrypted,
-        passphrase: 'correct-horse-battery-staple',
+      final restoredJson = await service.restoreBackupPayload(
+        backupEnvelopeJson: archiveJson,
       );
-      final decoded = jsonDecode(decryptedJson) as Map<String, dynamic>;
+      final decoded = jsonDecode(restoredJson) as Map<String, dynamic>;
       final decodedFolders =
           (decoded['noteFolders'] as List).cast<Map<String, dynamic>>();
       expect(decodedFolders.any((f) => f['id'] == 'f-enc'), isTrue);

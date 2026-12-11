@@ -2,18 +2,18 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:cryptography/cryptography.dart';
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
+import 'package:personal_management_app/core/crypto/sha256_digest.dart';
 import 'package:personal_management_app/core/interfaces/platform_service_interfaces.dart';
 import 'package:personal_management_app/core/shared_foundation_bridge.dart';
 import 'package:personal_management_app/data/database/app_database.dart';
 import 'package:personal_management_app/data/database/database_persistence_coordinator.dart';
 import 'package:personal_management_app/data/database/raw_database_recovery_exporter.dart';
 import 'package:personal_management_app/data/repositories/finance_repository.dart';
-import 'package:personal_management_app/services/backup/encryption_backup_service.dart';
+import 'package:personal_management_app/services/backup/daywell_backup_service.dart';
 import 'package:personal_management_app/ui/app_state.dart';
 import 'package:personal_management_app/ui/screens/backup_view.dart';
 
@@ -158,35 +158,15 @@ Future<void> _seedProtectedData(AppDatabase db) async {
       );
 }
 
-Future<String> _encryptRawBytesEnvelopeWithHeaderOverrides({
-  required List<int> plaintextBytes,
-  required String passphrase,
+String _buildEnvelopeWithHeaderOverrides({
+  required dynamic snapshot,
   int headerSchemaVersion = 7,
-  String format = 'personal_mgmt_encrypted_backup',
-  int formatVersion = 1,
-  String kdf = 'PBKDF2-HMAC-SHA256',
-  int iterations = 100000,
-}) async {
-  final cipher = AesGcm.with256bits();
-  final pbkdf2 = Pbkdf2(
-    macAlgorithm: Hmac.sha256(),
-    iterations: 100000,
-    bits: 256,
-  );
-  final salt = SecretKeyData.random(length: 16).bytes;
-  final nonce = cipher.newNonce();
-  final key = await pbkdf2.deriveKey(
-    secretKey: SecretKey(utf8.encode(passphrase)),
-    nonce: salt,
-  );
-  final box = await cipher.encrypt(
-    plaintextBytes,
-    secretKey: key,
-    nonce: nonce,
-  );
-  final digest = await Sha256().hash(plaintextBytes);
-  final checksumHex =
-      digest.bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+  String format = DaywellBackupService.supportedFormat,
+  int formatVersion = DaywellBackupService.supportedFormatVersion,
+  String? checksumOverride,
+}) {
+  final checksumHex = checksumOverride ??
+      Sha256Digest.utf8Hex(Sha256Digest.canonicalJsonEncode(snapshot));
   return jsonEncode({
     'header': {
       'format': format,
@@ -194,35 +174,29 @@ Future<String> _encryptRawBytesEnvelopeWithHeaderOverrides({
       'app_version': '1.0.2+3',
       'schema_version': headerSchemaVersion,
       'created_at_utc': '2026-11-10T08:00:00.000Z',
-      'kdf': kdf,
-      'iterations': iterations,
-      'salt_base64': base64Encode(salt),
-      'nonce_base64': base64Encode(nonce),
-      'mac_base64': base64Encode(box.mac.bytes),
       'checksum_sha256': checksumHex,
     },
-    'ciphertext_base64': base64Encode(box.cipherText),
+    'snapshot': snapshot,
   });
 }
 
-Future<String> _encryptRawEnvelopeWithHeaderOverrides({
-  required String plaintext,
-  required String passphrase,
-  int headerSchemaVersion = 7,
-  String format = 'personal_mgmt_encrypted_backup',
-  int formatVersion = 1,
-  String kdf = 'PBKDF2-HMAC-SHA256',
-  int iterations = 100000,
-}) {
-  return _encryptRawBytesEnvelopeWithHeaderOverrides(
-    plaintextBytes: utf8.encode(plaintext),
-    passphrase: passphrase,
-    headerSchemaVersion: headerSchemaVersion,
-    format: format,
-    formatVersion: formatVersion,
-    kdf: kdf,
-    iterations: iterations,
-  );
+String _buildLegacyEncryptedEnvelopeFixture({int schemaVersion = 5}) {
+  return jsonEncode({
+    'header': {
+      'format': DaywellBackupService.legacyEncryptedFormat,
+      'format_version': 1,
+      'app_version': '1.0.2+3',
+      'schema_version': schemaVersion,
+      'created_at_utc': '2026-11-10T08:00:00.000Z',
+      'kdf': 'PBKDF2-HMAC-SHA256',
+      'iterations': 100000,
+      'salt_base64': base64Encode(List<int>.filled(16, 1)),
+      'nonce_base64': base64Encode(List<int>.filled(12, 2)),
+      'mac_base64': base64Encode(List<int>.filled(16, 3)),
+      'checksum_sha256': 'a' * 64,
+    },
+    'ciphertext_base64': base64Encode(List<int>.filled(24, 9)),
+  });
 }
 
 Matcher _throwsValidation(BackupFailureKind kind, [String? message]) {
@@ -377,21 +351,20 @@ void main() {
     });
 
     test(
-        'EncryptionBackupService validates format_version, KDF, iterations, headers, checksums, and inner snapshot bounds fail-closed',
+        'DaywellBackupService validates format_version, headers, SHA-256 integrity, legacy encrypted rejection, and inner snapshot bounds fail-closed',
         () async {
-      final service = EncryptionBackupService();
-      final validInner = jsonEncode(_minimalValidSnapshot(schemaVersion: 7));
-      final validEnvelope = await service.encryptDatabasePayload(
+      final service = DaywellBackupService();
+      final validInnerMap = _minimalValidSnapshot(schemaVersion: 7);
+      final validInner = jsonEncode(validInnerMap);
+      final validEnvelope = await service.createBackupPayload(
         rawDatabaseJson: validInner,
-        passphrase: 'Passphrase#Stage342',
         schemaVersion: 7,
       );
 
-      final decrypted = await service.decryptDatabasePayload(
-        encryptedEnvelopeJson: validEnvelope,
-        passphrase: 'Passphrase#Stage342',
+      final restored = await service.restoreBackupPayload(
+        backupEnvelopeJson: validEnvelope,
       );
-      expect(decrypted, validInner);
+      expect(jsonDecode(restored), equals(validInnerMap));
 
       final parsedValid = jsonDecode(validEnvelope) as Map<String, dynamic>;
 
@@ -417,9 +390,9 @@ void main() {
           kind: BackupFailureKind.invalidBackupHeader,
         ),
         (
-          name: 'unsupported format_version 2',
+          name: 'unsupported format_version 1 without encryption markers',
           mutate: (m) {
-            (m['header'] as Map<String, dynamic>)['format_version'] = 2;
+            (m['header'] as Map<String, dynamic>)['format_version'] = 1;
             return m;
           },
           kind: BackupFailureKind.unsupportedFormatVersion,
@@ -431,46 +404,6 @@ void main() {
             return m;
           },
           kind: BackupFailureKind.unsupportedFormatVersion,
-        ),
-        (
-          name: 'unknown KDF',
-          mutate: (m) {
-            (m['header'] as Map<String, dynamic>)['kdf'] = 'scrypt';
-            return m;
-          },
-          kind: BackupFailureKind.unsupportedKdf,
-        ),
-        (
-          name: 'missing KDF',
-          mutate: (m) {
-            (m['header'] as Map<String, dynamic>).remove('kdf');
-            return m;
-          },
-          kind: BackupFailureKind.unsupportedKdf,
-        ),
-        (
-          name: 'iterations 99999',
-          mutate: (m) {
-            (m['header'] as Map<String, dynamic>)['iterations'] = 99999;
-            return m;
-          },
-          kind: BackupFailureKind.unsupportedKdf,
-        ),
-        (
-          name: 'iterations 100001',
-          mutate: (m) {
-            (m['header'] as Map<String, dynamic>)['iterations'] = 100001;
-            return m;
-          },
-          kind: BackupFailureKind.unsupportedKdf,
-        ),
-        (
-          name: 'missing iterations',
-          mutate: (m) {
-            (m['header'] as Map<String, dynamic>).remove('iterations');
-            return m;
-          },
-          kind: BackupFailureKind.unsupportedKdf,
         ),
         (
           name: 'future header schema_version 10',
@@ -497,21 +430,20 @@ void main() {
           kind: BackupFailureKind.invalidSnapshotVersion,
         ),
         (
-          name: 'invalid salt byte length',
-          mutate: (m) {
-            (m['header'] as Map<String, dynamic>)['salt_base64'] =
-                base64Encode([1, 2, 3]);
-            return m;
-          },
-          kind: BackupFailureKind.invalidBackupHeader,
-        ),
-        (
           name: 'invalid checksum_sha256',
           mutate: (m) {
             (m['header'] as Map<String, dynamic>)['checksum_sha256'] = 'bad';
             return m;
           },
           kind: BackupFailureKind.invalidBackupHeader,
+        ),
+        (
+          name: 'missing snapshot field',
+          mutate: (m) {
+            m.remove('snapshot');
+            return m;
+          },
+          kind: BackupFailureKind.invalidPayload,
         ),
       ];
 
@@ -520,166 +452,89 @@ void main() {
             jsonDecode(jsonEncode(parsedValid)) as Map<String, dynamic>;
         final mutated = tc.mutate(copy);
         await expectLater(
-          () async => service.decryptDatabasePayload(
-            encryptedEnvelopeJson: jsonEncode(mutated),
-            passphrase: 'Passphrase#Stage342',
+          () async => service.restoreBackupPayload(
+            backupEnvelopeJson: jsonEncode(mutated),
           ),
           _throwsValidation(tc.kind),
           reason: '${tc.name} must throw ${tc.kind}',
         );
       }
 
-      // Empty passphrase -> authenticationFailure with neutral message
+      // Legacy PBKDF2/AES-GCM encrypted envelope -> unsupportedEncryptedBackup
       await expectLater(
-        () async => service.decryptDatabasePayload(
-          encryptedEnvelopeJson: validEnvelope,
-          passphrase: '   ',
+        () async => service.restoreBackupPayload(
+          backupEnvelopeJson: _buildLegacyEncryptedEnvelopeFixture(
+            schemaVersion: 7,
+          ),
         ),
-        _throwsValidation(
-          BackupFailureKind.authenticationFailure,
-          EncryptionBackupService.authenticationFailureMessage,
-        ),
+        _throwsValidation(BackupFailureKind.unsupportedEncryptedBackup),
       );
 
-      // Wrong passphrase -> authenticationFailure with neutral message
-      await expectLater(
-        () async => service.decryptDatabasePayload(
-          encryptedEnvelopeJson: validEnvelope,
-          passphrase: 'WrongPassword!',
-        ),
-        _throwsValidation(
-          BackupFailureKind.authenticationFailure,
-          EncryptionBackupService.authenticationFailureMessage,
-        ),
-      );
-
-      // Tampered ciphertext -> authenticationFailure with identical neutral message
-      final tamperedCipher =
+      // Tampered snapshot data with old checksum -> integrityFailure
+      final tamperedSnapshot =
           jsonDecode(jsonEncode(parsedValid)) as Map<String, dynamic>;
-      final cipherBytes =
-          base64Decode(tamperedCipher['ciphertext_base64'] as String).toList();
-      cipherBytes[0] = cipherBytes[0] ^ 0xff;
-      tamperedCipher['ciphertext_base64'] = base64Encode(cipherBytes);
+      (tamperedSnapshot['snapshot'] as Map<String, dynamic>)['openingBalanceCents'] =
+          999999;
       await expectLater(
-        () async => service.decryptDatabasePayload(
-          encryptedEnvelopeJson: jsonEncode(tamperedCipher),
-          passphrase: 'Passphrase#Stage342',
+        () async => service.restoreBackupPayload(
+          backupEnvelopeJson: jsonEncode(tamperedSnapshot),
         ),
-        _throwsValidation(
-          BackupFailureKind.authenticationFailure,
-          EncryptionBackupService.authenticationFailureMessage,
-        ),
+        _throwsValidation(BackupFailureKind.integrityFailure),
       );
 
-      // Tampered MAC tag -> authenticationFailure with identical neutral message
-      final tamperedMac =
-          jsonDecode(jsonEncode(parsedValid)) as Map<String, dynamic>;
-      final macBytes = base64Decode(
-        (tamperedMac['header'] as Map<String, dynamic>)['mac_base64'] as String,
-      ).toList();
-      macBytes[0] = macBytes[0] ^ 0xff;
-      (tamperedMac['header'] as Map<String, dynamic>)['mac_base64'] =
-          base64Encode(macBytes);
-      await expectLater(
-        () async => service.decryptDatabasePayload(
-          encryptedEnvelopeJson: jsonEncode(tamperedMac),
-          passphrase: 'Passphrase#Stage342',
-        ),
-        _throwsValidation(
-          BackupFailureKind.authenticationFailure,
-          EncryptionBackupService.authenticationFailureMessage,
-        ),
-      );
-
-      // SHA-256 mismatch after valid AES-GCM decryption -> integrityFailure
+      // SHA-256 mismatch in header -> integrityFailure
       final checksumMismatch =
           jsonDecode(jsonEncode(parsedValid)) as Map<String, dynamic>;
       (checksumMismatch['header'] as Map<String, dynamic>)['checksum_sha256'] =
           '0' * 64;
       await expectLater(
-        () async => service.decryptDatabasePayload(
-          encryptedEnvelopeJson: jsonEncode(checksumMismatch),
-          passphrase: 'Passphrase#Stage342',
+        () async => service.restoreBackupPayload(
+          backupEnvelopeJson: jsonEncode(checksumMismatch),
         ),
         _throwsValidation(BackupFailureKind.integrityFailure),
       );
 
-      // Authenticated & SHA-256-matched invalid UTF-8 bytes -> invalidPayload (not integrityFailure)
-      final badUtf8Env = await _encryptRawBytesEnvelopeWithHeaderOverrides(
-        plaintextBytes: [0xff, 0xfe, 0xfd],
-        passphrase: 'Passphrase#Stage342',
+      // Non-object snapshot (list) -> invalidPayload
+      final nonObjectEnvelope = _buildEnvelopeWithHeaderOverrides(
+        snapshot: [1, 2, 3],
         headerSchemaVersion: 7,
       );
       await expectLater(
-        () async => service.decryptDatabasePayload(
-          encryptedEnvelopeJson: badUtf8Env,
-          passphrase: 'Passphrase#Stage342',
-        ),
-        _throwsValidation(BackupFailureKind.invalidPayload),
-      );
-
-      // Encrypted non-JSON payload -> invalidPayload
-      final nonJsonEnvelope = await _encryptRawEnvelopeWithHeaderOverrides(
-        plaintext: 'not-valid-json{{{',
-        passphrase: 'Passphrase#Stage342',
-        headerSchemaVersion: 7,
-      );
-      await expectLater(
-        () async => service.decryptDatabasePayload(
-          encryptedEnvelopeJson: nonJsonEnvelope,
-          passphrase: 'Passphrase#Stage342',
-        ),
-        _throwsValidation(BackupFailureKind.invalidPayload),
-      );
-
-      // Encrypted JSON array (non-object) -> invalidPayload
-      final nonObjectEnvelope = await _encryptRawEnvelopeWithHeaderOverrides(
-        plaintext: '[1, 2, 3]',
-        passphrase: 'Passphrase#Stage342',
-        headerSchemaVersion: 7,
-      );
-      await expectLater(
-        () async => service.decryptDatabasePayload(
-          encryptedEnvelopeJson: nonObjectEnvelope,
-          passphrase: 'Passphrase#Stage342',
+        () async => service.restoreBackupPayload(
+          backupEnvelopeJson: nonObjectEnvelope,
         ),
         _throwsValidation(BackupFailureKind.invalidPayload),
       );
 
       // Valid header schema 7 wrapping mismatched inner version 8 -> invalidSnapshotVersion
-      final mismatchedInnerV8Envelope =
-          await _encryptRawEnvelopeWithHeaderOverrides(
-        plaintext: jsonEncode(_minimalValidSnapshot(schemaVersion: 8)),
-        passphrase: 'Passphrase#Stage342',
+      final mismatchedInnerV8Envelope = _buildEnvelopeWithHeaderOverrides(
+        snapshot: _minimalValidSnapshot(schemaVersion: 8),
         headerSchemaVersion: 7,
       );
       await expectLater(
-        () async => service.decryptDatabasePayload(
-          encryptedEnvelopeJson: mismatchedInnerV8Envelope,
-          passphrase: 'Passphrase#Stage342',
+        () async => service.restoreBackupPayload(
+          backupEnvelopeJson: mismatchedInnerV8Envelope,
         ),
         _throwsValidation(BackupFailureKind.invalidSnapshotVersion),
       );
 
       // Valid header schema 8 wrapping inner future version 10 -> unsupportedFutureSchema
-      final innerFutureEnvelope = await _encryptRawEnvelopeWithHeaderOverrides(
-        plaintext: jsonEncode(_minimalValidSnapshot(schemaVersion: 10)),
-        passphrase: 'Passphrase#Stage342',
+      final innerFutureEnvelope = _buildEnvelopeWithHeaderOverrides(
+        snapshot: _minimalValidSnapshot(schemaVersion: 10),
         headerSchemaVersion: 8,
       );
       await expectLater(
-        () async => service.decryptDatabasePayload(
-          encryptedEnvelopeJson: innerFutureEnvelope,
-          passphrase: 'Passphrase#Stage342',
+        () async => service.restoreBackupPayload(
+          backupEnvelopeJson: innerFutureEnvelope,
         ),
         _throwsValidation(BackupFailureKind.unsupportedFutureSchema),
       );
     });
 
     test(
-        'Stage 1.1 / 0.2C / Stage 8 / Stage B / Stage 2A / Stage N6.1 / Stage 3B separates snapshotFormatVersion (1..2) & databaseSchemaVersion (1..17) from exchange schemaVersion (4..9) across coordinator and encryption service',
+        'Stage 1.1 / 0.2C / Stage 8 / Stage B / Stage 2A / Stage N6.1 / Stage 3B separates snapshotFormatVersion (1..2) & databaseSchemaVersion (1..17) from exchange schemaVersion (4..9) across coordinator and backup service',
         () async {
-      final service = EncryptionBackupService();
+      final service = DaywellBackupService();
 
       // Accepted canonical combinations (with exchange schemaVersion 5, snapshotFormatVersion 1|2|omitted, databaseSchemaVersion 9..17|omitted)
       final acceptedSnapshots = <Map<String, dynamic>>[
@@ -750,17 +605,15 @@ void main() {
       for (final snap in acceptedSnapshots) {
         final rawJson = jsonEncode(snap);
         final headerSv = snap['schemaVersion'] as int;
-        final env = await service.encryptDatabasePayload(
+        final env = await service.createBackupPayload(
           rawDatabaseJson: rawJson,
-          passphrase: 'SepPass#11',
           schemaVersion: headerSv,
         );
         expect(
-          await service.decryptDatabasePayload(
-            encryptedEnvelopeJson: env,
-            passphrase: 'SepPass#11',
+          jsonDecode(
+            await service.restoreBackupPayload(backupEnvelopeJson: env),
           ),
-          rawJson,
+          equals(snap),
         );
         expect(
           DatabasePersistenceCoordinator.validateCanonicalSnapshot(
@@ -866,18 +719,16 @@ void main() {
           _throwsValidation(tc.kind),
           reason: '${tc.name} must fail coordinator validation',
         );
-        final env = await service.encryptDatabasePayload(
+        final env = await service.createBackupPayload(
           rawDatabaseJson: jsonEncode(tc.snap),
-          passphrase: 'SepPass#11',
           schemaVersion: 5,
         );
         await expectLater(
-          () => service.decryptDatabasePayload(
-            encryptedEnvelopeJson: env,
-            passphrase: 'SepPass#11',
+          () => service.restoreBackupPayload(
+            backupEnvelopeJson: env,
           ),
           _throwsValidation(tc.kind),
-          reason: '${tc.name} must fail encryption service validation',
+          reason: '${tc.name} must fail backup service validation',
         );
       }
 
@@ -892,24 +743,22 @@ void main() {
         ),
         _throwsValidation(BackupFailureKind.invalidSnapshotVersion),
       );
-      final envV9 = await service.encryptDatabasePayload(
+      final envV9 = await service.createBackupPayload(
         rawDatabaseJson: jsonEncode(contradictoryFormat2V9),
-        passphrase: 'SepPass#11',
         schemaVersion: 9,
       );
       await expectLater(
-        () => service.decryptDatabasePayload(
-          encryptedEnvelopeJson: envV9,
-          passphrase: 'SepPass#11',
+        () => service.restoreBackupPayload(
+          backupEnvelopeJson: envV9,
         ),
         _throwsValidation(BackupFailureKind.invalidSnapshotVersion),
       );
     });
 
     test(
-        'Enforces strict header vs effective inner-version matrix across EncryptionBackupService, DatabasePersistenceCoordinator, and AppStateManager restore/recovery paths',
+        'Enforces strict header vs effective inner-version matrix across DaywellBackupService, DatabasePersistenceCoordinator, and AppStateManager restore/recovery paths',
         () async {
-      final service = EncryptionBackupService();
+      final service = DaywellBackupService();
 
       // Accepted (Header, Inner) cases
       final acceptedCases = <({
@@ -974,16 +823,15 @@ void main() {
 
       for (final tc in acceptedCases) {
         final rawJson = jsonEncode(tc.innerPayload);
-        final envelope = await service.encryptDatabasePayload(
+        final envelope = await service.createBackupPayload(
           rawDatabaseJson: rawJson,
-          passphrase: 'MatrixPass#3421',
           schemaVersion: tc.headerVersion,
         );
-        final decrypted = await service.decryptDatabasePayload(
-          encryptedEnvelopeJson: envelope,
-          passphrase: 'MatrixPass#3421',
+        final restored = await service.restoreBackupPayload(
+          backupEnvelopeJson: envelope,
         );
-        expect(decrypted, rawJson, reason: '${tc.name} must decrypt');
+        expect(jsonDecode(restored), equals(tc.innerPayload),
+            reason: '${tc.name} must restore');
         expect(
           DatabasePersistenceCoordinator.validateCanonicalSnapshot(
             tc.innerPayload,
@@ -1090,19 +938,17 @@ void main() {
       expect(manager.liquidCashCents, 275000);
 
       for (final tc in rejectedMatrixCases) {
-        final envelope = await _encryptRawEnvelopeWithHeaderOverrides(
-          plaintext: jsonEncode(tc.innerPayload),
-          passphrase: 'MatrixPass#3421',
+        final envelope = _buildEnvelopeWithHeaderOverrides(
+          snapshot: tc.innerPayload,
           headerSchemaVersion: tc.headerVersion,
         );
 
         await expectLater(
-          () async => service.decryptDatabasePayload(
-            encryptedEnvelopeJson: envelope,
-            passphrase: 'MatrixPass#3421',
+          () async => service.restoreBackupPayload(
+            backupEnvelopeJson: envelope,
           ),
           _throwsValidation(tc.kind),
-          reason: 'EncryptionBackupService ${tc.name} must throw ${tc.kind}',
+          reason: 'DaywellBackupService ${tc.name} must throw ${tc.kind}',
         );
 
         expect(
@@ -1115,10 +961,7 @@ void main() {
               'DatabasePersistenceCoordinator ${tc.name} must throw ${tc.kind}',
         );
 
-        final resRestore = await manager.restoreFromEncryptedBackupDetailed(
-          envelope,
-          'MatrixPass#3421',
-        );
+        final resRestore = await manager.restoreFromBackupDetailed(envelope);
         expect(
           resRestore.success,
           isFalse,
@@ -1128,9 +971,8 @@ void main() {
         expect(quarantineDir.existsSync(), isFalse, reason: tc.name);
         expect(manager.liquidCashCents, 275000, reason: tc.name);
 
-        final resRec = await manager.restoreEncryptedBackupInRecoveryDetailed(
-          encryptedEnvelopeJson: envelope,
-          passphrase: 'MatrixPass#3421',
+        final resRec = await manager.restoreBackupInRecoveryDetailed(
+          backupEnvelopeJson: envelope,
         );
         expect(
           resRec.success,
@@ -1143,16 +985,12 @@ void main() {
       }
 
       // Verify accepted (5, Omitted) restores cleanly end-to-end
-      final omittedJson =
-          jsonEncode(_minimalValidSnapshot(includeSchemaVersion: false));
-      final omittedV5Envelope = await _encryptRawEnvelopeWithHeaderOverrides(
-        plaintext: omittedJson,
-        passphrase: 'MatrixPass#3421',
+      final omittedV5Envelope = _buildEnvelopeWithHeaderOverrides(
+        snapshot: _minimalValidSnapshot(includeSchemaVersion: false),
         headerSchemaVersion: 5,
       );
-      final acceptedResult = await manager.restoreFromEncryptedBackupDetailed(
+      final acceptedResult = await manager.restoreFromBackupDetailed(
         omittedV5Envelope,
-        'MatrixPass#3421',
       );
       expect(acceptedResult.success, isTrue);
       expect(manager.accounts.any((a) => a.id == 'acc-snap-1'), isTrue);
@@ -1161,7 +999,7 @@ void main() {
     });
 
     test(
-        'AppStateManager restore and SharedFoundationBridge reject unsupported backups BEFORE quarantine or DB replacement and expose detailed errors',
+        'AppStateManager restore and SharedFoundationBridge reject unsupported and legacy encrypted backups BEFORE quarantine or DB replacement and expose detailed errors',
         () async {
       final tempDir = Directory.systemTemp.createTempSync('daywell_s342_');
       addTearDown(() {
@@ -1189,30 +1027,28 @@ void main() {
       );
       expect(manager.liquidCashCents, 330000);
 
-      final validBackup = await manager.exportEncryptedBackup('SecretKey#342');
+      final validBackup = await manager.exportBackup();
       final decodedBackup = jsonDecode(validBackup) as Map<String, dynamic>;
       expect(
         (decodedBackup['header'] as Map<String, dynamic>)['schema_version'],
         5,
       );
-      final decryptedPayload = jsonDecode(
-        await EncryptionBackupService().decryptDatabasePayload(
-          encryptedEnvelopeJson: validBackup,
-          passphrase: 'SecretKey#342',
+      final restoredPayload = jsonDecode(
+        await DaywellBackupService().restoreBackupPayload(
+          backupEnvelopeJson: validBackup,
         ),
       ) as Map<String, dynamic>;
-      expect(decryptedPayload['schemaVersion'], 5);
-      expect(decryptedPayload['snapshotFormatVersion'], 2);
-      expect(decryptedPayload['databaseSchemaVersion'], 17);
+      expect(restoredPayload['schemaVersion'], 5);
+      expect(restoredPayload['snapshotFormatVersion'], 2);
+      expect(restoredPayload['databaseSchemaVersion'], 17);
       final quarantineDir =
           Directory(p.join(docsDir.path, 'recovery_quarantine'));
 
       // 1. Future header schemaVersion rejected BEFORE quarantine
       final futureEnvelope = jsonDecode(validBackup) as Map<String, dynamic>;
       (futureEnvelope['header'] as Map<String, dynamic>)['schema_version'] = 99;
-      final resFuture = await manager.restoreFromEncryptedBackupDetailed(
+      final resFuture = await manager.restoreFromBackupDetailed(
         jsonEncode(futureEnvelope),
-        'SecretKey#342',
       );
       expect(resFuture.success, isFalse);
       expect(resFuture.failureKind, BackupFailureKind.unsupportedFutureSchema);
@@ -1221,21 +1057,35 @@ void main() {
       expect(quarantineDir.existsSync(), isFalse);
       expect(manager.liquidCashCents, 330000);
 
-      // 2. Wrong passphrase rejected BEFORE quarantine with neutral authenticationFailure message
-      final resPass = await manager.restoreFromEncryptedBackupDetailed(
-        validBackup,
-        'WrongPassword!',
+      // 2. Tampered checksum rejected BEFORE quarantine with integrityFailure
+      final tamperedChecksum = jsonDecode(validBackup) as Map<String, dynamic>;
+      (tamperedChecksum['header'] as Map<String, dynamic>)['checksum_sha256'] =
+          '0' * 64;
+      final resTampered = await manager.restoreFromBackupDetailed(
+        jsonEncode(tamperedChecksum),
       );
-      expect(resPass.success, isFalse);
-      expect(resPass.failureKind, BackupFailureKind.authenticationFailure);
+      expect(resTampered.success, isFalse);
+      expect(resTampered.failureKind, BackupFailureKind.integrityFailure);
+      expect(quarantineDir.existsSync(), isFalse);
+      expect(manager.liquidCashCents, 330000);
+
+      // 3. Legacy PBKDF2/AES-GCM encrypted envelope rejected BEFORE quarantine
+      final resLegacy = await manager.restoreFromBackupDetailed(
+        _buildLegacyEncryptedEnvelopeFixture(schemaVersion: 5),
+      );
+      expect(resLegacy.success, isFalse);
       expect(
-        resPass.message,
-        EncryptionBackupService.authenticationFailureMessage,
+        resLegacy.failureKind,
+        BackupFailureKind.unsupportedEncryptedBackup,
+      );
+      expect(
+        resLegacy.message,
+        DaywellBackupService.unsupportedEncryptedBackupMessage,
       );
       expect(quarantineDir.existsSync(), isFalse);
       expect(manager.liquidCashCents, 330000);
 
-      // 3. SharedFoundationBridge detailed import distinguishes invalid JSON vs future schema
+      // 4. SharedFoundationBridge detailed import distinguishes invalid JSON vs future schema
       final r1 = await SharedFoundationBridge.importFromCanonicalJsonDetailed(
         manager,
         '{{{broken',
@@ -1251,7 +1101,7 @@ void main() {
       expect(r2.failureKind, BackupFailureKind.unsupportedFutureSchema);
       expect(manager.liquidCashCents, 330000);
 
-      // 4. SharedFoundationBridge detailed import accepts v8 & v9 snapshots
+      // 5. SharedFoundationBridge detailed import accepts v8 & v9 snapshots
       final r3 = await SharedFoundationBridge.importFromCanonicalJsonDetailed(
         manager,
         jsonEncode(_minimalValidSnapshot(schemaVersion: 8)),
@@ -1269,7 +1119,7 @@ void main() {
     });
 
     testWidgets(
-        'BackupView surfaces distinct error SnackBars for authentication failure, unsupported format, unsupported KDF, unsupported future schema, and invalid canonical payload',
+        'BackupView surfaces distinct error banners/SnackBars for unsupported encrypted backups, checksum tampering, unsupported format, unsupported future schema, and invalid canonical payload',
         (WidgetTester tester) async {
       final setup = await tester.runAsync(() async {
         final tempDir = Directory.systemTemp.createTempSync(
@@ -1306,11 +1156,11 @@ void main() {
                   'manager.initialize() timed out after 20s',
                 ),
               );
-          final exportFuture = manager.exportEncryptedBackup('BackupPass#1');
+          final exportFuture = manager.exportBackup();
           final envelope = await exportFuture.timeout(
             const Duration(seconds: 20),
             onTimeout: () => throw TimeoutException(
-              'exportEncryptedBackup() timed out after 20s',
+              'exportBackup() timed out after 20s',
             ),
           );
           return (
@@ -1427,18 +1277,13 @@ void main() {
           .clearSnackBars();
       await settle();
 
-      // Scroll back to encrypted restore section and ensure controls are visible
+      // Scroll back to unencrypted restore section and ensure controls are visible
       final restorePayloadField = find.byWidgetPredicate(
         (w) =>
             w is TextField &&
-            w.decoration?.hintText == 'Paste Encrypted Backup JSON',
+            w.decoration?.hintText == 'Paste .daywell Backup JSON',
       );
-      final restorePassField = find.byWidgetPredicate(
-        (w) =>
-            w is TextField &&
-            w.decoration?.hintText == 'Enter backup passphrase',
-      );
-      final restoreButton = find.text('Decrypt & Restore State');
+      final restoreButton = find.text('Verify & Restore Backup');
       await tester.scrollUntilVisible(
         restorePayloadField,
         -200,
@@ -1451,82 +1296,65 @@ void main() {
       final badFormat = jsonDecode(validEnvelope) as Map<String, dynamic>;
       (badFormat['header'] as Map<String, dynamic>)['format_version'] = 99;
       await tester.enterText(restorePayloadField, jsonEncode(badFormat));
-      await tester.ensureVisible(restorePassField);
-      await settle();
-      await tester.enterText(restorePassField, 'BackupPass#1');
       FocusManager.instance.primaryFocus?.unfocus();
       await tester.ensureVisible(restoreButton);
       await settle();
       await tester.tap(restoreButton);
       await settle();
       expect(find.text('Quarantine & Restore Backup?'), findsNothing);
-      expect(find.textContaining('format_version 99'), findsOneWidget);
+      expect(find.textContaining('format_version 99'), findsWidgets);
 
       ScaffoldMessenger.of(tester.element(find.byType(BackupView)))
           .clearSnackBars();
       await settle();
 
-      // Test 3: Unsupported KDF rejects BEFORE confirmation dialog
-      final badKdf = jsonDecode(validEnvelope) as Map<String, dynamic>;
-      (badKdf['header'] as Map<String, dynamic>)['kdf'] = 'Argon2';
+      // Test 3: Legacy PBKDF2/AES-GCM encrypted envelope rejects BEFORE confirmation dialog
       await tester.ensureVisible(restorePayloadField);
       await settle();
-      await tester.enterText(restorePayloadField, jsonEncode(badKdf));
+      await tester.enterText(
+        restorePayloadField,
+        _buildLegacyEncryptedEnvelopeFixture(schemaVersion: 5),
+      );
       FocusManager.instance.primaryFocus?.unfocus();
+      await settle();
+      expect(find.text('Encrypted backup no longer supported'), findsOneWidget);
       await tester.ensureVisible(restoreButton);
       await settle();
       await tester.tap(restoreButton);
       await settle();
       expect(find.text('Quarantine & Restore Backup?'), findsNothing);
-      expect(find.textContaining('Unsupported key derivation'), findsOneWidget);
+      expect(
+        find.textContaining('no longer supported or restorable'),
+        findsWidgets,
+      );
 
       ScaffoldMessenger.of(tester.element(find.byType(BackupView)))
           .clearSnackBars();
       await settle();
 
       // Test 4: Valid envelope triggers pre-restore compatibility banner, opens
-      // confirmation dialog, and wrong passphrase surfaces neutral
-      // authenticationFailure SnackBar.
+      // confirmation dialog, and tampered SHA-256 checksum fails closed.
       await tester.ensureVisible(restorePayloadField);
       await settle();
       await tester.enterText(restorePayloadField, validEnvelope);
       await settle();
       expect(find.text('Valid .daywell backup detected'), findsOneWidget);
-      await tester.ensureVisible(restorePassField);
-      await settle();
-      await tester.enterText(restorePassField, 'WrongPass#99');
+
+      final tamperedChecksum = jsonDecode(validEnvelope) as Map<String, dynamic>;
+      (tamperedChecksum['header'] as Map<String, dynamic>)['checksum_sha256'] =
+          '0' * 64;
+      await tester.enterText(
+        restorePayloadField,
+        jsonEncode(tamperedChecksum),
+      );
       FocusManager.instance.primaryFocus?.unfocus();
+      await settle();
       await tester.ensureVisible(restoreButton);
       await settle();
       await tester.tap(restoreButton);
       await settle();
-      await tester.tap(find.text('Quarantine & Restore'));
-
-      final expectedFinder = find.textContaining(
-        EncryptionBackupService.authenticationFailureMessage,
-      );
-      await tester.pump();
-      final stopwatch = Stopwatch()..start();
-      while (expectedFinder.evaluate().isEmpty) {
-        if (stopwatch.elapsed > const Duration(seconds: 90)) {
-          break;
-        }
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 5)),
-        );
-        await tester.pump(const Duration(milliseconds: 20));
-      }
-      if (expectedFinder.evaluate().isEmpty) {
-        fail(
-          'Timed out waiting for authentication failure SnackBar after '
-          '${stopwatch.elapsed.inSeconds}s '
-          '(isRestoreInProgress=${manager.isRestoreInProgress}, '
-          'lastBackupResult=${manager.lastBackupResult?.failureKind}: '
-          '${manager.lastBackupResult?.message}).',
-        );
-      }
-      await settle();
-      expect(expectedFinder, findsOneWidget);
+      expect(find.text('Quarantine & Restore Backup?'), findsNothing);
+      expect(find.textContaining('Integrity check failed'), findsWidgets);
 
       ScaffoldMessenger.of(tester.element(find.byType(BackupView)))
           .clearSnackBars();

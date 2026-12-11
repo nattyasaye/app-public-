@@ -468,7 +468,7 @@ class _DaywellThemeShowcaseState extends State<DaywellThemeShowcase> {
             DaywellStatusBanner(
               title: 'Offline Backup Ready',
               message:
-                  'Your encrypted vault can be exported locally at any time.',
+                  'Your local .daywell backup can be exported offline at any time.',
               tone: DaywellStatusTone.success,
               actionLabel: 'Inspect',
               onActionPressed: _openSampleDialog,

@@ -37,7 +37,7 @@ class SnapshotVersionInterpretation {
 }
 
 /// Shared fail-closed snapshot version interpretation and validation policy
-/// used by both DatabasePersistenceCoordinator and EncryptionBackupService.
+/// used by both DatabasePersistenceCoordinator and DaywellBackupService.
 class SnapshotVersionPolicy {
   SnapshotVersionPolicy._();
 

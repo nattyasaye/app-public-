@@ -233,8 +233,8 @@ class MoreView extends StatelessWidget {
                     value: 'SQLite (Schema v14)',
                   ),
                   const _AboutRow(
-                    label: 'Encrypted Backup',
-                    value: '.daywell (PBKDF2 / AES-GCM)',
+                    label: 'Backup Format',
+                    value: '.daywell (Unencrypted JSON + SHA-256)',
                   ),
                   const _AboutRow(
                     label: 'Civil Calendar',
@@ -462,7 +462,7 @@ class MoreView extends StatelessWidget {
                     ),
                   ),
                   subtitle: Text(
-                    'Save an encrypted backup file or restore from an earlier backup',
+                    'Save an unencrypted .daywell backup file or restore from an earlier backup',
                     style: textTheme.bodySmall?.copyWith(
                       color: semantic.textSecondary,
                     ),

@@ -348,7 +348,7 @@ void main() {
     );
 
     test(
-        'restoreFromEncryptedBackup uses quarantine swap when builder is present',
+        'restoreFromBackup uses quarantine swap when builder is present',
         () async {
       final tempDir = Directory.systemTemp.createTempSync('daywell_s416_');
       final dbFile = File(p.join(tempDir.path, 'live.sqlite'));
@@ -379,7 +379,7 @@ void main() {
         subType: AccountSubType.cash,
         openingBalanceCents: 100000,
       );
-      final backupEnvelope = await manager.exportEncryptedBackup('secret123');
+      final backupEnvelope = await manager.exportBackup();
 
       await manager.financeController.addAccount(
         name: 'Extra Cash',
@@ -389,8 +389,7 @@ void main() {
       );
       expect(manager.liquidCashCents, 150000);
 
-      final restored =
-          await manager.restoreFromEncryptedBackup(backupEnvelope, 'secret123');
+      final restored = await manager.restoreFromBackup(backupEnvelope);
       expect(restored, isTrue);
       expect(manager.liquidCashCents, 100000);
       await manager.disposeAsync().timeout(const Duration(seconds: 10));

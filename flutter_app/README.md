@@ -1,6 +1,6 @@
 # Personal Management Application (Flutter / Dart) — Version 1
 
-An offline-first, private personal management application developed with Flutter and Dart for Android (with an iOS-compatible architecture), featuring quick capture, task & project tracking, integer-based Ethiopian Birr (ETB) personal finance, dual Ethiopian-Gregorian calendar support, and passphrase-derived encrypted backup.
+An offline-first, private personal management application developed with Flutter and Dart for Android (with an iOS-compatible architecture), featuring quick capture, task & project tracking, integer-based Ethiopian Birr (ETB) personal finance, dual Ethiopian-Gregorian calendar support, and unencrypted SHA-256-verified `.daywell` backup & restore.
 
 ---
 
@@ -9,7 +9,7 @@ An offline-first, private personal management application developed with Flutter
 ```
 flutter_app/
 ├── analysis_options.yaml           # Lint and static analysis rules
-├── pubspec.yaml                    # Flutter dependencies (Drift, Riverpod, Cryptography)
+├── pubspec.yaml                    # Flutter dependencies (Drift, Riverpod, AppFlowy)
 ├── lib/
 │   ├── main.dart                   # Application entry point with Material 3 & Amharic localization
 │   ├── core/
@@ -27,8 +27,8 @@ flutter_app/
 │   │       ├── tables.dart         # Entity definitions with foreign keys and UUIDs
 │   │       └── app_database.dart   # AppDatabase class, seeding, and migration rules
 │   └── services/
-│       └── backup/                 # Passphrase-derived AES-GCM + PBKDF2 backup service
-│           └── encryption_backup_service.dart
+│       └── backup/                 # Unencrypted .daywell JSON + SHA-256 backup service
+│           └── daywell_backup_service.dart
 └── test/
     ├── ethiopian_calendar_test.dart# Calendar conversion and leap year tests
     └── financial_engine_test.dart  # Integer cents calculations and available-to-spend tests
@@ -79,17 +79,17 @@ flutter_app/
 - **Platform Interfaces**: Platform-specific services (Local notifications, Android Keystore vs iOS Keychain, Home-screen widgets) are isolated behind abstract interfaces in `lib/core/interfaces/platform_service_interfaces.dart`.
 - **Zero-Floating-Point Currency**: All financial figures are stored and calculated in integer cents (1 ETB = 100 cents), preventing decimal accumulation errors.
 - **Dual Ethiopian-Gregorian Support**: Canonical storage in UTC timestamps, with real-time conversion and dual-badge rendering (e.g., `ጥቅምት 28, 2017 (Nov 07, 2024)`).
-- **Zero-Knowledge Encrypted Backup**: Self-contained archive encrypted with AES-GCM-256 and PBKDF2 key derivation from a user passphrase.
+- **Unencrypted Portable Backup**: Self-contained unencrypted `.daywell` JSON archive with SHA-256 canonical snapshot integrity verification; legacy encrypted backups are explicitly rejected as unsupported.
 
 ---
 
 ## 4. Stage 7 Master Verification Results
 
-The automated master test suite (`src/data/runStage7Tests.ts`) ran all 14 offline-first scenarios with 100% pass rate:
+The automated master test suite (`src/data/runStage7Tests.ts`) verifies offline-first scenarios including:
 
 1. **Financial Engine**: Exact Birr-to-cents parsing, standard comma formatting, and strict available-to-spend formula (`available = recordedBalance - unpaidCommitments - savingsReserved`) with future income correctly excluded.
 2. **Dual Calendar Engine**: Enkutatash (Meskerem 1) transitions across leap/non-leap years, Pagumē 6 leap day validation (`year % 4 == 3`), 13-month bidirectional round-trip fidelity, and dual Ge'ez string formatting.
-3. **Backup & Restore**: PBKDF2 (100,000 rounds) + AES-GCM-256 envelope creation, correct passphrase decryption, wrong passphrase rejection, tampered ciphertext detection, and zero-state secondary instance equivalence.
+3. **Backup & Restore**: Unencrypted `.daywell` envelope creation, SHA-256 integrity validation, tampered payload detection, explicit legacy encrypted backup rejection, and zero-state secondary instance equivalence.
 4. **Local Search & Typography**: Multi-entity search indexing across tasks, transactions, and UTF-8 Amharic notes (e.g., "ደመወዝ", "ምርመራ").
 5. **Usability SLA**: Quick capture execution completed in &lt;1ms (well within the &lt;5s SLA).
 
@@ -98,6 +98,6 @@ The automated master test suite (`src/data/runStage7Tests.ts`) ran all 14 offlin
 ## 5. Version 1 Remaining Limitations
 
 1. **Single-User Scope**: Version 1 is strictly for a single user on a local device. No multi-tenant permissions, user invite flows, or shared accounts.
-2. **No Background Cloud Sync**: The primary database is 100% local SQLite/Room. Data backup is via manual or scheduled `.pmbackup` passphrase-encrypted exports.
+2. **No Background Cloud Sync**: The primary database is 100% local SQLite. Data backup is via manual unencrypted `.daywell` exports.
 3. **Telegram Relay Requires External Hosting**: Telegram Bot API tokens cannot be stored safely in offline client APKs. Automatic background delivery is evaluated and architectural contracts provided, but kept gated awaiting user-provided proxy infrastructure.
-4. **Passphrase Ownership**: Zero-knowledge encryption means that if the user loses their backup passphrase, neither the developer nor any automated system can decrypt the data.
+4. **Unencrypted Backup Storage Responsibility**: `.daywell` backup files are stored in plaintext JSON without passphrase encryption, so users should store exported backup files in trusted locations.

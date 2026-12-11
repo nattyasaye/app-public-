@@ -3377,10 +3377,10 @@ export default function App() {
                         <div className="flex flex-wrap items-center gap-2">
                           <label className="inline-flex items-center justify-center gap-2 min-h-[40px] px-3.5 py-2 rounded-[var(--dw-radius-md)] bg-[var(--dw-secondary-container)] text-[var(--dw-on-secondary-container)] text-xs font-semibold cursor-pointer hover:opacity-90 transition-opacity">
                             <FolderOpen className="w-4 h-4" />
-                            <span>Choose Backup File (.json)</span>
+                            <span>Choose Backup File (.json / .daywell)</span>
                             <input
                               type="file"
-                              accept=".json,.pmbackup"
+                              accept=".json,.daywell"
                               className="hidden"
                               onChange={handleImportSharedFoundation}
                             />
@@ -3471,7 +3471,7 @@ export default function App() {
                             Technical &amp; compatibility details
                           </p>
                           <p className="text-[10px] text-[var(--dw-text-muted)]">
-                            Android .daywell encryption note, canonical schema &amp; static prototype info
+                            Unencrypted .daywell &amp; canonical JSON exchange info
                           </p>
                         </div>
                         {showWebBackupTechnicalDetails ? (
@@ -3491,7 +3491,7 @@ export default function App() {
                               <DaywellStatusBadge tone="success" showIcon={false} label="Active" />
                             </div>
                             <p className="text-[11px] text-[var(--dw-text-secondary)] leading-relaxed">
-                              Web Preview exports canonical JSON (<code className="font-mono text-[10px]">schemaVersion: 5</code>, compatible with <code className="font-mono text-[10px]">v4..v9</code>) aligned with <code className="font-mono text-[10px]">shared_foundation/</code>. Encrypted <code className="font-mono text-[10px]">.daywell</code> sealing (PBKDF2 + AES-GCM-256) runs directly in Android Daywell.
+                              Web Preview exports canonical JSON (<code className="font-mono text-[10px]">schemaVersion: 5</code>, compatible with <code className="font-mono text-[10px]">v4..v9</code>) aligned with <code className="font-mono text-[10px]">shared_foundation/</code>. Android Daywell uses unencrypted <code className="font-mono text-[10px]">.daywell</code> JSON envelopes (<code className="font-mono text-[10px]">format_version: 2</code>) verified with a canonical SHA-256 checksum; older PBKDF2/AES-GCM encrypted backups are rejected.
                             </p>
                           </div>
 

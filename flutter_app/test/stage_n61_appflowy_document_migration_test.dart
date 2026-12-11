@@ -24,7 +24,7 @@ import 'package:personal_management_app/domain/notes/note_links.dart';
 import 'package:personal_management_app/domain/notes/note_markdown_export.dart';
 import 'package:personal_management_app/domain/notes/task_notes_helpers.dart';
 import 'package:personal_management_app/domain/tasks/task_models.dart';
-import 'package:personal_management_app/services/backup/encryption_backup_service.dart';
+import 'package:personal_management_app/services/backup/daywell_backup_service.dart';
 import 'package:personal_management_app/ui/app_state.dart';
 import 'package:personal_management_app/ui/screens/notes_view.dart';
 import 'package:personal_management_app/ui/widgets/notes/appflowy_markdown_codec.dart';
@@ -838,7 +838,7 @@ SELECT id FROM notes;
           '## Summary\n\n- [x] Ethiopian ፊደል [[Reference]]',
         );
 
-        // Encrypted .daywell restore of a legacy v12 snapshot with Markdown notes
+        // Unencrypted .daywell restore of a legacy v12 snapshot with Markdown notes
         // upgrades restored Notes.content into canonical AppFlowy Document JSON.
         final legacyV12Backup = Map<String, dynamic>.from(fullSnapshot)
           ..['databaseSchemaVersion'] = 12
@@ -858,25 +858,19 @@ SELECT id FROM notes;
             },
           ];
 
-        final enc = EncryptionBackupService();
-        final envelope = await enc.encryptDatabasePayload(
+        final backupService = DaywellBackupService();
+        final envelope = await backupService.createBackupPayload(
           rawDatabaseJson: jsonEncode(legacyV12Backup),
-          passphrase: 'DaywellN61BackupPass!',
           schemaVersion: 5,
         );
-        final decrypted = jsonDecode(
-          await enc.decryptDatabasePayload(
-            encryptedEnvelopeJson: envelope,
-            passphrase: 'DaywellN61BackupPass!',
-          ),
-        ) as Map<String, dynamic>;
+        final extracted = await backupService.extractValidatedSnapshot(envelope);
 
         final targetDb = AppDatabase(NativeDatabase.memory());
         await targetDb.ensureInitialized();
         addTearDown(targetDb.close);
 
         final report = await DatabasePersistenceCoordinator(targetDb)
-            .importSnapshotDetailed(decrypted);
+            .importSnapshotDetailed(extracted);
         expect(report.diagnostics, isEmpty);
 
         final restored = await DriftNotesRepository(targetDb)

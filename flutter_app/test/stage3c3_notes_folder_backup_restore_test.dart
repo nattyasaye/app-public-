@@ -8,7 +8,7 @@ import 'package:personal_management_app/data/database/app_database.dart';
 import 'package:personal_management_app/data/database/database_persistence_coordinator.dart';
 import 'package:personal_management_app/data/repositories/notes_repository.dart';
 import 'package:personal_management_app/domain/notes/note_document_codec.dart';
-import 'package:personal_management_app/services/backup/encryption_backup_service.dart';
+import 'package:personal_management_app/services/backup/daywell_backup_service.dart';
 
 import 'support/sqlite_test_helper.dart';
 
@@ -862,7 +862,7 @@ void main() {
       expect((await targetRepo.getNoteById('n-rep'))!.folderId, 'f-s');
     });
 
-    test('17. Full .daywell encrypted backup export/import round-trip',
+    test('17. Full .daywell unencrypted backup export/import round-trip',
         () async {
       final work = await sourceRepo.createFolder(id: 'f-w', name: 'Work');
       final deep = await sourceRepo.createFolder(
@@ -894,21 +894,19 @@ void main() {
           );
 
       final exported = await sourceCoordinator.exportSnapshot();
-      final service = EncryptionBackupService();
-      final encrypted = await service.encryptDatabasePayload(
+      final service = DaywellBackupService();
+      final backupEnvelopeJson = await service.createBackupPayload(
         rawDatabaseJson: jsonEncode(exported),
-        passphrase: 'stage-3c3-strong-passphrase',
         schemaVersion: exported['schemaVersion'] as int,
       );
 
-      final envelope = EncryptionBackupService.validateAndParseEnvelope(
-        encrypted,
+      final envelope = DaywellBackupService.validateAndParseEnvelope(
+        backupEnvelopeJson,
       );
-      final decryptedJson = await service.decryptDatabasePayload(
-        encryptedEnvelopeJson: encrypted,
-        passphrase: 'stage-3c3-strong-passphrase',
+      final restoredJson = await service.restoreBackupPayload(
+        backupEnvelopeJson: backupEnvelopeJson,
       );
-      final decoded = jsonDecode(decryptedJson) as Map<String, dynamic>;
+      final decoded = jsonDecode(restoredJson) as Map<String, dynamic>;
       final prepared =
           DatabasePersistenceCoordinator.validateAndPrepareSnapshot(
         decoded,

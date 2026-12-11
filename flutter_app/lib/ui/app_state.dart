@@ -29,7 +29,7 @@ import '../domain/finance/finance_notification_engine.dart';
 import '../domain/notes/note_document_codec.dart';
 import '../domain/notifications/notification_contracts.dart';
 import '../domain/notifications/notification_models.dart';
-import '../services/backup/encryption_backup_service.dart';
+import '../services/backup/daywell_backup_service.dart';
 import '../services/notifications/local_notification_service.dart';
 import '../services/sms/android_sms_inbox_service.dart';
 
@@ -247,7 +247,7 @@ class AppStateManager extends ChangeNotifier {
   final bool _ownsSmsInboxService;
   final DateTime Function() _nowUtcProvider;
   late DatabasePersistenceCoordinator _persistenceCoordinator;
-  final EncryptionBackupService _backupService = EncryptionBackupService();
+  final DaywellBackupService _backupService = DaywellBackupService();
 
   late FinanceController financeController;
   late DailyRhythmController dailyRhythmController;
@@ -1491,13 +1491,12 @@ class AppStateManager extends ChangeNotifier {
     );
   }
 
-  /// Quarantines live DB/WAL/SHM files, opens a fresh v9 database, imports
-  /// an encrypted `.daywell` backup atomically, verifies reopened SQLite &
+  /// Quarantines live DB/WAL/SHM files, opens a fresh SQLite database, imports
+  /// an unencrypted `.daywell` backup atomically, verifies reopened SQLite &
   /// ledger invariants + controller rehydration BEFORE removing quarantine,
   /// and executes the full 8-step rollback if any restore-critical step aborts.
-  Future<bool> restoreEncryptedBackupInRecovery({
-    required String encryptedEnvelopeJson,
-    required String passphrase,
+  Future<bool> restoreBackupInRecovery({
+    required String backupEnvelopeJson,
   }) async {
     if (_isRestoreInProgress) {
       throw const BackupValidationException(
@@ -1507,44 +1506,30 @@ class AppStateManager extends ChangeNotifier {
     }
     _isRestoreInProgress = true;
     try {
-      return await _restoreEncryptedBackupInRecoveryInternal(
-        encryptedEnvelopeJson: encryptedEnvelopeJson,
-        passphrase: passphrase,
+      return await _restoreBackupInRecoveryInternal(
+        backupEnvelopeJson: backupEnvelopeJson,
       );
     } finally {
       _isRestoreInProgress = false;
     }
   }
 
-  Future<bool> _restoreEncryptedBackupInRecoveryInternal({
-    required String encryptedEnvelopeJson,
-    required String passphrase,
+  Future<bool> _restoreBackupInRecoveryInternal({
+    required String backupEnvelopeJson,
   }) async {
     _lastBackupResult = null;
     final ValidatedBackupEnvelope validatedEnvelope;
-    final String decryptedJson;
     final Map<String, dynamic> decoded;
     final PreparedSnapshotImport prepared;
     try {
-      validatedEnvelope = EncryptionBackupService.validateAndParseEnvelope(
-        encryptedEnvelopeJson,
+      validatedEnvelope = DaywellBackupService.validateAndParseEnvelope(
+        backupEnvelopeJson,
       );
-      decryptedJson = await _backupService.decryptDatabasePayload(
-        encryptedEnvelopeJson: encryptedEnvelopeJson,
-        passphrase: passphrase,
-      );
-      final dynamic parsed = jsonDecode(decryptedJson);
-      if (parsed is! Map<String, dynamic>) {
-        throw const BackupValidationException(
-          BackupFailureKind.invalidPayload,
-          'Decrypted backup payload is not a JSON map.',
-        );
-      }
       prepared = DatabasePersistenceCoordinator.validateAndPrepareSnapshot(
-        parsed,
+        validatedEnvelope.snapshot,
         expectedHeaderVersion: validatedEnvelope.schemaVersion,
       );
-      decoded = parsed;
+      decoded = validatedEnvelope.snapshot;
     } catch (e) {
       final classified = _classifyError(e);
       _lastBackupResult = BackupRestoreResult.failure(
@@ -1560,6 +1545,10 @@ class AppStateManager extends ChangeNotifier {
     if (wasInitializedBeforeRestore) {
       await flushPendingNotesEdits();
     }
+
+    try {
+      await inboxController.disposeAsync().timeout(const Duration(seconds: 3));
+    } catch (_) {}
 
     if (!_dbClosed) {
       await _closeDbSafely();
@@ -1742,9 +1731,8 @@ class AppStateManager extends ChangeNotifier {
   }
 
   /// Non-throwing recovery restore variant returning structured failure details.
-  Future<BackupRestoreResult> restoreEncryptedBackupInRecoveryDetailed({
-    required String encryptedEnvelopeJson,
-    required String passphrase,
+  Future<BackupRestoreResult> restoreBackupInRecoveryDetailed({
+    required String backupEnvelopeJson,
   }) async {
     if (_isRestoreInProgress) {
       return const BackupRestoreResult.failure(
@@ -1753,9 +1741,8 @@ class AppStateManager extends ChangeNotifier {
       );
     }
     try {
-      await restoreEncryptedBackupInRecovery(
-        encryptedEnvelopeJson: encryptedEnvelopeJson,
-        passphrase: passphrase,
+      await restoreBackupInRecovery(
+        backupEnvelopeJson: backupEnvelopeJson,
       );
       return _lastBackupResult ??
           const BackupRestoreResult.success(
@@ -2374,7 +2361,9 @@ class AppStateManager extends ChangeNotifier {
     return purged;
   }
 
-  Future<String> exportEncryptedBackup(String passphrase) async {
+  /// Serializes the full SQLite database snapshot directly into an unencrypted
+  /// `.daywell` backup envelope with a verified SHA-256 checksum.
+  Future<String> exportBackup() async {
     final flushed = await flushPendingNotesEdits();
     if (!flushed) {
       throw const BackupValidationException(
@@ -2386,18 +2375,16 @@ class AppStateManager extends ChangeNotifier {
     final rawJson = jsonEncode(stateMap);
     final exchangeSchemaVersion = (stateMap['schemaVersion'] as int?) ??
         DatabasePersistenceCoordinator.canonicalExchangeSchemaVersion;
-    return _backupService.encryptDatabasePayload(
+    return _backupService.createBackupPayload(
       rawDatabaseJson: rawJson,
-      passphrase: passphrase,
       schemaVersion: exchangeSchemaVersion,
     );
   }
 
-  /// Validates, decrypts, and restores an encrypted `.daywell` backup,
+  /// Validates and restores an unencrypted `.daywell` backup,
   /// returning structured failure diagnostics on rejection.
-  Future<BackupRestoreResult> restoreFromEncryptedBackupDetailed(
-    String encryptedEnvelopeJson,
-    String passphrase,
+  Future<BackupRestoreResult> restoreFromBackupDetailed(
+    String backupEnvelopeJson,
   ) async {
     if (_isRestoreInProgress) {
       return const BackupRestoreResult.failure(
@@ -2406,32 +2393,17 @@ class AppStateManager extends ChangeNotifier {
       );
     }
     if (_canRebuildDatabase) {
-      return await restoreEncryptedBackupInRecoveryDetailed(
-        encryptedEnvelopeJson: encryptedEnvelopeJson,
-        passphrase: passphrase,
+      return await restoreBackupInRecoveryDetailed(
+        backupEnvelopeJson: backupEnvelopeJson,
       );
     }
     _isRestoreInProgress = true;
     _lastBackupResult = null;
     try {
-      final validatedEnvelope =
-          EncryptionBackupService.validateAndParseEnvelope(
-        encryptedEnvelopeJson,
+      final validatedEnvelope = DaywellBackupService.validateAndParseEnvelope(
+        backupEnvelopeJson,
       );
-      final decryptedJson = await _backupService.decryptDatabasePayload(
-        encryptedEnvelopeJson: encryptedEnvelopeJson,
-        passphrase: passphrase,
-      );
-      final dynamic decoded = jsonDecode(decryptedJson);
-      if (decoded is! Map<String, dynamic>) {
-        const failure = BackupRestoreResult.failure(
-          BackupFailureKind.invalidPayload,
-          'Decrypted backup payload must be a JSON object.',
-        );
-        _lastBackupResult = failure;
-        notifyListeners();
-        return failure;
-      }
+      final decoded = validatedEnvelope.snapshot;
       final prepared =
           DatabasePersistenceCoordinator.validateAndPrepareSnapshot(
         decoded,
@@ -2476,14 +2448,10 @@ class AppStateManager extends ChangeNotifier {
     }
   }
 
-  Future<bool> restoreFromEncryptedBackup(
-    String encryptedEnvelopeJson,
-    String passphrase,
+  Future<bool> restoreFromBackup(
+    String backupEnvelopeJson,
   ) async {
-    final result = await restoreFromEncryptedBackupDetailed(
-      encryptedEnvelopeJson,
-      passphrase,
-    );
+    final result = await restoreFromBackupDetailed(backupEnvelopeJson);
     return result.success;
   }
 }

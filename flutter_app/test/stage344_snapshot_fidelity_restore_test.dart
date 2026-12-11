@@ -13,7 +13,7 @@ import 'package:personal_management_app/data/database/raw_database_recovery_expo
 import 'package:personal_management_app/data/database/v6_ledger_migrator.dart';
 import 'package:personal_management_app/data/database/v7_ledger_hardener.dart';
 import 'package:personal_management_app/data/repositories/finance_repository.dart';
-import 'package:personal_management_app/services/backup/encryption_backup_service.dart';
+import 'package:personal_management_app/services/backup/daywell_backup_service.dart';
 import 'package:personal_management_app/ui/app_state.dart';
 
 import 'support/sqlite_test_helper.dart';
@@ -1043,27 +1043,22 @@ void main() {
               },
             ],
           );
-          final backupService = EncryptionBackupService();
-          final brokenEnvelope = await backupService.encryptDatabasePayload(
+          final backupService = DaywellBackupService();
+          final brokenEnvelope = await backupService.createBackupPayload(
             rawDatabaseJson: jsonEncode(brokenFkSnap),
-            passphrase: 'Pass#344',
             schemaVersion: 7,
           );
 
-          // 1 & 2. Encrypted restore & recovery reject before quarantine
-          final r1 = await manager.restoreEncryptedBackupInRecoveryDetailed(
-            encryptedEnvelopeJson: brokenEnvelope,
-            passphrase: 'Pass#344',
+          // 1 & 2. Unencrypted restore & recovery reject before quarantine
+          final r1 = await manager.restoreBackupInRecoveryDetailed(
+            backupEnvelopeJson: brokenEnvelope,
           );
           expect(r1.success, isFalse);
           expect(r1.failureKind, BackupFailureKind.invalidPayload);
           expect(quarantineDir.existsSync(), isFalse);
           expect(manager.liquidCashCents, 440000);
 
-          final r2 = await manager.restoreFromEncryptedBackupDetailed(
-            brokenEnvelope,
-            'Pass#344',
-          );
+          final r2 = await manager.restoreFromBackupDetailed(brokenEnvelope);
           expect(r2.success, isFalse);
           expect(r2.failureKind, BackupFailureKind.invalidPayload);
           expect(quarantineDir.existsSync(), isFalse);
@@ -1094,15 +1089,11 @@ void main() {
               },
             ],
           );
-          final warnEnvelope = await backupService.encryptDatabasePayload(
+          final warnEnvelope = await backupService.createBackupPayload(
             rawDatabaseJson: jsonEncode(warnSnap),
-            passphrase: 'Pass#344',
             schemaVersion: 7,
           );
-          final okWarn = await manager.restoreFromEncryptedBackupDetailed(
-            warnEnvelope,
-            'Pass#344',
-          );
+          final okWarn = await manager.restoreFromBackupDetailed(warnEnvelope);
           expect(okWarn.success, isTrue);
           expect(okWarn.warnings, isNotEmpty);
           expect(
@@ -1151,10 +1142,9 @@ void main() {
           expect(manager.liquidCashCents, 750000);
 
           final targetSnap = _baseV7Snapshot(openingBalanceCents: 12000);
-          final backupService = EncryptionBackupService();
-          final validEnvelope = await backupService.encryptDatabasePayload(
+          final backupService = DaywellBackupService();
+          final validEnvelope = await backupService.createBackupPayload(
             rawDatabaseJson: jsonEncode(targetSnap),
-            passphrase: 'Pass#344',
             schemaVersion: 7,
           );
 
@@ -1166,9 +1156,8 @@ void main() {
             );
           };
 
-          final res = await manager.restoreEncryptedBackupInRecoveryDetailed(
-            encryptedEnvelopeJson: validEnvelope,
-            passphrase: 'Pass#344',
+          final res = await manager.restoreBackupInRecoveryDetailed(
+            backupEnvelopeJson: validEnvelope,
           );
           expect(res.success, isFalse);
           expect(res.failureKind, BackupFailureKind.databaseImportFailure);
@@ -1229,10 +1218,9 @@ void main() {
           expect(manager.isInitialized, isFalse);
           expect(manager.startupFailure?.isCorruption, isTrue);
 
-          final backupService = EncryptionBackupService();
-          final validEnvelope = await backupService.encryptDatabasePayload(
+          final backupService = DaywellBackupService();
+          final validEnvelope = await backupService.createBackupPayload(
             rawDatabaseJson: jsonEncode(_baseV7Snapshot()),
-            passphrase: 'Pass#344',
             schemaVersion: 7,
           );
           manager.preQuarantineDeleteHookForTesting = () async {
@@ -1242,9 +1230,8 @@ void main() {
             );
           };
 
-          final res = await manager.restoreEncryptedBackupInRecoveryDetailed(
-            encryptedEnvelopeJson: validEnvelope,
-            passphrase: 'Pass#344',
+          final res = await manager.restoreBackupInRecoveryDetailed(
+            backupEnvelopeJson: validEnvelope,
           );
           expect(res.success, isFalse);
           expect(manager.isInitialized, isFalse);
@@ -1296,16 +1283,14 @@ void main() {
               },
             ],
           );
-          final backupService = EncryptionBackupService();
-          final envelope = await backupService.encryptDatabasePayload(
+          final backupService = DaywellBackupService();
+          final envelope = await backupService.createBackupPayload(
             rawDatabaseJson: jsonEncode(dueCommitmentSnap),
-            passphrase: 'Pass#344',
             schemaVersion: 7,
           );
 
-          final res = await manager.restoreEncryptedBackupInRecoveryDetailed(
-            encryptedEnvelopeJson: envelope,
-            passphrase: 'Pass#344',
+          final res = await manager.restoreBackupInRecoveryDetailed(
+            backupEnvelopeJson: envelope,
           );
           expect(res.success, isTrue);
           expect(manager.isInitialized, isTrue);
@@ -1365,16 +1350,13 @@ void main() {
               },
             ],
           );
-          final envelope =
-              await EncryptionBackupService().encryptDatabasePayload(
+          final envelope = await DaywellBackupService().createBackupPayload(
             rawDatabaseJson: jsonEncode(snap),
-            passphrase: 'Pass#3441',
             schemaVersion: 8,
           );
 
-          final res = await manager.restoreEncryptedBackupInRecoveryDetailed(
-            encryptedEnvelopeJson: envelope,
-            passphrase: 'Pass#3441',
+          final res = await manager.restoreBackupInRecoveryDetailed(
+            backupEnvelopeJson: envelope,
           );
           expect(res.success, isTrue);
           expect(manager.isInitialized, isTrue);
@@ -1430,17 +1412,13 @@ void main() {
           manager.preQuarantineDeleteHookForTesting = () => gate.future;
 
           final snap = _baseV7Snapshot(schemaVersion: 8);
-          final envelope =
-              await EncryptionBackupService().encryptDatabasePayload(
+          final envelope = await DaywellBackupService().createBackupPayload(
             rawDatabaseJson: jsonEncode(snap),
-            passphrase: 'Pass#3441',
             schemaVersion: 8,
           );
 
-          final firstRestoreFuture =
-              manager.restoreEncryptedBackupInRecoveryDetailed(
-            encryptedEnvelopeJson: envelope,
-            passphrase: 'Pass#3441',
+          final firstRestoreFuture = manager.restoreBackupInRecoveryDetailed(
+            backupEnvelopeJson: envelope,
           );
 
           // Wait until first restore enters in-flight state
@@ -1448,10 +1426,8 @@ void main() {
             await Future<void>.delayed(const Duration(milliseconds: 5));
           }
 
-          final concurrentRecovery =
-              await manager.restoreEncryptedBackupInRecoveryDetailed(
-            encryptedEnvelopeJson: envelope,
-            passphrase: 'Pass#3441',
+          final concurrentRecovery = await manager.restoreBackupInRecoveryDetailed(
+            backupEnvelopeJson: envelope,
           );
           expect(concurrentRecovery.success, isFalse);
           expect(
@@ -1466,10 +1442,7 @@ void main() {
           expect(concurrentCanonical.message, contains('already in progress'));
 
           final concurrentBackup =
-              await manager.restoreFromEncryptedBackupDetailed(
-            envelope,
-            'Pass#3441',
-          );
+              await manager.restoreFromBackupDetailed(envelope);
           expect(concurrentBackup.success, isFalse);
           expect(concurrentBackup.message, contains('already in progress'));
 

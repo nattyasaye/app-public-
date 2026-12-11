@@ -1,5 +1,5 @@
 /**
- * Pure domain contract types for offline encrypted backup payloads.
+ * Pure domain contract types for offline unencrypted .daywell backup payloads.
  * Decoupled from browser-specific storage implementations in src/data/.
  */
 
@@ -154,10 +154,9 @@ export interface LocalDatabaseState {
 }
 
 export type BackupFailureKind =
-  | 'authentication_failure'
+  | 'unsupported_encrypted_backup'
   | 'invalid_backup_header'
   | 'unsupported_format_version'
-  | 'unsupported_kdf'
   | 'unsupported_future_schema'
   | 'invalid_snapshot_version'
   | 'invalid_payload'

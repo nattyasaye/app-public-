@@ -1,10 +1,10 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:cryptography/cryptography.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import '../../core/crypto/sha256_digest.dart';
 import '../../core/date/shared_date.dart';
 import '../../core/interfaces/platform_service_interfaces.dart';
 import '../../domain/finance/double_entry_engine.dart';
@@ -286,7 +286,7 @@ class RawDatabaseRecoveryExporter {
         message: error.message,
         userGuidance: 'The local SQLite database file appears damaged. '
             'Export a cold raw backup first, then restore from your '
-            'encrypted .daywell backup.',
+            '.daywell backup.',
         attemptCount: attemptCount,
         timestampUtcIso: nowIso,
         fileInventory: fileInventory,
@@ -307,7 +307,7 @@ class RawDatabaseRecoveryExporter {
         message: error.toString(),
         userGuidance: 'SQLite reported file corruption. Blind retries are '
             'disabled to prevent further damage. Export a raw backup, then '
-            'restore an encrypted .daywell backup.',
+            'restore a .daywell backup.',
         attemptCount: attemptCount,
         timestampUtcIso: nowIso,
         fileInventory: fileInventory,
@@ -416,10 +416,8 @@ class RawDatabaseRecoveryExporter {
   }
 
   Future<String> computeFileSha256(File file) async {
-    final sha256 = Sha256();
     final bytes = await file.readAsBytes();
-    final digest = await sha256.hash(bytes);
-    return digest.bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+    return Sha256Digest.bytesHex(bytes);
   }
 
   /// Cold-copies `.sqlite`, `-wal`, `-shm`, and failure diagnostics to

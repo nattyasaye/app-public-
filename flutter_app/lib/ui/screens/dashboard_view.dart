@@ -204,9 +204,9 @@ class _DashboardViewState extends State<DashboardView> {
             onPressed: widget.onOpenQuickCapture,
           ),
           DaywellIconButton(
-            icon: Icons.shield_outlined,
-            tooltip: 'Encrypted Backup',
-            semanticLabel: 'Open Encrypted Backup',
+            icon: Icons.backup_outlined,
+            tooltip: 'Backup & Restore',
+            semanticLabel: 'Open Backup and Restore',
             onPressed: widget.onOpenBackup != null ? _goToBackup : null,
           ),
           if (widget.onOpenMore != null)

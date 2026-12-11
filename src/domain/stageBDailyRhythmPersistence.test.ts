@@ -429,8 +429,11 @@ describe('STAGE B: DAILY RHYTHM PERSISTENCE & BACKUP/RESTORE (WEB & CROSS-PLATFO
     assert.match(policy, /supportedDatabaseSchemaVersion = 17;/);
     assert.match(policy, /maxSupportedDatabaseSchemaVersion = 17;/);
 
-    const enc = readRepoFile('flutter_app/lib/services/backup/encryption_backup_service.dart');
-    assert.match(enc, /maxSupportedDatabaseSchemaVersion = 17;/);
+    const backupSvc = readRepoFile('flutter_app/lib/services/backup/daywell_backup_service.dart');
+    assert.match(
+      backupSvc,
+      /maxSupportedDatabaseSchemaVersion =\s*(?:17|SnapshotVersionPolicy\.maxSupportedDatabaseSchemaVersion);/
+    );
 
     const coord = readRepoFile('flutter_app/lib/data/database/database_persistence_coordinator.dart');
     assert.match(coord, /'dailyRhythmDays':\s*dailyRhythmDays/);

@@ -9,7 +9,7 @@ import 'package:personal_management_app/core/interfaces/platform_service_interfa
 import 'package:personal_management_app/data/database/app_database.dart';
 import 'package:personal_management_app/data/database/database_persistence_coordinator.dart';
 import 'package:personal_management_app/data/repositories/tasks_repository.dart';
-import 'package:personal_management_app/services/backup/encryption_backup_service.dart';
+import 'package:personal_management_app/services/backup/daywell_backup_service.dart';
 
 import 'support/sqlite_test_helper.dart';
 
@@ -101,7 +101,7 @@ void main() {
     );
 
     test(
-      '3. Full v15 snapshot + .daywell encrypted backup export declares databaseSchemaVersion 15 and restores all v10 Task fields & DailyPlanningEntries losslessly',
+      '3. Full v15 snapshot + .daywell unencrypted backup export declares databaseSchemaVersion 17 and restores all v10 Task fields & DailyPlanningEntries losslessly',
       () async {
         final sourceDb = AppDatabase(NativeDatabase.memory());
         await sourceDb.ensureInitialized();
@@ -159,25 +159,22 @@ void main() {
         expect(exported['snapshotFormatVersion'], 2);
         expect(exported['databaseSchemaVersion'], 17);
 
-        // Encrypt & decrypt through EncryptionBackupService (.daywell)
-        final backupService = EncryptionBackupService();
-        final envelope = await backupService.encryptDatabasePayload(
+        // Export & validate through DaywellBackupService (.daywell)
+        final backupService = DaywellBackupService();
+        final envelope = await backupService.createBackupPayload(
           rawDatabaseJson: jsonEncode(exported),
-          passphrase: 'StrongPass#Stage02C',
           schemaVersion: exported['schemaVersion'] as int,
         );
-        final decryptedJson = await backupService.decryptDatabasePayload(
-          encryptedEnvelopeJson: envelope,
-          passphrase: 'StrongPass#Stage02C',
+        final restoredMap = await backupService.extractValidatedSnapshot(
+          envelope,
         );
-        final decryptedMap = jsonDecode(decryptedJson) as Map<String, dynamic>;
 
         final targetDb = AppDatabase(NativeDatabase.memory());
         await targetDb.ensureInitialized();
         addTearDown(targetDb.close);
 
         final report = await DatabasePersistenceCoordinator(targetDb)
-            .importSnapshotDetailed(decryptedMap);
+            .importSnapshotDetailed(restoredMap);
         expect(report.diagnostics, isEmpty);
         expect(report.restoredRecordCounts['tasks'], 1);
         expect(report.restoredRecordCounts['dailyPlanningEntries'], 1);

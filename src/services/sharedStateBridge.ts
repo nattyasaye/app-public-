@@ -74,6 +74,12 @@ import {
 } from '../domain/financeV7Engine';
 import { EthiopiaClock, LocalDateTime, SharedDateFormatter } from '../domain/date';
 import { BackupFailureKind, BackupValidationError } from '../domain/backupTypes';
+import {
+  isLegacyEncryptedEnvelope,
+  isUnencryptedBackupEnvelope,
+  UNSUPPORTED_ENCRYPTED_BACKUP_MESSAGE,
+  validateUnencryptedEnvelopeSync,
+} from '../domain/backupEnvelope';
 import { normalizeDailyRhythmTimeline } from '../domain/dailyRhythm';
 import { normalizeNoteLinkPair } from '../domain/noteHelpers';
 import {
@@ -2359,6 +2365,29 @@ export class SharedStateBridge {
     return this.requireIntMin(record, field, ctx, min);
   }
 
+  private static unwrapEnvelopeOrSnapshot(rawParsed: unknown): unknown {
+    if (isLegacyEncryptedEnvelope(rawParsed)) {
+      throw new BackupValidationError(
+        'unsupported_encrypted_backup',
+        UNSUPPORTED_ENCRYPTED_BACKUP_MESSAGE
+      );
+    }
+    if (isUnencryptedBackupEnvelope(rawParsed)) {
+      const validated = validateUnencryptedEnvelopeSync(rawParsed, {
+        enforceWebLocalSchemaV3: false,
+      });
+      const versionInfo = interpretSnapshotVersions(validated.snapshot);
+      if (validated.envelope.header.schema_version !== versionInfo.schemaVersion) {
+        throw new BackupValidationError(
+          'invalid_snapshot_version',
+          `Backup header schema_version (${validated.envelope.header.schema_version}) does not match snapshot schemaVersion (${versionInfo.schemaVersion}).`
+        );
+      }
+      return validated.snapshot;
+    }
+    return rawParsed;
+  }
+
   private static validateIncomingSnapshot(raw: unknown): {
     record: Record<string, any>;
     schemaVersion: number;
@@ -2367,14 +2396,15 @@ export class SharedStateBridge {
     financeSchemaVersion: number;
     usesModernFinanceV7Rules: boolean;
   } {
-    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    const unwrapped = this.unwrapEnvelopeOrSnapshot(raw);
+    if (!unwrapped || typeof unwrapped !== 'object' || Array.isArray(unwrapped)) {
       throw new BackupValidationError(
         'invalid_payload',
         'Snapshot payload must be a JSON object.'
       );
     }
 
-    const record = raw as Record<string, any>;
+    const record = unwrapped as Record<string, any>;
     const versionInfo = interpretSnapshotVersions(record);
 
     if (!Array.isArray(record.accounts) || !Array.isArray(record.transactions)) {
@@ -4631,14 +4661,19 @@ export class SharedStateBridge {
         };
       }
 
-      if (!rawParsed || typeof rawParsed !== 'object' || Array.isArray(rawParsed)) {
+      const unwrappedParsed = this.unwrapEnvelopeOrSnapshot(rawParsed);
+      if (
+        !unwrappedParsed ||
+        typeof unwrappedParsed !== 'object' ||
+        Array.isArray(unwrappedParsed)
+      ) {
         throw new BackupValidationError(
           'invalid_payload',
           'Finance-only snapshot payload must be a JSON object.'
         );
       }
 
-      const record = rawParsed as Record<string, any>;
+      const record = unwrappedParsed as Record<string, any>;
       if (record.financeOnly !== true) {
         throw new BackupValidationError(
           'invalid_payload',

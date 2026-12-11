@@ -177,7 +177,7 @@ void main() {
       );
 
       testWidgets(
-        '12. Encrypted .daywell backup & canonical snapshot export flush pending Notes edits before reading SQLite',
+        '12. Unencrypted .daywell backup & canonical snapshot export flush pending Notes edits before reading SQLite',
         (WidgetTester tester) async {
           final tempDir =
               Directory.systemTemp.createTempSync('daywell_n64_backup_');
@@ -241,7 +241,7 @@ void main() {
           await flushCrossZoneDrift(tester);
 
           // Edit without waiting 600ms debounce, then immediately export
-          // canonical snapshot & encrypted .daywell backup.
+          // canonical snapshot & unencrypted .daywell backup.
           await replaceAppFlowyBody(
             tester,
             'Fresh unsaved edit captured in backup',
@@ -259,14 +259,14 @@ void main() {
 
           await replaceAppFlowyBody(
             tester,
-            'Fresh edit #2 in encrypted .daywell',
+            'Fresh edit #2 in unencrypted .daywell',
           );
-          final encrypted = await tester.runAsync(
-            () => state.exportEncryptedBackup('StrongBackupPass#123'),
+          final backupEnvelope = await tester.runAsync(
+            () => state.exportBackup(),
           );
-          expect(encrypted, isNotNull);
+          expect(backupEnvelope, isNotNull);
 
-          // Verify inside fresh in-memory DB that the encrypted backup holds
+          // Verify inside fresh in-memory DB that the unencrypted backup holds
           // Fresh edit #2.
           final verifySetup = await tester.runAsync(() async {
             final verifyDb = AppDatabase(NativeDatabase.memory());
@@ -280,9 +280,8 @@ void main() {
               notificationService: NoOpTestNotificationService(),
             );
             await verifyState.initialize();
-            final res = await verifyState.restoreFromEncryptedBackupDetailed(
-              encrypted!,
-              'StrongBackupPass#123',
+            final res = await verifyState.restoreFromBackupDetailed(
+              backupEnvelope!,
             );
             return (verifyState: verifyState, res: res);
           });
@@ -293,7 +292,7 @@ void main() {
               verifyState.notesController.state.findById(note.id);
           expect(
             NoteDocumentCodec.toPlainText(restoredNote!.content),
-            equals('Fresh edit #2 in encrypted .daywell'),
+            equals('Fresh edit #2 in unencrypted .daywell'),
           );
           expect(tester.takeException(), isNull);
 
@@ -355,7 +354,7 @@ void main() {
             );
           });
           final backupA = await tester.runAsync(
-            () => state.exportEncryptedBackup('SecretRestore#2026'),
+            () => state.exportBackup(),
           );
 
           // Mutate live DB to v2 and add note-local-only.
@@ -402,13 +401,11 @@ void main() {
           // Run quarantine recovery restore -> rebinds DB & creates fresh
           // NotesController!
           final restoreResult = await tester.runAsync(
-            () => state.restoreFromEncryptedBackupDetailed(
-              backupA!,
-              'SecretRestore#2026',
-            ),
+            () => state.restoreFromBackupDetailed(backupA!),
           );
           expect(restoreResult!.success, isTrue);
           await settleAppFlowyUi(tester);
+          await flushCrossZoneDrift(tester);
 
           // Open editor must display restored Backup A text (NOT stale
           // pre-restore draft or v2). Scope to DaywellAppFlowyNoteEditor
@@ -438,12 +435,12 @@ void main() {
             equals('Version 1 from Backup A'),
           );
 
-          // Now create an encrypted backup without note-local-only, select
-          // note-local-only via snapshot, then restore backup missing it.
+          // Now create a backup without note-ephemeral, select
+          // note-ephemeral via snapshot, then restore backup missing it.
           final withLocal = await tester.runAsync(
             () => state.exportSnapshot(),
           );
-          // Add note-local-only via snapshot, open it, then restore backupA.
+          // Add note-ephemeral via snapshot, open it, then restore backupA.
           final mutatedMap = Map<String, dynamic>.from(withLocal!);
           mutatedMap['notes'] = [
             ...((mutatedMap['notes'] as List<dynamic>)),
@@ -466,13 +463,11 @@ void main() {
           await replaceAppFlowyBody(tester, 'Dirty edit on deleted note');
 
           final restoreRes2 = await tester.runAsync(
-            () => state.restoreFromEncryptedBackupDetailed(
-              backupA!,
-              'SecretRestore#2026',
-            ),
+            () => state.restoreFromBackupDetailed(backupA!),
           );
           expect(restoreRes2!.success, isTrue);
           await settleAppFlowyUi(tester);
+          await flushCrossZoneDrift(tester);
 
           // Deleted note cleared cleanly from wide detail pane and NOT
           // resurrected.

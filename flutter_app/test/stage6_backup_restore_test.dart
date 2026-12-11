@@ -1,47 +1,51 @@
 import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:personal_management_app/services/backup/encryption_backup_service.dart';
+import 'package:personal_management_app/core/interfaces/platform_service_interfaces.dart';
+import 'package:personal_management_app/services/backup/daywell_backup_service.dart';
 
 void main() {
-  group('Stage 6 Passphrase-Derived Encrypted Backup & Restore Tests', () {
-    late EncryptionBackupService backupService;
+  group('Stage 6 Unencrypted Backup & Restore Tests', () {
+    late DaywellBackupService backupService;
 
     setUp(() {
-      backupService = EncryptionBackupService();
+      backupService = DaywellBackupService();
     });
 
     test(
-        'Passphrase-derived AES-GCM-256 generates complete authenticated envelope',
+        'Unencrypted export generates complete v2 envelope with SHA-256 checksum',
         () async {
       const sampleDbPayload =
-          '{"version":4,"tasks":[{"id":"t1","title":"Inspect solar"}],"incomesCents":[3500000]}';
-      const passphrase = 'MySecurePassphrase!2026';
+          '{"schemaVersion":5,"tasks":[{"id":"t1","title":"Inspect solar"}],"incomesCents":[3500000]}';
 
-      final encryptedEnvelope = await backupService.encryptDatabasePayload(
+      final envelopeJson = await backupService.createBackupPayload(
         rawDatabaseJson: sampleDbPayload,
-        passphrase: passphrase,
-        schemaVersion: 4,
+        schemaVersion: 5,
       );
 
-      final Map<String, dynamic> parsed = jsonDecode(encryptedEnvelope);
+      final Map<String, dynamic> parsed = jsonDecode(envelopeJson);
       expect(parsed.containsKey('header'), isTrue);
-      expect(parsed.containsKey('ciphertext_base64'), isTrue);
+      expect(parsed.containsKey('snapshot'), isTrue);
+      expect(parsed.containsKey('ciphertext_base64'), isFalse);
 
       final header = parsed['header'] as Map<String, dynamic>;
-      expect(header['format'], 'personal_mgmt_encrypted_backup');
-      expect(header['kdf'], 'PBKDF2-HMAC-SHA256');
-      expect(header['iterations'], 100000);
-      expect(header['salt_base64'], isNotEmpty);
-      expect(header['nonce_base64'], isNotEmpty);
-      expect(header['mac_base64'], isNotEmpty);
-      expect(header['checksum_sha256'], isNotEmpty);
+      expect(header['format'], DaywellBackupService.supportedFormat);
+      expect(
+        header['format_version'],
+        DaywellBackupService.supportedFormatVersion,
+      );
+      expect(header['schema_version'], 5);
+      expect(header['checksum_sha256'], hasLength(64));
+      expect(header.containsKey('kdf'), isFalse);
+      expect(header.containsKey('salt_base64'), isFalse);
+      expect(header.containsKey('nonce_base64'), isFalse);
+      expect(header.containsKey('mac_base64'), isFalse);
     });
 
     test(
-        'Decryption with correct passphrase restores identical plaintext and verifies SHA-256',
+        'Unencrypted restore returns matching plaintext JSON and verifies SHA-256',
         () async {
       final sampleDatabase = {
-        'version': 4,
+        'schemaVersion': 5,
         'tasks': [
           {
             'id': 'task-101',
@@ -66,82 +70,109 @@ void main() {
         ],
       };
       final rawJson = jsonEncode(sampleDatabase);
-      const passphrase = 'PassphraseForRestoration#77';
 
-      final encryptedEnvelope = await backupService.encryptDatabasePayload(
+      final envelopeJson = await backupService.createBackupPayload(
         rawDatabaseJson: rawJson,
-        passphrase: passphrase,
-        schemaVersion: 4,
+        schemaVersion: 5,
       );
 
-      final decryptedJson = await backupService.decryptDatabasePayload(
-        encryptedEnvelopeJson: encryptedEnvelope,
-        passphrase: passphrase,
+      final restoredJson = await backupService.restoreBackupPayload(
+        backupEnvelopeJson: envelopeJson,
       );
 
-      expect(decryptedJson, rawJson);
-
-      final restoredMap = jsonDecode(decryptedJson) as Map<String, dynamic>;
-      expect(restoredMap['version'], 4);
+      final restoredMap = jsonDecode(restoredJson) as Map<String, dynamic>;
+      expect(restoredMap['schemaVersion'], 5);
       expect(restoredMap['tasks'], isNotEmpty);
       expect(restoredMap['transactions'], isNotEmpty);
       expect(restoredMap['notes'][0]['title'], 'የዕለት ማስታወሻ');
     });
 
-    test('Decryption fails when an incorrect passphrase is supplied', () async {
-      const samplePayload = '{"database":"active_user_data"}';
-      const correctPassphrase = 'CorrectPassword123';
-      const wrongPassphrase = 'WrongPassword456';
+    test(
+        'Explicitly rejects obsolete PBKDF2/AES-GCM encrypted backups with unsupportedEncryptedBackup',
+        () async {
+      final legacyEncrypted = jsonEncode({
+        'header': {
+          'format': DaywellBackupService.legacyEncryptedFormat,
+          'format_version': 1,
+          'app_version': '1.0.2+3',
+          'schema_version': 5,
+          'created_at_utc': '2026-11-01T00:00:00.000Z',
+          'kdf': 'PBKDF2-HMAC-SHA256',
+          'iterations': 100000,
+          'salt_base64': base64Encode(List<int>.filled(16, 1)),
+          'nonce_base64': base64Encode(List<int>.filled(12, 2)),
+          'mac_base64': base64Encode(List<int>.filled(16, 3)),
+          'checksum_sha256': 'a' * 64,
+        },
+        'ciphertext_base64': base64Encode([1, 2, 3, 4]),
+      });
 
-      final encrypted = await backupService.encryptDatabasePayload(
-        rawDatabaseJson: samplePayload,
-        passphrase: correctPassphrase,
-        schemaVersion: 4,
-      );
-
-      expect(
-        () async => await backupService.decryptDatabasePayload(
-          encryptedEnvelopeJson: encrypted,
-          passphrase: wrongPassphrase,
+      await expectLater(
+        () async => backupService.restoreBackupPayload(
+          backupEnvelopeJson: legacyEncrypted,
         ),
-        throwsA(anything),
+        throwsA(
+          isA<BackupValidationException>().having(
+            (e) => e.kind,
+            'kind',
+            BackupFailureKind.unsupportedEncryptedBackup,
+          ),
+        ),
       );
     });
 
     test(
-        'Tampering with ciphertext or authentication tag triggers integrity failure',
+        'Tampering with snapshot data or SHA-256 checksum triggers integrityFailure',
         () async {
-      const samplePayload = '{"secret_records":[{"amount":50000}]}';
-      const passphrase = 'TamperVerificationSecret';
+      const samplePayload =
+          '{"schemaVersion":5,"accounts":[],"transactions":[{"id":"tx-1","amountCents":50000}]}';
 
-      final encryptedJson = await backupService.encryptDatabasePayload(
+      final envelopeJson = await backupService.createBackupPayload(
         rawDatabaseJson: samplePayload,
-        passphrase: passphrase,
-        schemaVersion: 4,
+        schemaVersion: 5,
       );
 
-      final Map<String, dynamic> envelope = jsonDecode(encryptedJson);
-      // Tamper with the base64 ciphertext
-      final validCipher = envelope['ciphertext_base64'] as String;
-      final tamperedCipher =
-          '${validCipher.substring(0, validCipher.length - 4)}AAAA';
-      envelope['ciphertext_base64'] = tamperedCipher;
+      final Map<String, dynamic> tamperedSnapshot = jsonDecode(envelopeJson);
+      ((tamperedSnapshot['snapshot'] as Map<String, dynamic>)['transactions']
+              as List)
+          .cast<Map<String, dynamic>>()[0]['amountCents'] = 999999;
 
-      expect(
-        () async => await backupService.decryptDatabasePayload(
-          encryptedEnvelopeJson: jsonEncode(envelope),
-          passphrase: passphrase,
+      await expectLater(
+        () async => backupService.restoreBackupPayload(
+          backupEnvelopeJson: jsonEncode(tamperedSnapshot),
         ),
-        throwsA(anything),
+        throwsA(
+          isA<BackupValidationException>().having(
+            (e) => e.kind,
+            'kind',
+            BackupFailureKind.integrityFailure,
+          ),
+        ),
+      );
+
+      final Map<String, dynamic> tamperedHeader = jsonDecode(envelopeJson);
+      (tamperedHeader['header'] as Map<String, dynamic>)['checksum_sha256'] =
+          '0' * 64;
+
+      await expectLater(
+        () async => backupService.restoreBackupPayload(
+          backupEnvelopeJson: jsonEncode(tamperedHeader),
+        ),
+        throwsA(
+          isA<BackupValidationException>().having(
+            (e) => e.kind,
+            'kind',
+            BackupFailureKind.integrityFailure,
+          ),
+        ),
       );
     });
 
     test(
         'Multi-device full restore equivalence test on clean secondary instance',
         () async {
-      // Primary device database state
       final primaryDeviceState = {
-        'version': 4,
+        'schemaVersion': 5,
         'inboxCount': 3,
         'recordedBalanceCents': 4370000,
         'tasks': [
@@ -154,14 +185,11 @@ void main() {
           {'id': 'c-1', 'amountCents': 800000, 'isPaid': false}
         ],
       };
-      final serializedPrimary = jsonEncode(primaryDeviceState);
-      const crossDevicePassphrase = 'CrossDeviceSyncKey_2026';
 
       // 1. Export from Primary Device
-      final backupEnvelope = await backupService.encryptDatabasePayload(
-        rawDatabaseJson: serializedPrimary,
-        passphrase: crossDevicePassphrase,
-        schemaVersion: 4,
+      final backupEnvelope = await backupService.createBackupPayload(
+        rawDatabaseJson: jsonEncode(primaryDeviceState),
+        schemaVersion: 5,
       );
 
       // 2. Simulate Secondary Device starting with zero data
@@ -169,16 +197,20 @@ void main() {
       expect(cleanSecondaryState.isEmpty, isTrue);
 
       // 3. Restore on Secondary Device
-      final restoredPayload = await backupService.decryptDatabasePayload(
-        encryptedEnvelopeJson: backupEnvelope,
-        passphrase: crossDevicePassphrase,
+      final restoredPayload = await backupService.restoreBackupPayload(
+        backupEnvelopeJson: backupEnvelope,
       );
       final restoredMap = jsonDecode(restoredPayload) as Map<String, dynamic>;
 
       // 4. Validate exact equivalence
-      expect(restoredMap['version'], primaryDeviceState['version']);
-      expect(restoredMap['recordedBalanceCents'],
-          primaryDeviceState['recordedBalanceCents']);
+      expect(
+        restoredMap['schemaVersion'],
+        primaryDeviceState['schemaVersion'],
+      );
+      expect(
+        restoredMap['recordedBalanceCents'],
+        primaryDeviceState['recordedBalanceCents'],
+      );
       expect(restoredMap['tasks'], primaryDeviceState['tasks']);
       expect(restoredMap['commitments'], primaryDeviceState['commitments']);
       expect(restoredMap['notes'], primaryDeviceState['notes']);

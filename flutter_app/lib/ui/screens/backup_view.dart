@@ -12,7 +12,7 @@ import '../../core/interfaces/platform_service_interfaces.dart';
 import '../../core/shared_foundation.dart';
 import '../../core/shared_foundation_bridge.dart';
 import '../../core/theme/daywell_theme.dart';
-import '../../services/backup/encryption_backup_service.dart';
+import '../../services/backup/daywell_backup_service.dart';
 import '../app_state.dart';
 import '../widgets/shared_ui_widgets.dart';
 
@@ -31,13 +31,9 @@ class BackupView extends StatefulWidget {
 }
 
 class _BackupViewState extends State<BackupView> {
-  final _passphraseController = TextEditingController();
   final _restorePayloadController = TextEditingController();
-  final _restorePassphraseController = TextEditingController();
   final _canonicalJsonController = TextEditingController();
 
-  bool _obscureExport = true;
-  bool _obscureRestore = true;
   bool _isProcessing = false;
   String? _activeOperationLabel;
   String? _exportedPayload;
@@ -50,7 +46,7 @@ class _BackupViewState extends State<BackupView> {
   String? _statusMessage;
 
   ValidatedBackupEnvelope? _inspectedEnvelope;
-  bool _restorePayloadHasInvalidDraft = false;
+  BackupValidationException? _restoreDraftError;
 
   @override
   void initState() {
@@ -61,9 +57,7 @@ class _BackupViewState extends State<BackupView> {
   @override
   void dispose() {
     _restorePayloadController.removeListener(_inspectRestorePayloadDraft);
-    _passphraseController.dispose();
     _restorePayloadController.dispose();
-    _restorePassphraseController.dispose();
     _canonicalJsonController.dispose();
     super.dispose();
   }
@@ -71,25 +65,25 @@ class _BackupViewState extends State<BackupView> {
   void _inspectRestorePayloadDraft() {
     final raw = _restorePayloadController.text.trim();
     if (raw.isEmpty) {
-      if (_inspectedEnvelope != null || _restorePayloadHasInvalidDraft) {
+      if (_inspectedEnvelope != null || _restoreDraftError != null) {
         setState(() {
           _inspectedEnvelope = null;
-          _restorePayloadHasInvalidDraft = false;
+          _restoreDraftError = null;
         });
       }
       return;
     }
 
     try {
-      final envelope = EncryptionBackupService.validateAndParseEnvelope(raw);
+      final envelope = DaywellBackupService.validateAndParseEnvelope(raw);
       setState(() {
         _inspectedEnvelope = envelope;
-        _restorePayloadHasInvalidDraft = false;
+        _restoreDraftError = null;
       });
-    } on BackupValidationException {
+    } on BackupValidationException catch (e) {
       setState(() {
         _inspectedEnvelope = null;
-        _restorePayloadHasInvalidDraft = true;
+        _restoreDraftError = e;
       });
     }
   }
@@ -208,24 +202,16 @@ class _BackupViewState extends State<BackupView> {
   }
 
   Future<void> _handleExport() async {
-    final pass = _passphraseController.text.trim();
-    if (pass.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please enter a secret passphrase')),
-      );
-      return;
-    }
-
     setState(() {
       _isProcessing = true;
-      _activeOperationLabel = 'Encrypting local database (.daywell)...';
+      _activeOperationLabel = 'Exporting local database (.daywell)...';
     });
     try {
-      final encrypted = await widget.state.exportEncryptedBackup(pass);
+      final payload = await widget.state.exportBackup();
       if (!mounted) return;
       final dateStamp = CalendarDate.today().toIsoString();
       setState(() {
-        _exportedPayload = encrypted;
+        _exportedPayload = payload;
         _exportedFilename = 'daywell_backup_$dateStamp.daywell';
         _showTechnicalEnvelopePreview = false;
         _isProcessing = false;
@@ -233,12 +219,12 @@ class _BackupViewState extends State<BackupView> {
       });
       _setInlineStatus(
         DaywellStatusTone.success,
-        'Encrypted backup ready',
-        'Save or share $_exportedFilename and keep your passphrase somewhere safe.',
+        'Backup ready',
+        'Save or share $_exportedFilename in a location you control.',
       );
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Encrypted backup generated (AES-GCM-256)!'),
+          content: Text('Unencrypted .daywell backup generated!'),
         ),
       );
     } catch (e) {
@@ -250,7 +236,7 @@ class _BackupViewState extends State<BackupView> {
       _setInlineStatus(
         DaywellStatusTone.error,
         'Backup creation failed',
-        'Could not generate encrypted backup. Your local data was not changed.',
+        'Could not generate backup. Your local data was not changed.',
       );
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Export failed: $e')),
@@ -281,7 +267,7 @@ class _BackupViewState extends State<BackupView> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text(
-            'File share unavailable here — encrypted backup copied to clipboard.',
+            'File share unavailable here — backup copied to clipboard.',
           ),
         ),
       );
@@ -306,12 +292,11 @@ class _BackupViewState extends State<BackupView> {
 
   Future<void> _handleRestore() async {
     final payload = _restorePayloadController.text.trim();
-    final pass = _restorePassphraseController.text.trim();
 
-    if (payload.isEmpty || pass.isEmpty) {
+    if (payload.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Enter both encrypted backup payload and passphrase'),
+          content: Text('Paste a .daywell backup payload to restore'),
         ),
       );
       return;
@@ -319,13 +304,14 @@ class _BackupViewState extends State<BackupView> {
 
     final ValidatedBackupEnvelope parsedEnvelope;
     try {
-      parsedEnvelope =
-          EncryptionBackupService.validateAndParseEnvelope(payload);
+      parsedEnvelope = DaywellBackupService.validateAndParseEnvelope(payload);
     } on BackupValidationException catch (e) {
       _setInlineStatus(
         DaywellStatusTone.error,
-        'Backup file could not be accepted',
-        'Existing data on this phone was preserved.',
+        e.kind == BackupFailureKind.unsupportedEncryptedBackup
+            ? 'Encrypted backup format no longer supported'
+            : 'Backup file could not be accepted',
+        '${e.message} Existing data on this phone was preserved.',
       );
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -342,7 +328,7 @@ class _BackupViewState extends State<BackupView> {
       context,
       title: 'Quarantine & Restore Backup?',
       message:
-          'This replaces your current local data with the backup from Daywell ${parsedEnvelope.appVersion} (schema v${parsedEnvelope.schemaVersion}).\n\nYour current database files are quarantined safely first — if decryption or verification fails, your previous data is restored automatically.',
+          'This replaces your current local data with the backup from Daywell ${parsedEnvelope.appVersion} (schema v${parsedEnvelope.schemaVersion}).\n\nYour current database files are quarantined safely first — if validation or restore fails, your previous data is restored automatically.',
       confirmLabel: 'Quarantine & Restore',
       cancelLabel: 'Cancel',
     );
@@ -350,11 +336,9 @@ class _BackupViewState extends State<BackupView> {
 
     setState(() {
       _isProcessing = true;
-      _activeOperationLabel =
-          'Decrypting, verifying, and restoring database...';
+      _activeOperationLabel = 'Validating and restoring database...';
     });
-    final result =
-        await widget.state.restoreFromEncryptedBackupDetailed(payload, pass);
+    final result = await widget.state.restoreFromBackupDetailed(payload);
     if (!mounted) return;
     setState(() {
       _isProcessing = false;
@@ -363,7 +347,6 @@ class _BackupViewState extends State<BackupView> {
 
     if (result.success) {
       _restorePayloadController.clear();
-      _restorePassphraseController.clear();
       final warningSuffix = result.warnings.isNotEmpty
           ? ' (${result.warnings.length} non-fatal warning(s))'
           : '';
@@ -382,8 +365,10 @@ class _BackupViewState extends State<BackupView> {
     } else {
       _setInlineStatus(
         DaywellStatusTone.error,
-        'Could not unlock or verify backup',
-        'Check your passphrase and backup text. Your previous database was restored safely.',
+        result.failureKind == BackupFailureKind.unsupportedEncryptedBackup
+            ? 'Encrypted backup format no longer supported'
+            : 'Could not verify or restore backup',
+        '${result.message ?? 'Verification failed.'} Your previous database was restored safely.',
       );
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -620,7 +605,7 @@ class _BackupViewState extends State<BackupView> {
 
               const SizedBox(height: SharedDesignTokens.spacingLg),
 
-              // 2. Create Encrypted Backup (.daywell)
+              // 2. Create Unencrypted Backup (.daywell)
               const DaywellSectionHeader(title: 'Create a backup'),
               const SizedBox(height: SharedDesignTokens.spacingSm),
               DaywellCard(
@@ -630,35 +615,15 @@ class _BackupViewState extends State<BackupView> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Export an encrypted .daywell backup protected by a passphrase you choose. Keep both the backup and your passphrase somewhere safe — Daywell never stores your passphrase.',
+                      'Export a full unencrypted .daywell backup of your local workspace with SHA-256 integrity verification. Store this file somewhere safe, as anyone with access to the file can read its contents.',
                       style: textTheme.bodySmall?.copyWith(
                         color: semantic.textSecondary,
                       ),
                     ),
                     const SizedBox(height: SharedDesignTokens.spacingCompact),
-                    DaywellTextField(
-                      controller: _passphraseController,
-                      label: 'Master Passphrase',
-                      isRequired: true,
-                      hintText: 'Choose a secret passphrase',
-                      obscureText: _obscureExport,
-                      suffixIcon: IconButton(
-                        icon: Icon(
-                          _obscureExport
-                              ? Icons.visibility_outlined
-                              : Icons.visibility_off_outlined,
-                        ),
-                        tooltip: _obscureExport
-                            ? 'Show passphrase'
-                            : 'Hide passphrase',
-                        onPressed: () =>
-                            setState(() => _obscureExport = !_obscureExport),
-                      ),
-                    ),
-                    const SizedBox(height: SharedDesignTokens.spacingCompact),
                     DaywellButton(
-                      label: 'Generate Encrypted Backup',
-                      leadingIcon: Icons.lock_outline,
+                      label: 'Generate .daywell Backup',
+                      leadingIcon: Icons.save_alt_rounded,
                       variant: DaywellButtonVariant.primary,
                       fullWidth: true,
                       isLoading: _isProcessing,
@@ -692,7 +657,7 @@ class _BackupViewState extends State<BackupView> {
                                 ),
                                 Expanded(
                                   child: Text(
-                                    'Backup ready (${_exportedFilename ?? 'encrypted .daywell'})',
+                                    'Backup ready (${_exportedFilename ?? '.daywell'})',
                                     style: textTheme.labelLarge?.copyWith(
                                       fontWeight: FontWeight.w700,
                                     ),
@@ -702,7 +667,7 @@ class _BackupViewState extends State<BackupView> {
                             ),
                             const SizedBox(height: 4),
                             Text(
-                              'Save this file to Downloads, another folder, or copy the encrypted text to store safely.',
+                              'Save this unencrypted .daywell file to Downloads, another folder, or copy the backup text.',
                               style: textTheme.bodySmall?.copyWith(
                                 color: semantic.textSecondary,
                               ),
@@ -781,7 +746,7 @@ class _BackupViewState extends State<BackupView> {
 
               const SizedBox(height: SharedDesignTokens.spacingLg),
 
-              // 3. Restore from Encrypted Backup (.daywell)
+              // 3. Restore from Unencrypted Backup (.daywell)
               const DaywellSectionHeader(title: 'Restore from a backup'),
               const SizedBox(height: SharedDesignTokens.spacingSm),
               DaywellCard(
@@ -791,7 +756,7 @@ class _BackupViewState extends State<BackupView> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Restoring replaces your current phone data after moving existing files to safe quarantine. If decryption or verification fails, your previous data stays untouched.',
+                      'Restoring replaces your current phone data after moving existing files to safe quarantine. If integrity checks or restore fail, your previous data stays untouched. Legacy encrypted backups are not restorable.',
                       style: textTheme.bodySmall?.copyWith(
                         color: semantic.textSecondary,
                       ),
@@ -802,7 +767,7 @@ class _BackupViewState extends State<BackupView> {
                       children: [
                         Expanded(
                           child: Text(
-                            'Encrypted Backup (.daywell)',
+                            'Backup Archive (.daywell)',
                             style: textTheme.labelMedium?.copyWith(
                               color: semantic.textSecondary,
                             ),
@@ -822,7 +787,7 @@ class _BackupViewState extends State<BackupView> {
                     const SizedBox(height: SharedDesignTokens.spacingXs),
                     DaywellTextField(
                       controller: _restorePayloadController,
-                      hintText: 'Paste Encrypted Backup JSON',
+                      hintText: 'Paste .daywell Backup JSON',
                       maxLines: 3,
                     ),
                     if (_inspectedEnvelope != null) ...[
@@ -831,40 +796,34 @@ class _BackupViewState extends State<BackupView> {
                         tone: DaywellStatusTone.info,
                         title: 'Valid .daywell backup detected',
                         message:
-                            'Daywell ${_inspectedEnvelope!.appVersion} · Schema v${_inspectedEnvelope!.schemaVersion} · Ready to unlock with passphrase.',
+                            'Daywell ${_inspectedEnvelope!.appVersion} · Schema v${_inspectedEnvelope!.schemaVersion} · Ready to restore.',
                       ),
-                    ] else if (_restorePayloadHasInvalidDraft) ...[
+                    ] else if (_restoreDraftError != null) ...[
                       const SizedBox(height: SharedDesignTokens.spacingSm),
-                      const DaywellStatusBanner(
-                        tone: DaywellStatusTone.warning,
-                        title: 'Backup needs attention',
-                        message:
-                            'This text is not recognized as a compatible .daywell backup yet.',
+                      DaywellStatusBanner(
+                        tone: _restoreDraftError!.kind ==
+                                    BackupFailureKind
+                                        .unsupportedEncryptedBackup ||
+                                _restoreDraftError!.kind ==
+                                    BackupFailureKind.integrityFailure
+                            ? DaywellStatusTone.error
+                            : DaywellStatusTone.warning,
+                        title: _restoreDraftError!.kind ==
+                                BackupFailureKind.unsupportedEncryptedBackup
+                            ? 'Encrypted backup no longer supported'
+                            : 'Backup needs attention',
+                        message: _restoreDraftError!.kind ==
+                                    BackupFailureKind
+                                        .unsupportedEncryptedBackup ||
+                                _restoreDraftError!.kind ==
+                                    BackupFailureKind.integrityFailure
+                            ? _restoreDraftError!.message
+                            : 'This text is not recognized as a compatible unencrypted .daywell backup yet.',
                       ),
                     ],
                     const SizedBox(height: SharedDesignTokens.spacingCompact),
-                    DaywellTextField(
-                      controller: _restorePassphraseController,
-                      label: 'Passphrase',
-                      isRequired: true,
-                      hintText: 'Enter backup passphrase',
-                      obscureText: _obscureRestore,
-                      suffixIcon: IconButton(
-                        icon: Icon(
-                          _obscureRestore
-                              ? Icons.visibility_outlined
-                              : Icons.visibility_off_outlined,
-                        ),
-                        tooltip: _obscureRestore
-                            ? 'Show passphrase'
-                            : 'Hide passphrase',
-                        onPressed: () =>
-                            setState(() => _obscureRestore = !_obscureRestore),
-                      ),
-                    ),
-                    const SizedBox(height: SharedDesignTokens.spacingCompact),
                     DaywellButton(
-                      label: 'Decrypt & Restore State',
+                      label: 'Verify & Restore Backup',
                       leadingIcon: Icons.restore_rounded,
                       variant: DaywellButtonVariant.primary,
                       fullWidth: true,
@@ -915,7 +874,7 @@ class _BackupViewState extends State<BackupView> {
                                     ),
                                   ),
                                   Text(
-                                    'Move unencrypted JSON snapshots with Web Preview or inspect security specs',
+                                    'Move JSON snapshots with Web Preview or inspect backup format specs',
                                     style: textTheme.bodySmall?.copyWith(
                                       color: semantic.textMuted,
                                     ),
@@ -938,7 +897,7 @@ class _BackupViewState extends State<BackupView> {
                       Divider(height: 1, color: semantic.divider),
                       const SizedBox(height: SharedDesignTokens.spacingCompact),
                       Text(
-                        'Security specification: PBKDF2-HMAC-SHA256 (100,000 iterations), AES-GCM-256 encryption, SHA-256 payload digest, atomic quarantine swap, SQLite v14.',
+                        'Backup specification: Unencrypted .daywell JSON envelope (format v2), SHA-256 payload integrity checksum, atomic quarantine swap, SQLite local store.',
                         style: DaywellTypography.caption(
                           color: semantic.textSecondary,
                         ),

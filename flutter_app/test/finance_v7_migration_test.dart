@@ -5,11 +5,12 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:personal_management_app/core/date/shared_date.dart';
+import 'package:personal_management_app/core/interfaces/platform_service_interfaces.dart';
 import 'package:personal_management_app/data/database/app_database.dart';
 import 'package:personal_management_app/data/database/database_persistence_coordinator.dart';
 import 'package:personal_management_app/data/database/raw_database_recovery_exporter.dart';
 import 'package:personal_management_app/data/repositories/finance_repository.dart';
-import 'package:personal_management_app/services/backup/encryption_backup_service.dart';
+import 'package:personal_management_app/services/backup/daywell_backup_service.dart';
 import 'package:personal_management_app/ui/app_state.dart';
 
 import 'support/sqlite_test_helper.dart';
@@ -751,7 +752,7 @@ void main() {
           ..createSync();
         final dbFile = File(p.join(docsDir.path, 'personal_management.sqlite'));
 
-        // Seed a valid backup encrypted payload first
+        // Seed a valid unencrypted .daywell backup payload first
         final seedDb = AppDatabase(NativeDatabase(dbFile));
         await seedDb.ensureInitialized();
         final seedRepo = DriftFinanceRepository(seedDb);
@@ -768,10 +769,8 @@ void main() {
         final snapMap =
             await DatabasePersistenceCoordinator(seedDb).exportSnapshot();
         final snapJson = jsonEncode(snapMap);
-        final encryptedEnvelope =
-            await EncryptionBackupService().encryptDatabasePayload(
+        final backupEnvelope = await DaywellBackupService().createBackupPayload(
           rawDatabaseJson: snapJson,
-          passphrase: 'recover-password',
           schemaVersion: snapMap['schemaVersion'] as int,
         );
         await seedDb.close();
@@ -826,20 +825,55 @@ void main() {
         );
         expect(File(bundle.manifestPath).existsSync(), isTrue);
 
-        // Wrong passphrase fails BEFORE touching/deleting quarantined data
+        // Legacy encrypted .daywell and tampered SHA-256 fail BEFORE touching/deleting quarantined data
+        final legacyEncryptedEnvelope = jsonEncode(<String, dynamic>{
+          'header': <String, dynamic>{
+            'format': DaywellBackupService.legacyEncryptedFormat,
+            'format_version': 1,
+            'kdf': 'PBKDF2-HMAC-SHA256',
+            'iterations': 120000,
+            'salt_base64': 'AAAA',
+            'nonce_base64': 'BBBB',
+            'mac_base64': 'CCCC',
+          },
+          'ciphertext_base64': 'DDDD',
+        });
         await expectLater(
-          manager.restoreEncryptedBackupInRecovery(
-            encryptedEnvelopeJson: encryptedEnvelope,
-            passphrase: 'wrong-passphrase',
+          manager.restoreBackupInRecovery(
+            backupEnvelopeJson: legacyEncryptedEnvelope,
           ),
-          throwsA(anything),
+          throwsA(
+            isA<BackupValidationException>().having(
+              (e) => e.kind,
+              'kind',
+              BackupFailureKind.unsupportedEncryptedBackup,
+            ),
+          ),
         );
         expect(manager.isInitialized, isFalse);
 
+        final tamperedEnvelopeMap =
+            jsonDecode(backupEnvelope) as Map<String, dynamic>;
+        (tamperedEnvelopeMap['header']
+            as Map<String, dynamic>)['checksum_sha256'] = '0' * 64;
+        await expectLater(
+          manager.restoreBackupInRecovery(
+            backupEnvelopeJson: jsonEncode(tamperedEnvelopeMap),
+          ),
+          throwsA(
+            isA<BackupValidationException>().having(
+              (e) => e.kind,
+              'kind',
+              BackupFailureKind.integrityFailure,
+            ),
+          ),
+        );
+        expect(manager.isInitialized, isFalse);
+        expect(await exporter.readFailureDiagnostic(), isNotNull);
+
         // Valid restore quarantines corrupt files, restores v7 DB, clears diagnostics
-        final ok = await manager.restoreEncryptedBackupInRecovery(
-          encryptedEnvelopeJson: encryptedEnvelope,
-          passphrase: 'recover-password',
+        final ok = await manager.restoreBackupInRecovery(
+          backupEnvelopeJson: backupEnvelope,
         );
         expect(ok, isTrue);
         expect(manager.isInitialized, isTrue);

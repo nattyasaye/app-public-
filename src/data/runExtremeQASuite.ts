@@ -26,10 +26,11 @@ import {
   jdnToEthiopian
 } from '../domain/ethiopianCalendar.ts';
 import { 
-  encryptDatabaseBackup, 
-  decryptDatabaseBackup, 
-  computeSha256 
-} from '../domain/backupCrypto.ts';
+  BackupValidationError,
+  createDatabaseBackup, 
+  restoreDatabaseBackup,
+  LEGACY_ENCRYPTED_BACKUP_FORMAT
+} from '../domain/backupEnvelope.ts';
 import { 
   DEFAULT_CATEGORIES, 
   LocalDatabaseState, 
@@ -150,7 +151,7 @@ export async function executeExtremeQASuite(): Promise<{
   await assertSafety(
     'Memory & CPU',
     'MEM-01',
-    'Event loop latency during heavy cryptographic key derivation',
+    'Event loop latency during unencrypted .daywell serialization and SHA-256 hashing',
     async () => {
       const state: LocalDatabaseState = {
         version: 3,
@@ -174,10 +175,10 @@ export async function executeExtremeQASuite(): Promise<{
         lastSavedUtc: new Date().toISOString(),
       };
       const t0 = performance.now();
-      const envelope = await encryptDatabaseBackup(state, 'TestPassword#2026');
+      await createDatabaseBackup(state);
       const elapsed = performance.now() - t0;
-      if (elapsed > 2000) throw new Error(`PBKDF2 derivation exceeded 2000ms: took ${elapsed}ms`);
-      return { metric: `${Math.round(elapsed)}ms`, details: 'PBKDF2 100k rounds completed under budget without thread starvation' };
+      if (elapsed > 500) throw new Error(`Backup serialization exceeded 500ms: took ${elapsed}ms`);
+      return { metric: `${Math.round(elapsed)}ms`, details: 'Unencrypted JSON + SHA-256 backup serialization completed without thread blocking' };
     }
   );
 
@@ -223,7 +224,7 @@ export async function executeExtremeQASuite(): Promise<{
       // Attempt to restore invalid payload
       let failed = false;
       try {
-        await decryptDatabaseBackup('invalid-envelope-bytes', 'any-passphrase');
+        await restoreDatabaseBackup('invalid-envelope-bytes');
       } catch {
         failed = true;
       }
@@ -355,12 +356,12 @@ export async function executeExtremeQASuite(): Promise<{
     }
   );
 
-  // DOMAIN 7: CRYPTOGRAPHIC BACKUP INTEGRITY
-  console.log('\n▶ Domain 7: Cryptographic Backup Integrity & Tamper Rejection');
+  // DOMAIN 7: UNENCRYPTED BACKUP INTEGRITY & LEGACY ENCRYPTED REJECTION
+  console.log('\n▶ Domain 7: Unencrypted .daywell Integrity & Legacy Encrypted Rejection');
   await assertSafety(
-    'Crypto Backup',
+    'Backup Integrity',
     'CRY-01',
-    'Tampered ciphertext or MAC tag rejected with cryptographic exception',
+    'Tampered snapshot rejected by SHA-256 checksum and legacy encrypted backups rejected explicitly',
     async () => {
       const state: LocalDatabaseState = {
         version: 3,
@@ -368,7 +369,7 @@ export async function executeExtremeQASuite(): Promise<{
         goals: [],
         projects: [],
         milestones: [],
-        tasks: [{ id: 't1', title: 'Secret Task', status: 'in_progress', priority: 'high', createdAtUtc: new Date().toISOString(), updatedAtUtc: new Date().toISOString() }],
+        tasks: [{ id: 't1', title: 'Primary Task', status: 'in_progress', priority: 'high', createdAtUtc: new Date().toISOString(), updatedAtUtc: new Date().toISOString() }],
         categories: DEFAULT_CATEGORIES,
         transactions: [],
         commitments: [],
@@ -383,18 +384,45 @@ export async function executeExtremeQASuite(): Promise<{
         budgetPeriod: 'current_month',
         lastSavedUtc: new Date().toISOString(),
       };
-      const validEnvelope = await encryptDatabaseBackup(state, 'Passphrase123#');
+      const validEnvelope = await createDatabaseBackup(state);
       const parsed = JSON.parse(validEnvelope);
-      // Tamper ciphertext
-      parsed.ciphertext_base64 = parsed.ciphertext_base64.slice(0, -4) + 'ZZZZ';
-      let rejected = false;
+      parsed.snapshot.tasks[0].title = 'Tampered Task';
+      let tamperRejected = false;
       try {
-        await decryptDatabaseBackup(JSON.stringify(parsed), 'Passphrase123#');
-      } catch {
-        rejected = true;
+        await restoreDatabaseBackup(JSON.stringify(parsed));
+      } catch (err) {
+        tamperRejected =
+          err instanceof BackupValidationError &&
+          err.kind === 'integrity_failure';
       }
-      if (!rejected) throw new Error('Tampered ciphertext was decrypted without error!');
-      return { metric: 'Cryptographically Rejected', details: 'AES-GCM authentication tag detected corrupted bytes and aborted restore' };
+      if (!tamperRejected) throw new Error('Tampered snapshot was restored without integrity error!');
+
+      let legacyRejected = false;
+      try {
+        await restoreDatabaseBackup(
+          JSON.stringify({
+            header: {
+              format: LEGACY_ENCRYPTED_BACKUP_FORMAT,
+              format_version: 1,
+              schema_version: 3,
+              kdf: 'PBKDF2-HMAC-SHA256',
+              iterations: 100000,
+              salt_base64: 'AAAAAAAAAAAAAAAAAAAAAA==',
+              nonce_base64: 'AAAAAAAAAAAAAAAA',
+              mac_base64: 'AAAAAAAAAAAAAAAAAAAAAA==',
+              checksum_sha256: 'a'.repeat(64),
+            },
+            ciphertext_base64: 'AAAA',
+          })
+        );
+      } catch (err) {
+        legacyRejected =
+          err instanceof BackupValidationError &&
+          err.kind === 'unsupported_encrypted_backup';
+      }
+      if (!legacyRejected) throw new Error('Legacy encrypted backup was not rejected!');
+
+      return { metric: 'SHA-256 Verified & Legacy Rejected', details: 'Checksum mismatch and obsolete encrypted backups rejected fail-closed' };
     }
   );
 

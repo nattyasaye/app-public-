@@ -7,6 +7,13 @@ import {
   SharedInboxItem,
   SharedProject,
 } from './sharedFoundation';
+import {
+  canonicalJsonEncode,
+  LEGACY_ENCRYPTED_BACKUP_FORMAT,
+  UNENCRYPTED_BACKUP_FORMAT,
+  UNSUPPORTED_ENCRYPTED_BACKUP_MESSAGE,
+} from './backupEnvelope';
+import { sha256HexSync } from './financeSms';
 import { SharedStateBridge } from '../services/sharedStateBridge';
 
 function withMockBrowserStorage(fn: (store: Map<string, string>) => void): void {
@@ -2355,6 +2362,83 @@ describe('Governance Stage 3.4.5: SharedStateBridge Compatibility & Round-Trip F
       (globalThis as any).window = prevWindow;
       (globalThis as any).localStorage = prevLocalStorage;
     }
+  });
+
+  it('9. Unwraps unencrypted .daywell envelopes with SHA-256 check and rejects legacy encrypted backups fail-closed', () => {
+    withMockBrowserStorage((store) => {
+      const seedRes = SharedStateBridge.importFromAndroidJson(
+        JSON.stringify({
+          schemaVersion: 5,
+          accounts: [
+            { id: 'acc-cash', name: 'Cash', type: 'asset', currencyCode: 'ETB', openingBalanceCents: 10000 },
+          ],
+          transactions: [],
+          notes: [
+            { id: 'n-1', title: 'Backup Note', content: 'Plaintext JSON note', category: 'personal', createdAt: '2026-11-10T00:00:00.000Z' },
+          ],
+        })
+      );
+      assert.strictEqual(seedRes.success, true, seedRes.error);
+
+      const snapshotObj = JSON.parse(SharedStateBridge.exportToAndroidJson());
+      snapshotObj.notes = [
+        { id: 'n-env', title: 'Envelope Note', content: 'Restored via .daywell', category: 'personal', createdAt: '2026-11-11T00:00:00.000Z' },
+      ];
+      const envelope = {
+        header: {
+          format: UNENCRYPTED_BACKUP_FORMAT,
+          format_version: 2,
+          app_version: '1.0.2+3',
+          schema_version: 5,
+          created_at_utc: '2026-11-11T08:00:00.000Z',
+          checksum_sha256: sha256HexSync(canonicalJsonEncode(snapshotObj)),
+        },
+        snapshot: snapshotObj,
+      };
+      const envelopeJson = JSON.stringify(envelope);
+
+      const preview = SharedStateBridge.inspectSnapshotPreview(envelopeJson);
+      assert.strictEqual(preview.valid, true, preview.error);
+      assert.strictEqual(preview.summary?.counts.notes, 1);
+
+      const importRes = SharedStateBridge.importFromAndroidJson(envelopeJson);
+      assert.strictEqual(importRes.success, true, importRes.error);
+      assert.strictEqual(importRes.state?.notes[0].title, 'Envelope Note');
+
+      // Tampered snapshot fails checksum check without mutating localStorage
+      const baseline = new Map(store);
+      const tamperedEnvelope = structuredClone(envelope);
+      tamperedEnvelope.snapshot.notes[0].title = 'Tampered Note';
+      const tamperedRes = SharedStateBridge.importFromAndroidJson(JSON.stringify(tamperedEnvelope));
+      assert.strictEqual(tamperedRes.success, false);
+      assert.strictEqual(tamperedRes.errorKind, 'integrity_failure');
+      assert.deepStrictEqual(Array.from(store.entries()), Array.from(baseline.entries()));
+
+      // Legacy encrypted PBKDF2/AES-GCM envelope rejected fail-closed
+      const legacyEncrypted = JSON.stringify({
+        header: {
+          format: LEGACY_ENCRYPTED_BACKUP_FORMAT,
+          format_version: 1,
+          schema_version: 5,
+          kdf: 'PBKDF2-HMAC-SHA256',
+          iterations: 100000,
+          salt_base64: 'AAAAAAAAAAAAAAAAAAAAAA==',
+          nonce_base64: 'AAAAAAAAAAAAAAAA',
+          mac_base64: 'AAAAAAAAAAAAAAAAAAAAAA==',
+          checksum_sha256: 'a'.repeat(64),
+        },
+        ciphertext_base64: 'AAAA',
+      });
+      const legacyPreview = SharedStateBridge.inspectSnapshotPreview(legacyEncrypted);
+      assert.strictEqual(legacyPreview.valid, false);
+      assert.strictEqual(legacyPreview.errorKind, 'unsupported_encrypted_backup');
+      assert.strictEqual(legacyPreview.error, UNSUPPORTED_ENCRYPTED_BACKUP_MESSAGE);
+
+      const legacyImport = SharedStateBridge.importFromAndroidJson(legacyEncrypted);
+      assert.strictEqual(legacyImport.success, false);
+      assert.strictEqual(legacyImport.errorKind, 'unsupported_encrypted_backup');
+      assert.deepStrictEqual(Array.from(store.entries()), Array.from(baseline.entries()));
+    });
   });
 });
 

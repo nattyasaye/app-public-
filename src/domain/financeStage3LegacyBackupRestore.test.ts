@@ -45,10 +45,10 @@ import {
 import { SYSTEM_CONTROL_ACCOUNT_IDS } from './sharedFoundation';
 import { SharedStateBridge } from '../services/sharedStateBridge';
 import {
-  decryptDatabaseBackup,
-  encryptDatabaseBackup,
+  createDatabaseBackup,
   LocalDatabaseState,
-} from './backupCrypto';
+  restoreDatabaseBackup,
+} from './backupEnvelope';
 import { FinanceOverviewTab } from '../components/finance/FinanceOverviewTab';
 import { FinanceTransactionsTab } from '../components/finance/FinanceTransactionsTab';
 import { FinancePlanTab } from '../components/finance/FinancePlanTab';
@@ -842,10 +842,10 @@ describe('Finance Stage 3 Follow-Up — Legacy Currency Backup & Restore Verific
         budgetPeriod: 'current_month',
         lastSavedUtc: '2026-11-15T00:00:00.000Z',
       };
-      const encryptedDaywell = await encryptDatabaseBackup(localDbV3, 'DaywellLegacy#2026');
-      const decryptedDaywell = await decryptDatabaseBackup(encryptedDaywell, 'DaywellLegacy#2026');
-      assert.equal(decryptedDaywell.state.transactions[0].amountCents, 15000);
-      assert.equal(decryptedDaywell.state.transactions[0].note, 'Historical USD v3 note');
+      const backupDaywell = await createDatabaseBackup(localDbV3);
+      const restoredDaywell = await restoreDatabaseBackup(backupDaywell);
+      assert.equal(restoredDaywell.state.transactions[0].amountCents, 15000);
+      assert.equal(restoredDaywell.state.transactions[0].note, 'Historical USD v3 note');
 
       // Point 3: Wipe browser storage completely, then restore canonical full backup
       store.clear();

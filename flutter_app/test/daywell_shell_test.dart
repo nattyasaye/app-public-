@@ -709,7 +709,7 @@ void main() {
       await settleShell(tester);
       expect(shellController.currentTab, DaywellTabId.finance);
 
-      // Return to Today, tap Encrypted Backup AppBar icon -> BackupView, unwind via system back
+      // Return to Today, tap Backup & Restore AppBar icon -> BackupView, unwind via system back
       await tester.tap(
         find.descendant(
           of: find.byType(NavigationBar),
@@ -717,7 +717,7 @@ void main() {
         ),
       );
       await settleShell(tester);
-      await tester.tap(find.byTooltip('Encrypted Backup'));
+      await tester.tap(find.byTooltip('Backup & Restore'));
       await settleShell(tester);
       expect(find.byType(BackupView), findsOneWidget);
       expect(shellController.hasSecondaryRoute, isTrue);

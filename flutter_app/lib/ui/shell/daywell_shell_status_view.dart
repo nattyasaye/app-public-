@@ -12,7 +12,7 @@ class DaywellShellStatusView extends StatelessWidget {
   final DatabaseStartupFailure? startupFailure;
   final bool diagnosticFilePersisted;
   final VoidCallback? onExportRawBackup;
-  final VoidCallback? onRestoreEncryptedBackup;
+  final VoidCallback? onRestoreBackup;
   final String? recoveryNotice;
   final bool isRecoveryBusy;
 
@@ -24,7 +24,7 @@ class DaywellShellStatusView extends StatelessWidget {
     this.startupFailure,
     this.diagnosticFilePersisted = true,
     this.onExportRawBackup,
-    this.onRestoreEncryptedBackup,
+    this.onRestoreBackup,
     this.recoveryNotice,
     this.isRecoveryBusy = false,
   });
@@ -129,16 +129,14 @@ class DaywellShellStatusView extends StatelessWidget {
                             fullWidth: true,
                           ),
                         ],
-                        if (onRestoreEncryptedBackup != null) ...[
+                        if (onRestoreBackup != null) ...[
                           const SizedBox(
                             height: SharedDesignTokens.spacingSm,
                           ),
                           DaywellButton(
-                            label: 'Restore Encrypted .daywell Backup',
+                            label: 'Restore .daywell Backup',
                             leadingIcon: Icons.restore_page_outlined,
-                            onPressed: isRecoveryBusy
-                                ? null
-                                : onRestoreEncryptedBackup,
+                            onPressed: isRecoveryBusy ? null : onRestoreBackup,
                             variant: DaywellButtonVariant.secondary,
                             fullWidth: true,
                           ),

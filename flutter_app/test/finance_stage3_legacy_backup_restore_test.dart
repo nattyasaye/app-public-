@@ -11,7 +11,7 @@ import 'package:personal_management_app/data/database/app_database.dart';
 import 'package:personal_management_app/data/database/app_settings_policy.dart';
 import 'package:personal_management_app/data/database/database_persistence_coordinator.dart';
 import 'package:personal_management_app/data/repositories/finance_repository.dart';
-import 'package:personal_management_app/services/backup/encryption_backup_service.dart';
+import 'package:personal_management_app/services/backup/daywell_backup_service.dart';
 import 'package:personal_management_app/ui/screens/finance/finance_overview_tab.dart';
 import 'package:personal_management_app/ui/screens/finance/finance_transactions_tab.dart';
 
@@ -368,7 +368,7 @@ void main() {
 
   group('Stage 3 Follow-up — Legacy Currency Backup & Restore (Flutter)', () {
     test(
-      'Points 1-5: Full, encrypted .daywell, and Finance-only backup/restore preserve non-ETB and unclassified records read-only without affecting ETB balances or triggering due legacy recurring rules',
+      'Points 1-5: Full, unencrypted .daywell, and Finance-only backup/restore preserve non-ETB and unclassified records read-only without affecting ETB balances or triggering due legacy recurring rules',
       () async {
         final srcDb = AppDatabase(NativeDatabase.memory());
         await srcDb.ensureInitialized();
@@ -387,14 +387,13 @@ void main() {
           100000,
         );
 
-        // Point 1 & 2: Export canonical full snapshot, encrypted .daywell envelope, and Finance-only snapshot
+        // Point 1 & 2: Export canonical full snapshot, unencrypted .daywell envelope, and Finance-only snapshot
         final srcCoordinator = DatabasePersistenceCoordinator(srcDb);
         final fullSnapshot = await srcCoordinator.exportSnapshot();
         final financeOnlyMap = await srcCoordinator.exportFinanceOnlySnapshot();
-        final encryptedPayload =
-            await EncryptionBackupService().encryptDatabasePayload(
+        final backupService = DaywellBackupService();
+        final backupPayload = await backupService.createBackupPayload(
           rawDatabaseJson: jsonEncode(fullSnapshot),
-          passphrase: 'DaywellLegacy#2026',
           schemaVersion:
               fullSnapshot['schemaVersion'] as int? ?? srcDb.schemaVersion,
         );
@@ -417,11 +416,9 @@ void main() {
           '',
         );
 
-        // Point 3: Decrypt and restore into a brand-new clean database
-        final decryptedJson =
-            await EncryptionBackupService().decryptDatabasePayload(
-          encryptedEnvelopeJson: encryptedPayload,
-          passphrase: 'DaywellLegacy#2026',
+        // Point 3: Validate and restore into a brand-new clean database
+        final extractedSnapshot = await backupService.extractValidatedSnapshot(
+          backupPayload,
         );
         final restoredDb = AppDatabase(NativeDatabase.memory());
         await restoredDb.ensureInitialized();
@@ -432,9 +429,8 @@ void main() {
           await restoredDb.close();
         });
 
-        await DatabasePersistenceCoordinator(restoredDb).importSnapshotDetailed(
-          jsonDecode(decryptedJson) as Map<String, dynamic>,
-        );
+        await DatabasePersistenceCoordinator(restoredDb)
+            .importSnapshotDetailed(extractedSnapshot);
 
         // Regression Point: processing due recurring rules post-restore must pause legacy auto-post,
         // create ZERO entries and ZERO commitments, and leave nextOccurrenceDate untouched.

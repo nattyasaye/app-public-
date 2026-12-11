@@ -86,7 +86,7 @@ Conflicting visual or interaction sources MUST be resolved strictly in this orde
 - Daywell MUST operate 100% offline for all core workflows across Finance, Tasks, Notes, Calendar, and Inbox.
 - **Zero Mandatory Cloud Dependency**: No cloud database, login wall, telemetry beacon, analytics tracker, or remote API call may be required for core app startup, data persistence, search, or reporting.
 - **Sovereign Local Persistence**:
-  - Flutter Android uses on-device Drift SQLite (`personal_management.sqlite`) plus local atomic recovery/quarantine and passphrase-encrypted `.daywell` export/restore.
+  - Flutter Android uses on-device Drift SQLite (`personal_management.sqlite`) plus local atomic recovery/quarantine and unencrypted SHA-256-verified `.daywell` (`format_version: 2`) export/restore ([ADR-018](./docs/architecture/decisions/ADR-018-unencrypted-daywell-backup-and-sha256-validation.md)).
   - Web Preview uses browser `localStorage` (`daywell_canonical_database_v3` and module stores) plus canonical JSON exchange (`SharedStateBridge`).
 - Any future optional sync/export transport MUST preserve offline-first primacy and explicit user initiation.
 
@@ -134,7 +134,7 @@ Conflicting visual or interaction sources MUST be resolved strictly in this orde
 - **Explicit Policy ([ADR-007](./docs/architecture/decisions/ADR-007-mandatory-backward-compatibility.md))**: Backward compatibility is **mandatory** for all new development and modifications from the Governance Amendment adopting ADR-007 onward across database schemas, persisted models, backups, restores, snapshots, imports/exports, Shared Foundation contracts, internal interfaces, and Flutter/Web interoperability.
 - **Preservation & Fail-Closed Rules**:
   - Previously released Drift SQLite migration paths (`AppDatabase.onUpgrade`) and non-destructive upgrade safety MUST remain available so existing installations can upgrade without silent data loss.
-  - Previously released backup formats (such as `.daywell` `format_version: 1`) MUST remain supported until an explicit, approved deprecation decision retires them; documented previously released snapshot/import formats MUST be handled via deterministic upcasters.
+  - Previously released unencrypted/canonical backup formats MUST remain supported until an explicit, approved deprecation decision retires them (encrypted `.daywell` `format_version: 1` is explicitly retired and rejected fail-closed per [ADR-018](./docs/architecture/decisions/ADR-018-unencrypted-daywell-backup-and-sha256-validation.md)); documented previously released snapshot/import formats MUST be handled via deterministic upcasters.
   - Unsupported future versions MUST fail safely (fail-closed) without destructive fallback or silent truncation; no arbitrary rolling version limit is imposed.
   - Shared Foundation changes MUST preserve existing consumers or provide coordinated migrations and parity tests; breaking internal interface changes are permitted only when all affected in-repository consumers, implementations, and tests are updated together with appropriate verification.
   - Any intentional breaking change to persisted contracts or interoperability requires documented justification, migration strategy, testing, and explicit approval.

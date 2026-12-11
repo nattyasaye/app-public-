@@ -114,8 +114,11 @@ describe('Stage 8 — Flutter Task–Notes Integration & Schema v11 Contract', (
     assert.match(coordinator, /'linkedId':\s*n\.linkedId/);
     assert.match(coordinator, /ORPHANED_NOTE_TASK_CLEARED/);
 
-    const encService = read('flutter_app/lib/services/backup/encryption_backup_service.dart');
-    assert.match(encService, /maxSupportedDatabaseSchemaVersion = 17/);
+    const backupService = read('flutter_app/lib/services/backup/daywell_backup_service.dart');
+    assert.match(
+      backupService,
+      /maxSupportedDatabaseSchemaVersion =\s*(?:17|SnapshotVersionPolicy\.maxSupportedDatabaseSchemaVersion)/
+    );
   });
 
   it('5. Flutter TasksView, NotesView, and MainDaywellScreen implement bidirectional UI without raw colors or duplicate note editor', () => {

@@ -14,7 +14,7 @@ import 'package:personal_management_app/data/repositories/notes_repository.dart'
 import 'package:personal_management_app/data/repositories/tasks_repository.dart';
 import 'package:personal_management_app/domain/notes/note_document_codec.dart';
 import 'package:personal_management_app/domain/notes/task_notes_helpers.dart';
-import 'package:personal_management_app/services/backup/encryption_backup_service.dart';
+import 'package:personal_management_app/services/backup/daywell_backup_service.dart';
 import 'package:personal_management_app/ui/screens/notes_view.dart';
 import 'package:personal_management_app/ui/screens/tasks_view.dart';
 
@@ -234,25 +234,19 @@ void main() {
         expect(exportedNote['linkedModule'], 'tasks');
         expect(exportedNote['linkedId'], 'task-bk-1');
 
-        final encService = EncryptionBackupService();
-        final envelope = await encService.encryptDatabasePayload(
+        final backupService = DaywellBackupService();
+        final envelope = await backupService.createBackupPayload(
           rawDatabaseJson: jsonEncode(exported),
-          passphrase: 'Stage8StrongPass!99',
           schemaVersion: exported['schemaVersion'] as int,
         );
-        final decrypted = jsonDecode(
-          await encService.decryptDatabasePayload(
-            encryptedEnvelopeJson: envelope,
-            passphrase: 'Stage8StrongPass!99',
-          ),
-        ) as Map<String, dynamic>;
+        final extracted = await backupService.extractValidatedSnapshot(envelope);
 
         final targetDb = AppDatabase(NativeDatabase.memory());
         await targetDb.ensureInitialized();
         addTearDown(targetDb.close);
 
         final report = await DatabasePersistenceCoordinator(targetDb)
-            .importSnapshotDetailed(decrypted);
+            .importSnapshotDetailed(extracted);
         expect(report.diagnostics, isEmpty);
         final restoredNote =
             await DriftNotesRepository(targetDb).getNoteById('note-bk-1');

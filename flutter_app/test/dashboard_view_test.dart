@@ -2452,7 +2452,7 @@ void main() {
         await tester.pumpAndSettle();
 
         await tester.tap(find.byTooltip('1-Tap Quick Capture'));
-        await tester.tap(find.byTooltip('Encrypted Backup'));
+        await tester.tap(find.byTooltip('Backup & Restore'));
         await tester.tap(find.text('Active Tasks'));
         await tester.tap(find.text('Commitments'));
         await tester.tap(find.text('Notes'));
@@ -2500,7 +2500,7 @@ void main() {
         await tester.tap(find.text('Cancel'));
         await tester.pumpAndSettle();
 
-        await tester.tap(find.byTooltip('Encrypted Backup'));
+        await tester.tap(find.byTooltip('Backup & Restore'));
         await tester.pumpAndSettle();
         expect(find.byType(BackupView), findsOneWidget);
       },

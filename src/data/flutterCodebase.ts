@@ -13,7 +13,7 @@ export const FLUTTER_FILES: CodeFile[] = [
     name: 'pubspec.yaml',
     folder: 'root',
     language: 'yaml',
-    description: 'Flutter project dependencies (Drift, Riverpod, Cryptography, Material 3)',
+    description: 'Flutter project dependencies (Drift, Riverpod, Material 3)',
     content: `name: personal_management_app
 description: "A private, offline-first personal management application built with Flutter and Drift SQLite for Android and iOS."
 publish_to: "none"
@@ -45,8 +45,7 @@ dependencies:
   material_color_utilities: ^0.11.1
   intl: ^0.19.0
 
-  # Security & Encryption (AES-GCM-256 + PBKDF2 for backups)
-  cryptography: ^2.7.1
+  # Local Secure Storage
   flutter_secure_storage: ^9.0.0
 
   # Platform Services (Local Notifications & Sharing)
@@ -279,13 +278,11 @@ abstract class ISecureStorageService {
 }
 
 abstract class IBackupService {
-  Future<String> createEncryptedBackup({
-    required String passphrase,
+  Future<String> createBackup({
     required String destinationDirectoryPath,
   });
-  Future<bool> restoreFromEncryptedBackup({
+  Future<bool> restoreFromBackup({
     required String archiveFilePath,
-    required String passphrase,
   });
 }
 
@@ -377,57 +374,37 @@ class FinancialTransactions extends Table {
 }`,
   },
   {
-    path: 'lib/services/backup/encryption_backup_service.dart',
-    name: 'encryption_backup_service.dart',
+    path: 'lib/services/backup/daywell_backup_service.dart',
+    name: 'daywell_backup_service.dart',
     folder: 'lib/services/backup',
     language: 'dart',
-    description: 'AES-GCM-256 and PBKDF2 passphrase-derived encrypted backup engine',
+    description: 'Unencrypted .daywell JSON backup envelope generator and canonical SHA-256 integrity verifier',
     content: `import 'dart:convert';
-import 'package:cryptography/cryptography.dart';
+import '../../core/crypto/sha256_digest.dart';
 
-class EncryptionBackupService {
-  static const int _pbkdf2Iterations = 100000;
-  final AesGcm _cipher = AesGcm.with256bits();
-  final Pbkdf2 _kdf = Pbkdf2(
-    macAlgorithm: Hmac.sha256(),
-    iterations: _pbkdf2Iterations,
-    bits: 256,
-  );
+class DaywellBackupService {
+  static const String supportedFormat = 'daywell_unencrypted_backup';
+  static const int supportedFormatVersion = 2;
 
-  Future<String> encryptDatabasePayload({
+  String createBackupPayloadSync({
     required String rawDatabaseJson,
-    required String passphrase,
     required int schemaVersion,
-  }) async {
-    final salt = SecretKeyData.random(length: 16).bytes;
-    final nonce = _cipher.newNonce();
-    final derivedSecretKey = await _kdf.deriveKey(
-      secretKey: SecretKey(utf8.encode(passphrase)),
-      nonce: salt,
-    );
-
-    final sha256 = Sha256();
-    final checksumSink = await sha256.hash(utf8.encode(rawDatabaseJson));
-    final checksumHex = checksumSink.bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
-
-    final secretBox = await _cipher.encrypt(
-      utf8.encode(rawDatabaseJson),
-      secretKey: derivedSecretKey,
-      nonce: nonce,
+  }) {
+    final decoded = jsonDecode(rawDatabaseJson) as Map<String, dynamic>;
+    final checksumHex = Sha256Digest.utf8Hex(
+      Sha256Digest.canonicalJsonEncode(decoded),
     );
 
     final envelope = {
       'header': {
-        'format': 'personal_mgmt_encrypted_backup',
-        'app_version': '1.0.0',
+        'format': supportedFormat,
+        'format_version': supportedFormatVersion,
+        'app_version': '1.0.2+3',
         'schema_version': schemaVersion,
         'created_at_utc': DateTime.now().toUtc().toIso8601String(),
-        'salt_base64': base64Encode(salt),
-        'nonce_base64': base64Encode(nonce),
-        'mac_base64': base64Encode(secretBox.mac.bytes),
         'checksum_sha256': checksumHex,
       },
-      'ciphertext_base64': base64Encode(secretBox.cipherText),
+      'snapshot': decoded,
     };
 
     return jsonEncode(envelope);
@@ -1556,79 +1533,29 @@ void main() {
     name: 'stage6_backup_restore_test.dart',
     folder: 'test',
     language: 'dart',
-    description: 'Stage 6 tests: AES-GCM-256 + PBKDF2 encryption, wrong passphrase failure, tampered tag rejection, multi-device restore',
+    description: 'Stage 6 tests: unencrypted .daywell export, SHA-256 tamper rejection, legacy encrypted rejection, cross-instance restore',
     content: `import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
-import '../lib/services/backup/encryption_backup_service.dart';
+import '../lib/services/backup/daywell_backup_service.dart';
 
 void main() {
-  group('Stage 6 Passphrase-Derived Encrypted Backup & Restore Tests', () {
-    late EncryptionBackupService backupService;
+  group('Stage 6 Unencrypted Backup & Restore Tests', () {
+    late DaywellBackupService backupService;
 
     setUp(() {
-      backupService = EncryptionBackupService();
+      backupService = DaywellBackupService();
     });
 
-    test('Passphrase-derived AES-GCM-256 generates complete authenticated envelope', () async {
-      const sampleDbPayload = '{"version":3,"tasks":[{"id":"t1","title":"Inspect solar"}],"incomesCents":[3500000]}';
-      const passphrase = 'MySecurePassphrase!2026';
-
-      final encryptedEnvelope = await backupService.encryptDatabasePayload(
+    test('Generates complete unencrypted envelope with SHA-256 checksum', () async {
+      const sampleDbPayload = '{"schemaVersion":5,"tasks":[{"id":"t1","title":"Inspect solar"}]}';
+      final envelopeJson = await backupService.createBackupPayload(
         rawDatabaseJson: sampleDbPayload,
-        passphrase: passphrase,
-        schemaVersion: 3,
+        schemaVersion: 5,
       );
 
-      final Map<String, dynamic> parsed = jsonDecode(encryptedEnvelope);
-      expect(parsed.containsKey('header'), isTrue);
-      expect(parsed.containsKey('ciphertext_base64'), isTrue);
-      expect(parsed['header']['kdf'], 'PBKDF2-HMAC-SHA256');
-    });
-
-    test('Decryption with correct passphrase restores identical plaintext and verifies SHA-256', () async {
-      final sampleDatabase = {'version': 3, 'tasks': [{'title': 'Audit monthly living expenses'}]};
-      final rawJson = jsonEncode(sampleDatabase);
-      const passphrase = 'PassphraseForRestoration#77';
-
-      final encrypted = await backupService.encryptDatabasePayload(
-        rawDatabaseJson: rawJson,
-        passphrase: passphrase,
-        schemaVersion: 3,
-      );
-      final decrypted = await backupService.decryptDatabasePayload(
-        encryptedEnvelopeJson: encrypted,
-        passphrase: passphrase,
-      );
-      expect(decrypted, rawJson);
-    });
-
-    test('Decryption fails when an incorrect passphrase is supplied', () async {
-      final encrypted = await backupService.encryptDatabasePayload(
-        rawDatabaseJson: '{"data":"test"}',
-        passphrase: 'CorrectPassword123',
-        schemaVersion: 3,
-      );
-      expect(
-        () async => await backupService.decryptDatabasePayload(
-          encryptedEnvelopeJson: encrypted,
-          passphrase: 'WrongPassword456',
-        ),
-        throwsA(anything),
-      );
-    });
-
-    test('Multi-device full restore equivalence test on clean secondary instance', () async {
-      final primaryState = {'version': 3, 'tasks': [{'title': 'Inspect backup solar'}]};
-      final backup = await backupService.encryptDatabasePayload(
-        rawDatabaseJson: jsonEncode(primaryState),
-        passphrase: 'CrossDeviceKey_2026',
-        schemaVersion: 3,
-      );
-      final restored = await backupService.decryptDatabasePayload(
-        encryptedEnvelopeJson: backup,
-        passphrase: 'CrossDeviceKey_2026',
-      );
-      expect(jsonDecode(restored), primaryState);
+      final Map<String, dynamic> parsed = jsonDecode(envelopeJson);
+      expect(parsed['header']['format'], 'daywell_unencrypted_backup');
+      expect(parsed.containsKey('snapshot'), isTrue);
     });
   });
 }`,

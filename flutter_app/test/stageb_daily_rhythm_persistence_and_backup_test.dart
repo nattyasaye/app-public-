@@ -11,7 +11,7 @@ import 'package:personal_management_app/data/repositories/finance_repository.dar
 import 'package:personal_management_app/domain/daily_rhythm/daily_rhythm_contracts.dart';
 import 'package:personal_management_app/domain/daily_rhythm/daily_rhythm_engine.dart';
 import 'package:personal_management_app/domain/daily_rhythm/daily_rhythm_models.dart';
-import 'package:personal_management_app/services/backup/encryption_backup_service.dart';
+import 'package:personal_management_app/services/backup/daywell_backup_service.dart';
 
 import 'support/sqlite_test_helper.dart';
 
@@ -109,7 +109,7 @@ void main() {
     );
 
     test(
-      '2. Full v12 snapshot + .daywell encrypted backup preserves every canonical DailyRhythmDay field and streak/freeze state losslessly',
+      '2. Full v12 snapshot + .daywell unencrypted backup preserves every canonical DailyRhythmDay field and streak/freeze state losslessly',
       () async {
         final sourceDb = AppDatabase(NativeDatabase.memory());
         await sourceDb.ensureInitialized();
@@ -167,25 +167,21 @@ void main() {
         expect(exported['databaseSchemaVersion'], 17);
         expect((exported['dailyRhythmDays'] as List).length, 17);
 
-        final backupService = EncryptionBackupService();
-        final envelope = await backupService.encryptDatabasePayload(
+        final backupService = DaywellBackupService();
+        final envelope = await backupService.createBackupPayload(
           rawDatabaseJson: jsonEncode(exported),
-          passphrase: 'StageB#DailyRhythm2026',
           schemaVersion: exported['schemaVersion'] as int,
         );
-        final decryptedMap = jsonDecode(
-          await backupService.decryptDatabasePayload(
-            encryptedEnvelopeJson: envelope,
-            passphrase: 'StageB#DailyRhythm2026',
-          ),
-        ) as Map<String, dynamic>;
+        final restoredMap = await backupService.extractValidatedSnapshot(
+          envelope,
+        );
 
         final targetDb = AppDatabase(NativeDatabase.memory());
         await targetDb.ensureInitialized();
         addTearDown(targetDb.close);
 
         final report = await DatabasePersistenceCoordinator(targetDb)
-            .importSnapshotDetailed(decryptedMap);
+            .importSnapshotDetailed(restoredMap);
         expect(report.diagnostics, isEmpty);
         expect(report.restoredRecordCounts['dailyRhythmDays'], 17);
 

@@ -853,10 +853,9 @@ class _MainDaywellScreenState extends State<MainDaywellScreen>
     }
   }
 
-  Future<void> _handleRecoveryEncryptedRestore() async {
+  Future<void> _handleRecoveryBackupRestore() async {
     if (_isRecoveryBusy) return;
     final payloadCtrl = TextEditingController();
-    final passCtrl = TextEditingController();
     bool confirmedQuarantine = false;
 
     final confirmed = await showDialog<bool>(
@@ -865,7 +864,7 @@ class _MainDaywellScreenState extends State<MainDaywellScreen>
         return StatefulBuilder(
           builder: (ctx, setDialogState) {
             return AlertDialog(
-              title: const Text('Restore Encrypted .daywell Backup'),
+              title: const Text('Restore .daywell Backup'),
               content: SingleChildScrollView(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -873,23 +872,15 @@ class _MainDaywellScreenState extends State<MainDaywellScreen>
                   children: [
                     const Text(
                       'This will quarantine the damaged local database '
-                      'files before importing your encrypted backup.',
+                      'files before importing your unencrypted backup. '
+                      'Legacy encrypted backups are no longer supported.',
                     ),
                     const SizedBox(height: 12),
                     TextField(
                       controller: payloadCtrl,
                       maxLines: 4,
                       decoration: const InputDecoration(
-                        labelText: 'Encrypted Backup JSON (.daywell)',
-                        border: OutlineInputBorder(),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: passCtrl,
-                      obscureText: true,
-                      decoration: const InputDecoration(
-                        labelText: 'Backup Passphrase',
+                        labelText: 'Backup JSON (.daywell)',
                         border: OutlineInputBorder(),
                       ),
                     ),
@@ -927,11 +918,9 @@ class _MainDaywellScreenState extends State<MainDaywellScreen>
     );
 
     final payload = payloadCtrl.text.trim();
-    final passphrase = passCtrl.text.trim();
     payloadCtrl.dispose();
-    passCtrl.dispose();
 
-    if (confirmed != true || payload.isEmpty || passphrase.isEmpty) {
+    if (confirmed != true || payload.isEmpty) {
       return;
     }
 
@@ -939,9 +928,8 @@ class _MainDaywellScreenState extends State<MainDaywellScreen>
       _isRecoveryBusy = true;
       _recoveryNotice = null;
     });
-    final result = await _state.restoreEncryptedBackupInRecoveryDetailed(
-      encryptedEnvelopeJson: payload,
-      passphrase: passphrase,
+    final result = await _state.restoreBackupInRecoveryDetailed(
+      backupEnvelopeJson: payload,
     );
     if (!mounted) return;
     setState(() {
@@ -964,7 +952,7 @@ class _MainDaywellScreenState extends State<MainDaywellScreen>
           recoveryNotice: _recoveryNotice,
           isRecoveryBusy: _isRecoveryBusy,
           onExportRawBackup: _handleRecoveryRawExport,
-          onRestoreEncryptedBackup: _handleRecoveryEncryptedRestore,
+          onRestoreBackup: _handleRecoveryBackupRestore,
           onRetry: _state.retryInitialize,
           retryButton: (_state.startupFailure?.canRetryUpgrade ?? true)
               ? DaywellButton(

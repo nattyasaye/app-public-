@@ -1,14 +1,17 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  AUTHENTICATION_FAILURE_MESSAGE,
   BackupValidationError,
   classifyBackupError,
-  computeSha256Bytes,
-  decryptDatabaseBackup,
-  encryptDatabaseBackup,
+  canonicalJsonEncode,
+  computeSha256,
+  createDatabaseBackup,
+  LEGACY_ENCRYPTED_BACKUP_FORMAT,
+  restoreDatabaseBackup,
+  UNENCRYPTED_BACKUP_FORMAT,
+  UNSUPPORTED_ENCRYPTED_BACKUP_MESSAGE,
   validateBackupEnvelopeHeader,
-} from './backupCrypto';
+} from './backupEnvelope';
 import type { LocalDatabaseState } from './backupTypes';
 import { CANONICAL_SEED_DATABASE } from './sharedFoundation';
 import { SharedStateBridge } from '../services/sharedStateBridge';
@@ -654,24 +657,27 @@ describe('Governance Stage 3.4.2: Web Fail-Closed Version Bounds & Backup Valida
     });
   });
 
-  it('3. Encrypted backup validation accepts format_version 1, PBKDF2 100000 rounds, and LocalDatabaseState v3', async () => {
+  it('3. Unencrypted backup validation accepts format_version 2, plaintext snapshot, canonical SHA-256, and LocalDatabaseState v3', async () => {
     const state = makeSampleLocalDbState(3);
-    const envelopeJson = await encryptDatabaseBackup(state, 'StrongPassphrase!2026');
+    const envelopeJson = await createDatabaseBackup(state);
 
     const validated = validateBackupEnvelopeHeader(envelopeJson);
-    assert.strictEqual(validated.envelope.header.format_version, 1);
-    assert.strictEqual(validated.envelope.header.kdf, 'PBKDF2-HMAC-SHA256');
-    assert.strictEqual(validated.envelope.header.iterations, 100000);
+    assert.strictEqual(validated.envelope.header.format, UNENCRYPTED_BACKUP_FORMAT);
+    assert.strictEqual(validated.envelope.header.format_version, 2);
     assert.strictEqual(validated.envelope.header.schema_version, 3);
+    assert.strictEqual(
+      validated.checksumSha256,
+      await computeSha256(canonicalJsonEncode(validated.snapshot))
+    );
 
-    const decrypted = await decryptDatabaseBackup(envelopeJson, 'StrongPassphrase!2026');
-    assert.strictEqual(decrypted.state.version, 3);
-    assert.strictEqual(decrypted.state.tasks[0].title, 'Inspect battery bank');
+    const restored = await restoreDatabaseBackup(envelopeJson);
+    assert.strictEqual(restored.state.version, 3);
+    assert.strictEqual(restored.state.tasks[0].title, 'Inspect battery bank');
   });
 
-  it('4. Encrypted backup reader rejects invalid headers, format_version, KDF, iterations, future schemas, and non-v3 inner versions fail-closed', async () => {
+  it('4. Unencrypted backup reader rejects invalid headers, format_version, future schemas, and non-v3 inner versions fail-closed', async () => {
     const validState = makeSampleLocalDbState(3);
-    const validEnvelopeJson = await encryptDatabaseBackup(validState, 'Secret#123');
+    const validEnvelopeJson = await createDatabaseBackup(validState);
     const validObj = JSON.parse(validEnvelopeJson);
 
     const headerFailureCases: Array<{
@@ -696,9 +702,9 @@ describe('Governance Stage 3.4.2: Web Fail-Closed Version Bounds & Backup Valida
         expectedKind: 'invalid_backup_header',
       },
       {
-        name: 'unsupported format_version 2',
+        name: 'unsupported format_version 1 without encryption fields',
         mutate: (e) => {
-          e.header.format_version = 2;
+          e.header.format_version = 1;
           return e;
         },
         expectedKind: 'unsupported_format_version',
@@ -718,46 +724,6 @@ describe('Governance Stage 3.4.2: Web Fail-Closed Version Bounds & Backup Valida
           return e;
         },
         expectedKind: 'invalid_backup_header',
-      },
-      {
-        name: 'unknown KDF',
-        mutate: (e) => {
-          e.header.kdf = 'Argon2id';
-          return e;
-        },
-        expectedKind: 'unsupported_kdf',
-      },
-      {
-        name: 'missing KDF',
-        mutate: (e) => {
-          delete e.header.kdf;
-          return e;
-        },
-        expectedKind: 'unsupported_kdf',
-      },
-      {
-        name: 'iterations 99999 (< 100000)',
-        mutate: (e) => {
-          e.header.iterations = 99999;
-          return e;
-        },
-        expectedKind: 'unsupported_kdf',
-      },
-      {
-        name: 'iterations 100001 (> 100000)',
-        mutate: (e) => {
-          e.header.iterations = 100001;
-          return e;
-        },
-        expectedKind: 'unsupported_kdf',
-      },
-      {
-        name: 'missing iterations',
-        mutate: (e) => {
-          delete e.header.iterations;
-          return e;
-        },
-        expectedKind: 'unsupported_kdf',
       },
       {
         name: 'unsupported future header schema_version 4',
@@ -784,22 +750,6 @@ describe('Governance Stage 3.4.2: Web Fail-Closed Version Bounds & Backup Valida
         expectedKind: 'invalid_snapshot_version',
       },
       {
-        name: 'invalid salt length',
-        mutate: (e) => {
-          e.header.salt_base64 = btoa('short');
-          return e;
-        },
-        expectedKind: 'invalid_backup_header',
-      },
-      {
-        name: 'invalid nonce length',
-        mutate: (e) => {
-          e.header.nonce_base64 = btoa('badnonce');
-          return e;
-        },
-        expectedKind: 'invalid_backup_header',
-      },
-      {
         name: 'invalid checksum hex',
         mutate: (e) => {
           e.header.checksum_sha256 = 'not-a-sha256-digest';
@@ -807,12 +757,20 @@ describe('Governance Stage 3.4.2: Web Fail-Closed Version Bounds & Backup Valida
         },
         expectedKind: 'invalid_backup_header',
       },
+      {
+        name: 'missing snapshot object',
+        mutate: (e) => {
+          delete e.snapshot;
+          return e;
+        },
+        expectedKind: 'invalid_payload',
+      },
     ];
 
     for (const tc of headerFailureCases) {
       const mutated = tc.mutate(structuredClone(validObj));
       await assert.rejects(
-        () => decryptDatabaseBackup(JSON.stringify(mutated), 'Secret#123'),
+        () => restoreDatabaseBackup(JSON.stringify(mutated)),
         (err: unknown) => {
           assert.ok(err instanceof BackupValidationError, `${tc.name} threw non-BackupValidationError`);
           assert.strictEqual(err.kind, tc.expectedKind, `${tc.name}: expected ${tc.expectedKind}, got ${err.kind}`);
@@ -822,67 +780,55 @@ describe('Governance Stage 3.4.2: Web Fail-Closed Version Bounds & Backup Valida
     }
   });
 
-  it('5. Encrypted backup distinguishes authentication_failure, integrity_failure, invalid_payload, and Web legacy v3 inner-version rules', async () => {
+  it('5. Backup reader explicitly rejects legacy encrypted envelopes, detects checksum tampering, and enforces v3 snapshot bounds', async () => {
     const validState = makeSampleLocalDbState(3);
-    const validEnvelopeJson = await encryptDatabaseBackup(validState, 'CorrectPass#2026');
+    const validEnvelopeJson = await createDatabaseBackup(validState);
 
-    // Empty passphrase -> authentication_failure with neutral message
-    await assert.rejects(
-      () => decryptDatabaseBackup(validEnvelopeJson, '   '),
-      (err: unknown) => {
-        assert.ok(err instanceof BackupValidationError);
-        assert.strictEqual(err.kind, 'authentication_failure');
-        assert.strictEqual(err.message, AUTHENTICATION_FAILURE_MESSAGE);
-        return true;
-      }
-    );
+    // Legacy encrypted envelope (v1 PBKDF2 + AES-GCM) -> unsupported_encrypted_backup
+    const legacyEncryptedPayloads = [
+      JSON.stringify({
+        header: {
+          format: LEGACY_ENCRYPTED_BACKUP_FORMAT,
+          format_version: 1,
+          schema_version: 5,
+          kdf: 'PBKDF2-HMAC-SHA256',
+          iterations: 100000,
+          salt_base64: btoa('0123456789abcdef'),
+          nonce_base64: btoa('0123456789ab'),
+          mac_base64: btoa('0123456789abcdef'),
+          checksum_sha256: 'a'.repeat(64),
+        },
+        ciphertext_base64: btoa('encrypted-bytes'),
+      }),
+      JSON.stringify({
+        header: {
+          format: UNENCRYPTED_BACKUP_FORMAT,
+          format_version: 1,
+          kdf: 'PBKDF2-HMAC-SHA256',
+          schema_version: 3,
+          checksum_sha256: 'a'.repeat(64),
+        },
+        ciphertext_base64: btoa('encrypted-bytes'),
+      }),
+    ];
 
-    // Wrong passphrase -> authentication_failure with neutral message
-    await assert.rejects(
-      () => decryptDatabaseBackup(validEnvelopeJson, 'WrongPass#2026'),
-      (err: unknown) => {
-        assert.ok(err instanceof BackupValidationError);
-        assert.strictEqual(err.kind, 'authentication_failure');
-        assert.strictEqual(err.message, AUTHENTICATION_FAILURE_MESSAGE);
-        return true;
-      }
-    );
+    for (const legacyPayload of legacyEncryptedPayloads) {
+      await assert.rejects(
+        () => restoreDatabaseBackup(legacyPayload),
+        (err: unknown) => {
+          assert.ok(err instanceof BackupValidationError);
+          assert.strictEqual(err.kind, 'unsupported_encrypted_backup');
+          assert.strictEqual(err.message, UNSUPPORTED_ENCRYPTED_BACKUP_MESSAGE);
+          return true;
+        }
+      );
+    }
 
-    // Tampered ciphertext -> authentication_failure (AES-GCM auth failure, identical neutral message)
-    const tamperedCipher = JSON.parse(validEnvelopeJson);
-    const cipherBytes = Buffer.from(tamperedCipher.ciphertext_base64, 'base64');
-    cipherBytes[0] = cipherBytes[0] ^ 0xff;
-    tamperedCipher.ciphertext_base64 = cipherBytes.toString('base64');
+    // Tampered snapshot data with original checksum -> integrity_failure
+    const tamperedData = JSON.parse(validEnvelopeJson);
+    tamperedData.snapshot.tasks[0].title = 'Tampered Task Title';
     await assert.rejects(
-      () => decryptDatabaseBackup(JSON.stringify(tamperedCipher), 'CorrectPass#2026'),
-      (err: unknown) => {
-        assert.ok(err instanceof BackupValidationError);
-        assert.strictEqual(err.kind, 'authentication_failure');
-        assert.strictEqual(err.message, AUTHENTICATION_FAILURE_MESSAGE);
-        return true;
-      }
-    );
-
-    // Tampered MAC tag -> authentication_failure with neutral message
-    const tamperedMac = JSON.parse(validEnvelopeJson);
-    const macBytes = Buffer.from(tamperedMac.header.mac_base64, 'base64');
-    macBytes[0] = macBytes[0] ^ 0xff;
-    tamperedMac.header.mac_base64 = macBytes.toString('base64');
-    await assert.rejects(
-      () => decryptDatabaseBackup(JSON.stringify(tamperedMac), 'CorrectPass#2026'),
-      (err: unknown) => {
-        assert.ok(err instanceof BackupValidationError);
-        assert.strictEqual(err.kind, 'authentication_failure');
-        assert.strictEqual(err.message, AUTHENTICATION_FAILURE_MESSAGE);
-        return true;
-      }
-    );
-
-    // Tampered SHA-256 checksum -> integrity_failure (even if AES-GCM auth tag passes)
-    const tamperedChecksum = JSON.parse(validEnvelopeJson);
-    tamperedChecksum.header.checksum_sha256 = '0'.repeat(64);
-    await assert.rejects(
-      () => decryptDatabaseBackup(JSON.stringify(tamperedChecksum), 'CorrectPass#2026'),
+      () => restoreDatabaseBackup(JSON.stringify(tamperedData)),
       (err: unknown) => {
         assert.ok(err instanceof BackupValidationError);
         assert.strictEqual(err.kind, 'integrity_failure');
@@ -890,95 +836,39 @@ describe('Governance Stage 3.4.2: Web Fail-Closed Version Bounds & Backup Valida
       }
     );
 
-    // Helper: create a cryptographically valid envelope wrapping raw plaintext bytes
-    const encryptCustomInnerBytes = async (
-      plaintextBytes: Uint8Array,
+    // Tampered SHA-256 checksum -> integrity_failure
+    const tamperedChecksum = JSON.parse(validEnvelopeJson);
+    tamperedChecksum.header.checksum_sha256 = '0'.repeat(64);
+    await assert.rejects(
+      () => restoreDatabaseBackup(JSON.stringify(tamperedChecksum)),
+      (err: unknown) => {
+        assert.ok(err instanceof BackupValidationError);
+        assert.strictEqual(err.kind, 'integrity_failure');
+        return true;
+      }
+    );
+
+    const buildEnvelopeWithCustomSnapshot = async (
+      snapshot: Record<string, unknown>,
       headerSchemaVersion = 3
     ): Promise<string> => {
-      const enc = new TextEncoder();
-      const salt = crypto.getRandomValues(new Uint8Array(16));
-      const iv = crypto.getRandomValues(new Uint8Array(12));
-      const baseKey = await crypto.subtle.importKey(
-        'raw',
-        enc.encode('InnerTestPass'),
-        { name: 'PBKDF2' },
-        false,
-        ['deriveKey']
-      );
-      const aesKey = await crypto.subtle.deriveKey(
-        { name: 'PBKDF2', salt, iterations: 100000, hash: 'SHA-256' },
-        baseKey,
-        { name: 'AES-GCM', length: 256 },
-        false,
-        ['encrypt']
-      );
-      const buf = new Uint8Array(
-        await crypto.subtle.encrypt(
-          { name: 'AES-GCM', iv, tagLength: 128 },
-          aesKey,
-          plaintextBytes.buffer as ArrayBuffer
-        )
-      );
-      const ciphertext = buf.slice(0, buf.length - 16);
-      const mac = buf.slice(buf.length - 16);
       return JSON.stringify({
         header: {
-          format: 'personal_mgmt_encrypted_backup',
-          format_version: 1,
-          app_version: '1.0.0',
+          format: UNENCRYPTED_BACKUP_FORMAT,
+          format_version: 2,
+          app_version: '1.0.2',
           schema_version: headerSchemaVersion,
           created_at_utc: '2026-11-10T08:00:00.000Z',
-          kdf: 'PBKDF2-HMAC-SHA256',
-          iterations: 100000,
-          salt_base64: Buffer.from(salt).toString('base64'),
-          nonce_base64: Buffer.from(iv).toString('base64'),
-          mac_base64: Buffer.from(mac).toString('base64'),
-          checksum_sha256: await computeSha256Bytes(plaintextBytes),
+          checksum_sha256: await computeSha256(canonicalJsonEncode(snapshot)),
         },
-        ciphertext_base64: Buffer.from(ciphertext).toString('base64'),
+        snapshot,
       });
     };
 
-    const encryptCustomInner = (plaintext: string, headerSchemaVersion = 3) =>
-      encryptCustomInnerBytes(new TextEncoder().encode(plaintext), headerSchemaVersion);
-
-    // Authenticated & SHA-256-matched invalid UTF-8 bytes -> invalid_payload (not integrity_failure)
-    const invalidUtf8Envelope = await encryptCustomInnerBytes(new Uint8Array([0xff, 0xfe, 0xfd]));
+    // Preserve Web legacy contract: omitted inner version is rejected
+    const omittedVersionEnvelope = await buildEnvelopeWithCustomSnapshot({ tasks: [] }, 3);
     await assert.rejects(
-      () => decryptDatabaseBackup(invalidUtf8Envelope, 'InnerTestPass'),
-      (err: unknown) => {
-        assert.ok(err instanceof BackupValidationError);
-        assert.strictEqual(err.kind, 'invalid_payload');
-        return true;
-      }
-    );
-
-    // Inner non-JSON payload -> invalid_payload
-    const innerBadJsonEnvelope = await encryptCustomInner('not-valid-json{{{');
-    await assert.rejects(
-      () => decryptDatabaseBackup(innerBadJsonEnvelope, 'InnerTestPass'),
-      (err: unknown) => {
-        assert.ok(err instanceof BackupValidationError);
-        assert.strictEqual(err.kind, 'invalid_payload');
-        return true;
-      }
-    );
-
-    // Inner JSON array (non-object) -> invalid_payload
-    const innerArrayEnvelope = await encryptCustomInner('[1, 2, 3]');
-    await assert.rejects(
-      () => decryptDatabaseBackup(innerArrayEnvelope, 'InnerTestPass'),
-      (err: unknown) => {
-        assert.ok(err instanceof BackupValidationError);
-        assert.strictEqual(err.kind, 'invalid_payload');
-        return true;
-      }
-    );
-
-    // Preserve Web legacy contract: omitted inner version is rejected (NOT defaulted to Flutter's 5)
-    const omittedVersionEnvelope = await encryptCustomInner(JSON.stringify({ tasks: [] }), 3);
-    await assert.rejects(
-      () => decryptDatabaseBackup(omittedVersionEnvelope, 'InnerTestPass'),
+      () => restoreDatabaseBackup(omittedVersionEnvelope),
       (err: unknown) => {
         assert.ok(err instanceof BackupValidationError);
         assert.strictEqual(err.kind, 'invalid_snapshot_version');
@@ -987,9 +877,9 @@ describe('Governance Stage 3.4.2: Web Fail-Closed Version Bounds & Backup Valida
     );
 
     // Preserve Web legacy contract: header schema_version 5 + inner version 5 rejected as unsupported_future_schema
-    const v5Envelope = await encryptCustomInner(JSON.stringify({ version: 5, tasks: [] }), 5);
+    const v5Envelope = await buildEnvelopeWithCustomSnapshot({ version: 5, tasks: [] }, 5);
     await assert.rejects(
-      () => decryptDatabaseBackup(v5Envelope, 'InnerTestPass'),
+      () => restoreDatabaseBackup(v5Envelope),
       (err: unknown) => {
         assert.ok(err instanceof BackupValidationError);
         assert.strictEqual(err.kind, 'unsupported_future_schema');
@@ -998,9 +888,9 @@ describe('Governance Stage 3.4.2: Web Fail-Closed Version Bounds & Backup Valida
     );
 
     // Inner future version 7 -> unsupported_future_schema
-    const innerV7Envelope = await encryptCustomInner(JSON.stringify({ version: 7, tasks: [] }), 3);
+    const innerV7Envelope = await buildEnvelopeWithCustomSnapshot({ version: 7, tasks: [] }, 3);
     await assert.rejects(
-      () => decryptDatabaseBackup(innerV7Envelope, 'InnerTestPass'),
+      () => restoreDatabaseBackup(innerV7Envelope),
       (err: unknown) => {
         assert.ok(err instanceof BackupValidationError);
         assert.strictEqual(err.kind, 'unsupported_future_schema');
@@ -1009,9 +899,9 @@ describe('Governance Stage 3.4.2: Web Fail-Closed Version Bounds & Backup Valida
     );
 
     // Inner lower version 2 -> invalid_snapshot_version
-    const innerV2Envelope = await encryptCustomInner(JSON.stringify({ version: 2, tasks: [] }), 3);
+    const innerV2Envelope = await buildEnvelopeWithCustomSnapshot({ version: 2, tasks: [] }, 3);
     await assert.rejects(
-      () => decryptDatabaseBackup(innerV2Envelope, 'InnerTestPass'),
+      () => restoreDatabaseBackup(innerV2Envelope),
       (err: unknown) => {
         assert.ok(err instanceof BackupValidationError);
         assert.strictEqual(err.kind, 'invalid_snapshot_version');
@@ -1020,9 +910,9 @@ describe('Governance Stage 3.4.2: Web Fail-Closed Version Bounds & Backup Valida
     );
 
     const classified = classifyBackupError(
-      new BackupValidationError('unsupported_kdf', 'Bad KDF')
+      new BackupValidationError('unsupported_encrypted_backup', 'Legacy encrypted backup')
     );
-    assert.strictEqual(classified.kind, 'unsupported_kdf');
-    assert.strictEqual(classified.message, 'Bad KDF');
+    assert.strictEqual(classified.kind, 'unsupported_encrypted_backup');
+    assert.strictEqual(classified.message, 'Legacy encrypted backup');
   });
 });
