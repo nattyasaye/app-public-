@@ -703,8 +703,7 @@ class _PeopleBalancesWorkspaceState extends State<PeopleBalancesWorkspace> {
         ),
         const SizedBox(height: SharedDesignTokens.spacingSm),
         const DaywellStatusBanner(
-          message:
-              'Unassigned receivables are already included in Owed to Me. '
+          message: 'Unassigned receivables are already included in Owed to Me. '
               'Assigning a person updates only the party link without duplicating accounting entries.',
           tone: DaywellStatusTone.info,
         ),

@@ -1204,10 +1204,10 @@ class PersonDetailContent extends StatelessWidget {
               item: item,
               showPartyName: false,
               onInspectDetails: () => onInspectDebt(item),
-              onEditMetadata: item.isEligibleEtb &&
-                      item.debt.status != DebtStatus.voided
-                  ? () => onEditDebtMetadata(item)
-                  : null,
+              onEditMetadata:
+                  item.isEligibleEtb && item.debt.status != DebtStatus.voided
+                      ? () => onEditDebtMetadata(item)
+                      : null,
             ),
             const SizedBox(height: SharedDesignTokens.spacingSm),
           ],

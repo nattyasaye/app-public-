@@ -14,8 +14,7 @@ import '../widgets/shared_ui_widgets.dart';
 import 'finance/finance_composer_sheet.dart';
 import 'finance/finance_navigation.dart';
 import 'finance/finance_setup_wizard.dart';
-import 'finance/people_balances_workspace.dart'
-    show PeopleBalancesBackHandler;
+import 'finance/people_balances_workspace.dart' show PeopleBalancesBackHandler;
 
 /// Stage F11C redesigned Finance workspace shell integrating
 /// [FinanceWorkspaceNavPanel], [FinanceDestinationHistory], and
