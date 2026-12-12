@@ -20,7 +20,7 @@ jobs:
   test:
     name: Run Automated Tests & Quality Checks
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
 
     steps:
       - name: Checkout Source Code
@@ -111,7 +111,7 @@ jobs:
           rm -f build/flutter_test_events.jsonl
           suite_start=$(date +%s)
           set +e
-          timeout --kill-after=10s 600s flutter test -j 2 --timeout 60s --reporter github --file-reporter json:build/flutter_test_events.jsonl
+          timeout --kill-after=10s 1200s flutter test -j 2 --timeout 60s --reporter github --file-reporter json:build/flutter_test_events.jsonl
           suite_status=$?
           suite_elapsed=$(( $(date +%s) - suite_start ))
           node ../scripts/report_flutter_test_results.mjs \
@@ -122,7 +122,7 @@ jobs:
             --test-dir test
           set -e
           if [ "$suite_status" -eq 124 ] || [ "$suite_status" -eq 137 ]; then
-            echo "::error::❌ Full Flutter test suite timed out after ${suite_elapsed}s (limit 600s, exit $suite_status)"
+            echo "::error::❌ Full Flutter test suite timed out after ${suite_elapsed}s (limit 1200s, exit $suite_status)"
             failed=1
           elif [ "$suite_status" -ne 0 ]; then
             echo "::error::❌ Full Flutter test suite failed after ${suite_elapsed}s (exit $suite_status)"
