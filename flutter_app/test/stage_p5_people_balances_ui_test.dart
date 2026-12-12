@@ -620,6 +620,8 @@ void main() {
         expect(debtNow.outstandingCents, 60000); // 1000 - 400 ETB
 
         // B. Non-Cash Settlement: 200 ETB (no account or fee inputs)
+        await tester.tap(find.byKey(ValueKey<String>('pb_debt_more_$debtId')));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Non-Cash Settle'));
         await tester.pumpAndSettle();
         expect(
@@ -653,6 +655,8 @@ void main() {
         expect(debtNow.outstandingCents, 40000);
 
         // C. Edit Debt Metadata
+        await tester.tap(find.byKey(ValueKey<String>('pb_debt_more_$debtId')));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Edit Info'));
         await tester.pumpAndSettle();
         await tester.enterText(
@@ -677,6 +681,8 @@ void main() {
         expect(find.text('Renamed Business Advance'), findsOneWidget);
 
         // D. Open History & Void the Non-Cash Settlement -> outstanding returns to 60000
+        await tester.tap(find.byKey(ValueKey<String>('pb_debt_more_$debtId')));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('History & Details'));
         await tester.pumpAndSettle();
         expect(find.text('Non-Cash'), findsOneWidget);
@@ -712,6 +718,8 @@ void main() {
         await tester.pumpAndSettle();
 
         // E. Explicit Write-Off moves remaining 600 ETB to Closed records
+        await tester.tap(find.byKey(ValueKey<String>('pb_debt_more_$debtId')));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Write Off'));
         await tester.pumpAndSettle();
         await tester.enterText(

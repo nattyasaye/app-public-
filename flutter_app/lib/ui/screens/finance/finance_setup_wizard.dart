@@ -6,6 +6,7 @@ import '../../../core/shared_foundation.dart';
 import '../../../core/theme/daywell_theme.dart';
 import '../../../domain/finance/double_entry_engine.dart';
 import '../../widgets/shared_ui_widgets.dart';
+import '../../widgets/finance/finance_shared_widgets.dart';
 import 'finance_formatters.dart';
 
 class _SetupAccountDraft {
@@ -200,6 +201,7 @@ class FinanceSetupWizardState extends State<FinanceSetupWizard> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           DaywellCard(
+            borderColor: semantic.divider,
             padding: const EdgeInsets.all(SharedDesignTokens.spacingMd),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -235,11 +237,11 @@ class FinanceSetupWizardState extends State<FinanceSetupWizard> {
                 const SizedBox(height: SharedDesignTokens.spacingXs),
                 Text(
                   _step == 1
-                      ? 'Choose the bank, cash, mobile money, savings vault, or credit card accounts you track.'
+                      ? 'Select the accounts you track.'
                       : _step == 2
-                          ? 'Enter each account\'s starting balance and date so your Available to Spend starts accurately.'
-                          : 'Review your accounts and starting balances before opening Finance.',
-                  style: textTheme.bodyMedium?.copyWith(
+                          ? 'Enter starting balances and dates.'
+                          : 'Review starting balances.',
+                  style: textTheme.bodySmall?.copyWith(
                     color: semantic.textSecondary,
                   ),
                 ),
@@ -518,6 +520,7 @@ class FinanceSetupWizardState extends State<FinanceSetupWizard> {
     }
 
     return DaywellCard(
+      borderColor: semantic.divider,
       padding: const EdgeInsets.all(SharedDesignTokens.spacingMd),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -527,79 +530,34 @@ class FinanceSetupWizardState extends State<FinanceSetupWizard> {
             style: textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
           ),
           const SizedBox(height: SharedDesignTokens.spacingSm),
-          _summaryRow(
-            context,
-            'Everyday Cash',
-            FinanceUiFormatters.formatEtbCents(totalLiquid),
+          FinanceMetricRow(
+            label: 'Everyday Cash',
+            value: FinanceUiFormatters.formatEtbCents(totalLiquid),
           ),
-          _summaryRow(
-            context,
-            'Protected Vaults (Excluded from Available to Spend)',
-            FinanceUiFormatters.formatEtbCents(totalVault),
+          FinanceMetricRow(
+            label: 'Protected Vaults (Excluded from Available to Spend)',
+            value: FinanceUiFormatters.formatEtbCents(totalVault),
           ),
           if (totalCredit > 0)
-            _summaryRow(
-              context,
-              'Credit Card Liability',
-              '-${FinanceUiFormatters.formatEtbCents(totalCredit)}',
+            FinanceMetricRow(
+              label: 'Credit Card Liability',
+              value: '-${FinanceUiFormatters.formatEtbCents(totalCredit)}',
+              valueColor: semantic.expense,
             ),
-          const Divider(),
+          Divider(color: semantic.divider),
           for (final d in selectedDrafts)
-            Padding(
-              padding: const EdgeInsets.symmetric(
-                vertical: SharedDesignTokens.spacingXs,
-              ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Expanded(
-                    child: Text(
-                      '${d.name} (${FinanceUiFormatters.accountSubTypeLabel(d.subType)})',
-                      style: textTheme.bodyMedium,
-                    ),
-                  ),
-                  Text(
-                    FinanceUiFormatters.formatEtbCents(
-                      d.balanceController.text.trim().isEmpty
-                          ? 0
-                          : (FinanceUiFormatters.parseEtbToCents(
-                                d.balanceController.text,
-                              ) ??
-                              0),
-                    ),
-                    style: textTheme.bodyMedium?.copyWith(
-                      fontWeight: FontWeight.w600,
-                      color: semantic.textPrimary,
-                    ),
-                  ),
-                ],
+            FinanceMetricRow(
+              label:
+                  '${d.name} (${FinanceUiFormatters.accountSubTypeLabel(d.subType)})',
+              value: FinanceUiFormatters.formatEtbCents(
+                d.balanceController.text.trim().isEmpty
+                    ? 0
+                    : (FinanceUiFormatters.parseEtbToCents(
+                          d.balanceController.text,
+                        ) ??
+                        0),
               ),
             ),
-        ],
-      ),
-    );
-  }
-
-  Widget _summaryRow(BuildContext context, String label, String value) {
-    final semantic = context.daywellColors;
-    final textTheme = Theme.of(context).textTheme;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Expanded(
-            child: Text(
-              label,
-              style:
-                  textTheme.bodySmall?.copyWith(color: semantic.textSecondary),
-            ),
-          ),
-          const SizedBox(width: SharedDesignTokens.spacingSm),
-          Text(
-            value,
-            style: textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold),
-          ),
         ],
       ),
     );

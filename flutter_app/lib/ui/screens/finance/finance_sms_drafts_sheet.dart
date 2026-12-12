@@ -10,6 +10,7 @@ import '../../../core/shared_foundation.dart';
 import '../../../core/theme/daywell_theme.dart';
 import '../../../domain/finance/finance_contracts.dart';
 import '../../../domain/finance/finance_reconciliation.dart';
+import '../../widgets/finance/finance_shared_widgets.dart';
 import '../../widgets/shared_ui_widgets.dart';
 import 'finance_formatters.dart';
 
@@ -1222,6 +1223,7 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
     final semantic = context.daywellColors;
     return DaywellCard(
       color: semantic.surfaceSubtle,
+      borderColor: semantic.divider,
       padding: const EdgeInsets.all(SharedDesignTokens.spacingCompact),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1536,31 +1538,12 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
   }
 
   Widget _detailRow(BuildContext context, String label, String value) {
-    final semantic = context.daywellColors;
-    final textTheme = Theme.of(context).textTheme;
     return Padding(
       padding: const EdgeInsets.only(bottom: SharedDesignTokens.spacingXs),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
-            child: Text(
-              label,
-              style: textTheme.bodySmall?.copyWith(color: semantic.textMuted),
-            ),
-          ),
-          const SizedBox(width: SharedDesignTokens.spacingSm),
-          Flexible(
-            child: Text(
-              value,
-              textAlign: TextAlign.right,
-              style: textTheme.bodySmall?.copyWith(
-                fontWeight: FontWeight.w600,
-                fontFeatures: const [FontFeature.tabularFigures()],
-              ),
-            ),
-          ),
-        ],
+      child: FinanceMetricRow(
+        label: label,
+        value: value,
+        padding: EdgeInsets.zero,
       ),
     );
   }
@@ -2712,7 +2695,7 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                       color: semantic.card,
                       borderRadius:
                           BorderRadius.circular(SharedDesignTokens.radiusSm),
-                      border: Border.all(color: semantic.border),
+                      border: Border.all(color: semantic.divider),
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2909,6 +2892,7 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
     final isCompareExpanded = _expandedDetailsIds.contains(pairKey);
 
     return DaywellCard(
+      borderColor: semantic.divider,
       padding: const EdgeInsets.all(SharedDesignTokens.spacingCompact),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2949,7 +2933,7 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                       ),
                     ),
                     Text(
-                      'Matched from 2 alerts within 48h · ${SharedDateFormatter.formatDual(values.occurrenceDate, useAmharic: false)}',
+                      'Matched within 48h · ${SharedDateFormatter.formatDual(values.occurrenceDate, useAmharic: false)}',
                       style: textTheme.bodySmall?.copyWith(
                         color: semantic.textMuted,
                       ),
@@ -2961,12 +2945,9 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
               Column(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
-                  Text(
-                    FinanceUiFormatters.formatEtbCents(effPrincipalCents),
-                    style: textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.bold,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
+                  FinanceAmountText(
+                    text: FinanceUiFormatters.formatEtbCents(effPrincipalCents),
+                    isProminent: true,
                   ),
                   if (feesCents > 0)
                     Text(
@@ -2982,7 +2963,7 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
           ),
           const SizedBox(height: SharedDesignTokens.spacingXs),
           Text(
-            'Approving records 1 transfer on your ledger. The matching incoming alert stays in Inbox until you confirm or ignore it.',
+            'Records 1 transfer; matching alert stays in Inbox until reviewed.',
             style: textTheme.bodySmall?.copyWith(color: semantic.textSecondary),
           ),
           Align(
@@ -3218,6 +3199,7 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
         draft.dateSource == SmsDateSource.importFallback ? ' (Estimated)' : '';
 
     return DaywellCard(
+      borderColor: semantic.divider,
       padding: const EdgeInsets.all(SharedDesignTokens.spacingCompact),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -3274,16 +3256,13 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
               Column(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
-                  Text(
-                    effPrincipalCents > 0
+                  FinanceAmountText(
+                    text: effPrincipalCents > 0
                         ? FinanceUiFormatters.formatEtbCents(
                             effPrincipalCents,
                           )
                         : 'Notice',
-                    style: textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.bold,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
+                    isProminent: true,
                   ),
                   if (feesCents > 0)
                     Text(
@@ -3551,6 +3530,7 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
 
     return DaywellCard(
       color: semantic.surfaceSubtle,
+      borderColor: semantic.divider,
       padding: const EdgeInsets.all(SharedDesignTokens.spacingCompact),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -3558,11 +3538,22 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
           Row(
             children: [
               Expanded(
-                child: Text(
-                  'Android SMS Inbox Scanning',
-                  style: textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
+                child: Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        'Android SMS Inbox Scanning',
+                        style: textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    const FinanceInfoButton(
+                      title: 'On-Device SMS Privacy',
+                      message:
+                          'Optional on-device permissions detect CBE, Telebirr, and BOA alerts locally to create Finance review drafts. Daywell never requests notification access or SMS sending/writing permissions, and never modifies, deletes, or changes SMS read/unread status.',
+                    ),
+                  ],
                 ),
               ),
               DaywellStatusBadge(
@@ -3573,7 +3564,7 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
           ),
           const SizedBox(height: SharedDesignTokens.spacingXs),
           Text(
-            'Optional on-device permissions detect CBE, Telebirr, and BOA alerts locally to create Finance review drafts. Daywell never requests notification access or SMS sending/writing permissions, and never modifies, deletes, or changes SMS read/unread status.',
+            'Optional on-device detection for CBE, Telebirr, and BOA alerts.',
             style: textTheme.bodySmall?.copyWith(color: semantic.textSecondary),
           ),
           const SizedBox(height: SharedDesignTokens.spacingSm),

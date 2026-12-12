@@ -325,40 +325,16 @@ class _FinanceViewState extends State<FinanceView> {
                     },
                   )
                 : null,
-            title: financeState.isSetupCompleted
-                ? Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'DAYWELL / FINANCE',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: DaywellTypography.caption(
-                          color: semantic.textMuted,
-                        ).copyWith(
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 1.2,
-                        ),
-                      ),
-                      Text(
-                        _titleForDestination(activeDestination),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: textTheme.titleLarge?.copyWith(
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ],
-                  )
-                : Text(
-                    'Finance',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: textTheme.titleLarge?.copyWith(
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
+            title: Text(
+              financeState.isSetupCompleted
+                  ? _titleForDestination(activeDestination)
+                  : 'Finance',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: textTheme.titleLarge?.copyWith(
+                fontWeight: FontWeight.bold,
+              ),
+            ),
             actions: [
               if (financeState.isSetupCompleted)
                 Padding(

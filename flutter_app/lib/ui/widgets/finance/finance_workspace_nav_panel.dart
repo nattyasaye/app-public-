@@ -168,31 +168,14 @@ class FinanceWorkspaceNavPanel extends StatelessWidget {
                     child: Row(
                       children: [
                         Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                'WORKSPACE',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: DaywellTypography.caption(
-                                  color: semantic.textMuted,
-                                ).copyWith(
-                                  fontWeight: FontWeight.w700,
-                                  letterSpacing: 1.1,
-                                ),
-                              ),
-                              Text(
-                                'Finance Navigation',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: textTheme.titleSmall?.copyWith(
-                                  fontWeight: FontWeight.w700,
-                                  color: semantic.textPrimary,
-                                ),
-                              ),
-                            ],
+                          child: Text(
+                            'Finance Navigation',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.w700,
+                              color: semantic.textPrimary,
+                            ),
                           ),
                         ),
                         DaywellIconButton(

@@ -8,7 +8,14 @@ import '../../../core/theme/daywell_theme.dart';
 import '../../../domain/finance/double_entry_engine.dart';
 import '../../../domain/finance/finance_models.dart';
 import '../../widgets/shared_ui_widgets.dart';
+import '../../widgets/finance/finance_shared_widgets.dart';
 import 'finance_formatters.dart';
+
+enum _CommitmentMenuAction { linkAccount, edit, delete }
+
+enum _RecurringMenuAction { edit, delete }
+
+enum _SavingsGoalMenuAction { edit, delete }
 
 /// Stages 4.10 & 4.13 Plan Tab: Monthly Category Budgets, Commitments & Bills,
 /// Recurring Rules, and Savings Goals (Vault vs Virtual Reserve).
@@ -98,6 +105,7 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
       children: [
         // Planning Horizon Control
         DaywellCard(
+          borderColor: semantic.divider,
           padding: const EdgeInsets.all(SharedDesignTokens.spacingCompact),
           child: Wrap(
             spacing: SharedDesignTokens.spacingSm,
@@ -109,11 +117,21 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(
-                    'Safe Harbor Planning Horizon',
-                    style: textTheme.labelMedium?.copyWith(
-                      color: semantic.textSecondary,
-                    ),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        'Safe Harbor Planning Horizon',
+                        style: textTheme.labelMedium?.copyWith(
+                          color: semantic.textSecondary,
+                        ),
+                      ),
+                      const FinanceInfoButton(
+                        title: 'Safe Harbor Horizon',
+                        message:
+                            'Available to Spend reserves funds for unpaid bills and scheduled commitments due on or before this date.',
+                      ),
+                    ],
                   ),
                   Text(
                     SharedDateFormatter.formatDual(
@@ -296,6 +314,7 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
                   categoryById,
                 );
                 return DaywellCard(
+                  borderColor: semantic.divider,
                   padding:
                       const EdgeInsets.all(SharedDesignTokens.spacingCompact),
                   child: Column(
@@ -429,7 +448,20 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
                   currencyCode:
                       cmRes.isEligibleEtb ? 'ETB' : cmRes.currencyCode,
                 );
+                final canMarkPaid = !item.isPaid && cmRes.isEligibleEtb;
+                final canLinkAccount = !item.isPaid &&
+                    cmRes.needsReview &&
+                    item.linkedDebtId == null &&
+                    etbAccounts.isNotEmpty;
+                final canEdit = !item.isPaid && !cmRes.isExcludedNonEtb;
+                final dueMeta = <String>[
+                  'Due: ${SharedDateFormatter.formatDual(item.dueDate, useAmharic: false)}',
+                  if (item.linkedDebtId != null) 'Debt linked',
+                  if (cmRes.isExpectedIncome) 'Expected income',
+                ].join(' · ');
+
                 return DaywellCard(
+                  borderColor: semantic.divider,
                   padding:
                       const EdgeInsets.all(SharedDesignTokens.spacingCompact),
                   child: Column(
@@ -448,16 +480,15 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
                               ),
                             ),
                           ),
-                          Text(
-                            amountLabel,
-                            style: textTheme.titleSmall?.copyWith(
-                              fontWeight: FontWeight.bold,
-                              color: item.isPaid
-                                  ? semantic.textMuted
-                                  : (cmRes.needsReview
-                                      ? semantic.warning
-                                      : semantic.textPrimary),
-                            ),
+                          const SizedBox(width: SharedDesignTokens.spacingSm),
+                          FinanceAmountText(
+                            text: amountLabel,
+                            color: item.isPaid
+                                ? semantic.textMuted
+                                : (cmRes.needsReview
+                                    ? semantic.warning
+                                    : semantic.textPrimary),
+                            strikethrough: item.isPaid,
                           ),
                         ],
                       ),
@@ -468,7 +499,7 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
                         crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
                           Text(
-                            'Due: ${SharedDateFormatter.formatDual(item.dueDate, useAmharic: false)}',
+                            dueMeta,
                             style: textTheme.bodySmall?.copyWith(
                               color: semantic.textSecondary,
                             ),
@@ -479,18 +510,6 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
                                 : (isOverdue ? 'Overdue' : 'Due'),
                             tone: tone,
                           ),
-                          if (item.linkedDebtId != null)
-                            const DaywellStatusBadge(
-                              label: 'Debt Linked',
-                              tone: DaywellStatusTone.info,
-                              showIcon: false,
-                            ),
-                          if (cmRes.isExpectedIncome)
-                            const DaywellStatusBadge(
-                              label: 'Expected Income',
-                              tone: DaywellStatusTone.info,
-                              showIcon: false,
-                            ),
                           if (cmRes.isExcludedNonEtb)
                             DaywellStatusBadge(
                               label:
@@ -506,12 +525,10 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
                             ),
                         ],
                       ),
-                      const SizedBox(height: SharedDesignTokens.spacingSm),
-                      Wrap(
-                        spacing: SharedDesignTokens.spacingSm,
-                        runSpacing: SharedDesignTokens.spacingXs,
+                      const SizedBox(height: SharedDesignTokens.spacingXs),
+                      Row(
                         children: [
-                          if (!item.isPaid && cmRes.isEligibleEtb)
+                          if (canMarkPaid)
                             DaywellButton(
                               label:
                                   item.direction == CommitmentDirection.inflow
@@ -522,11 +539,8 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
                               size: DaywellButtonSize.compact,
                               onPressed: () =>
                                   _openMarkCommitmentPaidSheet(context, item),
-                            ),
-                          if (!item.isPaid &&
-                              cmRes.needsReview &&
-                              item.linkedDebtId == null &&
-                              etbAccounts.isNotEmpty)
+                            )
+                          else if (canLinkAccount)
                             DaywellButton(
                               label: 'Link ETB Account',
                               leadingIcon: Icons.link,
@@ -538,33 +552,53 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
                                 etbAccounts,
                               ),
                             ),
-                          if (!item.isPaid && !cmRes.isExcludedNonEtb)
-                            DaywellButton(
-                              label: 'Edit',
-                              variant: DaywellButtonVariant.outlined,
-                              size: DaywellButtonSize.compact,
-                              onPressed: () => _openCommitmentEditorSheet(
-                                context,
-                                existing: item,
-                              ),
-                            ),
-                          DaywellButton(
-                            label: 'Delete',
-                            variant: DaywellButtonVariant.text,
-                            size: DaywellButtonSize.compact,
-                            onPressed: () async {
-                              final ok = await DaywellConfirmationDialog.show(
-                                context,
-                                title: 'Delete Commitment?',
-                                message: 'Remove "${item.title}"?',
-                                confirmLabel: 'Delete',
-                                isDestructive: true,
-                              );
-                              if (ok) {
-                                await widget.controller
-                                    .deleteCommitment(item.id);
+                          const Spacer(),
+                          FinanceOverflowMenuButton<_CommitmentMenuAction>(
+                            tooltip: 'Bill actions',
+                            onSelected: (action) async {
+                              switch (action) {
+                                case _CommitmentMenuAction.linkAccount:
+                                  await _promptLinkCommitmentAccount(
+                                    context,
+                                    item,
+                                    etbAccounts,
+                                  );
+                                case _CommitmentMenuAction.edit:
+                                  await _openCommitmentEditorSheet(
+                                    context,
+                                    existing: item,
+                                  );
+                                case _CommitmentMenuAction.delete:
+                                  final ok =
+                                      await DaywellConfirmationDialog.show(
+                                    context,
+                                    title: 'Delete Commitment?',
+                                    message: 'Remove "${item.title}"?',
+                                    confirmLabel: 'Delete',
+                                    isDestructive: true,
+                                  );
+                                  if (ok) {
+                                    await widget.controller
+                                        .deleteCommitment(item.id);
+                                  }
                               }
                             },
+                            itemBuilder: (_) => [
+                              if (canLinkAccount && canMarkPaid)
+                                const PopupMenuItem(
+                                  value: _CommitmentMenuAction.linkAccount,
+                                  child: Text('Link ETB Account'),
+                                ),
+                              if (canEdit)
+                                const PopupMenuItem(
+                                  value: _CommitmentMenuAction.edit,
+                                  child: Text('Edit'),
+                                ),
+                              const PopupMenuItem(
+                                value: _CommitmentMenuAction.delete,
+                                child: Text('Delete'),
+                              ),
+                            ],
                           ),
                         ],
                       ),
@@ -698,6 +732,7 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
                 }
 
                 return DaywellCard(
+                  borderColor: semantic.divider,
                   padding:
                       const EdgeInsets.all(SharedDesignTokens.spacingCompact),
                   child: Column(
@@ -713,17 +748,15 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
                               ),
                             ),
                           ),
-                          Text(
-                            FinanceUiFormatters.formatCurrencyCents(
+                          const SizedBox(width: SharedDesignTokens.spacingSm),
+                          FinanceAmountText(
+                            text: FinanceUiFormatters.formatCurrencyCents(
                               rule.amountCents,
                               currencyCode: displayCurrency,
                             ),
-                            style: textTheme.titleSmall?.copyWith(
-                              fontWeight: FontWeight.bold,
-                              color: !ruleEligibleEtb && !isExcludedForeign
-                                  ? semantic.warning
-                                  : null,
-                            ),
+                            color: !ruleEligibleEtb && !isExcludedForeign
+                                ? semantic.warning
+                                : null,
                           ),
                         ],
                       ),
@@ -731,21 +764,20 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
                       Wrap(
                         spacing: SharedDesignTokens.spacingSm,
                         runSpacing: SharedDesignTokens.spacingXs,
+                        crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
-                          DaywellStatusBadge(
-                            label:
-                                '${rule.ruleType.name} · ${rule.frequency.name}',
-                            tone: rule.isActive
-                                ? DaywellStatusTone.info
-                                : DaywellStatusTone.warning,
-                            showIcon: false,
+                          Text(
+                            '${rule.ruleType.name} · ${rule.frequency.name} · ${rule.autoPost ? 'Auto-post' : 'Generates bill'} · Next: ${rule.nextOccurrenceDate.toIsoString()}',
+                            style: textTheme.bodySmall?.copyWith(
+                              color: semantic.textSecondary,
+                            ),
                           ),
-                          DaywellStatusBadge(
-                            label:
-                                rule.autoPost ? 'Auto-Post' : 'Generates Bill',
-                            tone: DaywellStatusTone.success,
-                            showIcon: false,
-                          ),
+                          if (!rule.isActive)
+                            const DaywellStatusBadge(
+                              label: 'Paused',
+                              tone: DaywellStatusTone.warning,
+                              showIcon: false,
+                            ),
                           if (!ruleEligibleEtb)
                             DaywellStatusBadge(
                               label: isExcludedForeign
@@ -754,17 +786,10 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
                               tone: DaywellStatusTone.warning,
                               showIcon: false,
                             ),
-                          Text(
-                            'Next: ${rule.nextOccurrenceDate.toIsoString()}',
-                            style: textTheme.bodySmall?.copyWith(
-                              color: semantic.textSecondary,
-                            ),
-                          ),
                         ],
                       ),
-                      const SizedBox(height: SharedDesignTokens.spacingSm),
-                      Wrap(
-                        spacing: SharedDesignTokens.spacingSm,
+                      const SizedBox(height: SharedDesignTokens.spacingXs),
+                      Row(
                         children: [
                           DaywellButton(
                             label: rule.isActive ? 'Pause' : 'Resume',
@@ -786,32 +811,41 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
                                     }
                                   },
                           ),
-                          DaywellButton(
-                            label: 'Edit',
-                            variant: DaywellButtonVariant.text,
-                            size: DaywellButtonSize.compact,
-                            onPressed: () => _openRecurringRuleSheet(
-                              context,
-                              existing: rule,
-                            ),
-                          ),
-                          DaywellButton(
-                            label: 'Delete',
-                            variant: DaywellButtonVariant.text,
-                            size: DaywellButtonSize.compact,
-                            onPressed: () async {
-                              final ok = await DaywellConfirmationDialog.show(
-                                context,
-                                title: 'Delete Recurring Rule?',
-                                message: 'Remove schedule "${rule.title}"?',
-                                confirmLabel: 'Delete',
-                                isDestructive: true,
-                              );
-                              if (ok) {
-                                await widget.controller
-                                    .deleteRecurringRule(rule.id);
+                          const Spacer(),
+                          FinanceOverflowMenuButton<_RecurringMenuAction>(
+                            tooltip: 'Schedule actions',
+                            onSelected: (action) async {
+                              switch (action) {
+                                case _RecurringMenuAction.edit:
+                                  await _openRecurringRuleSheet(
+                                    context,
+                                    existing: rule,
+                                  );
+                                case _RecurringMenuAction.delete:
+                                  final ok =
+                                      await DaywellConfirmationDialog.show(
+                                    context,
+                                    title: 'Delete Recurring Rule?',
+                                    message: 'Remove schedule "${rule.title}"?',
+                                    confirmLabel: 'Delete',
+                                    isDestructive: true,
+                                  );
+                                  if (ok) {
+                                    await widget.controller
+                                        .deleteRecurringRule(rule.id);
+                                  }
                               }
                             },
+                            itemBuilder: (_) => const [
+                              PopupMenuItem(
+                                value: _RecurringMenuAction.edit,
+                                child: Text('Edit'),
+                              ),
+                              PopupMenuItem(
+                                value: _RecurringMenuAction.delete,
+                                child: Text('Delete'),
+                              ),
+                            ],
                           ),
                         ],
                       ),
@@ -887,6 +921,7 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
                 final ratio = (allocatedDisplay / target).clamp(0.0, 1.0);
 
                 return DaywellCard(
+                  borderColor: semantic.divider,
                   padding:
                       const EdgeInsets.all(SharedDesignTokens.spacingCompact),
                   child: Column(
@@ -945,9 +980,8 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
                             ),
                           ),
                         ),
-                      const SizedBox(height: SharedDesignTokens.spacingSm),
-                      Wrap(
-                        spacing: SharedDesignTokens.spacingSm,
+                      const SizedBox(height: SharedDesignTokens.spacingXs),
+                      Row(
                         children: [
                           DaywellButton(
                             label: 'Fund / Withdraw',
@@ -958,32 +992,41 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
                                 ? () => _openFundSavingsGoalSheet(context, goal)
                                 : null,
                           ),
-                          DaywellButton(
-                            label: 'Edit',
-                            variant: DaywellButtonVariant.outlined,
-                            size: DaywellButtonSize.compact,
-                            onPressed: () => _openSavingsGoalEditorSheet(
-                              context,
-                              existing: goal,
-                            ),
-                          ),
-                          DaywellButton(
-                            label: 'Delete',
-                            variant: DaywellButtonVariant.text,
-                            size: DaywellButtonSize.compact,
-                            onPressed: () async {
-                              final ok = await DaywellConfirmationDialog.show(
-                                context,
-                                title: 'Delete Savings Goal?',
-                                message: 'Delete "${goal.title}"?',
-                                confirmLabel: 'Delete',
-                                isDestructive: true,
-                              );
-                              if (ok) {
-                                await widget.controller
-                                    .deleteSavingsGoal(goal.id);
+                          const Spacer(),
+                          FinanceOverflowMenuButton<_SavingsGoalMenuAction>(
+                            tooltip: 'Goal actions',
+                            onSelected: (action) async {
+                              switch (action) {
+                                case _SavingsGoalMenuAction.edit:
+                                  await _openSavingsGoalEditorSheet(
+                                    context,
+                                    existing: goal,
+                                  );
+                                case _SavingsGoalMenuAction.delete:
+                                  final ok =
+                                      await DaywellConfirmationDialog.show(
+                                    context,
+                                    title: 'Delete Savings Goal?',
+                                    message: 'Delete "${goal.title}"?',
+                                    confirmLabel: 'Delete',
+                                    isDestructive: true,
+                                  );
+                                  if (ok) {
+                                    await widget.controller
+                                        .deleteSavingsGoal(goal.id);
+                                  }
                               }
                             },
+                            itemBuilder: (_) => const [
+                              PopupMenuItem(
+                                value: _SavingsGoalMenuAction.edit,
+                                child: Text('Edit'),
+                              ),
+                              PopupMenuItem(
+                                value: _SavingsGoalMenuAction.delete,
+                                child: Text('Delete'),
+                              ),
+                            ],
                           ),
                         ],
                       ),

@@ -1033,26 +1033,11 @@ class _FinanceComposerSheetState extends State<FinanceComposerSheet> {
               Row(
                 children: [
                   Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          _isEditing
-                              ? 'Edit Transaction'
-                              : 'Record Transaction',
-                          style: textTheme.titleLarge?.copyWith(
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        Text(
-                          _isEditing
-                              ? 'Saves a clear correction while keeping audit history.'
-                              : 'Choose a transaction type and enter the amount and account.',
-                          style: textTheme.bodySmall?.copyWith(
-                            color: semantic.textSecondary,
-                          ),
-                        ),
-                      ],
+                    child: Text(
+                      _isEditing ? 'Edit Transaction' : 'Record Transaction',
+                      style: textTheme.titleLarge?.copyWith(
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
                   ),
                   DaywellIconButton(

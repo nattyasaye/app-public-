@@ -100,35 +100,24 @@ class _FinanceMoreTabState extends State<FinanceMoreTab> {
         : 0;
     final audit = isAllMode ? state.debtControlAudit : null;
 
-    final balanceCheckHeader = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+    final balanceCheckHeader = Wrap(
+      spacing: SharedDesignTokens.spacingXs,
+      crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        Wrap(
-          spacing: SharedDesignTokens.spacingXs,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            Text(
-              'Balance Check & Reconciliation',
-              style: textTheme.titleMedium?.copyWith(
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            DaywellStatusBadge(
-              label: discrepancies.isEmpty
-                  ? 'All Matched'
-                  : '${discrepancies.length} Difference(s)',
-              tone: discrepancies.isEmpty
-                  ? DaywellStatusTone.success
-                  : DaywellStatusTone.warning,
-              showIcon: false,
-            ),
-          ],
-        ),
         Text(
-          'Compare recorded ETB balances with imported SMS alerts',
-          style: textTheme.bodySmall?.copyWith(
-            color: semantic.textSecondary,
+          'Balance Check & Reconciliation',
+          style: textTheme.titleMedium?.copyWith(
+            fontWeight: FontWeight.bold,
           ),
+        ),
+        DaywellStatusBadge(
+          label: discrepancies.isEmpty
+              ? 'All Matched'
+              : '${discrepancies.length} Difference(s)',
+          tone: discrepancies.isEmpty
+              ? DaywellStatusTone.success
+              : DaywellStatusTone.warning,
+          showIcon: false,
         ),
       ],
     );
@@ -140,6 +129,7 @@ class _FinanceMoreTabState extends State<FinanceMoreTab> {
         if (isAllMode) ...[
           // 0. Top-level SMS Drafts Inbox entry point
           DaywellCard(
+            borderColor: semantic.divider,
             padding: const EdgeInsets.all(SharedDesignTokens.spacingMd),
             child: Row(
               children: [
@@ -161,7 +151,7 @@ class _FinanceMoreTabState extends State<FinanceMoreTab> {
                       const SizedBox(height: 2),
                       Text(
                         state.pendingSmsDraftCount > 0
-                            ? '${state.pendingSmsDraftCount} pending CBE, Telebirr, or BOA alert(s) to review'
+                            ? '${state.pendingSmsDraftCount} pending alert(s) to review'
                             : 'Review and import bank or Telebirr SMS alerts safely',
                         style: textTheme.bodySmall?.copyWith(
                           color: semantic.textSecondary,
@@ -192,53 +182,49 @@ class _FinanceMoreTabState extends State<FinanceMoreTab> {
 
           // 1. Planning: Budgets, Bills, Goals & People
           DaywellCard(
+            borderColor: semantic.divider,
             padding: const EdgeInsets.all(SharedDesignTokens.spacingMd),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            child: Row(
               children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Planning: Budgets, Bills & Goals',
-                            style: textTheme.titleMedium?.copyWith(
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            '${state.budgets.length} budget(s) · $unpaidCommitments bill(s) due · $activeGoals savings goal(s) · $openDebts loan/split(s)',
-                            style: textTheme.bodySmall?.copyWith(
-                              color: semantic.textSecondary,
-                            ),
-                          ),
-                        ],
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Planning: Budgets, Bills & Goals',
+                        style: textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.bold,
+                        ),
                       ),
-                    ),
-                    DaywellButton(
-                      label: 'Open Planning',
-                      variant: DaywellButtonVariant.primary,
-                      size: DaywellButtonSize.compact,
-                      onPressed: widget.onOpenPlan ??
-                          () {
-                            Navigator.of(context).push(
-                              MaterialPageRoute<void>(
-                                builder: (_) => Scaffold(
-                                  appBar: AppBar(
-                                    title: const Text('Planning & Budgets'),
-                                  ),
-                                  body: FinancePlanTab(
-                                    controller: widget.controller,
-                                  ),
-                                ),
+                      const SizedBox(height: 2),
+                      Text(
+                        '${state.budgets.length} budget(s) · $unpaidCommitments bill(s) due · $activeGoals goal(s) · $openDebts loan/split(s)',
+                        style: textTheme.bodySmall?.copyWith(
+                          color: semantic.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                DaywellButton(
+                  label: 'Open Planning',
+                  variant: DaywellButtonVariant.primary,
+                  size: DaywellButtonSize.compact,
+                  onPressed: widget.onOpenPlan ??
+                      () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => Scaffold(
+                              appBar: AppBar(
+                                title: const Text('Planning & Budgets'),
                               ),
-                            );
-                          },
-                    ),
-                  ],
+                              body: FinancePlanTab(
+                                controller: widget.controller,
+                              ),
+                            ),
+                          ),
+                        );
+                      },
                 ),
               ],
             ),
@@ -248,6 +234,7 @@ class _FinanceMoreTabState extends State<FinanceMoreTab> {
         if (showBalanceCheck) ...[
           // 2. Balance Check & Reconciliation
           DaywellCard(
+            borderColor: semantic.divider,
             padding: const EdgeInsets.all(SharedDesignTokens.spacingCompact),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -282,9 +269,9 @@ class _FinanceMoreTabState extends State<FinanceMoreTab> {
                 if (!isAllMode ||
                     _showReconciliation ||
                     discrepancies.isNotEmpty) ...[
-                  const Divider(),
+                  Divider(color: semantic.divider),
                   Text(
-                    'Imported SMS balances never modify your recorded ledger automatically. Review pending SMS drafts, record a missing transaction, or adjust an account\'s starting balance.',
+                    'Imported SMS balances never modify your recorded ledger automatically.',
                     style: textTheme.bodySmall?.copyWith(
                       color: semantic.textSecondary,
                     ),
@@ -404,6 +391,7 @@ class _FinanceMoreTabState extends State<FinanceMoreTab> {
 
           // 3. Categories Manager (Expandable)
           DaywellCard(
+            borderColor: semantic.divider,
             padding: const EdgeInsets.all(SharedDesignTokens.spacingCompact),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -419,22 +407,11 @@ class _FinanceMoreTabState extends State<FinanceMoreTab> {
                       child: Row(
                         children: [
                           Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  'Categories (${state.activeCategories.length})',
-                                  style: textTheme.titleMedium?.copyWith(
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                                Text(
-                                  'Organize expense & income groups and subcategories',
-                                  style: textTheme.bodySmall?.copyWith(
-                                    color: semantic.textSecondary,
-                                  ),
-                                ),
-                              ],
+                            child: Text(
+                              'Categories (${state.activeCategories.length})',
+                              style: textTheme.titleMedium?.copyWith(
+                                fontWeight: FontWeight.bold,
+                              ),
                             ),
                           ),
                           Icon(
@@ -450,22 +427,11 @@ class _FinanceMoreTabState extends State<FinanceMoreTab> {
                 else
                   Padding(
                     padding: const EdgeInsets.symmetric(vertical: 4),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Categories (${state.activeCategories.length})',
-                          style: textTheme.titleMedium?.copyWith(
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        Text(
-                          'Organize expense & income groups and subcategories',
-                          style: textTheme.bodySmall?.copyWith(
-                            color: semantic.textSecondary,
-                          ),
-                        ),
-                      ],
+                    child: Text(
+                      'Categories (${state.activeCategories.length})',
+                      style: textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
                   ),
                 if (!isAllMode || _showCategories) ...[

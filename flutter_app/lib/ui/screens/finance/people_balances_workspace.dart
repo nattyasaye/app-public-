@@ -4,6 +4,7 @@ import '../../../application/finance/finance_controller.dart';
 import '../../../core/shared_foundation.dart';
 import '../../../core/theme/daywell_theme.dart';
 import '../../../domain/finance/double_entry_engine.dart';
+import '../../widgets/finance/finance_shared_widgets.dart';
 import '../../widgets/finance/people_balances_cards.dart';
 import '../../widgets/shared_ui_widgets.dart';
 import 'people_balances_sheets.dart';
@@ -497,9 +498,6 @@ class _PeopleBalancesWorkspaceState extends State<PeopleBalancesWorkspace> {
     PeopleBalancesSummary summary, {
     required bool isWide,
   }) {
-    final semantic = context.daywellColors;
-    final textTheme = Theme.of(context).textTheme;
-
     return switch (_section) {
       PeopleBalancesSection.overview => PeopleBalancesOverviewView(
           summary: summary,
@@ -535,8 +533,6 @@ class _PeopleBalancesWorkspaceState extends State<PeopleBalancesWorkspace> {
       PeopleBalancesSection.archivedPeople => _buildArchivedPeopleSection(
           context,
           summary,
-          semantic,
-          textTheme,
         ),
       PeopleBalancesSection.historical => _buildHistoricalSection(
           context,
@@ -697,15 +693,12 @@ class _PeopleBalancesWorkspaceState extends State<PeopleBalancesWorkspace> {
       key: const ValueKey<String>('pb_section_unassigned'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        DaywellSectionHeader(
+        FinanceSectionBar(
           title: 'Unassigned Receivables',
           count: activeItems.length,
-        ),
-        const SizedBox(height: SharedDesignTokens.spacingSm),
-        const DaywellStatusBanner(
-          message: 'Unassigned receivables are already included in Owed to Me. '
-              'Assigning a person updates only the party link without duplicating accounting entries.',
-          tone: DaywellStatusTone.info,
+          infoTitle: 'About Unassigned Receivables',
+          infoMessage:
+              'Unassigned receivables are already included in Owed to Me. Assigning a person updates only the party link without duplicating accounting entries.',
         ),
         const SizedBox(height: SharedDesignTokens.spacingCompact),
         if (activeItems.isEmpty)
@@ -739,8 +732,6 @@ class _PeopleBalancesWorkspaceState extends State<PeopleBalancesWorkspace> {
   Widget _buildArchivedPeopleSection(
     BuildContext context,
     PeopleBalancesSummary summary,
-    DaywellSemanticColors semantic,
-    TextTheme textTheme,
   ) {
     final archived = _filterPeople(
       summary,
@@ -752,15 +743,12 @@ class _PeopleBalancesWorkspaceState extends State<PeopleBalancesWorkspace> {
       key: const ValueKey<String>('pb_section_archived_people'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        DaywellSectionHeader(
+        FinanceSectionBar(
           title: 'Archived People',
           count: archived.length,
-        ),
-        const SizedBox(height: SharedDesignTokens.spacingSm),
-        const DaywellStatusBanner(
-          message:
+          infoTitle: 'About Archived People',
+          infoMessage:
               'People are never deleted. Unarchiving restores them to the main directory; any open balances always remain in totals.',
-          tone: DaywellStatusTone.info,
         ),
         const SizedBox(height: SharedDesignTokens.spacingCompact),
         if (archived.isEmpty)
@@ -1208,6 +1196,7 @@ class _PeopleBalancesWorkspaceState extends State<PeopleBalancesWorkspace> {
           const SizedBox(height: SharedDesignTokens.spacingMd),
           DaywellCard(
             color: semantic.surfaceSubtle,
+            borderColor: semantic.divider,
             padding: const EdgeInsets.all(SharedDesignTokens.spacingSm),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,

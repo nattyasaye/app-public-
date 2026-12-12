@@ -8,6 +8,7 @@ import '../../../core/shared_foundation.dart';
 import '../../../core/theme/daywell_theme.dart';
 import '../../../domain/finance/double_entry_engine.dart';
 import '../../../domain/finance/finance_reconciliation.dart';
+import '../../widgets/finance/finance_shared_widgets.dart';
 import '../../widgets/shared_ui_widgets.dart';
 import 'finance_composer_sheet.dart';
 import 'finance_formatters.dart';
@@ -82,6 +83,7 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
       padding: const EdgeInsets.all(SharedDesignTokens.spacingMd),
       children: [
         DaywellCard(
+          borderColor: semantic.divider,
           padding: const EdgeInsets.all(SharedDesignTokens.spacingMd),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -120,31 +122,28 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
                 spacing: SharedDesignTokens.spacingLg,
                 runSpacing: SharedDesignTokens.spacingSm,
                 children: [
-                  _summaryStat(
-                    context,
-                    'Everyday Cash',
-                    FinanceUiFormatters.formatEtbCents(
+                  FinanceStatCell(
+                    label: 'Everyday Cash',
+                    value: FinanceUiFormatters.formatEtbCents(
                       breakdown.liquidCashCents,
                     ),
                     valueColor: semantic.income,
                   ),
-                  _summaryStat(
-                    context,
-                    'Protected Vaults',
-                    FinanceUiFormatters.formatEtbCents(
+                  FinanceStatCell(
+                    label: 'Vaults',
+                    value: FinanceUiFormatters.formatEtbCents(
                       breakdown.vaultSavingsCents,
                     ),
                   ),
                   if (creditCardAccounts.isNotEmpty ||
                       breakdown.shortTermCreditOwedCents > 0 ||
                       breakdown.prepaidCardCreditCents > 0)
-                    _summaryStat(
-                      context,
-                      breakdown.prepaidCardCreditCents > 0 &&
+                    FinanceStatCell(
+                      label: breakdown.prepaidCardCreditCents > 0 &&
                               breakdown.shortTermCreditOwedCents == 0
                           ? 'Prepaid Card Credit'
                           : 'Credit Cards Owed',
-                      breakdown.prepaidCardCreditCents > 0 &&
+                      value: breakdown.prepaidCardCreditCents > 0 &&
                               breakdown.shortTermCreditOwedCents == 0
                           ? FinanceUiFormatters.formatEtbCents(
                               breakdown.prepaidCardCreditCents,
@@ -167,7 +166,7 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
             tone: DaywellStatusTone.warning,
             title: '$discrepancyCount account(s) differ from latest SMS',
             message:
-                'Imported SMS balances never overwrite your recorded balances automatically. Open an account to compare details or add a missing entry.',
+                'Tap an account to compare SMS details or add a missing entry.',
             actionLabel: 'SMS Drafts',
             onActionPressed: widget.onOpenSmsDrafts ??
                 () => FinanceSmsDraftsSheet.show(
@@ -181,14 +180,12 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
           DaywellEmptyState(
             icon: Icons.account_balance_wallet_outlined,
             message: 'No active accounts yet',
-            subtitle:
-                'Add a bank, cash wallet, mobile money, savings vault, or credit card.',
             actionLabel: 'Add Account',
             onActionPressed: () => _openAccountEditorSheet(context),
           )
         else ...[
           if (everydayAccounts.isNotEmpty) ...[
-            DaywellSectionHeader(
+            FinanceSectionBar(
               title: 'Everyday Accounts',
               count: everydayAccounts.length,
             ),
@@ -197,7 +194,7 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
             const SizedBox(height: SharedDesignTokens.spacingMd),
           ],
           if (vaultAccounts.isNotEmpty) ...[
-            DaywellSectionHeader(
+            FinanceSectionBar(
               title: 'Savings Vaults',
               count: vaultAccounts.length,
             ),
@@ -206,7 +203,7 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
             const SizedBox(height: SharedDesignTokens.spacingMd),
           ],
           if (creditCardAccounts.isNotEmpty) ...[
-            DaywellSectionHeader(
+            FinanceSectionBar(
               title: 'Credit Cards',
               count: creditCardAccounts.length,
             ),
@@ -242,104 +239,40 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
         ],
         if (legacyNonEtbAccounts.isNotEmpty || legacyEntriesCount > 0) ...[
           const SizedBox(height: SharedDesignTokens.spacingCompact),
-          DaywellCard(
-            padding: const EdgeInsets.all(SharedDesignTokens.spacingCompact),
+          FinanceCollapsibleCard(
+            title: 'Legacy Non-ETB Archive (Read-Only)',
+            subtitle:
+                '${legacyNonEtbAccounts.length} account(s) · $legacyEntriesCount entry(s) excluded from ETB',
+            isExpanded: _showLegacyArchive,
+            onToggle: () =>
+                setState(() => _showLegacyArchive = !_showLegacyArchive),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                InkWell(
-                  borderRadius:
-                      BorderRadius.circular(SharedDesignTokens.radiusSm),
-                  onTap: () =>
-                      setState(() => _showLegacyArchive = !_showLegacyArchive),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 4),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Legacy Non-ETB Archive (Read-Only)',
-                                style: textTheme.titleSmall?.copyWith(
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                              Text(
-                                '${legacyNonEtbAccounts.length} historical account(s) · $legacyEntriesCount legacy entry(s) excluded from ETB totals',
-                                style: textTheme.bodySmall?.copyWith(
-                                  color: semantic.textSecondary,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        Icon(
-                          _showLegacyArchive
-                              ? Icons.expand_less
-                              : Icons.expand_more,
-                          color: semantic.textMuted,
-                        ),
-                      ],
+                for (final acc in legacyNonEtbAccounts) ...[
+                  _buildLegacyAccountRow(context, acc),
+                  const SizedBox(height: SharedDesignTokens.spacingSm),
+                ],
+                if (legacyEntriesCount > 0 &&
+                    (widget.onOpenLegacyArchive != null ||
+                        widget.onOpenTransactions != null))
+                  Align(
+                    alignment: AlignmentDirectional.centerEnd,
+                    child: DaywellButton(
+                      label: widget.onOpenLegacyArchive != null
+                          ? 'Open Legacy Archive'
+                          : 'View in Transactions',
+                      variant: DaywellButtonVariant.text,
+                      size: DaywellButtonSize.compact,
+                      onPressed: widget.onOpenLegacyArchive ??
+                          widget.onOpenTransactions,
                     ),
                   ),
-                ),
-                if (_showLegacyArchive) ...[
-                  const Divider(),
-                  for (final acc in legacyNonEtbAccounts) ...[
-                    _buildLegacyAccountRow(context, acc),
-                    const SizedBox(height: SharedDesignTokens.spacingSm),
-                  ],
-                  if (legacyEntriesCount > 0 &&
-                      (widget.onOpenLegacyArchive != null ||
-                          widget.onOpenTransactions != null))
-                    Align(
-                      alignment: AlignmentDirectional.centerEnd,
-                      child: DaywellButton(
-                        label: widget.onOpenLegacyArchive != null
-                            ? 'Open Legacy Archive'
-                            : 'View in Transactions',
-                        variant: DaywellButtonVariant.text,
-                        size: DaywellButtonSize.compact,
-                        onPressed: widget.onOpenLegacyArchive ??
-                            widget.onOpenTransactions,
-                      ),
-                    ),
-                ],
               ],
             ),
           ),
         ],
         const SizedBox(height: SharedDesignTokens.spacingLg),
-      ],
-    );
-  }
-
-  Widget _summaryStat(
-    BuildContext context,
-    String label,
-    String value, {
-    Color? valueColor,
-  }) {
-    final semantic = context.daywellColors;
-    final textTheme = Theme.of(context).textTheme;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(
-          label,
-          style: textTheme.labelSmall?.copyWith(color: semantic.textSecondary),
-        ),
-        Text(
-          value,
-          style: textTheme.titleSmall?.copyWith(
-            fontWeight: FontWeight.bold,
-            color: valueColor ?? semantic.textPrimary,
-            fontFeatures: const [FontFeature.tabularFigures()],
-          ),
-        ),
       ],
     );
   }
@@ -388,6 +321,7 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
     final formattedBal = FinanceUiFormatters.formatEtbCents(balanceCents);
 
     return DaywellCard(
+      borderColor: semantic.divider,
       onTap: () => _openAccountDetailSheet(context, account, summary),
       padding: const EdgeInsets.all(SharedDesignTokens.spacingCompact),
       child: Column(
@@ -425,7 +359,7 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
                   ],
                 ),
               ),
-              PopupMenuButton<String>(
+              FinanceOverflowMenuButton<String>(
                 tooltip: 'Account actions',
                 onSelected: (value) async {
                   if (value == 'details') {
@@ -453,7 +387,7 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
                       context,
                       title: 'Delete Account?',
                       message:
-                          'Delete "${account.name}" permanently? Accounts with recorded transactions cannot be deleted and should be archived instead.',
+                          'Delete "${account.name}" permanently? Accounts with recorded transactions can be archived instead.',
                       confirmLabel: 'Delete',
                       isDestructive: true,
                       icon: Icons.delete_outline,
@@ -492,40 +426,26 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
             ],
           ),
           const SizedBox(height: SharedDesignTokens.spacingSm),
-          Wrap(
-            spacing: SharedDesignTokens.spacingSm,
-            runSpacing: SharedDesignTokens.spacingXs,
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
+          Row(
             children: [
-              Text(
-                isLiability ? 'Owed: $formattedBal' : formattedBal,
-                style: textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.bold,
-                  fontFeatures: const [FontFeature.tabularFigures()],
+              Expanded(
+                child: FinanceAmountText(
+                  text: isLiability ? 'Owed: $formattedBal' : formattedBal,
+                  isProminent: true,
                   color: isLiability && balanceCents > 0
                       ? semantic.error
                       : semantic.textPrimary,
                 ),
               ),
-              if (account.subType.isSavingsVault)
+              if (account.subType.isCreditCard && balanceCents < 0)
                 const DaywellStatusBadge(
-                  label: 'Protected Vault',
-                  tone: DaywellStatusTone.info,
+                  label: 'Prepaid Credit',
+                  tone: DaywellStatusTone.success,
                   showIcon: false,
                 )
-              else if (account.subType.isCreditCard)
-                DaywellStatusBadge(
-                  label:
-                      balanceCents < 0 ? 'Prepaid Credit' : 'Credit Liability',
-                  tone: balanceCents < 0
-                      ? DaywellStatusTone.success
-                      : DaywellStatusTone.warning,
-                  showIcon: false,
-                ),
-              if (summary?.isDiscrepancy == true)
+              else if (summary?.isDiscrepancy == true)
                 const DaywellStatusBadge(
-                  label: 'Balance differs from SMS',
+                  label: 'SMS differs',
                   tone: DaywellStatusTone.warning,
                   showIcon: true,
                 )
@@ -730,11 +650,22 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
                       Row(
                         children: [
                           Expanded(
-                            child: Text(
-                              'Balance Check (SMS vs Recorded)',
-                              style: textTheme.titleSmall?.copyWith(
-                                fontWeight: FontWeight.bold,
-                              ),
+                            child: Row(
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    'SMS Balance Check',
+                                    style: textTheme.titleSmall?.copyWith(
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                ),
+                                const FinanceInfoButton(
+                                  title: 'SMS Balance Check',
+                                  message:
+                                      'Compares your recorded balance against the latest SMS alert. Imported SMS balances never alter your recorded ledger automatically.',
+                                ),
+                              ],
                             ),
                           ),
                           if (summary?.reportedBalanceCents != null)
@@ -752,34 +683,30 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
                       const SizedBox(height: SharedDesignTokens.spacingXs),
                       if (summary?.reportedBalanceCents == null)
                         Text(
-                          'No SMS balance reported for this account yet. Recorded ledger balance stays authoritative.',
+                          'No SMS balance reported yet.',
                           style: textTheme.bodySmall?.copyWith(
                             color: semantic.textSecondary,
                           ),
                         )
                       else ...[
-                        Text(
-                          'Latest SMS (${summary!.latestProviderLabel ?? 'SMS'} · ${summary.latestReportedAtLabel ?? ''}): ${FinanceUiFormatters.formatEtbCents(summary.reportedBalanceCents!)}',
-                          style: textTheme.bodySmall,
+                        FinanceMetricRow(
+                          label:
+                              'Latest SMS (${summary!.latestProviderLabel ?? 'SMS'} · ${summary.latestReportedAtLabel ?? ''})',
+                          value: FinanceUiFormatters.formatEtbCents(
+                            summary.reportedBalanceCents!,
+                          ),
                         ),
                         if (summary.differenceCents != null &&
-                            summary.differenceCents != 0) ...[
-                          const SizedBox(height: 4),
-                          Text(
-                            'Difference (SMS − Recorded): ${FinanceUiFormatters.formatEtbCents(summary.differenceCents!, includePlusSign: true)}',
-                            style: textTheme.bodySmall?.copyWith(
-                              fontWeight: FontWeight.bold,
-                              color: semantic.warning,
+                            summary.differenceCents != 0)
+                          FinanceMetricRow(
+                            label: 'Difference (SMS − Recorded)',
+                            value: FinanceUiFormatters.formatEtbCents(
+                              summary.differenceCents!,
+                              includePlusSign: true,
                             ),
+                            valueColor: semantic.warning,
+                            emphasize: true,
                           ),
-                        ],
-                        const SizedBox(height: 4),
-                        Text(
-                          'Daywell never changes your recorded balance from an SMS automatically.',
-                          style: textTheme.labelSmall?.copyWith(
-                            color: semantic.textMuted,
-                          ),
-                        ),
                       ],
                       const SizedBox(height: SharedDesignTokens.spacingSm),
                       Wrap(
@@ -1032,18 +959,22 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text(
-                    'Starting Balance · ${account.name}',
-                    style: textTheme.titleLarge?.copyWith(
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Adjusting the starting balance posts an auditable opening revision rather than altering historical transactions.',
-                    style: textTheme.bodySmall?.copyWith(
-                      color: semantic.textSecondary,
-                    ),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Starting Balance · ${account.name}',
+                          style: textTheme.titleLarge?.copyWith(
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                      const FinanceInfoButton(
+                        title: 'Starting Balance Revision',
+                        message:
+                            'Posts an auditable opening revision without altering existing transactions.',
+                      ),
+                    ],
                   ),
                   const SizedBox(height: SharedDesignTokens.spacingCompact),
                   DaywellCard(

@@ -11,6 +11,7 @@ import '../../../domain/finance/double_entry_engine.dart';
 import '../../../domain/finance/finance_models.dart';
 import '../../../services/export/finance_export_service.dart';
 import '../../widgets/shared_ui_widgets.dart';
+import '../../widgets/finance/finance_shared_widgets.dart';
 import 'finance_formatters.dart';
 
 /// Destination display mode for [FinanceReportsTab] (Stage F8B).
@@ -59,6 +60,7 @@ class _FinanceReportsTabState extends State<FinanceReportsTab> {
 
   bool _showDetailedStatements = false;
   bool _showAuditAndExport = true;
+  bool _showCsvExports = false;
 
   @override
   void initState() {
@@ -190,6 +192,7 @@ class _FinanceReportsTabState extends State<FinanceReportsTab> {
       children.addAll(<Widget>[
         // 1. Dual-Calendar Period Selector
         DaywellCard(
+          borderColor: semantic.divider,
           padding: const EdgeInsets.all(SharedDesignTokens.spacingCompact),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -274,6 +277,7 @@ class _FinanceReportsTabState extends State<FinanceReportsTab> {
 
         // 2. Everyday Income vs Expenses & Category Spending Summary First
         DaywellCard(
+          borderColor: semantic.divider,
           padding: const EdgeInsets.all(SharedDesignTokens.spacingMd),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -777,6 +781,7 @@ class _FinanceReportsTabState extends State<FinanceReportsTab> {
     final semantic = context.daywellColors;
     final textTheme = Theme.of(context).textTheme;
     return DaywellCard(
+      borderColor: semantic.divider,
       padding: const EdgeInsets.all(SharedDesignTokens.spacingMd),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -785,22 +790,11 @@ class _FinanceReportsTabState extends State<FinanceReportsTab> {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Savings Vaults & Goals',
-                      style: textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    Text(
-                      'Live vault ledger totals and allocated goal targets',
-                      style: textTheme.bodySmall?.copyWith(
-                        color: semantic.textSecondary,
-                      ),
-                    ),
-                  ],
+                child: Text(
+                  'Savings Vaults & Goals',
+                  style: textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
               ),
               Text(
@@ -877,6 +871,7 @@ class _FinanceReportsTabState extends State<FinanceReportsTab> {
     final semantic = context.daywellColors;
     final textTheme = Theme.of(context).textTheme;
     return DaywellCard(
+      borderColor: semantic.divider,
       padding: const EdgeInsets.all(SharedDesignTokens.spacingMd),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -885,22 +880,11 @@ class _FinanceReportsTabState extends State<FinanceReportsTab> {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Monthly Budget Progress (${report.monthIso})',
-                      style: textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    Text(
-                      'Subcategory expenses roll up into parent category budgets',
-                      style: textTheme.bodySmall?.copyWith(
-                        color: semantic.textSecondary,
-                      ),
-                    ),
-                  ],
+                child: Text(
+                  'Monthly Budget Progress (${report.monthIso})',
+                  style: textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
               ),
               if (report.items.isNotEmpty)
@@ -952,6 +936,7 @@ class _FinanceReportsTabState extends State<FinanceReportsTab> {
     final semantic = context.daywellColors;
     final textTheme = Theme.of(context).textTheme;
     return DaywellCard(
+      borderColor: semantic.divider,
       padding: const EdgeInsets.all(SharedDesignTokens.spacingMd),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -960,20 +945,20 @@ class _FinanceReportsTabState extends State<FinanceReportsTab> {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                child: Row(
                   children: [
-                    Text(
-                      'Category Expense Breakdown',
-                      style: textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.bold,
+                    Flexible(
+                      child: Text(
+                        'Category Expense Breakdown',
+                        style: textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.bold,
+                        ),
                       ),
                     ),
-                    Text(
-                      'Canonical aliases resolved · Subcategories roll up without double counting',
-                      style: textTheme.bodySmall?.copyWith(
-                        color: semantic.textSecondary,
-                      ),
+                    const FinanceInfoButton(
+                      title: 'Category Rollup',
+                      message:
+                          'Subcategory spending rolls up into parent categories automatically without double counting.',
                     ),
                   ],
                 ),
@@ -1058,6 +1043,7 @@ class _FinanceReportsTabState extends State<FinanceReportsTab> {
     final report = state.migrationReport;
 
     return DaywellCard(
+      borderColor: semantic.divider,
       padding: const EdgeInsets.all(SharedDesignTokens.spacingMd),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1172,18 +1158,26 @@ class _FinanceReportsTabState extends State<FinanceReportsTab> {
     final semantic = context.daywellColors;
     final textTheme = Theme.of(context).textTheme;
     return DaywellCard(
+      borderColor: semantic.divider,
       padding: const EdgeInsets.all(SharedDesignTokens.spacingMd),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            'Reports Export & Finance-Only Portability Hub',
-            style: textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
-          ),
-          const SizedBox(height: SharedDesignTokens.spacingXs),
-          Text(
-            'Finance-only JSON export and restore operate strictly on Finance records and preserve Tasks, Notes, Projects, Calendar events, Reminders, and Inbox items untouched. Full cross-module device backups live in Settings.',
-            style: textTheme.bodySmall?.copyWith(color: semantic.textSecondary),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Reports Export & Finance-Only Portability Hub',
+                  style:
+                      textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
+                ),
+              ),
+              const FinanceInfoButton(
+                title: 'Finance-Only Portability',
+                message:
+                    'Finance-only JSON export and restore operate strictly on Finance records and preserve Tasks, Notes, Projects, Calendar events, Reminders, and Inbox items untouched. Full cross-module device backups live in Settings.',
+              ),
+            ],
           ),
           const SizedBox(height: SharedDesignTokens.spacingCompact),
           Text(
@@ -1240,7 +1234,7 @@ class _FinanceReportsTabState extends State<FinanceReportsTab> {
               },
             ),
           ],
-          const Divider(),
+          Divider(color: semantic.divider),
           Text(
             'Analytical SQLite Script (13 Tables)',
             style: textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold),
@@ -1266,16 +1260,16 @@ class _FinanceReportsTabState extends State<FinanceReportsTab> {
               transactions: state.transactions,
             ),
           ),
-          const Divider(),
-          Text(
-            'Individual Finance CSV Tables (13 UTF-8 BOM)',
-            style: textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold),
-          ),
-          const SizedBox(height: SharedDesignTokens.spacingSm),
-          Wrap(
-            spacing: SharedDesignTokens.spacingSm,
-            runSpacing: SharedDesignTokens.spacingSm,
-            children: [
+          const SizedBox(height: SharedDesignTokens.spacingCompact),
+          FinanceCollapsibleCard(
+            title: 'Individual Finance CSV Tables (13 UTF-8 BOM)',
+            subtitle: 'Export individual Finance tables as CSV',
+            isExpanded: _showCsvExports,
+            onToggle: () => setState(() => _showCsvExports = !_showCsvExports),
+            child: Wrap(
+              spacing: SharedDesignTokens.spacingSm,
+              runSpacing: SharedDesignTokens.spacingSm,
+              children: [
               _exportButton(
                 context,
                 label: 'Accounts CSV',
@@ -1398,9 +1392,10 @@ class _FinanceReportsTabState extends State<FinanceReportsTab> {
               ),
             ],
           ),
-        ],
-      ),
-    );
+        ),
+      ],
+    ),
+  );
   }
 
   Future<void> _openFinanceOnlyImportDialog(BuildContext context) async {
@@ -1572,32 +1567,10 @@ class _FinanceReportsTabState extends State<FinanceReportsTab> {
     String value, {
     Color? valueColor,
   }) {
-    final semantic = context.daywellColors;
-    final textTheme = Theme.of(context).textTheme;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(
-              label,
-              style: textTheme.bodyMedium?.copyWith(
-                color: semantic.textSecondary,
-              ),
-            ),
-          ),
-          const SizedBox(width: SharedDesignTokens.spacingSm),
-          Text(
-            value,
-            style: _tabularStyle(
-              textTheme.titleSmall?.copyWith(
-                fontWeight: FontWeight.bold,
-                color: valueColor ?? semantic.textPrimary,
-              ),
-            ),
-          ),
-        ],
-      ),
+    return FinanceMetricRow(
+      label: label,
+      value: value,
+      valueColor: valueColor,
     );
   }
 

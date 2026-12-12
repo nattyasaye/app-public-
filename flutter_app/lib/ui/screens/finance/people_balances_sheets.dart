@@ -5,6 +5,7 @@ import '../../../core/date/shared_date.dart';
 import '../../../core/shared_foundation.dart';
 import '../../../core/theme/daywell_theme.dart';
 import '../../../domain/finance/double_entry_engine.dart';
+import '../../widgets/finance/finance_shared_widgets.dart';
 import '../../widgets/finance/people_balances_cards.dart';
 import '../../widgets/shared_ui_widgets.dart';
 import 'finance_formatters.dart';
@@ -318,18 +319,22 @@ class PeopleBalancesSheets {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Text(
-                      'Add Balance',
-                      style: textTheme.titleLarge?.copyWith(
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    const SizedBox(height: SharedDesignTokens.spacingXs),
-                    Text(
-                      'Step 1: Choose direction, then pick whether money moved today or existed before.',
-                      style: textTheme.bodySmall?.copyWith(
-                        color: semantic.textSecondary,
-                      ),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'Add Balance',
+                            style: textTheme.titleLarge?.copyWith(
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                        const FinanceInfoButton(
+                          title: 'About Adding a Balance',
+                          message:
+                              'Choose whether someone owes you or you owe them, then record either money moving today or a pre-existing balance.',
+                        ),
+                      ],
                     ),
                     if (error != null) ...[
                       const SizedBox(height: SharedDesignTokens.spacingSm),
@@ -1095,6 +1100,7 @@ class PeopleBalancesSheets {
                           'pb_cash_settle_breakdown_card',
                         ),
                         color: semantic.surfaceSubtle,
+                        borderColor: semantic.divider,
                         padding: const EdgeInsets.all(
                           SharedDesignTokens.spacingCompact,
                         ),
@@ -1462,17 +1468,22 @@ class PeopleBalancesSheets {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text(
-                    'Edit Balance Details',
-                    style: Theme.of(ctx).textTheme.titleLarge?.copyWith(
-                          fontWeight: FontWeight.bold,
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Edit Balance Details',
+                          style: Theme.of(ctx).textTheme.titleLarge?.copyWith(
+                                fontWeight: FontWeight.bold,
+                              ),
                         ),
-                  ),
-                  const SizedBox(height: SharedDesignTokens.spacingXs),
-                  const DaywellStatusBanner(
-                    message:
-                        'Updates description, due date, and notes without altering principal or accounting postings.',
-                    tone: DaywellStatusTone.info,
+                      ),
+                      const FinanceInfoButton(
+                        title: 'Editing Balance Details',
+                        message:
+                            'Updates description, due date, and notes without altering principal or accounting postings.',
+                      ),
+                    ],
                   ),
                   if (error != null) ...[
                     const SizedBox(height: SharedDesignTokens.spacingSm),
@@ -2054,6 +2065,7 @@ class PeopleBalancesSheets {
                     const SizedBox(height: SharedDesignTokens.spacingCompact),
                   ],
                   DaywellCard(
+                    borderColor: semantic.divider,
                     padding: const EdgeInsets.all(
                       SharedDesignTokens.spacingCompact,
                     ),
@@ -2366,34 +2378,11 @@ class _SummaryLine extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final semantic = context.daywellColors;
-    final textTheme = Theme.of(context).textTheme;
-    return Padding(
+    return FinanceMetricRow(
+      label: label,
+      value: value,
+      emphasize: isBold,
       padding: const EdgeInsets.symmetric(vertical: 2),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
-            child: Text(
-              label,
-              style: textTheme.bodySmall?.copyWith(
-                color: semantic.textSecondary,
-                fontWeight: isBold ? FontWeight.w600 : null,
-              ),
-            ),
-          ),
-          const SizedBox(width: SharedDesignTokens.spacingSm),
-          Text(
-            value,
-            style: DaywellTypography.numericBody(
-              color: semantic.textPrimary,
-            ).copyWith(
-              fontSize: 13.0,
-              fontWeight: isBold ? FontWeight.w700 : FontWeight.w500,
-            ),
-          ),
-        ],
-      ),
     );
   }
 }

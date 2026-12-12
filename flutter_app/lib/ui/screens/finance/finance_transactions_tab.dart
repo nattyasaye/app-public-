@@ -11,6 +11,7 @@ import '../../../domain/finance/double_entry_engine.dart';
 import '../../../domain/finance/finance_models.dart';
 import '../../widgets/daily_rhythm_workflow_widgets.dart';
 import '../../widgets/shared_ui_widgets.dart';
+import '../../widgets/finance/finance_shared_widgets.dart';
 import 'finance_composer_sheet.dart';
 import 'finance_formatters.dart';
 import 'finance_sms_drafts_sheet.dart';
@@ -472,8 +473,7 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
                 tone: DaywellStatusTone.info,
                 title:
                     '${state.pendingSmsDraftCount} SMS draft(s) awaiting review',
-                message:
-                    'SMS drafts stay separate from your ledger until you explicitly approve them.',
+                message: 'Approve drafts before they post to your ledger.',
                 actionLabel: 'Review Drafts',
                 onActionPressed: () => _openSmsDrafts(context),
               ),
@@ -497,8 +497,7 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
           DaywellStatusBanner(
             tone: DaywellStatusTone.info,
             title: '${state.pendingSmsDraftCount} SMS draft(s) awaiting review',
-            message:
-                'SMS drafts stay separate from your ledger until you explicitly approve them.',
+            message: 'Approve drafts before they post to your ledger.',
             actionLabel: 'Review Drafts',
             onActionPressed: () => _openSmsDrafts(context),
           ),
@@ -568,60 +567,23 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
     required Map<String, TransactionCategoryModel> categoryById,
     required Map<String, AccountModel> accountById,
   }) {
-    final semantic = context.daywellColors;
-    final textTheme = Theme.of(context).textTheme;
-    return DaywellCard(
-      padding: const EdgeInsets.all(SharedDesignTokens.spacingCompact),
+    return FinanceCollapsibleCard(
+      title: 'Legacy Non-ETB Entries (${legacyEntries.length}) · Read-Only',
+      subtitle: 'Excluded from ETB totals',
+      isExpanded: _showLegacyEntries,
+      onToggle: () => setState(() => _showLegacyEntries = !_showLegacyEntries),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          InkWell(
-            borderRadius: BorderRadius.circular(SharedDesignTokens.radiusSm),
-            onTap: () =>
-                setState(() => _showLegacyEntries = !_showLegacyEntries),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 4),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Legacy Non-ETB Entries (${legacyEntries.length}) · Read-Only',
-                          style: textTheme.titleSmall?.copyWith(
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        Text(
-                          'Historical non-ETB or unclassified entries preserved separately and excluded from ETB totals',
-                          style: textTheme.bodySmall?.copyWith(
-                            color: semantic.textSecondary,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Icon(
-                    _showLegacyEntries ? Icons.expand_less : Icons.expand_more,
-                    color: semantic.textMuted,
-                  ),
-                ],
-              ),
+          for (final entry in legacyEntries) ...[
+            _buildEntryCard(
+              context,
+              entry: entry,
+              postings: postingsByEntry[entry.id] ?? const <PostingModel>[],
+              categoryById: categoryById,
+              accountById: accountById,
             ),
-          ),
-          if (_showLegacyEntries) ...[
-            const Divider(),
-            for (final entry in legacyEntries) ...[
-              _buildEntryCard(
-                context,
-                entry: entry,
-                postings: postingsByEntry[entry.id] ?? const <PostingModel>[],
-                categoryById: categoryById,
-                accountById: accountById,
-              ),
-              const SizedBox(height: SharedDesignTokens.spacingSm),
-            ],
+            const SizedBox(height: SharedDesignTokens.spacingSm),
           ],
         ],
       ),
@@ -1066,6 +1028,7 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
         : entry.occurrenceDate;
 
     return DaywellCard(
+      borderColor: semantic.divider,
       onTap: () => _openEntryAuditSheet(
         context,
         entry: entry,
@@ -1155,38 +1118,12 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
                 ),
               ),
               const SizedBox(width: SharedDesignTokens.spacingSm),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Text(
-                    amountDisplay,
-                    style: textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.bold,
-                      color: amountColor,
-                    ),
-                  ),
-                  if (formattedExpenseFee != null)
-                    Text(
-                      'Includes $formattedExpenseFee fee',
-                      style: textTheme.labelSmall?.copyWith(
-                        color: semantic.textMuted,
-                      ),
-                    )
-                  else if (formattedTransferFee != null)
-                    Text(
-                      'Includes $formattedTransferFee fee',
-                      style: textTheme.labelSmall?.copyWith(
-                        color: semantic.textMuted,
-                      ),
-                    )
-                  else if (formattedReceivableFee != null)
-                    Text(
-                      'Includes $formattedReceivableFee fee',
-                      style: textTheme.labelSmall?.copyWith(
-                        color: semantic.textMuted,
-                      ),
-                    ),
-                ],
+              FinanceAmountText(
+                text: amountDisplay,
+                color: amountColor,
+                isProminent: true,
+                strikethrough: entry.isVoided,
+                textAlign: TextAlign.end,
               ),
             ],
           ),
@@ -1392,13 +1329,45 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
                         padding: const EdgeInsets.only(
                           top: SharedDesignTokens.spacingSm,
                         ),
-                        child: DaywellStatusBanner(
-                          title: 'Expense Fee Breakdown',
-                          message:
-                              'Principal ${FinanceUiFormatters.formatEtbCents(auditExpenseSummary.principalCents)} + '
-                              'Fee ${FinanceUiFormatters.formatEtbCents(auditExpenseSummary.feeCents)} = '
-                              'Total deduction ${FinanceUiFormatters.formatEtbCents(auditExpenseSummary.totalOutflowCents)}.',
-                          tone: DaywellStatusTone.info,
+                        child: DaywellCard(
+                          borderColor: semantic.divider,
+                          padding: const EdgeInsets.all(
+                            SharedDesignTokens.spacingCompact,
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Expense Fee Breakdown',
+                                style: textTheme.titleSmall?.copyWith(
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              const SizedBox(
+                                height: SharedDesignTokens.spacingXs,
+                              ),
+                              FinanceMetricRow(
+                                label: 'Principal',
+                                value: FinanceUiFormatters.formatEtbCents(
+                                  auditExpenseSummary.principalCents,
+                                ),
+                              ),
+                              FinanceMetricRow(
+                                label: 'Fee',
+                                value: FinanceUiFormatters.formatEtbCents(
+                                  auditExpenseSummary.feeCents,
+                                ),
+                              ),
+                              Divider(color: semantic.divider),
+                              FinanceMetricRow(
+                                label: 'Total deduction',
+                                value: FinanceUiFormatters.formatEtbCents(
+                                  auditExpenseSummary.totalOutflowCents,
+                                ),
+                                emphasize: true,
+                              ),
+                            ],
+                          ),
                         ),
                       );
                     }
@@ -1410,20 +1379,52 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
                     );
                     if (auditTransferSummary.isTransfer &&
                         auditTransferSummary.feeCents > 0) {
-                      final noteSuffix = auditTransferSummary.feeNote != null
-                          ? ' (${auditTransferSummary.feeNote})'
-                          : '';
+                      final feeLabel = auditTransferSummary.feeNote != null
+                          ? 'Transfer fee (${auditTransferSummary.feeNote})'
+                          : 'Transfer fee';
                       return Padding(
                         padding: const EdgeInsets.only(
                           top: SharedDesignTokens.spacingSm,
                         ),
-                        child: DaywellStatusBanner(
-                          title: 'Transfer Fee Breakdown',
-                          message:
-                              'Destination credited ${FinanceUiFormatters.formatEtbCents(auditTransferSummary.principalCents)} · '
-                              'Transfer fees ${FinanceUiFormatters.formatEtbCents(auditTransferSummary.feeCents)}$noteSuffix · '
-                              'Source debited ${FinanceUiFormatters.formatEtbCents(auditTransferSummary.totalOutflowCents)}.',
-                          tone: DaywellStatusTone.info,
+                        child: DaywellCard(
+                          borderColor: semantic.divider,
+                          padding: const EdgeInsets.all(
+                            SharedDesignTokens.spacingCompact,
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Transfer Fee Breakdown',
+                                style: textTheme.titleSmall?.copyWith(
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              const SizedBox(
+                                height: SharedDesignTokens.spacingXs,
+                              ),
+                              FinanceMetricRow(
+                                label: 'Destination credited',
+                                value: FinanceUiFormatters.formatEtbCents(
+                                  auditTransferSummary.principalCents,
+                                ),
+                              ),
+                              FinanceMetricRow(
+                                label: feeLabel,
+                                value: FinanceUiFormatters.formatEtbCents(
+                                  auditTransferSummary.feeCents,
+                                ),
+                              ),
+                              Divider(color: semantic.divider),
+                              FinanceMetricRow(
+                                label: 'Source debited',
+                                value: FinanceUiFormatters.formatEtbCents(
+                                  auditTransferSummary.totalOutflowCents,
+                                ),
+                                emphasize: true,
+                              ),
+                            ],
+                          ),
                         ),
                       );
                     }
@@ -1447,13 +1448,45 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
                           padding: const EdgeInsets.only(
                             top: SharedDesignTokens.spacingSm,
                           ),
-                          child: DaywellStatusBanner(
-                            title: 'Receivable & Transfer Fee Breakdown',
-                            message:
-                                'Friend owes ${FinanceUiFormatters.formatEtbCents(recDebits)} · '
-                                'Your personal bank fee ${FinanceUiFormatters.formatEtbCents(feeDebits)} · '
-                                'Bank debited ${FinanceUiFormatters.formatEtbCents(recDebits + feeDebits)}.',
-                            tone: DaywellStatusTone.info,
+                          child: DaywellCard(
+                            borderColor: semantic.divider,
+                            padding: const EdgeInsets.all(
+                              SharedDesignTokens.spacingCompact,
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Receivable & Transfer Fee Breakdown',
+                                  style: textTheme.titleSmall?.copyWith(
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                const SizedBox(
+                                  height: SharedDesignTokens.spacingXs,
+                                ),
+                                FinanceMetricRow(
+                                  label: 'Friend owes',
+                                  value: FinanceUiFormatters.formatEtbCents(
+                                    recDebits,
+                                  ),
+                                ),
+                                FinanceMetricRow(
+                                  label: 'Your personal bank fee',
+                                  value: FinanceUiFormatters.formatEtbCents(
+                                    feeDebits,
+                                  ),
+                                ),
+                                Divider(color: semantic.divider),
+                                FinanceMetricRow(
+                                  label: 'Bank debited',
+                                  value: FinanceUiFormatters.formatEtbCents(
+                                    recDebits + feeDebits,
+                                  ),
+                                  emphasize: true,
+                                ),
+                              ],
+                            ),
                           ),
                         );
                       }
@@ -1502,6 +1535,7 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
                               : acc?.currencyCode;
 
                           return DaywellCard(
+                            borderColor: semantic.divider,
                             padding: const EdgeInsets.all(
                               SharedDesignTokens.spacingCompact,
                             ),
@@ -1552,13 +1586,10 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
                                     ],
                                   ),
                                 ),
-                                Text(
-                                  FinanceUiFormatters.formatCurrencyCents(
+                                FinanceAmountText(
+                                  text: FinanceUiFormatters.formatCurrencyCents(
                                     p.amountCents,
                                     currencyCode: postingCurrency,
-                                  ),
-                                  style: textTheme.bodyMedium?.copyWith(
-                                    fontWeight: FontWeight.bold,
                                   ),
                                 ),
                               ],

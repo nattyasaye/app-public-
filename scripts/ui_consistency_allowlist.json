@@ -19,8 +19,8 @@
         "reason": "0 remaining (migrated to DaywellTheme/context.daywellColors in Stage 6A; kept at maxCount 0 to enforce zero-regression overflow checks)."
       },
       "flutter_app/lib/ui/screens/finance/finance_overview_tab.dart": {
-        "maxCount": 1,
-        "reason": "Single pre-existing Colors.teal literal in finance_overview_tab.dart slated for semantic token replacement."
+        "maxCount": 0,
+        "reason": "0 remaining (migrated to DaywellTheme/context.daywellColors; kept at maxCount 0 to enforce zero-regression overflow checks)."
       }
     }
   }

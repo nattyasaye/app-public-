@@ -5,6 +5,14 @@ import '../../../core/theme/daywell_theme.dart';
 import '../../../domain/finance/double_entry_engine.dart';
 import '../../screens/finance/finance_formatters.dart';
 import '../shared_ui_widgets.dart';
+import 'finance_shared_widgets.dart';
+
+enum _DebtCardMenuAction {
+  nonCashSettle,
+  editMetadata,
+  inspectDetails,
+  writeOff,
+}
 
 /// Pure presentation helpers for the Stage P5 People & Balances UI.
 class PeopleBalancesUiHelpers {
@@ -156,6 +164,7 @@ class PeopleBalancesOverviewView extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         DaywellCard(
+          borderColor: semantic.divider,
           padding: const EdgeInsets.all(SharedDesignTokens.spacingMd),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -246,6 +255,9 @@ class PeopleBalancesOverviewView extends StatelessWidget {
               cardKey: const ValueKey<String>('pb_overview_net_position_card'),
               title: 'Net Position',
               badgeLabel: 'Display only',
+              infoTitle: 'About Net Position',
+              infoMessage:
+                  'Receivables minus payables for reference only. Separate debts are never automatically offset.',
               amountText: FinanceUiFormatters.formatEtbCents(
                 summary.netPositionCents,
                 includePlusSign: true,
@@ -253,8 +265,6 @@ class PeopleBalancesOverviewView extends StatelessWidget {
               amountColor: summary.netPositionCents >= 0
                   ? semantic.income
                   : semantic.expense,
-              subtitle:
-                  'Receivables minus payables for reference only. Separate debts are never automatically offset.',
             );
 
             if (useGrid) {
@@ -305,30 +315,33 @@ class PeopleBalancesOverviewView extends StatelessWidget {
                         ),
                       ),
                     ),
-                    Text(
-                      FinanceUiFormatters.formatEtbCents(
+                    FinanceAmountText(
+                      text: FinanceUiFormatters.formatEtbCents(
                         summary.unassignedReceivableCents,
                       ),
-                      style: DaywellTypography.numericBody(
-                        color: semantic.warning,
-                      ),
+                      color: semantic.warning,
                     ),
                   ],
                 ),
                 const SizedBox(height: SharedDesignTokens.spacingXs),
-                Text(
-                  'Receivables waiting for a person assignment. Included in Owed to Me and safely assignable anytime.',
-                  style: textTheme.bodySmall?.copyWith(
-                    color: semantic.textSecondary,
-                  ),
-                ),
-                const SizedBox(height: SharedDesignTokens.spacingSm),
-                DaywellButton(
-                  label: 'Review & Assign',
-                  leadingIcon: Icons.person_search_outlined,
-                  variant: DaywellButtonVariant.secondary,
-                  size: DaywellButtonSize.compact,
-                  onPressed: onReviewUnassigned,
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Waiting for person assignment.',
+                        style: textTheme.bodySmall?.copyWith(
+                          color: semantic.textSecondary,
+                        ),
+                      ),
+                    ),
+                    DaywellButton(
+                      label: 'Review & Assign',
+                      leadingIcon: Icons.person_search_outlined,
+                      variant: DaywellButtonVariant.secondary,
+                      size: DaywellButtonSize.compact,
+                      onPressed: onReviewUnassigned,
+                    ),
+                  ],
                 ),
               ],
             ),
@@ -338,6 +351,7 @@ class PeopleBalancesOverviewView extends StatelessWidget {
           const SizedBox(height: SharedDesignTokens.spacingCompact),
           DaywellCard(
             key: const ValueKey<String>('pb_overview_historical_card'),
+            borderColor: semantic.divider,
             padding: const EdgeInsets.all(SharedDesignTokens.spacingCompact),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -356,13 +370,6 @@ class PeopleBalancesOverviewView extends StatelessWidget {
                       ),
                     ),
                   ],
-                ),
-                const SizedBox(height: SharedDesignTokens.spacingXs),
-                Text(
-                  'Historical records without verified ETB currency or non-ETB balances stay isolated and read-only.',
-                  style: textTheme.bodySmall?.copyWith(
-                    color: semantic.textSecondary,
-                  ),
                 ),
                 const SizedBox(height: SharedDesignTokens.spacingSm),
                 DaywellButton(
@@ -410,18 +417,22 @@ class _BalanceMetricCard extends StatelessWidget {
   final Key? cardKey;
   final String title;
   final String? badgeLabel;
+  final String? infoTitle;
+  final String? infoMessage;
   final String amountText;
   final Color amountColor;
-  final String subtitle;
+  final String? subtitle;
   final String? overdueText;
 
   const _BalanceMetricCard({
     this.cardKey,
     required this.title,
     this.badgeLabel,
+    this.infoTitle,
+    this.infoMessage,
     required this.amountText,
     required this.amountColor,
-    required this.subtitle,
+    this.subtitle,
     this.overdueText,
   });
 
@@ -432,6 +443,7 @@ class _BalanceMetricCard extends StatelessWidget {
 
     return DaywellCard(
       key: cardKey,
+      borderColor: semantic.divider,
       padding: const EdgeInsets.all(SharedDesignTokens.spacingCompact),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -453,6 +465,11 @@ class _BalanceMetricCard extends StatelessWidget {
                   tone: DaywellStatusTone.info,
                   showIcon: false,
                 ),
+              if (infoTitle != null && infoMessage != null)
+                FinanceInfoButton(
+                  title: infoTitle!,
+                  message: infoMessage!,
+                ),
             ],
           ),
           const SizedBox(height: SharedDesignTokens.spacingXs),
@@ -463,11 +480,14 @@ class _BalanceMetricCard extends StatelessWidget {
               height: 1.25,
             ),
           ),
-          const SizedBox(height: SharedDesignTokens.spacingXs),
-          Text(
-            subtitle,
-            style: textTheme.bodySmall?.copyWith(color: semantic.textSecondary),
-          ),
+          if (subtitle != null) ...[
+            const SizedBox(height: SharedDesignTokens.spacingXs),
+            Text(
+              subtitle!,
+              style:
+                  textTheme.bodySmall?.copyWith(color: semantic.textSecondary),
+            ),
+          ],
           if (overdueText != null) ...[
             const SizedBox(height: SharedDesignTokens.spacingXs),
             DaywellStatusBadge(
@@ -525,7 +545,7 @@ class PersonSummaryTile extends StatelessWidget {
         color: isSelected
             ? colorScheme.primaryContainer.withValues(alpha: 0.45)
             : null,
-        borderColor: isSelected ? colorScheme.primary : null,
+        borderColor: isSelected ? colorScheme.primary : semantic.divider,
         padding: const EdgeInsets.all(SharedDesignTokens.spacingCompact),
         onTap: onTap,
         child: Column(
@@ -714,6 +734,7 @@ class DebtTimelineCard extends StatelessWidget {
 
     return DaywellCard(
       key: ValueKey<String>('pb_debt_card_${debt.id}'),
+      borderColor: semantic.divider,
       onTap: onInspectDetails,
       padding: const EdgeInsets.all(SharedDesignTokens.spacingCompact),
       child: Column(
@@ -749,25 +770,25 @@ class DebtTimelineCard extends StatelessWidget {
               Column(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
-                  Text(
-                    PeopleBalancesUiHelpers.formatDebtAmount(
+                  FinanceAmountText(
+                    text: PeopleBalancesUiHelpers.formatDebtAmount(
                       item,
                       debt.outstandingCents,
                     ),
-                    style: DaywellTypography.numericBody(
-                      color: item.isExcludedHistoricalOrNonEtb
-                          ? semantic.warning
-                          : (debt.status == DebtStatus.active
-                              ? (isReceivable
-                                  ? semantic.income
-                                  : semantic.expense)
-                              : semantic.textSecondary),
-                    ),
+                    color: item.isExcludedHistoricalOrNonEtb
+                        ? semantic.warning
+                        : (debt.status == DebtStatus.active
+                            ? (isReceivable
+                                ? semantic.income
+                                : semantic.expense)
+                            : semantic.textSecondary),
                   ),
                   Text(
                     'of ${PeopleBalancesUiHelpers.formatDebtAmount(item, debt.principalCents)}',
                     style: DaywellTypography.caption(
                       color: semantic.textMuted,
+                    ).copyWith(
+                      fontFeatures: const [FontFeature.tabularFigures()],
                     ),
                   ),
                 ],
@@ -802,13 +823,6 @@ class DebtTimelineCard extends StatelessWidget {
                   tone: DaywellStatusTone.warning,
                   showIcon: false,
                 ),
-              DaywellStatusBadge(
-                label: PeopleBalancesUiHelpers.formatSourceType(
-                  debt.sourceType,
-                ),
-                tone: DaywellStatusTone.info,
-                showIcon: false,
-              ),
               if (item.isExcludedHistoricalOrNonEtb)
                 DaywellStatusBadge(
                   label:
@@ -832,7 +846,7 @@ class DebtTimelineCard extends StatelessWidget {
             runSpacing: SharedDesignTokens.spacingXs,
             children: [
               Text(
-                'Created: ${PeopleBalancesUiHelpers.originDateLabel(item)}',
+                '${PeopleBalancesUiHelpers.formatSourceType(debt.sourceType)} · Created ${PeopleBalancesUiHelpers.originDateLabel(item)}',
                 style: textTheme.bodySmall?.copyWith(
                   color: semantic.textSecondary,
                 ),
@@ -878,65 +892,83 @@ class DebtTimelineCard extends StatelessWidget {
             ),
           ],
           const SizedBox(height: SharedDesignTokens.spacingSm),
-          Wrap(
-            spacing: SharedDesignTokens.spacingSm,
-            runSpacing: SharedDesignTokens.spacingXs,
+          Row(
             children: [
-              if (canMutateEtb &&
-                  debt.isUnassignedReceivable &&
-                  debt.status != DebtStatus.voided &&
-                  onAssignPerson != null)
-                DaywellButton(
-                  label: 'Assign Person',
-                  leadingIcon: Icons.person_add_outlined,
-                  variant: DaywellButtonVariant.primary,
-                  size: DaywellButtonSize.compact,
-                  onPressed: onAssignPerson,
+              Expanded(
+                child: Wrap(
+                  spacing: SharedDesignTokens.spacingSm,
+                  runSpacing: SharedDesignTokens.spacingXs,
+                  children: [
+                    if (canMutateEtb &&
+                        debt.isUnassignedReceivable &&
+                        debt.status != DebtStatus.voided &&
+                        onAssignPerson != null)
+                      DaywellButton(
+                        label: 'Assign Person',
+                        leadingIcon: Icons.person_add_outlined,
+                        variant: DaywellButtonVariant.primary,
+                        size: DaywellButtonSize.compact,
+                        onPressed: onAssignPerson,
+                      ),
+                    if (canMutateEtb &&
+                        debt.status == DebtStatus.active &&
+                        onCashSettle != null)
+                      DaywellButton(
+                        label: 'Cash Settle',
+                        leadingIcon: Icons.payments_outlined,
+                        variant: DaywellButtonVariant.secondary,
+                        size: DaywellButtonSize.compact,
+                        onPressed: onCashSettle,
+                      ),
+                  ],
                 ),
-              if (canMutateEtb &&
-                  debt.status == DebtStatus.active &&
-                  onCashSettle != null)
-                DaywellButton(
-                  label: 'Cash Settle',
-                  leadingIcon: Icons.payments_outlined,
-                  variant: DaywellButtonVariant.secondary,
-                  size: DaywellButtonSize.compact,
-                  onPressed: onCashSettle,
-                ),
-              if (canMutateEtb &&
-                  debt.status == DebtStatus.active &&
-                  onNonCashSettle != null)
-                DaywellButton(
-                  label: 'Non-Cash Settle',
-                  leadingIcon: Icons.handshake_outlined,
-                  variant: DaywellButtonVariant.outlined,
-                  size: DaywellButtonSize.compact,
-                  onPressed: onNonCashSettle,
-                ),
-              if (canMutateEtb &&
-                  debt.status != DebtStatus.voided &&
-                  onEditMetadata != null)
-                DaywellButton(
-                  label: 'Edit Info',
-                  variant: DaywellButtonVariant.text,
-                  size: DaywellButtonSize.compact,
-                  onPressed: onEditMetadata,
-                ),
-              DaywellButton(
-                label: 'History & Details',
-                variant: DaywellButtonVariant.text,
-                size: DaywellButtonSize.compact,
-                onPressed: onInspectDetails,
               ),
-              if (canMutateEtb &&
-                  debt.status == DebtStatus.active &&
-                  onWriteOff != null)
-                DaywellButton(
-                  label: 'Write Off',
-                  variant: DaywellButtonVariant.destructive,
-                  size: DaywellButtonSize.compact,
-                  onPressed: onWriteOff,
-                ),
+              FinanceOverflowMenuButton<_DebtCardMenuAction>(
+                key: ValueKey<String>('pb_debt_more_${debt.id}'),
+                tooltip: 'More balance actions',
+                onSelected: (action) {
+                  switch (action) {
+                    case _DebtCardMenuAction.nonCashSettle:
+                      onNonCashSettle?.call();
+                    case _DebtCardMenuAction.editMetadata:
+                      onEditMetadata?.call();
+                    case _DebtCardMenuAction.inspectDetails:
+                      onInspectDetails();
+                    case _DebtCardMenuAction.writeOff:
+                      onWriteOff?.call();
+                  }
+                },
+                itemBuilder: (_) => [
+                  const PopupMenuItem<_DebtCardMenuAction>(
+                    value: _DebtCardMenuAction.inspectDetails,
+                    child: Text('History & Details'),
+                  ),
+                  if (canMutateEtb &&
+                      debt.status == DebtStatus.active &&
+                      onNonCashSettle != null)
+                    const PopupMenuItem<_DebtCardMenuAction>(
+                      value: _DebtCardMenuAction.nonCashSettle,
+                      child: Text('Non-Cash Settle'),
+                    ),
+                  if (canMutateEtb &&
+                      debt.status != DebtStatus.voided &&
+                      onEditMetadata != null)
+                    const PopupMenuItem<_DebtCardMenuAction>(
+                      value: _DebtCardMenuAction.editMetadata,
+                      child: Text('Edit Info'),
+                    ),
+                  if (canMutateEtb &&
+                      debt.status == DebtStatus.active &&
+                      onWriteOff != null)
+                    PopupMenuItem<_DebtCardMenuAction>(
+                      value: _DebtCardMenuAction.writeOff,
+                      child: Text(
+                        'Write Off',
+                        style: TextStyle(color: semantic.error),
+                      ),
+                    ),
+                ],
+              ),
             ],
           ),
         ],
@@ -1004,6 +1036,7 @@ class PersonDetailContent extends StatelessWidget {
           const SizedBox(height: SharedDesignTokens.spacingXs),
         ],
         DaywellCard(
+          borderColor: semantic.divider,
           padding: const EdgeInsets.all(SharedDesignTokens.spacingMd),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1094,44 +1127,53 @@ class PersonDetailContent extends StatelessWidget {
         ),
         const SizedBox(height: SharedDesignTokens.spacingCompact),
         DaywellCard(
+          borderColor: semantic.divider,
           padding: const EdgeInsets.all(SharedDesignTokens.spacingCompact),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Wrap(
-                spacing: SharedDesignTokens.spacingLg,
-                runSpacing: SharedDesignTokens.spacingSm,
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  _LabeledFigure(
-                    label: 'Owed to Me (${summary.activeReceivableCount})',
-                    value: FinanceUiFormatters.formatEtbCents(
-                      summary.grossReceivablesCents,
+                  Expanded(
+                    child: Wrap(
+                      spacing: SharedDesignTokens.spacingLg,
+                      runSpacing: SharedDesignTokens.spacingSm,
+                      children: [
+                        _LabeledFigure(
+                          label:
+                              'Owed to Me (${summary.activeReceivableCount})',
+                          value: FinanceUiFormatters.formatEtbCents(
+                            summary.grossReceivablesCents,
+                          ),
+                          valueColor: semantic.income,
+                        ),
+                        _LabeledFigure(
+                          label: 'I Owe (${summary.activePayableCount})',
+                          value: FinanceUiFormatters.formatEtbCents(
+                            summary.grossPayablesCents,
+                          ),
+                          valueColor: semantic.expense,
+                        ),
+                        _LabeledFigure(
+                          label: 'Net Position (Display only)',
+                          value: FinanceUiFormatters.formatEtbCents(
+                            summary.netPositionCents,
+                            includePlusSign: true,
+                          ),
+                          valueColor: summary.netPositionCents >= 0
+                              ? semantic.income
+                              : semantic.expense,
+                        ),
+                      ],
                     ),
-                    valueColor: semantic.income,
                   ),
-                  _LabeledFigure(
-                    label: 'I Owe (${summary.activePayableCount})',
-                    value: FinanceUiFormatters.formatEtbCents(
-                      summary.grossPayablesCents,
-                    ),
-                    valueColor: semantic.expense,
-                  ),
-                  _LabeledFigure(
-                    label: 'Net Position (Display only)',
-                    value: FinanceUiFormatters.formatEtbCents(
-                      summary.netPositionCents,
-                      includePlusSign: true,
-                    ),
-                    valueColor: summary.netPositionCents >= 0
-                        ? semantic.income
-                        : semantic.expense,
+                  const FinanceInfoButton(
+                    title: 'About Net Position',
+                    message:
+                        'Display-only net comparison. Receivables and payables stay separate unless settled.',
                   ),
                 ],
-              ),
-              const SizedBox(height: SharedDesignTokens.spacingXs),
-              Text(
-                'Display-only net comparison. Receivables and payables stay separate unless settled.',
-                style: textTheme.bodySmall?.copyWith(color: semantic.textMuted),
               ),
               if (summary.totalOverdueCount > 0) ...[
                 const SizedBox(height: SharedDesignTokens.spacingSm),
