@@ -141,9 +141,6 @@ class DaywellWorkspaceNavRow extends StatelessWidget {
                       duration: const Duration(milliseconds: 160),
                       width: 3.0,
                       height: isSelected ? 20.0 : 0.0,
-                      margin: const EdgeInsets.only(
-                        right: SharedDesignTokens.spacingSm,
-                      ),
                       decoration: BoxDecoration(
                         color: colorScheme.primary,
                         borderRadius: BorderRadius.circular(
@@ -151,6 +148,7 @@ class DaywellWorkspaceNavRow extends StatelessWidget {
                         ),
                       ),
                     ),
+                    const SizedBox(width: SharedDesignTokens.spacingSm),
                     Icon(
                       icon,
                       size: DaywellIconSize.sm,

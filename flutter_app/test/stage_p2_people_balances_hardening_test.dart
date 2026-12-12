@@ -677,9 +677,18 @@ void main() {
         );
         await tester.ensureVisible(submitFinder);
         await tester.tap(submitFinder);
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 200)),
-        );
+        final watch = Stopwatch()..start();
+        while ((controller.state.settlementAllocations.isEmpty ||
+                submitFinder.evaluate().isNotEmpty) &&
+            controller.state.errorMessage == null) {
+          if (watch.elapsed > const Duration(seconds: 10)) {
+            fail('Timed out waiting for cash settlement submission.');
+          }
+          await tester.pump(const Duration(milliseconds: 20));
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 5)),
+          );
+        }
         await tester.pumpAndSettle();
 
         final updatedDebt =

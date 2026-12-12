@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -55,17 +56,22 @@ Future<({AppDatabase db, FinanceController controller})> _createFixture(
           openingBalanceCents: 2000000,
           openingBalanceDate: '2026-11-01',
         ),
-        if (seedNonEtbAccount)
-          AccountModel(
-            id: 'acc-usd',
-            name: 'Legacy USD Account',
-            type: AccountType.asset,
-            subType: AccountSubType.bank,
-            currencyCode: 'USD',
-            openingBalanceCents: 50000,
-            openingBalanceDate: '2026-10-01',
-          ),
       ]);
+      if (seedNonEtbAccount) {
+        await db.into(db.accountsTable).insert(
+              AccountsTableCompanion.insert(
+                id: 'acc-usd',
+                name: 'Legacy USD Account',
+                type: 'asset',
+                subType: const Value('bank'),
+                currencyCode: const Value('USD'),
+                openingBalanceCents: const Value(50000),
+                openingBalanceDate: const Value('2026-10-01'),
+                createdAt: DateTime.utc(2026, 10, 1),
+              ),
+            );
+        await controller.loadAll();
+      }
       if (seedPendingSmsDraft) {
         await controller.importSmsMessages(
           rawMessages: const <String>[
@@ -74,6 +80,8 @@ Future<({AppDatabase db, FinanceController controller})> _createFixture(
           receivedAtUtc: DateTime.utc(2026, 11, 22, 9, 5, 0),
         );
       }
+    } else {
+      await controller.loadAll();
     }
   });
 

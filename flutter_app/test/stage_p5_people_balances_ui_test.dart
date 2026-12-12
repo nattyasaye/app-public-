@@ -350,9 +350,24 @@ void main() {
         );
 
         // Open settled party and Archive -> moves to Archived People, then Unarchive restores
-        await tester.tap(
-          find.byKey(ValueKey<String>('pb_person_tile_$settledId')).first,
+        final sidebarScrollable = find
+            .descendant(
+              of: find.byKey(const ValueKey<String>('pb_wide_sidebar_list')),
+              matching: find.byType(Scrollable),
+            )
+            .first;
+        final settledTileFinder = find.byKey(
+          ValueKey<String>('pb_person_tile_$settledId'),
         );
+        if (settledTileFinder.evaluate().isEmpty) {
+          await tester.scrollUntilVisible(
+            settledTileFinder,
+            150.0,
+            scrollable: sidebarScrollable,
+          );
+        }
+        await tester.ensureVisible(settledTileFinder.first);
+        await tester.tap(settledTileFinder.first);
         await tester.pumpAndSettle();
         await tester.tap(find.text('Archive'));
         await tester.pumpAndSettle();
@@ -396,9 +411,18 @@ void main() {
         );
 
         // Attempting to archive openId shows informational guard dialog with OK-only dismissal and no error banner
-        await tester.tap(
-          find.byKey(ValueKey<String>('pb_person_tile_$openId')).first,
+        final openTileFinder = find.byKey(
+          ValueKey<String>('pb_person_tile_$openId'),
         );
+        if (openTileFinder.evaluate().isEmpty) {
+          await tester.scrollUntilVisible(
+            openTileFinder,
+            -150.0,
+            scrollable: sidebarScrollable,
+          );
+        }
+        await tester.ensureVisible(openTileFinder.first);
+        await tester.tap(openTileFinder.first);
         await tester.pumpAndSettle();
         await tester.tap(find.text('Archive'));
         await tester.pumpAndSettle();

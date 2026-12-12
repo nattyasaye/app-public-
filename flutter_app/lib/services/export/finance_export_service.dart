@@ -368,6 +368,78 @@ class FinanceExportService {
     return ordered;
   }
 
+  static AccountModel? _canonicalSystemControlAccount(String accountId) {
+    switch (accountId) {
+      case SystemControlAccounts.equity:
+        return AccountModel(
+          id: SystemControlAccounts.equity,
+          name: 'Opening & Retained Equity',
+          type: AccountType.equity,
+          subType: AccountSubType.openingEquity,
+          isSystem: true,
+        );
+      case SystemControlAccounts.income:
+        return AccountModel(
+          id: SystemControlAccounts.income,
+          name: 'Income Control',
+          type: AccountType.income,
+          subType: AccountSubType.nominalIncome,
+          isSystem: true,
+        );
+      case SystemControlAccounts.expense:
+        return AccountModel(
+          id: SystemControlAccounts.expense,
+          name: 'Expense Control',
+          type: AccountType.expense,
+          subType: AccountSubType.nominalExpense,
+          isSystem: true,
+        );
+      case SystemControlAccounts.receivable:
+        return AccountModel(
+          id: SystemControlAccounts.receivable,
+          name: 'Accounts Receivable Control',
+          type: AccountType.asset,
+          subType: AccountSubType.receivable,
+          isSystem: true,
+        );
+      case SystemControlAccounts.payable:
+        return AccountModel(
+          id: SystemControlAccounts.payable,
+          name: 'Accounts Payable Control',
+          type: AccountType.liability,
+          subType: AccountSubType.payable,
+          isSystem: true,
+        );
+      case SystemControlAccounts.legacyOffset:
+        return AccountModel(
+          id: SystemControlAccounts.legacyOffset,
+          name: 'Legacy Clearing Offset',
+          type: AccountType.equity,
+          subType: AccountSubType.legacyClearing,
+          isSystem: true,
+        );
+      default:
+        return null;
+    }
+  }
+
+  static List<AccountModel> _resolveExportAccounts(
+    List<AccountModel> accounts,
+    List<PostingModel> postings,
+  ) {
+    final resolved = List<AccountModel>.from(accounts);
+    final presentIds = {for (final a in accounts) a.id};
+    for (final p in postings) {
+      if (presentIds.contains(p.accountId)) continue;
+      final sysAccount = _canonicalSystemControlAccount(p.accountId);
+      if (sysAccount != null) {
+        resolved.add(sysAccount);
+        presentIds.add(sysAccount.id);
+      }
+    }
+    return resolved;
+  }
+
   static String exportSqliteAnalyticalScript({
     required List<AccountModel> accounts,
     required List<PartyModel> parties,
@@ -446,6 +518,7 @@ class FinanceExportService {
     );
     buffer.writeln('');
 
+    final exportAccounts = _resolveExportAccounts(accounts, postings);
     final orderedCats = _topologicalCategories(categories);
     final catIds = {for (final c in orderedCats) c.id};
     final entryByLegacyTxId = <String, String>{
@@ -455,7 +528,7 @@ class FinanceExportService {
     };
 
     buffer.writeln('BEGIN TRANSACTION;');
-    for (final a in accounts) {
+    for (final a in exportAccounts) {
       buffer.writeln(
         'INSERT INTO accounts VALUES (${_sqlText(a.id)}, ${_sqlText(a.name)}, ${_sqlText(a.type.name)}, ${_sqlText(a.subType.dbValue)}, ${a.isSystem ? 1 : 0}, ${_sqlText(a.currencyCode)}, ${a.isArchived ? 1 : 0}, ${a.openingBalanceCents}, ${_sqlText(a.openingBalanceDate)}, ${_sqlText(EthiopiaClock.toUtcIsoString(a.createdAt))});',
       );

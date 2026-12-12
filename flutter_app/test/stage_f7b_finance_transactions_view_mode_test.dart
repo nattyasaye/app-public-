@@ -187,10 +187,19 @@ void main() {
 
         expect(find.textContaining('Active ETB Coffee'), findsOneWidget);
         expect(find.textContaining('Voided ETB Lunch'), findsOneWidget);
-        expect(
-          find.textContaining('Legacy Non-ETB Entries (2) · Read-Only'),
-          findsOneWidget,
+        final txListScrollable = find.byWidgetPredicate(
+          (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
         );
+        final legacyTwoFinder = find.textContaining(
+          'Legacy Non-ETB Entries (2) · Read-Only',
+        );
+        await tester.scrollUntilVisible(
+          legacyTwoFinder,
+          200,
+          scrollable: txListScrollable,
+        );
+        await tester.pumpAndSettle();
+        expect(legacyTwoFinder, findsOneWidget);
       },
     );
 
@@ -224,9 +233,20 @@ void main() {
         expect(find.widgetWithText(FilterChip, 'Show Voided'), findsNothing);
 
         // Expanding the collapsed legacy card reveals only the voided legacy entry.
-        await tester.tap(
-          find.textContaining('Legacy Non-ETB Entries (1) · Read-Only'),
+        final txListScrollable = find.byWidgetPredicate(
+          (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
         );
+        final legacyOneFinder = find.textContaining(
+          'Legacy Non-ETB Entries (1) · Read-Only',
+        );
+        await tester.scrollUntilVisible(
+          legacyOneFinder,
+          200,
+          scrollable: txListScrollable,
+        );
+        await tester.ensureVisible(legacyOneFinder);
+        await tester.pumpAndSettle();
+        await tester.tap(legacyOneFinder);
         await tester.pumpAndSettle();
         expect(find.textContaining('Voided USD Taxi'), findsOneWidget);
         expect(find.textContaining('Active USD Hotel'), findsNothing);

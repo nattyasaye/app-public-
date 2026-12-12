@@ -374,6 +374,12 @@ class FinanceController extends ChangeNotifier {
       final deleted = await _repository.deleteAccount(accountId);
       if (deleted) {
         await _refreshAccountsAndLedger();
+      } else {
+        _state = _state.copyWith(
+          errorMessage:
+              'Account could not be deleted. Missing, system, or referenced accounts cannot be deleted and should be archived instead.',
+        );
+        notifyListeners();
       }
       return deleted;
     } catch (e) {

@@ -911,6 +911,7 @@ class _PeopleBalancesWorkspaceState extends State<PeopleBalancesWorkspace> {
           child: SafeArea(
             bottom: false,
             child: ListView(
+              key: const ValueKey<String>('pb_wide_sidebar_list'),
               padding: const EdgeInsets.all(SharedDesignTokens.spacingCompact),
               children: [
                 Text(
