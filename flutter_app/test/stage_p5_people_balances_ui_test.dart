@@ -23,6 +23,7 @@ Future<_P5Fixture> _createFixture(WidgetTester tester) async {
   final repo = DriftFinanceRepository(db);
   final controller = FinanceController(repository: repo);
   addTearDown(() async {
+    tester.view.reset();
     controller.dispose();
     await tester.runAsync(
       () => db.close().timeout(const Duration(seconds: 10)),
@@ -57,9 +58,12 @@ Future<_P5Fixture> _createFixture(WidgetTester tester) async {
 }
 
 Widget _wrapWorkspace(
+  WidgetTester tester,
   FinanceController controller, {
   required Size size,
 }) {
+  tester.view.physicalSize = size;
+  tester.view.devicePixelRatio = 1.0;
   return MaterialApp(
     theme: DaywellTheme.light,
     home: Scaffold(
@@ -70,6 +74,26 @@ Widget _wrapWorkspace(
       ),
     ),
   );
+}
+
+Future<void> _tapAndSettleAsyncAction(
+  WidgetTester tester,
+  Finder finder, {
+  required bool Function() isDone,
+}) async {
+  await tester.ensureVisible(finder);
+  await tester.tap(finder);
+  final watch = Stopwatch()..start();
+  while (!isDone()) {
+    if (watch.elapsed > const Duration(seconds: 10)) {
+      fail('Timed out waiting for async UI action to finish.');
+    }
+    await tester.pump(const Duration(milliseconds: 20));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 5)),
+    );
+  }
+  await tester.pumpAndSettle();
 }
 
 void main() {
@@ -110,7 +134,7 @@ void main() {
         });
 
         await tester.pumpWidget(
-          _wrapWorkspace(f.controller, size: const Size(1024, 820)),
+          _wrapWorkspace(tester, f.controller, size: const Size(1024, 820)),
         );
         await tester.pumpAndSettle();
 
@@ -167,7 +191,7 @@ void main() {
 
         // Phone layout (390x844)
         await tester.pumpWidget(
-          _wrapWorkspace(f.controller, size: const Size(390, 844)),
+          _wrapWorkspace(tester, f.controller, size: const Size(390, 844)),
         );
         await tester.pumpAndSettle();
 
@@ -212,7 +236,7 @@ void main() {
 
         // Wide layout (1000x800)
         await tester.pumpWidget(
-          _wrapWorkspace(f.controller, size: const Size(1000, 800)),
+          _wrapWorkspace(tester, f.controller, size: const Size(1000, 800)),
         );
         await tester.pumpAndSettle();
         expect(
@@ -264,7 +288,7 @@ void main() {
         });
 
         await tester.pumpWidget(
-          _wrapWorkspace(f.controller, size: const Size(1024, 820)),
+          _wrapWorkspace(tester, f.controller, size: const Size(1024, 820)),
         );
         await tester.pumpAndSettle();
 
@@ -308,13 +332,16 @@ void main() {
           find.byKey(const ValueKey<String>('pb_duplicate_party_warning')),
           findsOneWidget,
         );
-        await tester.ensureVisible(
+        await _tapAndSettleAsyncAction(
+          tester,
           find.byKey(const ValueKey<String>('pb_party_save_btn')),
+          isDone: () =>
+              f.controller.state.parties
+                      .where((p) => p.name == 'Meron Alemu')
+                      .length ==
+                  2 ||
+              f.controller.state.errorMessage != null,
         );
-        await tester.tap(
-          find.byKey(const ValueKey<String>('pb_party_save_btn')),
-        );
-        await tester.pumpAndSettle();
         expect(
           f.controller.state.parties
               .where((p) => p.name == 'Meron Alemu')
@@ -329,8 +356,15 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(find.text('Archive'));
         await tester.pumpAndSettle();
-        await tester.tap(find.widgetWithText(FilledButton, 'Archive'));
-        await tester.pumpAndSettle();
+        await _tapAndSettleAsyncAction(
+          tester,
+          find.widgetWithText(FilledButton, 'Archive'),
+          isDone: () =>
+              f.controller.state.parties
+                  .firstWhere((p) => p.id == settledId)
+                  .isArchived ||
+              f.controller.state.errorMessage != null,
+        );
 
         expect(
           f.controller.state.parties
@@ -345,8 +379,15 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('Dawit Bekele'), findsOneWidget);
 
-        await tester.tap(find.byTooltip('Unarchive person'));
-        await tester.pumpAndSettle();
+        await _tapAndSettleAsyncAction(
+          tester,
+          find.byTooltip('Unarchive person'),
+          isDone: () =>
+              !f.controller.state.parties
+                  .firstWhere((p) => p.id == settledId)
+                  .isArchived ||
+              f.controller.state.errorMessage != null,
+        );
         expect(
           f.controller.state.parties
               .firstWhere((p) => p.id == settledId)
@@ -396,7 +437,7 @@ void main() {
         });
 
         await tester.pumpWidget(
-          _wrapWorkspace(f.controller, size: const Size(1024, 820)),
+          _wrapWorkspace(tester, f.controller, size: const Size(1024, 820)),
         );
         await tester.pumpAndSettle();
 
@@ -422,13 +463,14 @@ void main() {
           find.byKey(const ValueKey<String>('pb_description_field')),
           'Mode A lend with fee',
         );
-        await tester.ensureVisible(
+        await _tapAndSettleAsyncAction(
+          tester,
           find.byKey(const ValueKey<String>('pb_add_balance_submit_btn')),
+          isDone: () =>
+              f.controller.state.debts
+                  .any((d) => d.description == 'Mode A lend with fee') ||
+              f.controller.state.errorMessage != null,
         );
-        await tester.tap(
-          find.byKey(const ValueKey<String>('pb_add_balance_submit_btn')),
-        );
-        await tester.pumpAndSettle();
 
         final modeADebt = f.controller.state.debts
             .firstWhere((d) => d.description == 'Mode A lend with fee');
@@ -471,13 +513,14 @@ void main() {
           find.byKey(const ValueKey<String>('pb_description_field')),
           'Prior credit owed',
         );
-        await tester.ensureVisible(
+        await _tapAndSettleAsyncAction(
+          tester,
           find.byKey(const ValueKey<String>('pb_add_balance_submit_btn')),
+          isDone: () =>
+              f.controller.state.debts
+                  .any((d) => d.description == 'Prior credit owed') ||
+              f.controller.state.errorMessage != null,
         );
-        await tester.tap(
-          find.byKey(const ValueKey<String>('pb_add_balance_submit_btn')),
-        );
-        await tester.pumpAndSettle();
 
         final modeBDebt = f.controller.state.debts
             .firstWhere((d) => d.description == 'Prior credit owed');
@@ -508,7 +551,7 @@ void main() {
         });
 
         await tester.pumpWidget(
-          _wrapWorkspace(f.controller, size: const Size(1100, 860)),
+          _wrapWorkspace(tester, f.controller, size: const Size(1100, 860)),
         );
         await tester.pumpAndSettle();
 
@@ -537,13 +580,16 @@ void main() {
           find.byKey(const ValueKey<String>('pb_cash_settle_fee_field')),
           '10',
         );
-        await tester.ensureVisible(
+        await _tapAndSettleAsyncAction(
+          tester,
           find.byKey(const ValueKey<String>('pb_cash_settle_submit_btn')),
+          isDone: () =>
+              f.controller.state.debts
+                      .firstWhere((d) => d.id == debtId)
+                      .outstandingCents ==
+                  60000 ||
+              f.controller.state.errorMessage != null,
         );
-        await tester.tap(
-          find.byKey(const ValueKey<String>('pb_cash_settle_submit_btn')),
-        );
-        await tester.pumpAndSettle();
 
         var debtNow =
             f.controller.state.debts.firstWhere((d) => d.id == debtId);
@@ -568,13 +614,16 @@ void main() {
           find.byKey(const ValueKey<String>('pb_non_cash_note_field')),
           'Offset in goods',
         );
-        await tester.ensureVisible(
+        await _tapAndSettleAsyncAction(
+          tester,
           find.byKey(const ValueKey<String>('pb_non_cash_submit_btn')),
+          isDone: () =>
+              f.controller.state.debts
+                      .firstWhere((d) => d.id == debtId)
+                      .outstandingCents ==
+                  40000 ||
+              f.controller.state.errorMessage != null,
         );
-        await tester.tap(
-          find.byKey(const ValueKey<String>('pb_non_cash_submit_btn')),
-        );
-        await tester.pumpAndSettle();
 
         debtNow = f.controller.state.debts.firstWhere((d) => d.id == debtId);
         expect(debtNow.outstandingCents, 40000);
@@ -590,13 +639,16 @@ void main() {
           find.byKey(const ValueKey<String>('pb_edit_debt_notes_field')),
           'Agreed invoice #42',
         );
-        await tester.ensureVisible(
+        await _tapAndSettleAsyncAction(
+          tester,
           find.byKey(const ValueKey<String>('pb_edit_debt_save_btn')),
+          isDone: () =>
+              f.controller.state.debts
+                      .firstWhere((d) => d.id == debtId)
+                      .description ==
+                  'Renamed Business Advance' ||
+              f.controller.state.errorMessage != null,
         );
-        await tester.tap(
-          find.byKey(const ValueKey<String>('pb_edit_debt_save_btn')),
-        );
-        await tester.pumpAndSettle();
 
         expect(find.text('Renamed Business Advance'), findsOneWidget);
 
@@ -616,10 +668,16 @@ void main() {
           find.byKey(ValueKey<String>('pb_void_settlement_btn_${ncAlloc.id}')),
         );
         await tester.pumpAndSettle();
-        await tester.tap(
+        await _tapAndSettleAsyncAction(
+          tester,
           find.byKey(const ValueKey<String>('pb_void_settlement_confirm_btn')),
+          isDone: () =>
+              f.controller.state.debts
+                      .firstWhere((d) => d.id == debtId)
+                      .outstandingCents ==
+                  60000 ||
+              f.controller.state.errorMessage != null,
         );
-        await tester.pumpAndSettle();
 
         debtNow = f.controller.state.debts.firstWhere((d) => d.id == debtId);
         expect(debtNow.outstandingCents, 60000);
@@ -636,10 +694,16 @@ void main() {
           find.byKey(const ValueKey<String>('pb_write_off_reason_field')),
           'Forgiven remainder',
         );
-        await tester.tap(
+        await _tapAndSettleAsyncAction(
+          tester,
           find.byKey(const ValueKey<String>('pb_write_off_confirm_btn')),
+          isDone: () =>
+              f.controller.state.debts
+                      .firstWhere((d) => d.id == debtId)
+                      .status ==
+                  DebtStatus.writtenOff ||
+              f.controller.state.errorMessage != null,
         );
-        await tester.pumpAndSettle();
 
         debtNow = f.controller.state.debts.firstWhere((d) => d.id == debtId);
         expect(debtNow.status, DebtStatus.writtenOff);
@@ -717,7 +781,7 @@ void main() {
             f.controller.state.settlementAllocations.length;
 
         await tester.pumpWidget(
-          _wrapWorkspace(f.controller, size: const Size(1024, 820)),
+          _wrapWorkspace(tester, f.controller, size: const Size(1024, 820)),
         );
         await tester.pumpAndSettle();
 
@@ -725,6 +789,9 @@ void main() {
         expect(
           f.controller.peopleBalancesSummary.grossReceivablesCents,
           20000,
+        );
+        await tester.ensureVisible(
+          find.byKey(const ValueKey<String>('pb_nav_historical')),
         );
         await tester.tap(
           find.byKey(const ValueKey<String>('pb_nav_historical')),
@@ -736,6 +803,9 @@ void main() {
         expect(find.text('Write Off'), findsNothing);
 
         // Assign unassigned receivable by creating a new person inline
+        await tester.ensureVisible(
+          find.byKey(const ValueKey<String>('pb_nav_unassigned')),
+        );
         await tester.tap(
           find.byKey(const ValueKey<String>('pb_nav_unassigned')),
         );
@@ -748,13 +818,16 @@ void main() {
           find.byKey(const ValueKey<String>('pb_assign_new_name_field')),
           'Bereket Tesfaye',
         );
-        await tester.ensureVisible(
+        await _tapAndSettleAsyncAction(
+          tester,
           find.byKey(const ValueKey<String>('pb_assign_submit_btn')),
+          isDone: () =>
+              f.controller.state.debts
+                      .firstWhere((d) => d.id == unassignedId)
+                      .partyId !=
+                  null ||
+              f.controller.state.errorMessage != null,
         );
-        await tester.tap(
-          find.byKey(const ValueKey<String>('pb_assign_submit_btn')),
-        );
-        await tester.pumpAndSettle();
 
         final assigned =
             f.controller.state.debts.firstWhere((d) => d.id == unassignedId);

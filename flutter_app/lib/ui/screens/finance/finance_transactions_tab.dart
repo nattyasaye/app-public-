@@ -240,17 +240,19 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
       accountById: accountById,
     );
     final classifications = state.classificationsByEntryId;
-    final etbFiltered = filtered
-        .where(
-          (e) =>
-              (classifications[e.id] ?? state.classifyEntry(e)).isEligibleEtb,
-        )
-        .toList(growable: false);
+    bool isEtbLedgerDisplayEntry(JournalEntryModel e) {
+      final cls = classifications[e.id] ?? state.classifyEntry(e);
+      if (cls.isEligibleEtb) return true;
+      if (e.isVoided) {
+        return state.classifyEntry(e, ignoreVoidFlag: true).isEligibleEtb;
+      }
+      return false;
+    }
+
+    final etbFiltered =
+        filtered.where(isEtbLedgerDisplayEntry).toList(growable: false);
     final legacyFiltered = filtered
-        .where(
-          (e) =>
-              !(classifications[e.id] ?? state.classifyEntry(e)).isEligibleEtb,
-        )
+        .where((e) => !isEtbLedgerDisplayEntry(e))
         .toList(growable: false);
 
     final isAllMode = widget.viewMode == FinanceTransactionsViewMode.all;
@@ -313,6 +315,7 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
           ),
           hasActiveFilters: hasActiveFilters,
           activeSummary: activeSummary,
+          clearFiltersLabel: 'Clear Filters',
           onClearFilters: _clearFilters,
           filterControls: [
             _compactTypeChip('all', 'All'),

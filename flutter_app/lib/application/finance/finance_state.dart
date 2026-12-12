@@ -281,7 +281,10 @@ class FinanceModuleState {
   Map<String, EntryCurrencyClassification> get classificationsByEntryId =>
       currencyIsolationAudit.classificationsByEntryId;
 
-  EntryCurrencyClassification classifyEntry(JournalEntryModel entry) {
+  EntryCurrencyClassification classifyEntry(
+    JournalEntryModel entry, {
+    bool ignoreVoidFlag = false,
+  }) {
     final accountById = {for (final a in accounts) a.id: a};
     final entryPostings =
         postings.where((p) => p.entryId == entry.id).toList(growable: false);
@@ -293,6 +296,7 @@ class FinanceModuleState {
       allocations: settlementAllocations,
       allEntries: journalEntries,
       allPostings: postings,
+      ignoreVoidFlag: ignoreVoidFlag,
     );
   }
 

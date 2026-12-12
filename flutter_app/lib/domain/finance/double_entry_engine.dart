@@ -2591,6 +2591,7 @@ class DoubleEntryEngine {
     List<SettlementAllocationModel>? allocations,
     List<JournalEntryModel>? allEntries,
     List<PostingModel>? allPostings,
+    bool ignoreVoidFlag = false,
   }) {
     final postingsByEntry = <String, List<PostingModel>>{};
     if (allPostings != null) {
@@ -2639,6 +2640,7 @@ class DoubleEntryEngine {
       allocationsBySettlementEntryId: allocationsBySettlementEntryId,
       allocationsByDebtId: allocationsByDebtId,
       visiting: <String>{},
+      ignoreVoidFlag: ignoreVoidFlag,
     );
   }
 
