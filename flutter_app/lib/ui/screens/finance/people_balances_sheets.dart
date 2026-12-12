@@ -239,9 +239,8 @@ class PeopleBalancesSheets {
   }) async {
     final state = controller.state;
     final accounts = state.activeEtbSpendableAccounts;
-    final activeParties = state.parties
-        .where((p) => !p.isArchived)
-        .toList(growable: false);
+    final activeParties =
+        state.parties.where((p) => !p.isArchived).toList(growable: false);
 
     var direction = initialDirection;
     var mode = _AddBalanceMode.cashNow;

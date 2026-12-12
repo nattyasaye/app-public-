@@ -245,7 +245,6 @@ class _FinanceMoreTabState extends State<FinanceMoreTab> {
           ),
           const SizedBox(height: SharedDesignTokens.spacingMd),
         ],
-
         if (showBalanceCheck) ...[
           // 2. Balance Check & Reconciliation
           DaywellCard(
