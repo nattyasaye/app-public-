@@ -99,6 +99,7 @@ Future<_PostF11cFixture> _createFinanceFixture(
       ),
     ]);
     if (seedUsdAccount) {
+      final legacyCreatedAt = DateTime.utc(2026, 10, 1);
       await db.into(db.accountsTable).insert(
             AccountsTableCompanion.insert(
               id: 'acc-usd',
@@ -108,7 +109,37 @@ Future<_PostF11cFixture> _createFinanceFixture(
               currencyCode: const Value('USD'),
               openingBalanceCents: const Value(25000),
               openingBalanceDate: const Value('2026-10-01'),
-              createdAt: DateTime.utc(2026, 10, 1),
+              createdAt: legacyCreatedAt,
+            ),
+          );
+      await db.into(db.journalEntriesTable).insert(
+            JournalEntriesTableCompanion.insert(
+              id: 'je-usd-legacy',
+              entryType: 'standard',
+              description: 'Legacy USD Hotel',
+              occurrenceDate: '2026-10-05',
+              createdAt: legacyCreatedAt,
+            ),
+          );
+      await db.into(db.postingsTable).insert(
+            PostingsTableCompanion.insert(
+              id: 'post-usd-legacy-dr',
+              entryId: 'je-usd-legacy',
+              accountId: SystemControlAccounts.expense,
+              amountCents: 5000,
+              direction: 'debit',
+              accountMovementDate: '2026-10-05',
+              categoryId: const Value('cat-food'),
+            ),
+          );
+      await db.into(db.postingsTable).insert(
+            PostingsTableCompanion.insert(
+              id: 'post-usd-legacy-cr',
+              entryId: 'je-usd-legacy',
+              accountId: 'acc-usd',
+              amountCents: 5000,
+              direction: 'credit',
+              accountMovementDate: '2026-10-05',
             ),
           );
       await controller.loadAll();
@@ -453,6 +484,7 @@ void main() {
         await tester.ensureVisible(
           find.byKey(ValueKey<String>('pb_debt_card_${settledDebt.id}')),
         );
+        await tester.pumpAndSettle();
         await tester.tap(
           find.byKey(ValueKey<String>('pb_debt_card_${settledDebt.id}')),
         );
@@ -468,6 +500,7 @@ void main() {
         await tester.ensureVisible(
           find.byKey(ValueKey<String>('pb_debt_card_${voidedDebt.id}')),
         );
+        await tester.pumpAndSettle();
         await tester.tap(
           find.byKey(ValueKey<String>('pb_debt_card_${voidedDebt.id}')),
         );
@@ -517,6 +550,7 @@ void main() {
           FinanceWorkspaceNavPanel.itemKey(FinanceDestination.debtsParties),
         );
         await tester.ensureVisible(peopleNav);
+        await tester.pumpAndSettle();
         await tester.tap(peopleNav);
         await tester.pumpAndSettle();
 
@@ -536,6 +570,7 @@ void main() {
           );
         }
         await tester.ensureVisible(phonePeopleRow);
+        await tester.pumpAndSettle();
         await tester.tap(phonePeopleRow);
         await tester.pumpAndSettle();
         expect(
@@ -546,6 +581,7 @@ void main() {
         final phonePersonTile =
             find.byKey(ValueKey<String>('pb_person_tile_$personId')).first;
         await tester.ensureVisible(phonePersonTile);
+        await tester.pumpAndSettle();
         await tester.tap(phonePersonTile);
         await tester.pumpAndSettle();
         expect(find.byType(PersonDetailContent), findsOneWidget);
@@ -591,6 +627,7 @@ void main() {
           FinanceWorkspaceNavPanel.itemKey(FinanceDestination.debtsParties),
         );
         await tester.ensureVisible(widePeopleNav);
+        await tester.pumpAndSettle();
         await tester.tap(widePeopleNav);
         await tester.pumpAndSettle();
 
@@ -611,6 +648,7 @@ void main() {
           );
         }
         await tester.ensureVisible(widePersonTile.first);
+        await tester.pumpAndSettle();
         await tester.tap(widePersonTile.first);
         await tester.pumpAndSettle();
         expect(find.byType(PersonDetailContent), findsOneWidget);
@@ -740,7 +778,18 @@ void main() {
         expect(moreTab.viewMode, FinanceMoreViewMode.all);
 
         final reopenBtn = find.text('Re-open Account Setup');
+        await tester.scrollUntilVisible(
+          reopenBtn,
+          200,
+          scrollable: find
+              .descendant(
+                of: find.byType(FinanceMoreTab),
+                matching: find.byType(Scrollable),
+              )
+              .first,
+        );
         await tester.ensureVisible(reopenBtn);
+        await tester.pumpAndSettle();
         await tester.tap(reopenBtn);
         await tester.pumpAndSettle();
         await tester.tap(find.widgetWithText(FilledButton, 'Open Setup'));
@@ -879,6 +928,7 @@ void main() {
         // Item 8: Inline SMS Drafts banner action switches Finance destination inline
         final reviewDraftsBtn = find.text('Review Drafts');
         await tester.ensureVisible(reviewDraftsBtn);
+        await tester.pumpAndSettle();
         await tester.tap(reviewDraftsBtn);
         await tester.pumpAndSettle();
         final smsSheet = tester.widget<FinanceSmsDraftsSheet>(
@@ -890,18 +940,37 @@ void main() {
         );
 
         // Inline Legacy Archive button from Overview
-        await tester.tap(
-          find.byKey(
-            FinanceWorkspaceNavPanel.itemKey(FinanceDestination.overview),
-          ),
+        final overviewNav = find.byKey(
+          FinanceWorkspaceNavPanel.itemKey(FinanceDestination.overview),
         );
+        await tester.ensureVisible(overviewNav);
         await tester.pumpAndSettle();
+        await tester.tap(overviewNav);
+        await tester.pumpAndSettle();
+        final overviewScroll = find
+            .descendant(
+              of: find.byType(FinanceOverviewTab),
+              matching: find.byType(Scrollable),
+            )
+            .first;
         final legacyCardTitle = find.textContaining('Legacy Non-ETB Archive');
+        await tester.scrollUntilVisible(
+          legacyCardTitle,
+          200,
+          scrollable: overviewScroll,
+        );
         await tester.ensureVisible(legacyCardTitle);
+        await tester.pumpAndSettle();
         await tester.tap(legacyCardTitle);
         await tester.pumpAndSettle();
         final openLegacyBtn = find.text('Open Legacy Archive');
+        await tester.scrollUntilVisible(
+          openLegacyBtn,
+          200,
+          scrollable: overviewScroll,
+        );
         await tester.ensureVisible(openLegacyBtn);
+        await tester.pumpAndSettle();
         await tester.tap(openLegacyBtn);
         await tester.pumpAndSettle();
         final legacyTab = tester.widget<FinanceTransactionsTab>(
@@ -910,11 +979,12 @@ void main() {
         expect(legacyTab.viewMode, FinanceTransactionsViewMode.legacyOnly);
 
         // Navigate to People & Balances
-        await tester.tap(
-          find.byKey(
-            FinanceWorkspaceNavPanel.itemKey(FinanceDestination.debtsParties),
-          ),
+        final peopleNav = find.byKey(
+          FinanceWorkspaceNavPanel.itemKey(FinanceDestination.debtsParties),
         );
+        await tester.ensureVisible(peopleNav);
+        await tester.pumpAndSettle();
+        await tester.tap(peopleNav);
         await tester.pumpAndSettle();
 
         // Item 5: Archive guard dialog has only OK and triggers no error banner
@@ -935,6 +1005,7 @@ void main() {
           );
         }
         await tester.ensureVisible(openPartyTile.first);
+        await tester.pumpAndSettle();
         await tester.tap(openPartyTile.first);
         await tester.pumpAndSettle();
         await tester.tap(find.text('Archive'));
@@ -1051,13 +1122,14 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        await tester.tap(
-          find.byKey(
-            FinanceWorkspaceNavPanel.itemKey(
-              FinanceDestination.allTransactions,
-            ),
+        final allTxNav = find.byKey(
+          FinanceWorkspaceNavPanel.itemKey(
+            FinanceDestination.allTransactions,
           ),
         );
+        await tester.ensureVisible(allTxNav);
+        await tester.pumpAndSettle();
+        await tester.tap(allTxNav);
         await tester.pumpAndSettle();
         await tester.enterText(
           find.byType(TextField).first,
@@ -1065,11 +1137,12 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        await tester.tap(
-          find.byKey(
-            FinanceWorkspaceNavPanel.itemKey(FinanceDestination.voidedEntries),
-          ),
+        final voidedNav = find.byKey(
+          FinanceWorkspaceNavPanel.itemKey(FinanceDestination.voidedEntries),
         );
+        await tester.ensureVisible(voidedNav);
+        await tester.pumpAndSettle();
+        await tester.tap(voidedNav);
         await tester.pumpAndSettle();
         final voidedSearchField = tester.widget<TextField>(
           find.byType(TextField).first,
