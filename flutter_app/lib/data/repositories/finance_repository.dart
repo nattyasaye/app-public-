@@ -4528,6 +4528,29 @@ class DriftFinanceRepository implements IFinanceRepository {
         );
 
     for (final p in postings) {
+      final catId = p.categoryId;
+      if (catId == SystemControlAccounts.feeCategoryId) {
+        await V6LedgerMigrator.ensureSystemCategory(
+          _db,
+          categoryId: SystemControlAccounts.feeCategoryId,
+          name: 'Financial Fees',
+          type: 'expense',
+        );
+      } else if (catId == SystemControlAccounts.interestExpenseCategoryId) {
+        await V6LedgerMigrator.ensureSystemCategory(
+          _db,
+          categoryId: SystemControlAccounts.interestExpenseCategoryId,
+          name: 'Interest Expense',
+          type: 'expense',
+        );
+      } else if (catId == SystemControlAccounts.interestIncomeCategoryId) {
+        await V6LedgerMigrator.ensureSystemCategory(
+          _db,
+          categoryId: SystemControlAccounts.interestIncomeCategoryId,
+          name: 'Interest Income',
+          type: 'income',
+        );
+      }
       await _db.into(_db.postingsTable).insert(
             PostingsTableCompanion.insert(
               id: p.id,

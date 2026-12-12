@@ -594,18 +594,24 @@ void main() {
         tester.view.devicePixelRatio = 1.0;
         addTearDown(tester.view.reset);
 
-        final f = await createFixture();
-        addTearDown(f.db.close);
-
-        final debt = await insertReceivable(
-          f.repo,
-          entryId: 'entry-ui-1',
-          debtId: 'debt-ui-1',
-          partyId: f.party.id,
-          sourceAccountId: f.bank.id,
-          amountCents: 100000,
-          description: 'Camera lens loan',
+        final f = (await tester.runAsync(createFixture))!;
+        addTearDown(
+          () => tester.runAsync(
+            () => f.db.close().timeout(const Duration(seconds: 10)),
+          ),
         );
+
+        final debt = (await tester.runAsync(
+          () => insertReceivable(
+            f.repo,
+            entryId: 'entry-ui-1',
+            debtId: 'debt-ui-1',
+            partyId: f.party.id,
+            sourceAccountId: f.bank.id,
+            amountCents: 100000,
+            description: 'Camera lens loan',
+          ),
+        ))!;
 
         final controller = FinanceController(repository: f.repo);
         addTearDown(controller.dispose);
@@ -711,17 +717,23 @@ void main() {
         tester.view.devicePixelRatio = 1.0;
         addTearDown(tester.view.reset);
 
-        final f = await createFixture();
-        addTearDown(f.db.close);
+        final f = (await tester.runAsync(createFixture))!;
+        addTearDown(
+          () => tester.runAsync(
+            () => f.db.close().timeout(const Duration(seconds: 10)),
+          ),
+        );
 
-        await insertReceivable(
-          f.repo,
-          entryId: 'entry-ui-2',
-          debtId: 'debt-ui-2',
-          partyId: f.party.id,
-          sourceAccountId: f.bank.id,
-          amountCents: 100000,
-          description: 'Trip advance',
+        await tester.runAsync(
+          () => insertReceivable(
+            f.repo,
+            entryId: 'entry-ui-2',
+            debtId: 'debt-ui-2',
+            partyId: f.party.id,
+            sourceAccountId: f.bank.id,
+            amountCents: 100000,
+            description: 'Trip advance',
+          ),
         );
 
         final controller = FinanceController(repository: f.repo);

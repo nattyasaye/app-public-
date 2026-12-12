@@ -5324,10 +5324,12 @@ class _TestFailingV18FromV17Database extends AppDatabase {
     return MigrationStrategy(
       onCreate: (Migrator m) => baseStrategy.onCreate(m),
       onUpgrade: (Migrator m, int from, int to) async {
-        await baseStrategy.onUpgrade(m, from, to);
-        if (from < 18) {
-          throw StateError('Simulated v17->v18 failure after partial DDL');
-        }
+        await transaction(() async {
+          await baseStrategy.onUpgrade(m, from, to);
+          if (from < 18) {
+            throw StateError('Simulated v17->v18 failure after partial DDL');
+          }
+        });
       },
       beforeOpen: baseStrategy.beforeOpen,
     );

@@ -102,7 +102,7 @@ void main() {
 
           final indexes = await db
               .customSelect(
-                "SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'settlement_allocations'",
+                "SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'settlement_allocations_table'",
               )
               .get();
           expect(
