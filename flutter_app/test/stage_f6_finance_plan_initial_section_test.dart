@@ -29,16 +29,25 @@ const Map<String, String> _kSectionHeaders = <String, String>{
 Future<({AppDatabase db, FinanceController controller})> _createFixture(
   WidgetTester tester,
 ) async {
-  configureSqliteForHostTests();
-  final db = AppDatabase(NativeDatabase.memory());
-  await db.ensureInitialized();
-  final repo = DriftFinanceRepository(db);
-  final controller = FinanceController(repository: repo);
-  addTearDown(() async {
-    controller.dispose();
-    await db.close();
+  final result = await tester.runAsync(() async {
+    final db = AppDatabase(NativeDatabase.memory());
+    await db.ensureInitialized();
+    final repo = DriftFinanceRepository(db);
+    final controller = FinanceController(repository: repo);
+    return (db: db, controller: controller);
   });
-  return (db: db, controller: controller);
+
+  final fixture = result!;
+  addTearDown(() async {
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+    fixture.controller.dispose();
+    final closeFuture = fixture.db.close();
+    await tester.runAsync(
+      () => closeFuture.timeout(const Duration(seconds: 10)),
+    );
+  });
+  return fixture;
 }
 
 void _useTallViewport(WidgetTester tester) {
@@ -78,6 +87,8 @@ void _expectSelectedSection(WidgetTester tester, String expectedId) {
 }
 
 void main() {
+  setUpAll(configureSqliteForHostTests);
+
   group('Stage F6 — FinancePlanTab initialSection', () {
     testWidgets('1. defaults to all when initialSection is omitted', (
       WidgetTester tester,
