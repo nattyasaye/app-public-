@@ -18,7 +18,11 @@ import 'package:personal_management_app/ui/app_state.dart';
 import 'package:personal_management_app/ui/screens/backup_view.dart';
 import 'package:personal_management_app/ui/screens/calendar_view.dart';
 import 'package:personal_management_app/ui/screens/finance/finance_composer_sheet.dart';
+import 'package:personal_management_app/ui/screens/finance/finance_navigation.dart';
+import 'package:personal_management_app/ui/screens/finance/finance_overview_tab.dart';
+import 'package:personal_management_app/ui/screens/finance/finance_reports_tab.dart';
 import 'package:personal_management_app/ui/screens/finance/finance_setup_wizard.dart';
+import 'package:personal_management_app/ui/screens/finance/finance_transactions_tab.dart';
 import 'package:personal_management_app/ui/screens/finance_view.dart';
 import 'package:personal_management_app/ui/screens/more_view.dart';
 import 'package:personal_management_app/ui/screens/notes_view.dart';
@@ -26,6 +30,7 @@ import 'package:personal_management_app/ui/screens/projects/project_detail_scree
 import 'package:personal_management_app/ui/screens/projects/project_form_sheet.dart';
 import 'package:personal_management_app/ui/screens/tasks_view.dart';
 import 'package:personal_management_app/ui/shell/daywell_shell_routes.dart';
+import 'package:personal_management_app/ui/widgets/finance/finance_workspace_nav_panel.dart';
 import 'package:personal_management_app/ui/widgets/quick_capture_dialog.dart';
 import 'package:personal_management_app/ui/widgets/shared_ui_widgets.dart';
 
@@ -463,33 +468,42 @@ void main() {
         );
       }
       await settle(tester);
-      final transactionsTab = find.descendant(
-        of: find.byType(TabBar),
-        matching: find.text('Transactions'),
-      );
-      expect(transactionsTab, findsOneWidget);
+      expect(find.byType(FinanceOverviewTab), findsOneWidget);
 
-      await tester.ensureVisible(transactionsTab);
+      await tester.tap(find.byKey(FinanceView.navToggleButtonKey));
       await settle(tester);
-      await tester.tap(transactionsTab);
-      await settle(tester);
-      final reportsTab = find.descendant(
-        of: find.byType(TabBar),
-        matching: find.text('Reports'),
+      final transactionsNav = find.byKey(
+        FinanceWorkspaceNavPanel.itemKey(FinanceDestination.allTransactions),
       );
-      await tester.ensureVisible(reportsTab);
+      await tester.ensureVisible(transactionsNav);
       await settle(tester);
-      await tester.tap(reportsTab);
+      await tester.tap(transactionsNav);
       await settle(tester);
+      expect(find.byType(FinanceTransactionsTab), findsOneWidget);
+
+      await tester.tap(find.byKey(FinanceView.navToggleButtonKey));
+      await settle(tester);
+      final reportsNav = find.byKey(
+        FinanceWorkspaceNavPanel.itemKey(
+          FinanceDestination.reportsStatements,
+        ),
+      );
+      await tester.ensureVisible(reportsNav);
+      await settle(tester);
+      await tester.tap(reportsNav);
+      await settle(tester);
+      expect(find.byType(FinanceReportsTab), findsOneWidget);
 
       // Back steps Reports -> Transactions -> Overview -> Today
       await tester.binding.handlePopRoute();
       await settle(tester);
       expect(shell.currentTab, DaywellTabId.finance);
+      expect(find.byType(FinanceTransactionsTab), findsOneWidget);
 
       await tester.binding.handlePopRoute();
       await settle(tester);
       expect(shell.currentTab, DaywellTabId.finance);
+      expect(find.byType(FinanceOverviewTab), findsOneWidget);
 
       await tester.binding.handlePopRoute();
       await settle(tester);

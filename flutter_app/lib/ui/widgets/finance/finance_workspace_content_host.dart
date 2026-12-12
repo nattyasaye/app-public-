@@ -10,6 +10,7 @@ import '../../screens/finance/finance_plan_tab.dart';
 import '../../screens/finance/finance_reports_tab.dart';
 import '../../screens/finance/finance_sms_drafts_sheet.dart';
 import '../../screens/finance/finance_transactions_tab.dart';
+import '../../screens/finance/people_balances_workspace.dart';
 
 /// Isolated workspace content host mapping every [FinanceDestination] (all 15
 /// visible sidebar destinations plus compatibility-only
@@ -101,9 +102,8 @@ class FinanceWorkspaceContentHost extends StatelessWidget {
           controller: controller,
           initialSection: 'savings',
         ),
-      FinanceDestination.debtsParties => FinancePlanTab(
+      FinanceDestination.debtsParties => PeopleBalancesWorkspace(
           controller: controller,
-          initialSection: 'debts',
         ),
       FinanceDestination.balanceCheck => FinanceMoreTab(
           controller: controller,

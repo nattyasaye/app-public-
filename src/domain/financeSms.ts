@@ -17,6 +17,7 @@ import {
   Debt,
   DEFAULT_EXPENSE_CATEGORIES,
   DoubleEntryValidationError,
+  isEtbCurrency,
   JournalEntry,
   Party,
   Posting,
@@ -3337,6 +3338,9 @@ export function buildApprovedSmsLedgerEntry(
           journalEntryId: portionEntryId,
         });
       } else if (portion.type === 'receivable') {
+        const confirmedEtb =
+          Boolean(primaryAcc && isEtbCurrency(primaryAcc.currencyCode)) &&
+          isEtbCurrency(draft.currencyCode);
         const built = buildDirectReceivableWithFee({
           entryId: portionEntryId,
           debtId: `debt-${portionEntryId}`,
@@ -3354,6 +3358,9 @@ export function buildApprovedSmsLedgerEntry(
           dueDate: portion.dueDate?.trim() || undefined,
           description: portionDesc,
           note: portion.description?.trim() || undefined,
+          sourceType: 'sms_split',
+          sourceRef: draft.id,
+          ...(confirmedEtb ? { currencyCode: 'ETB' } : {}),
           nowIso,
         });
         entries.push(built.entry);

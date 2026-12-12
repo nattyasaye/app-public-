@@ -135,7 +135,7 @@ const List<FinanceDestinationSpec> kFinanceVisibleDestinations =
   // Debts & Parties
   FinanceDestinationSpec(
     destination: FinanceDestination.debtsParties,
-    label: 'Debts & Parties',
+    label: 'People & Balances',
     group: FinanceNavGroup.debtsAndParties,
     icon: Icons.handshake_outlined,
   ),

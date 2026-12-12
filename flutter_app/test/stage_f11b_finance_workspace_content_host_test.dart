@@ -14,6 +14,7 @@ import 'package:personal_management_app/ui/screens/finance/finance_plan_tab.dart
 import 'package:personal_management_app/ui/screens/finance/finance_reports_tab.dart';
 import 'package:personal_management_app/ui/screens/finance/finance_sms_drafts_sheet.dart';
 import 'package:personal_management_app/ui/screens/finance/finance_transactions_tab.dart';
+import 'package:personal_management_app/ui/screens/finance/people_balances_workspace.dart';
 import 'package:personal_management_app/ui/widgets/finance/finance_workspace_content_host.dart';
 
 import 'support/sqlite_test_helper.dart';
@@ -176,13 +177,12 @@ void main() {
           expect(more.viewMode, entry.value);
         }
 
-        // Planning destinations (5 sections)
+        // Planning destinations (4 remaining planning sections)
         const planExpectations = <FinanceDestination, String>{
           FinanceDestination.budgets: 'budgets',
           FinanceDestination.billsCommitments: 'commitments',
           FinanceDestination.recurringRules: 'recurring',
           FinanceDestination.savingsGoals: 'savings',
-          FinanceDestination.debtsParties: 'debts',
         };
         for (final entry in planExpectations.entries) {
           await show(entry.key);
@@ -192,6 +192,13 @@ void main() {
           expect(plan.key, isNull);
           expect(plan.initialSection, entry.value);
         }
+
+        // debtsParties -> Stage P5 PeopleBalancesWorkspace (unkeyed)
+        await show(FinanceDestination.debtsParties);
+        final peopleWorkspace = tester.widget<PeopleBalancesWorkspace>(
+          find.byType(PeopleBalancesWorkspace),
+        );
+        expect(peopleWorkspace.key, isNull);
 
         // reportsStatements & auditExports
         const reportExpectations =
@@ -245,7 +252,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text(prevMonthIso), findsOneWidget);
 
-        destinationNotifier.value = FinanceDestination.debtsParties;
+        destinationNotifier.value = FinanceDestination.billsCommitments;
         await tester.pumpAndSettle();
         expect(
           identical(planStateBefore, tester.state(find.byType(FinancePlanTab))),
@@ -505,24 +512,29 @@ void main() {
         destinationNotifier.value = FinanceDestination.debtsParties;
         await tester.pumpAndSettle();
 
-        final planWidgetBefore = tester.widget<FinancePlanTab>(
-          find.byType(FinancePlanTab),
+        final peopleWidgetBefore = tester.widget<PeopleBalancesWorkspace>(
+          find.byType(PeopleBalancesWorkspace),
         );
-        final planStateBefore = tester.state(find.byType(FinancePlanTab));
+        final peopleStateBefore =
+            tester.state(find.byType(PeopleBalancesWorkspace));
 
         await tester.runAsync(
           () => fixture.controller.createParty(name: 'Selam Rebuild Check'),
         );
         await tester.pumpAndSettle();
 
-        final planWidgetAfter = tester.widget<FinancePlanTab>(
-          find.byType(FinancePlanTab),
+        final peopleWidgetAfter = tester.widget<PeopleBalancesWorkspace>(
+          find.byType(PeopleBalancesWorkspace),
         );
-        expect(identical(planWidgetBefore, planWidgetAfter), isFalse);
+        expect(identical(peopleWidgetBefore, peopleWidgetAfter), isFalse);
         expect(
-          identical(planStateBefore, tester.state(find.byType(FinancePlanTab))),
+          identical(
+            peopleStateBefore,
+            tester.state(find.byType(PeopleBalancesWorkspace)),
+          ),
           isTrue,
         );
+        expect(find.text('Selam Rebuild Check'), findsWidgets);
       },
     );
   });

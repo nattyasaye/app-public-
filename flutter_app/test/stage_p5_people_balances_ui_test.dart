@@ -1,0 +1,717 @@
+import 'package:drift/drift.dart' show Value;
+import 'package:drift/native.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:personal_management_app/application/finance/finance_controller.dart';
+import 'package:personal_management_app/core/date/shared_date.dart';
+import 'package:personal_management_app/core/theme/daywell_theme.dart';
+import 'package:personal_management_app/data/database/app_database.dart';
+import 'package:personal_management_app/data/repositories/finance_repository.dart';
+import 'package:personal_management_app/domain/finance/double_entry_engine.dart';
+import 'package:personal_management_app/ui/screens/finance/people_balances_sheets.dart';
+import 'package:personal_management_app/ui/screens/finance/people_balances_workspace.dart';
+
+import 'support/sqlite_test_helper.dart';
+
+Future<({AppDatabase db, DriftFinanceRepository repo, FinanceController controller})>
+    _createFixture(WidgetTester tester) async {
+  final db = AppDatabase(NativeDatabase.memory());
+  final repo = DriftFinanceRepository(db);
+  final controller = FinanceController(repository: repo);
+  addTearDown(() async {
+    controller.dispose();
+    await tester.runAsync(
+      () => db.close().timeout(const Duration(seconds: 10)),
+    );
+  });
+
+  await tester.runAsync(() async {
+    await db.ensureInitialized();
+    await controller.completeSetup([
+      AccountModel(
+        id: 'acc-cbe',
+        name: 'CBE Main',
+        type: AccountType.asset,
+        subType: AccountSubType.bank,
+        currencyCode: 'ETB',
+        openingBalanceCents: 1000000,
+        openingBalanceDate: '2026-11-01',
+      ),
+      AccountModel(
+        id: 'acc-cash',
+        name: 'Cash Wallet',
+        type: AccountType.asset,
+        subType: AccountSubType.cash,
+        currencyCode: 'ETB',
+        openingBalanceCents: 500000,
+        openingBalanceDate: '2026-11-01',
+      ),
+    ]);
+  });
+
+  return (db: db, repo: repo, controller: controller);
+}
+
+Widget _wrapWorkspace(
+  FinanceController controller, {
+  required Size size,
+}) {
+  return MaterialApp(
+    theme: DaywellTheme.light,
+    home: Scaffold(
+      body: SizedBox(
+        width: size.width,
+        height: size.height,
+        child: PeopleBalancesWorkspace(controller: controller),
+      ),
+    ),
+  );
+}
+
+void main() {
+  setUpAll(configureSqliteForHostTests);
+
+  group('Stage P5 — People & Balances Complete UI & Finance Integration', () {
+    testWidgets(
+      '1. Overview displays independent gross Owed to Me, gross I Owe, display-only Net Position, overdue counts, and Unassigned card',
+      (WidgetTester tester) async {
+        final f = await _createFixture(tester);
+        await tester.runAsync(() async {
+          final hanna = await f.controller.createParty(
+            name: 'Hanna Bekele',
+            phone: '+251911223344',
+          );
+          await f.controller.lendMoney(
+            partyId: hanna!.id,
+            sourceAccountId: 'acc-cbe',
+            amountCents: 80000,
+            date: CalendarDate(year: 2026, month: 10, day: 1),
+            dueDate: CalendarDate(year: 2026, month: 10, day: 15),
+            description: 'Camera deposit',
+          );
+          await f.controller.borrowMoney(
+            partyId: hanna.id,
+            destinationAccountId: 'acc-cash',
+            amountCents: 30000,
+            date: CalendarDate(year: 2026, month: 11, day: 1),
+            description: 'Shared studio rent',
+          );
+          await f.controller.recordOpeningDebt(
+            debtType: DebtType.receivable,
+            partyId: null,
+            principalCents: 15000,
+            date: CalendarDate(year: 2026, month: 10, day: 20),
+            description: 'Unassigned cab split',
+          );
+        });
+
+        await tester.pumpWidget(
+          _wrapWorkspace(f.controller, size: const Size(1024, 820)),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(const ValueKey<String>('pb_wide_layout')), findsOneWidget);
+        expect(find.byType(IndexedStack), findsNothing);
+        expect(
+          find.byKey(const ValueKey<String>('pb_overview_owed_to_me_card')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey<String>('pb_overview_i_owe_card')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey<String>('pb_overview_net_position_card')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey<String>('pb_overview_unassigned_card')),
+          findsOneWidget,
+        );
+        expect(find.text('Display only'), findsOneWidget);
+        expect(find.textContaining('950.00'), findsWidgets); // 800 + 150 ETB
+        expect(find.textContaining('300.00'), findsWidgets); // 300 ETB payable
+        expect(find.textContaining('+650.00'), findsWidgets); // net display only
+        expect(find.textContaining('overdue'), findsWidgets);
+        expect(find.textContaining('Unassigned Receivables (1)'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      '2. Responsive behavior: phone (<840dp) uses single-pane list-to-detail with Back navigation; wide (>=840dp) splits nav & detail',
+      (WidgetTester tester) async {
+        final f = await _createFixture(tester);
+        late final String abebeId;
+        await tester.runAsync(() async {
+          final abebe = await f.controller.createParty(name: 'Abebe Tadesse');
+          abebeId = abebe!.id;
+          await f.controller.lendMoney(
+            partyId: abebeId,
+            sourceAccountId: 'acc-cbe',
+            amountCents: 25000,
+            date: CalendarDate(year: 2026, month: 11, day: 1),
+            description: 'Phone test loan',
+          );
+        });
+
+        // Phone layout (390x844)
+        await tester.pumpWidget(
+          _wrapWorkspace(f.controller, size: const Size(390, 844)),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(const ValueKey<String>('pb_phone_layout')), findsOneWidget);
+        expect(find.byKey(const ValueKey<String>('pb_wide_layout')), findsNothing);
+        expect(
+          find.byKey(ValueKey<String>('pb_person_detail_$abebeId')),
+          findsNothing,
+        );
+
+        await tester.ensureVisible(
+          find.byKey(ValueKey<String>('pb_person_tile_$abebeId')).first,
+        );
+        await tester.tap(
+          find.byKey(ValueKey<String>('pb_person_tile_$abebeId')).first,
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(ValueKey<String>('pb_person_detail_$abebeId')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey<String>('pb_person_back_btn')),
+          findsOneWidget,
+        );
+
+        await tester.tap(find.byKey(const ValueKey<String>('pb_person_back_btn')));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(ValueKey<String>('pb_person_detail_$abebeId')),
+          findsNothing,
+        );
+
+        // Wide layout (1000x800)
+        await tester.pumpWidget(
+          _wrapWorkspace(f.controller, size: const Size(1000, 800)),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey<String>('pb_wide_layout')), findsOneWidget);
+
+        await tester.tap(
+          find.byKey(ValueKey<String>('pb_person_tile_$abebeId')).first,
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(ValueKey<String>('pb_person_detail_$abebeId')),
+          findsOneWidget,
+        );
+        // Sidebar still remains mounted beside person detail on wide layout
+        expect(find.byKey(const ValueKey<String>('pb_nav_people')), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      '3. People search matches name & contact info, duplicate-name shows non-blocking warning, and Archive/Unarchive guards open balances',
+      (WidgetTester tester) async {
+        final f = await _createFixture(tester);
+        late final String openId;
+        late final String settledId;
+        await tester.runAsync(() async {
+          final openParty = await f.controller.createParty(
+            name: 'Meron Alemu',
+            phone: '+251911998877',
+            notes: 'Addis coffee supplier',
+          );
+          final clearParty = await f.controller.createParty(
+            name: 'Dawit Bekele',
+            phone: '+251922334455',
+          );
+          openId = openParty!.id;
+          settledId = clearParty!.id;
+          await f.controller.lendMoney(
+            partyId: openId,
+            sourceAccountId: 'acc-cbe',
+            amountCents: 10000,
+            date: CalendarDate(year: 2026, month: 11, day: 2),
+            description: 'Active loan',
+          );
+        });
+
+        await tester.pumpWidget(
+          _wrapWorkspace(f.controller, size: const Size(1024, 820)),
+        );
+        await tester.pumpAndSettle();
+
+        // Navigate to People directory
+        await tester.tap(find.byKey(const ValueKey<String>('pb_nav_people')));
+        await tester.pumpAndSettle();
+
+        // Search by phone number matches Meron Alemu only
+        await tester.enterText(
+          find.byKey(const ValueKey<String>('pb_search_field')),
+          '998877',
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(ValueKey<String>('pb_person_tile_$openId')),
+          findsWidgets,
+        );
+        expect(
+          find.byKey(ValueKey<String>('pb_person_tile_$settledId')),
+          findsNothing,
+        );
+
+        // Clear search
+        await tester.enterText(
+          find.byKey(const ValueKey<String>('pb_search_field')),
+          '',
+        );
+        await tester.pumpAndSettle();
+
+        // New Person sheet with duplicate name shows non-blocking warning and still saves
+        await tester.tap(
+          find.byKey(const ValueKey<String>('pb_sidebar_new_person_btn')),
+        );
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const ValueKey<String>('pb_party_name_field')),
+          'Meron Alemu',
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey<String>('pb_duplicate_party_warning')),
+          findsOneWidget,
+        );
+        await tester.ensureVisible(
+          find.byKey(const ValueKey<String>('pb_party_save_btn')),
+        );
+        await tester.tap(find.byKey(const ValueKey<String>('pb_party_save_btn')));
+        await tester.pumpAndSettle();
+        expect(
+          f.controller.state.parties
+              .where((p) => p.name == 'Meron Alemu')
+              .length,
+          2,
+        );
+
+        // Open settled party and Archive -> moves to Archived People, then Unarchive restores
+        await tester.tap(
+          find.byKey(ValueKey<String>('pb_person_tile_$settledId')).first,
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Archive'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(FilledButton, 'Archive'));
+        await tester.pumpAndSettle();
+
+        expect(
+          f.controller.state.parties
+              .firstWhere((p) => p.id == settledId)
+              .isArchived,
+          isTrue,
+        );
+
+        await tester.tap(
+          find.byKey(const ValueKey<String>('pb_nav_archivedPeople')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Dawit Bekele'), findsOneWidget);
+
+        await tester.tap(find.byTooltip('Unarchive person'));
+        await tester.pumpAndSettle();
+        expect(
+          f.controller.state.parties
+              .firstWhere((p) => p.id == settledId)
+              .isArchived,
+          isFalse,
+        );
+
+        // Attempting to archive openId fails gracefully via repository guard without dropping data
+        await tester.tap(
+          find.byKey(ValueKey<String>('pb_person_tile_$openId')).first,
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Archive'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(FilledButton, 'Archive'));
+        await tester.pumpAndSettle();
+        expect(
+          f.controller.state.parties
+              .firstWhere((p) => p.id == openId)
+              .isArchived,
+          isFalse,
+        );
+        expect(find.byKey(const ValueKey<String>('pb_error_banner')), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      '4. Add Balance Sheet Mode A (Money moved now) with optional user fee keeps fee out of person balance, and Mode B (Existing balance before) posts zero cash movement',
+      (WidgetTester tester) async {
+        final f = await _createFixture(tester);
+        await tester.runAsync(() async {
+          await f.controller.createParty(name: 'Sara Kebede');
+        });
+
+        await tester.pumpWidget(
+          _wrapWorkspace(f.controller, size: const Size(1024, 820)),
+        );
+        await tester.pumpAndSettle();
+
+        // Mode A: Someone owes me 500 ETB + 15 ETB user transfer fee
+        await tester.tap(find.byKey(const ValueKey<String>('pb_add_balance_btn')));
+        await tester.pumpAndSettle();
+
+        expect(
+          find.text(PeopleBalancesSheets.feeHelperText),
+          findsOneWidget,
+        );
+        await tester.enterText(
+          find.byKey(const ValueKey<String>('pb_principal_field')),
+          '500',
+        );
+        await tester.enterText(
+          find.byKey(const ValueKey<String>('pb_cash_fee_field')),
+          '15',
+        );
+        await tester.enterText(
+          find.byKey(const ValueKey<String>('pb_description_field')),
+          'Mode A lend with fee',
+        );
+        await tester.ensureVisible(
+          find.byKey(const ValueKey<String>('pb_add_balance_submit_btn')),
+        );
+        await tester.tap(
+          find.byKey(const ValueKey<String>('pb_add_balance_submit_btn')),
+        );
+        await tester.pumpAndSettle();
+
+        final modeADebt = f.controller.state.debts
+            .firstWhere((d) => d.description == 'Mode A lend with fee');
+        expect(modeADebt.principalCents, 50000);
+        expect(modeADebt.outstandingCents, 50000); // Fee does NOT inflate balance
+        expect(f.controller.state.totalExpenseCents, 1500);
+        final cashBeforeOpening = f.controller.state.liquidCashCents;
+
+        // Mode B: I owe someone existing balance from before (300 ETB), zero cash movement
+        await tester.tap(
+          find.byKey(const ValueKey<String>('pb_sidebar_add_balance_btn')),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(const ValueKey<String>('pb_dir_payable_chip')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey<String>('pb_mode_opening_chip')));
+        await tester.pumpAndSettle();
+
+        // Unassigned switch must not exist for Payables, and account selector hidden in Opening mode
+        expect(
+          find.byKey(const ValueKey<String>('pb_unassigned_toggle')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const ValueKey<String>('pb_cash_account_field')),
+          findsNothing,
+        );
+
+        await tester.enterText(
+          find.byKey(const ValueKey<String>('pb_principal_field')),
+          '300',
+        );
+        await tester.enterText(
+          find.byKey(const ValueKey<String>('pb_description_field')),
+          'Prior credit owed',
+        );
+        await tester.ensureVisible(
+          find.byKey(const ValueKey<String>('pb_add_balance_submit_btn')),
+        );
+        await tester.tap(
+          find.byKey(const ValueKey<String>('pb_add_balance_submit_btn')),
+        );
+        await tester.pumpAndSettle();
+
+        final modeBDebt = f.controller.state.debts
+            .firstWhere((d) => d.description == 'Prior credit owed');
+        expect(modeBDebt.sourceType, 'opening_balance');
+        expect(modeBDebt.principalCents, 30000);
+        expect(modeBDebt.debtType, DebtType.payable);
+        expect(f.controller.state.liquidCashCents, cashBeforeOpening);
+      },
+    );
+
+    testWidgets(
+      '5. Cash Settlement, Non-Cash Settlement, Edit Debt Info, Void Settlement, and Write-Off work end-to-end inside Person Detail & History',
+      (WidgetTester tester) async {
+        final f = await _createFixture(tester);
+        late final String yonasId;
+        late final String debtId;
+        await tester.runAsync(() async {
+          final yonas = await f.controller.createParty(name: 'Yonas Girma');
+          yonasId = yonas!.id;
+          final d = await f.controller.lendMoney(
+            partyId: yonasId,
+            sourceAccountId: 'acc-cbe',
+            amountCents: 100000,
+            date: CalendarDate(year: 2026, month: 11, day: 1),
+            description: 'Business advance',
+          );
+          debtId = d!.id;
+        });
+
+        await tester.pumpWidget(
+          _wrapWorkspace(f.controller, size: const Size(1100, 860)),
+        );
+        await tester.pumpAndSettle();
+
+        // Select Yonas to open Person Detail
+        await tester.tap(
+          find.byKey(ValueKey<String>('pb_person_tile_$yonasId')).first,
+        );
+        await tester.pumpAndSettle();
+
+        // A. Cash Settlement: 400 principal + 25 interest + 10 fee
+        await tester.tap(find.text('Cash Settle'));
+        await tester.pumpAndSettle();
+        expect(
+          find.text(PeopleBalancesSheets.feeHelperText),
+          findsOneWidget,
+        );
+        await tester.enterText(
+          find.byKey(const ValueKey<String>('pb_cash_settle_principal_field')),
+          '400',
+        );
+        await tester.enterText(
+          find.byKey(const ValueKey<String>('pb_cash_settle_interest_field')),
+          '25',
+        );
+        await tester.enterText(
+          find.byKey(const ValueKey<String>('pb_cash_settle_fee_field')),
+          '10',
+        );
+        await tester.ensureVisible(
+          find.byKey(const ValueKey<String>('pb_cash_settle_submit_btn')),
+        );
+        await tester.tap(
+          find.byKey(const ValueKey<String>('pb_cash_settle_submit_btn')),
+        );
+        await tester.pumpAndSettle();
+
+        var debtNow =
+            f.controller.state.debts.firstWhere((d) => d.id == debtId);
+        expect(debtNow.outstandingCents, 60000); // 1000 - 400 ETB
+
+        // B. Non-Cash Settlement: 200 ETB (no account or fee inputs)
+        await tester.tap(find.text('Non-Cash Settle'));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey<String>('pb_non_cash_explanation_banner')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey<String>('pb_cash_settle_account_field')),
+          findsNothing,
+        );
+        await tester.enterText(
+          find.byKey(const ValueKey<String>('pb_non_cash_principal_field')),
+          '200',
+        );
+        await tester.enterText(
+          find.byKey(const ValueKey<String>('pb_non_cash_note_field')),
+          'Offset in goods',
+        );
+        await tester.ensureVisible(
+          find.byKey(const ValueKey<String>('pb_non_cash_submit_btn')),
+        );
+        await tester.tap(
+          find.byKey(const ValueKey<String>('pb_non_cash_submit_btn')),
+        );
+        await tester.pumpAndSettle();
+
+        debtNow = f.controller.state.debts.firstWhere((d) => d.id == debtId);
+        expect(debtNow.outstandingCents, 40000);
+
+        // C. Edit Debt Metadata
+        await tester.tap(find.text('Edit Info'));
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const ValueKey<String>('pb_edit_debt_desc_field')),
+          'Renamed Business Advance',
+        );
+        await tester.enterText(
+          find.byKey(const ValueKey<String>('pb_edit_debt_notes_field')),
+          'Agreed invoice #42',
+        );
+        await tester.ensureVisible(
+          find.byKey(const ValueKey<String>('pb_edit_debt_save_btn')),
+        );
+        await tester.tap(
+          find.byKey(const ValueKey<String>('pb_edit_debt_save_btn')),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Renamed Business Advance'), findsOneWidget);
+
+        // D. Open History & Void the Non-Cash Settlement -> outstanding returns to 60000
+        await tester.tap(find.text('History & Details'));
+        await tester.pumpAndSettle();
+        expect(find.text('Non-Cash'), findsOneWidget);
+        expect(find.text('Cash'), findsOneWidget);
+
+        final ncAlloc = f.controller.state.settlementAllocations.firstWhere(
+          (a) => a.debtId == debtId && a.allocatedCents == 20000,
+        );
+        await tester.ensureVisible(
+          find.byKey(ValueKey<String>('pb_void_settlement_btn_${ncAlloc.id}')),
+        );
+        await tester.tap(
+          find.byKey(ValueKey<String>('pb_void_settlement_btn_${ncAlloc.id}')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey<String>('pb_void_settlement_confirm_btn')),
+        );
+        await tester.pumpAndSettle();
+
+        debtNow = f.controller.state.debts.firstWhere((d) => d.id == debtId);
+        expect(debtNow.outstandingCents, 60000);
+        expect(find.text('Voided'), findsWidgets);
+
+        // Close History sheet
+        await tester.tap(find.byTooltip('Close details'));
+        await tester.pumpAndSettle();
+
+        // E. Explicit Write-Off moves remaining 600 ETB to Closed records
+        await tester.tap(find.text('Write Off'));
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const ValueKey<String>('pb_write_off_reason_field')),
+          'Forgiven remainder',
+        );
+        await tester.tap(
+          find.byKey(const ValueKey<String>('pb_write_off_confirm_btn')),
+        );
+        await tester.pumpAndSettle();
+
+        debtNow = f.controller.state.debts.firstWhere((d) => d.id == debtId);
+        expect(debtNow.status, DebtStatus.writtenOff);
+        expect(debtNow.outstandingCents, 0);
+        expect(find.text('Written Off'), findsOneWidget);
+        expect(find.textContaining('Closed records'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      '6. Unassigned Receivables assigns person cleanly without duplicating accounting entries, and Historical NULL/Foreign records stay Read-only and excluded',
+      (WidgetTester tester) async {
+        final f = await _createFixture(tester);
+        late final String unassignedId;
+        await tester.runAsync(() async {
+          final u = await f.controller.lendMoney(
+            partyId: null,
+            sourceAccountId: 'acc-cash',
+            amountCents: 20000,
+            date: CalendarDate(year: 2026, month: 11, day: 5),
+            description: 'Unassigned coffee split',
+          );
+          unassignedId = u!.id;
+
+          // Seed a historical NULL-currency debt directly via DB
+          await f.db.into(f.db.journalEntriesTable).insert(
+                JournalEntriesTableCompanion.insert(
+                  id: 'je-hist-null-p5',
+                  entryType: EntryType.debtIssuance.dbValue,
+                  description: 'Legacy pre-currency loan',
+                  occurrenceDate: '2025-12-01',
+                  createdAt: DateTime.utc(2025, 12, 1),
+                ),
+              );
+          await f.db.into(f.db.postingsTable).insert(
+                PostingsTableCompanion.insert(
+                  id: 'p-hnp5-1',
+                  entryId: 'je-hist-null-p5',
+                  accountId: SystemControlAccounts.receivable,
+                  amountCents: 75000,
+                  direction: 'debit',
+                  accountMovementDate: '2025-12-01',
+                ),
+              );
+          await f.db.into(f.db.postingsTable).insert(
+                PostingsTableCompanion.insert(
+                  id: 'p-hnp5-2',
+                  entryId: 'je-hist-null-p5',
+                  accountId: SystemControlAccounts.equity,
+                  amountCents: 75000,
+                  direction: 'credit',
+                  accountMovementDate: '2025-12-01',
+                ),
+              );
+          await f.db.into(f.db.debtsTable).insert(
+                DebtsTableCompanion.insert(
+                  id: 'debt-hist-null-p5',
+                  originEntryId: 'je-hist-null-p5',
+                  partyId: const Value(null),
+                  debtType: 'receivable',
+                  principalCents: 75000,
+                  outstandingCents: 75000,
+                  description: const Value('Legacy USD/Unknown Loan'),
+                  sourceType: const Value('opening_balance'),
+                  createdAt: DateTime.utc(2025, 12, 1),
+                ),
+              );
+          await f.controller.loadAll();
+        });
+
+        final debtCountBefore = f.controller.state.debts.length;
+        final entryCountBefore = f.controller.state.journalEntries.length;
+        final postingCountBefore = f.controller.state.postings.length;
+        final allocCountBefore = f.controller.state.settlementAllocations.length;
+
+        await tester.pumpWidget(
+          _wrapWorkspace(f.controller, size: const Size(1024, 820)),
+        );
+        await tester.pumpAndSettle();
+
+        // Check Historical & Non-ETB section is strictly read-only & excluded from ETB 200.00
+        expect(
+          f.controller.peopleBalancesSummary.grossReceivablesCents,
+          20000,
+        );
+        await tester.tap(find.byKey(const ValueKey<String>('pb_nav_historical')));
+        await tester.pumpAndSettle();
+        expect(find.text('Legacy USD/Unknown Loan'), findsOneWidget);
+        expect(find.text('Cash Settle'), findsNothing);
+        expect(find.text('Non-Cash Settle'), findsNothing);
+        expect(find.text('Write Off'), findsNothing);
+
+        // Assign unassigned receivable by creating a new person inline
+        await tester.tap(find.byKey(const ValueKey<String>('pb_nav_unassigned')));
+        await tester.pumpAndSettle();
+        expect(find.text('Unassigned coffee split'), findsOneWidget);
+
+        await tester.tap(find.text('Assign Person'));
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const ValueKey<String>('pb_assign_new_name_field')),
+          'Bereket Tesfaye',
+        );
+        await tester.ensureVisible(
+          find.byKey(const ValueKey<String>('pb_assign_submit_btn')),
+        );
+        await tester.tap(
+          find.byKey(const ValueKey<String>('pb_assign_submit_btn')),
+        );
+        await tester.pumpAndSettle();
+
+        final assigned =
+            f.controller.state.debts.firstWhere((d) => d.id == unassignedId);
+        expect(assigned.partyId, isNotNull);
+        expect(f.controller.state.debts.length, debtCountBefore);
+        expect(f.controller.state.journalEntries.length, entryCountBefore);
+        expect(f.controller.state.postings.length, postingCountBefore);
+        expect(f.controller.state.settlementAllocations.length, allocCountBefore);
+        expect(find.text('No unassigned receivables'), findsOneWidget);
+      },
+    );
+  });
+}

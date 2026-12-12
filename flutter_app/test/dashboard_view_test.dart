@@ -291,6 +291,9 @@ class _FakeFinanceRepository implements IFinanceRepository {
   Future<void> archiveParty(String id) async {}
 
   @override
+  Future<void> unarchiveParty(String id) async {}
+
+  @override
   Future<void> completeFinanceSetup(List<AccountModel> setupAccounts) async {
     isSetupCompleted = true;
   }
@@ -453,6 +456,14 @@ class _FakeFinanceRepository implements IFinanceRepository {
       debt;
 
   @override
+  Future<DebtModel> recordOpeningDebt({
+    required JournalEntryModel entry,
+    required List<PostingModel> postings,
+    required DebtModel debt,
+  }) async =>
+      debt;
+
+  @override
   Future<DebtModel> writeOffDebt({
     required String debtId,
     required String reason,
@@ -577,6 +588,34 @@ class _FakeFinanceRepository implements IFinanceRepository {
     required DebtModel updatedDebt,
   }) async =>
       allocation;
+
+  @override
+  Future<SettlementAllocationModel> recordNonCashSettlement({
+    required SettlementAllocationModel allocation,
+    required JournalEntryModel settlementEntry,
+    required List<PostingModel> settlementPostings,
+    required DebtModel updatedDebt,
+  }) async =>
+      allocation;
+
+  @override
+  Future<DebtModel> updateDebtMetadata({
+    required String debtId,
+    String? description,
+    bool clearDescription = false,
+    String? dueDate,
+    bool clearDueDate = false,
+    String? notes,
+    bool clearNotes = false,
+  }) async =>
+      debts.firstWhere((d) => d.id == debtId);
+
+  @override
+  Future<JournalEntryModel> voidDebtSettlement({
+    required String settlementEntryId,
+    required String voidReason,
+  }) async =>
+      throw UnimplementedError();
 
   @override
   Future<void> restoreTransaction(TransactionModel tx) async {}

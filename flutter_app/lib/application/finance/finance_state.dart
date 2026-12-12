@@ -562,4 +562,29 @@ class FinanceModuleState {
       accountFilter != 'all' ||
       datePresetFilter != 'all' ||
       searchQuery.trim().isNotEmpty;
+
+  PeopleBalancesSummary get peopleBalancesSummary =>
+      DoubleEntryEngine.computePeopleBalances(
+        parties: parties,
+        debts: debts,
+        entries: journalEntries,
+        postings: postings,
+        allocations: settlementAllocations,
+        accounts: accounts,
+      );
+
+  List<DebtTimelineItem> personDebtTimeline(
+    String partyId, {
+    String? asOfDateIso,
+  }) =>
+      DoubleEntryEngine.buildPersonDebtTimeline(
+        partyId: partyId,
+        parties: parties,
+        debts: debts,
+        entries: journalEntries,
+        postings: postings,
+        allocations: settlementAllocations,
+        accounts: accounts,
+        asOfDateIso: asOfDateIso,
+      );
 }

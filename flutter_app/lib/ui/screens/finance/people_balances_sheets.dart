@@ -1,0 +1,2376 @@
+import 'package:flutter/material.dart';
+
+import '../../../application/finance/finance_controller.dart';
+import '../../../core/date/shared_date.dart';
+import '../../../core/shared_foundation.dart';
+import '../../../core/theme/daywell_theme.dart';
+import '../../../domain/finance/double_entry_engine.dart';
+import '../../widgets/finance/people_balances_cards.dart';
+import '../../widgets/shared_ui_widgets.dart';
+import 'finance_formatters.dart';
+
+enum _AddBalanceMode { cashNow, openingBefore }
+
+/// Modal sheets and confirmation dialogs for Stage P5 People & Balances.
+class PeopleBalancesSheets {
+  const PeopleBalancesSheets._();
+
+  static const String feeHelperText =
+      "Your expense only — this does not change the person's balance.";
+
+  static const List<(String value, String label)> _partyTypeChoices = [
+    ('person', 'Person'),
+    ('friend', 'Friend'),
+    ('colleague', 'Colleague'),
+    ('merchant', 'Merchant'),
+    ('organization', 'Organization'),
+  ];
+
+  static PartyModel? _findDuplicatePartyName(
+    List<PartyModel> parties,
+    String candidateName, {
+    String? excludePartyId,
+  }) {
+    final normalized = candidateName.trim().toLowerCase();
+    if (normalized.isEmpty) return null;
+    for (final p in parties) {
+      if (excludePartyId != null && p.id == excludePartyId) continue;
+      if (p.name.trim().toLowerCase() == normalized) {
+        return p;
+      }
+    }
+    return null;
+  }
+
+  /// Creates or edits a person (`PartyModel`), warning without blocking on
+  /// duplicate names.
+  static Future<PartyModel?> showPartyFormSheet(
+    BuildContext context, {
+    required FinanceController controller,
+    PartyModel? existing,
+  }) async {
+    final nameCtrl = TextEditingController(text: existing?.name ?? '');
+    final phoneCtrl = TextEditingController(text: existing?.phone ?? '');
+    final notesCtrl = TextEditingController(text: existing?.notes ?? '');
+    var partyType = existing?.partyType ?? 'person';
+    var isSaving = false;
+    String? error;
+
+    final typeItems = <DropdownMenuItem<String>>[
+      for (final entry in _partyTypeChoices)
+        DropdownMenuItem<String>(value: entry.$1, child: Text(entry.$2)),
+      if (!_partyTypeChoices.any((e) => e.$1 == partyType))
+        DropdownMenuItem<String>(
+          value: partyType,
+          child: Text(PeopleBalancesUiHelpers.formatPartyType(partyType)),
+        ),
+    ];
+
+    return showModalBottomSheet<PartyModel?>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (sheetCtx) => FinanceModalDisposeScope(
+        disposables: [nameCtrl, phoneCtrl, notesCtrl],
+        child: StatefulBuilder(
+          builder: (ctx, setModalState) {
+            final duplicate = _findDuplicatePartyName(
+              controller.state.parties,
+              nameCtrl.text,
+              excludePartyId: existing?.id,
+            );
+            return Padding(
+              padding: EdgeInsets.only(
+                left: SharedDesignTokens.spacingMd,
+                right: SharedDesignTokens.spacingMd,
+                top: SharedDesignTokens.spacingMd,
+                bottom: MediaQuery.viewInsetsOf(ctx).bottom +
+                    SharedDesignTokens.spacingMd,
+              ),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      existing == null ? 'New Person' : 'Edit Person',
+                      style: Theme.of(ctx).textTheme.titleLarge?.copyWith(
+                            fontWeight: FontWeight.bold,
+                          ),
+                    ),
+                    if (error != null) ...[
+                      const SizedBox(height: SharedDesignTokens.spacingSm),
+                      DaywellStatusBanner(
+                        message: error!,
+                        tone: DaywellStatusTone.error,
+                      ),
+                    ],
+                    if (duplicate != null) ...[
+                      const SizedBox(height: SharedDesignTokens.spacingSm),
+                      DaywellStatusBanner(
+                        key: const ValueKey<String>(
+                          'pb_duplicate_party_warning',
+                        ),
+                        message:
+                            'A person named "${duplicate.name}" already exists'
+                            '${duplicate.isArchived ? ' (archived)' : ''}. '
+                            'You can still save if this is a different person.',
+                        tone: DaywellStatusTone.warning,
+                      ),
+                    ],
+                    const SizedBox(height: SharedDesignTokens.spacingCompact),
+                    DaywellTextField(
+                      key: const ValueKey<String>('pb_party_name_field'),
+                      controller: nameCtrl,
+                      label: 'Name',
+                      hintText: 'e.g. Abebe Kebede',
+                      isRequired: true,
+                      onChanged: (_) => setModalState(() {}),
+                    ),
+                    const SizedBox(height: SharedDesignTokens.spacingCompact),
+                    DaywellDropdownField<String>(
+                      key: const ValueKey<String>('pb_party_type_field'),
+                      label: 'Type',
+                      value: partyType,
+                      items: typeItems,
+                      onChanged: (v) {
+                        if (v != null) setModalState(() => partyType = v);
+                      },
+                    ),
+                    const SizedBox(height: SharedDesignTokens.spacingCompact),
+                    DaywellTextField(
+                      key: const ValueKey<String>('pb_party_phone_field'),
+                      controller: phoneCtrl,
+                      label: 'Phone (optional)',
+                      keyboardType: TextInputType.phone,
+                    ),
+                    const SizedBox(height: SharedDesignTokens.spacingCompact),
+                    DaywellTextField(
+                      key: const ValueKey<String>('pb_party_notes_field'),
+                      controller: notesCtrl,
+                      label: 'Notes (optional)',
+                      maxLines: 3,
+                    ),
+                    const SizedBox(height: SharedDesignTokens.spacingMd),
+                    DaywellButton(
+                      key: const ValueKey<String>('pb_party_save_btn'),
+                      label: existing == null ? 'Create Person' : 'Save Changes',
+                      fullWidth: true,
+                      isLoading: isSaving,
+                      onPressed: isSaving
+                          ? null
+                          : () async {
+                              final cleanName = nameCtrl.text.trim();
+                              if (cleanName.isEmpty) {
+                                setModalState(
+                                  () => error = 'Enter a person name.',
+                                );
+                                return;
+                              }
+                              setModalState(() {
+                                isSaving = true;
+                                error = null;
+                              });
+                              final cleanPhone = phoneCtrl.text.trim().isEmpty
+                                  ? null
+                                  : phoneCtrl.text.trim();
+                              final cleanNotes = notesCtrl.text.trim().isEmpty
+                                  ? null
+                                  : notesCtrl.text.trim();
+                              PartyModel? savedParty;
+                              if (existing == null) {
+                                savedParty = await controller.createParty(
+                                  name: cleanName,
+                                  partyType: partyType,
+                                  phone: cleanPhone,
+                                  notes: cleanNotes,
+                                );
+                              } else {
+                                final updatedModel = PartyModel(
+                                  id: existing.id,
+                                  name: cleanName,
+                                  partyType: partyType,
+                                  phone: cleanPhone,
+                                  notes: cleanNotes,
+                                  isArchived: existing.isArchived,
+                                  createdAt: existing.createdAt,
+                                  updatedAt: EthiopiaClock.nowUtc(),
+                                );
+                                await controller.updateParty(updatedModel);
+                                if (controller.state.errorMessage == null) {
+                                  savedParty = updatedModel;
+                                }
+                              }
+                              final err = controller.state.errorMessage;
+                              if (err != null || savedParty == null) {
+                                if (ctx.mounted) {
+                                  setModalState(() {
+                                    isSaving = false;
+                                    error = err ?? 'Unable to save person.';
+                                  });
+                                }
+                                return;
+                              }
+                              if (sheetCtx.mounted) {
+                                Navigator.of(sheetCtx).pop(savedParty);
+                              }
+                            },
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  /// Unified Add Balance sheet supporting:
+  /// - Direction: Someone owes me (`receivable`) vs I owe someone (`payable`)
+  /// - Mode A: Money moved now (`lendMoney` / `borrowMoney`)
+  /// - Mode B: Existing balance from before (`recordOpeningDebt`)
+  static Future<DebtModel?> showAddBalanceSheet(
+    BuildContext context, {
+    required FinanceController controller,
+    String? preselectedPartyId,
+    DebtType initialDirection = DebtType.receivable,
+  }) async {
+    final state = controller.state;
+    final accounts = state.activeEtbSpendableAccounts;
+    final activeParties = state.parties
+        .where((p) => !p.isArchived)
+        .toList(growable: false);
+
+    var direction = initialDirection;
+    var mode = _AddBalanceMode.cashNow;
+    String? accountId = accounts.isNotEmpty ? accounts.first.id : null;
+    String? partyId = preselectedPartyId != null &&
+            activeParties.any((p) => p.id == preselectedPartyId)
+        ? preselectedPartyId
+        : (activeParties.isNotEmpty ? activeParties.first.id : null);
+    var isUnassigned = partyId == null && direction == DebtType.receivable;
+    var creatingNewParty = false;
+
+    final amountCtrl = TextEditingController();
+    final feeCtrl = TextEditingController();
+    final descCtrl = TextEditingController();
+    final notesCtrl = TextEditingController();
+    final newPartyNameCtrl = TextEditingController();
+    final newPartyPhoneCtrl = TextEditingController();
+    String feeCategoryId = SystemControlAccounts.feeCategoryId;
+
+    var date = CalendarDate.today();
+    var movementDate = CalendarDate.today();
+    CalendarDate? dueDate;
+    var isSaving = false;
+    String? error;
+
+    final feeCatItems = FinanceUiFormatters.buildFeeCategoryDropdownItems(
+      state.categories,
+      preserveCategoryId: feeCategoryId,
+    );
+
+    return showModalBottomSheet<DebtModel?>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (sheetCtx) => FinanceModalDisposeScope(
+        disposables: [
+          amountCtrl,
+          feeCtrl,
+          descCtrl,
+          notesCtrl,
+          newPartyNameCtrl,
+          newPartyPhoneCtrl,
+        ],
+        child: StatefulBuilder(
+          builder: (ctx, setModalState) {
+            final semantic = ctx.daywellColors;
+            final textTheme = Theme.of(ctx).textTheme;
+            final isReceivable = direction == DebtType.receivable;
+            final isCashMode = mode == _AddBalanceMode.cashNow;
+            final parsedFee = feeCtrl.text.trim().isEmpty
+                ? 0
+                : (FinanceUiFormatters.parseEtbToCents(feeCtrl.text) ?? 0);
+            final duplicateNewParty = creatingNewParty
+                ? _findDuplicatePartyName(
+                    controller.state.parties,
+                    newPartyNameCtrl.text,
+                  )
+                : null;
+
+            return Padding(
+              padding: EdgeInsets.only(
+                left: SharedDesignTokens.spacingMd,
+                right: SharedDesignTokens.spacingMd,
+                top: SharedDesignTokens.spacingMd,
+                bottom: MediaQuery.viewInsetsOf(ctx).bottom +
+                    SharedDesignTokens.spacingMd,
+              ),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      'Add Balance',
+                      style: textTheme.titleLarge?.copyWith(
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(height: SharedDesignTokens.spacingXs),
+                    Text(
+                      'Step 1: Choose direction, then pick whether money moved today or existed before.',
+                      style: textTheme.bodySmall?.copyWith(
+                        color: semantic.textSecondary,
+                      ),
+                    ),
+                    if (error != null) ...[
+                      const SizedBox(height: SharedDesignTokens.spacingSm),
+                      DaywellStatusBanner(
+                        message: error!,
+                        tone: DaywellStatusTone.error,
+                      ),
+                    ],
+                    const SizedBox(height: SharedDesignTokens.spacingCompact),
+                    Text(
+                      'Direction',
+                      style: textTheme.labelMedium?.copyWith(
+                        color: semantic.textSecondary,
+                      ),
+                    ),
+                    const SizedBox(height: SharedDesignTokens.spacingXs),
+                    Wrap(
+                      spacing: SharedDesignTokens.spacingSm,
+                      runSpacing: SharedDesignTokens.spacingXs,
+                      children: [
+                        ChoiceChip(
+                          key: const ValueKey<String>('pb_dir_receivable_chip'),
+                          label: const Text('Someone owes me'),
+                          selected: isReceivable,
+                          onSelected: (_) => setModalState(() {
+                            direction = DebtType.receivable;
+                            error = null;
+                          }),
+                        ),
+                        ChoiceChip(
+                          key: const ValueKey<String>('pb_dir_payable_chip'),
+                          label: const Text('I owe someone'),
+                          selected: !isReceivable,
+                          onSelected: (_) => setModalState(() {
+                            direction = DebtType.payable;
+                            if (isUnassigned) {
+                              isUnassigned = false;
+                              if (activeParties.isEmpty) {
+                                creatingNewParty = true;
+                              } else {
+                                partyId ??= activeParties.first.id;
+                              }
+                            }
+                            error = null;
+                          }),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: SharedDesignTokens.spacingCompact),
+                    Text(
+                      'Balance Mode',
+                      style: textTheme.labelMedium?.copyWith(
+                        color: semantic.textSecondary,
+                      ),
+                    ),
+                    const SizedBox(height: SharedDesignTokens.spacingXs),
+                    Wrap(
+                      spacing: SharedDesignTokens.spacingSm,
+                      runSpacing: SharedDesignTokens.spacingXs,
+                      children: [
+                        ChoiceChip(
+                          key: const ValueKey<String>('pb_mode_cash_chip'),
+                          label: const Text('Money moved now'),
+                          selected: isCashMode,
+                          onSelected: (_) => setModalState(() {
+                            mode = _AddBalanceMode.cashNow;
+                            error = null;
+                          }),
+                        ),
+                        ChoiceChip(
+                          key: const ValueKey<String>('pb_mode_opening_chip'),
+                          label: const Text('Existing balance from before'),
+                          selected: !isCashMode,
+                          onSelected: (_) => setModalState(() {
+                            mode = _AddBalanceMode.openingBefore;
+                            error = null;
+                          }),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: SharedDesignTokens.spacingCompact),
+                    if (!isCashMode) ...[
+                      const DaywellStatusBanner(
+                        key: ValueKey<String>('pb_opening_mode_banner'),
+                        message:
+                            'Records an existing balance that predates today without creating a cash movement, income, or expense.',
+                        tone: DaywellStatusTone.info,
+                      ),
+                      const SizedBox(height: SharedDesignTokens.spacingCompact),
+                      const DaywellStatusBadge(
+                        label: 'Currency: ETB (Opening Balance)',
+                        tone: DaywellStatusTone.info,
+                      ),
+                      const SizedBox(height: SharedDesignTokens.spacingCompact),
+                    ] else if (accounts.isEmpty) ...[
+                      const DaywellStatusBanner(
+                        message:
+                            'No active spendable ETB account is available. Add an ETB account or use "Existing balance from before".',
+                        tone: DaywellStatusTone.warning,
+                      ),
+                      const SizedBox(height: SharedDesignTokens.spacingCompact),
+                    ] else ...[
+                      DaywellDropdownField<String>(
+                        key: const ValueKey<String>('pb_cash_account_field'),
+                        label: isReceivable
+                            ? 'Source ETB Account (Money left from)'
+                            : 'Destination ETB Account (Money entered)',
+                        value: accounts.any((a) => a.id == accountId)
+                            ? accountId
+                            : accounts.first.id,
+                        isRequired: true,
+                        items: [
+                          for (final a in accounts)
+                            DropdownMenuItem<String>(
+                              value: a.id,
+                              child: Text(
+                                a.name,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                        ],
+                        onChanged: (v) => setModalState(() => accountId = v),
+                      ),
+                      const SizedBox(height: SharedDesignTokens.spacingCompact),
+                    ],
+                    // Person Selection (Unassigned allowed ONLY for receivable)
+                    if (isReceivable)
+                      DaywellSwitchTile(
+                        key: const ValueKey<String>(
+                          'pb_unassigned_toggle',
+                        ),
+                        title: 'Leave unassigned (identify person later)',
+                        subtitle:
+                            'Allowed only when someone owes you; can be assigned later.',
+                        value: isUnassigned,
+                        contentPadding: EdgeInsets.zero,
+                        onChanged: (v) => setModalState(() {
+                          isUnassigned = v;
+                          if (v) creatingNewParty = false;
+                        }),
+                      ),
+                    if (!isUnassigned) ...[
+                      if (!creatingNewParty && activeParties.isNotEmpty) ...[
+                        DaywellDropdownField<String>(
+                          key: const ValueKey<String>('pb_person_dropdown'),
+                          label: 'Person',
+                          isRequired: !isReceivable,
+                          value: activeParties.any((p) => p.id == partyId)
+                              ? partyId
+                              : activeParties.first.id,
+                          items: [
+                            for (final p in activeParties)
+                              DropdownMenuItem<String>(
+                                value: p.id,
+                                child: Text(
+                                  p.name,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                          ],
+                          onChanged: (v) => setModalState(() => partyId = v),
+                        ),
+                        Align(
+                          alignment: AlignmentDirectional.centerStart,
+                          child: DaywellButton(
+                            label: '+ Create New Person',
+                            variant: DaywellButtonVariant.text,
+                            size: DaywellButtonSize.compact,
+                            onPressed: () =>
+                                setModalState(() => creatingNewParty = true),
+                          ),
+                        ),
+                      ] else ...[
+                        if (duplicateNewParty != null) ...[
+                          DaywellStatusBanner(
+                            message:
+                                'A person named "${duplicateNewParty.name}" already exists. You can still create this entry or choose the existing person.',
+                            tone: DaywellStatusTone.warning,
+                          ),
+                          const SizedBox(height: SharedDesignTokens.spacingXs),
+                        ],
+                        DaywellTextField(
+                          key: const ValueKey<String>(
+                            'pb_inline_new_person_field',
+                          ),
+                          controller: newPartyNameCtrl,
+                          label: 'New Person Name',
+                          isRequired: true,
+                          onChanged: (_) => setModalState(() {}),
+                        ),
+                        const SizedBox(height: SharedDesignTokens.spacingSm),
+                        DaywellTextField(
+                          controller: newPartyPhoneCtrl,
+                          label: 'Phone (optional)',
+                          keyboardType: TextInputType.phone,
+                        ),
+                        if (activeParties.isNotEmpty)
+                          Align(
+                            alignment: AlignmentDirectional.centerStart,
+                            child: DaywellButton(
+                              label: 'Choose Existing Person',
+                              variant: DaywellButtonVariant.text,
+                              size: DaywellButtonSize.compact,
+                              onPressed: () =>
+                                  setModalState(() => creatingNewParty = false),
+                            ),
+                          ),
+                      ],
+                      const SizedBox(height: SharedDesignTokens.spacingCompact),
+                    ],
+                    DaywellTextField(
+                      key: const ValueKey<String>('pb_principal_field'),
+                      controller: amountCtrl,
+                      label: 'Principal Amount (ETB)',
+                      hintText: '0.00',
+                      isRequired: true,
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                      ),
+                    ),
+                    const SizedBox(height: SharedDesignTokens.spacingCompact),
+                    DaywellTextField(
+                      key: const ValueKey<String>('pb_description_field'),
+                      controller: descCtrl,
+                      label: isCashMode ? 'Description' : 'Reason / Description',
+                      hintText: isReceivable
+                          ? (isCashMode
+                              ? 'e.g. Lunch split or loan'
+                              : 'e.g. Existing loan before Daywell')
+                          : (isCashMode
+                              ? 'e.g. Borrowed for travel'
+                              : 'e.g. Prior unpaid balance'),
+                      isRequired: !isCashMode,
+                    ),
+                    if (isCashMode) ...[
+                      const SizedBox(height: SharedDesignTokens.spacingCompact),
+                      DaywellTextField(
+                        key: const ValueKey<String>('pb_cash_fee_field'),
+                        controller: feeCtrl,
+                        label: 'Optional Transaction Fee (ETB)',
+                        hintText: '0.00',
+                        helperText: feeHelperText,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                        onChanged: (_) => setModalState(() {}),
+                      ),
+                      if (parsedFee > 0 && feeCatItems.isNotEmpty) ...[
+                        const SizedBox(
+                          height: SharedDesignTokens.spacingCompact,
+                        ),
+                        DaywellDropdownField<String>(
+                          label: 'Fee Category (Personal Expense)',
+                          value: feeCatItems.any((i) => i.value == feeCategoryId)
+                              ? feeCategoryId
+                              : feeCatItems.first.value,
+                          items: feeCatItems,
+                          onChanged: (v) {
+                            if (v != null) {
+                              setModalState(() => feeCategoryId = v);
+                            }
+                          },
+                        ),
+                      ],
+                    ],
+                    const SizedBox(height: SharedDesignTokens.spacingCompact),
+                    DaywellTextField(
+                      key: const ValueKey<String>('pb_notes_field'),
+                      controller: notesCtrl,
+                      label: 'Notes (optional)',
+                      maxLines: 2,
+                    ),
+                    const SizedBox(height: SharedDesignTokens.spacingSm),
+                    Wrap(
+                      spacing: SharedDesignTokens.spacingSm,
+                      runSpacing: SharedDesignTokens.spacingXs,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text('Date: ${date.toIsoString()}'),
+                        DaywellButton(
+                          label: 'Change Date',
+                          variant: DaywellButtonVariant.text,
+                          size: DaywellButtonSize.compact,
+                          onPressed: () async {
+                            final picked =
+                                await FinanceUiFormatters.pickCalendarDate(
+                              ctx,
+                              initialDate: date,
+                            );
+                            if (picked != null) {
+                              setModalState(() {
+                                if (movementDate == date) {
+                                  movementDate = picked;
+                                }
+                                date = picked;
+                              });
+                            }
+                          },
+                        ),
+                        if (isCashMode) ...[
+                          Text('Account Movement: ${movementDate.toIsoString()}'),
+                          DaywellButton(
+                            label: 'Change Movement',
+                            variant: DaywellButtonVariant.text,
+                            size: DaywellButtonSize.compact,
+                            onPressed: () async {
+                              final picked =
+                                  await FinanceUiFormatters.pickCalendarDate(
+                                ctx,
+                                initialDate: movementDate,
+                              );
+                              if (picked != null) {
+                                setModalState(() => movementDate = picked);
+                              }
+                            },
+                          ),
+                        ],
+                        Text(
+                          dueDate == null
+                              ? 'Due: Optional'
+                              : 'Due: ${dueDate!.toIsoString()}',
+                        ),
+                        DaywellButton(
+                          label: dueDate == null ? 'Set Due' : 'Change Due',
+                          variant: DaywellButtonVariant.text,
+                          size: DaywellButtonSize.compact,
+                          onPressed: () async {
+                            final picked =
+                                await FinanceUiFormatters.pickCalendarDate(
+                              ctx,
+                              initialDate: dueDate ?? date.addDays(14),
+                            );
+                            if (picked != null) {
+                              setModalState(() => dueDate = picked);
+                            }
+                          },
+                        ),
+                        if (dueDate != null)
+                          DaywellButton(
+                            label: 'Clear Due',
+                            variant: DaywellButtonVariant.text,
+                            size: DaywellButtonSize.compact,
+                            onPressed: () =>
+                                setModalState(() => dueDate = null),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: SharedDesignTokens.spacingMd),
+                    DaywellButton(
+                      key: const ValueKey<String>('pb_add_balance_submit_btn'),
+                      label: isCashMode
+                          ? (isReceivable
+                              ? 'Record Loan Given'
+                              : 'Record Loan Taken')
+                          : 'Record Existing Balance',
+                      fullWidth: true,
+                      isLoading: isSaving,
+                      onPressed: isSaving || (isCashMode && accounts.isEmpty)
+                          ? null
+                          : () async {
+                              final principalCents =
+                                  FinanceUiFormatters.parseEtbToCents(
+                                amountCtrl.text,
+                              );
+                              if (principalCents == null ||
+                                  principalCents <= 0) {
+                                setModalState(
+                                  () => error =
+                                      'Enter a principal amount greater than 0.',
+                                );
+                                return;
+                              }
+
+                              int feeCents = 0;
+                              if (isCashMode && feeCtrl.text.trim().isNotEmpty) {
+                                final parsed =
+                                    FinanceUiFormatters.parseEtbToCents(
+                                  feeCtrl.text,
+                                );
+                                if (parsed == null || parsed < 0) {
+                                  setModalState(
+                                    () => error =
+                                        'Enter a valid non-negative fee.',
+                                  );
+                                  return;
+                                }
+                                feeCents = parsed;
+                              }
+
+                              final rawDesc = descCtrl.text.trim();
+                              if (!isCashMode && rawDesc.isEmpty) {
+                                setModalState(
+                                  () => error =
+                                      'Enter a description for the existing balance.',
+                                );
+                                return;
+                              }
+
+                              String? resolvedPartyId;
+                              if (isUnassigned) {
+                                if (!isReceivable) {
+                                  setModalState(
+                                    () => error =
+                                        'A person is required when you owe someone.',
+                                  );
+                                  return;
+                                }
+                                resolvedPartyId = null;
+                              } else if (creatingNewParty ||
+                                  activeParties.isEmpty) {
+                                final newName = newPartyNameCtrl.text.trim();
+                                if (newName.isEmpty) {
+                                  setModalState(
+                                    () => error = 'Enter the person name.',
+                                  );
+                                  return;
+                                }
+                                setModalState(() {
+                                  isSaving = true;
+                                  error = null;
+                                });
+                                final created = await controller.createParty(
+                                  name: newName,
+                                  phone: newPartyPhoneCtrl.text.trim().isEmpty
+                                      ? null
+                                      : newPartyPhoneCtrl.text.trim(),
+                                );
+                                if (created == null) {
+                                  if (ctx.mounted) {
+                                    setModalState(() {
+                                      isSaving = false;
+                                      error = controller.state.errorMessage ??
+                                          'Unable to create person.';
+                                    });
+                                  }
+                                  return;
+                                }
+                                resolvedPartyId = created.id;
+                              } else {
+                                resolvedPartyId =
+                                    partyId ?? activeParties.first.id;
+                              }
+
+                              setModalState(() {
+                                isSaving = true;
+                                error = null;
+                              });
+
+                              final cleanNotes = notesCtrl.text.trim().isEmpty
+                                  ? null
+                                  : notesCtrl.text.trim();
+                              final effectiveDesc = rawDesc.isNotEmpty
+                                  ? rawDesc
+                                  : (isReceivable
+                                      ? 'Money Lent'
+                                      : 'Money Borrowed');
+
+                              DebtModel? savedDebt;
+                              if (isCashMode) {
+                                if (isReceivable) {
+                                  savedDebt = await controller.lendMoney(
+                                    partyId: resolvedPartyId,
+                                    sourceAccountId: accountId!,
+                                    amountCents: principalCents,
+                                    feeCents: feeCents,
+                                    feeCategoryId:
+                                        feeCents > 0 ? feeCategoryId : null,
+                                    date: date,
+                                    movementDate: movementDate,
+                                    dueDate: dueDate,
+                                    description: effectiveDesc,
+                                    notes: cleanNotes,
+                                  );
+                                } else {
+                                  savedDebt = await controller.borrowMoney(
+                                    partyId: resolvedPartyId!,
+                                    destinationAccountId: accountId!,
+                                    amountCents: principalCents,
+                                    feeCents: feeCents,
+                                    feeCategoryId:
+                                        feeCents > 0 ? feeCategoryId : null,
+                                    date: date,
+                                    movementDate: movementDate,
+                                    dueDate: dueDate,
+                                    description: effectiveDesc,
+                                    notes: cleanNotes,
+                                  );
+                                }
+                              } else {
+                                savedDebt = await controller.recordOpeningDebt(
+                                  debtType: direction,
+                                  partyId: resolvedPartyId,
+                                  principalCents: principalCents,
+                                  date: date,
+                                  dueDate: dueDate,
+                                  description: effectiveDesc,
+                                  notes: cleanNotes,
+                                  currencyCode: 'ETB',
+                                );
+                              }
+
+                              final err = controller.state.errorMessage;
+                              if (savedDebt == null || err != null) {
+                                if (ctx.mounted) {
+                                  setModalState(() {
+                                    isSaving = false;
+                                    error = err ?? 'Unable to record balance.';
+                                  });
+                                }
+                                return;
+                              }
+                              if (sheetCtx.mounted) {
+                                Navigator.of(sheetCtx).pop(savedDebt);
+                              }
+                            },
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  /// Cash Settlement sheet separating Principal, Interest, and User Fee.
+  static Future<bool> showCashSettlementSheet(
+    BuildContext context, {
+    required FinanceController controller,
+    required DebtTimelineItem item,
+  }) async {
+    final debt = item.debt;
+    final partyName = PeopleBalancesUiHelpers.partyDisplayNameForItem(item);
+    final accounts = controller.state.activeEtbSpendableAccounts;
+    String? accountId = accounts.isNotEmpty ? accounts.first.id : null;
+    final principalCtrl = TextEditingController(
+      text: FinanceUiFormatters.formatCentsAsInput(debt.outstandingCents),
+    );
+    final interestCtrl = TextEditingController();
+    final feeCtrl = TextEditingController();
+    final noteCtrl = TextEditingController();
+    String feeCategoryId = SystemControlAccounts.feeCategoryId;
+    var date = CalendarDate.today();
+    var isSaving = false;
+    String? error;
+
+    final feeCatItems = FinanceUiFormatters.buildFeeCategoryDropdownItems(
+      controller.state.categories,
+      preserveCategoryId: feeCategoryId,
+    );
+
+    final result = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (sheetCtx) => FinanceModalDisposeScope(
+        disposables: [principalCtrl, interestCtrl, feeCtrl, noteCtrl],
+        child: StatefulBuilder(
+          builder: (ctx, setModalState) {
+            final semantic = ctx.daywellColors;
+            final textTheme = Theme.of(ctx).textTheme;
+            final pCents =
+                FinanceUiFormatters.parseEtbToCents(principalCtrl.text) ?? 0;
+            final iCents = interestCtrl.text.trim().isEmpty
+                ? 0
+                : (FinanceUiFormatters.parseEtbToCents(interestCtrl.text) ?? 0);
+            final fCents = feeCtrl.text.trim().isEmpty
+                ? 0
+                : (FinanceUiFormatters.parseEtbToCents(feeCtrl.text) ?? 0);
+            final netCashMoved = debt.debtType == DebtType.payable
+                ? pCents + iCents + fCents
+                : pCents + iCents - fCents;
+
+            return Padding(
+              padding: EdgeInsets.only(
+                left: SharedDesignTokens.spacingMd,
+                right: SharedDesignTokens.spacingMd,
+                top: SharedDesignTokens.spacingMd,
+                bottom: MediaQuery.viewInsetsOf(ctx).bottom +
+                    SharedDesignTokens.spacingMd,
+              ),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      'Cash Settlement: $partyName',
+                      style: textTheme.titleLarge?.copyWith(
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    Text(
+                      'Outstanding: ${FinanceUiFormatters.formatEtbCents(debt.outstandingCents)}',
+                      style: textTheme.bodySmall?.copyWith(
+                        color: semantic.textSecondary,
+                      ),
+                    ),
+                    if (error != null) ...[
+                      const SizedBox(height: SharedDesignTokens.spacingSm),
+                      DaywellStatusBanner(
+                        message: error!,
+                        tone: DaywellStatusTone.error,
+                      ),
+                    ],
+                    const SizedBox(height: SharedDesignTokens.spacingCompact),
+                    if (accounts.isEmpty)
+                      const DaywellStatusBanner(
+                        message:
+                            'Add an active spendable ETB account to record a cash settlement.',
+                        tone: DaywellStatusTone.warning,
+                      )
+                    else ...[
+                      DaywellDropdownField<String>(
+                        key: const ValueKey<String>(
+                          'pb_cash_settle_account_field',
+                        ),
+                        label: debt.debtType == DebtType.payable
+                            ? 'Pay From ETB Account'
+                            : 'Receive Into ETB Account',
+                        value: accountId ?? accounts.first.id,
+                        isRequired: true,
+                        items: [
+                          for (final a in accounts)
+                            DropdownMenuItem<String>(
+                              value: a.id,
+                              child: Text(a.name),
+                            ),
+                        ],
+                        onChanged: (v) => setModalState(() => accountId = v),
+                      ),
+                      const SizedBox(height: SharedDesignTokens.spacingCompact),
+                      Wrap(
+                        spacing: SharedDesignTokens.spacingSm,
+                        children: [
+                          DaywellButton(
+                            label: 'Full Balance',
+                            variant: DaywellButtonVariant.outlined,
+                            size: DaywellButtonSize.compact,
+                            onPressed: () {
+                              principalCtrl.text =
+                                  FinanceUiFormatters.formatCentsAsInput(
+                                debt.outstandingCents,
+                              );
+                              setModalState(() {});
+                            },
+                          ),
+                          if (debt.outstandingCents >= 200)
+                            DaywellButton(
+                              label: '50%',
+                              variant: DaywellButtonVariant.outlined,
+                              size: DaywellButtonSize.compact,
+                              onPressed: () {
+                                principalCtrl.text =
+                                    FinanceUiFormatters.formatCentsAsInput(
+                                  debt.outstandingCents ~/ 2,
+                                );
+                                setModalState(() {});
+                              },
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: SharedDesignTokens.spacingSm),
+                      DaywellTextField(
+                        key: const ValueKey<String>(
+                          'pb_cash_settle_principal_field',
+                        ),
+                        controller: principalCtrl,
+                        label: 'Principal Settled (ETB)',
+                        isRequired: true,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                        onChanged: (_) => setModalState(() {}),
+                      ),
+                      const SizedBox(height: SharedDesignTokens.spacingCompact),
+                      DaywellTextField(
+                        key: const ValueKey<String>(
+                          'pb_cash_settle_interest_field',
+                        ),
+                        controller: interestCtrl,
+                        label: 'Optional Interest (ETB)',
+                        hintText: '0.00',
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                        onChanged: (_) => setModalState(() {}),
+                      ),
+                      const SizedBox(height: SharedDesignTokens.spacingCompact),
+                      Divider(color: semantic.divider),
+                      const SizedBox(height: SharedDesignTokens.spacingXs),
+                      DaywellTextField(
+                        key: const ValueKey<String>(
+                          'pb_cash_settle_fee_field',
+                        ),
+                        controller: feeCtrl,
+                        label: 'Optional Transaction Fee (ETB)',
+                        hintText: '0.00',
+                        helperText: feeHelperText,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                        onChanged: (_) => setModalState(() {}),
+                      ),
+                      if (fCents > 0 && feeCatItems.isNotEmpty) ...[
+                        const SizedBox(
+                          height: SharedDesignTokens.spacingCompact,
+                        ),
+                        DaywellDropdownField<String>(
+                          label: 'Fee Category (Personal Expense)',
+                          value: feeCatItems.any((i) => i.value == feeCategoryId)
+                              ? feeCategoryId
+                              : feeCatItems.first.value,
+                          items: feeCatItems,
+                          onChanged: (v) {
+                            if (v != null) {
+                              setModalState(() => feeCategoryId = v);
+                            }
+                          },
+                        ),
+                      ],
+                      const SizedBox(height: SharedDesignTokens.spacingCompact),
+                      DaywellTextField(
+                        key: const ValueKey<String>(
+                          'pb_cash_settle_note_field',
+                        ),
+                        controller: noteCtrl,
+                        label: 'Optional Note',
+                        maxLines: 2,
+                      ),
+                      const SizedBox(height: SharedDesignTokens.spacingSm),
+                      Wrap(
+                        spacing: SharedDesignTokens.spacingSm,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text('Settlement Date: ${date.toIsoString()}'),
+                          DaywellButton(
+                            label: 'Pick Date',
+                            variant: DaywellButtonVariant.text,
+                            size: DaywellButtonSize.compact,
+                            onPressed: () async {
+                              final picked =
+                                  await FinanceUiFormatters.pickCalendarDate(
+                                ctx,
+                                initialDate: date,
+                              );
+                              if (picked != null) {
+                                setModalState(() => date = picked);
+                              }
+                            },
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: SharedDesignTokens.spacingCompact),
+                      DaywellCard(
+                        key: const ValueKey<String>(
+                          'pb_cash_settle_breakdown_card',
+                        ),
+                        color: semantic.surfaceSubtle,
+                        padding: const EdgeInsets.all(
+                          SharedDesignTokens.spacingCompact,
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Text(
+                              'Settlement Breakdown',
+                              style: textTheme.labelLarge?.copyWith(
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                            const SizedBox(height: SharedDesignTokens.spacingXs),
+                            _SummaryLine(
+                              label: 'Principal reduction (person balance)',
+                              value: FinanceUiFormatters.formatEtbCents(pCents),
+                            ),
+                            _SummaryLine(
+                              label: debt.debtType == DebtType.payable
+                                  ? 'Interest expense'
+                                  : 'Interest income',
+                              value: FinanceUiFormatters.formatEtbCents(iCents),
+                            ),
+                            _SummaryLine(
+                              label: 'Transaction fee (your expense only)',
+                              value: FinanceUiFormatters.formatEtbCents(fCents),
+                            ),
+                            const Divider(height: 12),
+                            _SummaryLine(
+                              label: debt.debtType == DebtType.payable
+                                  ? 'Total cash paid'
+                                  : 'Net cash received',
+                              value: FinanceUiFormatters.formatEtbCents(
+                                netCashMoved,
+                              ),
+                              isBold: true,
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: SharedDesignTokens.spacingMd),
+                      DaywellButton(
+                        key: const ValueKey<String>(
+                          'pb_cash_settle_submit_btn',
+                        ),
+                        label: 'Record Cash Settlement',
+                        fullWidth: true,
+                        isLoading: isSaving,
+                        onPressed: isSaving
+                            ? null
+                            : () async {
+                                final principal =
+                                    FinanceUiFormatters.parseEtbToCents(
+                                  principalCtrl.text,
+                                );
+                                final interestRaw = interestCtrl.text.trim();
+                                final interest = interestRaw.isEmpty
+                                    ? 0
+                                    : FinanceUiFormatters.parseEtbToCents(
+                                        interestRaw,
+                                      );
+                                final feeRaw = feeCtrl.text.trim();
+                                final fee = feeRaw.isEmpty
+                                    ? 0
+                                    : FinanceUiFormatters.parseEtbToCents(
+                                        feeRaw,
+                                      );
+                                if (principal == null ||
+                                    principal <= 0 ||
+                                    principal > debt.outstandingCents) {
+                                  setModalState(
+                                    () => error =
+                                        'Enter principal between 0.01 and outstanding balance.',
+                                  );
+                                  return;
+                                }
+                                if (interest == null || interest < 0) {
+                                  setModalState(
+                                    () => error =
+                                        'Enter valid non-negative interest.',
+                                  );
+                                  return;
+                                }
+                                if (fee == null || fee < 0) {
+                                  setModalState(
+                                    () => error =
+                                        'Enter valid non-negative fee.',
+                                  );
+                                  return;
+                                }
+                                setModalState(() {
+                                  isSaving = true;
+                                  error = null;
+                                });
+                                final cleanNote = noteCtrl.text.trim();
+                                final desc = cleanNote.isEmpty
+                                    ? 'Settlement: $partyName'
+                                    : 'Settlement: $partyName — $cleanNote';
+                                await controller.recordDoubleEntrySettlement(
+                                  debt: debt,
+                                  settlementAssetAccountId: accountId!,
+                                  allocatedCents: principal,
+                                  interestCents: interest,
+                                  feeCents: fee,
+                                  feeCategoryId:
+                                      fee > 0 ? feeCategoryId : null,
+                                  settlementDate: date.toIsoString(),
+                                  description: desc,
+                                );
+                                final err = controller.state.errorMessage;
+                                if (err != null) {
+                                  if (ctx.mounted) {
+                                    setModalState(() {
+                                      isSaving = false;
+                                      error = err;
+                                    });
+                                  }
+                                  return;
+                                }
+                                if (sheetCtx.mounted) {
+                                  Navigator.of(sheetCtx).pop(true);
+                                }
+                              },
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+    return result ?? false;
+  }
+
+  /// Non-cash settlement sheet without account or fee inputs.
+  static Future<bool> showNonCashSettlementSheet(
+    BuildContext context, {
+    required FinanceController controller,
+    required DebtTimelineItem item,
+  }) async {
+    final debt = item.debt;
+    final partyName = PeopleBalancesUiHelpers.partyDisplayNameForItem(item);
+    final principalCtrl = TextEditingController(
+      text: FinanceUiFormatters.formatCentsAsInput(debt.outstandingCents),
+    );
+    final noteCtrl = TextEditingController();
+    var date = CalendarDate.today();
+    var isSaving = false;
+    String? error;
+
+    final result = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (sheetCtx) => FinanceModalDisposeScope(
+        disposables: [principalCtrl, noteCtrl],
+        child: StatefulBuilder(
+          builder: (ctx, setModalState) {
+            final semantic = ctx.daywellColors;
+            final textTheme = Theme.of(ctx).textTheme;
+
+            return Padding(
+              padding: EdgeInsets.only(
+                left: SharedDesignTokens.spacingMd,
+                right: SharedDesignTokens.spacingMd,
+                top: SharedDesignTokens.spacingMd,
+                bottom: MediaQuery.viewInsetsOf(ctx).bottom +
+                    SharedDesignTokens.spacingMd,
+              ),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      'Non-Cash Settlement: $partyName',
+                      style: textTheme.titleLarge?.copyWith(
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    Text(
+                      'Outstanding: ${FinanceUiFormatters.formatEtbCents(debt.outstandingCents)}',
+                      style: textTheme.bodySmall?.copyWith(
+                        color: semantic.textSecondary,
+                      ),
+                    ),
+                    const SizedBox(height: SharedDesignTokens.spacingSm),
+                    const DaywellStatusBanner(
+                      key: ValueKey<String>('pb_non_cash_explanation_banner'),
+                      message:
+                          'Records a settlement without moving cash or bank accounts (such as mutual agreement, offset in kind, or prior settlement). No fees or accounts are posted.',
+                      tone: DaywellStatusTone.info,
+                    ),
+                    if (error != null) ...[
+                      const SizedBox(height: SharedDesignTokens.spacingSm),
+                      DaywellStatusBanner(
+                        message: error!,
+                        tone: DaywellStatusTone.error,
+                      ),
+                    ],
+                    const SizedBox(height: SharedDesignTokens.spacingCompact),
+                    Wrap(
+                      spacing: SharedDesignTokens.spacingSm,
+                      children: [
+                        DaywellButton(
+                          label: 'Full Balance',
+                          variant: DaywellButtonVariant.outlined,
+                          size: DaywellButtonSize.compact,
+                          onPressed: () {
+                            principalCtrl.text =
+                                FinanceUiFormatters.formatCentsAsInput(
+                              debt.outstandingCents,
+                            );
+                            setModalState(() {});
+                          },
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: SharedDesignTokens.spacingSm),
+                    DaywellTextField(
+                      key: const ValueKey<String>(
+                        'pb_non_cash_principal_field',
+                      ),
+                      controller: principalCtrl,
+                      label: 'Principal Settled (ETB)',
+                      isRequired: true,
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                      ),
+                    ),
+                    const SizedBox(height: SharedDesignTokens.spacingCompact),
+                    DaywellTextField(
+                      key: const ValueKey<String>('pb_non_cash_note_field'),
+                      controller: noteCtrl,
+                      label: 'Note (optional)',
+                      hintText: 'Reason or reference',
+                      maxLines: 2,
+                    ),
+                    const SizedBox(height: SharedDesignTokens.spacingSm),
+                    Wrap(
+                      spacing: SharedDesignTokens.spacingSm,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text('Settlement Date: ${date.toIsoString()}'),
+                        DaywellButton(
+                          label: 'Pick Date',
+                          variant: DaywellButtonVariant.text,
+                          size: DaywellButtonSize.compact,
+                          onPressed: () async {
+                            final picked =
+                                await FinanceUiFormatters.pickCalendarDate(
+                              ctx,
+                              initialDate: date,
+                            );
+                            if (picked != null) {
+                              setModalState(() => date = picked);
+                            }
+                          },
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: SharedDesignTokens.spacingMd),
+                    DaywellButton(
+                      key: const ValueKey<String>(
+                        'pb_non_cash_submit_btn',
+                      ),
+                      label: 'Record Non-Cash Settlement',
+                      fullWidth: true,
+                      isLoading: isSaving,
+                      onPressed: isSaving
+                          ? null
+                          : () async {
+                              final principal =
+                                  FinanceUiFormatters.parseEtbToCents(
+                                principalCtrl.text,
+                              );
+                              if (principal == null ||
+                                  principal <= 0 ||
+                                  principal > debt.outstandingCents) {
+                                setModalState(
+                                  () => error =
+                                      'Enter principal between 0.01 and outstanding balance.',
+                                );
+                                return;
+                              }
+                              setModalState(() {
+                                isSaving = true;
+                                error = null;
+                              });
+                              final cleanNote = noteCtrl.text.trim();
+                              final desc = cleanNote.isEmpty
+                                  ? 'Non-Cash Settlement: $partyName'
+                                  : 'Non-Cash Settlement: $partyName — $cleanNote';
+                              final ok =
+                                  await controller.recordNonCashSettlement(
+                                debt: debt,
+                                allocatedCents: principal,
+                                settlementDate: date.toIsoString(),
+                                description: desc,
+                                note: cleanNote.isEmpty ? null : cleanNote,
+                              );
+                              final err = controller.state.errorMessage;
+                              if (!ok || err != null) {
+                                if (ctx.mounted) {
+                                  setModalState(() {
+                                    isSaving = false;
+                                    error = err ??
+                                        'Unable to record non-cash settlement.';
+                                  });
+                                }
+                                return;
+                              }
+                              if (sheetCtx.mounted) {
+                                Navigator.of(sheetCtx).pop(true);
+                              }
+                            },
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+    return result ?? false;
+  }
+
+  /// Edits debt metadata (`description`, `dueDate`, `notes`) safely via
+  /// `updateDebtMetadata`.
+  static Future<DebtModel?> showEditDebtMetadataSheet(
+    BuildContext context, {
+    required FinanceController controller,
+    required DebtTimelineItem item,
+  }) async {
+    final debt = item.debt;
+    final descCtrl = TextEditingController(text: debt.description ?? '');
+    final notesCtrl = TextEditingController(text: debt.notes ?? '');
+    CalendarDate? dueDate = debt.dueDate != null
+        ? SharedDateFormatter.tryParseFlexibleToCalendarDate(debt.dueDate)
+        : null;
+    var isSaving = false;
+    String? error;
+
+    return showModalBottomSheet<DebtModel?>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (sheetCtx) => FinanceModalDisposeScope(
+        disposables: [descCtrl, notesCtrl],
+        child: StatefulBuilder(
+          builder: (ctx, setModalState) => Padding(
+            padding: EdgeInsets.only(
+              left: SharedDesignTokens.spacingMd,
+              right: SharedDesignTokens.spacingMd,
+              top: SharedDesignTokens.spacingMd,
+              bottom: MediaQuery.viewInsetsOf(ctx).bottom +
+                  SharedDesignTokens.spacingMd,
+            ),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    'Edit Balance Details',
+                    style: Theme.of(ctx).textTheme.titleLarge?.copyWith(
+                          fontWeight: FontWeight.bold,
+                        ),
+                  ),
+                  const SizedBox(height: SharedDesignTokens.spacingXs),
+                  const DaywellStatusBanner(
+                    message:
+                        'Updates description, due date, and notes without altering principal or accounting postings.',
+                    tone: DaywellStatusTone.info,
+                  ),
+                  if (error != null) ...[
+                    const SizedBox(height: SharedDesignTokens.spacingSm),
+                    DaywellStatusBanner(
+                      message: error!,
+                      tone: DaywellStatusTone.error,
+                    ),
+                  ],
+                  const SizedBox(height: SharedDesignTokens.spacingCompact),
+                  DaywellTextField(
+                    key: const ValueKey<String>('pb_edit_debt_desc_field'),
+                    controller: descCtrl,
+                    label: 'Description',
+                    isRequired: true,
+                  ),
+                  const SizedBox(height: SharedDesignTokens.spacingCompact),
+                  DaywellTextField(
+                    key: const ValueKey<String>('pb_edit_debt_notes_field'),
+                    controller: notesCtrl,
+                    label: 'Notes (optional)',
+                    maxLines: 3,
+                  ),
+                  const SizedBox(height: SharedDesignTokens.spacingSm),
+                  Wrap(
+                    spacing: SharedDesignTokens.spacingSm,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(
+                        dueDate == null
+                            ? 'Due Date: None'
+                            : 'Due Date: ${dueDate!.toIsoString()}',
+                      ),
+                      DaywellButton(
+                        label: dueDate == null ? 'Set Due' : 'Change Due',
+                        variant: DaywellButtonVariant.text,
+                        size: DaywellButtonSize.compact,
+                        onPressed: () async {
+                          final picked =
+                              await FinanceUiFormatters.pickCalendarDate(
+                            ctx,
+                            initialDate: dueDate ?? CalendarDate.today(),
+                          );
+                          if (picked != null) {
+                            setModalState(() => dueDate = picked);
+                          }
+                        },
+                      ),
+                      if (dueDate != null)
+                        DaywellButton(
+                          label: 'Clear Due',
+                          variant: DaywellButtonVariant.text,
+                          size: DaywellButtonSize.compact,
+                          onPressed: () => setModalState(() => dueDate = null),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: SharedDesignTokens.spacingMd),
+                  DaywellButton(
+                    key: const ValueKey<String>('pb_edit_debt_save_btn'),
+                    label: 'Save Details',
+                    fullWidth: true,
+                    isLoading: isSaving,
+                    onPressed: isSaving
+                        ? null
+                        : () async {
+                            final cleanDesc = descCtrl.text.trim();
+                            if (cleanDesc.isEmpty) {
+                              setModalState(
+                                () => error = 'Description cannot be blank.',
+                              );
+                              return;
+                            }
+                            setModalState(() {
+                              isSaving = true;
+                              error = null;
+                            });
+                            final cleanNotes = notesCtrl.text.trim();
+                            final updated = await controller.updateDebtMetadata(
+                              debtId: debt.id,
+                              description: cleanDesc,
+                              dueDate: dueDate?.toIsoString(),
+                              clearDueDate: dueDate == null,
+                              notes: cleanNotes.isEmpty ? null : cleanNotes,
+                              clearNotes: cleanNotes.isEmpty,
+                            );
+                            final err = controller.state.errorMessage;
+                            if (updated == null || err != null) {
+                              if (ctx.mounted) {
+                                setModalState(() {
+                                  isSaving = false;
+                                  error = err ?? 'Unable to update details.';
+                                });
+                              }
+                              return;
+                            }
+                            if (sheetCtx.mounted) {
+                              Navigator.of(sheetCtx).pop(updated);
+                            }
+                          },
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Assigns an unassigned receivable to an existing or newly created person
+  /// without creating any new debts, journal entries, postings, or allocations.
+  static Future<DebtModel?> showAssignPersonSheet(
+    BuildContext context, {
+    required FinanceController controller,
+    required DebtTimelineItem item,
+  }) async {
+    final activeParties = controller.state.parties
+        .where((p) => !p.isArchived)
+        .toList(growable: false);
+    String? selectedPartyId =
+        activeParties.isNotEmpty ? activeParties.first.id : null;
+    var creatingNew = activeParties.isEmpty;
+    final nameCtrl = TextEditingController();
+    final phoneCtrl = TextEditingController();
+    var isSaving = false;
+    String? error;
+
+    return showModalBottomSheet<DebtModel?>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (sheetCtx) => FinanceModalDisposeScope(
+        disposables: [nameCtrl, phoneCtrl],
+        child: StatefulBuilder(
+          builder: (ctx, setModalState) {
+            final duplicate = creatingNew
+                ? _findDuplicatePartyName(
+                    controller.state.parties,
+                    nameCtrl.text,
+                  )
+                : null;
+            return Padding(
+              padding: EdgeInsets.only(
+                left: SharedDesignTokens.spacingMd,
+                right: SharedDesignTokens.spacingMd,
+                top: SharedDesignTokens.spacingMd,
+                bottom: MediaQuery.viewInsetsOf(ctx).bottom +
+                    SharedDesignTokens.spacingMd,
+              ),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      'Assign Person',
+                      style: Theme.of(ctx).textTheme.titleLarge?.copyWith(
+                            fontWeight: FontWeight.bold,
+                          ),
+                    ),
+                    const SizedBox(height: SharedDesignTokens.spacingXs),
+                    Text(
+                      '${item.debt.description ?? 'Unassigned Receivable'} · '
+                      '${PeopleBalancesUiHelpers.formatDebtAmount(item, item.debt.outstandingCents)}',
+                      style: Theme.of(ctx).textTheme.bodySmall,
+                    ),
+                    if (error != null) ...[
+                      const SizedBox(height: SharedDesignTokens.spacingSm),
+                      DaywellStatusBanner(
+                        message: error!,
+                        tone: DaywellStatusTone.error,
+                      ),
+                    ],
+                    const SizedBox(height: SharedDesignTokens.spacingCompact),
+                    if (!creatingNew && activeParties.isNotEmpty) ...[
+                      DaywellDropdownField<String>(
+                        key: const ValueKey<String>(
+                          'pb_assign_existing_dropdown',
+                        ),
+                        label: 'Existing Person',
+                        value: selectedPartyId ?? activeParties.first.id,
+                        items: [
+                          for (final p in activeParties)
+                            DropdownMenuItem<String>(
+                              value: p.id,
+                              child: Text(p.name),
+                            ),
+                        ],
+                        onChanged: (v) =>
+                            setModalState(() => selectedPartyId = v),
+                      ),
+                      Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: DaywellButton(
+                          key: const ValueKey<String>(
+                            'pb_assign_switch_new_btn',
+                          ),
+                          label: '+ Create New Person',
+                          variant: DaywellButtonVariant.text,
+                          size: DaywellButtonSize.compact,
+                          onPressed: () =>
+                              setModalState(() => creatingNew = true),
+                        ),
+                      ),
+                    ] else ...[
+                      if (duplicate != null) ...[
+                        DaywellStatusBanner(
+                          message:
+                              'A person named "${duplicate.name}" already exists. Saving creates another record.',
+                          tone: DaywellStatusTone.warning,
+                        ),
+                        const SizedBox(height: SharedDesignTokens.spacingXs),
+                      ],
+                      DaywellTextField(
+                        key: const ValueKey<String>('pb_assign_new_name_field'),
+                        controller: nameCtrl,
+                        label: 'New Person Name',
+                        isRequired: true,
+                        onChanged: (_) => setModalState(() {}),
+                      ),
+                      const SizedBox(height: SharedDesignTokens.spacingSm),
+                      DaywellTextField(
+                        controller: phoneCtrl,
+                        label: 'Phone (optional)',
+                        keyboardType: TextInputType.phone,
+                      ),
+                      if (activeParties.isNotEmpty)
+                        Align(
+                          alignment: AlignmentDirectional.centerStart,
+                          child: DaywellButton(
+                            label: 'Choose Existing Person',
+                            variant: DaywellButtonVariant.text,
+                            size: DaywellButtonSize.compact,
+                            onPressed: () =>
+                                setModalState(() => creatingNew = false),
+                          ),
+                        ),
+                    ],
+                    const SizedBox(height: SharedDesignTokens.spacingMd),
+                    DaywellButton(
+                      key: const ValueKey<String>('pb_assign_submit_btn'),
+                      label: 'Assign Person',
+                      fullWidth: true,
+                      isLoading: isSaving,
+                      onPressed: isSaving
+                          ? null
+                          : () async {
+                              String? targetPartyId = selectedPartyId;
+                              if (creatingNew) {
+                                final cleanName = nameCtrl.text.trim();
+                                if (cleanName.isEmpty) {
+                                  setModalState(
+                                    () => error = 'Enter a person name.',
+                                  );
+                                  return;
+                                }
+                                setModalState(() {
+                                  isSaving = true;
+                                  error = null;
+                                });
+                                final created = await controller.createParty(
+                                  name: cleanName,
+                                  phone: phoneCtrl.text.trim().isEmpty
+                                      ? null
+                                      : phoneCtrl.text.trim(),
+                                );
+                                if (created == null) {
+                                  if (ctx.mounted) {
+                                    setModalState(() {
+                                      isSaving = false;
+                                      error = controller.state.errorMessage ??
+                                          'Unable to create person.';
+                                    });
+                                  }
+                                  return;
+                                }
+                                targetPartyId = created.id;
+                              }
+                              if (targetPartyId == null ||
+                                  targetPartyId.isEmpty) {
+                                setModalState(
+                                  () => error = 'Select a person first.',
+                                );
+                                return;
+                              }
+                              setModalState(() {
+                                isSaving = true;
+                                error = null;
+                              });
+                              final updated = await controller.assignDebtParty(
+                                debtId: item.debt.id,
+                                partyId: targetPartyId,
+                              );
+                              final err = controller.state.errorMessage;
+                              if (updated == null || err != null) {
+                                if (ctx.mounted) {
+                                  setModalState(() {
+                                    isSaving = false;
+                                    error = err ?? 'Unable to assign person.';
+                                  });
+                                }
+                                return;
+                              }
+                              if (sheetCtx.mounted) {
+                                Navigator.of(sheetCtx).pop(updated);
+                              }
+                            },
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  /// Explicit separate write-off confirmation dialog.
+  static Future<bool> showWriteOffDialog(
+    BuildContext context, {
+    required FinanceController controller,
+    required DebtTimelineItem item,
+  }) async {
+    final debt = item.debt;
+    final partyName = PeopleBalancesUiHelpers.partyDisplayNameForItem(item);
+    final reasonCtrl = TextEditingController();
+    var isSaving = false;
+
+    final result = await showDialog<bool>(
+      context: context,
+      builder: (dialogCtx) => FinanceModalDisposeScope(
+        disposables: [reasonCtrl],
+        child: StatefulBuilder(
+          builder: (ctx, setDlgState) => AlertDialog(
+            scrollable: true,
+            title: Text('Write Off Debt ($partyName)?'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'Remaining ${PeopleBalancesUiHelpers.formatDebtAmount(item, debt.outstandingCents)} will be written off as a separate balanced write-off entry (not a settlement).',
+                ),
+                const SizedBox(height: SharedDesignTokens.spacingCompact),
+                DaywellTextField(
+                  key: const ValueKey<String>('pb_write_off_reason_field'),
+                  controller: reasonCtrl,
+                  label: 'Write-Off Reason',
+                  hintText: 'e.g. Forgiven or uncollectible',
+                ),
+              ],
+            ),
+            actions: [
+              DaywellButton(
+                label: 'Cancel',
+                variant: DaywellButtonVariant.text,
+                size: DaywellButtonSize.compact,
+                onPressed: isSaving
+                    ? null
+                    : () => Navigator.of(dialogCtx).pop(false),
+              ),
+              DaywellButton(
+                key: const ValueKey<String>('pb_write_off_confirm_btn'),
+                label: 'Write Off',
+                variant: DaywellButtonVariant.destructive,
+                size: DaywellButtonSize.compact,
+                isLoading: isSaving,
+                onPressed: isSaving
+                    ? null
+                    : () async {
+                        setDlgState(() => isSaving = true);
+                        final reason = reasonCtrl.text.trim().isEmpty
+                            ? 'Written off'
+                            : reasonCtrl.text.trim();
+                        await controller.writeOffDebt(
+                          debtId: debt.id,
+                          reason: reason,
+                        );
+                        if (dialogCtx.mounted) {
+                          Navigator.of(dialogCtx).pop(
+                            controller.state.errorMessage == null,
+                          );
+                        }
+                      },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    return result ?? false;
+  }
+
+  /// Confirmation dialog for voiding an individual settlement allocation.
+  static Future<bool> showVoidSettlementDialog(
+    BuildContext context, {
+    required FinanceController controller,
+    required DebtTimelineSettlementRecord record,
+  }) async {
+    final reasonCtrl = TextEditingController();
+    var isSaving = false;
+
+    final result = await showDialog<bool>(
+      context: context,
+      builder: (dialogCtx) => FinanceModalDisposeScope(
+        disposables: [reasonCtrl],
+        child: StatefulBuilder(
+          builder: (ctx, setDlgState) => AlertDialog(
+            scrollable: true,
+            title: const Text('Void Settlement?'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'Voiding this ${record.isNonCash ? 'non-cash ' : ''}settlement of '
+                  '${FinanceUiFormatters.formatEtbCents(record.allocation.allocatedCents)} '
+                  'from ${record.allocation.settlementDate} will recompute the remaining balance.',
+                ),
+                const SizedBox(height: SharedDesignTokens.spacingCompact),
+                DaywellTextField(
+                  key: const ValueKey<String>(
+                    'pb_void_settlement_reason_field',
+                  ),
+                  controller: reasonCtrl,
+                  label: 'Void Reason',
+                  hintText: 'e.g. Recorded in error',
+                ),
+              ],
+            ),
+            actions: [
+              DaywellButton(
+                label: 'Cancel',
+                variant: DaywellButtonVariant.text,
+                size: DaywellButtonSize.compact,
+                onPressed: isSaving
+                    ? null
+                    : () => Navigator.of(dialogCtx).pop(false),
+              ),
+              DaywellButton(
+                key: const ValueKey<String>(
+                  'pb_void_settlement_confirm_btn',
+                ),
+                label: 'Void Settlement',
+                variant: DaywellButtonVariant.destructive,
+                size: DaywellButtonSize.compact,
+                isLoading: isSaving,
+                onPressed: isSaving
+                    ? null
+                    : () async {
+                        setDlgState(() => isSaving = true);
+                        final reason = reasonCtrl.text.trim().isEmpty
+                            ? 'Voided settlement'
+                            : reasonCtrl.text.trim();
+                        final ok = await controller.voidDebtSettlement(
+                          settlementEntryId: record.allocation.settlementEntryId,
+                          voidReason: reason,
+                        );
+                        if (dialogCtx.mounted) {
+                          Navigator.of(dialogCtx).pop(ok);
+                        }
+                      },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    return result ?? false;
+  }
+
+  /// Full Debt Detail & Settlement History sheet inspecting provenance,
+  /// metadata, active/voided/non-cash settlements, and guarded actions.
+  static Future<void> showDebtDetailHistorySheet(
+    BuildContext context, {
+    required FinanceController controller,
+    required String debtId,
+  }) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (sheetCtx) => ListenableBuilder(
+        listenable: controller,
+        builder: (ctx, _) {
+          final summary = controller.peopleBalancesSummary;
+          DebtTimelineItem? currentItem;
+          for (final p in summary.people) {
+            for (final candidate in [
+              ...p.activeEtbDebts,
+              ...p.settledOrClosedDebts,
+              ...p.excludedHistoricalOrNonEtbDebts,
+            ]) {
+              if (candidate.debt.id == debtId) {
+                currentItem = candidate;
+                break;
+              }
+            }
+            if (currentItem != null) break;
+          }
+          currentItem ??= summary.unassignedReceivables
+              .where((d) => d.debt.id == debtId)
+              .firstOrNull;
+          currentItem ??= summary.excludedHistoricalOrNonEtbDebts
+              .where((d) => d.debt.id == debtId)
+              .firstOrNull;
+
+          if (currentItem == null) {
+            return Padding(
+              padding: const EdgeInsets.all(SharedDesignTokens.spacingMd),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const DaywellStatusBanner(
+                    message: 'This balance record is no longer available.',
+                    tone: DaywellStatusTone.warning,
+                  ),
+                  const SizedBox(height: SharedDesignTokens.spacingSm),
+                  DaywellButton(
+                    label: 'Close',
+                    onPressed: () => Navigator.of(sheetCtx).pop(),
+                  ),
+                ],
+              ),
+            );
+          }
+
+          final item = currentItem;
+          final debt = item.debt;
+          final semantic = ctx.daywellColors;
+          final textTheme = Theme.of(ctx).textTheme;
+          final canMutateEtb = item.isEligibleEtb;
+
+          return Padding(
+            padding: const EdgeInsets.all(SharedDesignTokens.spacingMd),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: Text(
+                          debt.description ??
+                              (debt.debtType == DebtType.receivable
+                                  ? 'Receivable'
+                                  : 'Payable'),
+                          style: textTheme.titleLarge?.copyWith(
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                      DaywellIconButton(
+                        icon: Icons.close,
+                        tooltip: 'Close details',
+                        onPressed: () => Navigator.of(sheetCtx).pop(),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: SharedDesignTokens.spacingSm),
+                  if (item.isExcludedHistoricalOrNonEtb) ...[
+                    DaywellStatusBanner(
+                      message: item.currencyClassification?.reason ??
+                          'Historical or non-ETB record. Kept read-only and excluded from ETB totals.',
+                      tone: DaywellStatusTone.warning,
+                    ),
+                    const SizedBox(height: SharedDesignTokens.spacingCompact),
+                  ],
+                  DaywellCard(
+                    padding: const EdgeInsets.all(
+                      SharedDesignTokens.spacingCompact,
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        _SummaryLine(
+                          label: 'Person',
+                          value: PeopleBalancesUiHelpers.partyDisplayNameForItem(
+                            item,
+                          ),
+                        ),
+                        _SummaryLine(
+                          label: 'Direction',
+                          value: debt.debtType == DebtType.receivable
+                              ? 'Owed to Me'
+                              : 'I Owe',
+                        ),
+                        _SummaryLine(
+                          label: 'Status',
+                          value:
+                              PeopleBalancesUiHelpers.formatDebtStatus(debt.status),
+                        ),
+                        _SummaryLine(
+                          label: 'Currency',
+                          value: FinanceUiFormatters.currencyDisplayLabel(
+                            PeopleBalancesUiHelpers.displayCurrencyForItem(item),
+                          ),
+                        ),
+                        _SummaryLine(
+                          label: 'Principal',
+                          value: PeopleBalancesUiHelpers.formatDebtAmount(
+                            item,
+                            debt.principalCents,
+                          ),
+                        ),
+                        _SummaryLine(
+                          label: 'Settled (active)',
+                          value: PeopleBalancesUiHelpers.formatDebtAmount(
+                            item,
+                            item.activeSettledCents,
+                          ),
+                        ),
+                        _SummaryLine(
+                          label: 'Outstanding',
+                          value: PeopleBalancesUiHelpers.formatDebtAmount(
+                            item,
+                            debt.outstandingCents,
+                          ),
+                          isBold: true,
+                        ),
+                        _SummaryLine(
+                          label: 'Created Date',
+                          value: PeopleBalancesUiHelpers.originDateLabel(item),
+                        ),
+                        if (debt.dueDate != null)
+                          _SummaryLine(
+                            label: 'Due Date',
+                            value: debt.dueDate!,
+                          ),
+                        _SummaryLine(
+                          label: 'Source',
+                          value: PeopleBalancesUiHelpers.formatSourceType(
+                            debt.sourceType,
+                          ),
+                        ),
+                        if (debt.sourceRef != null &&
+                            debt.sourceRef!.trim().isNotEmpty)
+                          _SummaryLine(
+                            label: 'Source Ref',
+                            value: debt.sourceRef!,
+                          ),
+                        if (item.originEntry != null)
+                          _SummaryLine(
+                            label: 'Origin Entry',
+                            value: item.originEntry!.description,
+                          ),
+                        if (debt.notes != null && debt.notes!.trim().isNotEmpty)
+                          Padding(
+                            padding: const EdgeInsets.only(
+                              top: SharedDesignTokens.spacingXs,
+                            ),
+                            child: Text(
+                              'Notes: ${debt.notes!}',
+                              style: textTheme.bodySmall?.copyWith(
+                                color: semantic.textSecondary,
+                              ),
+                            ),
+                          ),
+                        if (item.writeOffEntry != null) ...[
+                          const Divider(height: 16),
+                          Text(
+                            'Write-Off: ${item.writeOffEntry!.description} (${item.writeOffEntry!.occurrenceDate})',
+                            style: textTheme.bodySmall?.copyWith(
+                              color: semantic.warning,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  if (canMutateEtb) ...[
+                    const SizedBox(height: SharedDesignTokens.spacingCompact),
+                    Wrap(
+                      spacing: SharedDesignTokens.spacingSm,
+                      runSpacing: SharedDesignTokens.spacingXs,
+                      children: [
+                        if (debt.isUnassignedReceivable &&
+                            debt.status != DebtStatus.voided)
+                          DaywellButton(
+                            label: 'Assign Person',
+                            leadingIcon: Icons.person_add_outlined,
+                            variant: DaywellButtonVariant.primary,
+                            size: DaywellButtonSize.compact,
+                            onPressed: () => showAssignPersonSheet(
+                              ctx,
+                              controller: controller,
+                              item: item,
+                            ),
+                          ),
+                        if (debt.status == DebtStatus.active) ...[
+                          DaywellButton(
+                            label: 'Cash Settle',
+                            leadingIcon: Icons.payments_outlined,
+                            variant: DaywellButtonVariant.secondary,
+                            size: DaywellButtonSize.compact,
+                            onPressed: () => showCashSettlementSheet(
+                              ctx,
+                              controller: controller,
+                              item: item,
+                            ),
+                          ),
+                          DaywellButton(
+                            label: 'Non-Cash Settle',
+                            leadingIcon: Icons.handshake_outlined,
+                            variant: DaywellButtonVariant.outlined,
+                            size: DaywellButtonSize.compact,
+                            onPressed: () => showNonCashSettlementSheet(
+                              ctx,
+                              controller: controller,
+                              item: item,
+                            ),
+                          ),
+                        ],
+                        if (debt.status != DebtStatus.voided)
+                          DaywellButton(
+                            label: 'Edit Info',
+                            variant: DaywellButtonVariant.outlined,
+                            size: DaywellButtonSize.compact,
+                            onPressed: () => showEditDebtMetadataSheet(
+                              ctx,
+                              controller: controller,
+                              item: item,
+                            ),
+                          ),
+                        if (debt.status == DebtStatus.active)
+                          DaywellButton(
+                            label: 'Write Off',
+                            variant: DaywellButtonVariant.destructive,
+                            size: DaywellButtonSize.compact,
+                            onPressed: () => showWriteOffDialog(
+                              ctx,
+                              controller: controller,
+                              item: item,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
+                  const SizedBox(height: SharedDesignTokens.spacingMd),
+                  DaywellSectionHeader(
+                    title: 'Settlement History',
+                    count: item.settlements.length,
+                  ),
+                  const SizedBox(height: SharedDesignTokens.spacingSm),
+                  if (item.settlements.isEmpty)
+                    const DaywellCard(
+                      padding: EdgeInsets.all(
+                        SharedDesignTokens.spacingCompact,
+                      ),
+                      child: Text('No settlements recorded yet.'),
+                    )
+                  else
+                    for (final rec in item.settlements) ...[
+                      DaywellCard(
+                        key: ValueKey<String>(
+                          'pb_settlement_row_${rec.allocation.id}',
+                        ),
+                        padding: const EdgeInsets.all(
+                          SharedDesignTokens.spacingCompact,
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    PeopleBalancesUiHelpers.formatDebtAmount(
+                                      item,
+                                      rec.allocation.allocatedCents,
+                                    ),
+                                    style: DaywellTypography.numericBody(
+                                      color: rec.isVoided
+                                          ? semantic.textMuted
+                                          : semantic.textPrimary,
+                                    ).copyWith(
+                                      decoration: rec.isVoided
+                                          ? TextDecoration.lineThrough
+                                          : null,
+                                    ),
+                                  ),
+                                ),
+                                Text(
+                                  rec.allocation.settlementDate,
+                                  style: textTheme.bodySmall?.copyWith(
+                                    color: semantic.textSecondary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: SharedDesignTokens.spacingXs),
+                            Wrap(
+                              spacing: SharedDesignTokens.spacingSm,
+                              runSpacing: SharedDesignTokens.spacingXs,
+                              children: [
+                                DaywellStatusBadge(
+                                  label: rec.isNonCash ? 'Non-Cash' : 'Cash',
+                                  tone: rec.isNonCash
+                                      ? DaywellStatusTone.info
+                                      : DaywellStatusTone.success,
+                                  showIcon: false,
+                                ),
+                                if (rec.isVoided)
+                                  const DaywellStatusBadge(
+                                    label: 'Voided',
+                                    tone: DaywellStatusTone.error,
+                                    showIcon: false,
+                                  ),
+                              ],
+                            ),
+                            if (rec.settlementEntry != null) ...[
+                              const SizedBox(
+                                height: SharedDesignTokens.spacingXs,
+                              ),
+                              Text(
+                                rec.settlementEntry!.description,
+                                style: textTheme.bodySmall?.copyWith(
+                                  color: semantic.textSecondary,
+                                ),
+                              ),
+                              if (rec.isVoided &&
+                                  rec.settlementEntry!.voidReason != null &&
+                                  rec.settlementEntry!.voidReason!
+                                      .trim()
+                                      .isNotEmpty)
+                                Text(
+                                  'Void reason: ${rec.settlementEntry!.voidReason!}',
+                                  style: textTheme.bodySmall?.copyWith(
+                                    color: semantic.error,
+                                  ),
+                                ),
+                            ],
+                            if (canMutateEtb && !rec.isVoided) ...[
+                              const SizedBox(
+                                height: SharedDesignTokens.spacingXs,
+                              ),
+                              DaywellButton(
+                                key: ValueKey<String>(
+                                  'pb_void_settlement_btn_${rec.allocation.id}',
+                                ),
+                                label: 'Void Settlement',
+                                variant: DaywellButtonVariant.destructive,
+                                size: DaywellButtonSize.compact,
+                                onPressed: () => showVoidSettlementDialog(
+                                  ctx,
+                                  controller: controller,
+                                  record: rec,
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: SharedDesignTokens.spacingSm),
+                    ],
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _SummaryLine extends StatelessWidget {
+  final String label;
+  final String value;
+  final bool isBold;
+
+  const _SummaryLine({
+    required this.label,
+    required this.value,
+    this.isBold = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final semantic = context.daywellColors;
+    final textTheme = Theme.of(context).textTheme;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: Text(
+              label,
+              style: textTheme.bodySmall?.copyWith(
+                color: semantic.textSecondary,
+                fontWeight: isBold ? FontWeight.w600 : null,
+              ),
+            ),
+          ),
+          const SizedBox(width: SharedDesignTokens.spacingSm),
+          Text(
+            value,
+            style: DaywellTypography.numericBody(
+              color: semantic.textPrimary,
+            ).copyWith(
+              fontSize: 13.0,
+              fontWeight: isBold ? FontWeight.w700 : FontWeight.w500,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

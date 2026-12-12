@@ -933,9 +933,17 @@ function classifyJournalEntryCurrencyInternal(params: {
     return res;
   }
 
-  // 3) Third-party-paid expense backed by Debt(originEntryId == entry.id)
+  // 3) System-only debt_issuance backed by Debt(originEntryId == entry.id)
+  //    Includes opening-balance debts (explicit currencyCode +
+  //    sourceType == 'opening_balance') and historical third-party expenses.
   const originDebt = params.debtByOriginEntryId?.get(entry.id);
   if (originDebt && entry.entryType === 'debt_issuance') {
+    const rawDeclaredCurrency = originDebt.currencyCode?.trim();
+    const isOpeningBalanceDebt =
+      originDebt.sourceType === 'opening_balance' &&
+      rawDeclaredCurrency != null &&
+      rawDeclaredCurrency.length > 0;
+
     const linkedAllocs = params.allocationsByDebtId?.get(originDebt.id) || [];
     const settlementCurrencies = new Set<string>();
     for (const alloc of linkedAllocs) {
@@ -946,9 +954,39 @@ function classifyJournalEntryCurrencyInternal(params: {
       if (
         settleScan.touchesLegacyClearing ||
         settleScan.missingAccountId ||
-        settleScan.hasUnverifiedFinancial ||
-        settleScan.financialCurrencies.length !== 1
+        settleScan.hasUnverifiedFinancial
       ) {
+        const res = buildEntryClassification(
+          entry.id,
+          'mixed_or_ambiguous',
+          settleScan.financialCurrencies,
+          undefined,
+          'Debt settlement has ambiguous currency.'
+        );
+        if (!params.ignoreVoidFlag) params.cache?.set(entry.id, res);
+        return res;
+      }
+      if (settleScan.financialLegCount === 0) {
+        if (
+          !isCleanNonCashSettlementStructure(
+            settlePostings,
+            accountById,
+            originDebt.debtType
+          )
+        ) {
+          const res = buildEntryClassification(
+            entry.id,
+            'mixed_or_ambiguous',
+            [],
+            undefined,
+            'Non-cash debt settlement has invalid posting structure.'
+          );
+          if (!params.ignoreVoidFlag) params.cache?.set(entry.id, res);
+          return res;
+        }
+        continue;
+      }
+      if (settleScan.financialCurrencies.length !== 1) {
         const res = buildEntryClassification(
           entry.id,
           'mixed_or_ambiguous',
@@ -969,8 +1007,61 @@ function classifyJournalEntryCurrencyInternal(params: {
         'mixed_or_ambiguous',
         list,
         undefined,
-        `Third-party expense has conflicting settlement currencies (${list.join(' / ')}).`
+        `Debt has conflicting settlement currencies (${list.join(' / ')}).`
       );
+      if (!params.ignoreVoidFlag) params.cache?.set(entry.id, res);
+      return res;
+    }
+
+    if (isOpeningBalanceDebt) {
+      if (!isCleanOpeningDebtStructure(entryPostings, accountById, originDebt.debtType)) {
+        const res = buildEntryClassification(
+          entry.id,
+          'mixed_or_ambiguous',
+          [],
+          undefined,
+          'Opening balance debt postings must strictly pair debt control and opening equity.'
+        );
+        if (!params.ignoreVoidFlag) params.cache?.set(entry.id, res);
+        return res;
+      }
+      const tier = classifyCurrencyCode(rawDeclaredCurrency);
+      if (tier === 'unverified') {
+        const res = buildEntryClassification(
+          entry.id,
+          'mixed_or_ambiguous',
+          [],
+          undefined,
+          'Opening debt has missing or unverified currency code.'
+        );
+        if (!params.ignoreVoidFlag) params.cache?.set(entry.id, res);
+        return res;
+      }
+      const declaredCurrency = normalizeCurrencyCode(rawDeclaredCurrency);
+      if (settlementCurrencies.size > 0) {
+        const firstSettlementCurrency = Array.from(settlementCurrencies)[0];
+        if (firstSettlementCurrency !== declaredCurrency) {
+          const res = buildEntryClassification(
+            entry.id,
+            'mixed_or_ambiguous',
+            [declaredCurrency, firstSettlementCurrency].sort(),
+            undefined,
+            `Opening debt (${declaredCurrency}) has conflicting settlement currency (${firstSettlementCurrency}).`
+          );
+          if (!params.ignoreVoidFlag) params.cache?.set(entry.id, res);
+          return res;
+        }
+      }
+      const res =
+        declaredCurrency === 'ETB'
+          ? buildEntryClassification(entry.id, 'eligible_etb', ['ETB'], 'ETB')
+          : buildEntryClassification(
+              entry.id,
+              'excluded_non_etb',
+              [declaredCurrency],
+              declaredCurrency,
+              `Non-ETB (${declaredCurrency}) opening debt.`
+            );
       if (!params.ignoreVoidFlag) params.cache?.set(entry.id, res);
       return res;
     }
@@ -991,20 +1082,108 @@ function classifyJournalEntryCurrencyInternal(params: {
       return res;
     }
 
-    // Unsettled debt-backed third-party expense has 0 financial legs and no
-    // currency_code column in Schema v7 -> Currency Review until settled.
+    // Unsettled debt-backed third-party expense or historical NULL-currency debt
+    // has 0 financial legs -> Currency Review until settled.
     const res = buildEntryClassification(
       entry.id,
       'mixed_or_ambiguous',
       [],
       undefined,
-      'Unsettled third-party entry requires an ETB settlement account.'
+      'Unsettled third-party entry requires Currency Review.'
     );
     if (!params.ignoreVoidFlag) params.cache?.set(entry.id, res);
     return res;
   }
 
-  // 4) Unlinked system-only entry -> NEVER default blindly to ETB
+  // 4) Non-cash system-only settlement -> inherit solely from linked debt's origin
+  if (
+    entry.entryType === 'settlement' &&
+    params.allocationsBySettlementEntryId &&
+    params.debtById &&
+    params.entryById
+  ) {
+    const allocs = params.allocationsBySettlementEntryId.get(entry.id) || [];
+    if (allocs.length > 0 && isCleanNonCashSettlementStructure(entryPostings, accountById)) {
+      const originCurrencies = new Set<string>();
+      for (const alloc of allocs) {
+        const debt = params.debtById.get(alloc.debtId);
+        if (!debt) {
+          const res = buildEntryClassification(
+            entry.id,
+            'mixed_or_ambiguous',
+            [],
+            undefined,
+            'Non-cash settlement references missing debt record.'
+          );
+          if (!params.ignoreVoidFlag) params.cache?.set(entry.id, res);
+          return res;
+        }
+        const originEntry = params.entryById.get(debt.originEntryId);
+        if (!originEntry || originEntry.isVoided) {
+          const res = buildEntryClassification(
+            entry.id,
+            'mixed_or_ambiguous',
+            [],
+            undefined,
+            'Non-cash settlement references debt with missing or voided origin entry.'
+          );
+          if (!params.ignoreVoidFlag) params.cache?.set(entry.id, res);
+          return res;
+        }
+        const originClass = classifyJournalEntryCurrencyInternal({
+          ...params,
+          entry: originEntry,
+          visiting: nextVisiting,
+          ignoreVoidFlag: false,
+        });
+        if (
+          originClass.status === 'mixed_or_ambiguous' ||
+          originClass.status === 'inactive_or_voided' ||
+          !originClass.nativeCurrencyCode
+        ) {
+          const res = buildEntryClassification(
+            entry.id,
+            'mixed_or_ambiguous',
+            originClass.touchedCurrencies,
+            undefined,
+            'Non-cash settlement linked to debt with ambiguous origin currency.'
+          );
+          if (!params.ignoreVoidFlag) params.cache?.set(entry.id, res);
+          return res;
+        }
+        originCurrencies.add(originClass.nativeCurrencyCode);
+      }
+      if (originCurrencies.size > 1) {
+        const list = Array.from(originCurrencies).sort();
+        const res = buildEntryClassification(
+          entry.id,
+          'mixed_or_ambiguous',
+          list,
+          undefined,
+          `Non-cash settlement spans conflicting currencies (${list.join(' / ')}).`
+        );
+        if (!params.ignoreVoidFlag) params.cache?.set(entry.id, res);
+        return res;
+      }
+      if (originCurrencies.size === 1) {
+        const c = Array.from(originCurrencies)[0];
+        const res =
+          c === 'ETB'
+            ? buildEntryClassification(entry.id, 'eligible_etb', ['ETB'], 'ETB')
+            : buildEntryClassification(
+                entry.id,
+                'excluded_non_etb',
+                [c],
+                c,
+                `Non-cash settlement for ${c} debt.`
+              );
+        if (!params.ignoreVoidFlag) params.cache?.set(entry.id, res);
+        return res;
+      }
+    }
+  }
+
+  // 5) Unlinked system-only entry -> NEVER default blindly to ETB
   const res = buildEntryClassification(
     entry.id,
     'mixed_or_ambiguous',
@@ -1014,6 +1193,86 @@ function classifyJournalEntryCurrencyInternal(params: {
   );
   if (!params.ignoreVoidFlag) params.cache?.set(entry.id, res);
   return res;
+}
+
+function isDebtControlAccount(
+  acc: Account | undefined,
+  accountId: string,
+  expectedDebtType?: DebtType
+): boolean {
+  const isRec =
+    accountId === SYSTEM_CONTROL_ACCOUNT_IDS.receivable || acc?.subType === 'receivable';
+  const isPay =
+    accountId === SYSTEM_CONTROL_ACCOUNT_IDS.payable || acc?.subType === 'payable';
+  if (expectedDebtType === 'receivable') return isRec;
+  if (expectedDebtType === 'payable') return isPay;
+  return isRec || isPay;
+}
+
+function isOpeningEquityControlAccount(acc: Account | undefined, accountId: string): boolean {
+  return (
+    accountId === SYSTEM_CONTROL_ACCOUNT_IDS.equity || acc?.subType === 'opening_equity'
+  );
+}
+
+function isCleanOpeningDebtStructure(
+  entryPostings: Posting[],
+  accountById: Map<string, Account>,
+  debtType: DebtType
+): boolean {
+  if (entryPostings.length < 2) return false;
+  let debtControlTotal = 0;
+  let equityTotal = 0;
+  const expectedDebtDirection: Direction = debtType === 'receivable' ? 'debit' : 'credit';
+  const expectedEquityDirection: Direction = debtType === 'receivable' ? 'credit' : 'debit';
+  for (const p of entryPostings) {
+    if (!Number.isInteger(p.amountCents) || p.amountCents <= 0) return false;
+    const acc = accountById.get(p.accountId);
+    if (isLegacyClearingAccount(acc, p.accountId)) return false;
+    if (isDebtControlAccount(acc, p.accountId, debtType)) {
+      if (p.direction !== expectedDebtDirection) return false;
+      debtControlTotal += p.amountCents;
+    } else if (isOpeningEquityControlAccount(acc, p.accountId)) {
+      if (p.direction !== expectedEquityDirection) return false;
+      equityTotal += p.amountCents;
+    } else {
+      return false;
+    }
+  }
+  return debtControlTotal > 0 && debtControlTotal === equityTotal;
+}
+
+function isCleanNonCashSettlementStructure(
+  entryPostings: Posting[],
+  accountById: Map<string, Account>,
+  expectedDebtType?: DebtType
+): boolean {
+  if (entryPostings.length < 2) return false;
+  const matchesDirection = (type: DebtType): boolean => {
+    let debtControlTotal = 0;
+    let equityTotal = 0;
+    const expectedDebtDirection: Direction = type === 'payable' ? 'debit' : 'credit';
+    const expectedEquityDirection: Direction = type === 'payable' ? 'credit' : 'debit';
+    for (const p of entryPostings) {
+      if (!Number.isInteger(p.amountCents) || p.amountCents <= 0) return false;
+      const acc = accountById.get(p.accountId);
+      if (isLegacyClearingAccount(acc, p.accountId)) return false;
+      if (isDebtControlAccount(acc, p.accountId, type)) {
+        if (p.direction !== expectedDebtDirection) return false;
+        debtControlTotal += p.amountCents;
+      } else if (isOpeningEquityControlAccount(acc, p.accountId)) {
+        if (p.direction !== expectedEquityDirection) return false;
+        equityTotal += p.amountCents;
+      } else {
+        return false;
+      }
+    }
+    return debtControlTotal > 0 && debtControlTotal === equityTotal;
+  };
+  if (expectedDebtType) {
+    return matchesDirection(expectedDebtType);
+  }
+  return matchesDirection('payable') || matchesDirection('receivable');
 }
 
 export function classifyJournalEntryCurrency(params: {
@@ -2496,6 +2755,10 @@ export function buildDirectReceivableWithFee(params: {
   dueDate?: string;
   description: string;
   note?: string;
+  notes?: string;
+  sourceType?: string;
+  sourceRef?: string;
+  currencyCode?: string;
   nowIso?: string;
 }): { entry: JournalEntry; postings: Posting[]; debt: Debt } {
   if (!Number.isInteger(params.amountCents) || params.amountCents <= 0) {
@@ -2526,11 +2789,23 @@ export function buildDirectReceivableWithFee(params: {
     throw new DoubleEntryValidationError('Receivable due date must be a valid YYYY-MM-DD date.');
   }
 
+  let cleanCurrency: string | undefined;
+  if (params.currencyCode && params.currencyCode.trim().length > 0) {
+    const norm = normalizeCurrencyCode(params.currencyCode);
+    if (!isValidCurrencyCode(norm)) {
+      throw new DoubleEntryValidationError(`Unsupported currency code "${params.currencyCode}".`);
+    }
+    cleanCurrency = norm;
+  }
+
   const occurrenceIso = occCal.toIsoString();
   const movementIso = movCal.toIsoString();
   const nowIso = params.nowIso ?? EthiopiaClock.nowUtc().toISOString();
   const cleanPartyId = params.partyId?.trim() || undefined;
   const cleanNote = params.note?.trim() || undefined;
+  const cleanNotes = params.notes?.trim() || undefined;
+  const cleanSourceType = params.sourceType?.trim() || undefined;
+  const cleanSourceRef = params.sourceRef?.trim() || undefined;
 
   const entry: JournalEntry = {
     id: params.entryId,
@@ -2591,8 +2866,13 @@ export function buildDirectReceivableWithFee(params: {
     outstandingCents: params.amountCents,
     ...(cleanDueDate ? { dueDate: cleanDueDate } : {}),
     ...(cleanNote ? { description: cleanNote } : {}),
+    ...(cleanSourceType ? { sourceType: cleanSourceType } : {}),
+    ...(cleanSourceRef ? { sourceRef: cleanSourceRef } : {}),
+    ...(cleanNotes ? { notes: cleanNotes } : {}),
+    ...(cleanCurrency ? { currencyCode: cleanCurrency } : {}),
     status: 'active',
     createdAt: nowIso,
+    updatedAt: nowIso,
   };
 
   return { entry, postings, debt };
@@ -2601,59 +2881,108 @@ export function buildDirectReceivableWithFee(params: {
 /**
  * Example B: I lend money
  * Debit Asset (Accounts Receivable), Credit Asset (Cash)
- * No expense is created!
+ * Optional transaction fee is expensed strictly to the user (never inflates debt).
  */
 export function buildLendMoney(params: {
   entryId: string;
   debtId: string;
-  partyId: string;
+  partyId?: string;
   receivableAccountId: string;
   sourceAssetAccountId: string;
   amountCents: number;
+  feeCents?: number;
+  feeExpenseAccountId?: string;
+  feeCategoryId?: string;
+  feeNote?: string;
   date: string;
+  movementDate?: string;
   dueDate?: string;
   description: string;
+  note?: string;
+  notes?: string;
+  sourceType?: string;
+  sourceRef?: string;
+  currencyCode?: string;
+  nowIso?: string;
 }): { entry: JournalEntry; postings: Posting[]; debt: Debt } {
+  if (!Number.isInteger(params.amountCents) || params.amountCents <= 0) {
+    throw new DoubleEntryValidationError('Loan principal must be greater than zero.');
+  }
+  const feeCents = params.feeCents ?? 0;
+  if (!Number.isInteger(feeCents) || feeCents < 0) {
+    throw new DoubleEntryValidationError('Transaction fee cannot be negative.');
+  }
+  if (feeCents > 0 && (!params.feeExpenseAccountId || !params.feeExpenseAccountId.trim())) {
+    throw new DoubleEntryValidationError('feeExpenseAccountId is required when feeCents > 0.');
+  }
+  const effectiveMovementDate = params.movementDate?.trim() || params.date;
+  const cleanNote = params.note?.trim() || undefined;
+  const cleanNotes = params.notes?.trim() || cleanNote;
+  const cleanPartyId = params.partyId?.trim() || undefined;
+  const nowIso = params.nowIso ?? EthiopiaClock.nowUtc().toISOString();
+
   const entry: JournalEntry = {
     id: params.entryId,
     entryType: 'debt_issuance',
     description: params.description,
     occurrenceDate: params.date,
     isVoided: false,
-    createdAt: EthiopiaClock.nowUtc().toISOString(),
+    createdAt: nowIso,
   };
 
   const postings: Posting[] = [
     {
-      id: `${params.entryId}-post-dr`,
+      id: `${params.entryId}-dr-rec`,
       entryId: params.entryId,
       accountId: params.receivableAccountId,
       amountCents: params.amountCents,
       direction: 'debit',
-      accountMovementDate: params.date,
-    },
-    {
-      id: `${params.entryId}-post-cr`,
-      entryId: params.entryId,
-      accountId: params.sourceAssetAccountId,
-      amountCents: params.amountCents,
-      direction: 'credit',
-      accountMovementDate: params.date,
+      accountMovementDate: effectiveMovementDate,
+      ...(cleanNote ? { note: cleanNote } : {}),
     },
   ];
+  if (feeCents > 0 && params.feeExpenseAccountId) {
+    postings.push({
+      id: `${params.entryId}-dr-fee`,
+      entryId: params.entryId,
+      accountId: params.feeExpenseAccountId,
+      amountCents: feeCents,
+      direction: 'debit',
+      accountMovementDate: effectiveMovementDate,
+      categoryId: params.feeCategoryId?.trim() || 'cat-fees',
+      note: params.feeNote?.trim() || 'Bank / transaction fee',
+    });
+  }
+  postings.push({
+    id: `${params.entryId}-cr-cash`,
+    entryId: params.entryId,
+    accountId: params.sourceAssetAccountId,
+    amountCents: params.amountCents + feeCents,
+    direction: 'credit',
+    accountMovementDate: effectiveMovementDate,
+    ...(cleanNote ? { note: cleanNote } : {}),
+  });
 
   validateBalancedEntry(postings);
 
   const debt: Debt = {
     id: params.debtId,
     originEntryId: params.entryId,
-    partyId: params.partyId,
+    ...(cleanPartyId ? { partyId: cleanPartyId } : {}),
     debtType: 'receivable',
     principalCents: params.amountCents,
     outstandingCents: params.amountCents,
-    dueDate: params.dueDate,
+    ...(params.dueDate?.trim() ? { dueDate: params.dueDate.trim() } : {}),
+    ...(params.description.trim() ? { description: params.description.trim() } : {}),
+    ...(params.sourceType?.trim() ? { sourceType: params.sourceType.trim() } : {}),
+    ...(params.sourceRef?.trim() ? { sourceRef: params.sourceRef.trim() } : {}),
+    ...(cleanNotes ? { notes: cleanNotes } : {}),
+    ...(params.currencyCode?.trim()
+      ? { currencyCode: normalizeCurrencyCode(params.currencyCode) }
+      : {}),
     status: 'active',
-    createdAt: EthiopiaClock.nowUtc().toISOString(),
+    createdAt: nowIso,
+    updatedAt: nowIso,
   };
 
   return { entry, postings, debt };
@@ -2662,7 +2991,7 @@ export function buildLendMoney(params: {
 /**
  * Example C: I borrow money
  * Debit Asset (Telebirr / Cash), Credit Liability (Accounts Payable)
- * No income is created!
+ * Optional transaction fee is expensed strictly to the user (never inflates debt).
  */
 export function buildBorrowMoney(params: {
   entryId: string;
@@ -2671,50 +3000,112 @@ export function buildBorrowMoney(params: {
   destAssetAccountId: string;
   payableAccountId: string;
   amountCents: number;
+  feeCents?: number;
+  feeExpenseAccountId?: string;
+  feeCategoryId?: string;
+  feeNote?: string;
   date: string;
+  movementDate?: string;
   dueDate?: string;
   description: string;
+  note?: string;
+  notes?: string;
+  sourceType?: string;
+  sourceRef?: string;
+  currencyCode?: string;
+  nowIso?: string;
 }): { entry: JournalEntry; postings: Posting[]; debt: Debt } {
+  if (!Number.isInteger(params.amountCents) || params.amountCents <= 0) {
+    throw new DoubleEntryValidationError('Loan principal must be greater than zero.');
+  }
+  const feeCents = params.feeCents ?? 0;
+  if (!Number.isInteger(feeCents) || feeCents < 0) {
+    throw new DoubleEntryValidationError('Transaction fee cannot be negative.');
+  }
+  if (feeCents > 0 && (!params.feeExpenseAccountId || !params.feeExpenseAccountId.trim())) {
+    throw new DoubleEntryValidationError('feeExpenseAccountId is required when feeCents > 0.');
+  }
+  const cleanPartyId = params.partyId.trim();
+  if (!cleanPartyId) {
+    throw new DoubleEntryValidationError('Payable debts require an assigned party.');
+  }
+  const effectiveMovementDate = params.movementDate?.trim() || params.date;
+  const cleanNote = params.note?.trim() || undefined;
+  const cleanNotes = params.notes?.trim() || cleanNote;
+  const nowIso = params.nowIso ?? EthiopiaClock.nowUtc().toISOString();
+
   const entry: JournalEntry = {
     id: params.entryId,
     entryType: 'debt_issuance',
     description: params.description,
     occurrenceDate: params.date,
     isVoided: false,
-    createdAt: EthiopiaClock.nowUtc().toISOString(),
+    createdAt: nowIso,
   };
 
   const postings: Posting[] = [
     {
-      id: `${params.entryId}-post-dr`,
+      id: `${params.entryId}-dr-asset`,
       entryId: params.entryId,
       accountId: params.destAssetAccountId,
       amountCents: params.amountCents,
       direction: 'debit',
-      accountMovementDate: params.date,
+      accountMovementDate: effectiveMovementDate,
+      ...(cleanNote ? { note: cleanNote } : {}),
     },
     {
-      id: `${params.entryId}-post-cr`,
+      id: `${params.entryId}-cr-payable`,
       entryId: params.entryId,
       accountId: params.payableAccountId,
       amountCents: params.amountCents,
       direction: 'credit',
-      accountMovementDate: params.date,
+      accountMovementDate: effectiveMovementDate,
+      ...(cleanNote ? { note: cleanNote } : {}),
     },
   ];
+  if (feeCents > 0 && params.feeExpenseAccountId) {
+    const resolvedFeeNote = params.feeNote?.trim() || 'Bank / transaction fee';
+    postings.push({
+      id: `${params.entryId}-dr-fee`,
+      entryId: params.entryId,
+      accountId: params.feeExpenseAccountId,
+      amountCents: feeCents,
+      direction: 'debit',
+      accountMovementDate: effectiveMovementDate,
+      categoryId: params.feeCategoryId?.trim() || 'cat-fees',
+      note: resolvedFeeNote,
+    });
+    postings.push({
+      id: `${params.entryId}-cr-fee-asset`,
+      entryId: params.entryId,
+      accountId: params.destAssetAccountId,
+      amountCents: feeCents,
+      direction: 'credit',
+      accountMovementDate: effectiveMovementDate,
+      note: resolvedFeeNote,
+    });
+  }
 
   validateBalancedEntry(postings);
 
   const debt: Debt = {
     id: params.debtId,
     originEntryId: params.entryId,
-    partyId: params.partyId,
+    partyId: cleanPartyId,
     debtType: 'payable',
     principalCents: params.amountCents,
     outstandingCents: params.amountCents,
-    dueDate: params.dueDate,
+    ...(params.dueDate?.trim() ? { dueDate: params.dueDate.trim() } : {}),
+    ...(params.description.trim() ? { description: params.description.trim() } : {}),
+    ...(params.sourceType?.trim() ? { sourceType: params.sourceType.trim() } : {}),
+    ...(params.sourceRef?.trim() ? { sourceRef: params.sourceRef.trim() } : {}),
+    ...(cleanNotes ? { notes: cleanNotes } : {}),
+    ...(params.currencyCode?.trim()
+      ? { currencyCode: normalizeCurrencyCode(params.currencyCode) }
+      : {}),
     status: 'active',
-    createdAt: EthiopiaClock.nowUtc().toISOString(),
+    createdAt: nowIso,
+    updatedAt: nowIso,
   };
 
   return { entry, postings, debt };
@@ -3019,6 +3410,8 @@ export function buildDebtSettlement(params: {
   interestAccountId?: string; // Interest Income or Interest Expense account
   feeCents?: number; // Optional transfer/settlement fee (Expense)
   feeAccountId?: string;
+  feeCategoryId?: string;
+  feeNote?: string;
   settlementDate: string;
   description: string;
 }): {
@@ -3058,6 +3451,8 @@ export function buildDebtSettlement(params: {
     throw new DoubleEntryValidationError('feeAccountId is required when feeCents > 0.');
   }
 
+  const resolvedFeeCatId = params.feeCategoryId?.trim() || 'cat-fees';
+  const cleanFeeNote = params.feeNote?.trim() || undefined;
   const isPayable = params.debt.debtType === 'payable';
 
   const entry: JournalEntry = {
@@ -3100,6 +3495,8 @@ export function buildDebtSettlement(params: {
         amountCents: fee,
         direction: 'debit',
         accountMovementDate: params.settlementDate,
+        categoryId: resolvedFeeCatId,
+        ...(cleanFeeNote ? { note: cleanFeeNote } : {}),
       });
     }
 
@@ -3149,6 +3546,8 @@ export function buildDebtSettlement(params: {
         amountCents: fee,
         direction: 'debit',
         accountMovementDate: params.settlementDate,
+        categoryId: resolvedFeeCatId,
+        ...(cleanFeeNote ? { note: cleanFeeNote } : {}),
       });
       postings.push({
         id: `${params.settlementEntryId}-cr-fee-asset`,
@@ -3157,6 +3556,7 @@ export function buildDebtSettlement(params: {
         amountCents: fee,
         direction: 'credit',
         accountMovementDate: params.settlementDate,
+        ...(cleanFeeNote ? { note: cleanFeeNote } : {}),
       });
     }
   }
@@ -4745,6 +5145,747 @@ export function verifyFinancialDataIntegrity(
     totalArchivedAccounts: archivedAccountCount,
     totalTransactions: transactions.length,
   };
+}
+
+// -------------------------------------------------------------
+// Stage P4: People & Balances Opening Debts, Non-Cash Settlements & Projections
+// -------------------------------------------------------------
+
+export interface DebtTimelineSettlementRecord {
+  allocation: SettlementAllocation;
+  settlementEntry?: JournalEntry;
+  isVoided: boolean;
+  isNonCash: boolean;
+}
+
+export interface DebtTimelineItem {
+  debt: Debt;
+  originEntry?: JournalEntry;
+  party?: Party;
+  writeOffEntry?: JournalEntry;
+  settlements: DebtTimelineSettlementRecord[];
+  currencyClassification?: EntryCurrencyClassification;
+  isEligibleEtb: boolean;
+  isExcludedHistoricalOrNonEtb: boolean;
+  isOverdue: boolean;
+  activeSettledCents: number;
+}
+
+export interface PersonBalanceSummary {
+  party: Party;
+  grossReceivablesCents: number;
+  grossPayablesCents: number;
+  netPositionCents: number;
+  activeReceivableCount: number;
+  activePayableCount: number;
+  overdueReceivableCount: number;
+  overdueReceivableCents: number;
+  overduePayableCount: number;
+  overduePayableCents: number;
+  settledOrClosedCount: number;
+  excludedHistoricalOrNonEtbCount: number;
+  activeEtbDebts: DebtTimelineItem[];
+  settledOrClosedDebts: DebtTimelineItem[];
+  excludedHistoricalOrNonEtbDebts: DebtTimelineItem[];
+}
+
+export interface PeopleBalancesSummary {
+  asOfDateIso: string;
+  grossReceivablesCents: number;
+  grossPayablesCents: number;
+  netPositionCents: number;
+  activeReceivableCount: number;
+  activePayableCount: number;
+  overdueReceivableCount: number;
+  overdueReceivableCents: number;
+  overduePayableCount: number;
+  overduePayableCents: number;
+  people: PersonBalanceSummary[];
+  unassignedReceivables: DebtTimelineItem[];
+  unassignedReceivableCount: number;
+  unassignedReceivableCents: number;
+  excludedHistoricalOrNonEtbDebts: DebtTimelineItem[];
+  excludedHistoricalOrNonEtbCount: number;
+}
+
+/**
+ * Stage P4: Records an existing pre-Daywell receivable or payable without
+ * inventing any cash, income, expense, or fee movement.
+ */
+export function buildOpeningDebt(params: {
+  entryId: string;
+  debtId: string;
+  debtType: DebtType;
+  partyId?: string;
+  principalCents: number;
+  occurrenceDate: string;
+  dueDate?: string;
+  description: string;
+  notes?: string;
+  currencyCode?: string;
+  sourceType?: string;
+  sourceRef?: string;
+  receivableAccountId?: string;
+  payableAccountId?: string;
+  equityAccountId?: string;
+  nowIso?: string;
+}): { entry: JournalEntry; postings: Posting[]; debt: Debt } {
+  if (!Number.isInteger(params.principalCents) || params.principalCents <= 0) {
+    throw new DoubleEntryValidationError('Opening debt principal must be greater than zero.');
+  }
+  const rawCurrency = params.currencyCode === undefined ? 'ETB' : params.currencyCode;
+  const normCurrency = normalizeCurrencyCode(rawCurrency);
+  if (!normCurrency || !isValidCurrencyCode(normCurrency)) {
+    throw new DoubleEntryValidationError(
+      'Opening debt requires an explicit supported currency code.'
+    );
+  }
+  const occCal = CalendarDate.tryParse(params.occurrenceDate.trim());
+  if (!occCal) {
+    throw new DoubleEntryValidationError('Opening debt date must be a valid YYYY-MM-DD date.');
+  }
+  let cleanDueDate: string | undefined;
+  if (params.dueDate && params.dueDate.trim().length > 0) {
+    const parsedDue = CalendarDate.tryParse(params.dueDate.trim());
+    if (!parsedDue) {
+      throw new DoubleEntryValidationError(
+        'Opening debt due date must be a valid YYYY-MM-DD date.'
+      );
+    }
+    cleanDueDate = parsedDue.toIsoString();
+  }
+  const cleanPartyId = params.partyId?.trim() || undefined;
+  if (params.debtType === 'payable' && !cleanPartyId) {
+    throw new DoubleEntryValidationError('Payable debts require an assigned person.');
+  }
+  const cleanDescription = params.description.trim();
+  if (!cleanDescription) {
+    throw new DoubleEntryValidationError('Opening debt description is required.');
+  }
+  const debtAccountId =
+    params.debtType === 'payable'
+      ? (params.payableAccountId ?? SYSTEM_CONTROL_ACCOUNT_IDS.payable).trim()
+      : (params.receivableAccountId ?? SYSTEM_CONTROL_ACCOUNT_IDS.receivable).trim();
+  const eqId = (params.equityAccountId ?? SYSTEM_CONTROL_ACCOUNT_IDS.equity).trim();
+  if (
+    !debtAccountId ||
+    !eqId ||
+    debtAccountId === SYSTEM_CONTROL_ACCOUNT_IDS.legacyOffset ||
+    eqId === SYSTEM_CONTROL_ACCOUNT_IDS.legacyOffset ||
+    debtAccountId === eqId
+  ) {
+    throw new DoubleEntryValidationError(
+      'Opening debt must pair the debt control account with opening equity.'
+    );
+  }
+
+  const occIso = occCal.toIsoString();
+  const nowIso = params.nowIso ?? EthiopiaClock.nowUtc().toISOString();
+  const cleanNotes = params.notes?.trim() || undefined;
+  const cleanSourceType = params.sourceType?.trim() || 'opening_balance';
+  const cleanSourceRef = params.sourceRef?.trim() || undefined;
+
+  const entry: JournalEntry = {
+    id: params.entryId,
+    entryType: 'debt_issuance',
+    description: cleanDescription,
+    occurrenceDate: occIso,
+    isVoided: false,
+    createdAt: nowIso,
+  };
+
+  const postings: Posting[] =
+    params.debtType === 'receivable'
+      ? [
+          {
+            id: `${params.entryId}-dr-rec`,
+            entryId: params.entryId,
+            accountId: debtAccountId,
+            amountCents: params.principalCents,
+            direction: 'debit',
+            accountMovementDate: occIso,
+            ...(cleanNotes ? { note: cleanNotes } : {}),
+          },
+          {
+            id: `${params.entryId}-cr-equity`,
+            entryId: params.entryId,
+            accountId: eqId,
+            amountCents: params.principalCents,
+            direction: 'credit',
+            accountMovementDate: occIso,
+            note: 'Opening equity offset',
+          },
+        ]
+      : [
+          {
+            id: `${params.entryId}-dr-equity`,
+            entryId: params.entryId,
+            accountId: eqId,
+            amountCents: params.principalCents,
+            direction: 'debit',
+            accountMovementDate: occIso,
+            note: 'Opening equity offset',
+          },
+          {
+            id: `${params.entryId}-cr-payable`,
+            entryId: params.entryId,
+            accountId: debtAccountId,
+            amountCents: params.principalCents,
+            direction: 'credit',
+            accountMovementDate: occIso,
+            ...(cleanNotes ? { note: cleanNotes } : {}),
+          },
+        ];
+
+  validateBalancedEntry(postings);
+
+  const debt: Debt = {
+    id: params.debtId,
+    originEntryId: params.entryId,
+    ...(cleanPartyId ? { partyId: cleanPartyId } : {}),
+    debtType: params.debtType,
+    principalCents: params.principalCents,
+    outstandingCents: params.principalCents,
+    ...(cleanDueDate ? { dueDate: cleanDueDate } : {}),
+    description: cleanDescription,
+    sourceType: cleanSourceType,
+    ...(cleanSourceRef ? { sourceRef: cleanSourceRef } : {}),
+    ...(cleanNotes ? { notes: cleanNotes } : {}),
+    currencyCode: normCurrency,
+    status: 'active',
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  };
+
+  return { entry, postings, debt };
+}
+
+/**
+ * Stage P4: Records a non-cash debt settlement without cash, bank, fee, or interest postings.
+ * - Payable settled without cash: Dr Accounts Payable, Cr Opening Equity.
+ * - Receivable settled without cash: Dr Opening Equity, Cr Accounts Receivable.
+ */
+export function buildNonCashDebtSettlement(params: {
+  settlementEntryId: string;
+  debt: Debt;
+  allocatedPrincipalCents: number;
+  settlementDate: string;
+  description: string;
+  equityAccountId?: string;
+  debtAccountId?: string;
+  currencyCode?: string;
+  note?: string;
+  nowIso?: string;
+}): {
+  entry: JournalEntry;
+  postings: Posting[];
+  allocation: SettlementAllocation;
+  updatedDebt: Debt;
+} {
+  if (params.debt.status !== 'active') {
+    throw new DoubleEntryValidationError(
+      `Cannot settle debt in status "${params.debt.status}".`
+    );
+  }
+  if (!Number.isInteger(params.allocatedPrincipalCents) || params.allocatedPrincipalCents <= 0) {
+    throw new DoubleEntryValidationError(
+      `Allocated principal must be positive, got ${params.allocatedPrincipalCents}.`
+    );
+  }
+  if (params.allocatedPrincipalCents > params.debt.outstandingCents) {
+    throw new DoubleEntryValidationError(
+      `Over-allocation rejected: ${params.allocatedPrincipalCents} exceeds outstanding ${params.debt.outstandingCents}.`
+    );
+  }
+  const setCal = CalendarDate.tryParse(params.settlementDate.trim());
+  if (!setCal) {
+    throw new DoubleEntryValidationError('Settlement date must be a valid YYYY-MM-DD date.');
+  }
+  const cleanDescription = params.description.trim();
+  if (!cleanDescription) {
+    throw new DoubleEntryValidationError('Non-cash settlement description is required.');
+  }
+  const rawCurrency = params.currencyCode === undefined ? 'ETB' : params.currencyCode;
+  const normCurrency = normalizeCurrencyCode(rawCurrency);
+  if (!normCurrency || !isValidCurrencyCode(normCurrency)) {
+    throw new DoubleEntryValidationError(
+      'Non-cash settlement requires an explicit supported currency code.'
+    );
+  }
+  if (params.debt.currencyCode && params.debt.currencyCode.trim().length > 0) {
+    const debtCurrency = normalizeCurrencyCode(params.debt.currencyCode);
+    if (!isValidCurrencyCode(debtCurrency)) {
+      throw new DoubleEntryValidationError(
+        'Debt has an unverified currency code and cannot be settled non-cash.'
+      );
+    }
+    if (debtCurrency !== normCurrency) {
+      throw new DoubleEntryValidationError(
+        `Cross-currency non-cash settlement rejected: debt is ${debtCurrency} but settlement specified ${normCurrency}.`
+      );
+    }
+  }
+
+  const eqId = (params.equityAccountId ?? SYSTEM_CONTROL_ACCOUNT_IDS.equity).trim();
+  const targetDebtAccountId =
+    params.debtAccountId?.trim() ||
+    (params.debt.debtType === 'payable'
+      ? SYSTEM_CONTROL_ACCOUNT_IDS.payable
+      : SYSTEM_CONTROL_ACCOUNT_IDS.receivable);
+
+  if (
+    eqId === SYSTEM_CONTROL_ACCOUNT_IDS.legacyOffset ||
+    targetDebtAccountId === SYSTEM_CONTROL_ACCOUNT_IDS.legacyOffset ||
+    eqId === targetDebtAccountId
+  ) {
+    throw new DoubleEntryValidationError(
+      'Non-cash settlement must pair the debt control account with opening equity.'
+    );
+  }
+
+  const setIso = setCal.toIsoString();
+  const nowIso = params.nowIso ?? EthiopiaClock.nowUtc().toISOString();
+  const cleanNote = params.note?.trim() || undefined;
+
+  const entry: JournalEntry = {
+    id: params.settlementEntryId,
+    entryType: 'settlement',
+    description: cleanDescription,
+    occurrenceDate: setIso,
+    isVoided: false,
+    createdAt: nowIso,
+  };
+
+  const postings: Posting[] =
+    params.debt.debtType === 'payable'
+      ? [
+          {
+            id: `${params.settlementEntryId}-dr-payable`,
+            entryId: params.settlementEntryId,
+            accountId: targetDebtAccountId,
+            amountCents: params.allocatedPrincipalCents,
+            direction: 'debit',
+            accountMovementDate: setIso,
+            ...(cleanNote ? { note: cleanNote } : {}),
+          },
+          {
+            id: `${params.settlementEntryId}-cr-equity`,
+            entryId: params.settlementEntryId,
+            accountId: eqId,
+            amountCents: params.allocatedPrincipalCents,
+            direction: 'credit',
+            accountMovementDate: setIso,
+            ...(cleanNote ? { note: cleanNote } : {}),
+          },
+        ]
+      : [
+          {
+            id: `${params.settlementEntryId}-dr-equity`,
+            entryId: params.settlementEntryId,
+            accountId: eqId,
+            amountCents: params.allocatedPrincipalCents,
+            direction: 'debit',
+            accountMovementDate: setIso,
+            ...(cleanNote ? { note: cleanNote } : {}),
+          },
+          {
+            id: `${params.settlementEntryId}-cr-rec`,
+            entryId: params.settlementEntryId,
+            accountId: targetDebtAccountId,
+            amountCents: params.allocatedPrincipalCents,
+            direction: 'credit',
+            accountMovementDate: setIso,
+            ...(cleanNote ? { note: cleanNote } : {}),
+          },
+        ];
+
+  validateBalancedEntry(postings);
+
+  const allocation: SettlementAllocation = {
+    id: `alloc-${params.settlementEntryId}`,
+    settlementEntryId: params.settlementEntryId,
+    debtId: params.debt.id,
+    allocatedCents: params.allocatedPrincipalCents,
+    settlementDate: setIso,
+  };
+
+  const newOutstanding = Math.max(0, params.debt.outstandingCents - params.allocatedPrincipalCents);
+  const updatedDebt: Debt = {
+    ...params.debt,
+    outstandingCents: newOutstanding,
+    status: newOutstanding === 0 ? 'settled' : 'active',
+    updatedAt: nowIso,
+  };
+
+  return { entry, postings, allocation, updatedDebt };
+}
+
+/**
+ * Stage P4: Edits user-facing debt metadata (description, dueDate, notes)
+ * without altering principal, outstanding balance, status, postings, or currency.
+ */
+export function applyDebtMetadataEdit(params: {
+  debt: Debt;
+  description?: string;
+  clearDescription?: boolean;
+  dueDate?: string;
+  clearDueDate?: boolean;
+  notes?: string;
+  clearNotes?: boolean;
+  updatedAt?: string;
+}): Debt {
+  if (params.debt.status === 'voided') {
+    throw new DoubleEntryValidationError('Cannot edit metadata on a voided debt record.');
+  }
+  if (params.description !== undefined && !params.clearDescription && !params.description.trim()) {
+    throw new DoubleEntryValidationError('Debt description cannot be blank.');
+  }
+  let nextDueDate = params.debt.dueDate;
+  if (params.clearDueDate) {
+    nextDueDate = undefined;
+  } else if (params.dueDate !== undefined) {
+    const trimmedDue = params.dueDate.trim();
+    if (!trimmedDue) {
+      nextDueDate = undefined;
+    } else {
+      const parsedDue = CalendarDate.tryParse(trimmedDue);
+      if (!parsedDue) {
+        throw new DoubleEntryValidationError('Debt due date must be a valid YYYY-MM-DD date.');
+      }
+      nextDueDate = parsedDue.toIsoString();
+    }
+  }
+  const nextDescription = params.clearDescription
+    ? undefined
+    : params.description !== undefined
+      ? params.description.trim()
+      : params.debt.description;
+  const nextNotes = params.clearNotes
+    ? undefined
+    : params.notes !== undefined
+      ? params.notes.trim() || undefined
+      : params.debt.notes;
+
+  const { description: _d, dueDate: _dd, notes: _n, ...rest } = params.debt;
+  return {
+    ...rest,
+    ...(nextDescription !== undefined ? { description: nextDescription } : {}),
+    ...(nextDueDate !== undefined ? { dueDate: nextDueDate } : {}),
+    ...(nextNotes !== undefined ? { notes: nextNotes } : {}),
+    updatedAt: params.updatedAt ?? EthiopiaClock.nowUtc().toISOString(),
+  };
+}
+
+function compareDebtTimelineItems(a: DebtTimelineItem, b: DebtTimelineItem): number {
+  const aActive = a.debt.status === 'active';
+  const bActive = b.debt.status === 'active';
+  if (aActive !== bActive) return aActive ? -1 : 1;
+  const aDate = a.originEntry?.occurrenceDate || '';
+  const bDate = b.originEntry?.occurrenceDate || '';
+  if (aDate !== bDate) return bDate.localeCompare(aDate);
+  if (a.debt.createdAt !== b.debt.createdAt) {
+    return b.debt.createdAt.localeCompare(a.debt.createdAt);
+  }
+  return a.debt.id.localeCompare(b.debt.id);
+}
+
+/**
+ * Stage P4: Pure People & Balances summary & per-person projection.
+ * Gross receivables and gross payables are kept strictly separate (never auto-offset).
+ */
+export function computePeopleBalances(params: {
+  parties: Party[];
+  debts: Debt[];
+  entries: JournalEntry[];
+  postings: Posting[];
+  allocations: SettlementAllocation[];
+  accounts: Account[];
+  asOfDateIso?: string;
+}): PeopleBalancesSummary {
+  const effectiveAsOf =
+    params.asOfDateIso?.trim()
+      ? CalendarDate.tryParse(params.asOfDateIso.trim())?.toIsoString() ||
+        CalendarDate.today().toIsoString()
+      : CalendarDate.today().toIsoString();
+
+  const accountById = new Map(params.accounts.map((a) => [a.id, a]));
+  const entryById = new Map(params.entries.map((e) => [e.id, e]));
+  const partyById = new Map(params.parties.map((p) => [p.id, p]));
+  const postingsByEntry = new Map<string, Posting[]>();
+  for (const p of params.postings) {
+    const list = postingsByEntry.get(p.entryId) || [];
+    list.push(p);
+    postingsByEntry.set(p.entryId, list);
+  }
+  const allocsByDebtId = new Map<string, SettlementAllocation[]>();
+  for (const a of params.allocations) {
+    const list = allocsByDebtId.get(a.debtId) || [];
+    list.push(a);
+    allocsByDebtId.set(a.debtId, list);
+  }
+
+  const classifications = classifyAllJournalEntries({
+    accounts: params.accounts,
+    entries: params.entries,
+    postings: params.postings,
+    debts: params.debts,
+    allocations: params.allocations,
+  });
+
+  const allItems: DebtTimelineItem[] = [];
+  for (const debt of params.debts) {
+    const originEntry = entryById.get(debt.originEntryId);
+    const writeOffEntry = debt.writeOffEntryId ? entryById.get(debt.writeOffEntryId) : undefined;
+    const party = debt.partyId ? partyById.get(debt.partyId) : undefined;
+    const originClass = classifications.get(debt.originEntryId);
+    const eligibleEtb = Boolean(originEntry && originClass?.isEligibleEtb);
+    const isVoided = debt.status === 'voided' || Boolean(originEntry?.isVoided);
+    const isExcludedHistoricalOrNonEtb = !isVoided && !eligibleEtb;
+    const isOverdue =
+      debt.status === 'active' &&
+      eligibleEtb &&
+      debt.outstandingCents > 0 &&
+      Boolean(debt.dueDate && debt.dueDate < effectiveAsOf);
+
+    const debtAllocs = allocsByDebtId.get(debt.id) || [];
+    let activeSettledCents = 0;
+    const timelineSettlements: DebtTimelineSettlementRecord[] = [];
+    for (const alloc of debtAllocs) {
+      const sEntry = entryById.get(alloc.settlementEntryId);
+      const sVoided = Boolean(sEntry?.isVoided);
+      if (!sVoided) {
+        activeSettledCents += alloc.allocatedCents;
+      }
+      const sPostings = sEntry ? postingsByEntry.get(sEntry.id) || [] : [];
+      const sScan = collectFinancialCurrenciesForEntry(sPostings, accountById);
+      const isNonCash = Boolean(
+        sEntry &&
+          sEntry.entryType === 'settlement' &&
+          sScan.financialLegCount === 0 &&
+          isCleanNonCashSettlementStructure(sPostings, accountById)
+      );
+      timelineSettlements.push({
+        allocation: alloc,
+        ...(sEntry ? { settlementEntry: sEntry } : {}),
+        isVoided: sVoided,
+        isNonCash,
+      });
+    }
+    timelineSettlements.sort((a, b) => {
+      if (a.allocation.settlementDate !== b.allocation.settlementDate) {
+        return b.allocation.settlementDate.localeCompare(a.allocation.settlementDate);
+      }
+      return a.allocation.id.localeCompare(b.allocation.id);
+    });
+
+    allItems.push({
+      debt,
+      ...(originEntry ? { originEntry } : {}),
+      ...(party ? { party } : {}),
+      ...(writeOffEntry ? { writeOffEntry } : {}),
+      settlements: timelineSettlements,
+      ...(originClass ? { currencyClassification: originClass } : {}),
+      isEligibleEtb: eligibleEtb,
+      isExcludedHistoricalOrNonEtb,
+      isOverdue,
+      activeSettledCents,
+    });
+  }
+
+  let grossReceivablesCents = 0;
+  let grossPayablesCents = 0;
+  let activeReceivableCount = 0;
+  let activePayableCount = 0;
+  let overdueReceivableCount = 0;
+  let overdueReceivableCents = 0;
+  let overduePayableCount = 0;
+  let overduePayableCents = 0;
+
+  const unassignedReceivables: DebtTimelineItem[] = [];
+  const excludedDebts: DebtTimelineItem[] = [];
+  const itemsByParty = new Map<string, DebtTimelineItem[]>();
+
+  for (const item of allItems) {
+    const d = item.debt;
+    if (d.partyId && d.partyId.trim().length > 0) {
+      const list = itemsByParty.get(d.partyId) || [];
+      list.push(item);
+      itemsByParty.set(d.partyId, list);
+    }
+
+    if (item.isExcludedHistoricalOrNonEtb) {
+      excludedDebts.push(item);
+      continue;
+    }
+
+    if (d.status === 'active' && item.isEligibleEtb) {
+      const outstanding = Math.max(0, d.outstandingCents);
+      if (d.debtType === 'receivable') {
+        grossReceivablesCents += outstanding;
+        activeReceivableCount += 1;
+        if (item.isOverdue) {
+          overdueReceivableCount += 1;
+          overdueReceivableCents += outstanding;
+        }
+        if (!d.partyId || !d.partyId.trim()) {
+          unassignedReceivables.push(item);
+        }
+      } else {
+        grossPayablesCents += outstanding;
+        activePayableCount += 1;
+        if (item.isOverdue) {
+          overduePayableCount += 1;
+          overduePayableCents += outstanding;
+        }
+      }
+    }
+  }
+
+  const allParties: Party[] = [...params.parties];
+  for (const pid of itemsByParty.keys()) {
+    if (!partyById.has(pid)) {
+      allParties.push({
+        id: pid,
+        name: `Unknown person (${pid})`,
+        partyType: 'person',
+        isArchived: false,
+        createdAt: EthiopiaClock.nowUtc().toISOString(),
+      });
+    }
+  }
+
+  const personSummaries: PersonBalanceSummary[] = [];
+  for (const party of allParties) {
+    const pItems = [...(itemsByParty.get(party.id) || [])].sort(compareDebtTimelineItems);
+    let pRecCents = 0;
+    let pPayCents = 0;
+    let pActiveRecCount = 0;
+    let pActivePayCount = 0;
+    let pOverdueRecCount = 0;
+    let pOverdueRecCents = 0;
+    let pOverduePayCount = 0;
+    let pOverduePayCents = 0;
+    const activeEtb: DebtTimelineItem[] = [];
+    const closed: DebtTimelineItem[] = [];
+    const excludedForParty: DebtTimelineItem[] = [];
+
+    for (const item of pItems) {
+      if (item.isExcludedHistoricalOrNonEtb) {
+        excludedForParty.push(item);
+        continue;
+      }
+      const d = item.debt;
+      if (d.status === 'active' && item.isEligibleEtb) {
+        activeEtb.push(item);
+        const outstanding = Math.max(0, d.outstandingCents);
+        if (d.debtType === 'receivable') {
+          pRecCents += outstanding;
+          pActiveRecCount += 1;
+          if (item.isOverdue) {
+            pOverdueRecCount += 1;
+            pOverdueRecCents += outstanding;
+          }
+        } else {
+          pPayCents += outstanding;
+          pActivePayCount += 1;
+          if (item.isOverdue) {
+            pOverduePayCount += 1;
+            pOverduePayCents += outstanding;
+          }
+        }
+      } else {
+        closed.push(item);
+      }
+    }
+
+    personSummaries.push({
+      party,
+      grossReceivablesCents: pRecCents,
+      grossPayablesCents: pPayCents,
+      netPositionCents: pRecCents - pPayCents,
+      activeReceivableCount: pActiveRecCount,
+      activePayableCount: pActivePayCount,
+      overdueReceivableCount: pOverdueRecCount,
+      overdueReceivableCents: pOverdueRecCents,
+      overduePayableCount: pOverduePayCount,
+      overduePayableCents: pOverduePayCents,
+      settledOrClosedCount: closed.length,
+      excludedHistoricalOrNonEtbCount: excludedForParty.length,
+      activeEtbDebts: activeEtb,
+      settledOrClosedDebts: closed,
+      excludedHistoricalOrNonEtbDebts: excludedForParty,
+    });
+  }
+
+  personSummaries.sort((a, b) => {
+    const aOpen = a.grossReceivablesCents + a.grossPayablesCents;
+    const bOpen = b.grossReceivablesCents + b.grossPayablesCents;
+    if (aOpen !== bOpen) return bOpen - aOpen;
+    if (a.party.isArchived !== b.party.isArchived) {
+      return a.party.isArchived ? 1 : -1;
+    }
+    const nameCmp = a.party.name.toLowerCase().localeCompare(b.party.name.toLowerCase());
+    if (nameCmp !== 0) return nameCmp;
+    return a.party.id.localeCompare(b.party.id);
+  });
+
+  unassignedReceivables.sort(compareDebtTimelineItems);
+  excludedDebts.sort(compareDebtTimelineItems);
+
+  const unassignedReceivableCents = unassignedReceivables.reduce(
+    (sum, item) => sum + Math.max(0, item.debt.outstandingCents),
+    0
+  );
+
+  return {
+    asOfDateIso: effectiveAsOf,
+    grossReceivablesCents,
+    grossPayablesCents,
+    netPositionCents: grossReceivablesCents - grossPayablesCents,
+    activeReceivableCount,
+    activePayableCount,
+    overdueReceivableCount,
+    overdueReceivableCents,
+    overduePayableCount,
+    overduePayableCents,
+    people: personSummaries,
+    unassignedReceivables,
+    unassignedReceivableCount: unassignedReceivables.length,
+    unassignedReceivableCents,
+    excludedHistoricalOrNonEtbDebts: excludedDebts,
+    excludedHistoricalOrNonEtbCount: excludedDebts.length,
+  };
+}
+
+/**
+ * Stage P4: Returns the sorted debt & settlement timeline for [partyId].
+ */
+export function buildPersonDebtTimeline(params: {
+  partyId: string;
+  parties: Party[];
+  debts: Debt[];
+  entries: JournalEntry[];
+  postings: Posting[];
+  allocations: SettlementAllocation[];
+  accounts: Account[];
+  asOfDateIso?: string;
+}): DebtTimelineItem[] {
+  const summary = computePeopleBalances({
+    parties: params.parties,
+    debts: params.debts,
+    entries: params.entries,
+    postings: params.postings,
+    allocations: params.allocations,
+    accounts: params.accounts,
+    asOfDateIso: params.asOfDateIso,
+  });
+  const person = summary.people.find((p) => p.party.id === params.partyId);
+  if (!person) return [];
+  return [
+    ...person.activeEtbDebts,
+    ...person.excludedHistoricalOrNonEtbDebts,
+    ...person.settledOrClosedDebts,
+  ].sort(compareDebtTimelineItems);
 }
 
 

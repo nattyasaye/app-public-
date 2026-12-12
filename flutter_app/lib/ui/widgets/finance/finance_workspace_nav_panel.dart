@@ -19,6 +19,8 @@ class FinanceWorkspaceNavPanel extends StatelessWidget {
   static const Key panelKey = ValueKey<String>('finance_workspace_nav_panel');
   static const Key scrollViewKey =
       ValueKey<String>('finance_workspace_nav_scroll');
+  static const Key closeButtonKey =
+      ValueKey<String>('finance_nav_close_btn');
 
   /// Returns the stable widget key for a navigation section container.
   static Key sectionKey(FinanceNavGroup group) =>
@@ -40,11 +42,26 @@ class FinanceWorkspaceNavPanel extends StatelessWidget {
   /// Missing or non-positive entries default to `0` (no count rendered).
   final Map<FinanceDestination, int> counts;
 
+  /// Controls whether the conditional [FinanceDestination.legacyArchive] item
+  /// is shown under Review & Reconciliation. Defaults to `true` so standalone
+  /// panel callers render all 15 metadata entries unless explicitly gated.
+  final bool showLegacyArchive;
+
+  /// Whether to render a compact navigation header with a close button (used
+  /// inside mobile [Drawer] presentations).
+  final bool showCloseButton;
+
+  /// Callback invoked when the optional close button is pressed.
+  final VoidCallback? onClose;
+
   const FinanceWorkspaceNavPanel({
     super.key,
     required this.selectedDestination,
     required this.onDestinationSelected,
     this.counts = const <FinanceDestination, int>{},
+    this.showLegacyArchive = true,
+    this.showCloseButton = false,
+    this.onClose,
   });
 
   int _resolvedCount(FinanceDestination destination) {
@@ -58,12 +75,18 @@ class FinanceWorkspaceNavPanel extends StatelessWidget {
     final colorScheme = theme.colorScheme;
     final textTheme = theme.textTheme;
     final semantic = context.daywellColors;
-    final visibleSelection = financeDestinationSpecFor(selectedDestination)
-        ?.destination;
+    final visibleSelection =
+        financeDestinationSpecFor(selectedDestination)?.destination;
 
     final children = <Widget>[];
     for (final group in FinanceNavGroup.values) {
-      final groupItems = financeDestinationsForGroup(group);
+      final groupItems = financeDestinationsForGroup(group)
+          .where(
+            (spec) =>
+                showLegacyArchive ||
+                spec.destination != FinanceDestination.legacyArchive,
+          )
+          .toList(growable: false);
       if (groupItems.isEmpty) {
         continue;
       }
@@ -110,25 +133,83 @@ class FinanceWorkspaceNavPanel extends StatelessWidget {
       );
     }
 
+    final Widget scrollBody = SingleChildScrollView(
+      key: scrollViewKey,
+      padding: EdgeInsets.fromLTRB(
+        SharedDesignTokens.spacingSm,
+        showCloseButton
+            ? SharedDesignTokens.spacingXs
+            : SharedDesignTokens.spacingCompact,
+        SharedDesignTokens.spacingSm,
+        SharedDesignTokens.spacingLg,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: children,
+      ),
+    );
+
     return ColoredBox(
       key: panelKey,
       color: semantic.surfaceSubtle,
       child: SafeArea(
         bottom: false,
-        child: SingleChildScrollView(
-          key: scrollViewKey,
-          padding: const EdgeInsets.fromLTRB(
-            SharedDesignTokens.spacingSm,
-            SharedDesignTokens.spacingCompact,
-            SharedDesignTokens.spacingSm,
-            SharedDesignTokens.spacingLg,
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: children,
-          ),
-        ),
+        child: showCloseButton && onClose != null
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                      SharedDesignTokens.spacingMd,
+                      SharedDesignTokens.spacingCompact,
+                      SharedDesignTokens.spacingXs,
+                      SharedDesignTokens.spacingXs,
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                'WORKSPACE',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: DaywellTypography.caption(
+                                  color: semantic.textMuted,
+                                ).copyWith(
+                                  fontWeight: FontWeight.w700,
+                                  letterSpacing: 1.1,
+                                ),
+                              ),
+                              Text(
+                                'Finance Navigation',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: textTheme.titleSmall?.copyWith(
+                                  fontWeight: FontWeight.w700,
+                                  color: semantic.textPrimary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        DaywellIconButton(
+                          key: closeButtonKey,
+                          icon: Icons.close_rounded,
+                          tooltip: 'Close navigation',
+                          semanticLabel: 'Close workspace navigation',
+                          onPressed: onClose,
+                        ),
+                      ],
+                    ),
+                  ),
+                  Expanded(child: scrollBody),
+                ],
+              )
+            : scrollBody,
       ),
     );
   }

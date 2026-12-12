@@ -89,7 +89,8 @@ describe('Stage N3 — Finance Daily Reminder & SMS Draft Notification Contracts
     const financeView = readRepoFile(
       'flutter_app/lib/ui/screens/finance_view.dart'
     );
-    assert.ok(financeView.includes('FinanceSmsDraftsSheet.show'));
+    assert.ok(financeView.includes('FinanceDestination.smsDrafts'));
+    assert.ok(financeView.includes('FinanceWorkspaceContentHost'));
     assert.ok(financeView.includes('requestedSmsDraftsNonce'));
   });
 });

@@ -2515,20 +2515,29 @@ class DoubleEntryEngine {
     required DebtType debtType,
   }) {
     if (entryPostings.length < 2) return false;
-    var hasDebtControl = false;
-    var hasEquity = false;
+    var debtControlTotal = 0;
+    var equityTotal = 0;
+    final expectedDebtDirection = debtType == DebtType.receivable
+        ? PostingDirection.debit
+        : PostingDirection.credit;
+    final expectedEquityDirection = debtType == DebtType.receivable
+        ? PostingDirection.credit
+        : PostingDirection.debit;
     for (final p in entryPostings) {
+      if (p.amountCents <= 0) return false;
       final acc = accountById[p.accountId];
       if (_isLegacyClearingAccount(acc, p.accountId)) return false;
       if (_isDebtControlAccount(acc, p.accountId, expectedDebtType: debtType)) {
-        hasDebtControl = true;
+        if (p.direction != expectedDebtDirection) return false;
+        debtControlTotal += p.amountCents;
       } else if (_isOpeningEquityControlAccount(acc, p.accountId)) {
-        hasEquity = true;
+        if (p.direction != expectedEquityDirection) return false;
+        equityTotal += p.amountCents;
       } else {
         return false;
       }
     }
-    return hasDebtControl && hasEquity;
+    return debtControlTotal > 0 && debtControlTotal == equityTotal;
   }
 
   static bool _isCleanNonCashSettlementStructure(
@@ -2537,24 +2546,37 @@ class DoubleEntryEngine {
     DebtType? expectedDebtType,
   }) {
     if (entryPostings.length < 2) return false;
-    var hasDebtControl = false;
-    var hasEquity = false;
-    for (final p in entryPostings) {
-      final acc = accountById[p.accountId];
-      if (_isLegacyClearingAccount(acc, p.accountId)) return false;
-      if (_isDebtControlAccount(
-        acc,
-        p.accountId,
-        expectedDebtType: expectedDebtType,
-      )) {
-        hasDebtControl = true;
-      } else if (_isOpeningEquityControlAccount(acc, p.accountId)) {
-        hasEquity = true;
-      } else {
-        return false;
+    bool matchesDirection(DebtType type) {
+      var debtControlTotal = 0;
+      var equityTotal = 0;
+      final expectedDebtDirection = type == DebtType.payable
+          ? PostingDirection.debit
+          : PostingDirection.credit;
+      final expectedEquityDirection = type == DebtType.payable
+          ? PostingDirection.credit
+          : PostingDirection.debit;
+      for (final p in entryPostings) {
+        if (p.amountCents <= 0) return false;
+        final acc = accountById[p.accountId];
+        if (_isLegacyClearingAccount(acc, p.accountId)) return false;
+        if (_isDebtControlAccount(acc, p.accountId, expectedDebtType: type)) {
+          if (p.direction != expectedDebtDirection) return false;
+          debtControlTotal += p.amountCents;
+        } else if (_isOpeningEquityControlAccount(acc, p.accountId)) {
+          if (p.direction != expectedEquityDirection) return false;
+          equityTotal += p.amountCents;
+        } else {
+          return false;
+        }
       }
+      return debtControlTotal > 0 && debtControlTotal == equityTotal;
     }
-    return hasDebtControl && hasEquity;
+
+    if (expectedDebtType != null) {
+      return matchesDirection(expectedDebtType);
+    }
+    return matchesDirection(DebtType.payable) ||
+        matchesDirection(DebtType.receivable);
   }
 
   /// Classifies a single journal entry by currency compatibility across its financial legs & lineage.
@@ -4769,6 +4791,8 @@ class DoubleEntryEngine {
     String? interestAccountId,
     int feeCents = 0,
     String? feeAccountId,
+    String? feeCategoryId,
+    String? feeNote,
     required String settlementDate,
     required String description,
   }) {
@@ -4803,6 +4827,13 @@ class DoubleEntryEngine {
         'feeAccountId is required when feeCents > 0.',
       );
     }
+
+    final resolvedFeeCatId =
+        (feeCategoryId != null && feeCategoryId.trim().isNotEmpty)
+            ? feeCategoryId.trim()
+            : SystemControlAccounts.feeCategoryId;
+    final cleanFeeNote =
+        (feeNote != null && feeNote.trim().isNotEmpty) ? feeNote.trim() : null;
 
     final entry = JournalEntryModel(
       id: settlementEntryId,
@@ -4849,7 +4880,8 @@ class DoubleEntryEngine {
             amountCents: feeCents,
             direction: PostingDirection.debit,
             accountMovementDate: settlementDate,
-            categoryId: SystemControlAccounts.feeCategoryId,
+            categoryId: resolvedFeeCatId,
+            note: cleanFeeNote,
           ),
         );
       }
@@ -4910,7 +4942,8 @@ class DoubleEntryEngine {
             amountCents: feeCents,
             direction: PostingDirection.debit,
             accountMovementDate: settlementDate,
-            categoryId: SystemControlAccounts.feeCategoryId,
+            categoryId: resolvedFeeCatId,
+            note: cleanFeeNote,
           ),
         );
         postings.add(
@@ -4921,6 +4954,7 @@ class DoubleEntryEngine {
             amountCents: feeCents,
             direction: PostingDirection.credit,
             accountMovementDate: settlementDate,
+            note: cleanFeeNote,
           ),
         );
       }

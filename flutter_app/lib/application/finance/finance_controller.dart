@@ -1257,8 +1257,30 @@ class FinanceController extends ChangeNotifier {
     return newParty.id;
   }
 
+  PeopleBalancesSummary get peopleBalancesSummary => _state.peopleBalancesSummary;
+
+  PeopleBalancesSummary getPeopleBalancesSummary({String? asOfDateIso}) {
+    return DoubleEntryEngine.computePeopleBalances(
+      parties: _state.parties,
+      debts: _state.debts,
+      entries: _state.journalEntries,
+      postings: _state.postings,
+      allocations: _state.settlementAllocations,
+      accounts: _state.accounts,
+      asOfDateIso: asOfDateIso,
+    );
+  }
+
+  List<DebtTimelineItem> getPersonDebtTimeline(
+    String partyId, {
+    String? asOfDateIso,
+  }) {
+    return _state.personDebtTimeline(partyId, asOfDateIso: asOfDateIso);
+  }
+
   Future<PartyModel?> createParty({
     required String name,
+    String partyType = 'person',
     String? phone,
     String? notes,
   }) async {
@@ -1267,6 +1289,7 @@ class FinanceController extends ChangeNotifier {
       final party = PartyModel(
         id: 'party-${_uuid.v4()}',
         name: name.trim(),
+        partyType: partyType.trim().isEmpty ? 'person' : partyType.trim(),
         phone: phone?.trim(),
         notes: notes?.trim(),
       );
@@ -1302,20 +1325,38 @@ class FinanceController extends ChangeNotifier {
     }
   }
 
+  Future<void> unarchiveParty(String id) async {
+    _state = _state.copyWith(clearError: true);
+    try {
+      await _repository.unarchiveParty(id);
+      await _refreshAccountsAndLedger();
+    } catch (e) {
+      _state = _state.copyWith(errorMessage: e.toString());
+      notifyListeners();
+    }
+  }
+
   Future<DebtModel?> lendMoney({
-    required String partyId,
+    String? partyId,
     required String sourceAccountId,
     required int amountCents,
+    int feeCents = 0,
+    String? feeCategoryId,
+    String? feeNote,
     required CalendarDate date,
     CalendarDate? movementDate,
     CalendarDate? dueDate,
     required String description,
     String? note,
+    String? notes,
   }) async {
     _state = _state.copyWith(clearError: true);
     try {
       if (amountCents <= 0) {
         throw ArgumentError('Loan amount must be strictly greater than 0.');
+      }
+      if (feeCents < 0) {
+        throw DoubleEntryValidationError('Transaction fee cannot be negative.');
       }
       _preflightAssertSpendableEtbAccountIfLoaded(
         sourceAccountId,
@@ -1330,11 +1371,19 @@ class FinanceController extends ChangeNotifier {
         receivableAccountId: SystemControlAccounts.receivable,
         sourceAssetAccountId: sourceAccountId,
         amountCents: amountCents,
+        feeCents: feeCents,
+        feeExpenseAccountId:
+            feeCents > 0 ? SystemControlAccounts.expense : null,
+        feeCategoryId: feeCents > 0 ? feeCategoryId : null,
+        feeNote: feeCents > 0 ? feeNote : null,
         date: date.toIsoString(),
         movementDate: movementDate?.toIsoString(),
         dueDate: dueDate?.toIsoString(),
         description: description.trim(),
         note: note,
+        notes: notes,
+        sourceType: 'manual',
+        currencyCode: 'ETB',
       );
       final saved = await _repository.recordDebtWithEntry(
         entry: payload['entry'] as JournalEntryModel,
@@ -1354,16 +1403,23 @@ class FinanceController extends ChangeNotifier {
     required String partyId,
     required String destinationAccountId,
     required int amountCents,
+    int feeCents = 0,
+    String? feeCategoryId,
+    String? feeNote,
     required CalendarDate date,
     CalendarDate? movementDate,
     CalendarDate? dueDate,
     required String description,
     String? note,
+    String? notes,
   }) async {
     _state = _state.copyWith(clearError: true);
     try {
       if (amountCents <= 0) {
         throw ArgumentError('Loan amount must be strictly greater than 0.');
+      }
+      if (feeCents < 0) {
+        throw DoubleEntryValidationError('Transaction fee cannot be negative.');
       }
       _preflightAssertSpendableEtbAccountIfLoaded(
         destinationAccountId,
@@ -1378,16 +1434,70 @@ class FinanceController extends ChangeNotifier {
         destAssetAccountId: destinationAccountId,
         payableAccountId: SystemControlAccounts.payable,
         amountCents: amountCents,
+        feeCents: feeCents,
+        feeExpenseAccountId:
+            feeCents > 0 ? SystemControlAccounts.expense : null,
+        feeCategoryId: feeCents > 0 ? feeCategoryId : null,
+        feeNote: feeCents > 0 ? feeNote : null,
         date: date.toIsoString(),
         movementDate: movementDate?.toIsoString(),
         dueDate: dueDate?.toIsoString(),
         description: description.trim(),
         note: note,
+        notes: notes,
+        sourceType: 'manual',
+        currencyCode: 'ETB',
       );
       final saved = await _repository.recordDebtWithEntry(
         entry: payload['entry'] as JournalEntryModel,
         postings: payload['postings'] as List<PostingModel>,
         debt: payload['debt'] as DebtModel,
+      );
+      await _refreshAccountsAndLedger();
+      return saved;
+    } catch (e) {
+      _state = _state.copyWith(errorMessage: e.toString());
+      notifyListeners();
+      return null;
+    }
+  }
+
+  Future<DebtModel?> recordOpeningDebt({
+    required DebtType debtType,
+    String? partyId,
+    required int principalCents,
+    required CalendarDate date,
+    CalendarDate? dueDate,
+    required String description,
+    String? notes,
+    String currencyCode = 'ETB',
+    String? sourceRef,
+  }) async {
+    _state = _state.copyWith(clearError: true);
+    try {
+      if (!DoubleEntryEngine.isEtb(currencyCode)) {
+        throw DoubleEntryValidationError(
+          'Daywell Finance supports ETB opening balances only.',
+        );
+      }
+      final built = DoubleEntryEngine.buildOpeningDebt(
+        entryId: 'entry-open-debt-${_uuid.v4()}',
+        debtId: 'debt-open-${_uuid.v4()}',
+        debtType: debtType,
+        partyId: partyId,
+        principalCents: principalCents,
+        occurrenceDate: date.toIsoString(),
+        dueDate: dueDate?.toIsoString(),
+        description: description,
+        notes: notes,
+        currencyCode: 'ETB',
+        sourceType: 'opening_balance',
+        sourceRef: sourceRef,
+      );
+      final saved = await _repository.recordOpeningDebt(
+        entry: built.entry,
+        postings: built.postings,
+        debt: built.debt,
       );
       await _refreshAccountsAndLedger();
       return saved;
@@ -1404,6 +1514,8 @@ class FinanceController extends ChangeNotifier {
     required int allocatedCents,
     int interestCents = 0,
     int feeCents = 0,
+    String? feeCategoryId,
+    String? feeNote,
     required String settlementDate,
     required String description,
   }) async {
@@ -1440,6 +1552,8 @@ class FinanceController extends ChangeNotifier {
             : null,
         feeCents: feeCents,
         feeAccountId: feeCents > 0 ? SystemControlAccounts.expense : null,
+        feeCategoryId: feeCategoryId,
+        feeNote: feeNote,
         settlementDate: settlementDate,
         description: description,
       );
@@ -1453,6 +1567,96 @@ class FinanceController extends ChangeNotifier {
     } catch (e) {
       _state = _state.copyWith(errorMessage: e.toString());
       notifyListeners();
+    }
+  }
+
+  Future<bool> recordNonCashSettlement({
+    required DebtModel debt,
+    required int allocatedCents,
+    required String settlementDate,
+    required String description,
+    String? note,
+  }) async {
+    _state = _state.copyWith(clearError: true);
+    try {
+      if (_state.journalEntries.isNotEmpty) {
+        DoubleEntryEngine.assertEtbDebtEligible(
+          debt: debt,
+          accounts: _state.accounts,
+          entries: _state.journalEntries,
+          postings: _state.postings,
+          allocations: _state.settlementAllocations,
+        );
+      }
+      final built = DoubleEntryEngine.buildNonCashDebtSettlement(
+        settlementEntryId: 'entry-noncash-${_uuid.v4()}',
+        debt: debt,
+        allocatedPrincipalCents: allocatedCents,
+        settlementDate: settlementDate,
+        description: description,
+        currencyCode: 'ETB',
+        note: note,
+      );
+      await _repository.recordNonCashSettlement(
+        allocation: built.allocation,
+        settlementEntry: built.entry,
+        settlementPostings: built.postings,
+        updatedDebt: built.updatedDebt,
+      );
+      await _refreshAccountsAndLedger();
+      return true;
+    } catch (e) {
+      _state = _state.copyWith(errorMessage: e.toString());
+      notifyListeners();
+      return false;
+    }
+  }
+
+  Future<DebtModel?> updateDebtMetadata({
+    required String debtId,
+    String? description,
+    bool clearDescription = false,
+    String? dueDate,
+    bool clearDueDate = false,
+    String? notes,
+    bool clearNotes = false,
+  }) async {
+    _state = _state.copyWith(clearError: true);
+    try {
+      final updated = await _repository.updateDebtMetadata(
+        debtId: debtId,
+        description: description,
+        clearDescription: clearDescription,
+        dueDate: dueDate,
+        clearDueDate: clearDueDate,
+        notes: notes,
+        clearNotes: clearNotes,
+      );
+      await _refreshAccountsAndLedger();
+      return updated;
+    } catch (e) {
+      _state = _state.copyWith(errorMessage: e.toString());
+      notifyListeners();
+      return null;
+    }
+  }
+
+  Future<bool> voidDebtSettlement({
+    required String settlementEntryId,
+    required String voidReason,
+  }) async {
+    _state = _state.copyWith(clearError: true);
+    try {
+      await _repository.voidDebtSettlement(
+        settlementEntryId: settlementEntryId,
+        voidReason: voidReason,
+      );
+      await _refreshAccountsAndLedger();
+      return true;
+    } catch (e) {
+      _state = _state.copyWith(errorMessage: e.toString());
+      notifyListeners();
+      return false;
     }
   }
 

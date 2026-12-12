@@ -1975,18 +1975,37 @@ class DriftFinanceRepository implements IFinanceRepository {
     query.orderBy([(tbl) => OrderingTerm.asc(tbl.name)]);
     final rows = await query.get();
 
-    return rows
-        .map((r) => PartyModel(
-              id: r.id,
-              name: r.name,
-              partyType: r.partyType,
-              phone: r.phone,
-              notes: r.notes,
-              isArchived: r.isArchived,
-              createdAt: r.createdAt,
-              updatedAt: r.updatedAt,
-            ))
-        .toList();
+    return rows.map(_mapPartyRow).toList();
+  }
+
+  PartyModel _mapPartyRow(Party r) {
+    return PartyModel(
+      id: r.id,
+      name: r.name,
+      partyType: r.partyType,
+      phone: r.phone,
+      notes: r.notes,
+      isArchived: r.isArchived,
+      createdAt: r.createdAt,
+      updatedAt: r.updatedAt,
+    );
+  }
+
+  String _normalizePartyType(String raw) {
+    final trimmed = raw.trim();
+    final value = trimmed.isEmpty ? 'person' : trimmed;
+    if (value.length > 50) {
+      throw DoubleEntryValidationError(
+        'Person type must be 50 characters or fewer.',
+      );
+    }
+    return value;
+  }
+
+  String? _normalizeOptionalText(String? raw) {
+    if (raw == null) return null;
+    final trimmed = raw.trim();
+    return trimmed.isEmpty ? null : trimmed;
   }
 
   @override
@@ -1995,20 +2014,26 @@ class DriftFinanceRepository implements IFinanceRepository {
     if (cleanName.isEmpty) {
       throw DoubleEntryValidationError('Person name is required.');
     }
+    final cleanPartyType = _normalizePartyType(party.partyType);
+    final cleanPhone = _normalizeOptionalText(party.phone);
+    final cleanNotes = _normalizeOptionalText(party.notes);
     final effectiveUpdatedAt = party.updatedAt ?? party.createdAt;
     await _db.into(_db.partiesTable).insertOnConflictUpdate(
           PartiesTableCompanion.insert(
             id: party.id,
             name: cleanName,
-            partyType: Value(party.partyType),
-            phone: Value(party.phone),
-            notes: Value(party.notes),
+            partyType: Value(cleanPartyType),
+            phone: Value(cleanPhone),
+            notes: Value(cleanNotes),
             isArchived: Value(party.isArchived),
             createdAt: party.createdAt,
             updatedAt: Value(effectiveUpdatedAt),
           ),
         );
-    return party.copyWith(name: cleanName, updatedAt: effectiveUpdatedAt);
+    final persisted = await (_db.select(_db.partiesTable)
+          ..where((tbl) => tbl.id.equals(party.id)))
+        .getSingle();
+    return _mapPartyRow(persisted);
   }
 
   @override
@@ -2017,20 +2042,34 @@ class DriftFinanceRepository implements IFinanceRepository {
     if (cleanName.isEmpty) {
       throw DoubleEntryValidationError('Person name is required.');
     }
-    final effectiveUpdatedAt = party.updatedAt ?? EthiopiaClock.nowUtc();
-    await (_db.update(_db.partiesTable)
-          ..where((tbl) => tbl.id.equals(party.id)))
-        .write(
-      PartiesTableCompanion(
-        name: Value(cleanName),
-        partyType: Value(party.partyType),
-        phone: Value(party.phone),
-        notes: Value(party.notes),
-        isArchived: Value(party.isArchived),
-        updatedAt: Value(effectiveUpdatedAt),
-      ),
-    );
-    return party.copyWith(name: cleanName, updatedAt: effectiveUpdatedAt);
+    final cleanPartyType = _normalizePartyType(party.partyType);
+    final cleanPhone = _normalizeOptionalText(party.phone);
+    final cleanNotes = _normalizeOptionalText(party.notes);
+    return _db.transaction(() async {
+      final existing = await (_db.select(_db.partiesTable)
+            ..where((tbl) => tbl.id.equals(party.id)))
+          .getSingleOrNull();
+      if (existing == null) {
+        throw DoubleEntryValidationError('Person not found.');
+      }
+      final effectiveUpdatedAt = party.updatedAt ?? EthiopiaClock.nowUtc();
+      await (_db.update(_db.partiesTable)
+            ..where((tbl) => tbl.id.equals(party.id)))
+          .write(
+        PartiesTableCompanion(
+          name: Value(cleanName),
+          partyType: Value(cleanPartyType),
+          phone: Value(cleanPhone),
+          notes: Value(cleanNotes),
+          isArchived: Value(party.isArchived),
+          updatedAt: Value(effectiveUpdatedAt),
+        ),
+      );
+      final persisted = await (_db.select(_db.partiesTable)
+            ..where((tbl) => tbl.id.equals(party.id)))
+          .getSingle();
+      return _mapPartyRow(persisted);
+    });
   }
 
   @override
@@ -2220,17 +2259,34 @@ class DriftFinanceRepository implements IFinanceRepository {
     final expectedControlId = debt.debtType == DebtType.payable
         ? SystemControlAccounts.payable
         : SystemControlAccounts.receivable;
-    final hasExpectedControl = postings.any((p) => p.accountId == expectedControlId);
-    final hasEquity =
-        postings.any((p) => p.accountId == SystemControlAccounts.equity);
-    final hasDisallowedAccount = postings.any(
+    final expectedControlDirection = debt.debtType == DebtType.payable
+        ? PostingDirection.credit
+        : PostingDirection.debit;
+    final expectedEquityDirection = debt.debtType == DebtType.payable
+        ? PostingDirection.debit
+        : PostingDirection.credit;
+    final hasExpectedControl = postings.any(
       (p) =>
-          p.accountId != expectedControlId &&
-          p.accountId != SystemControlAccounts.equity,
+          p.accountId == expectedControlId &&
+          p.direction == expectedControlDirection,
     );
-    if (!hasExpectedControl || !hasEquity || hasDisallowedAccount) {
+    final hasEquity = postings.any(
+      (p) =>
+          p.accountId == SystemControlAccounts.equity &&
+          p.direction == expectedEquityDirection,
+    );
+    final hasDisallowedPosting = postings.any(
+      (p) =>
+          (p.accountId != expectedControlId &&
+              p.accountId != SystemControlAccounts.equity) ||
+          (p.accountId == expectedControlId &&
+              p.direction != expectedControlDirection) ||
+          (p.accountId == SystemControlAccounts.equity &&
+              p.direction != expectedEquityDirection),
+    );
+    if (!hasExpectedControl || !hasEquity || hasDisallowedPosting) {
       throw DoubleEntryValidationError(
-        'Opening debt postings must strictly pair $expectedControlId with opening equity (no cash, income, expense, or fee postings).',
+        'Opening debt postings must strictly pair $expectedControlId with opening equity in the proper debit/credit directions (no cash, income, expense, or fee postings).',
       );
     }
     DoubleEntryEngine.validateBalancedEntry(postings);
@@ -2437,19 +2493,35 @@ class DriftFinanceRepository implements IFinanceRepository {
       final expectedControlId = reconciledDebt.debtType == DebtType.payable
           ? SystemControlAccounts.payable
           : SystemControlAccounts.receivable;
-      final hasExpectedControl =
-          settlementPostings.any((p) => p.accountId == expectedControlId);
-      final hasEquity = settlementPostings
-          .any((p) => p.accountId == SystemControlAccounts.equity);
-      final hasDisallowedAccount = settlementPostings.any(
+      final expectedControlDirection = reconciledDebt.debtType == DebtType.payable
+          ? PostingDirection.debit
+          : PostingDirection.credit;
+      final expectedEquityDirection = reconciledDebt.debtType == DebtType.payable
+          ? PostingDirection.credit
+          : PostingDirection.debit;
+      final hasExpectedControl = settlementPostings.any(
         (p) =>
-            p.accountId != expectedControlId &&
-            p.accountId != SystemControlAccounts.equity,
+            p.accountId == expectedControlId &&
+            p.direction == expectedControlDirection,
       );
-      if (!hasExpectedControl || !hasEquity || hasDisallowedAccount) {
+      final hasEquity = settlementPostings.any(
+        (p) =>
+            p.accountId == SystemControlAccounts.equity &&
+            p.direction == expectedEquityDirection,
+      );
+      final hasDisallowedPosting = settlementPostings.any(
+        (p) =>
+            (p.accountId != expectedControlId &&
+                p.accountId != SystemControlAccounts.equity) ||
+            (p.accountId == expectedControlId &&
+                p.direction != expectedControlDirection) ||
+            (p.accountId == SystemControlAccounts.equity &&
+                p.direction != expectedEquityDirection),
+      );
+      if (!hasExpectedControl || !hasEquity || hasDisallowedPosting) {
         throw DoubleEntryValidationError(
           'Non-cash settlement postings must strictly pair $expectedControlId '
-          'with opening equity (no cash, bank, fee, or interest postings).',
+          'with opening equity in the proper debit/credit directions (no cash, bank, fee, or interest postings).',
         );
       }
 
@@ -3009,9 +3081,14 @@ class DriftFinanceRepository implements IFinanceRepository {
           final debtModel = _mapDebtRow(debtRow);
           if (debtModel.status == DebtStatus.active &&
               debtModel.outstandingCents > 0) {
+            if (amountCents > debtModel.outstandingCents) {
+              throw DoubleEntryValidationError(
+                'Settlement amount ($amountCents cents) exceeds linked debt '
+                'outstanding principal (${debtModel.outstandingCents} cents). '
+                'Record an explicit valid principal allocation instead.',
+              );
+            }
             postedViaDebt = true;
-            final principalPart = min(amountCents, debtModel.outstandingCents);
-            final excessCents = max(0, amountCents - principalPart);
             final debtControlId = debtModel.debtType == DebtType.payable
                 ? SystemControlAccounts.payable
                 : SystemControlAccounts.receivable;
@@ -3020,13 +3097,9 @@ class DriftFinanceRepository implements IFinanceRepository {
               debt: debtModel,
               settlementAssetAccountId: accountId,
               debtAccountId: debtControlId,
-              allocatedPrincipalCents: principalPart,
-              interestCents: excessCents,
-              interestAccountId: excessCents > 0
-                  ? (debtModel.debtType == DebtType.payable
-                      ? SystemControlAccounts.expense
-                      : SystemControlAccounts.income)
-                  : null,
+              allocatedPrincipalCents: amountCents,
+              interestCents: 0,
+              interestAccountId: null,
               settlementDate: effectiveDate,
               description: 'Commitment Settled: ${commitment.title}',
             );
@@ -6016,7 +6089,8 @@ class DriftFinanceRepository implements IFinanceRepository {
                 }
               }
               final confirmedEtb = sourceAccount != null &&
-                  DoubleEntryEngine.isEtb(sourceAccount.currencyCode);
+                  DoubleEntryEngine.isEtb(sourceAccount.currencyCode) &&
+                  DoubleEntryEngine.isEtb(draft.currencyCode);
               final built = DoubleEntryEngine.buildDirectReceivableWithFee(
                 entryId: portionEntryId,
                 debtId: 'debt-$portionEntryId',

@@ -1,24 +1,33 @@
+import 'dart:async' show unawaited;
+
 import 'package:flutter/material.dart';
 
 import '../../application/daily_rhythm/daily_rhythm_controller.dart';
 import '../../application/finance/finance_controller.dart';
 import '../../core/shared_foundation.dart';
+import '../../core/theme/daywell_theme.dart';
 import '../app_state.dart';
 import '../shell/daywell_shell_routes.dart';
+import '../widgets/finance/finance_workspace_content_host.dart';
+import '../widgets/finance/finance_workspace_nav_panel.dart';
 import '../widgets/shared_ui_widgets.dart';
-import 'finance/finance_accounts_tab.dart';
 import 'finance/finance_composer_sheet.dart';
-import 'finance/finance_more_tab.dart';
-import 'finance/finance_overview_tab.dart';
-import 'finance/finance_plan_tab.dart';
-import 'finance/finance_reports_tab.dart';
+import 'finance/finance_navigation.dart';
 import 'finance/finance_setup_wizard.dart';
-import 'finance/finance_sms_drafts_sheet.dart';
-import 'finance/finance_transactions_tab.dart';
 
-/// Stage 4 redesigned modular Finance shell with 5 clear destinations:
-/// Overview (0), Transactions (1), Accounts (2), Reports (3), More (4).
+/// Stage F11C redesigned Finance workspace shell integrating
+/// [FinanceWorkspaceNavPanel], [FinanceDestinationHistory], and
+/// [FinanceWorkspaceContentHost] with responsive wide-sidebar vs. mobile
+/// drawer navigation.
 class FinanceView extends StatefulWidget {
+  static const Key navToggleButtonKey =
+      ValueKey<String>('finance_nav_toggle_btn');
+  static const Key recordButtonKey = ValueKey<String>('finance_record_btn');
+  static const Key quickCaptureButtonKey =
+      ValueKey<String>('finance_quick_capture_btn');
+  static const Key moreSettingsButtonKey =
+      ValueKey<String>('finance_more_settings_btn');
+
   final AppStateManager? state;
   final FinanceController? controller;
   final DailyRhythmController? dailyRhythmController;
@@ -55,79 +64,81 @@ class FinanceView extends StatefulWidget {
   State<FinanceView> createState() => _FinanceViewState();
 }
 
-class _FinanceViewState extends State<FinanceView>
-    with SingleTickerProviderStateMixin {
-  late final TabController _tabController;
+class _FinanceViewState extends State<FinanceView> {
+  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   final GlobalKey<FinanceSetupWizardState> _setupWizardKey =
       GlobalKey<FinanceSetupWizardState>();
-  late final List<int> _tabHistory;
-  late int _lastRecordedTabIndex;
-  bool _isPoppingTab = false;
+  late final FinanceDestinationHistory _destinationHistory;
+  bool? _userSidebarCollapsedOverride;
+  int? _pendingShowVoidedNonce;
+  int? _lastHandledShowVoidedNonce;
   int? _lastHandledSmsDraftsNonce;
-  bool _isSmsDraftsSheetOpen = false;
 
   @override
   void initState() {
     super.initState();
-    final initialIndex = (widget.requestedTab?.tabIndex ?? 0).clamp(0, 4);
-    _tabController = TabController(
-      length: 5,
-      initialIndex: initialIndex,
-      vsync: this,
-    );
-    _tabHistory = <int>[initialIndex];
-    _lastRecordedTabIndex = initialIndex;
-    _tabController.addListener(_onTabChanged);
+    final initialDestination = _resolveInitialDestination();
+    _destinationHistory = FinanceDestinationHistory(initial: initialDestination);
     widget.effectiveController.addListener(_onControllerChanged);
     widget.shellController
         ?.registerTabBackHandler(DaywellTabId.finance, _handleModuleBack);
-    _scheduleOpenSmsDraftsIfRequested(widget.requestedSmsDraftsNonce);
   }
 
-  void _scheduleOpenSmsDraftsIfRequested(int? nonce) {
-    if (nonce == null || nonce == _lastHandledSmsDraftsNonce) return;
-    _lastHandledSmsDraftsNonce = nonce;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || _isSmsDraftsSheetOpen) return;
-      final ctrl = widget.effectiveController;
-      if (!ctrl.state.isSetupCompleted) return;
-      _isSmsDraftsSheetOpen = true;
-      FinanceSmsDraftsSheet.show(context, controller: ctrl).whenComplete(() {
-        _isSmsDraftsSheetOpen = false;
-      });
-    });
+  FinanceDestination _resolveInitialDestination() {
+    if (widget.requestedSmsDraftsNonce != null) {
+      _lastHandledSmsDraftsNonce = widget.requestedSmsDraftsNonce;
+      return FinanceDestination.smsDrafts;
+    }
+    if (widget.requestedShowVoidedNonce != null) {
+      _lastHandledShowVoidedNonce = widget.requestedShowVoidedNonce;
+      _pendingShowVoidedNonce = widget.requestedShowVoidedNonce;
+      return FinanceDestination.allTransactions;
+    }
+    if (widget.requestedTab != null) {
+      return resolveFinanceDestinationFromLegacyTabIndex(
+        widget.requestedTab!.tabIndex,
+      );
+    }
+    return FinanceDestination.overview;
   }
 
   void _onControllerChanged() {
     if (mounted) setState(() {});
   }
 
-  void _onTabChanged() {
-    final next = _tabController.index;
-    if (next == _lastRecordedTabIndex) return;
-    _lastRecordedTabIndex = next;
-    if (_isPoppingTab) return;
-    if (next == 0) {
-      _tabHistory
-        ..clear()
-        ..add(0);
-    } else {
-      _tabHistory.remove(next);
-      _tabHistory.add(next);
+  void _selectDestination(
+    FinanceDestination destination, {
+    bool closeDrawer = false,
+    bool preserveShowVoidedNonce = false,
+  }) {
+    if (closeDrawer && (_scaffoldKey.currentState?.isDrawerOpen ?? false)) {
+      _scaffoldKey.currentState?.closeDrawer();
     }
+    final shouldUpdate = _destinationHistory.current != destination ||
+        (!preserveShowVoidedNonce && _pendingShowVoidedNonce != null);
+    if (!shouldUpdate) return;
+    setState(() {
+      if (!preserveShowVoidedNonce) {
+        _pendingShowVoidedNonce = null;
+      }
+      _destinationHistory.record(destination);
+    });
   }
 
   Future<bool> _handleModuleBack() async {
+    if (!mounted) return false;
+    if (_scaffoldKey.currentState?.isDrawerOpen ?? false) {
+      _scaffoldKey.currentState?.closeDrawer();
+      return true;
+    }
     if (!widget.effectiveController.state.isSetupCompleted) {
       return _setupWizardKey.currentState?.handleBackStep() ?? false;
     }
-    if (_tabHistory.length > 1) {
-      _tabHistory.removeLast();
-      final previousIndex = _tabHistory.last;
-      _isPoppingTab = true;
-      _lastRecordedTabIndex = previousIndex;
-      _tabController.animateTo(previousIndex);
-      _isPoppingTab = false;
+    if (_destinationHistory.canPop) {
+      setState(() {
+        _pendingShowVoidedNonce = null;
+        _destinationHistory.pop();
+      });
       return true;
     }
     return false;
@@ -146,15 +157,33 @@ class _FinanceViewState extends State<FinanceView>
       widget.shellController
           ?.registerTabBackHandler(DaywellTabId.finance, _handleModuleBack);
     }
-    if (widget.requestedTab != null &&
-        widget.requestedTab != oldWidget.requestedTab) {
-      final targetIndex = widget.requestedTab!.tabIndex.clamp(0, 4);
-      if (_tabController.index != targetIndex) {
-        _tabController.animateTo(targetIndex);
+
+    final smsDraftsUpdated = widget.requestedSmsDraftsNonce != null &&
+        widget.requestedSmsDraftsNonce != _lastHandledSmsDraftsNonce &&
+        widget.requestedSmsDraftsNonce != oldWidget.requestedSmsDraftsNonce;
+    final showVoidedUpdated = widget.requestedShowVoidedNonce != null &&
+        widget.requestedShowVoidedNonce != _lastHandledShowVoidedNonce &&
+        widget.requestedShowVoidedNonce != oldWidget.requestedShowVoidedNonce;
+    final requestedTabUpdated = widget.requestedTab != null &&
+        widget.requestedTab != oldWidget.requestedTab;
+
+    if (smsDraftsUpdated) {
+      _lastHandledSmsDraftsNonce = widget.requestedSmsDraftsNonce;
+      _selectDestination(FinanceDestination.smsDrafts, closeDrawer: true);
+    } else if (showVoidedUpdated) {
+      _lastHandledShowVoidedNonce = widget.requestedShowVoidedNonce;
+      setState(() {
+        _pendingShowVoidedNonce = widget.requestedShowVoidedNonce;
+        _destinationHistory.record(FinanceDestination.allTransactions);
+      });
+      if (_scaffoldKey.currentState?.isDrawerOpen ?? false) {
+        _scaffoldKey.currentState?.closeDrawer();
       }
-    }
-    if (widget.requestedSmsDraftsNonce != oldWidget.requestedSmsDraftsNonce) {
-      _scheduleOpenSmsDraftsIfRequested(widget.requestedSmsDraftsNonce);
+    } else if (requestedTabUpdated) {
+      final target = resolveFinanceDestinationFromLegacyTabIndex(
+        widget.requestedTab!.tabIndex,
+      );
+      _selectDestination(target, closeDrawer: true);
     }
   }
 
@@ -163,26 +192,25 @@ class _FinanceViewState extends State<FinanceView>
     widget.shellController
         ?.unregisterTabBackHandler(DaywellTabId.finance, _handleModuleBack);
     widget.effectiveController.removeListener(_onControllerChanged);
-    _tabController.removeListener(_onTabChanged);
-    _tabController.dispose();
     super.dispose();
   }
 
-  void _openPlanningScreen(BuildContext context, FinanceController ctrl) {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => Scaffold(
-          appBar: AppBar(title: const Text('Planning & Budgets')),
-          body: FinancePlanTab(controller: ctrl),
-        ),
-      ),
-    );
+  String _titleForDestination(FinanceDestination destination) {
+    final spec = financeDestinationSpecFor(destination);
+    if (spec != null) {
+      return spec.label;
+    }
+    return 'Finance & SMS Settings';
   }
 
   @override
   Widget build(BuildContext context) {
     final ctrl = widget.effectiveController;
     final financeState = ctrl.state;
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final textTheme = theme.textTheme;
+    final semantic = context.daywellColors;
     final textScale = MediaQuery.textScalerOf(context).scale(1.0);
     final double? adaptiveToolbarHeight = textScale > 1.3
         ? (kToolbarHeight * textScale.clamp(1.0, 1.85)).ceilToDouble()
@@ -192,127 +220,245 @@ class _FinanceViewState extends State<FinanceView>
         ? DaywellContentStatus.loading
         : DaywellContentStatus.content;
 
-    return Scaffold(
-      appBar: AppBar(
-        toolbarHeight: adaptiveToolbarHeight,
-        title: Text(
-          'Finance',
-          style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                fontWeight: FontWeight.bold,
-              ),
-        ),
-        actions: [
-          if (financeState.isSetupCompleted)
-            Padding(
-              padding: const EdgeInsets.only(
-                right: SharedDesignTokens.spacingSm,
-              ),
-              child: DaywellButton(
-                label: '+ Record',
-                size: DaywellButtonSize.compact,
-                onPressed: () => FinanceComposerSheet.show(
-                  context,
-                  controller: ctrl,
-                ),
-              ),
-            ),
-          if (widget.onOpenQuickCapture != null)
-            DaywellIconButton(
-              icon: Icons.flash_on_rounded,
-              tooltip: 'Quick Capture',
-              semanticLabel: 'Open Quick Capture',
-              foregroundColor: Theme.of(context).colorScheme.primary,
-              onPressed: widget.onOpenQuickCapture,
-            ),
-          if (widget.onOpenMore != null)
-            DaywellIconButton(
-              icon: Icons.tune_rounded,
-              tooltip: 'More & Settings',
-              semanticLabel: 'Open More and Settings',
-              onPressed: widget.onOpenMore,
-            ),
-        ],
-        bottom: financeState.isSetupCompleted
-            ? TabBar(
-                controller: _tabController,
-                isScrollable:
-                    MediaQuery.sizeOf(context).width < 460 || textScale > 1.2,
-                tabs: const [
-                  Tab(text: 'Overview'),
-                  Tab(text: 'Transactions'),
-                  Tab(text: 'Accounts'),
-                  Tab(text: 'Reports'),
-                  Tab(text: 'More'),
-                ],
-              )
-            : null,
-      ),
-      body: DaywellContentState(
-        status: status,
-        loadingLabel: 'Loading double-entry ledger...',
-        contentBuilder: (ctx) {
-          if (!financeState.isSetupCompleted) {
-            return FinanceSetupWizard(
-              key: _setupWizardKey,
-              controller: ctrl,
-            );
-          }
+    final activeDestination = _destinationHistory.current;
+    final showLegacyArchive = financeState.hasLegacyNonEtbRecords ||
+        activeDestination == FinanceDestination.legacyArchive;
+    final counts = <FinanceDestination, int>{
+      FinanceDestination.smsDrafts: financeState.pendingSmsDraftCount,
+      FinanceDestination.billsCommitments:
+          financeState.pendingCommitments.length,
+      if (showLegacyArchive)
+        FinanceDestination.legacyArchive: financeState.legacyNonEtbEntryCount,
+    };
 
-          return Column(
-            children: [
-              if (financeState.errorMessage != null)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(
-                    SharedDesignTokens.spacingMd,
-                    SharedDesignTokens.spacingSm,
-                    SharedDesignTokens.spacingMd,
-                    0,
+    Widget buildNavPanel({
+      required bool showCloseButton,
+      required bool closeOnSelect,
+    }) {
+      return FinanceWorkspaceNavPanel(
+        selectedDestination: activeDestination,
+        counts: counts,
+        showLegacyArchive: showLegacyArchive,
+        showCloseButton: showCloseButton,
+        onClose: showCloseButton
+            ? () => _scaffoldKey.currentState?.closeDrawer()
+            : null,
+        onDestinationSelected: (destination) => _selectDestination(
+          destination,
+          closeDrawer: closeOnSelect,
+        ),
+      );
+    }
+
+    return LayoutBuilder(
+      builder: (context, viewportConstraints) {
+        final double viewportWidth = viewportConstraints.maxWidth;
+        final bool isWideLayout =
+            viewportWidth >= SharedDesignTokens.breakpointExpanded;
+        final bool isSidebarCollapsed = _userSidebarCollapsedOverride ?? false;
+        final bool showInlineSidebar = financeState.isSetupCompleted &&
+            isWideLayout &&
+            !isSidebarCollapsed;
+
+        final bool canHandleStandaloneBack = widget.shellController == null &&
+            financeState.isSetupCompleted &&
+            (_destinationHistory.canPop ||
+                (_scaffoldKey.currentState?.isDrawerOpen ?? false));
+
+        final Widget scaffold = Scaffold(
+          key: _scaffoldKey,
+          drawer: financeState.isSetupCompleted && !isWideLayout
+              ? Drawer(
+                  width: (viewportWidth * 0.82).clamp(248.0, 304.0).toDouble(),
+                  child: buildNavPanel(
+                    showCloseButton: true,
+                    closeOnSelect: true,
                   ),
-                  child: DaywellStatusBanner(
-                    title: 'Finance Action Error',
-                    message: financeState.errorMessage!,
-                    tone: DaywellStatusTone.error,
-                    actionLabel: 'Reload',
-                    onActionPressed: ctrl.loadAll,
+                )
+              : null,
+          appBar: AppBar(
+            toolbarHeight: adaptiveToolbarHeight,
+            automaticallyImplyLeading: false,
+            leading: financeState.isSetupCompleted
+                ? DaywellIconButton(
+                    key: FinanceView.navToggleButtonKey,
+                    icon: isWideLayout
+                        ? (showInlineSidebar
+                            ? Icons.menu_open_rounded
+                            : Icons.menu_rounded)
+                        : Icons.menu_rounded,
+                    tooltip: isWideLayout
+                        ? (showInlineSidebar
+                            ? 'Collapse sidebar'
+                            : 'Expand sidebar')
+                        : 'Open workspace navigation',
+                    semanticLabel: isWideLayout
+                        ? (showInlineSidebar
+                            ? 'Collapse Finance workspace sidebar'
+                            : 'Expand Finance workspace sidebar')
+                        : 'Open Finance workspace navigation',
+                    onPressed: () {
+                      if (isWideLayout) {
+                        setState(() {
+                          _userSidebarCollapsedOverride = !isSidebarCollapsed;
+                        });
+                      } else {
+                        _scaffoldKey.currentState?.openDrawer();
+                      }
+                    },
+                  )
+                : null,
+            title: financeState.isSetupCompleted
+                ? Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'DAYWELL / FINANCE',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: DaywellTypography.caption(
+                          color: semantic.textMuted,
+                        ).copyWith(
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 1.2,
+                        ),
+                      ),
+                      Text(
+                        _titleForDestination(activeDestination),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: textTheme.titleLarge?.copyWith(
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ],
+                  )
+                : Text(
+                    'Finance',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: textTheme.titleLarge?.copyWith(
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+            actions: [
+              if (financeState.isSetupCompleted)
+                Padding(
+                  padding: const EdgeInsets.only(
+                    right: SharedDesignTokens.spacingSm,
+                  ),
+                  child: DaywellButton(
+                    key: FinanceView.recordButtonKey,
+                    label: '+ Record',
+                    size: DaywellButtonSize.compact,
+                    onPressed: () => FinanceComposerSheet.show(
+                      context,
+                      controller: ctrl,
+                    ),
                   ),
                 ),
-              Expanded(
-                child: TabBarView(
-                  controller: _tabController,
-                  children: [
-                    FinanceOverviewTab(
-                      controller: ctrl,
-                      onOpenTransactions: () => _tabController.animateTo(1),
-                      onOpenAccounts: () => _tabController.animateTo(2),
-                      onOpenReports: () => _tabController.animateTo(3),
-                      onOpenMoreTab: () => _tabController.animateTo(4),
-                      onOpenPlan: () => _openPlanningScreen(ctx, ctrl),
+              if (widget.onOpenQuickCapture != null)
+                DaywellIconButton(
+                  key: FinanceView.quickCaptureButtonKey,
+                  icon: Icons.flash_on_rounded,
+                  tooltip: 'Quick Capture',
+                  semanticLabel: 'Open Quick Capture',
+                  foregroundColor: colorScheme.primary,
+                  onPressed: widget.onOpenQuickCapture,
+                ),
+              if (widget.onOpenMore != null)
+                DaywellIconButton(
+                  key: FinanceView.moreSettingsButtonKey,
+                  icon: Icons.tune_rounded,
+                  tooltip: 'More & Settings',
+                  semanticLabel: 'Open More and Settings',
+                  onPressed: widget.onOpenMore,
+                ),
+            ],
+          ),
+          body: DaywellContentState(
+            status: status,
+            loadingLabel: 'Loading double-entry ledger...',
+            contentBuilder: (ctx) {
+              if (!financeState.isSetupCompleted) {
+                return FinanceSetupWizard(
+                  key: _setupWizardKey,
+                  controller: ctrl,
+                );
+              }
+
+              final Widget mainContent = Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (financeState.errorMessage != null)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(
+                        SharedDesignTokens.spacingMd,
+                        SharedDesignTokens.spacingSm,
+                        SharedDesignTokens.spacingMd,
+                        0,
+                      ),
+                      child: DaywellStatusBanner(
+                        title: 'Finance Action Error',
+                        message: financeState.errorMessage!,
+                        tone: DaywellStatusTone.error,
+                        actionLabel: 'Reload',
+                        onActionPressed: ctrl.loadAll,
+                      ),
                     ),
-                    FinanceTransactionsTab(
+                  Expanded(
+                    child: FinanceWorkspaceContentHost(
                       controller: ctrl,
+                      destination: activeDestination,
+                      onSelectDestination: _selectDestination,
                       dailyRhythmController:
                           widget.effectiveDailyRhythmController,
-                      requestedShowVoidedNonce: widget.requestedShowVoidedNonce,
+                      requestedShowVoidedNonce: _pendingShowVoidedNonce,
                     ),
-                    FinanceAccountsTab(
-                      controller: ctrl,
-                      onOpenTransactions: () => _tabController.animateTo(1),
-                      onOpenMoreReconciliation: () =>
-                          _tabController.animateTo(4),
+                  ),
+                ],
+              );
+
+              if (!showInlineSidebar) {
+                return mainContent;
+              }
+
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SizedBox(
+                    width: FinanceWorkspaceNavPanel.sidebarWidth,
+                    child: buildNavPanel(
+                      showCloseButton: false,
+                      closeOnSelect: false,
                     ),
-                    FinanceReportsTab(controller: ctrl),
-                    FinanceMoreTab(
-                      controller: ctrl,
-                      onOpenAccounts: () => _tabController.animateTo(2),
-                      onOpenReports: () => _tabController.animateTo(3),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          );
-        },
-      ),
+                  ),
+                  VerticalDivider(
+                    width: 1,
+                    thickness: 1,
+                    color: semantic.divider,
+                  ),
+                  Expanded(child: mainContent),
+                ],
+              );
+            },
+          ),
+        );
+
+        if (widget.shellController != null) {
+          return scaffold;
+        }
+        return PopScope<Object?>(
+          canPop: !canHandleStandaloneBack,
+          onPopInvokedWithResult: (bool didPop, Object? _) {
+            if (!didPop) {
+              unawaited(_handleModuleBack());
+            }
+          },
+          child: scaffold,
+        );
+      },
     );
   }
 }
