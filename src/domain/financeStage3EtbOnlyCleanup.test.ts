@@ -33,6 +33,8 @@ import { FinanceComposerModal } from '../components/finance/FinanceComposerModal
 import { FinanceOverviewTab } from '../components/finance/FinanceOverviewTab';
 import { FinanceTransactionsTab } from '../components/finance/FinanceTransactionsTab';
 import { FinanceReportsTab } from '../components/finance/FinanceReportsTab';
+import { FinanceSmsDraftsModal } from '../components/finance/FinanceSmsDraftsModal';
+import { FinanceSmsDraft } from './financeSms';
 
 function withMockBrowserStorage(
   fn: (store: Map<string, string>) => void
@@ -632,5 +634,72 @@ describe('Finance Stage 3 — ETB-Only Finance Cleanup (Web)', () => {
       moduleSource.includes('daywell_finance_legacy_non_etb_notice_dismissed_v1'),
       'DaywellFinanceModule must persist dismissible legacy non-ETB notice key'
     );
+  });
+
+  it('6. Stage 1C: FinanceSmsDraftsModal formats drafts in ETB unconditionally without (Unverified) fallbacks or multi-currency selectors', () => {
+    const accounts = makeMixedCurrencyAccounts().filter((a) => a.currencyCode === 'ETB');
+    const draftWithBlankCurrency: FinanceSmsDraft = {
+      id: 'draft-stage1c-1',
+      provider: 'cbe',
+      fingerprint: 'fp-stage1c-1',
+      suggestedType: 'expense',
+      direction: 'outgoing',
+      principalCents: 12500,
+      serviceFeeCents: 1000,
+      vatCents: 0,
+      otherChargesCents: 0,
+      totalAmountCents: 13500,
+      hasAmountMismatch: false,
+      currencyCode: '',
+      transactionDateIso: '2026-11-12',
+      receivedAtUtc: '2026-11-12T10:00:00Z',
+      confidence: 'high',
+      status: 'needs_review',
+      isNonLedgerNotice: false,
+      suggestedAccountId: 'acc-cbe',
+      suggestedCategoryId: 'cat-food',
+      rawSmsText: 'Debited ETB 125.00 + fee ETB 10.00 at Cafe',
+      createdAt: '2026-11-12T10:00:00Z',
+      updatedAt: '2026-11-12T10:00:00Z',
+    };
+
+    const html = renderToStaticMarkup(
+      React.createElement(FinanceSmsDraftsModal, {
+        isOpen: true,
+        drafts: [draftWithBlankCurrency],
+        accounts,
+        categories: DEFAULT_EXPENSE_CATEGORIES,
+        onClose: () => {},
+        onImportMessages: () => ({
+          importedCount: 0,
+          unrecognizedCount: 0,
+          duplicateCount: 0,
+          ignoredCount: 0,
+          importedDrafts: [],
+          duplicateMatches: [],
+          ignoredReasons: [],
+        }),
+        onUpdateDraftReview: () => ({ ok: true }),
+        onDismissDraft: () => ({ ok: true }),
+        onApproveDraft: () => ({ ok: true }),
+      })
+    );
+
+    assert.ok(html.includes('125.00 ETB'));
+    assert.ok(html.includes('10.00 ETB'));
+    assert.ok(html.includes('135.00 ETB'));
+    assert.ok(!html.includes('(Unverified)'));
+    assert.ok(!html.includes('Currency'));
+
+    for (const rel of [
+      'src/components/finance/FinanceSmsDraftsModal.tsx',
+      'src/components/finance/FinanceComposerModal.tsx',
+    ]) {
+      const src = fs.readFileSync(path.join(process.cwd(), rel), 'utf8');
+      assert.ok(
+        !src.includes('formatCurrencyCents'),
+        `${rel} should use formatBirr directly rather than formatCurrencyCents`
+      );
+    }
   });
 });

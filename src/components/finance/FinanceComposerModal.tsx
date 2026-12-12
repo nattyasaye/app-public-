@@ -3,11 +3,11 @@ import { ChevronDown, ChevronRight, X } from 'lucide-react';
 import {
   Account,
   findCategoryByIdOrAlias,
-  formatCurrencyCents,
   isActiveVerifiedEtbAccount,
   Party,
   TransactionCategory,
 } from '../../domain/financeV7Engine';
+import { formatBirr } from '../../domain/financialEngine';
 import { DEFAULT_EXPENSE_CATEGORIES } from '../../domain/doubleEntryFinance';
 import { SHARED_DESIGN_TOKENS } from '../../domain/sharedFoundation';
 import { CalendarDate } from '../../domain/date';
@@ -566,12 +566,10 @@ export function FinanceComposerModal({
               <div className="px-3 py-2 rounded-[var(--dw-radius-sm)] bg-[var(--dw-surface-subtle)] border border-[var(--dw-border)] text-xs text-[var(--dw-text-secondary)] flex flex-wrap items-center justify-between gap-2">
                 <span>
                   {kind === 'transfer' ? 'Transfer' : 'Principal'}{' '}
-                  {formatCurrencyCents(principalCents, 'ETB')} + Fee{' '}
-                  {formatCurrencyCents(parsedFeeCents, 'ETB')}
+                  {formatBirr(principalCents)} + Fee {formatBirr(parsedFeeCents)}
                 </span>
                 <span className="font-semibold font-mono tabular-nums text-[var(--dw-text-primary)]">
-                  Total deduction:{' '}
-                  {formatCurrencyCents(principalCents + parsedFeeCents, 'ETB')}
+                  Total deduction: {formatBirr(principalCents + parsedFeeCents)}
                 </span>
               </div>
             );

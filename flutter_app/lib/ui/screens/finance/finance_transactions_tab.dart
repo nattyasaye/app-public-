@@ -96,6 +96,12 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
       _activeAccountFilter != 'all' ||
       _activeDatePresetFilter != 'all' ||
       _activeSearchQuery.trim().isNotEmpty;
+  bool get _hasActiveSecondaryFilter =>
+      _activeTypeFilter == 'split' ||
+      _activeTypeFilter == 'debt' ||
+      _activeTypeFilter == 'settlement' ||
+      _activeAccountFilter != 'all' ||
+      _activeDatePresetFilter != 'all';
 
   void _openSmsDrafts(BuildContext context) {
     if (widget.onOpenSmsDrafts != null) {
@@ -173,6 +179,8 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
     if (widget.viewMode == FinanceTransactionsViewMode.all &&
         widget.requestedShowVoidedNonce != null) {
       _showVoided = true;
+      _showMoreFilters = true;
+    } else if (_hasActiveSecondaryFilter) {
       _showMoreFilters = true;
     }
   }
@@ -274,14 +282,6 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
       FinanceTransactionsViewMode.legacyOnly =>
         '${legacyFiltered.length} legacy entries',
     };
-    final isMoreFiltersExpanded = _showMoreFilters ||
-        _activeTypeFilter == 'split' ||
-        _activeTypeFilter == 'debt' ||
-        _activeTypeFilter == 'settlement' ||
-        _activeAccountFilter != 'all' ||
-        _activeDatePresetFilter != 'all' ||
-        (isAllMode && _showVoided);
-
     return Column(
       children: [
         DaywellSearchFilterBar(
@@ -327,10 +327,10 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
               label: Text(
                 _showMoreFilters ? 'Less Filters' : 'More Filters',
               ),
-              selected: isMoreFiltersExpanded,
+              selected: _showMoreFilters,
               onSelected: (val) => setState(() => _showMoreFilters = val),
             ),
-            if (isMoreFiltersExpanded) ...[
+            if (_showMoreFilters) ...[
               _compactTypeChip('split', 'Split'),
               _compactTypeChip('debt', 'Debt'),
               _compactTypeChip('settlement', 'Settlement'),
@@ -944,6 +944,12 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
                 classification.touchedCurrencies.first != 'UNVERIFIED'
             ? classification.touchedCurrencies.first
             : null);
+    String formatEntryAmount(int cents) => classification.isEligibleEtb
+        ? FinanceUiFormatters.formatEtbCents(cents)
+        : FinanceUiFormatters.formatCurrencyCents(
+            cents,
+            currencyCode: displayCurrency,
+          );
     final String amountDisplay;
     if (isMixedMultiCurrency) {
       final legDisplays = postings
@@ -963,61 +969,36 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
           ? legDisplays.join(' / ')
           : 'Mixed (${classification.touchedCurrencies.join(' / ')})';
     } else {
-      final formatted = FinanceUiFormatters.formatCurrencyCents(
-        displayAmountCents,
-        currencyCode: displayCurrency,
-      );
+      final formatted = formatEntryAmount(displayAmountCents);
       amountDisplay = '$signPrefix$formatted';
     }
     final showExpenseFeeDetail = expenseSummary.isDirectExpense &&
         expenseSummary.feeCents > 0 &&
         !isMixedMultiCurrency;
     final formattedExpenseFee = showExpenseFeeDetail
-        ? FinanceUiFormatters.formatCurrencyCents(
-            expenseSummary.feeCents,
-            currencyCode: displayCurrency,
-          )
+        ? formatEntryAmount(expenseSummary.feeCents)
         : null;
     final formattedExpensePrincipal = showExpenseFeeDetail
-        ? FinanceUiFormatters.formatCurrencyCents(
-            expenseSummary.principalCents,
-            currencyCode: displayCurrency,
-          )
+        ? formatEntryAmount(expenseSummary.principalCents)
         : null;
     final showTransferFeeDetail = transferSummary.isTransfer &&
         transferSummary.feeCents > 0 &&
         !isMixedMultiCurrency;
     final formattedTransferFee = showTransferFeeDetail
-        ? FinanceUiFormatters.formatCurrencyCents(
-            transferSummary.feeCents,
-            currencyCode: displayCurrency,
-          )
+        ? formatEntryAmount(transferSummary.feeCents)
         : null;
     final formattedTransferOutflow = showTransferFeeDetail
-        ? FinanceUiFormatters.formatCurrencyCents(
-            transferSummary.totalOutflowCents,
-            currencyCode: displayCurrency,
-          )
+        ? formatEntryAmount(transferSummary.totalOutflowCents)
         : null;
     final showReceivableFeeDetail =
         isReceivableWithFee && !isMixedMultiCurrency;
-    final formattedReceivableFee = showReceivableFeeDetail
-        ? FinanceUiFormatters.formatCurrencyCents(
-            receivableFeeCents,
-            currencyCode: displayCurrency,
-          )
-        : null;
+    final formattedReceivableFee =
+        showReceivableFeeDetail ? formatEntryAmount(receivableFeeCents) : null;
     final formattedReceivablePrincipal = showReceivableFeeDetail
-        ? FinanceUiFormatters.formatCurrencyCents(
-            receivablePrincipalCents,
-            currencyCode: displayCurrency,
-          )
+        ? formatEntryAmount(receivablePrincipalCents)
         : null;
     final formattedReceivableOutflow = showReceivableFeeDetail
-        ? FinanceUiFormatters.formatCurrencyCents(
-            receivablePrincipalCents + receivableFeeCents,
-            currencyCode: displayCurrency,
-          )
+        ? formatEntryAmount(receivablePrincipalCents + receivableFeeCents)
         : null;
 
     final dateObj = SharedDateFormatter.tryParseFlexibleToCalendarDate(
@@ -1587,10 +1568,15 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
                                   ),
                                 ),
                                 FinanceAmountText(
-                                  text: FinanceUiFormatters.formatCurrencyCents(
-                                    p.amountCents,
-                                    currencyCode: postingCurrency,
-                                  ),
+                                  text: classification.isEligibleEtb
+                                      ? FinanceUiFormatters.formatEtbCents(
+                                          p.amountCents,
+                                        )
+                                      : FinanceUiFormatters
+                                          .formatCurrencyCents(
+                                          p.amountCents,
+                                          currencyCode: postingCurrency,
+                                        ),
                                 ),
                               ],
                             ),

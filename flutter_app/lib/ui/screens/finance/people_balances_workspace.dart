@@ -238,7 +238,6 @@ class _PeopleBalancesWorkspaceState extends State<PeopleBalancesWorkspace> {
       if (normalized.isNotEmpty) {
         final haystack = <String>[
           d.description ?? '',
-          d.notes ?? '',
           d.sourceRef ?? '',
           d.sourceType ?? '',
           item.party?.name ?? '',
@@ -629,8 +628,9 @@ class _PeopleBalancesWorkspaceState extends State<PeopleBalancesWorkspace> {
         ),
         const SizedBox(height: SharedDesignTokens.spacingSm),
         DaywellSearchField(
+          key: const ValueKey<String>('pb_records_search_field'),
           controller: _searchController,
-          hintText: 'Search records by person, description, notes...',
+          hintText: 'Search records by person or description...',
           semanticLabel: 'Search balance records',
           onChanged: (value) => setState(() => _searchQuery = value),
           onCleared: () => setState(() => _searchQuery = ''),

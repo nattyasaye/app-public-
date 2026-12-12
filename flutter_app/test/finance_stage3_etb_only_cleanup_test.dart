@@ -436,6 +436,7 @@ void main() {
           'lib/ui/screens/finance/finance_reports_tab.dart',
           'lib/ui/screens/finance/finance_composer_sheet.dart',
           'lib/ui/screens/finance/finance_setup_wizard.dart',
+          'lib/ui/screens/finance/people_balances_sheets.dart',
           'lib/ui/screens/dashboard_view.dart',
           'lib/ui/widgets/quick_capture_dialog.dart',
         ];
@@ -447,6 +448,7 @@ void main() {
           'All Currency Statuses',
           'Non-ETB Accounts Excluded',
           'ETB Currency Isolation Summary',
+          'Currency: ETB (Opening Balance)',
         ];
         for (final rel in uiFiles) {
           final src = File(rel).readAsStringSync();

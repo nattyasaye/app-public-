@@ -1143,7 +1143,7 @@ class _FinanceComposerSheetState extends State<FinanceComposerSheet> {
                       DropdownMenuItem(
                         value: a.id,
                         child: Text(
-                          '${a.name}${a.subType.isSavingsVault ? ' [Vault]' : ''} (${FinanceUiFormatters.formatCurrencyCents(state.getAccountBalanceCents(a), currencyCode: a.currencyCode)})',
+                          '${a.name}${a.subType.isSavingsVault ? ' [Vault]' : ''} (${FinanceUiFormatters.formatEtbCents(state.getAccountBalanceCents(a))})',
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
@@ -1182,7 +1182,7 @@ class _FinanceComposerSheetState extends State<FinanceComposerSheet> {
                           DropdownMenuItem(
                             value: a.id,
                             child: Text(
-                              '${a.name}${a.subType.isSavingsVault ? ' [Vault]' : ''} (${FinanceUiFormatters.formatCurrencyCents(state.getAccountBalanceCents(a), currencyCode: a.currencyCode)})',
+                              '${a.name}${a.subType.isSavingsVault ? ' [Vault]' : ''} (${FinanceUiFormatters.formatEtbCents(state.getAccountBalanceCents(a))})',
                               overflow: TextOverflow.ellipsis,
                             ),
                           ),

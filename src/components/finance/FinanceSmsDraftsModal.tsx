@@ -17,11 +17,11 @@ import {
 } from 'lucide-react';
 import {
   Account,
-  formatCurrencyCents,
   getAccountSubType,
   isActiveVerifiedEtbAccount,
   TransactionCategory,
 } from '../../domain/financeV7Engine';
+import { formatBirr } from '../../domain/financialEngine';
 import {
   DEFAULT_EXPENSE_CATEGORIES,
   JournalEntry,
@@ -927,19 +927,19 @@ export function FinanceSmsDraftsModal({
       const otherLabel = SMS_PROVIDER_LABELS[options.counterpart.provider];
       setActionBanner({
         tone: 'success',
-        message: `Transfer saved (${formatCurrencyCents(feeRes.principalCents, draft.currencyCode)}). Matching ${otherLabel} alert is still in Inbox.`,
+        message: `Transfer saved (${formatBirr(feeRes.principalCents)}). Matching ${otherLabel} alert is still in Inbox.`,
         counterpartIgnoreDraftId: options.counterpart.id,
         counterpartIgnoreLabel: `Ignore ${otherLabel} alert`,
       });
     } else if (isSplitApproval && splitAllocations && splitAllocations.length > 1) {
       setActionBanner({
         tone: 'success',
-        message: `Saved ${splitAllocations.length} ${providerLabel} transactions (${formatCurrencyCents(feeRes.totalOutflowCents, draft.currencyCode)}).`,
+        message: `Saved ${splitAllocations.length} ${providerLabel} transactions (${formatBirr(feeRes.totalOutflowCents)}).`,
       });
     } else {
       setActionBanner({
         tone: 'success',
-        message: `Saved ${providerLabel} ${typeText} (${formatCurrencyCents(feeRes.principalCents, draft.currencyCode)}).`,
+        message: `Saved ${providerLabel} ${typeText} (${formatBirr(feeRes.principalCents)}).`,
       });
     }
   };
@@ -994,7 +994,7 @@ export function FinanceSmsDraftsModal({
             <div>
               Principal:{' '}
               <span className="font-mono font-semibold tabular-nums text-[var(--dw-text-primary)]">
-                {formatCurrencyCents(effectivePrincipal, draft.currencyCode)}
+                {formatBirr(effectivePrincipal)}
               </span>
             </div>
             {(parsedFeesCents > 0 || effectiveFee > 0) && (
@@ -1003,7 +1003,7 @@ export function FinanceSmsDraftsModal({
                   ? 'Reviewed transfer fee: '
                   : 'Reported fees: '}
                 <span className="font-mono font-semibold tabular-nums text-[var(--dw-text-primary)]">
-                  {formatCurrencyCents(effectiveFee, draft.currencyCode)}
+                  {formatBirr(effectiveFee)}
                 </span>
               </div>
             )}
@@ -1012,13 +1012,11 @@ export function FinanceSmsDraftsModal({
                 Fee breakdown:{' '}
                 {[
                   draft.serviceFeeCents > 0
-                    ? `Service ${formatCurrencyCents(draft.serviceFeeCents, draft.currencyCode)}`
+                    ? `Service ${formatBirr(draft.serviceFeeCents)}`
                     : null,
-                  draft.vatCents > 0
-                    ? `VAT ${formatCurrencyCents(draft.vatCents, draft.currencyCode)}`
-                    : null,
+                  draft.vatCents > 0 ? `VAT ${formatBirr(draft.vatCents)}` : null,
                   draft.otherChargesCents > 0
-                    ? `Other ${formatCurrencyCents(draft.otherChargesCents, draft.currencyCode)}`
+                    ? `Other ${formatBirr(draft.otherChargesCents)}`
                     : null,
                 ]
                   .filter(Boolean)
@@ -1029,7 +1027,7 @@ export function FinanceSmsDraftsModal({
               <div>
                 SMS total:{' '}
                 <span className="font-mono font-semibold tabular-nums text-[var(--dw-text-primary)]">
-                  {formatCurrencyCents(draft.totalAmountCents, draft.currencyCode)}
+                  {formatBirr(draft.totalAmountCents)}
                 </span>
               </div>
             )}
@@ -1037,7 +1035,7 @@ export function FinanceSmsDraftsModal({
               <div>
                 SMS balance:{' '}
                 <span className="font-mono font-semibold tabular-nums text-[var(--dw-text-primary)]">
-                  {formatCurrencyCents(draft.reportedBalanceCents, draft.currencyCode)}
+                  {formatBirr(draft.reportedBalanceCents)}
                 </span>
               </div>
             )}
@@ -1101,14 +1099,14 @@ export function FinanceSmsDraftsModal({
         <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--dw-divider)] text-xs">
           <span className="font-semibold text-[var(--dw-text-primary)]">
             {workingEdit.finalType === 'income' ? 'Amount ' : 'Principal '}
-            {formatCurrencyCents(effectivePrincipal, draft.currencyCode)}
+            {formatBirr(effectivePrincipal)}
             {workingEdit.finalType !== 'income' &&
               feesCents > 0 &&
-              ` + ${formatCurrencyCents(feesCents, draft.currencyCode)} fee`}
+              ` + ${formatBirr(feesCents)} fee`}
           </span>
           {workingEdit.finalType !== 'income' && (
             <span className="font-mono tabular-nums text-[var(--dw-text-secondary)]">
-              Bank deduction {formatCurrencyCents(totalOutflowCents, draft.currencyCode)}
+              Bank deduction {formatBirr(totalOutflowCents)}
             </span>
           )}
         </div>
@@ -1386,7 +1384,7 @@ export function FinanceSmsDraftsModal({
                   className="mt-0.5"
                 />
                 <span>
-                  Fee included in SMS amount ({formatCurrencyCents(smsOriginalTotalCents, draft.currencyCode)})
+                  Fee included in SMS amount ({formatBirr(smsOriginalTotalCents)})
                 </span>
               </label>
             </div>
@@ -1454,19 +1452,19 @@ export function FinanceSmsDraftsModal({
             <div className="flex justify-between text-[var(--dw-text-secondary)]">
               <span>{workingEdit.finalType === 'transfer' ? 'Transfer amount' : 'Expense amount'}</span>
               <span className="font-mono tabular-nums text-[var(--dw-text-primary)]">
-                {formatCurrencyCents(effectivePrincipal, draft.currencyCode)}
+                {formatBirr(effectivePrincipal)}
               </span>
             </div>
             <div className="flex justify-between text-[var(--dw-text-secondary)]">
               <span>Transfer fee ({feeCatName})</span>
               <span className="font-mono tabular-nums text-[var(--dw-text-primary)]">
-                {formatCurrencyCents(feesCents, draft.currencyCode)}
+                {formatBirr(feesCents)}
               </span>
             </div>
             <div className="flex justify-between font-semibold border-t border-[var(--dw-divider)] pt-1 text-[var(--dw-text-primary)]">
               <span>Total bank deduction</span>
               <span className="font-mono tabular-nums">
-                {formatCurrencyCents(totalOutflowCents, draft.currencyCode)}
+                {formatBirr(totalOutflowCents)}
               </span>
             </div>
           </div>
@@ -1722,13 +1720,13 @@ export function FinanceSmsDraftsModal({
                 <div>
                   <div className="text-[var(--dw-text-muted)]">Total bank deduction</div>
                   <div className="font-mono font-semibold text-[var(--dw-text-primary)] tabular-nums">
-                    {formatCurrencyCents(totalOutflowCents, draft.currencyCode)}
+                    {formatBirr(totalOutflowCents)}
                   </div>
                 </div>
                 <div>
                   <div className="text-[var(--dw-text-muted)]">Allocated</div>
                   <div className="font-mono font-semibold text-[var(--dw-text-primary)] tabular-nums">
-                    {formatCurrencyCents(splitValidation?.allocatedCents ?? 0, draft.currencyCode)}
+                    {formatBirr(splitValidation?.allocatedCents ?? 0)}
                   </div>
                 </div>
                 <div>
@@ -1742,10 +1740,7 @@ export function FinanceSmsDraftsModal({
                         : 'text-[var(--dw-error)]'
                     }`}
                   >
-                    {formatCurrencyCents(
-                      Math.abs(splitValidation?.remainingCents ?? 0),
-                      draft.currencyCode
-                    )}
+                    {formatBirr(Math.abs(splitValidation?.remainingCents ?? 0))}
                   </div>
                 </div>
               </div>
@@ -1762,10 +1757,10 @@ export function FinanceSmsDraftsModal({
                       : 'warning';
                 const feeMessage =
                   assignedFeeIndices.length === 1
-                    ? `Transfer fee: ${formatCurrencyCents(feesCents, draft.currencyCode)} (personal bank fee) assigned to Portion ${assignedFeeIndices[0] + 1}.`
+                    ? `Transfer fee: ${formatBirr(feesCents)} (personal bank fee) assigned to Portion ${assignedFeeIndices[0] + 1}.`
                     : assignedFeeIndices.length > 1
-                      ? `Transfer fee: ${formatCurrencyCents(feesCents, draft.currencyCode)} — Select exactly one portion (currently ${assignedFeeIndices.length} selected).`
-                      : `Transfer fee: ${formatCurrencyCents(feesCents, draft.currencyCode)} (personal bank fee) — Select which single portion covers this fee before approving.`;
+                      ? `Transfer fee: ${formatBirr(feesCents)} — Select exactly one portion (currently ${assignedFeeIndices.length} selected).`
+                      : `Transfer fee: ${formatBirr(feesCents)} (personal bank fee) — Select which single portion covers this fee before approving.`;
                 return <DaywellStatusBanner tone={feeTone} message={feeMessage} />;
               })()}
 
@@ -1974,21 +1969,21 @@ export function FinanceSmsDraftsModal({
                               onChange={() => assignFeeToPortion(idx)}
                             />
                             <span>
-                              Assign transfer fee ({formatCurrencyCents(feesCents, draft.currencyCode)} personal fee) to this portion
+                              Assign transfer fee ({formatBirr(feesCents)} personal fee) to this portion
                             </span>
                           </label>
                           {effectiveFeeFlag && rowCents > 0 && netRowCents > 0 && (
                             <div className="text-[11px] text-[var(--dw-text-muted)] font-mono tabular-nums pl-5">
                               {row.type === 'receivable'
-                                ? `Friend owes ${formatCurrencyCents(netRowCents, draft.currencyCode)} + your personal fee ${formatCurrencyCents(feesCents, draft.currencyCode)} = ${formatCurrencyCents(rowCents, draft.currencyCode)}`
+                                ? `Friend owes ${formatBirr(netRowCents)} + your personal fee ${formatBirr(feesCents)} = ${formatBirr(rowCents)}`
                                 : row.type === 'transfer'
-                                  ? `Transfer ${formatCurrencyCents(netRowCents, draft.currencyCode)} + your personal fee ${formatCurrencyCents(feesCents, draft.currencyCode)} = ${formatCurrencyCents(rowCents, draft.currencyCode)}`
-                                  : `Purchase ${formatCurrencyCents(netRowCents, draft.currencyCode)} + fee ${formatCurrencyCents(feesCents, draft.currencyCode)} = ${formatCurrencyCents(rowCents, draft.currencyCode)}`}
+                                  ? `Transfer ${formatBirr(netRowCents)} + your personal fee ${formatBirr(feesCents)} = ${formatBirr(rowCents)}`
+                                  : `Purchase ${formatBirr(netRowCents)} + fee ${formatBirr(feesCents)} = ${formatBirr(rowCents)}`}
                             </div>
                           )}
                           {effectiveFeeFlag && rowCents > 0 && netRowCents <= 0 && (
                             <div className="text-[11px] text-[var(--dw-error)] pl-5">
-                              Portion amount must exceed {formatCurrencyCents(feesCents, draft.currencyCode)} fee.
+                              Portion amount must exceed {formatBirr(feesCents)} fee.
                             </div>
                           )}
                         </div>
@@ -2025,50 +2020,38 @@ export function FinanceSmsDraftsModal({
                 <div className="flex justify-between text-[var(--dw-text-secondary)]">
                   <span>Original bank deduction (SMS)</span>
                   <span className="font-mono tabular-nums">
-                    {formatCurrencyCents(smsOriginalTotalCents, draft.currencyCode)}
+                    {formatBirr(smsOriginalTotalCents)}
                   </span>
                 </div>
                 <div className="flex justify-between text-[var(--dw-text-secondary)]">
                   <span>Your personal purchases</span>
                   <span className="font-mono tabular-nums text-[var(--dw-text-primary)]">
-                    {formatCurrencyCents(
-                      splitValidation?.personalPrincipalCents ?? 0,
-                      draft.currencyCode
-                    )}
+                    {formatBirr(splitValidation?.personalPrincipalCents ?? 0)}
                   </span>
                 </div>
                 <div className="flex justify-between text-[var(--dw-text-secondary)]">
                   <span>Transfer fee — your expense ({feeCatName})</span>
                   <span className="font-mono tabular-nums text-[var(--dw-text-primary)]">
-                    {formatCurrencyCents(feesCents, draft.currencyCode)}
+                    {formatBirr(feesCents)}
                   </span>
                 </div>
                 <div className="flex justify-between font-semibold text-[var(--dw-text-primary)]">
                   <span>Total personal expense</span>
                   <span className="font-mono tabular-nums">
-                    {formatCurrencyCents(
-                      splitValidation?.totalPersonalExpenseCents ?? feesCents,
-                      draft.currencyCode
-                    )}
+                    {formatBirr(splitValidation?.totalPersonalExpenseCents ?? feesCents)}
                   </span>
                 </div>
                 <div className="flex justify-between text-[var(--dw-text-secondary)]">
                   <span>Friend receivables (zero fee added)</span>
                   <span className="font-mono tabular-nums text-[var(--dw-text-primary)]">
-                    {formatCurrencyCents(
-                      splitValidation?.receivablePrincipalCents ?? 0,
-                      draft.currencyCode
-                    )}
+                    {formatBirr(splitValidation?.receivablePrincipalCents ?? 0)}
                   </span>
                 </div>
                 {(splitValidation?.transferPrincipalCents ?? 0) > 0 && (
                   <div className="flex justify-between text-[var(--dw-text-secondary)]">
                     <span>Account transfers</span>
                     <span className="font-mono tabular-nums text-[var(--dw-text-primary)]">
-                      {formatCurrencyCents(
-                        splitValidation?.transferPrincipalCents ?? 0,
-                        draft.currencyCode
-                      )}
+                      {formatBirr(splitValidation?.transferPrincipalCents ?? 0)}
                     </span>
                   </div>
                 )}
@@ -2076,17 +2059,14 @@ export function FinanceSmsDraftsModal({
                   <div className="flex justify-between text-[var(--dw-error)]">
                     <span>{splitValidation.remainingCents < 0 ? 'Excess' : 'Remaining'}</span>
                     <span className="font-mono tabular-nums">
-                      {formatCurrencyCents(
-                        Math.abs(splitValidation.remainingCents),
-                        draft.currencyCode
-                      )}
+                      {formatBirr(Math.abs(splitValidation.remainingCents))}
                     </span>
                   </div>
                 )}
                 <div className="flex justify-between font-semibold border-t border-[var(--dw-divider)] pt-1 text-[var(--dw-text-primary)]">
                   <span>Total bank deduction</span>
                   <span className="font-mono tabular-nums">
-                    {formatCurrencyCents(totalOutflowCents, draft.currencyCode)}
+                    {formatBirr(totalOutflowCents)}
                   </span>
                 </div>
               </div>
@@ -2223,12 +2203,11 @@ export function FinanceSmsDraftsModal({
 
           <div className="text-right shrink-0">
             <div className="text-base font-bold font-mono tabular-nums text-[var(--dw-text-primary)]">
-              {formatCurrencyCents(effectivePrincipal, primary.currencyCode)}
+              {formatBirr(effectivePrincipal)}
             </div>
             {feesCents > 0 && (
               <div className="text-[11px] font-mono tabular-nums text-[var(--dw-text-muted)]">
-                + {formatCurrencyCents(feesCents, primary.currencyCode)} fee · Total{' '}
-                {formatCurrencyCents(totalDebitCents, primary.currencyCode)}
+                + {formatBirr(feesCents)} fee · Total {formatBirr(totalDebitCents)}
               </div>
             )}
           </div>
@@ -2434,14 +2413,11 @@ export function FinanceSmsDraftsModal({
 
           <div className="text-right shrink-0">
             <div className="text-base font-bold font-mono tabular-nums text-[var(--dw-text-primary)]">
-              {effectivePrincipal > 0
-                ? formatCurrencyCents(effectivePrincipal, draft.currencyCode)
-                : 'Notice'}
+              {effectivePrincipal > 0 ? formatBirr(effectivePrincipal) : 'Notice'}
             </div>
             {feesCents > 0 && (
               <div className="text-[11px] font-mono tabular-nums text-[var(--dw-text-muted)]">
-                + {formatCurrencyCents(feesCents, draft.currencyCode)} fee · Total{' '}
-                {formatCurrencyCents(totalReportedCents, draft.currencyCode)}
+                + {formatBirr(feesCents)} fee · Total {formatBirr(totalReportedCents)}
               </div>
             )}
           </div>

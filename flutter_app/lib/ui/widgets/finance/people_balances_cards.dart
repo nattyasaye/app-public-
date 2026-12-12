@@ -95,9 +95,7 @@ class PeopleBalancesUiHelpers {
     if (item.isExcludedHistoricalOrNonEtb) return DaywellStatusTone.warning;
     switch (item.debt.status) {
       case DebtStatus.active:
-        return item.isOverdue
-            ? DaywellStatusTone.error
-            : DaywellStatusTone.info;
+        return DaywellStatusTone.info;
       case DebtStatus.settled:
         return DaywellStatusTone.success;
       case DebtStatus.writtenOff:
@@ -187,9 +185,7 @@ class PeopleBalancesOverviewView extends StatelessWidget {
                           '$totalActiveCount active ETB balance(s)'
                           '${totalOverdueCount > 0 ? ' · $totalOverdueCount overdue' : ''}',
                           style: textTheme.bodySmall?.copyWith(
-                            color: totalOverdueCount > 0
-                                ? semantic.error
-                                : semantic.textSecondary,
+                            color: semantic.textSecondary,
                           ),
                         ),
                       ],
@@ -492,7 +488,8 @@ class _BalanceMetricCard extends StatelessWidget {
             const SizedBox(height: SharedDesignTokens.spacingXs),
             DaywellStatusBadge(
               label: overdueText!,
-              tone: DaywellStatusTone.error,
+              tone: DaywellStatusTone.warning,
+              showIcon: false,
             ),
           ],
         ],
@@ -578,7 +575,7 @@ class PersonSummaryTile extends StatelessWidget {
                           if (summary.totalOverdueCount > 0)
                             DaywellStatusBadge(
                               label: '${summary.totalOverdueCount} overdue',
-                              tone: DaywellStatusTone.error,
+                              tone: DaywellStatusTone.warning,
                               showIcon: false,
                             ),
                         ],
@@ -815,7 +812,8 @@ class DebtTimelineCard extends StatelessWidget {
               if (item.isOverdue)
                 const DaywellStatusBadge(
                   label: 'Overdue',
-                  tone: DaywellStatusTone.error,
+                  tone: DaywellStatusTone.warning,
+                  showIcon: false,
                 ),
               if (debt.isUnassignedReceivable)
                 const DaywellStatusBadge(
@@ -855,9 +853,7 @@ class DebtTimelineCard extends StatelessWidget {
                 Text(
                   'Due: ${debt.dueDate}',
                   style: textTheme.bodySmall?.copyWith(
-                    color: item.isOverdue
-                        ? semantic.error
-                        : semantic.textSecondary,
+                    color: semantic.textSecondary,
                     fontWeight: item.isOverdue ? FontWeight.w600 : null,
                   ),
                 ),
@@ -870,17 +866,6 @@ class DebtTimelineCard extends StatelessWidget {
                 ),
             ],
           ),
-          if (debt.notes != null && debt.notes!.trim().isNotEmpty) ...[
-            const SizedBox(height: SharedDesignTokens.spacingXs),
-            Text(
-              debt.notes!,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: textTheme.bodySmall?.copyWith(
-                color: semantic.textMuted,
-              ),
-            ),
-          ],
           if (item.isExcludedHistoricalOrNonEtb &&
               item.currencyClassification?.reason != null) ...[
             const SizedBox(height: SharedDesignTokens.spacingXs),
@@ -1180,7 +1165,8 @@ class PersonDetailContent extends StatelessWidget {
                 DaywellStatusBadge(
                   label:
                       '${summary.totalOverdueCount} overdue (${FinanceUiFormatters.formatEtbCents(summary.totalOverdueCents)})',
-                  tone: DaywellStatusTone.error,
+                  tone: DaywellStatusTone.warning,
+                  showIcon: false,
                 ),
               ],
             ],

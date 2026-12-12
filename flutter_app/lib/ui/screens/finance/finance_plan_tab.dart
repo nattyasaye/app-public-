@@ -11,6 +11,8 @@ import '../../widgets/shared_ui_widgets.dart';
 import '../../widgets/finance/finance_shared_widgets.dart';
 import 'finance_formatters.dart';
 
+enum _BudgetMenuAction { edit, delete }
+
 enum _CommitmentMenuAction { linkAccount, edit, delete }
 
 enum _RecurringMenuAction { edit, delete }
@@ -305,9 +307,9 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
                 final limit = budget.limitCents <= 0 ? 1 : budget.limitCents;
                 final ratio = spent / limit;
                 final tone = ratio > 1.0
-                    ? DaywellStatusTone.error
+                    ? DaywellStatusTone.warning
                     : (ratio >= 0.8
-                        ? DaywellStatusTone.warning
+                        ? DaywellStatusTone.info
                         : DaywellStatusTone.success);
                 final catLabel = FinanceUiFormatters.formatCategoryBreadcrumb(
                   budget.categoryId,
@@ -339,33 +341,44 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
                                 showIcon: false,
                               ),
                             ),
-                          DaywellIconButton(
-                            icon: Icons.edit_outlined,
-                            tooltip: 'Edit budget',
-                            iconSize: DaywellIconSize.sm,
-                            onPressed: () => _openBudgetEditorSheet(
-                              context,
-                              existing: budget,
+                          FinanceOverflowMenuButton<_BudgetMenuAction>(
+                            key: ValueKey<String>(
+                              'plan_budget_more_${budget.id}',
                             ),
-                          ),
-                          DaywellIconButton(
-                            icon: Icons.delete_outline,
-                            tooltip: 'Delete budget',
-                            iconSize: DaywellIconSize.sm,
-                            isDestructive: true,
-                            onPressed: () async {
-                              final ok = await DaywellConfirmationDialog.show(
-                                context,
-                                title: 'Delete Budget?',
-                                message:
-                                    'Remove budget for "$catLabel" ($monthIso)?',
-                                confirmLabel: 'Delete',
-                                isDestructive: true,
-                              );
-                              if (ok) {
-                                await widget.controller.deleteBudget(budget.id);
+                            tooltip: 'Budget actions',
+                            onSelected: (action) async {
+                              switch (action) {
+                                case _BudgetMenuAction.edit:
+                                  await _openBudgetEditorSheet(
+                                    context,
+                                    existing: budget,
+                                  );
+                                case _BudgetMenuAction.delete:
+                                  final ok =
+                                      await DaywellConfirmationDialog.show(
+                                    context,
+                                    title: 'Delete Budget?',
+                                    message:
+                                        'Remove budget for "$catLabel" ($monthIso)?',
+                                    confirmLabel: 'Delete',
+                                    isDestructive: true,
+                                  );
+                                  if (ok) {
+                                    await widget.controller
+                                        .deleteBudget(budget.id);
+                                  }
                               }
                             },
+                            itemBuilder: (_) => const [
+                              PopupMenuItem<_BudgetMenuAction>(
+                                value: _BudgetMenuAction.edit,
+                                child: Text('Edit'),
+                              ),
+                              PopupMenuItem<_BudgetMenuAction>(
+                                value: _BudgetMenuAction.delete,
+                                child: Text('Delete'),
+                              ),
+                            ],
                           ),
                         ],
                       ),
@@ -381,9 +394,9 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
                         Padding(
                           padding: const EdgeInsets.only(top: 4),
                           child: Text(
-                            'Over budget by ${FinanceUiFormatters.formatEtbCents(spent - budget.limitCents)}',
+                            '${FinanceUiFormatters.formatEtbCents(spent - budget.limitCents)} over limit',
                             style: textTheme.labelSmall?.copyWith(
-                              color: semantic.error,
+                              color: semantic.warning,
                               fontWeight: FontWeight.w600,
                             ),
                           ),
@@ -441,13 +454,14 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
                 final tone = item.isPaid
                     ? DaywellStatusTone.success
                     : (isOverdue
-                        ? DaywellStatusTone.error
-                        : DaywellStatusTone.warning);
-                final amountLabel = FinanceUiFormatters.formatCurrencyCents(
-                  item.amountCents,
-                  currencyCode:
-                      cmRes.isEligibleEtb ? 'ETB' : cmRes.currencyCode,
-                );
+                        ? DaywellStatusTone.warning
+                        : DaywellStatusTone.info);
+                final amountLabel = cmRes.isEligibleEtb
+                    ? FinanceUiFormatters.formatEtbCents(item.amountCents)
+                    : FinanceUiFormatters.formatCurrencyCents(
+                        item.amountCents,
+                        currencyCode: cmRes.currencyCode,
+                      );
                 final canMarkPaid = !item.isPaid && cmRes.isEligibleEtb;
                 final canLinkAccount = !item.isPaid &&
                     cmRes.needsReview &&
@@ -750,10 +764,14 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
                           ),
                           const SizedBox(width: SharedDesignTokens.spacingSm),
                           FinanceAmountText(
-                            text: FinanceUiFormatters.formatCurrencyCents(
-                              rule.amountCents,
-                              currencyCode: displayCurrency,
-                            ),
+                            text: ruleEligibleEtb
+                                ? FinanceUiFormatters.formatEtbCents(
+                                    rule.amountCents,
+                                  )
+                                : FinanceUiFormatters.formatCurrencyCents(
+                                    rule.amountCents,
+                                    currencyCode: displayCurrency,
+                                  ),
                             color: !ruleEligibleEtb && !isExcludedForeign
                                 ? semantic.warning
                                 : null,
@@ -967,8 +985,9 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
                       DaywellProgressBar(
                         value: ratio,
                         label: '${(ratio * 100).round()}% saved',
-                        valueText:
-                            '${FinanceUiFormatters.formatCurrencyCents(allocatedDisplay, currencyCode: goalCurrency)} / ${FinanceUiFormatters.formatCurrencyCents(goal.targetCents, currencyCode: goalCurrency)}',
+                        valueText: (!isVaultGoal || isVaultEligibleEtb)
+                            ? '${FinanceUiFormatters.formatEtbCents(allocatedDisplay)} / ${FinanceUiFormatters.formatEtbCents(goal.targetCents)}'
+                            : '${FinanceUiFormatters.formatCurrencyCents(allocatedDisplay, currencyCode: goalCurrency)} / ${FinanceUiFormatters.formatCurrencyCents(goal.targetCents, currencyCode: goalCurrency)}',
                       ),
                       if (goal.targetDate != null)
                         Padding(

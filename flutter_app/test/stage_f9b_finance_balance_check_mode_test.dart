@@ -11,6 +11,7 @@ import 'package:personal_management_app/ui/screens/finance/finance_composer_shee
 import 'package:personal_management_app/ui/screens/finance/finance_formatters.dart';
 import 'package:personal_management_app/ui/screens/finance/finance_more_tab.dart';
 import 'package:personal_management_app/ui/screens/finance/finance_sms_drafts_sheet.dart';
+import 'package:personal_management_app/ui/widgets/finance/finance_shared_widgets.dart';
 
 import 'support/sqlite_test_helper.dart';
 
@@ -92,7 +93,7 @@ void main() {
         expect(find.textContaining('Categories ('), findsOneWidget);
         expect(find.text('Advanced Tools & Setup'), findsOneWidget);
 
-        // Collapsed initially when there are zero discrepancies.
+        expect(find.byType(FinanceCollapsibleCard), findsNWidgets(2));
         expect(find.textContaining(_kDisclaimerSnippet), findsNothing);
         expect(find.byIcon(Icons.expand_more), findsWidgets);
 
@@ -131,6 +132,7 @@ void main() {
         expect(find.text('BOA Savings 4321'), findsOneWidget);
 
         // No collapse chevron or header InkWell.
+        expect(find.byType(FinanceCollapsibleCard), findsNothing);
         expect(find.byIcon(Icons.expand_more), findsNothing);
         expect(find.byIcon(Icons.expand_less), findsNothing);
         expect(

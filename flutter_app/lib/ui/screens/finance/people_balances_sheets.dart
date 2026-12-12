@@ -256,7 +256,6 @@ class PeopleBalancesSheets {
     final amountCtrl = TextEditingController();
     final feeCtrl = TextEditingController();
     final descCtrl = TextEditingController();
-    final notesCtrl = TextEditingController();
     final newPartyNameCtrl = TextEditingController();
     final newPartyPhoneCtrl = TextEditingController();
     String feeCategoryId = SystemControlAccounts.feeCategoryId;
@@ -281,7 +280,6 @@ class PeopleBalancesSheets {
           amountCtrl,
           feeCtrl,
           descCtrl,
-          notesCtrl,
           newPartyNameCtrl,
           newPartyPhoneCtrl,
         ],
@@ -421,11 +419,6 @@ class PeopleBalancesSheets {
                         key: ValueKey<String>('pb_opening_mode_banner'),
                         message:
                             'Records an existing balance that predates today without creating a cash movement, income, or expense.',
-                        tone: DaywellStatusTone.info,
-                      ),
-                      const SizedBox(height: SharedDesignTokens.spacingCompact),
-                      const DaywellStatusBadge(
-                        label: 'Currency: ETB (Opening Balance)',
                         tone: DaywellStatusTone.info,
                       ),
                       const SizedBox(height: SharedDesignTokens.spacingCompact),
@@ -599,13 +592,6 @@ class PeopleBalancesSheets {
                         ),
                       ],
                     ],
-                    const SizedBox(height: SharedDesignTokens.spacingCompact),
-                    DaywellTextField(
-                      key: const ValueKey<String>('pb_notes_field'),
-                      controller: notesCtrl,
-                      label: 'Notes (optional)',
-                      maxLines: 2,
-                    ),
                     const SizedBox(height: SharedDesignTokens.spacingSm),
                     Wrap(
                       spacing: SharedDesignTokens.spacingSm,
@@ -785,9 +771,6 @@ class PeopleBalancesSheets {
                                 error = null;
                               });
 
-                              final cleanNotes = notesCtrl.text.trim().isEmpty
-                                  ? null
-                                  : notesCtrl.text.trim();
                               final effectiveDesc = rawDesc.isNotEmpty
                                   ? rawDesc
                                   : (isReceivable
@@ -808,7 +791,6 @@ class PeopleBalancesSheets {
                                     movementDate: movementDate,
                                     dueDate: dueDate,
                                     description: effectiveDesc,
-                                    notes: cleanNotes,
                                   );
                                 } else {
                                   savedDebt = await controller.borrowMoney(
@@ -822,7 +804,6 @@ class PeopleBalancesSheets {
                                     movementDate: movementDate,
                                     dueDate: dueDate,
                                     description: effectiveDesc,
-                                    notes: cleanNotes,
                                   );
                                 }
                               } else {
@@ -833,7 +814,6 @@ class PeopleBalancesSheets {
                                   date: date,
                                   dueDate: dueDate,
                                   description: effectiveDesc,
-                                  notes: cleanNotes,
                                   currencyCode: 'ETB',
                                 );
                               }
@@ -1068,7 +1048,7 @@ class PeopleBalancesSheets {
                           'pb_cash_settle_note_field',
                         ),
                         controller: noteCtrl,
-                        label: 'Optional Note',
+                        label: 'Description (optional)',
                         maxLines: 2,
                       ),
                       const SizedBox(height: SharedDesignTokens.spacingSm),
@@ -1338,7 +1318,7 @@ class PeopleBalancesSheets {
                     DaywellTextField(
                       key: const ValueKey<String>('pb_non_cash_note_field'),
                       controller: noteCtrl,
-                      label: 'Note (optional)',
+                      label: 'Description (optional)',
                       hintText: 'Reason or reference',
                       maxLines: 2,
                     ),
@@ -1432,8 +1412,8 @@ class PeopleBalancesSheets {
     return result ?? false;
   }
 
-  /// Edits debt metadata (`description`, `dueDate`, `notes`) safely via
-  /// `updateDebtMetadata`.
+  /// Edits debt metadata (`description`, `dueDate`) safely via
+  /// `updateDebtMetadata`, clearing any legacy debt `notes`.
   static Future<DebtModel?> showEditDebtMetadataSheet(
     BuildContext context, {
     required FinanceController controller,
@@ -1441,7 +1421,6 @@ class PeopleBalancesSheets {
   }) async {
     final debt = item.debt;
     final descCtrl = TextEditingController(text: debt.description ?? '');
-    final notesCtrl = TextEditingController(text: debt.notes ?? '');
     CalendarDate? dueDate = debt.dueDate != null
         ? SharedDateFormatter.tryParseFlexibleToCalendarDate(debt.dueDate)
         : null;
@@ -1453,7 +1432,7 @@ class PeopleBalancesSheets {
       isScrollControlled: true,
       useSafeArea: true,
       builder: (sheetCtx) => FinanceModalDisposeScope(
-        disposables: [descCtrl, notesCtrl],
+        disposables: [descCtrl],
         child: StatefulBuilder(
           builder: (ctx, setModalState) => Padding(
             padding: EdgeInsets.only(
@@ -1481,7 +1460,7 @@ class PeopleBalancesSheets {
                       const FinanceInfoButton(
                         title: 'Editing Balance Details',
                         message:
-                            'Updates description, due date, and notes without altering principal or accounting postings.',
+                            'Updates description and due date without altering principal or accounting postings.',
                       ),
                     ],
                   ),
@@ -1498,13 +1477,6 @@ class PeopleBalancesSheets {
                     controller: descCtrl,
                     label: 'Description',
                     isRequired: true,
-                  ),
-                  const SizedBox(height: SharedDesignTokens.spacingCompact),
-                  DaywellTextField(
-                    key: const ValueKey<String>('pb_edit_debt_notes_field'),
-                    controller: notesCtrl,
-                    label: 'Notes (optional)',
-                    maxLines: 3,
                   ),
                   const SizedBox(height: SharedDesignTokens.spacingSm),
                   Wrap(
@@ -1560,14 +1532,13 @@ class PeopleBalancesSheets {
                               isSaving = true;
                               error = null;
                             });
-                            final cleanNotes = notesCtrl.text.trim();
                             final updated = await controller.updateDebtMetadata(
                               debtId: debt.id,
                               description: cleanDesc,
                               dueDate: dueDate?.toIsoString(),
                               clearDueDate: dueDate == null,
-                              notes: cleanNotes.isEmpty ? null : cleanNotes,
-                              clearNotes: cleanNotes.isEmpty,
+                              notes: null,
+                              clearNotes: true,
                             );
                             final err = controller.state.errorMessage;
                             if (updated == null || err != null) {
@@ -2060,7 +2031,7 @@ class PeopleBalancesSheets {
                     DaywellStatusBanner(
                       message: item.currencyClassification?.reason ??
                           'Historical or non-ETB record. Kept read-only and excluded from ETB totals.',
-                      tone: DaywellStatusTone.warning,
+                      tone: DaywellStatusTone.info,
                     ),
                     const SizedBox(height: SharedDesignTokens.spacingCompact),
                   ],
@@ -2086,12 +2057,13 @@ class PeopleBalancesSheets {
                           label: 'Status',
                           value: statusLabel,
                         ),
-                        _SummaryLine(
-                          label: 'Currency',
-                          value: FinanceUiFormatters.currencyDisplayLabel(
-                            currencyCodeLabel,
+                        if (item.isExcludedHistoricalOrNonEtb)
+                          _SummaryLine(
+                            label: 'Currency',
+                            value: FinanceUiFormatters.currencyDisplayLabel(
+                              currencyCodeLabel,
+                            ),
                           ),
-                        ),
                         _SummaryLine(
                           label: 'Principal',
                           value: PeopleBalancesUiHelpers.formatDebtAmount(
@@ -2139,18 +2111,6 @@ class PeopleBalancesSheets {
                           _SummaryLine(
                             label: 'Origin Entry',
                             value: item.originEntry!.description,
-                          ),
-                        if (debt.notes != null && debt.notes!.trim().isNotEmpty)
-                          Padding(
-                            padding: const EdgeInsets.only(
-                              top: SharedDesignTokens.spacingXs,
-                            ),
-                            child: Text(
-                              'Notes: ${debt.notes!}',
-                              style: textTheme.bodySmall?.copyWith(
-                                color: semantic.textSecondary,
-                              ),
-                            ),
                           ),
                         if (item.writeOffEntry != null) ...[
                           const Divider(height: 16),

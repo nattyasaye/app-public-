@@ -7,7 +7,9 @@ import 'package:personal_management_app/core/date/shared_date.dart';
 import 'package:personal_management_app/core/theme/daywell_theme.dart';
 import 'package:personal_management_app/data/database/app_database.dart';
 import 'package:personal_management_app/data/repositories/finance_repository.dart';
+import 'package:personal_management_app/domain/finance/finance_models.dart';
 import 'package:personal_management_app/ui/screens/finance/finance_plan_tab.dart';
+import 'package:personal_management_app/ui/widgets/shared_ui_widgets.dart';
 
 import 'support/sqlite_test_helper.dart';
 
@@ -266,6 +268,97 @@ void main() {
         expect(widget.initialSection, FinancePlanTab.defaultSection);
         await tester.pumpWidget(_wrapPlan(widget));
         _expectSelectedSection(tester, 'all');
+      },
+    );
+
+    testWidgets(
+      '7. Monthly Category Budgets use standardized overflow Edit/Delete menu and calm over-limit status',
+      (WidgetTester tester) async {
+        _useTallViewport(tester);
+        final fixture = await _createFixture(tester);
+        final today = CalendarDate.today();
+        final monthIso =
+            '${today.year.toString().padLeft(4, '0')}-${today.month.toString().padLeft(2, '0')}';
+
+        await tester.runAsync(() async {
+          await fixture.controller.completeSetup([
+            AccountModel(
+              id: 'acc-plan-cash',
+              name: 'Cash',
+              type: AccountType.asset,
+              subType: AccountSubType.cash,
+              currencyCode: 'ETB',
+              openingBalanceCents: 200000,
+              openingBalanceDate: today.toIsoString(),
+            ),
+          ]);
+          final expenseCat = fixture.controller.state.activeCategories
+              .firstWhere((c) => c.type == 'expense');
+          await fixture.controller.upsertBudget(
+            BudgetModel(
+              id: 'budget-stage1b',
+              categoryId: expenseCat.id,
+              monthIso: monthIso,
+              limitCents: 10000,
+            ),
+          );
+          await fixture.controller.recordDirectExpense(
+            amountCents: 12500,
+            accountId: 'acc-plan-cash',
+            categoryId: expenseCat.id,
+            date: today,
+            description: 'Over-limit sample expense',
+          );
+        });
+
+        await tester.pumpWidget(
+          _wrapPlan(
+            FinancePlanTab(
+              controller: fixture.controller,
+              initialSection: 'budgets',
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Calm Finance: exceeded budget uses warning tone, not error tone.
+        final progressBar = tester.widget<DaywellProgressBar>(
+          find.byType(DaywellProgressBar).first,
+        );
+        expect(progressBar.tone, DaywellStatusTone.warning);
+        expect(find.textContaining('over limit'), findsOneWidget);
+
+        // Standardized overflow menu replaces raw Edit/Delete icon buttons.
+        expect(find.byTooltip('Edit budget'), findsNothing);
+        expect(find.byTooltip('Delete budget'), findsNothing);
+        final overflowBtn = find.byKey(
+          const ValueKey<String>('plan_budget_more_budget-stage1b'),
+        );
+        expect(overflowBtn, findsOneWidget);
+
+        // Edit via overflow menu opens Save Budget sheet.
+        await tester.tap(overflowBtn);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Edit'));
+        await tester.pumpAndSettle();
+        expect(find.text('Save Budget'), findsOneWidget);
+        Navigator.of(tester.element(find.text('Save Budget'))).pop();
+        await tester.pumpAndSettle();
+
+        // Delete via overflow menu opens confirmation dialog and deletes on confirm.
+        await tester.tap(overflowBtn);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Delete'));
+        await tester.pumpAndSettle();
+        expect(find.text('Delete Budget?'), findsOneWidget);
+
+        await tester.tap(find.widgetWithText(DaywellButton, 'Delete'));
+        await tester.pump();
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)),
+        );
+        await tester.pumpAndSettle();
+        expect(fixture.controller.state.budgets, isEmpty);
       },
     );
   });

@@ -1270,132 +1270,133 @@ class _FinanceReportsTabState extends State<FinanceReportsTab> {
               spacing: SharedDesignTokens.spacingSm,
               runSpacing: SharedDesignTokens.spacingSm,
               children: [
-              _exportButton(
-                context,
-                label: 'Accounts CSV',
-                filename: 'daywell_accounts_$todayIso.csv',
-                builder: () => FinanceExportService.exportAccountsCsv(
-                  state.accounts,
-                  state.postings,
-                  entries: state.journalEntries,
+                _exportButton(
+                  context,
+                  label: 'Accounts CSV',
+                  filename: 'daywell_accounts_$todayIso.csv',
+                  builder: () => FinanceExportService.exportAccountsCsv(
+                    state.accounts,
+                    state.postings,
+                    entries: state.journalEntries,
+                  ),
                 ),
-              ),
-              _exportButton(
-                context,
-                label: 'Categories CSV',
-                filename: 'daywell_categories_$todayIso.csv',
-                builder: () =>
-                    FinanceExportService.exportCategoriesCsv(state.categories),
-              ),
-              _exportButton(
-                context,
-                label: 'Parties CSV',
-                filename: 'daywell_parties_$todayIso.csv',
-                builder: () =>
-                    FinanceExportService.exportPartiesCsv(state.parties),
-              ),
-              _exportButton(
-                context,
-                label: 'Journal Entries CSV',
-                filename: 'daywell_journal_entries_$todayIso.csv',
-                builder: () => FinanceExportService.exportJournalEntriesCsv(
-                  state.journalEntries,
-                  postings: state.postings,
-                  accounts: state.accounts,
-                  debts: state.debts,
-                  allocations: state.settlementAllocations,
+                _exportButton(
+                  context,
+                  label: 'Categories CSV',
+                  filename: 'daywell_categories_$todayIso.csv',
+                  builder: () => FinanceExportService.exportCategoriesCsv(
+                    state.categories,
+                  ),
                 ),
-              ),
-              _exportButton(
-                context,
-                label: 'Postings CSV',
-                filename: 'daywell_postings_$todayIso.csv',
-                builder: () =>
-                    FinanceExportService.exportPostingsCsv(state.postings),
-              ),
-              _exportButton(
-                context,
-                label: 'Debts CSV',
-                filename: 'daywell_debts_$todayIso.csv',
-                builder: () => FinanceExportService.exportDebtsCsv(
-                  state.debts,
-                  entries: state.journalEntries,
-                  postings: state.postings,
-                  accounts: state.accounts,
-                  allocations: state.settlementAllocations,
+                _exportButton(
+                  context,
+                  label: 'Parties CSV',
+                  filename: 'daywell_parties_$todayIso.csv',
+                  builder: () =>
+                      FinanceExportService.exportPartiesCsv(state.parties),
                 ),
-              ),
-              _exportButton(
-                context,
-                label: 'Settlement Allocations CSV',
-                filename: 'daywell_settlement_allocations_$todayIso.csv',
-                builder: () =>
-                    FinanceExportService.exportSettlementAllocationsCsv(
-                  state.settlementAllocations,
+                _exportButton(
+                  context,
+                  label: 'Journal Entries CSV',
+                  filename: 'daywell_journal_entries_$todayIso.csv',
+                  builder: () => FinanceExportService.exportJournalEntriesCsv(
+                    state.journalEntries,
+                    postings: state.postings,
+                    accounts: state.accounts,
+                    debts: state.debts,
+                    allocations: state.settlementAllocations,
+                  ),
                 ),
-              ),
-              _exportButton(
-                context,
-                label: 'Commitments CSV',
-                filename: 'daywell_commitments_$todayIso.csv',
-                builder: () => FinanceExportService.exportCommitmentsCsv(
-                  state.commitments,
-                  accounts: state.accounts,
-                  debts: state.debts,
-                  entries: state.journalEntries,
-                  postings: state.postings,
-                  allocations: state.settlementAllocations,
-                  recurringRules: state.recurringRules,
-                  settlements: state.commitmentSettlements,
+                _exportButton(
+                  context,
+                  label: 'Postings CSV',
+                  filename: 'daywell_postings_$todayIso.csv',
+                  builder: () =>
+                      FinanceExportService.exportPostingsCsv(state.postings),
                 ),
-              ),
-              _exportButton(
-                context,
-                label: 'Commitment Settlements CSV',
-                filename: 'daywell_commitment_settlements_$todayIso.csv',
-                builder: () =>
-                    FinanceExportService.exportCommitmentSettlementsCsv(
-                  state.commitmentSettlements,
+                _exportButton(
+                  context,
+                  label: 'Debts CSV',
+                  filename: 'daywell_debts_$todayIso.csv',
+                  builder: () => FinanceExportService.exportDebtsCsv(
+                    state.debts,
+                    entries: state.journalEntries,
+                    postings: state.postings,
+                    accounts: state.accounts,
+                    allocations: state.settlementAllocations,
+                  ),
                 ),
-              ),
-              _exportButton(
-                context,
-                label: 'Savings Goals CSV',
-                filename: 'daywell_savings_goals_$todayIso.csv',
-                builder: () => FinanceExportService.exportSavingsGoalsCsv(
-                  state.savingsGoals,
+                _exportButton(
+                  context,
+                  label: 'Settlement Allocations CSV',
+                  filename: 'daywell_settlement_allocations_$todayIso.csv',
+                  builder: () =>
+                      FinanceExportService.exportSettlementAllocationsCsv(
+                    state.settlementAllocations,
+                  ),
                 ),
-              ),
-              _exportButton(
-                context,
-                label: 'Budgets CSV',
-                filename: 'daywell_budgets_$todayIso.csv',
-                builder: () =>
-                    FinanceExportService.exportBudgetsCsv(state.budgets),
-              ),
-              _exportButton(
-                context,
-                label: 'Recurring Rules CSV',
-                filename: 'daywell_recurring_rules_$todayIso.csv',
-                builder: () => FinanceExportService.exportRecurringRulesCsv(
-                  state.recurringRules,
+                _exportButton(
+                  context,
+                  label: 'Commitments CSV',
+                  filename: 'daywell_commitments_$todayIso.csv',
+                  builder: () => FinanceExportService.exportCommitmentsCsv(
+                    state.commitments,
+                    accounts: state.accounts,
+                    debts: state.debts,
+                    entries: state.journalEntries,
+                    postings: state.postings,
+                    allocations: state.settlementAllocations,
+                    recurringRules: state.recurringRules,
+                    settlements: state.commitmentSettlements,
+                  ),
                 ),
-              ),
-              _exportButton(
-                context,
-                label: 'Transactions CSV',
-                filename: 'daywell_transactions_$todayIso.csv',
-                builder: () => FinanceExportService.exportTransactionsCsv(
-                  state.transactions,
-                  entries: state.journalEntries,
+                _exportButton(
+                  context,
+                  label: 'Commitment Settlements CSV',
+                  filename: 'daywell_commitment_settlements_$todayIso.csv',
+                  builder: () =>
+                      FinanceExportService.exportCommitmentSettlementsCsv(
+                    state.commitmentSettlements,
+                  ),
                 ),
-              ),
-            ],
+                _exportButton(
+                  context,
+                  label: 'Savings Goals CSV',
+                  filename: 'daywell_savings_goals_$todayIso.csv',
+                  builder: () => FinanceExportService.exportSavingsGoalsCsv(
+                    state.savingsGoals,
+                  ),
+                ),
+                _exportButton(
+                  context,
+                  label: 'Budgets CSV',
+                  filename: 'daywell_budgets_$todayIso.csv',
+                  builder: () =>
+                      FinanceExportService.exportBudgetsCsv(state.budgets),
+                ),
+                _exportButton(
+                  context,
+                  label: 'Recurring Rules CSV',
+                  filename: 'daywell_recurring_rules_$todayIso.csv',
+                  builder: () => FinanceExportService.exportRecurringRulesCsv(
+                    state.recurringRules,
+                  ),
+                ),
+                _exportButton(
+                  context,
+                  label: 'Transactions CSV',
+                  filename: 'daywell_transactions_$todayIso.csv',
+                  builder: () => FinanceExportService.exportTransactionsCsv(
+                    state.transactions,
+                    entries: state.journalEntries,
+                  ),
+                ),
+              ],
+            ),
           ),
-        ),
-      ],
-    ),
-  );
+        ],
+      ),
+    );
   }
 
   Future<void> _openFinanceOnlyImportDialog(BuildContext context) async {

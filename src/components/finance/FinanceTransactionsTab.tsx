@@ -36,6 +36,7 @@ import {
   summarizeTransferEntry,
   TransactionCategory,
 } from '../../domain/financeV7Engine';
+import { formatBirr } from '../../domain/financialEngine';
 import {
   collectUnambiguousHistoricalPostingNote,
   resolveDescriptionWithHistoricalNote,
@@ -291,6 +292,10 @@ export function FinanceTransactionsTab({
             : primaryUserPosting
               ? accountById.get(primaryUserPosting.accountId)?.currencyCode
               : '');
+    const formatEntryAmount = (cents: number): string =>
+      classification?.status === 'eligible_etb'
+        ? formatBirr(cents)
+        : formatCurrencyCents(cents, effectiveCurrency);
     const formattedAmount = isMixed
       ? nonSystemPostings.length > 0
         ? nonSystemPostings
@@ -299,7 +304,7 @@ export function FinanceTransactionsTab({
             )
             .join(' / ')
         : `${centsToInputText(maxAmount)} (${classification!.touchedCurrencies.join('/')})`
-      : formatCurrencyCents(maxAmount, effectiveCurrency);
+      : formatEntryAmount(maxAmount);
     const receivableDebits =
       entry.entryType === 'debt_issuance'
         ? list.filter(
@@ -344,13 +349,12 @@ export function FinanceTransactionsTab({
       : isReceivableWithFee
         ? receivablePrincipalCents + receivableFeeCents
         : maxAmount;
-    const formattedFee =
-      feeCents > 0 && !isMixed ? formatCurrencyCents(feeCents, effectiveCurrency) : undefined;
+    const formattedFee = feeCents > 0 && !isMixed ? formatEntryAmount(feeCents) : undefined;
     const formattedPrincipal =
-      feeCents > 0 && !isMixed ? formatCurrencyCents(principalCents, effectiveCurrency) : undefined;
+      feeCents > 0 && !isMixed ? formatEntryAmount(principalCents) : undefined;
     const formattedTotalOutflow =
       (transferSummary.isTransfer || isReceivableWithFee) && feeCents > 0 && !isMixed
-        ? formatCurrencyCents(totalOutflowCents, effectiveCurrency)
+        ? formatEntryAmount(totalOutflowCents)
         : undefined;
     return {
       amountCents: maxAmount,
@@ -1148,14 +1152,14 @@ export function FinanceTransactionsTab({
               {inspectExpenseSummary.isDirectExpense && inspectExpenseSummary.feeCents > 0 && (
                 <DaywellStatusBanner
                   tone="info"
-                  message={`Principal ${formatCurrencyCents(inspectExpenseSummary.principalCents, 'ETB')} + Fee ${formatCurrencyCents(inspectExpenseSummary.feeCents, 'ETB')} = Total deduction ${formatCurrencyCents(inspectExpenseSummary.totalOutflowCents, 'ETB')}.`}
+                  message={`Principal ${formatBirr(inspectExpenseSummary.principalCents)} + Fee ${formatBirr(inspectExpenseSummary.feeCents)} = Total deduction ${formatBirr(inspectExpenseSummary.totalOutflowCents)}.`}
                 />
               )}
               {inspectTransferSummary.isTransfer && inspectTransferSummary.feeCents > 0 && (
                 <DaywellStatusBanner
                   tone="info"
                   title="Transfer Fee Breakdown"
-                  message={`Destination credited ${formatCurrencyCents(inspectTransferSummary.principalCents, 'ETB')} + Fees ${formatCurrencyCents(inspectTransferSummary.feeCents, 'ETB')} = Source debited ${formatCurrencyCents(inspectTransferSummary.totalOutflowCents, 'ETB')}.${inspectTransferSummary.feeNote ? ` ${inspectTransferSummary.feeNote}.` : ''}`}
+                  message={`Destination credited ${formatBirr(inspectTransferSummary.principalCents)} + Fees ${formatBirr(inspectTransferSummary.feeCents)} = Source debited ${formatBirr(inspectTransferSummary.totalOutflowCents)}.${inspectTransferSummary.feeNote ? ` ${inspectTransferSummary.feeNote}.` : ''}`}
                 />
               )}
               {inspectInfo.isReceivableWithFee && inspectInfo.formattedPrincipal && inspectInfo.formattedFee && inspectInfo.formattedTotalOutflow && (
@@ -1168,7 +1172,7 @@ export function FinanceTransactionsTab({
               {refundSum.eligible && refundSum.refundedCents > 0 && (
                 <DaywellStatusBanner
                   tone="info"
-                  message={`Refunded so far: ${formatCurrencyCents(refundSum.refundedCents, 'ETB')} of ${formatCurrencyCents(refundSum.originalAmountCents, 'ETB')} principal (${formatCurrencyCents(refundSum.remainingRefundableCents, 'ETB')} remaining refundable${(refundSum.originalFeeCents || 0) > 0 ? `; excludes ${formatCurrencyCents(refundSum.originalFeeCents || 0, 'ETB')} fee` : ''}).`}
+                  message={`Refunded so far: ${formatBirr(refundSum.refundedCents)} of ${formatBirr(refundSum.originalAmountCents)} principal (${formatBirr(refundSum.remainingRefundableCents)} remaining refundable${(refundSum.originalFeeCents || 0) > 0 ? `; excludes ${formatBirr(refundSum.originalFeeCents || 0)} fee` : ''}).`}
                 />
               )}
 
@@ -1220,7 +1224,9 @@ export function FinanceTransactionsTab({
                             )}
                           </div>
                           <span className="font-mono tabular-nums font-semibold text-[var(--dw-text-primary)]">
-                            {formatCurrencyCents(p.amountCents, postingCur)}
+                            {isEligibleEtb
+                              ? formatBirr(p.amountCents)
+                              : formatCurrencyCents(p.amountCents, postingCur)}
                           </span>
                         </div>
                       );
@@ -1344,8 +1350,8 @@ export function FinanceTransactionsTab({
                   tone="info"
                   message={
                     (modalRefundSum.originalFeeCents || 0) > 0
-                      ? `Maximum normal refund is principal only: ${formatCurrencyCents(modalRefundSum.remainingRefundableCents, 'ETB')} remaining (original principal ${formatCurrencyCents(modalRefundSum.originalAmountCents, 'ETB')}; ${formatCurrencyCents(modalRefundSum.originalFeeCents || 0, 'ETB')} bank fee excluded).`
-                      : `Remaining refundable principal: ${formatCurrencyCents(modalRefundSum.remainingRefundableCents, 'ETB')} of ${formatCurrencyCents(modalRefundSum.originalAmountCents, 'ETB')}.`
+                      ? `Maximum normal refund is principal only: ${formatBirr(modalRefundSum.remainingRefundableCents)} remaining (original principal ${formatBirr(modalRefundSum.originalAmountCents)}; ${formatBirr(modalRefundSum.originalFeeCents || 0)} bank fee excluded).`
+                      : `Remaining refundable principal: ${formatBirr(modalRefundSum.remainingRefundableCents)} of ${formatBirr(modalRefundSum.originalAmountCents)}.`
                   }
                 />
               );

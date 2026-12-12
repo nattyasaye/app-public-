@@ -9,6 +9,7 @@ import 'package:personal_management_app/data/database/app_database.dart';
 import 'package:personal_management_app/data/repositories/finance_repository.dart';
 import 'package:personal_management_app/ui/screens/finance/people_balances_sheets.dart';
 import 'package:personal_management_app/ui/screens/finance/people_balances_workspace.dart';
+import 'package:personal_management_app/ui/widgets/shared_ui_widgets.dart';
 
 import 'support/sqlite_test_helper.dart';
 
@@ -475,6 +476,14 @@ void main() {
           find.text(PeopleBalancesSheets.feeHelperText),
           findsOneWidget,
         );
+        expect(
+          find.byKey(const ValueKey<String>('pb_notes_field')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const ValueKey<String>('pb_description_field')),
+          findsOneWidget,
+        );
         await tester.enterText(
           find.byKey(const ValueKey<String>('pb_principal_field')),
           '500',
@@ -526,6 +535,10 @@ void main() {
         );
         expect(
           find.byKey(const ValueKey<String>('pb_cash_account_field')),
+          findsNothing,
+        );
+        expect(
+          find.text('Currency: ETB (Opening Balance)'),
           findsNothing,
         );
 
@@ -592,6 +605,7 @@ void main() {
           find.text(PeopleBalancesSheets.feeHelperText),
           findsOneWidget,
         );
+        expect(find.text('Description (optional)'), findsOneWidget);
         await tester.enterText(
           find.byKey(const ValueKey<String>('pb_cash_settle_principal_field')),
           '400',
@@ -632,6 +646,7 @@ void main() {
           find.byKey(const ValueKey<String>('pb_cash_settle_account_field')),
           findsNothing,
         );
+        expect(find.text('Description (optional)'), findsOneWidget);
         await tester.enterText(
           find.byKey(const ValueKey<String>('pb_non_cash_principal_field')),
           '200',
@@ -659,13 +674,13 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(find.text('Edit Info'));
         await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey<String>('pb_edit_debt_notes_field')),
+          findsNothing,
+        );
         await tester.enterText(
           find.byKey(const ValueKey<String>('pb_edit_debt_desc_field')),
           'Renamed Business Advance',
-        );
-        await tester.enterText(
-          find.byKey(const ValueKey<String>('pb_edit_debt_notes_field')),
-          'Agreed invoice #42',
         );
         await _tapAndSettleAsyncAction(
           tester,
@@ -678,6 +693,8 @@ void main() {
               f.controller.state.errorMessage != null,
         );
 
+        debtNow = f.controller.state.debts.firstWhere((d) => d.id == debtId);
+        expect(debtNow.notes, isNull);
         expect(find.text('Renamed Business Advance'), findsOneWidget);
 
         // D. Open History & Void the Non-Cash Settlement -> outstanding returns to 60000
@@ -872,6 +889,110 @@ void main() {
           allocCountBefore,
         );
         expect(find.text('No unassigned receivables'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      '7. Stage 1B: Debt UI omits historical debt.notes, searches by description, clears notes on edit, keeps party.notes, and uses calm overdue tone',
+      (WidgetTester tester) async {
+        final f = await _createFixture(tester);
+        late final String partyId;
+        late final String debtId;
+        await tester.runAsync(() async {
+          final marta = await f.controller.createParty(
+            name: 'Marta Tadesse',
+            notes: 'Trusted supplier contact',
+          );
+          partyId = marta!.id;
+          final d = await f.controller.lendMoney(
+            partyId: partyId,
+            sourceAccountId: 'acc-cbe',
+            amountCents: 45000,
+            date: CalendarDate(year: 2026, month: 10, day: 1),
+            dueDate: CalendarDate(year: 2026, month: 10, day: 10),
+            description: 'Printshop equipment deposit',
+            notes: 'Historical secret note only',
+          );
+          debtId = d!.id;
+        });
+
+        await tester.pumpWidget(
+          _wrapWorkspace(tester, f.controller, size: const Size(1100, 860)),
+        );
+        await tester.pumpAndSettle();
+
+        // Calm Finance: overdue indicator badges use warning tone, not error.
+        final overdueBadges = tester.widgetList<DaywellStatusBadge>(
+          find.byWidgetPredicate(
+            (w) => w is DaywellStatusBadge && w.label.contains('overdue'),
+          ),
+        );
+        expect(overdueBadges, isNotEmpty);
+        for (final badge in overdueBadges) {
+          expect(badge.tone, DaywellStatusTone.warning);
+        }
+
+        // Open Person Detail: party.notes remains visible, debt.notes does not.
+        await tester.tap(
+          find.byKey(ValueKey<String>('pb_person_tile_$partyId')).first,
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Trusted supplier contact'), findsOneWidget);
+        expect(find.text('Printshop equipment deposit'), findsOneWidget);
+        expect(find.text('Historical secret note only'), findsNothing);
+
+        // History & Details also omits debt.notes and redundant ETB Currency row.
+        await tester.tap(find.byKey(ValueKey<String>('pb_debt_more_$debtId')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('History & Details'));
+        await tester.pumpAndSettle();
+        expect(find.textContaining('Historical secret note only'), findsNothing);
+        expect(find.text('Currency'), findsNothing);
+        await tester.tap(find.byTooltip('Close details'));
+        await tester.pumpAndSettle();
+
+        // All Records searches by description and does not match debt.notes.
+        await tester.tap(
+          find.byKey(const ValueKey<String>('pb_nav_allRecords')),
+        );
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const ValueKey<String>('pb_records_search_field')),
+          'Historical secret note',
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Printshop equipment deposit'), findsNothing);
+
+        await tester.enterText(
+          find.byKey(const ValueKey<String>('pb_records_search_field')),
+          'Printshop equipment',
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Printshop equipment deposit'), findsOneWidget);
+
+        // Edit Info preserves description and discards historical debt.notes.
+        await tester.tap(find.byKey(ValueKey<String>('pb_debt_more_$debtId')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Edit Info'));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey<String>('pb_edit_debt_notes_field')),
+          findsNothing,
+        );
+        await _tapAndSettleAsyncAction(
+          tester,
+          find.byKey(const ValueKey<String>('pb_edit_debt_save_btn')),
+          isDone: () =>
+              f.controller.state.debts
+                      .firstWhere((d) => d.id == debtId)
+                      .notes ==
+                  null ||
+              f.controller.state.errorMessage != null,
+        );
+        final edited =
+            f.controller.state.debts.firstWhere((d) => d.id == debtId);
+        expect(edited.description, 'Printshop equipment deposit');
+        expect(edited.notes, isNull);
       },
     );
   });
