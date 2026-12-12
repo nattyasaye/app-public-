@@ -154,9 +154,8 @@ class PeopleBalancesSheets {
                     const SizedBox(height: SharedDesignTokens.spacingMd),
                     DaywellButton(
                       key: const ValueKey<String>('pb_party_save_btn'),
-                      label: existing == null
-                          ? 'Create Person'
-                          : 'Save Changes',
+                      label:
+                          existing == null ? 'Create Person' : 'Save Changes',
                       fullWidth: true,
                       isLoading: isSaving,
                       onPressed: isSaving
@@ -556,9 +555,8 @@ class PeopleBalancesSheets {
                     DaywellTextField(
                       key: const ValueKey<String>('pb_description_field'),
                       controller: descCtrl,
-                      label: isCashMode
-                          ? 'Description'
-                          : 'Reason / Description',
+                      label:
+                          isCashMode ? 'Description' : 'Reason / Description',
                       hintText: isReceivable
                           ? (isCashMode
                               ? 'e.g. Lunch split or loan'
@@ -1185,8 +1183,8 @@ class PeopleBalancesSheets {
                                 }
                                 if (fee == null || fee < 0) {
                                   setModalState(
-                                    () => error =
-                                        'Enter valid non-negative fee.',
+                                    () =>
+                                        error = 'Enter valid non-negative fee.',
                                   );
                                   return;
                                 }
@@ -1834,9 +1832,8 @@ class PeopleBalancesSheets {
                 label: 'Cancel',
                 variant: DaywellButtonVariant.text,
                 size: DaywellButtonSize.compact,
-                onPressed: isSaving
-                    ? null
-                    : () => Navigator.of(dialogCtx).pop(false),
+                onPressed:
+                    isSaving ? null : () => Navigator.of(dialogCtx).pop(false),
               ),
               DaywellButton(
                 key: const ValueKey<String>('pb_write_off_confirm_btn'),
@@ -1912,9 +1909,8 @@ class PeopleBalancesSheets {
                 label: 'Cancel',
                 variant: DaywellButtonVariant.text,
                 size: DaywellButtonSize.compact,
-                onPressed: isSaving
-                    ? null
-                    : () => Navigator.of(dialogCtx).pop(false),
+                onPressed:
+                    isSaving ? null : () => Navigator.of(dialogCtx).pop(false),
               ),
               DaywellButton(
                 key: const ValueKey<String>(
