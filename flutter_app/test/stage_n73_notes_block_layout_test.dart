@@ -458,6 +458,8 @@ void main() {
         await tester.tap(find.text('Checklist Persistence Note'));
         await tester.pumpAndSettle();
 
+        expect(find.text('Edit text'), findsNothing);
+        expect(find.text('Finish editing'), findsNothing);
         expect(tester.testTextInput.isVisible, isFalse);
         await tester.tap(find.byTooltip('Mark item complete'));
         await tester.pump(const Duration(milliseconds: 700));
@@ -473,8 +475,12 @@ void main() {
         expect(summary.totalCount, equals(2));
         expect(summary.checkedCount, equals(2));
 
-        await tester.tap(find.text('Edit text'));
+        // Focusing body opens keyboard, dismissing it keeps it closed on checkbox tap
+        await tester.tap(
+          find.textContaining('Verify checkbox persistence', findRichText: true),
+        );
         await tester.pumpAndSettle();
+        expect(tester.testTextInput.isVisible, isTrue);
         tester.testTextInput.hide();
         await tester.pump();
         expect(tester.testTextInput.isVisible, isFalse);

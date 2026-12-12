@@ -218,9 +218,6 @@ void main() {
         // Full-screen route pushed with Back button
         expect(find.byType(BackButton), findsOneWidget);
 
-        await tester.tap(find.text('Edit text'));
-        await tester.pumpAndSettle();
-
         expect(find.byType(AppFlowyEditor), findsOneWidget);
         await _replaceAppFlowyBody(tester, 'Edited on narrow route');
 
@@ -272,9 +269,7 @@ void main() {
         expect(find.text('Select a note to read or edit'), findsNothing);
         expect(find.byIcon(Icons.arrow_right_rounded), findsOneWidget);
 
-        // Tap Edit text to edit body inline without waiting 600ms debounce, then tap same card -> draft preserved
-        await tester.tap(find.text('Edit text'));
-        await tester.pumpAndSettle();
+        // Edit body directly without waiting 600ms debounce, then tap same card -> draft preserved
         await _replaceAppFlowyBody(tester, 'Unsaved Alpha draft body');
 
         await tester.tap(find.text('Alpha Architecture').first);
@@ -333,8 +328,6 @@ void main() {
         await tester.pumpAndSettle();
 
         await tester.tap(find.text('Alpha Architecture'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Edit text'));
         await tester.pumpAndSettle();
 
         repo.failUpdates = true;
@@ -401,11 +394,25 @@ void main() {
         expect(find.text('Alpha Architecture'), findsOneWidget);
         expect(find.text('Beta Roadmap'), findsNothing);
 
-        // Select Alpha (opens directly in reading view) and follow [[Beta Roadmap]] internal link
+        // Select Alpha (opens directly editable) and follow [[Beta Roadmap]] internal link
         await tester.tap(find.text('Alpha Architecture'));
         await tester.pumpAndSettle();
 
-        await tester.tap(find.text('Beta Roadmap', findRichText: true).first);
+        final alphaEditorState = tester
+            .widget<AppFlowyEditor>(find.byType(AppFlowyEditor))
+            .editorState;
+        final linkNode = alphaEditorState.document.nodeAtPath(<int>[1])!;
+        final linkOffset =
+            linkNode.delta!.toPlainText().indexOf('Beta Roadmap') + 2;
+        final selectBeta = alphaEditorState.updateSelectionWithReason(
+          Selection.collapsed(Position(path: <int>[1], offset: linkOffset)),
+          reason: SelectionUpdateReason.uiEvent,
+        );
+        await tester.pump();
+        await selectBeta;
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('Open Beta Roadmap'));
+        await tester.tap(find.text('Open Beta Roadmap'));
         await tester.pumpAndSettle();
 
         // Beta opened in right detail pane without pushing route, and Reference filter persisted

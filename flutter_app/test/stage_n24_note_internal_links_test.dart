@@ -369,11 +369,11 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Open Daily Focus note and tap Edit text to edit body Markdown
+        // Open Daily Focus note directly in editable WYSIWYG mode
         await tester.tap(find.text('Daily Focus'));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Edit text'));
-        await tester.pumpAndSettle();
+        expect(find.text('Edit text'), findsNothing);
+        expect(find.text('Finish editing'), findsNothing);
 
         // Edit Daily Focus content to include missing link + ambiguous link + resolved link
         final dailyEditor = tester
@@ -394,19 +394,33 @@ void main() {
         await dailyEditor.apply(tx);
         await tester.pump();
 
-        // Finish editing — verify links render in reading layout with zero overflow
-        await tester.tap(find.text('Finish editing'));
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
         expect(find.byType(DaywellAppFlowyNoteEditor), findsOneWidget);
         expect(
           tester.widget<AppFlowyEditor>(find.byType(AppFlowyEditor)).editable,
-          isFalse,
+          isTrue,
         );
 
-        // Tap missing link: does not navigate or create a new note
+        final updatedNode = dailyEditor.document.nodeAtPath(<int>[0])!;
+        final updatedText = updatedNode.delta!.toPlainText();
+
+        // Select missing link and tap Open chip: does not navigate or create a note
         final countBefore = repo.store.length;
-        await tester.tap(find.text('Does Not Exist', findRichText: true));
+        final selectMissing = dailyEditor.updateSelectionWithReason(
+          Selection.collapsed(
+            Position(
+              path: <int>[0],
+              offset: updatedText.indexOf('Does Not Exist') + 2,
+            ),
+          ),
+          reason: SelectionUpdateReason.uiEvent,
+        );
+        await tester.pump();
+        await selectMissing;
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('Open Does Not Exist'));
+        await tester.tap(find.text('Open Does Not Exist'));
         await tester.pumpAndSettle();
         expect(repo.store.length, countBefore);
         ScaffoldMessenger.of(
@@ -414,16 +428,41 @@ void main() {
         ).clearSnackBars();
         await tester.pumpAndSettle();
 
-        // Tap ambiguous link: opens chooser dialog rather than picking silently
-        await tester.tap(find.text('Weekly Review (2)', findRichText: true));
+        // Select ambiguous link and tap Open chip: opens chooser dialog rather than picking silently
+        final selectAmbiguous = dailyEditor.updateSelectionWithReason(
+          Selection.collapsed(
+            Position(
+              path: <int>[0],
+              offset: updatedText.indexOf('Weekly Review') + 2,
+            ),
+          ),
+          reason: SelectionUpdateReason.uiEvent,
+        );
+        await tester.pump();
+        await selectAmbiguous;
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('Open Weekly Review'));
+        await tester.tap(find.text('Open Weekly Review'));
         await tester.pumpAndSettle();
         expect(find.text('Choose note for "Weekly Review"'), findsOneWidget);
         await tester.tap(find.text('Cancel'));
         await tester.pumpAndSettle();
 
-        // Tap resolved [[Project Roadmap]] link — flushes pending edit and opens Project Roadmap
-        await tester
-            .tap(find.text('Project Roadmap', findRichText: true).first);
+        // Select resolved [[Project Roadmap]] link and tap Open chip — flushes pending edit and opens Project Roadmap
+        final selectRoadmap = dailyEditor.updateSelectionWithReason(
+          Selection.collapsed(
+            Position(
+              path: <int>[0],
+              offset: updatedText.indexOf('Project Roadmap') + 2,
+            ),
+          ),
+          reason: SelectionUpdateReason.uiEvent,
+        );
+        await tester.pump();
+        await selectRoadmap;
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('Open Project Roadmap'));
+        await tester.tap(find.text('Open Project Roadmap'));
         await tester.pumpAndSettle();
         expect(
           NoteDocumentCodec.isCanonicalDocumentJson(
@@ -454,9 +493,7 @@ void main() {
           findsOneWidget,
         );
 
-        // Enter inline editing and verify consolidated Link note button opens picker when collapsed
-        await tester.tap(find.text('Edit text'));
-        await tester.pumpAndSettle();
+        // Verify consolidated Link note button opens picker immediately when collapsed
         final internalLinkButton = find.byTooltip('Link note');
         await tester.ensureVisible(internalLinkButton);
         await tester.pump();

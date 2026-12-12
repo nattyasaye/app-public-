@@ -91,18 +91,20 @@ describe('STAGE 5B — NOTES CONTINUOUS READING/EDITING & UI SIMPLIFICATION', ()
     );
     const flutterCombinedSrc = `${flutterSrc}\n${flutterEditorSurfaceSrc}`;
 
-    assert.ok(flutterCombinedSrc.includes('_isEditingBody'));
-    assert.ok(flutterCombinedSrc.includes('_enterBodyEditing'));
-    assert.ok(flutterCombinedSrc.includes('_exitBodyEditing'));
+    assert.equal(flutterCombinedSrc.includes('_isEditingBody'), false);
+    assert.equal(flutterCombinedSrc.includes('_enterBodyEditing'), false);
+    assert.equal(flutterCombinedSrc.includes('_exitBodyEditing'), false);
+    assert.ok(flutterCombinedSrc.includes('_dismissBodyFocusAndKeyboard'));
+    assert.ok(flutterCombinedSrc.includes('editable: true'));
     assert.ok(flutterCombinedSrc.includes('_editorScrollController'));
     assert.ok(flutterCombinedSrc.includes('_showOrganizePanel'));
     assert.ok(flutterCombinedSrc.includes("'Organize & link'"));
-    assert.ok(flutterCombinedSrc.includes("'Edit text'"));
-    assert.ok(flutterCombinedSrc.includes("'Finish editing'"));
+    assert.equal(flutterCombinedSrc.includes("'Edit text'"), false);
+    assert.equal(flutterCombinedSrc.includes("'Finish editing'"), false);
     assert.ok(flutterCombinedSrc.includes('Duration(milliseconds: 600)'));
     assert.ok(flutterCombinedSrc.includes("'Saving...'"));
     assert.ok(flutterCombinedSrc.includes("'Saved'"));
-    assert.ok(flutterUnifiedEditorSrc.includes('Nothing written yet. Tap Edit text to start writing.'));
+    assert.ok(flutterUnifiedEditorSrc.includes("this.emptyReadMessage = 'Nothing written yet.'"));
 
     // Zero hardcoded hex colors or Colors.* drift across Notes UI modules
     const webSrc = readRepoFile('src/components/DaywellNotesModule.tsx');

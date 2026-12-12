@@ -122,7 +122,7 @@ void main() {
   group('Stage N6.2 — Unified AppFlowy Notes Reading and Editing Experience',
       () {
     testWidgets(
-      '1. Non-empty note opens in read-only AppFlowy surface, transitions smoothly to editable and back while keeping title/metadata separate and scroll offset stable',
+      '1. Non-empty note opens directly in editable AppFlowy WYSIWYG surface while keeping title/metadata separate and scroll offset stable',
       (WidgetTester tester) async {
         final richDocJson = NoteDocumentCodec.fromMarkdown(
           [
@@ -190,15 +190,17 @@ void main() {
         await tester.tap(find.text('Unified Rich Note'));
         await tester.pumpAndSettle();
 
-        // Starts in unified read-only AppFlowyEditor
+        // Opens directly in unified editable AppFlowyEditor without mode-switch chrome
         expect(find.byType(DaywellAppFlowyNoteEditor), findsOneWidget);
         expect(find.byType(AppFlowyEditor), findsOneWidget);
-        final readEditor =
+        final directEditor =
             tester.widget<AppFlowyEditor>(find.byType(AppFlowyEditor));
-        expect(readEditor.editable, isFalse);
-        expect(find.text('Tap text to edit'), findsOneWidget);
-        expect(find.text('Edit text'), findsOneWidget);
-        expect(find.byTooltip('Bold'), findsNothing);
+        expect(directEditor.editable, isTrue);
+        expect(find.text('Tap text to edit'), findsNothing);
+        expect(find.text('Edit text'), findsNothing);
+        expect(find.text('Editing Rich Text'), findsNothing);
+        expect(find.text('Finish editing'), findsNothing);
+        expect(find.byTooltip('Bold'), findsOneWidget);
 
         // Title and tags sit outside AppFlowy document
         expect(
@@ -217,7 +219,7 @@ void main() {
         expect(
             find.textContaining('Cell 1', findRichText: true), findsOneWidget);
 
-        // Scroll down before entering editing
+        // Scroll offset remains stable with zero spurious writes
         final scrollable = tester.widget<SingleChildScrollView>(
           find
               .descendant(
@@ -229,32 +231,13 @@ void main() {
         scrollable.controller!.jumpTo(140);
         await tester.pump();
         expect(scrollable.controller!.offset, closeTo(140, 1));
-
-        // Tap Edit text -> transitions same surface to editable without discarding scroll
-        await tester.tap(find.text('Edit text'));
-        await tester.pumpAndSettle();
-        final editEditor =
-            tester.widget<AppFlowyEditor>(find.byType(AppFlowyEditor));
-        expect(editEditor.editable, isTrue);
-        expect(find.text('Editing Rich Text'), findsOneWidget);
-        expect(find.text('Finish editing'), findsOneWidget);
-        expect(find.byTooltip('Bold'), findsOneWidget);
-        expect(scrollable.controller!.offset, closeTo(140, 1));
-
-        // Finish editing returns cleanly to read-only state with zero spurious writes
-        await tester.tap(find.text('Finish editing'));
-        await tester.pumpAndSettle();
-        expect(
-          tester.widget<AppFlowyEditor>(find.byType(AppFlowyEditor)).editable,
-          isFalse,
-        );
         expect(repo.updateCalls, 0);
         expect(tester.takeException(), isNull);
       },
     );
 
     testWidgets(
-      '2. New blank note opens ready for writing and blank note switched to reading shows empty guidance tap-to-edit',
+      '2. New blank note opens directly editable in WYSIWYG mode without Finish editing chrome',
       (WidgetTester tester) async {
         final repo = _N62InMemoryNotesRepository();
         final controller = NotesController(repository: repo);
@@ -288,30 +271,19 @@ void main() {
           tester.widget<AppFlowyEditor>(find.byType(AppFlowyEditor)).editable,
           isTrue,
         );
-
-        // Exit editing on blank draft shows calm empty guidance
-        await tester.tap(find.text('Finish editing'));
-        await tester.pumpAndSettle();
+        expect(find.byTooltip('Bold'), findsOneWidget);
+        expect(find.text('Finish editing'), findsNothing);
+        expect(find.text('Edit text'), findsNothing);
         expect(
           find.text('Nothing written yet. Tap Edit text to start writing.'),
-          findsOneWidget,
-        );
-
-        // Tapping empty reading box enters editing again
-        await tester.tap(
-          find.text('Nothing written yet. Tap Edit text to start writing.'),
-        );
-        await tester.pumpAndSettle();
-        expect(
-          tester.widget<AppFlowyEditor>(find.byType(AppFlowyEditor)).editable,
-          isTrue,
+          findsNothing,
         );
         expect(tester.takeException(), isNull);
       },
     );
 
     testWidgets(
-      '3. Checklists toggle in reading mode without entering editing mode, preserve neighbors, and persist via serialized pipeline',
+      '3. Checklists toggle directly in WYSIWYG surface, preserve neighbors, and persist via serialized pipeline',
       (WidgetTester tester) async {
         final repo = _N62InMemoryNotesRepository();
         repo.seed(
@@ -341,17 +313,12 @@ void main() {
 
         expect(
           tester.widget<AppFlowyEditor>(find.byType(AppFlowyEditor)).editable,
-          isFalse,
+          isTrue,
         );
 
         await tester.tap(find.byTooltip('Mark item complete'));
         await tester.pump();
 
-        // Must stay in reading mode
-        expect(
-          tester.widget<AppFlowyEditor>(find.byType(AppFlowyEditor)).editable,
-          isFalse,
-        );
         expect(find.byTooltip('Mark item incomplete'), findsNWidgets(2));
 
         // Wait past 600ms autosave debounce
@@ -469,7 +436,25 @@ void main() {
         await tester.pumpAndSettle();
 
         // Missing link provides gentle notice without crashing or creating a note
-        await tester.tap(find.text('Missing Target', findRichText: true));
+        final editorState = tester
+            .widget<AppFlowyEditor>(find.byType(AppFlowyEditor))
+            .editorState;
+        final paragraphNode = editorState.document.nodeAtPath(<int>[0])!;
+        final paragraphText = paragraphNode.delta!.toPlainText();
+        final selectMissing = editorState.updateSelectionWithReason(
+          Selection.collapsed(
+            Position(
+              path: <int>[0],
+              offset: paragraphText.indexOf('Missing Target') + 2,
+            ),
+          ),
+          reason: SelectionUpdateReason.uiEvent,
+        );
+        await tester.pump();
+        await selectMissing;
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('Open Missing Target'));
+        await tester.tap(find.text('Open Missing Target'));
         await tester.pumpAndSettle();
         expect(find.text('No active note matches "Missing Target".'),
             findsOneWidget);
@@ -511,7 +496,20 @@ void main() {
         expect(copiedClipboardText, 'https://example.org/notes');
 
         // Navigate via resolved internal link
-        await tester.tap(find.text('Target Note', findRichText: true));
+        final selectTarget = editorState.updateSelectionWithReason(
+          Selection.collapsed(
+            Position(
+              path: <int>[0],
+              offset: paragraphText.indexOf('Target Note') + 2,
+            ),
+          ),
+          reason: SelectionUpdateReason.uiEvent,
+        );
+        await tester.pump();
+        await selectTarget;
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('Open Target Note'));
+        await tester.tap(find.text('Open Target Note'));
         await tester.pumpAndSettle();
         expect(
           find.widgetWithText(TextField, 'Target Note'),
@@ -666,8 +664,6 @@ void main() {
           await tester.pumpAndSettle();
 
           await tester.tap(find.text('Toolbar Preservation'));
-          await tester.pumpAndSettle();
-          await tester.tap(find.text('Edit text'));
           await tester.pumpAndSettle();
 
           final editorState = tester

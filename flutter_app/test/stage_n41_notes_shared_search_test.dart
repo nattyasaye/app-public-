@@ -414,10 +414,8 @@ void main() {
 
         expect(registeredFlush, isNotNull);
 
-        // Open Active Draft Note & enter inline editing without waiting 600ms debounce
+        // Open Active Draft Note directly editable without waiting 600ms debounce
         await tester.tap(find.text('Active Draft Note'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Edit text'));
         await tester.pumpAndSettle();
 
         await _replaceAppFlowyBody(tester, 'Dirty edit before navigation');
@@ -519,8 +517,6 @@ void main() {
         );
 
         // Tab-leave flush handler immediately persists edits without waiting 600ms
-        await tester.tap(find.text('Edit text'));
-        await tester.pumpAndSettle();
         await _replaceAppFlowyBody(tester, 'Flushed on tab leave');
         final flushedOk = await registeredFlush!.call();
         await tester.pumpAndSettle();
@@ -583,8 +579,6 @@ void main() {
         await tester.tap(find.text('First Mobile Note'));
         await tester.pumpAndSettle();
         expect(find.byType(BackButton), findsOneWidget);
-        await tester.tap(find.text('Edit text'));
-        await tester.pumpAndSettle();
 
         await _replaceAppFlowyBody(tester, 'Saved before mobile search jump');
 

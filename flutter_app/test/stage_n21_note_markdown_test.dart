@@ -451,9 +451,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(
-          find.text(
-            'Nothing written yet. Tap Edit text to start writing.',
-          ),
+          find.text('Nothing written yet.'),
           findsOneWidget,
         );
       },
@@ -488,7 +486,7 @@ void main() {
         // List card snippet strips Markdown markers without modifying stored source
         expect(repo.store['note-md-1']?.content, rawMarkdown);
 
-        // Open existing non-empty note — opens directly in unified AppFlowy reading mode
+        // Open existing non-empty note — opens directly in unified editable AppFlowy surface
         final noteCardTitle = find.descendant(
           of: find.byType(ListView),
           matching: find.text('Reflection'),
@@ -498,24 +496,16 @@ void main() {
 
         expect(find.text('Write'), findsNothing);
         expect(find.text('Preview'), findsNothing);
+        expect(find.text('Edit text'), findsNothing);
+        expect(find.text('Finish editing'), findsNothing);
         expect(find.byType(DaywellAppFlowyNoteEditor), findsOneWidget);
-        expect(
-          tester.widget<AppFlowyEditor>(find.byType(AppFlowyEditor)).editable,
-          isFalse,
-        );
-        expect(find.byIcon(Icons.check_box_rounded), findsOneWidget);
-        expect(find.byType(TextField), findsOneWidget);
-
-        // Enter inline body editing via Edit text — AppFlowyEditor becomes editable without mutating raw source
-        await tester.tap(find.text('Edit text'));
-        await tester.pumpAndSettle();
-
-        expect(find.byType(TextField), findsOneWidget);
-        expect(find.byType(AppFlowyEditor), findsOneWidget);
         expect(
           tester.widget<AppFlowyEditor>(find.byType(AppFlowyEditor)).editable,
           isTrue,
         );
+        expect(find.byIcon(Icons.check_box_rounded), findsOneWidget);
+        expect(find.byType(TextField), findsOneWidget);
+
         final editorState = tester
             .widget<AppFlowyEditor>(find.byType(AppFlowyEditor))
             .editorState;
@@ -524,19 +514,7 @@ void main() {
           DaywellAppFlowyMarkdownCodec.normalize(rawMarkdown),
         );
 
-        // Return to reading layout via Finish editing — exact source intact
-        await tester.tap(find.text('Finish editing'));
-        await tester.pumpAndSettle();
-
-        expect(find.byType(DaywellAppFlowyNoteEditor), findsOneWidget);
-        expect(
-          tester.widget<AppFlowyEditor>(find.byType(AppFlowyEditor)).editable,
-          isFalse,
-        );
-        expect(find.byIcon(Icons.check_box_rounded), findsOneWidget);
-        expect(find.byType(TextField), findsOneWidget);
-
-        // Pop editor and verify persisted store never changed
+        // Pop editor without changes and verify persisted store never changed
         await tester.tap(find.byType(BackButton));
         await tester.pumpAndSettle();
         expect(repo.store['note-md-1']?.content, rawMarkdown);

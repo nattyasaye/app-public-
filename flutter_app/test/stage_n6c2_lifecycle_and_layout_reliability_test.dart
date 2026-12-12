@@ -47,16 +47,28 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // 1-hop open Hub Note -> tap [[Linked Leaf]] to push 2-hop
-        // _NoteEditorScreen.
+        // 1-hop open Hub Note -> jump to [[Linked Leaf]] via toolbar chip
+        // to push 2-hop _NoteEditorScreen.
         await tester.tap(find.text('Hub Note'));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Linked Leaf', findRichText: true).first);
+        final hubEditorState = tester
+            .widget<AppFlowyEditor>(find.byType(AppFlowyEditor))
+            .editorState;
+        final hubNode = hubEditorState.document.nodeAtPath(<int>[0])!;
+        final leafOffset =
+            hubNode.delta!.toPlainText().indexOf('Linked Leaf') + 2;
+        final selectLeaf = hubEditorState.updateSelectionWithReason(
+          Selection.collapsed(Position(path: <int>[0], offset: leafOffset)),
+          reason: SelectionUpdateReason.uiEvent,
+        );
+        await tester.pump();
+        await selectLeaf;
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('Open Linked Leaf'));
+        await tester.tap(find.text('Open Linked Leaf'));
         await tester.pumpAndSettle();
 
-        // Enter AppFlowy editing and mutate before 600ms debounce expires.
-        await tester.tap(find.text('Edit text'));
-        await tester.pumpAndSettle();
+        // Linked Leaf opens directly editable; mutate before 600ms debounce expires.
         await replaceAppFlowyBody(tester, 'Lifecycle background edit');
         await tester.pump(const Duration(milliseconds: 50));
         expect(find.text('Saving...'), findsOneWidget);

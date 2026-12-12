@@ -73,7 +73,8 @@ void main() {
         // Card preview strips raw Markdown cleanly.
         expect(find.text('Amharic Legacy Note'), findsOneWidget);
 
-        // Open note -> starts in unified AppFlowy reading view.
+        // Open note -> opens directly in unified editable AppFlowyEditor
+        // without mode-switch chrome.
         await tester.tap(find.text('Amharic Legacy Note'));
         await tester.pumpAndSettle();
         expect(find.byType(DaywellAppFlowyNoteEditor), findsOneWidget);
@@ -81,27 +82,14 @@ void main() {
         expect(find.byType(AppFlowyEditor), findsOneWidget);
         expect(
           tester.widget<AppFlowyEditor>(find.byType(AppFlowyEditor)).editable,
-          isFalse,
-        );
-
-        // Toggle Edit text -> same unified DaywellAppFlowyNoteEditor switches
-        // to editable.
-        await tester.tap(find.text('Edit text'));
-        await tester.pumpAndSettle();
-        expect(find.byType(DaywellAppFlowyNoteEditor), findsOneWidget);
-        expect(find.byType(AppFlowyEditor), findsOneWidget);
-        expect(
-          tester.widget<AppFlowyEditor>(find.byType(AppFlowyEditor)).editable,
           isTrue,
         );
-        expect(find.byType(TextField), findsOneWidget);
-        expect(find.text('Editing Rich Text'), findsOneWidget);
+        expect(find.text('Edit text'), findsNothing);
+        expect(find.text('Finish editing'), findsNothing);
+        expect(find.text('Editing Rich Text'), findsNothing);
         expect(repo.updateCalls, 0);
 
-        // Toggle Finish editing & Back without edits -> legacy Markdown
-        // untouched.
-        await tester.tap(find.text('Finish editing'));
-        await tester.pumpAndSettle();
+        // Back without edits -> legacy Markdown remains untouched.
         await tester.tap(find.byType(BackButton));
         await tester.pumpAndSettle();
         expect(repo.updateCalls, 0);
@@ -144,8 +132,6 @@ void main() {
         await tester.pumpAndSettle();
 
         await tester.tap(find.text('Rich Formatting'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Edit text'));
         await tester.pumpAndSettle();
 
         final editorState = tester

@@ -736,6 +736,26 @@ class _DaywellTodoListBlockComponentWidgetState
   Node get node => widget.node;
 
   @override
+  EdgeInsets get indentPadding {
+    if (!mounted) {
+      return const EdgeInsets.only(
+        left: DaywellIconSize.md + SharedDesignTokens.spacingSm,
+      );
+    }
+    final textDirection = calculateTextDirection(
+      layoutDirection: Directionality.maybeOf(context),
+    );
+    final baseTextStyle = editorState.editorStyle.textStyleConfiguration.text;
+    final leadingWidth = DaywellNoteBlockMetrics.listLeadingWidth(
+      context,
+      baseTextStyle,
+    );
+    return textDirection == TextDirection.rtl
+        ? EdgeInsets.only(right: leadingWidth)
+        : EdgeInsets.only(left: leadingWidth);
+  }
+
+  @override
   void dispose() {
     _checkboxFocusNode.dispose();
     super.dispose();
@@ -991,6 +1011,34 @@ class _DaywellNumberedListBlockComponentWidgetState
   @override
   Node get node => widget.node;
 
+  @override
+  EdgeInsets get indentPadding {
+    if (!mounted) {
+      return const EdgeInsets.only(
+        left: DaywellIconSize.md + SharedDesignTokens.spacingSm,
+      );
+    }
+    final textDirection = _resolveBlockTextDirection(context, node);
+    final colors = context.daywellColors;
+    final baseTextStyle = editorState.editorStyle.textStyleConfiguration.text;
+    final numberStyle = DaywellNoteBlockMetrics.numberedMarkerTextStyle(
+      context,
+      baseTextStyle,
+      color: colors.textSecondary,
+    );
+    final runInfo = _resolveNumberedListRun(widget.node);
+    final leadingWidth = DaywellNoteBlockMetrics.numberedListLeadingWidth(
+      context,
+      baseTextStyle,
+      maxNumber: runInfo.maxNumber,
+      numberTextStyle: numberStyle,
+      textDirection: textDirection,
+    );
+    return textDirection == TextDirection.rtl
+        ? EdgeInsets.only(right: leadingWidth)
+        : EdgeInsets.only(left: leadingWidth);
+  }
+
   void _syncNumberRunSnapshot() {
     final runInfo = _resolveNumberedListRun(widget.node);
     _lastResolvedNumber = runInfo.number;
@@ -1079,6 +1127,11 @@ class _DaywellNumberedListBlockComponentWidgetState
                 maxLines: 1,
                 overflow: TextOverflow.visible,
                 style: numberStyle,
+                strutStyle: StrutStyle.fromTextStyle(
+                  numberStyle,
+                  forceStrutHeight: true,
+                ),
+                textHeightBehavior: const TextHeightBehavior(),
               ),
             ),
           ),

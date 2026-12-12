@@ -917,8 +917,10 @@ SELECT id FROM notes;
           expect(find.byType(DaywellAppFlowyNoteEditor), findsOneWidget);
           expect(
             tester.widget<AppFlowyEditor>(find.byType(AppFlowyEditor)).editable,
-            isFalse,
+            isTrue,
           );
+          expect(find.text('Edit text'), findsNothing);
+          expect(find.text('Finish editing'), findsNothing);
 
           await tester.tap(find.byTooltip('Mark item complete'));
           await tester.pump(const Duration(milliseconds: 700));
@@ -936,8 +938,6 @@ SELECT id FROM notes;
             1,
           );
 
-          await tester.tap(find.text('Edit text'));
-          await tester.pumpAndSettle();
           expect(find.byType(AppFlowyEditor), findsOneWidget);
           expect(tester.takeException(), isNull);
         } finally {

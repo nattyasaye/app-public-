@@ -178,7 +178,6 @@ class NotesEditorSurfaceState extends State<NotesEditorSurface>
   bool _allowDiscardOnNextPop = false;
   bool _isHandlingPop = false;
   bool _hasPopped = false;
-  bool _isEditingBody = true;
   bool _showOrganizePanel = false;
   final FocusNode _titleFocusNode = FocusNode(debugLabel: 'daywell_note_title');
   final ScrollController _editorScrollController = ScrollController();
@@ -188,8 +187,6 @@ class NotesEditorSurfaceState extends State<NotesEditorSurface>
   String? get noteId => _noteId;
 
   String? get folderId => _folderId;
-
-  bool get isEditingBody => _isEditingBody;
 
   NoteChecklistLineStatus? get _activeWriteChecklist =>
       _toolbarSnapshot.activeChecklist;
@@ -307,56 +304,27 @@ class NotesEditorSurfaceState extends State<NotesEditorSurface>
     }
   }
 
-  void _enterBodyEditing() {
-    if (_isEditingBody) {
-      setState(() {
-        _requestBodyAutoFocus = true;
-        _bodyFocusRequestNonce++;
-      });
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted || _isDisposed) return;
-        _requestBodyAutoFocus = false;
-      });
-      return;
+  void _dismissBodyFocusAndKeyboard() {
+    final double? savedOffset = _editorScrollController.hasClients
+        ? _editorScrollController.offset
+        : null;
+    if (!_editorState.isDisposed) {
+      try {
+        _editorState.service.keyboardService?.closeKeyboard();
+      } on UnimplementedError catch (_) {
+        // Ignore on desktop platforms where mobile IME close is stubbed.
+      }
     }
-    final double? savedOffset = _editorScrollController.hasClients
-        ? _editorScrollController.offset
-        : null;
-    // Do not pre-set _editorState.selection while editable is false and
-    // AppFlowy's keyboard/selection services are disabled. Instead, let
-    // DaywellAppFlowyNoteEditor resolve the tapped position (or end of the
-    // last editable node) once editable: true mounts on the next frame.
-    setState(() {
-      _isEditingBody = true;
-      _requestBodyAutoFocus = true;
-      _bodyFocusRequestNonce++;
-    });
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || _isDisposed) return;
-      if (_requestBodyAutoFocus) {
-        _requestBodyAutoFocus = false;
-      }
-      if (savedOffset != null && _editorScrollController.hasClients) {
-        final maxExtent = _editorScrollController.position.maxScrollExtent;
-        _editorScrollController.jumpTo(savedOffset.clamp(0.0, maxExtent));
-      }
-    });
-  }
-
-  void _exitBodyEditing() {
-    if (!_isEditingBody) return;
-    final double? savedOffset = _editorScrollController.hasClients
-        ? _editorScrollController.offset
-        : null;
     FocusManager.instance.primaryFocus?.unfocus();
-    _editorState.updateSelectionWithReason(
-      null,
-      reason: SelectionUpdateReason.uiEvent,
-    );
-    setState(() {
-      _isEditingBody = false;
-      _requestBodyAutoFocus = false;
-    });
+    if (!_editorState.isDisposed && _editorState.selection != null) {
+      _editorState.updateSelectionWithReason(
+        null,
+        reason: SelectionUpdateReason.uiEvent,
+      );
+    }
+    if (_requestBodyAutoFocus && mounted && !_isDisposed) {
+      setState(() => _requestBodyAutoFocus = false);
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || _isDisposed) return;
       if (savedOffset != null && _editorScrollController.hasClients) {
@@ -371,14 +339,20 @@ class NotesEditorSurfaceState extends State<NotesEditorSurface>
         event.logicalKey != LogicalKeyboardKey.escape) {
       return false;
     }
-    if (!mounted || _isDisposed || !_isEditingBody) {
+    if (!mounted || _isDisposed) {
       return false;
     }
     final route = ModalRoute.of(context);
     if (route != null && !route.isCurrent) {
       return false;
     }
-    _exitBodyEditing();
+    final hasActiveInputFocus = _titleFocusNode.hasFocus ||
+        (!_editorState.isDisposed && _editorState.selection != null) ||
+        FocusManager.instance.primaryFocus != null;
+    if (!hasActiveInputFocus) {
+      return false;
+    }
+    _dismissBodyFocusAndKeyboard();
     return true;
   }
 
@@ -404,8 +378,6 @@ class NotesEditorSurfaceState extends State<NotesEditorSurface>
     _noteId = entity?.id;
     final nextTitle = entity?.title ?? '';
     final nextContent = entity?.content ?? '';
-    _isEditingBody =
-        entity == null || NoteDocumentCodec.isEffectivelyEmpty(nextContent);
     _isApplyingProgrammaticContentEdit = true;
     try {
       if (isFirstInit) {
@@ -1543,15 +1515,14 @@ class NotesEditorSurfaceState extends State<NotesEditorSurface>
     final toggled = await DaywellAppFlowyEditorCommands.toggleTodoNode(
       _editorState,
       node,
-      preserveSelection: _isEditingBody,
+      preserveSelection:
+          !_editorState.isDisposed && _editorState.selection != null,
     );
     if (!toggled || !mounted || _isDisposed) return;
-    if (_isEditingBody) {
-      final nextSnapshot =
-          DaywellAppFlowyEditorCommands.inspectSelection(_editorState);
-      if (!_toolbarSnapshot.sameUiState(nextSnapshot)) {
-        setState(() => _toolbarSnapshot = nextSnapshot);
-      }
+    final nextSnapshot =
+        DaywellAppFlowyEditorCommands.inspectSelection(_editorState);
+    if (!_toolbarSnapshot.sameUiState(nextSnapshot)) {
+      setState(() => _toolbarSnapshot = nextSnapshot);
     }
   }
 
@@ -1650,7 +1621,7 @@ class NotesEditorSurfaceState extends State<NotesEditorSurface>
   }
 
   void _restoreBodyFocusIfEditing() {
-    if (!mounted || _isDisposed || !_isEditingBody) return;
+    if (!mounted || _isDisposed) return;
     setState(() => _bodyFocusRequestNonce++);
   }
 
@@ -1761,7 +1732,6 @@ class NotesEditorSurfaceState extends State<NotesEditorSurface>
   ) async {
     if (!mounted ||
         _isDisposed ||
-        !_isEditingBody ||
         !identical(_editorState, snapshot.editorState) ||
         _editorState.isDisposed) {
       return;
@@ -1769,7 +1739,6 @@ class NotesEditorSurfaceState extends State<NotesEditorSurface>
     await snapshot.restoreIfCleared(_editorState);
     if (!mounted ||
         _isDisposed ||
-        !_isEditingBody ||
         !identical(_editorState, snapshot.editorState) ||
         _editorState.isDisposed) {
       return;
@@ -2738,120 +2707,23 @@ class NotesEditorSurfaceState extends State<NotesEditorSurface>
             ),
             child: Column(
               children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(
-                    editorHorizGutter,
-                    SharedDesignTokens.spacingSm,
-                    editorHorizGutter,
-                    SharedDesignTokens.spacingXs,
-                  ),
-                  child: SizedBox(
-                    width: double.infinity,
-                    child: Wrap(
-                      alignment: WrapAlignment.spaceBetween,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      spacing: SharedDesignTokens.spacingSm,
-                      runSpacing: SharedDesignTokens.spacingXs,
-                      children: [
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Flexible(
-                              child: Text(
-                                _isEditingBody
-                                    ? 'Editing Rich Text'
-                                    : 'Tap text to edit',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: DaywellTypography.caption(
-                                  color: semantic.textMuted,
-                                ),
-                              ),
-                            ),
-                            if (!widget.isEmbedded && isArchivedNote) ...[
-                              const SizedBox(
-                                width: SharedDesignTokens.spacingSm,
-                              ),
-                              const DaywellStatusBadge(
-                                label: 'Archived',
-                                tone: DaywellStatusTone.warning,
-                                showIcon: false,
-                              ),
-                            ],
-                          ],
-                        ),
-                        if (_isEditingBody)
-                          Tooltip(
-                            message: 'Finish editing',
-                            child: TextButton.icon(
-                              onPressed: _exitBodyEditing,
-                              style: TextButton.styleFrom(
-                                backgroundColor: colorScheme.primaryContainer,
-                                visualDensity: VisualDensity.compact,
-                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: SharedDesignTokens.spacingCompact,
-                                  vertical: SharedDesignTokens.spacingXs,
-                                ),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(
-                                    SharedDesignTokens.radiusFull,
-                                  ),
-                                ),
-                              ),
-                              icon: Icon(
-                                Icons.check_rounded,
-                                size: DaywellIconSize.xs,
-                                color: colorScheme.onPrimaryContainer,
-                              ),
-                              label: Text(
-                                'Finish editing',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: DaywellTypography.label(
-                                  color: colorScheme.onPrimaryContainer,
-                                ),
-                              ),
-                            ),
-                          )
-                        else
-                          Tooltip(
-                            message: 'Edit text',
-                            child: TextButton.icon(
-                              onPressed: _enterBodyEditing,
-                              style: TextButton.styleFrom(
-                                backgroundColor: semantic.surfaceSubtle,
-                                visualDensity: VisualDensity.compact,
-                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: SharedDesignTokens.spacingCompact,
-                                  vertical: SharedDesignTokens.spacingXs,
-                                ),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(
-                                    SharedDesignTokens.radiusFull,
-                                  ),
-                                ),
-                              ),
-                              icon: Icon(
-                                Icons.edit_outlined,
-                                size: DaywellIconSize.xs,
-                                color: colorScheme.primary,
-                              ),
-                              label: Text(
-                                'Edit text',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: DaywellTypography.label(
-                                  color: colorScheme.primary,
-                                ),
-                              ),
-                            ),
-                          ),
-                      ],
+                if (!widget.isEmbedded && isArchivedNote)
+                  const Padding(
+                    padding: EdgeInsets.fromLTRB(
+                      editorHorizGutter,
+                      SharedDesignTokens.spacingSm,
+                      editorHorizGutter,
+                      SharedDesignTokens.spacingXs,
+                    ),
+                    child: Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: DaywellStatusBadge(
+                        label: 'Archived',
+                        tone: DaywellStatusTone.warning,
+                        showIcon: false,
+                      ),
                     ),
                   ),
-                ),
                 Expanded(
                   child: LayoutBuilder(
                     builder: (
@@ -3415,11 +3287,10 @@ class NotesEditorSurfaceState extends State<NotesEditorSurface>
                                 final editorSurface = DaywellAppFlowyNoteEditor(
                                   key: ValueKey<EditorState>(_editorState),
                                   editorState: _editorState,
-                                  editable: _isEditingBody,
+                                  editable: true,
                                   placeholderText:
                                       'Start writing (English & Amharic / ፊደል)...',
-                                  autoFocus:
-                                      _isEditingBody && _requestBodyAutoFocus,
+                                  autoFocus: _requestBodyAutoFocus,
                                   focusRequestToken: _bodyFocusRequestNonce,
                                   notes: liveNotesForInternalLinks,
                                   onToggleTodoNode: _handleToggleTodoNode,
@@ -3430,55 +3301,49 @@ class NotesEditorSurfaceState extends State<NotesEditorSurface>
                                   onMissingInternalLink:
                                       _handleMissingInternalLink,
                                   onOpenExternalUrl: _handleOpenExternalUrl,
-                                  onTapBodyToEdit:
-                                      _isEditingBody ? null : _enterBodyEditing,
-                                  onEditableSurfaceTapped: _isEditingBody
-                                      ? _handleBodySurfaceTapped
-                                      : null,
+                                  onTapBodyToEdit: null,
+                                  onEditableSurfaceTapped:
+                                      _handleBodySurfaceTapped,
                                   viewportHeight: editorViewportHeight,
                                 );
                                 return CallbackShortcuts(
-                                  bindings: _isEditingBody
-                                      ? <ShortcutActivator, VoidCallback>{
-                                          const SingleActivator(
-                                            LogicalKeyboardKey.escape,
-                                          ): _exitBodyEditing,
-                                          SingleActivator(
-                                            LogicalKeyboardKey.keyS,
-                                            control: !isApple,
-                                            meta: isApple,
-                                            shift: true,
-                                          ): () => unawaited(
-                                                _applyToolbarFormat(
-                                                  NoteToolbarFormatAction
-                                                      .strikethrough,
-                                                ),
-                                              ),
-                                          SingleActivator(
-                                            LogicalKeyboardKey.keyE,
-                                            control: !isApple,
-                                            meta: isApple,
-                                          ): () => unawaited(
-                                                _applyToolbarFormat(
-                                                  NoteToolbarFormatAction
-                                                      .inlineCode,
-                                                ),
-                                              ),
-                                          SingleActivator(
-                                            LogicalKeyboardKey.keyL,
-                                            control: !isApple,
-                                            meta: isApple,
-                                            shift: true,
-                                          ): _openInternalLinkPicker,
-                                          SingleActivator(
-                                            LogicalKeyboardKey.keyK,
-                                            control: !isApple,
-                                            meta: isApple,
-                                            shift: true,
-                                          ): _openExternalLinkDialog,
-                                        }
-                                      : const <ShortcutActivator,
-                                          VoidCallback>{},
+                                  bindings: <ShortcutActivator, VoidCallback>{
+                                    const SingleActivator(
+                                      LogicalKeyboardKey.escape,
+                                    ): _dismissBodyFocusAndKeyboard,
+                                    SingleActivator(
+                                      LogicalKeyboardKey.keyS,
+                                      control: !isApple,
+                                      meta: isApple,
+                                      shift: true,
+                                    ): () => unawaited(
+                                          _applyToolbarFormat(
+                                            NoteToolbarFormatAction
+                                                .strikethrough,
+                                          ),
+                                        ),
+                                    SingleActivator(
+                                      LogicalKeyboardKey.keyE,
+                                      control: !isApple,
+                                      meta: isApple,
+                                    ): () => unawaited(
+                                          _applyToolbarFormat(
+                                            NoteToolbarFormatAction.inlineCode,
+                                          ),
+                                        ),
+                                    SingleActivator(
+                                      LogicalKeyboardKey.keyL,
+                                      control: !isApple,
+                                      meta: isApple,
+                                      shift: true,
+                                    ): _openInternalLinkPicker,
+                                    SingleActivator(
+                                      LogicalKeyboardKey.keyK,
+                                      control: !isApple,
+                                      meta: isApple,
+                                      shift: true,
+                                    ): _openExternalLinkDialog,
+                                  },
                                   child: editorSurface,
                                 );
                               },
@@ -3503,94 +3368,94 @@ class NotesEditorSurfaceState extends State<NotesEditorSurface>
                     },
                   ),
                 ),
-                if (_isEditingBody)
-                  DaywellNotesFormattingToolbar(
-                    snapshot: _toolbarSnapshot,
-                    activeChecklist: _activeWriteChecklist,
-                    showBottomSafeArea: true,
-                    onUndo: _handleUndoAction,
-                    onRedo: _handleRedoAction,
-                    onApplyFormat: (NoteToolbarFormatAction action) =>
-                        unawaited(_applyToolbarFormat(action)),
-                    onToggleHeadingLevel: (int level) =>
-                        unawaited(_handleToggleHeadingLevel(level)),
-                    onConvertToBody: () => unawaited(_handleConvertToBody()),
-                    onToggleUnderline: () =>
-                        unawaited(_handleToggleUnderline()),
-                    onInsertDivider: () => unawaited(_handleInsertDivider()),
-                    onInsertTable: () => unawaited(_handleInsertTable()),
-                    onIndentList: () => unawaited(_handleIndentList()),
-                    onOutdentList: () => unawaited(_handleOutdentList()),
-                    onPreviousTableCell: () => unawaited(
-                      _handleTableCommand(
-                        () => DaywellAppFlowyEditorCommands.navigateTableCell(
-                          _editorState,
-                          forward: false,
-                        ),
-                      ),
-                    ),
-                    onNextTableCell: () => unawaited(
-                      _handleTableCommand(
-                        () => DaywellAppFlowyEditorCommands.navigateTableCell(
-                          _editorState,
-                          forward: true,
-                        ),
-                      ),
-                    ),
-                    onInsertTableRow: () => unawaited(
-                      _handleTableCommand(
-                        () => DaywellAppFlowyEditorCommands.insertTableRow(
-                          _editorState,
-                        ),
-                      ),
-                    ),
-                    onRemoveTableRow: () => unawaited(
-                      _handleTableCommand(
-                        () => DaywellAppFlowyEditorCommands.removeTableRow(
-                          _editorState,
-                        ),
-                      ),
-                    ),
-                    onInsertTableColumn: () => unawaited(
-                      _handleTableCommand(
-                        () => DaywellAppFlowyEditorCommands.insertTableColumn(
-                          _editorState,
-                        ),
-                      ),
-                    ),
-                    onRemoveTableColumn: () => unawaited(
-                      _handleTableCommand(
-                        () => DaywellAppFlowyEditorCommands.removeTableColumn(
-                          _editorState,
-                        ),
-                      ),
-                    ),
-                    onDeleteTable: () => unawaited(
-                      _handleTableCommand(
-                        () => DaywellAppFlowyEditorCommands.deleteTable(
-                          _editorState,
-                        ),
-                      ),
-                    ),
-                    onOpenInternalLinkPicker: _openInternalLinkPicker,
-                    onSmartInternalLink: _handleSmartInternalLinkAction,
-                    onOpenActiveInternalLink: (String title) => unawaited(
-                      _handleOpenActiveInternalLinkFromToolbar(title),
-                    ),
-                    onRemoveInternalLink: () => unawaited(
-                      DaywellAppFlowyEditorCommands.removeInternalLink(
+                DaywellNotesFormattingToolbar(
+                  snapshot: _toolbarSnapshot,
+                  activeChecklist: _activeWriteChecklist,
+                  showBottomSafeArea: true,
+                  onUndo: _handleUndoAction,
+                  onRedo: _handleRedoAction,
+                  onApplyFormat: (NoteToolbarFormatAction action) =>
+                      unawaited(_applyToolbarFormat(action)),
+                  onToggleHeadingLevel: (int level) =>
+                      unawaited(_handleToggleHeadingLevel(level)),
+                  onConvertToBody: () => unawaited(_handleConvertToBody()),
+                  onToggleUnderline: () =>
+                      unawaited(_handleToggleUnderline()),
+                  onInsertDivider: () => unawaited(_handleInsertDivider()),
+                  onInsertTable: () => unawaited(_handleInsertTable()),
+                  onIndentList: () => unawaited(_handleIndentList()),
+                  onOutdentList: () => unawaited(_handleOutdentList()),
+                  onPreviousTableCell: () => unawaited(
+                    _handleTableCommand(
+                      () => DaywellAppFlowyEditorCommands.navigateTableCell(
                         _editorState,
-                      ).then((_) {
-                        if (mounted && !_isDisposed) {
-                          _syncToolbarSnapshot();
-                          _restoreBodyFocusIfEditing();
-                        }
-                      }),
+                        forward: false,
+                      ),
                     ),
-                    onOpenExternalLinkDialog: _openExternalLinkDialog,
-                    onToggleActiveChecklist: () =>
-                        unawaited(_handleToggleActiveEditorChecklist()),
                   ),
+                  onNextTableCell: () => unawaited(
+                    _handleTableCommand(
+                      () => DaywellAppFlowyEditorCommands.navigateTableCell(
+                        _editorState,
+                        forward: true,
+                      ),
+                    ),
+                  ),
+                  onInsertTableRow: () => unawaited(
+                    _handleTableCommand(
+                      () => DaywellAppFlowyEditorCommands.insertTableRow(
+                        _editorState,
+                      ),
+                    ),
+                  ),
+                  onRemoveTableRow: () => unawaited(
+                    _handleTableCommand(
+                      () => DaywellAppFlowyEditorCommands.removeTableRow(
+                        _editorState,
+                      ),
+                    ),
+                  ),
+                  onInsertTableColumn: () => unawaited(
+                    _handleTableCommand(
+                      () => DaywellAppFlowyEditorCommands.insertTableColumn(
+                        _editorState,
+                      ),
+                    ),
+                  ),
+                  onRemoveTableColumn: () => unawaited(
+                    _handleTableCommand(
+                      () => DaywellAppFlowyEditorCommands.removeTableColumn(
+                        _editorState,
+                      ),
+                    ),
+                  ),
+                  onDeleteTable: () => unawaited(
+                    _handleTableCommand(
+                      () => DaywellAppFlowyEditorCommands.deleteTable(
+                        _editorState,
+                      ),
+                    ),
+                  ),
+                  onOpenInternalLinkPicker: _openInternalLinkPicker,
+                  onSmartInternalLink: _handleSmartInternalLinkAction,
+                  onOpenActiveInternalLink: (String title) => unawaited(
+                    _handleOpenActiveInternalLinkFromToolbar(title),
+                  ),
+                  onRemoveInternalLink: () => unawaited(
+                    DaywellAppFlowyEditorCommands.removeInternalLink(
+                      _editorState,
+                    ).then((_) {
+                      if (mounted && !_isDisposed) {
+                        _syncToolbarSnapshot();
+                        _restoreBodyFocusIfEditing();
+                      }
+                    }),
+                  ),
+                  onOpenExternalLinkDialog: _openExternalLinkDialog,
+                  onOpenActiveExternalLink: _handleOpenExternalUrl,
+                  onToggleActiveChecklist: () =>
+                      unawaited(_handleToggleActiveEditorChecklist()),
+                ),
               ],
             ),
           ),

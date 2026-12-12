@@ -499,10 +499,13 @@ void main() {
           ),
           findsOneWidget,
         );
-        await tester.tap(find.text('Edit text'));
-        await _settle(tester);
+        expect(find.text('Edit text'), findsNothing);
         expect(find.byType(DaywellAppFlowyNoteEditor), findsOneWidget);
         expect(find.byType(AppFlowyEditor), findsOneWidget);
+        expect(
+          tester.widget<AppFlowyEditor>(find.byType(AppFlowyEditor)).editable,
+          isTrue,
+        );
         expect(
           find.text(
             'Opened directly from Dashboard on phone width.',
@@ -580,10 +583,13 @@ void main() {
           ),
           findsWidgets,
         );
-        await tester.tap(find.text('Edit text'));
-        await _settle(tester);
+        expect(find.text('Edit text'), findsNothing);
         expect(find.byType(DaywellAppFlowyNoteEditor), findsOneWidget);
         expect(find.byType(AppFlowyEditor), findsOneWidget);
+        expect(
+          tester.widget<AppFlowyEditor>(find.byType(AppFlowyEditor)).editable,
+          isTrue,
+        );
         expect(
           find.text(
             'Detail pane body loaded from Dashboard.',

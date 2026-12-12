@@ -291,8 +291,10 @@ void main() {
         expect(find.byType(DaywellAppFlowyNoteEditor), findsOneWidget);
         expect(
           tester.widget<AppFlowyEditor>(find.byType(AppFlowyEditor)).editable,
-          isFalse,
+          isTrue,
         );
+        expect(find.text('Edit text'), findsNothing);
+        expect(find.text('Finish editing'), findsNothing);
         expect(find.byTooltip('Mark item complete'), findsOneWidget);
         expect(find.byTooltip('Mark item incomplete'), findsOneWidget);
 
@@ -337,9 +339,7 @@ void main() {
           expectedAfterPreview,
         );
 
-        // Tap Edit text — AppFlowyEditor displays updated checklist
-        await tester.tap(find.text('Edit text'));
-        await tester.pumpAndSettle();
+        // AppFlowyEditor already reflects updated checklist
         final editorState = tester
             .widget<AppFlowyEditor>(find.byType(AppFlowyEditor))
             .editorState;
@@ -375,9 +375,6 @@ void main() {
         await tester.pumpAndSettle();
 
         await tester.tap(find.text('Write Toggle Note'));
-        await tester.pumpAndSettle();
-
-        await tester.tap(find.text('Edit text'));
         await tester.pumpAndSettle();
 
         final editorState = tester
@@ -425,16 +422,13 @@ void main() {
         );
         expect(find.text('Checked'), findsOneWidget);
 
-        // Immediately finish editing before debounce completes — unsaved edit & checked state preserved
-        await tester.tap(find.text('Finish editing'));
-        await tester.pumpAndSettle();
+        // Inline checkbox icon also toggles directly and navigation Back flushes
         expect(
           find.textContaining('Intro edited', findRichText: true),
           findsOneWidget,
         );
         expect(find.byTooltip('Mark item incomplete'), findsOneWidget);
 
-        // Toggle back in Preview and navigate back to flush
         await tester.tap(find.byTooltip('Mark item incomplete'));
         await tester.pump();
         await tester.tap(find.byType(BackButton));

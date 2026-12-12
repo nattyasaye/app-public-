@@ -320,25 +320,10 @@ void main() {
           titleField.style?.fontSize,
           SharedDesignTokens.typeDisplay.fontSize,
         );
-        expect(tester.takeException(), isNull);
-
-        // Exiting edit mode on blank note displays the empty reading guidance,
-        // and tapping it re-enters edit mode cleanly.
-        await tester.tap(find.text('Finish editing'));
-        await tester.pumpAndSettle();
-        expect(
-          find.text('Nothing written yet. Tap Edit text to start writing.'),
-          findsOneWidget,
-        );
-        await tester.tap(
-          find.text('Nothing written yet. Tap Edit text to start writing.'),
-        );
-        await tester.pumpAndSettle();
-        expect(
-          tester.widget<AppFlowyEditor>(find.byType(AppFlowyEditor)).editable,
-          isTrue,
-        );
-        expect(find.byType(DaywellNotesFormattingToolbar), findsOneWidget);
+        expect(find.text('Edit text'), findsNothing);
+        expect(find.text('Finish editing'), findsNothing);
+        expect(find.text('Tap text to edit'), findsNothing);
+        expect(find.text('Editing Rich Text'), findsNothing);
         expect(tester.takeException(), isNull);
       },
     );
@@ -386,8 +371,6 @@ void main() {
         await tester.pumpAndSettle();
 
         await tester.tap(find.text('Toolbar Ergonomics Note'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Edit text'));
         await tester.pumpAndSettle();
 
         // Consolidated toolbar omits legacy duplicate link buttons
@@ -485,10 +468,12 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.byIcon(Icons.arrow_right_rounded), findsOneWidget);
-        expect(find.text('Edit text'), findsOneWidget);
-
-        await tester.tap(find.text('Edit text'));
-        await tester.pumpAndSettle();
+        expect(find.text('Edit text'), findsNothing);
+        expect(find.text('Finish editing'), findsNothing);
+        expect(
+          tester.widget<AppFlowyEditor>(find.byType(AppFlowyEditor)).editable,
+          isTrue,
+        );
 
         final editorState = tester
             .widget<AppFlowyEditor>(find.byType(AppFlowyEditor))

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:appflowy_editor/appflowy_editor.dart';
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -92,11 +93,26 @@ void main() {
           shellController.selectTab(DaywellTabId.notes);
           await settleAppFlowyUi(tester);
 
-          // Open Note A in narrow layout and navigate to Note B via internal
-          // link.
+          // Open Note A in narrow layout (opens directly editable) and
+          // navigate to Note B via internal link.
           await tester.tap(find.text(noteA.title).first);
           await settleAppFlowyUi(tester);
-          await tester.tap(find.text('Edit text'));
+          expect(find.text('Edit text'), findsNothing);
+          expect(find.text('Finish editing'), findsNothing);
+          final noteAEditorState = tester
+              .widget<AppFlowyEditor>(find.byType(AppFlowyEditor))
+              .editorState;
+          final noteANode = noteAEditorState.document.nodeAtPath(<int>[0])!;
+          final noteBOffset =
+              noteANode.delta!.toPlainText().indexOf('Note B') + 2;
+          final selectNoteB = noteAEditorState.updateSelectionWithReason(
+            Selection.collapsed(
+              Position(path: <int>[0], offset: noteBOffset),
+            ),
+            reason: SelectionUpdateReason.uiEvent,
+          );
+          await tester.pump();
+          await selectNoteB;
           await settleAppFlowyUi(tester);
           await tester.ensureVisible(find.text('Open Note B'));
           await tester.tap(find.text('Open Note B'));
@@ -104,10 +120,8 @@ void main() {
 
           expect(find.widgetWithText(TextField, noteB.title), findsOneWidget);
 
-          // Edit Note B without waiting for 600ms debounce, then switch shell
-          // tab away.
-          await tester.tap(find.text('Edit text'));
-          await settleAppFlowyUi(tester);
+          // Edit Note B immediately without waiting for 600ms debounce, then
+          // switch shell tab away.
           await replaceAppFlowyBody(
             tester,
             'Note B edited before shell tab switch',
@@ -165,10 +179,6 @@ void main() {
           expect(find.widgetWithText(TextField, noteA.title), findsOneWidget);
 
           // Verify Note A remains active and flushable.
-          if (find.text('Edit text').evaluate().isNotEmpty) {
-            await tester.tap(find.text('Edit text'));
-            await settleAppFlowyUi(tester);
-          }
           await flushCrossZoneDrift(tester);
           await replaceAppFlowyBody(tester, 'Note A restored and edited');
           final flushAOk = await tester.runAsync(
@@ -270,10 +280,24 @@ void main() {
           shellController.selectTab(DaywellTabId.notes);
           await settleAppFlowyUi(tester);
 
-          // Depth 1: Open Nest A.
+          // Depth 1: Open Nest A (directly editable) -> navigate to Nest B.
           await tester.tap(find.text(noteA.title).first);
           await settleAppFlowyUi(tester);
-          await tester.tap(find.text('Edit text'));
+          final nestAEditor = tester
+              .widget<AppFlowyEditor>(find.byType(AppFlowyEditor))
+              .editorState;
+          final nestANode = nestAEditor.document.nodeAtPath(<int>[0])!;
+          final selectNestB = nestAEditor.updateSelectionWithReason(
+            Selection.collapsed(
+              Position(
+                path: <int>[0],
+                offset: nestANode.delta!.toPlainText().indexOf('Nest B') + 2,
+              ),
+            ),
+            reason: SelectionUpdateReason.uiEvent,
+          );
+          await tester.pump();
+          await selectNestB;
           await settleAppFlowyUi(tester);
           await tester.ensureVisible(find.text('Open Nest B'));
           await tester.tap(find.text('Open Nest B'));
@@ -281,7 +305,21 @@ void main() {
 
           // Depth 2: Open Nest B -> navigate to Nest C.
           expect(find.widgetWithText(TextField, noteB.title), findsOneWidget);
-          await tester.tap(find.text('Edit text'));
+          final nestBEditor = tester
+              .widget<AppFlowyEditor>(find.byType(AppFlowyEditor))
+              .editorState;
+          final nestBNode = nestBEditor.document.nodeAtPath(<int>[0])!;
+          final selectNestC = nestBEditor.updateSelectionWithReason(
+            Selection.collapsed(
+              Position(
+                path: <int>[0],
+                offset: nestBNode.delta!.toPlainText().indexOf('Nest C') + 2,
+              ),
+            ),
+            reason: SelectionUpdateReason.uiEvent,
+          );
+          await tester.pump();
+          await selectNestC;
           await settleAppFlowyUi(tester);
           await tester.ensureVisible(find.text('Open Nest C'));
           await tester.tap(find.text('Open Nest C'));
@@ -289,8 +327,6 @@ void main() {
 
           // Depth 3: Edit Nest C and verify explicit flush persists Nest C.
           expect(find.widgetWithText(TextField, noteC.title), findsOneWidget);
-          await tester.tap(find.text('Edit text'));
-          await settleAppFlowyUi(tester);
           // Drain FakeAsync recordNoteOpened writes before Zone.root flushes.
           await flushCrossZoneDrift(tester);
           await replaceAppFlowyBody(tester, 'Nest C depth 3 saved');
@@ -309,10 +345,6 @@ void main() {
           await tester.binding.handlePopRoute();
           await settleAppFlowyUi(tester);
           expect(find.widgetWithText(TextField, noteB.title), findsOneWidget);
-          if (find.text('Edit text').evaluate().isNotEmpty) {
-            await tester.tap(find.text('Edit text'));
-            await settleAppFlowyUi(tester);
-          }
           await flushCrossZoneDrift(tester);
           await replaceAppFlowyBody(tester, 'Nest B restored and saved');
           expect(
@@ -330,10 +362,6 @@ void main() {
           await tester.binding.handlePopRoute();
           await settleAppFlowyUi(tester);
           expect(find.widgetWithText(TextField, noteA.title), findsOneWidget);
-          if (find.text('Edit text').evaluate().isNotEmpty) {
-            await tester.tap(find.text('Edit text'));
-            await settleAppFlowyUi(tester);
-          }
           await flushCrossZoneDrift(tester);
           await replaceAppFlowyBody(tester, 'Nest A restored and saved');
           expect(
@@ -389,8 +417,6 @@ void main() {
           await settleAppFlowyUi(tester);
 
           await tester.tap(find.text('Dispose Race Note'));
-          await settleAppFlowyUi(tester);
-          await tester.tap(find.text('Edit text'));
           await settleAppFlowyUi(tester);
 
           // Gate write #1.
@@ -485,8 +511,6 @@ void main() {
 
           await tester.tap(find.text('Fail Dispose Note'));
           await settleAppFlowyUi(tester);
-          await tester.tap(find.text('Edit text'));
-          await settleAppFlowyUi(tester);
 
           final update1Gate = Completer<void>();
           final update1Started = Completer<void>();
@@ -553,8 +577,6 @@ void main() {
           await settleAppFlowyUi(tester);
 
           await tester.tap(find.text('Fail Retry Note'));
-          await settleAppFlowyUi(tester);
-          await tester.tap(find.text('Edit text'));
           await settleAppFlowyUi(tester);
 
           retryRepo.shouldThrowOnUpdate = true;
@@ -634,8 +656,6 @@ void main() {
 
           // Open Note A in narrow layout and make unsaved edits.
           await tester.tap(find.text('Prog A'));
-          await settleAppFlowyUi(tester);
-          await tester.tap(find.text('Edit text'));
           await settleAppFlowyUi(tester);
           await replaceAppFlowyBody(
             tester,
@@ -721,8 +741,6 @@ void main() {
           expect(find.widgetWithText(TextField, 'Prog C'), findsOneWidget);
 
           // Edit Prog C and verify active-route flush saves Prog C.
-          await tester.tap(find.text('Edit text'));
-          await settleAppFlowyUi(tester);
           await replaceAppFlowyBody(
             tester,
             'Prog C edited after requestedNoteFocus',
@@ -739,10 +757,6 @@ void main() {
           await tester.binding.handlePopRoute();
           await settleAppFlowyUi(tester);
           expect(find.widgetWithText(TextField, 'Prog A'), findsOneWidget);
-          if (find.text('Edit text').evaluate().isNotEmpty) {
-            await tester.tap(find.text('Edit text'));
-            await settleAppFlowyUi(tester);
-          }
           await replaceAppFlowyBody(tester, 'Prog A active after pop');
           expect(await registeredFlush!(), isTrue);
           await tester.pump();

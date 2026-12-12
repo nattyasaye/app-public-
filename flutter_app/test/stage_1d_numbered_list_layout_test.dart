@@ -394,5 +394,74 @@ void main() {
         tester.view.resetDevicePixelRatio();
       },
     );
+
+    testWidgets(
+      '6. Multi-digit parent numbered lists (10.) indent nested child lists at the parent text start column on narrow and wide viewports',
+      (WidgetTester tester) async {
+        const markdown =
+            '1. One\n2. Two\n3. Three\n4. Four\n5. Five\n6. Six\n7. Seven\n8. Eight\n9. Nine\n10. Parent tenth item with wrapped continuation lines\n    1. Nested child item under ten\n       1. Grandchild under nested item';
+
+        for (final size in <Size>[
+          const Size(320, 1200),
+          const Size(840, 1000),
+        ]) {
+          tester.view.devicePixelRatio = 1.0;
+          tester.view.physicalSize = size;
+
+          final doc = DaywellAppFlowyDocumentAdapter.fromMarkdown(markdown);
+          final editorState = EditorState(document: doc);
+
+          await tester.pumpWidget(
+            buildNotesBlockLayoutEditorHarness(
+              editorState: editorState,
+              editable: true,
+              viewportHeight: 1400,
+            ),
+          );
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+
+          final m10 = tester.getRect(find.text('10.'));
+          final mChild1 = tester.getRect(find.text('1.').at(1));
+          final mGrand1 = tester.getRect(find.text('1.').at(2));
+
+          final t10 = tester.getRect(
+            richTextFinderContaining('Parent tenth item'),
+          );
+          final tChild = tester.getRect(
+            richTextFinderContaining('Nested child item under ten'),
+          );
+          final tGrand = tester.getRect(
+            richTextFinderContaining('Grandchild under nested item'),
+          );
+
+          expect(
+            (mChild1.left - t10.left).abs(),
+            lessThanOrEqualTo(1.5),
+            reason: 'Child marker should start at parent text column at $size',
+          );
+          expect(
+            (mGrand1.left - tChild.left).abs(),
+            lessThanOrEqualTo(1.5),
+            reason:
+                'Grandchild marker should start at child text column at $size',
+          );
+          expect(
+            mChild1.left,
+            greaterThanOrEqualTo(m10.right + SharedDesignTokens.spacingSm - 1.0),
+          );
+          expect(tChild.left - t10.left, greaterThanOrEqualTo(20.0));
+          expect(tGrand.left - tChild.left, greaterThanOrEqualTo(20.0));
+          expect(t10.right, lessThanOrEqualTo(size.width));
+          expect(tChild.right, lessThanOrEqualTo(size.width));
+          expect(tGrand.right, lessThanOrEqualTo(size.width));
+
+          editorState.dispose();
+        }
+
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      },
+    );
   });
 }

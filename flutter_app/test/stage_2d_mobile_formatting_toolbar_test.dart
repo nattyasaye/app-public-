@@ -606,8 +606,6 @@ void main() {
 
         await tester.tap(find.text('Existing Note').first);
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Edit text'));
-        await tester.pumpAndSettle();
 
         final DaywellNotesFormattingToolbar existingToolbar =
             tester.widget<DaywellNotesFormattingToolbar>(

@@ -564,5 +564,56 @@ void main() {
         expect(editM2.left, greaterThan(editT2.right));
       },
     );
+
+    testWidgets(
+      '8. Nested RTL numbered lists indent leftward from the parent RTL text start column',
+      (WidgetTester tester) async {
+        tester.view.devicePixelRatio = 1.0;
+        tester.view.physicalSize = const Size(390, 844);
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        final doc = DaywellAppFlowyDocumentAdapter.fromMarkdown(
+          '1. العنصر الأول الرئيسي\n   1. العنصر الفرعي الأول\n      1. العنصر الفرعي الثاني',
+        );
+        final editorState = EditorState(document: doc);
+        addTearDown(editorState.dispose);
+
+        await tester.pumpWidget(
+          buildNotesBlockLayoutEditorHarness(
+            editorState: editorState,
+            editable: true,
+            textDirection: TextDirection.rtl,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+
+        final mRoot = tester.getRect(find.text('1.').at(0));
+        final mChild = tester.getRect(find.text('1.').at(1));
+        final mGrand = tester.getRect(find.text('1.').at(2));
+
+        final tRoot = tester.getRect(
+          richTextFinderContaining('العنصر الأول الرئيسي'),
+        );
+        final tChild = tester.getRect(
+          richTextFinderContaining('العنصر الفرعي الأول'),
+        );
+        final tGrand = tester.getRect(
+          richTextFinderContaining('العنصر الفرعي الثاني'),
+        );
+
+        expect(
+          mRoot.left - mChild.right,
+          greaterThanOrEqualTo(SharedDesignTokens.spacingSm - 1.0),
+        );
+        expect((mChild.right - tRoot.right).abs(), lessThanOrEqualTo(1.5));
+        expect((mGrand.right - tChild.right).abs(), lessThanOrEqualTo(1.5));
+        expect(tRoot.right - tChild.right, greaterThanOrEqualTo(20.0));
+        expect(tChild.right - tGrand.right, greaterThanOrEqualTo(20.0));
+      },
+    );
   });
 }

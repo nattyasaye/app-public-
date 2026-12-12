@@ -373,10 +373,8 @@ const cents = 4200;
         );
         await settle();
 
-        // Select the active note to open the wide master-detail editor pane and enter inline editing.
+        // Select the active note to open the wide master-detail editor pane (directly editable).
         await tester.tap(find.text('Initial Export Title'));
-        await settle();
-        await tester.tap(find.text('Edit text'));
         await settle();
 
         // Enter unsaved content edits and export immediately before autosave timer fires.

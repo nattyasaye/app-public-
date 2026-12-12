@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:appflowy_editor/appflowy_editor.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:personal_management_app/application/notes/notes_controller.dart';
 import 'package:personal_management_app/core/theme/daywell_theme.dart';
@@ -119,7 +120,7 @@ bool _editorHasFocus(WidgetTester tester) {
 void main() {
   group('Stage N7.2 — AppFlowy Keyboard, Focus & Editing Reliability', () {
     testWidgets(
-      '1. Tapping existing note body text enters edit mode, focuses editor, and opens keyboard; Read mode retains no active editable focus',
+      '1. Existing note opens directly in editable WYSIWYG mode without mode buttons or auto-opening keyboard; tapping body focuses editor and Escape releases focus',
       (WidgetTester tester) async {
         final repo = _N72InMemoryNotesRepository()
           ..seed(
@@ -147,14 +148,19 @@ void main() {
         await tester.tap(find.text('Existing Note'));
         await tester.pumpAndSettle();
 
+        expect(find.text('Edit text'), findsNothing);
+        expect(find.text('Finish editing'), findsNothing);
+        expect(find.text('Tap text to edit'), findsNothing);
+        expect(find.text('Editing Rich Text'), findsNothing);
         expect(
           tester.widget<AppFlowyEditor>(find.byType(AppFlowyEditor)).editable,
-          isFalse,
+          isTrue,
         );
+        expect(find.byType(DaywellNotesFormattingToolbar), findsOneWidget);
         expect(_editorHasFocus(tester), isFalse);
         expect(tester.testTextInput.hasAnyClients, isFalse);
 
-        // Tap plain body paragraph directly in Read mode
+        // Tap plain body paragraph directly to focus and open keyboard
         await tester.tap(
           find.textContaining(
             'Tap this body paragraph to edit.',
@@ -172,13 +178,13 @@ void main() {
         expect(tester.testTextInput.hasAnyClients, isTrue);
         expect(tester.testTextInput.isVisible, isTrue);
 
-        // Return to Read mode via Finish editing -> no active editable focus target
-        await tester.tap(find.text('Finish editing'));
+        // Pressing Escape dismisses focus and soft keyboard while keeping WYSIWYG surface available
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
         await tester.pumpAndSettle();
 
         expect(
           tester.widget<AppFlowyEditor>(find.byType(AppFlowyEditor)).editable,
-          isFalse,
+          isTrue,
         );
         expect(_editorHasFocus(tester), isFalse);
         expect(tester.testTextInput.isVisible, isFalse);
@@ -318,8 +324,6 @@ void main() {
 
         await tester.tap(find.text('Mixed Blocks'));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Edit text'));
-        await tester.pumpAndSettle();
 
         final editorState = tester
             .widget<AppFlowyEditor>(find.byType(AppFlowyEditor))
@@ -392,7 +396,7 @@ void main() {
     );
 
     testWidgets(
-      '4. Read/Edit toggle preserves DaywellAppFlowyNoteEditor state; scrolling while editing keeps session active; Title <-> Body focus transfers cleanly',
+      '4. Scrolling and Title <-> Body focus transfers preserve DaywellAppFlowyNoteEditor state; Escape releases focus without losing state',
       (WidgetTester tester) async {
         await tester.binding.setSurfaceSize(const Size(420, 760));
         addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -428,27 +432,8 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(tester.takeException(), isNull);
-        final readViewportHeight =
-            tester.getSize(find.byType(SingleChildScrollView).first).height;
-        expect(
-          tester.getSize(find.byType(DaywellAppFlowyNoteEditor)).height,
-          greaterThan(readViewportHeight),
-        );
-
-        final readEditorStateObj = tester.state(
+        final editorStateObj = tester.state(
           find.byType(DaywellAppFlowyNoteEditor),
-        );
-
-        await tester.tap(find.text('Edit text'));
-        await tester.pumpAndSettle();
-
-        // DaywellAppFlowyNoteEditor State preserved across Read -> Edit
-        expect(
-          identical(
-            tester.state(find.byType(DaywellAppFlowyNoteEditor)),
-            readEditorStateObj,
-          ),
-          isTrue,
         );
 
         // Focus Title field, then tap body text -> focus transfers cleanly to body
@@ -481,6 +466,13 @@ void main() {
           isFalse,
         );
         expect(_editorHasFocus(tester), isTrue);
+        expect(
+          identical(
+            tester.state(find.byType(DaywellAppFlowyNoteEditor)),
+            editorStateObj,
+          ),
+          isTrue,
+        );
 
         // Scroll down while editing -> does not terminate editing session or drop focus
         await tester.drag(
@@ -495,13 +487,13 @@ void main() {
         expect(_editorHasFocus(tester), isTrue);
         expect(tester.testTextInput.hasAnyClients, isTrue);
 
-        // Escape / Finish editing preserves State instance and releases focus
-        await tester.tap(find.text('Finish editing'));
+        // Escape preserves State instance and releases focus
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
         await tester.pumpAndSettle();
         expect(
           identical(
             tester.state(find.byType(DaywellAppFlowyNoteEditor)),
-            readEditorStateObj,
+            editorStateObj,
           ),
           isTrue,
         );
@@ -547,10 +539,18 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Open Note A and enter editing
+        // Open Note A and tap body to focus
         await tester.tap(find.text('Alpha Focus Note'));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Edit text'));
+        await tester.tap(
+          find.descendant(
+            of: find.byType(AppFlowyEditor),
+            matching: find.textContaining(
+              'Alpha initial body.',
+              findRichText: true,
+            ),
+          ),
+        );
         await tester.pumpAndSettle();
 
         final alphaEditorState = tester
@@ -570,7 +570,7 @@ void main() {
         await alphaEditorState.apply(tx);
         await tester.pump();
 
-        // Switch to Note B -> fresh EditorState, fresh FocusScope, Note A saved
+        // Switch to Note B -> fresh EditorState, fresh FocusScope without stale focus, Note A saved
         await tester.tap(find.text('Beta Focus Note'));
         await tester.pumpAndSettle();
 
@@ -580,7 +580,7 @@ void main() {
         );
         expect(
           tester.widget<AppFlowyEditor>(find.byType(AppFlowyEditor)).editable,
-          isFalse,
+          isTrue,
         );
         expect(_editorHasFocus(tester), isFalse);
 
@@ -589,16 +589,16 @@ void main() {
         );
         expect(identical(alphaWrapperState, betaWrapperState), isFalse);
 
-        // Return to Note A -> starts cleanly in Read mode without stale focus
+        // Return to Note A -> editable surface ready without stale focus
         await tester.tap(find.text('Alpha Focus Note'));
         await tester.pumpAndSettle();
         expect(
           tester.widget<AppFlowyEditor>(find.byType(AppFlowyEditor)).editable,
-          isFalse,
+          isTrue,
         );
         expect(_editorHasFocus(tester), isFalse);
 
-        // Tapping Note A text opens fresh editable session cleanly
+        // Tapping Note A text opens fresh focused session cleanly
         await tester.tap(
           find.descendant(
             of: find.byType(AppFlowyEditor),
@@ -647,7 +647,9 @@ void main() {
 
         await tester.tap(find.text('Autosave Focus Note'));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Edit text'));
+        await tester.tap(
+          find.textContaining('Initial text.', findRichText: true),
+        );
         await tester.pumpAndSettle();
 
         final editorBefore = tester.widget<AppFlowyEditor>(
@@ -790,8 +792,6 @@ void main() {
 
         await tester.tap(find.text('Pending Save Note'));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Edit text'));
-        await tester.pumpAndSettle();
 
         final blocker = Completer<void>();
         repo.nextUpdateBlocker = blocker;
@@ -893,12 +893,12 @@ void main() {
         await tester.tap(find.byType(BackButton));
         await tester.pumpAndSettle();
 
-        // Open Beta -> clean read-only state with no stale focus
+        // Open Beta -> clean editable surface with no stale focus
         await tester.tap(find.text('Narrow Beta'));
         await tester.pumpAndSettle();
         expect(
           tester.widget<AppFlowyEditor>(find.byType(AppFlowyEditor)).editable,
-          isFalse,
+          isTrue,
         );
         expect(_editorHasFocus(tester), isFalse);
         await tester.tap(find.byType(BackButton));

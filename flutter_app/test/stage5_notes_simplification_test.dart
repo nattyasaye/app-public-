@@ -110,7 +110,7 @@ void main() {
       'Stage 5B — Flutter Notes Continuous Reading/Editing & UI Simplification',
       () {
     testWidgets(
-      '1. Non-empty note opens directly in comfortable reading layout without manual Write/Preview tabs and supports interactive checklist toggle + inline edit + autosave',
+      '1. Non-empty note opens directly in editable WYSIWYG surface without manual Write/Preview or Edit text/Finish editing controls and supports checklist toggle + autosave',
       (WidgetTester tester) async {
         final repo = _Stage5NotesMemoryRepository();
         repo.seed(
@@ -136,16 +136,19 @@ void main() {
         await tester.tap(find.text('Morning Study'));
         await tester.pumpAndSettle();
 
-        // No manual Write / Preview tabs
+        // No manual Write / Preview tabs or Edit text / Finish editing chrome
         expect(find.text('Write'), findsNothing);
         expect(find.text('Preview'), findsNothing);
+        expect(find.text('Edit text'), findsNothing);
+        expect(find.text('Finish editing'), findsNothing);
 
-        // Opens directly in unified AppFlowy reading mode with checklist interactive right away
+        // Opens directly in unified editable AppFlowy WYSIWYG surface
         expect(find.byType(DaywellAppFlowyNoteEditor), findsOneWidget);
         expect(
           tester.widget<AppFlowyEditor>(find.byType(AppFlowyEditor)).editable,
-          isFalse,
+          isTrue,
         );
+        expect(find.byTooltip('Bold'), findsOneWidget);
         expect(find.byType(TextField), findsOneWidget);
         expect(find.text('Organize & link'), findsOneWidget);
         expect(find.text('Add Tag'), findsNothing);
@@ -168,15 +171,7 @@ void main() {
           '## Reading\n\n- [x] Chapter 4 notes\n\nCalm focus.',
         );
 
-        // Enter inline editing smoothly via Edit text -> contextual toolbar appears
-        await tester.tap(find.text('Edit text'));
-        await tester.pumpAndSettle();
-        expect(find.byType(TextField), findsOneWidget);
-        expect(find.byType(AppFlowyEditor), findsOneWidget);
-        expect(find.byTooltip('Bold'), findsOneWidget);
-        expect(find.text('Finish editing'), findsOneWidget);
-
-        // Append text and verify autosave + return to reading layout preserves edits
+        // Append text directly and verify autosave preserves edits
         await _replaceAppFlowyBody(
           tester,
           '## Reading\n\n- [x] Chapter 4 notes\n\nCalm focus and summary.',
@@ -184,12 +179,10 @@ void main() {
         await tester.pump(const Duration(milliseconds: 650));
         await tester.pumpAndSettle();
 
-        await tester.tap(find.text('Finish editing'));
-        await tester.pumpAndSettle();
         expect(find.byType(DaywellAppFlowyNoteEditor), findsOneWidget);
         expect(
           tester.widget<AppFlowyEditor>(find.byType(AppFlowyEditor)).editable,
-          isFalse,
+          isTrue,
         );
         expect(
           NoteDocumentCodec.isCanonicalDocumentJson(
@@ -226,7 +219,12 @@ void main() {
 
         expect(find.byType(TextField), findsOneWidget);
         expect(find.byType(AppFlowyEditor), findsOneWidget);
-        expect(find.text('Finish editing'), findsOneWidget);
+        expect(
+          tester.widget<AppFlowyEditor>(find.byType(AppFlowyEditor)).editable,
+          isTrue,
+        );
+        expect(find.text('Finish editing'), findsNothing);
+        expect(find.text('Edit text'), findsNothing);
         expect(find.text('Add Tag'), findsNothing);
 
         await tester.tap(find.text('Organize & link'));
@@ -262,8 +260,6 @@ void main() {
         await tester.pumpAndSettle();
 
         await tester.tap(find.text('Draft Note'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Edit text'));
         await tester.pumpAndSettle();
 
         await _replaceAppFlowyBody(

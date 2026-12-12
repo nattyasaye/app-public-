@@ -95,8 +95,6 @@ void main() {
           // (PopScope).
           await tester.tap(find.text(source.title).first);
           await settleAppFlowyUi(tester);
-          await tester.tap(find.text('Edit text'));
-          await settleAppFlowyUi(tester);
           await replaceAppFlowyBody(
             tester,
             'Edited before back & [[Destination Note]]',
@@ -117,8 +115,6 @@ void main() {
           // Re-open source, edit, navigate via [[Destination Note]] internal
           // link.
           await tester.tap(find.text(source.title).first);
-          await settleAppFlowyUi(tester);
-          await tester.tap(find.text('Edit text'));
           await settleAppFlowyUi(tester);
           await replaceAppFlowyBody(
             tester,
@@ -155,8 +151,6 @@ void main() {
 
           // Edit Destination Note, switch shell tab away from Notes -> flushes
           // automatically.
-          await tester.tap(find.text('Edit text'));
-          await settleAppFlowyUi(tester);
           await replaceAppFlowyBody(tester, 'Target edited before leaving tab');
 
           shellController.selectTab(DaywellTabId.today);
@@ -233,8 +227,6 @@ void main() {
           shellController.selectTab(DaywellTabId.notes);
           await settleAppFlowyUi(tester);
           await tester.tap(find.text('Pre-Backup Draft').first);
-          await settleAppFlowyUi(tester);
-          await tester.tap(find.text('Edit text'));
           await settleAppFlowyUi(tester);
           // Drain the FakeAsync writeAppSetting triggered by recordNoteOpened
           // before crossing into Zone.root for snapshot/backup exports.
@@ -393,8 +385,6 @@ void main() {
           // Open Shared Note & make a pre-restore dirty edit.
           await tester.tap(find.text('Shared Note').first);
           await settleAppFlowyUi(tester);
-          await tester.tap(find.text('Edit text'));
-          await settleAppFlowyUi(tester);
           await flushCrossZoneDrift(tester);
           await replaceAppFlowyBody(tester, 'Stale pre-restore unsaved draft');
 
@@ -456,8 +446,6 @@ void main() {
           await settleAppFlowyUi(tester);
 
           await tester.tap(find.text('Ephemeral Note').first);
-          await settleAppFlowyUi(tester);
-          await tester.tap(find.text('Edit text'));
           await settleAppFlowyUi(tester);
           await flushCrossZoneDrift(tester);
           await replaceAppFlowyBody(tester, 'Dirty edit on deleted note');

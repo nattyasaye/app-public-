@@ -295,9 +295,6 @@ void main() {
         await tester.tap(find.text('Formatting Check'));
         await tester.pumpAndSettle();
 
-        await tester.tap(find.text('Edit text'));
-        await tester.pumpAndSettle();
-
         const primaryTooltips = <String>[
           'Undo',
           'Redo',
@@ -397,16 +394,16 @@ void main() {
           'Hello world\n\n1. First item',
         );
 
-        // 5. Return to reading view and re-enter inline editing cleanly
-        await tester.tap(find.text('Finish editing'));
+        // 5. Navigate back and reopen note directly editable — edits persisted
+        await tester.tap(find.byType(BackButton));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Formatting Check'));
         await tester.pumpAndSettle();
         expect(find.byType(DaywellAppFlowyNoteEditor), findsOneWidget);
         expect(
           tester.widget<AppFlowyEditor>(find.byType(AppFlowyEditor)).editable,
-          isFalse,
+          isTrue,
         );
-        await tester.tap(find.text('Edit text'));
-        await tester.pumpAndSettle();
         final reopenedState = tester
             .widget<AppFlowyEditor>(find.byType(AppFlowyEditor))
             .editorState;
@@ -442,9 +439,6 @@ void main() {
         await tester.pumpAndSettle();
 
         await tester.tap(find.text('Rich Block Check'));
-        await tester.pumpAndSettle();
-
-        await tester.tap(find.text('Edit text'));
         await tester.pumpAndSettle();
 
         final editorState = tester

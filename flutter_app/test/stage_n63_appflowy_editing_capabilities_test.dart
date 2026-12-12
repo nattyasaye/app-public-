@@ -739,16 +739,34 @@ void main() {
         await tester.tap(find.text('N6.3 Host Note'));
         await tester.pumpAndSettle();
 
-        // Read-mode tooltips distinguish archived, trashed, and missing links
-        expect(find.byTooltip('Archived note: Archived Spec'), findsOneWidget);
-        expect(find.byTooltip('Trashed note: Trashed Draft'), findsOneWidget);
+        // Opens directly in editable WYSIWYG surface without mode-switch chrome.
+        expect(find.text('Edit text'), findsNothing);
+        expect(find.text('Finish editing'), findsNothing);
+        final editorState = tester
+            .widget<AppFlowyEditor>(find.byType(AppFlowyEditor))
+            .editorState;
         expect(
-          find.byTooltip('Note not found: Renamed Old Title'),
-          findsOneWidget,
+          tester.widget<AppFlowyEditor>(find.byType(AppFlowyEditor)).editable,
+          isTrue,
         );
 
-        // Tapping archived link shows non-mutating archived guidance
-        await tester.tap(find.byTooltip('Archived note: Archived Spec'));
+        // Selecting archived link exposes Open chip with non-mutating archived guidance
+        final linksNode = editorState.document.nodeAtPath(<int>[1])!;
+        final linksText = linksNode.delta!.toPlainText();
+        final selectArchived = editorState.updateSelectionWithReason(
+          Selection.collapsed(
+            Position(
+              path: <int>[1],
+              offset: linksText.indexOf('Archived Spec') + 2,
+            ),
+          ),
+          reason: SelectionUpdateReason.uiEvent,
+        );
+        await tester.pump();
+        await selectArchived;
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('Open Archived Spec'));
+        await tester.tap(find.text('Open Archived Spec'));
         await tester.pump();
         expect(
           find.textContaining(
@@ -756,8 +774,21 @@ void main() {
           findsOneWidget,
         );
 
-        // Tapping trashed link shows non-mutating Trash guidance
-        await tester.tap(find.byTooltip('Trashed note: Trashed Draft'));
+        // Selecting trashed link exposes Open chip with non-mutating Trash guidance
+        final selectTrashed = editorState.updateSelectionWithReason(
+          Selection.collapsed(
+            Position(
+              path: <int>[1],
+              offset: linksText.indexOf('Trashed Draft') + 2,
+            ),
+          ),
+          reason: SelectionUpdateReason.uiEvent,
+        );
+        await tester.pump();
+        await selectTrashed;
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('Open Trashed Draft'));
+        await tester.tap(find.text('Open Trashed Draft'));
         await tester.pump();
         expect(
           find.textContaining('is in Trash. Restore it from Trash first.'),
@@ -768,7 +799,7 @@ void main() {
         ).clearSnackBars();
         await tester.pumpAndSettle();
 
-        // Interactive checklist toggles in Read mode and persists via autosave
+        // Interactive checklist toggles directly and persists via autosave
         final completeTodoButton = find.byTooltip('Mark item complete');
         expect(completeTodoButton, findsOneWidget);
         await tester.tap(completeTodoButton);
@@ -779,17 +810,8 @@ void main() {
           contains('- [x] Read mode todo'),
         );
 
-        // Enter edit mode -> target preservation & structural table/formatting edits autosave cleanly
-        await tester.tap(find.text('Edit text'));
-        await tester.pumpAndSettle();
-        final editorState = tester
-            .widget<AppFlowyEditor>(find.byType(AppFlowyEditor))
-            .editorState;
-
         // Cursor on "Active Target" shows Open + contextual Change/Remove buttons
-        final linksNode = editorState.document.nodeAtPath(<int>[1])!;
-        final activeOffset =
-            linksNode.delta!.toPlainText().indexOf('Active Target') + 2;
+        final activeOffset = linksText.indexOf('Active Target') + 2;
         final activeSelection = editorState.updateSelectionWithReason(
           Selection.collapsed(Position(path: <int>[1], offset: activeOffset)),
           reason: SelectionUpdateReason.uiEvent,
@@ -848,16 +870,25 @@ void main() {
           ]),
         );
 
-        // Escape exits edit mode cleanly back to read mode
+        // Escape dismisses body selection/focus while keeping WYSIWYG surface editable
         await tester.sendKeyEvent(LogicalKeyboardKey.escape);
         await tester.pumpAndSettle();
         expect(
           tester.widget<AppFlowyEditor>(find.byType(AppFlowyEditor)).editable,
-          isFalse,
+          isTrue,
         );
+        expect(editorState.selection, isNull);
 
-        // Tapping Active Target opens target note and shows backlink from N6.3 Host Note
-        await tester.tap(find.byTooltip('Open "Active Target"'));
+        // Placing cursor back on Active Target and tapping Open navigates cleanly
+        final reselectActive = editorState.updateSelectionWithReason(
+          Selection.collapsed(Position(path: <int>[1], offset: activeOffset)),
+          reason: SelectionUpdateReason.uiEvent,
+        );
+        await tester.pump();
+        await reselectActive;
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('Open Active Target'));
+        await tester.tap(find.text('Open Active Target'));
         await tester.pumpAndSettle();
         expect(
           find.widgetWithText(TextField, 'Active Target'),

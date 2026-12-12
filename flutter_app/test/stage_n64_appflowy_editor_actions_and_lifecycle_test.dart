@@ -55,8 +55,6 @@ void main() {
           // Note Beta.
           await tester.tap(find.text('Note Alpha').first);
           await settleAppFlowyUi(tester);
-          await tester.tap(find.text('Edit text'));
-          await settleAppFlowyUi(tester);
           await replaceAppFlowyBody(tester, 'Alpha flushed before switch');
 
           await tester.tap(find.text('Note Beta').first);
@@ -68,8 +66,6 @@ void main() {
           );
 
           // Now edit Note Beta without waiting 600ms and tap New Note.
-          await tester.tap(find.text('Edit text'));
-          await settleAppFlowyUi(tester);
           await replaceAppFlowyBody(tester, 'Beta flushed before new note');
 
           await tester.tap(find.text('New Note'));
@@ -127,8 +123,6 @@ void main() {
 
           await tester.tap(find.text('Actions Note').first);
           await settleAppFlowyUi(tester);
-          await tester.tap(find.text('Edit text'));
-          await settleAppFlowyUi(tester);
 
           // 9a. Edit and export Markdown immediately -> exported share contains
           // latest text.
@@ -161,8 +155,6 @@ void main() {
           await controller.toggleArchive('note-ops');
           await settleAppFlowyUi(tester);
           await tester.tap(find.text('Actions Note').first);
-          await settleAppFlowyUi(tester);
-          await tester.tap(find.text('Edit text'));
           await settleAppFlowyUi(tester);
           await replaceAppFlowyBody(tester, 'Trashed with latest paragraph');
           await tester.tap(find.byTooltip('Move to Trash'));
@@ -213,8 +205,6 @@ void main() {
           await settleAppFlowyUi(tester);
 
           await tester.tap(find.text('Lifecycle Note'));
-          await settleAppFlowyUi(tester);
-          await tester.tap(find.text('Edit text'));
           await settleAppFlowyUi(tester);
 
           addTearDown(
@@ -328,10 +318,6 @@ void main() {
           );
           scrollable.controller!.jumpTo(40);
           await tester.pump();
-          expect(scrollable.controller!.offset, closeTo(40, 1));
-
-          await tester.tap(find.text('Edit text'));
-          await settleAppFlowyUi(tester);
           expect(scrollable.controller!.offset, closeTo(40, 1));
 
           await replaceAppFlowyBody(

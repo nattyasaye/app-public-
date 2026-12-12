@@ -50,8 +50,7 @@ class DaywellAppFlowyNoteEditor extends StatefulWidget {
     required this.editorState,
     this.editable = true,
     this.placeholderText = '',
-    this.emptyReadMessage =
-        'Nothing written yet. Tap Edit text to start writing.',
+    this.emptyReadMessage = 'Nothing written yet.',
     this.autoFocus = false,
     this.focusRequestToken = 0,
     this.padding,

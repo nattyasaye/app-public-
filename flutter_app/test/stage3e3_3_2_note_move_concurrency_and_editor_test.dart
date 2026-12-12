@@ -210,9 +210,6 @@ void main() {
         await tester.tap(find.text('Initial Note'));
         await settleNotesUi(tester);
 
-        // Enter edit mode before making unsaved title & body edits.
-        await tester.tap(find.text('Edit text'));
-        await settleNotesUi(tester);
         await tester.enterText(
           _editorTitleFieldFinder(),
           'Unsaved Wide Title',
@@ -284,8 +281,6 @@ void main() {
         await tester.tap(find.text('Unsaved Wide Title'));
         await settleNotesUi(tester);
 
-        await tester.tap(find.text('Edit text'));
-        await settleNotesUi(tester);
         await tester.enterText(
           _editorTitleFieldFinder(),
           'Unsaved Mobile Title',

@@ -138,9 +138,6 @@ void main() {
     await tester.tap(find.text('Host Note').first);
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Edit text'));
-    await tester.pumpAndSettle();
-
     return tester
         .widget<AppFlowyEditor>(find.byType(AppFlowyEditor))
         .editorState;

@@ -39,6 +39,7 @@ class DaywellNotesFormattingToolbar extends StatefulWidget {
   final ValueChanged<String> onOpenActiveInternalLink;
   final VoidCallback onRemoveInternalLink;
   final VoidCallback onOpenExternalLinkDialog;
+  final ValueChanged<String>? onOpenActiveExternalLink;
   final VoidCallback onToggleActiveChecklist;
 
   const DaywellNotesFormattingToolbar({
@@ -68,6 +69,7 @@ class DaywellNotesFormattingToolbar extends StatefulWidget {
     required this.onOpenActiveInternalLink,
     required this.onRemoveInternalLink,
     required this.onOpenExternalLinkDialog,
+    this.onOpenActiveExternalLink,
     required this.onToggleActiveChecklist,
   });
 
@@ -613,6 +615,19 @@ class _DaywellNotesFormattingToolbarState
             if (snapshot.activeExternalLinkUrl != null) ...[
               if (target != null)
                 const SizedBox(width: SharedDesignTokens.spacingXs),
+              if (widget.onOpenActiveExternalLink != null) ...[
+                _ToolbarContextChip(
+                  icon: Icons.open_in_new_rounded,
+                  label: 'Open link',
+                  tooltip: 'Open external link',
+                  maxWidth: 160,
+                  colorScheme: colorScheme,
+                  onTap: () => widget.onOpenActiveExternalLink!(
+                    snapshot.activeExternalLinkUrl!,
+                  ),
+                ),
+                const SizedBox(width: SharedDesignTokens.spacingXs),
+              ],
               _ToolbarContextChip(
                 icon: Icons.edit_outlined,
                 label: 'Edit link',

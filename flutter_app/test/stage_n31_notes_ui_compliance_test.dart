@@ -448,13 +448,15 @@ void main() {
         await tester.tap(find.text('Project Roadmap'));
         await tester.pumpAndSettle();
 
-        // Continuous reading open checks: save status pill, tooltips, title TextField, DaywellAppFlowyNoteEditor (read-only), Backlinks
+        // Direct WYSIWYG open checks: save status pill, tooltips, title TextField, DaywellAppFlowyNoteEditor (editable), Backlinks
         expect(find.text('Saved'), findsOneWidget);
+        expect(find.text('Edit text'), findsNothing);
+        expect(find.text('Finish editing'), findsNothing);
         expect(find.byType(TextField), findsOneWidget);
         expect(find.byType(DaywellAppFlowyNoteEditor), findsOneWidget);
         expect(
           tester.widget<AppFlowyEditor>(find.byType(AppFlowyEditor)).editable,
-          isFalse,
+          isTrue,
         );
         expect(find.text('BACKLINKS (1)'), findsOneWidget);
         expect(find.byTooltip('Pin note'), findsOneWidget);
@@ -472,9 +474,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('#flutter_ui'), findsOneWidget);
 
-        // Enter inline editing: title TextField, AppFlowyEditor (editable), and grouped formatting toolbar VerticalDividers
-        await tester.tap(find.text('Edit text'));
-        await tester.pumpAndSettle();
+        // Grouped formatting toolbar is immediately available with VerticalDividers
         expect(find.byType(TextField), findsOneWidget);
         expect(find.byType(AppFlowyEditor), findsOneWidget);
         expect(
@@ -509,15 +509,6 @@ void main() {
           findsNWidgets(4),
         );
 
-        // Finish editing back to reading layout: 1 title TextField, DaywellAppFlowyNoteEditor (read-only), BACKLINKS (1)
-        await tester.tap(find.text('Finish editing'));
-        await tester.pumpAndSettle();
-        expect(find.byType(TextField), findsOneWidget);
-        expect(find.byType(DaywellAppFlowyNoteEditor), findsOneWidget);
-        expect(
-          tester.widget<AppFlowyEditor>(find.byType(AppFlowyEditor)).editable,
-          isFalse,
-        );
         expect(find.text('BACKLINKS (1)'), findsOneWidget);
         expect(
           find.descendant(

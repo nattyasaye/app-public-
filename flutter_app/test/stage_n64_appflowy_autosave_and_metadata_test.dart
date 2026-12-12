@@ -45,9 +45,6 @@ void main() {
             await tester.tap(find.text('Initial Title'));
             await settleAppFlowyUi(tester);
 
-            await tester.tap(find.text('Edit text'));
-            await settleAppFlowyUi(tester);
-
             await replaceAppFlowyBody(
               tester,
               '# Updated Heading\n\nDebounced **AppFlowy** body paragraph.',
@@ -117,8 +114,6 @@ void main() {
 
           await tester.tap(find.text('Rapid Draft'));
           await settleAppFlowyUi(tester);
-          await tester.tap(find.text('Edit text'));
-          await settleAppFlowyUi(tester);
 
           await replaceAppFlowyBody(tester, 'Edit revision one');
           await tester.pump(const Duration(milliseconds: 150));
@@ -168,8 +163,6 @@ void main() {
           await settleAppFlowyUi(tester);
 
           await tester.tap(find.text('Concurrency Test'));
-          await settleAppFlowyUi(tester);
-          await tester.tap(find.text('Edit text'));
           await settleAppFlowyUi(tester);
 
           // Hold async update #1 in flight.
@@ -233,8 +226,6 @@ void main() {
 
           await tester.tap(find.text('Failure Recovery'));
           await settleAppFlowyUi(tester);
-          await tester.tap(find.text('Edit text'));
-          await settleAppFlowyUi(tester);
 
           repo.shouldThrowOnUpdate = true;
           await replaceAppFlowyBody(tester, 'Unsaved precious edit');
@@ -271,7 +262,7 @@ void main() {
       );
 
       testWidgets(
-        '5. Unchanged content (read<->edit toggles and edit-then-revert before debounce) avoids unnecessary Drift writes',
+        '5. Unchanged content (opening directly editable and edit-then-revert before debounce) avoids unnecessary Drift writes',
         (WidgetTester tester) async {
           final repo = ControllableNotesTestRepo();
           repo.seed(
@@ -295,16 +286,10 @@ void main() {
 
           await tester.tap(find.text('Unchanged Note'));
           await settleAppFlowyUi(tester);
-          await tester.tap(find.text('Edit text'));
-          await settleAppFlowyUi(tester);
-          await tester.tap(find.text('Finish editing'));
-          await settleAppFlowyUi(tester);
           expect(repo.updateCalls, 0);
 
           // Edit and immediately revert back to exact saved body before 600ms
           // fires.
-          await tester.tap(find.text('Edit text'));
-          await settleAppFlowyUi(tester);
           await replaceAppFlowyBody(tester, 'Temporary change');
           await replaceAppFlowyBody(tester, 'Exact initial body');
           await tester.pump(const Duration(milliseconds: 700));
@@ -357,8 +342,6 @@ void main() {
             await settleAppFlowyUi(tester);
 
             await tester.tap(find.text('Metadata Shield'));
-            await settleAppFlowyUi(tester);
-            await tester.tap(find.text('Edit text'));
             await settleAppFlowyUi(tester);
             await replaceAppFlowyBody(tester, 'Updated body keeping metadata');
             await tester.pump(const Duration(milliseconds: 700));
