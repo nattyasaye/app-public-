@@ -47,6 +47,13 @@ typedef PeopleBalancesBackHandler = ({
   bool Function() handleBack,
 });
 
+typedef _PeopleNavItem = ({
+  PeopleBalancesSection section,
+  String label,
+  IconData icon,
+  int count,
+});
+
 class PeopleBalancesWorkspace extends StatefulWidget {
   final FinanceController controller;
   final ValueChanged<PeopleBalancesBackHandler?>? onRegisterBackHandler;
@@ -76,11 +83,10 @@ class _PeopleBalancesWorkspaceState extends State<PeopleBalancesWorkspace> {
   _PersonDirectoryFilter _personFilter = _PersonDirectoryFilter.all;
   _AllRecordsFilter _recordFilter = _AllRecordsFilter.all;
 
-  ({bool Function() hasBackTarget, bool Function() handleBack})
-      get _backHandler => (
-            hasBackTarget: () => _hasInternalBackTarget,
-            handleBack: _handleInternalBack,
-          );
+  PeopleBalancesBackHandler get _backHandler => (
+        hasBackTarget: () => _hasInternalBackTarget,
+        handleBack: _handleInternalBack,
+      );
 
   @override
   void initState() {
@@ -359,12 +365,7 @@ class _PeopleBalancesWorkspaceState extends State<PeopleBalancesWorkspace> {
         summary.people.where((p) => p.isArchived).length;
     final allRecordsCount = _collectAllRecordsCountUnfiltered(summary);
 
-    final items = <({
-      PeopleBalancesSection section,
-      String label,
-      IconData icon,
-      int count,
-    })>[
+    final items = <_PeopleNavItem>[
       (
         section: PeopleBalancesSection.overview,
         label: 'Overview',
@@ -483,8 +484,7 @@ class _PeopleBalancesWorkspaceState extends State<PeopleBalancesWorkspace> {
                 key: ValueKey<String>('pb_person_filter_${choice.$1.name}'),
                 label: Text(choice.$2),
                 selected: _personFilter == choice.$1,
-                onSelected: (_) =>
-                    setState(() => _personFilter = choice.$1),
+                onSelected: (_) => setState(() => _personFilter = choice.$1),
               ),
           ],
         ),
@@ -618,6 +618,9 @@ class _PeopleBalancesWorkspaceState extends State<PeopleBalancesWorkspace> {
       (_AllRecordsFilter.smsSplit, 'SMS Split'),
     ];
 
+    final isDefaultFilter =
+        _recordFilter == _AllRecordsFilter.all && _searchQuery.isEmpty;
+
     return Column(
       key: const ValueKey<String>('pb_section_all_records'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -657,20 +660,16 @@ class _PeopleBalancesWorkspaceState extends State<PeopleBalancesWorkspace> {
             message: 'No matching balance records',
             subtitle:
                 'Add a loan, borrowing, or opening balance or clear filters.',
-            actionLabel:
-                _recordFilter == _AllRecordsFilter.all && _searchQuery.isEmpty
-                    ? 'Add Balance'
-                    : 'Clear Filters',
-            onActionPressed:
-                _recordFilter == _AllRecordsFilter.all && _searchQuery.isEmpty
-                    ? () => _openAddBalanceSheet()
-                    : () {
-                        _searchController.clear();
-                        setState(() {
-                          _searchQuery = '';
-                          _recordFilter = _AllRecordsFilter.all;
-                        });
-                      },
+            actionLabel: isDefaultFilter ? 'Add Balance' : 'Clear Filters',
+            onActionPressed: isDefaultFilter
+                ? () => _openAddBalanceSheet()
+                : () {
+                    _searchController.clear();
+                    setState(() {
+                      _searchQuery = '';
+                      _recordFilter = _AllRecordsFilter.all;
+                    });
+                  },
           )
         else
           for (final item in records) ...[
@@ -1081,186 +1080,173 @@ class _PeopleBalancesWorkspaceState extends State<PeopleBalancesWorkspace> {
     final activePeople = _filterPeople(summary, archived: false);
     final semantic = context.daywellColors;
 
+    final Widget phoneContent;
+    if (selectedPerson != null) {
+      phoneContent = SingleChildScrollView(
+        padding: const EdgeInsets.all(SharedDesignTokens.spacingCompact),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (widget.showControllerErrorBanner && errorMessage != null) ...[
+              DaywellStatusBanner(
+                key: const ValueKey<String>('pb_error_banner'),
+                message: errorMessage,
+                tone: DaywellStatusTone.error,
+                actionLabel: 'Reload',
+                onActionPressed: widget.controller.loadAll,
+                onDismiss: widget.controller.clearError,
+              ),
+              const SizedBox(height: SharedDesignTokens.spacingCompact),
+            ],
+            PersonDetailContent(
+              summary: selectedPerson,
+              onBack: _handleInternalBack,
+              onEditPerson: () => _openEditPersonSheet(selectedPerson.party),
+              onArchiveToggle: () => _handleArchiveToggle(selectedPerson),
+              onAddBalanceForPerson: () => _openAddBalanceSheet(
+                preselectedPartyId: selectedPerson.party.id,
+              ),
+              onInspectDebt: (item) =>
+                  PeopleBalancesSheets.showDebtDetailHistorySheet(
+                context,
+                controller: widget.controller,
+                debtId: item.debt.id,
+              ),
+              onCashSettle: (item) =>
+                  PeopleBalancesSheets.showCashSettlementSheet(
+                context,
+                controller: widget.controller,
+                item: item,
+              ),
+              onNonCashSettle: (item) =>
+                  PeopleBalancesSheets.showNonCashSettlementSheet(
+                context,
+                controller: widget.controller,
+                item: item,
+              ),
+              onEditDebtMetadata: (item) =>
+                  PeopleBalancesSheets.showEditDebtMetadataSheet(
+                context,
+                controller: widget.controller,
+                item: item,
+              ),
+              onWriteOffDebt: (item) => PeopleBalancesSheets.showWriteOffDialog(
+                context,
+                controller: widget.controller,
+                item: item,
+              ),
+            ),
+          ],
+        ),
+      );
+    } else if (_phoneShowingSectionDetail) {
+      phoneContent = SingleChildScrollView(
+        padding: const EdgeInsets.all(SharedDesignTokens.spacingCompact),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: DaywellButton(
+                key: const ValueKey<String>('pb_section_back_btn'),
+                label: 'Back to People & Balances',
+                leadingIcon: Icons.arrow_back,
+                variant: DaywellButtonVariant.text,
+                size: DaywellButtonSize.compact,
+                onPressed: _handleInternalBack,
+              ),
+            ),
+            const SizedBox(height: SharedDesignTokens.spacingXs),
+            if (widget.showControllerErrorBanner && errorMessage != null) ...[
+              DaywellStatusBanner(
+                key: const ValueKey<String>('pb_error_banner'),
+                message: errorMessage,
+                tone: DaywellStatusTone.error,
+                actionLabel: 'Reload',
+                onActionPressed: widget.controller.loadAll,
+                onDismiss: widget.controller.clearError,
+              ),
+              const SizedBox(height: SharedDesignTokens.spacingCompact),
+            ],
+            _buildSectionContent(context, summary, isWide: false),
+          ],
+        ),
+      );
+    } else {
+      phoneContent = ListView(
+        padding: const EdgeInsets.all(SharedDesignTokens.spacingCompact),
+        children: [
+          if (widget.showControllerErrorBanner && errorMessage != null) ...[
+            DaywellStatusBanner(
+              key: const ValueKey<String>('pb_error_banner'),
+              message: errorMessage,
+              tone: DaywellStatusTone.error,
+              actionLabel: 'Reload',
+              onActionPressed: widget.controller.loadAll,
+              onDismiss: widget.controller.clearError,
+            ),
+            const SizedBox(height: SharedDesignTokens.spacingCompact),
+          ],
+          PeopleBalancesOverviewView(
+            summary: summary,
+            onAddBalance: () => _openAddBalanceSheet(),
+            onNewPerson: _openNewPersonSheet,
+            onReviewUnassigned: () => _selectSection(
+              PeopleBalancesSection.unassigned,
+              isWide: false,
+            ),
+            onOpenHistorical: () => _selectSection(
+              PeopleBalancesSection.historical,
+              isWide: false,
+            ),
+            onOpenAllPeople: () => _selectSection(
+              PeopleBalancesSection.people,
+              isWide: false,
+            ),
+            onSelectPerson: _selectPerson,
+          ),
+          const SizedBox(height: SharedDesignTokens.spacingMd),
+          DaywellCard(
+            color: semantic.surfaceSubtle,
+            padding: const EdgeInsets.all(SharedDesignTokens.spacingSm),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _buildViewsHeader(semantic),
+                _buildNavRows(context, summary, isWide: false),
+              ],
+            ),
+          ),
+          const SizedBox(height: SharedDesignTokens.spacingMd),
+          DaywellSectionHeader(
+            title: 'Search & Filter People',
+            count: activePeople.length,
+          ),
+          const SizedBox(height: SharedDesignTokens.spacingSm),
+          _buildSearchAndPersonFilters(),
+          const SizedBox(height: SharedDesignTokens.spacingSm),
+          if (activePeople.isEmpty)
+            const DaywellCard(
+              padding: EdgeInsets.all(SharedDesignTokens.spacingCompact),
+              child: Text('No active people match this filter.'),
+            )
+          else
+            for (final person in activePeople) ...[
+              PersonSummaryTile(
+                summary: person,
+                onTap: () => _selectPerson(person.party.id),
+                onArchiveToggle: () => _handleArchiveToggle(person),
+              ),
+              const SizedBox(height: SharedDesignTokens.spacingSm),
+            ],
+        ],
+      );
+    }
+
     final safeArea = SafeArea(
       key: const ValueKey<String>('pb_phone_layout'),
       bottom: false,
-      child: selectedPerson != null
-          ? SingleChildScrollView(
-              padding: const EdgeInsets.all(SharedDesignTokens.spacingCompact),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (widget.showControllerErrorBanner &&
-                      errorMessage != null) ...[
-                    DaywellStatusBanner(
-                      key: const ValueKey<String>('pb_error_banner'),
-                      message: errorMessage,
-                      tone: DaywellStatusTone.error,
-                      actionLabel: 'Reload',
-                      onActionPressed: widget.controller.loadAll,
-                      onDismiss: widget.controller.clearError,
-                    ),
-                    const SizedBox(height: SharedDesignTokens.spacingCompact),
-                  ],
-                    PersonDetailContent(
-                      summary: selectedPerson,
-                      onBack: _handleInternalBack,
-                      onEditPerson: () =>
-                          _openEditPersonSheet(selectedPerson.party),
-                      onArchiveToggle: () =>
-                          _handleArchiveToggle(selectedPerson),
-                      onAddBalanceForPerson: () => _openAddBalanceSheet(
-                        preselectedPartyId: selectedPerson.party.id,
-                      ),
-                      onInspectDebt: (item) =>
-                          PeopleBalancesSheets.showDebtDetailHistorySheet(
-                        context,
-                        controller: widget.controller,
-                        debtId: item.debt.id,
-                      ),
-                      onCashSettle: (item) =>
-                          PeopleBalancesSheets.showCashSettlementSheet(
-                        context,
-                        controller: widget.controller,
-                        item: item,
-                      ),
-                      onNonCashSettle: (item) =>
-                          PeopleBalancesSheets.showNonCashSettlementSheet(
-                        context,
-                        controller: widget.controller,
-                        item: item,
-                      ),
-                      onEditDebtMetadata: (item) =>
-                          PeopleBalancesSheets.showEditDebtMetadataSheet(
-                        context,
-                        controller: widget.controller,
-                        item: item,
-                      ),
-                      onWriteOffDebt: (item) =>
-                          PeopleBalancesSheets.showWriteOffDialog(
-                        context,
-                        controller: widget.controller,
-                        item: item,
-                      ),
-                    ),
-                  ],
-                ),
-              )
-            : _phoneShowingSectionDetail
-                ? SingleChildScrollView(
-                    padding: const EdgeInsets.all(
-                      SharedDesignTokens.spacingCompact,
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Align(
-                          alignment: AlignmentDirectional.centerStart,
-                          child: DaywellButton(
-                            key: const ValueKey<String>('pb_section_back_btn'),
-                            label: 'Back to People & Balances',
-                            leadingIcon: Icons.arrow_back,
-                            variant: DaywellButtonVariant.text,
-                            size: DaywellButtonSize.compact,
-                            onPressed: _handleInternalBack,
-                          ),
-                        ),
-                        const SizedBox(height: SharedDesignTokens.spacingXs),
-                        if (widget.showControllerErrorBanner &&
-                            errorMessage != null) ...[
-                          DaywellStatusBanner(
-                            key: const ValueKey<String>('pb_error_banner'),
-                            message: errorMessage,
-                            tone: DaywellStatusTone.error,
-                            actionLabel: 'Reload',
-                            onActionPressed: widget.controller.loadAll,
-                            onDismiss: widget.controller.clearError,
-                          ),
-                          const SizedBox(
-                            height: SharedDesignTokens.spacingCompact,
-                          ),
-                        ],
-                        _buildSectionContent(context, summary, isWide: false),
-                      ],
-                    ),
-                  )
-                : ListView(
-                    padding: const EdgeInsets.all(
-                      SharedDesignTokens.spacingCompact,
-                    ),
-                    children: [
-                      if (widget.showControllerErrorBanner &&
-                          errorMessage != null) ...[
-                        DaywellStatusBanner(
-                          key: const ValueKey<String>('pb_error_banner'),
-                          message: errorMessage,
-                          tone: DaywellStatusTone.error,
-                          actionLabel: 'Reload',
-                          onActionPressed: widget.controller.loadAll,
-                          onDismiss: widget.controller.clearError,
-                        ),
-                        const SizedBox(
-                          height: SharedDesignTokens.spacingCompact,
-                        ),
-                      ],
-                      PeopleBalancesOverviewView(
-                        summary: summary,
-                        onAddBalance: () => _openAddBalanceSheet(),
-                        onNewPerson: _openNewPersonSheet,
-                        onReviewUnassigned: () => _selectSection(
-                          PeopleBalancesSection.unassigned,
-                          isWide: false,
-                        ),
-                        onOpenHistorical: () => _selectSection(
-                          PeopleBalancesSection.historical,
-                          isWide: false,
-                        ),
-                        onOpenAllPeople: () => _selectSection(
-                          PeopleBalancesSection.people,
-                          isWide: false,
-                        ),
-                        onSelectPerson: _selectPerson,
-                      ),
-                      const SizedBox(height: SharedDesignTokens.spacingMd),
-                      DaywellCard(
-                        color: semantic.surfaceSubtle,
-                        padding: const EdgeInsets.all(
-                          SharedDesignTokens.spacingSm,
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            _buildViewsHeader(semantic),
-                            _buildNavRows(context, summary, isWide: false),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: SharedDesignTokens.spacingMd),
-                      DaywellSectionHeader(
-                        title: 'Search & Filter People',
-                        count: activePeople.length,
-                      ),
-                      const SizedBox(height: SharedDesignTokens.spacingSm),
-                      _buildSearchAndPersonFilters(),
-                      const SizedBox(height: SharedDesignTokens.spacingSm),
-                      if (activePeople.isEmpty)
-                        const DaywellCard(
-                          padding: EdgeInsets.all(
-                            SharedDesignTokens.spacingCompact,
-                          ),
-                          child: Text('No active people match this filter.'),
-                        )
-                      else
-                        for (final person in activePeople) ...[
-                          PersonSummaryTile(
-                            summary: person,
-                            onTap: () => _selectPerson(person.party.id),
-                            onArchiveToggle: () => _handleArchiveToggle(person),
-                          ),
-                          const SizedBox(height: SharedDesignTokens.spacingSm),
-                        ],
-                    ],
-                  ),
+      child: phoneContent,
     );
     if (widget.onRegisterBackHandler != null) {
       return safeArea;

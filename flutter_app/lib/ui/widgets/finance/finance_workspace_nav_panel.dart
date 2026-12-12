@@ -19,8 +19,7 @@ class FinanceWorkspaceNavPanel extends StatelessWidget {
   static const Key panelKey = ValueKey<String>('finance_workspace_nav_panel');
   static const Key scrollViewKey =
       ValueKey<String>('finance_workspace_nav_scroll');
-  static const Key closeButtonKey =
-      ValueKey<String>('finance_nav_close_btn');
+  static const Key closeButtonKey = ValueKey<String>('finance_nav_close_btn');
 
   /// Returns the stable widget key for a navigation section container.
   static Key sectionKey(FinanceNavGroup group) =>

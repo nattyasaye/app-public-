@@ -2225,10 +2225,9 @@ class DoubleEntryEngine {
         debtByOriginEntryId != null ? debtByOriginEntryId[entry.id] : null;
     if (originDebt != null && entry.entryType == EntryType.debtIssuance) {
       final rawDeclaredCurrency = originDebt.currencyCode?.trim();
-      final isOpeningBalanceDebt =
-          originDebt.sourceType == 'opening_balance' &&
-              rawDeclaredCurrency != null &&
-              rawDeclaredCurrency.isNotEmpty;
+      final isOpeningBalanceDebt = originDebt.sourceType == 'opening_balance' &&
+          rawDeclaredCurrency != null &&
+          rawDeclaredCurrency.isNotEmpty;
 
       final List<SettlementAllocationModel> linkedAllocs =
           allocationsByDebtId != null
@@ -4022,14 +4021,12 @@ class DoubleEntryEngine {
         (note != null && note.trim().isNotEmpty) ? note.trim() : null;
     final cleanNotes =
         (notes != null && notes.trim().isNotEmpty) ? notes.trim() : null;
-    final cleanSourceType =
-        (sourceType != null && sourceType.trim().isNotEmpty)
-            ? sourceType.trim()
-            : null;
-    final cleanSourceRef =
-        (sourceRef != null && sourceRef.trim().isNotEmpty)
-            ? sourceRef.trim()
-            : null;
+    final cleanSourceType = (sourceType != null && sourceType.trim().isNotEmpty)
+        ? sourceType.trim()
+        : null;
+    final cleanSourceRef = (sourceRef != null && sourceRef.trim().isNotEmpty)
+        ? sourceRef.trim()
+        : null;
     String? cleanCurrency;
     if (currencyCode != null && currencyCode.trim().isNotEmpty) {
       final norm = normalizeCurrencyCode(currencyCode);
@@ -4453,20 +4450,16 @@ class DoubleEntryEngine {
         (note != null && note.trim().isNotEmpty) ? note.trim() : null;
     final cleanNotes =
         (notes != null && notes.trim().isNotEmpty) ? notes.trim() : cleanNote;
-    final cleanSourceType =
-        (sourceType != null && sourceType.trim().isNotEmpty)
-            ? sourceType.trim()
-            : 'manual_split';
-    final cleanSourceRef =
-        (sourceRef != null && sourceRef.trim().isNotEmpty)
-            ? sourceRef.trim()
-            : null;
-    final cleanCurrency =
-        (currencyCode != null && currencyCode.trim().isNotEmpty)
-            ? (isEtb(currencyCode)
-                ? 'ETB'
-                : normalizeCurrencyCode(currencyCode))
-            : null;
+    final cleanSourceType = (sourceType != null && sourceType.trim().isNotEmpty)
+        ? sourceType.trim()
+        : 'manual_split';
+    final cleanSourceRef = (sourceRef != null && sourceRef.trim().isNotEmpty)
+        ? sourceRef.trim()
+        : null;
+    final cleanCurrency = (currencyCode != null &&
+            currencyCode.trim().isNotEmpty)
+        ? (isEtb(currencyCode) ? 'ETB' : normalizeCurrencyCode(currencyCode))
+        : null;
 
     final entry = JournalEntryModel(
       id: entryId,

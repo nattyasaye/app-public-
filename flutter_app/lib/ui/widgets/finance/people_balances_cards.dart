@@ -42,9 +42,10 @@ class PeopleBalancesUiHelpers {
       case '':
         return 'Ledger Entry';
       default:
-        final words = clean.split('_').where((w) => w.isNotEmpty).map(
-              (w) => '${w[0].toUpperCase()}${w.substring(1)}',
-            );
+        final words = clean
+            .split('_')
+            .where((w) => w.isNotEmpty)
+            .map((w) => '${w[0].toUpperCase()}${w.substring(1)}');
         return words.isEmpty ? 'Ledger Entry' : words.join(' ');
     }
   }

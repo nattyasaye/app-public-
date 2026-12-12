@@ -94,8 +94,7 @@ class _FinanceMoreTabState extends State<FinanceMoreTab> {
             .where((g) => g.status == SavingsGoalStatus.active)
             .length
         : 0;
-    final unpaidCommitments =
-        isAllMode ? state.pendingCommitments.length : 0;
+    final unpaidCommitments = isAllMode ? state.pendingCommitments.length : 0;
     final openDebts = isAllMode
         ? state.debts.where((d) => d.status == DebtStatus.active).length
         : 0;
@@ -140,232 +139,418 @@ class _FinanceMoreTabState extends State<FinanceMoreTab> {
       children: [
         if (isAllMode) ...[
           // 0. Top-level SMS Drafts Inbox entry point
-        DaywellCard(
-          padding: const EdgeInsets.all(SharedDesignTokens.spacingMd),
-          child: Row(
-            children: [
-              Icon(
-                Icons.sms_outlined,
-                color: Theme.of(context).colorScheme.primary,
-              ),
-              const SizedBox(width: SharedDesignTokens.spacingSm),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+          DaywellCard(
+            padding: const EdgeInsets.all(SharedDesignTokens.spacingMd),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.sms_outlined,
+                  color: Theme.of(context).colorScheme.primary,
+                ),
+                const SizedBox(width: SharedDesignTokens.spacingSm),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'SMS Drafts',
+                        style: textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        state.pendingSmsDraftCount > 0
+                            ? '${state.pendingSmsDraftCount} pending CBE, Telebirr, or BOA alert(s) to review'
+                            : 'Review and import bank or Telebirr SMS alerts safely',
+                        style: textTheme.bodySmall?.copyWith(
+                          color: semantic.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: SharedDesignTokens.spacingSm),
+                DaywellButton(
+                  label: state.pendingSmsDraftCount > 0
+                      ? 'SMS Drafts (${state.pendingSmsDraftCount})'
+                      : 'Open SMS Drafts',
+                  variant: state.pendingSmsDraftCount > 0
+                      ? DaywellButtonVariant.secondary
+                      : DaywellButtonVariant.outlined,
+                  size: DaywellButtonSize.compact,
+                  onPressed: widget.onOpenSmsDrafts ??
+                      () => FinanceSmsDraftsSheet.show(
+                            context,
+                            controller: widget.controller,
+                          ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: SharedDesignTokens.spacingMd),
+
+          // 1. Planning: Budgets, Bills, Goals & People
+          DaywellCard(
+            padding: const EdgeInsets.all(SharedDesignTokens.spacingMd),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
                   children: [
-                    Text(
-                      'SMS Drafts',
-                      style: textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.bold,
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Planning: Budgets, Bills & Goals',
+                            style: textTheme.titleMedium?.copyWith(
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            '${state.budgets.length} budget(s) · $unpaidCommitments bill(s) due · $activeGoals savings goal(s) · $openDebts loan/split(s)',
+                            style: textTheme.bodySmall?.copyWith(
+                              color: semantic.textSecondary,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                    const SizedBox(height: 2),
-                    Text(
-                      state.pendingSmsDraftCount > 0
-                          ? '${state.pendingSmsDraftCount} pending CBE, Telebirr, or BOA alert(s) to review'
-                          : 'Review and import bank or Telebirr SMS alerts safely',
-                      style: textTheme.bodySmall?.copyWith(
-                        color: semantic.textSecondary,
-                      ),
+                    DaywellButton(
+                      label: 'Open Planning',
+                      variant: DaywellButtonVariant.primary,
+                      size: DaywellButtonSize.compact,
+                      onPressed: widget.onOpenPlan ??
+                          () {
+                            Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) => Scaffold(
+                                  appBar: AppBar(
+                                    title: const Text('Planning & Budgets'),
+                                  ),
+                                  body: FinancePlanTab(
+                                    controller: widget.controller,
+                                  ),
+                                ),
+                              ),
+                            );
+                          },
                     ),
                   ],
                 ),
-              ),
-              const SizedBox(width: SharedDesignTokens.spacingSm),
-              DaywellButton(
-                label: state.pendingSmsDraftCount > 0
-                    ? 'SMS Drafts (${state.pendingSmsDraftCount})'
-                    : 'Open SMS Drafts',
-                variant: state.pendingSmsDraftCount > 0
-                    ? DaywellButtonVariant.secondary
-                    : DaywellButtonVariant.outlined,
-                size: DaywellButtonSize.compact,
-                onPressed: widget.onOpenSmsDrafts ??
-                    () => FinanceSmsDraftsSheet.show(
-                          context,
-                          controller: widget.controller,
-                        ),
-              ),
-            ],
+              ],
+            ),
           ),
-        ),
-        const SizedBox(height: SharedDesignTokens.spacingMd),
-
-        // 1. Planning: Budgets, Bills, Goals & People
-        DaywellCard(
-          padding: const EdgeInsets.all(SharedDesignTokens.spacingMd),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Planning: Budgets, Bills & Goals',
-                          style: textTheme.titleMedium?.copyWith(
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          '${state.budgets.length} budget(s) · $unpaidCommitments bill(s) due · $activeGoals savings goal(s) · $openDebts loan/split(s)',
-                          style: textTheme.bodySmall?.copyWith(
-                            color: semantic.textSecondary,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  DaywellButton(
-                    label: 'Open Planning',
-                    variant: DaywellButtonVariant.primary,
-                    size: DaywellButtonSize.compact,
-                    onPressed: widget.onOpenPlan ??
-                        () {
-                          Navigator.of(context).push(
-                            MaterialPageRoute<void>(
-                              builder: (_) => Scaffold(
-                                appBar: AppBar(
-                                  title: const Text('Planning & Budgets'),
-                                ),
-                                body: FinancePlanTab(
-                                  controller: widget.controller,
-                                ),
-                              ),
-                            ),
-                          );
-                        },
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: SharedDesignTokens.spacingMd),
+          const SizedBox(height: SharedDesignTokens.spacingMd),
         ],
 
         if (showBalanceCheck) ...[
-        // 2. Balance Check & Reconciliation
-        DaywellCard(
-          padding: const EdgeInsets.all(SharedDesignTokens.spacingCompact),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (isAllMode)
-                InkWell(
-                  borderRadius:
-                      BorderRadius.circular(SharedDesignTokens.radiusSm),
-                  onTap: () => setState(
-                    () => _showReconciliation = !_showReconciliation,
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 4),
-                    child: Row(
-                      children: [
-                        Expanded(child: balanceCheckHeader),
-                        Icon(
-                          _showReconciliation
-                              ? Icons.expand_less
-                              : Icons.expand_more,
-                          color: semantic.textMuted,
-                        ),
-                      ],
+          // 2. Balance Check & Reconciliation
+          DaywellCard(
+            padding: const EdgeInsets.all(SharedDesignTokens.spacingCompact),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (isAllMode)
+                  InkWell(
+                    borderRadius:
+                        BorderRadius.circular(SharedDesignTokens.radiusSm),
+                    onTap: () => setState(
+                      () => _showReconciliation = !_showReconciliation,
                     ),
-                  ),
-                )
-              else
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 4),
-                  child: balanceCheckHeader,
-                ),
-              if (!isAllMode ||
-                  _showReconciliation ||
-                  discrepancies.isNotEmpty) ...[
-                const Divider(),
-                Text(
-                  'Imported SMS balances never modify your recorded ledger automatically. Review pending SMS drafts, record a missing transaction, or adjust an account\'s starting balance.',
-                  style: textTheme.bodySmall?.copyWith(
-                    color: semantic.textSecondary,
-                  ),
-                ),
-                const SizedBox(height: SharedDesignTokens.spacingSm),
-                for (final s in summaries) ...[
-                  Container(
-                    margin: const EdgeInsets.only(
-                      bottom: SharedDesignTokens.spacingXs,
-                    ),
-                    padding: const EdgeInsets.all(SharedDesignTokens.spacingSm),
-                    decoration: BoxDecoration(
-                      color: semantic.surfaceSubtle,
-                      borderRadius: BorderRadius.circular(
-                        SharedDesignTokens.radiusSm,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: Row(
+                        children: [
+                          Expanded(child: balanceCheckHeader),
+                          Icon(
+                            _showReconciliation
+                                ? Icons.expand_less
+                                : Icons.expand_more,
+                            color: semantic.textMuted,
+                          ),
+                        ],
                       ),
-                      border: Border.all(color: semantic.border),
                     ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Expanded(
-                              child: Text(
-                                s.accountName,
-                                style: textTheme.titleSmall?.copyWith(
-                                  fontWeight: FontWeight.bold,
+                  )
+                else
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    child: balanceCheckHeader,
+                  ),
+                if (!isAllMode ||
+                    _showReconciliation ||
+                    discrepancies.isNotEmpty) ...[
+                  const Divider(),
+                  Text(
+                    'Imported SMS balances never modify your recorded ledger automatically. Review pending SMS drafts, record a missing transaction, or adjust an account\'s starting balance.',
+                    style: textTheme.bodySmall?.copyWith(
+                      color: semantic.textSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: SharedDesignTokens.spacingSm),
+                  for (final s in summaries) ...[
+                    Container(
+                      margin: const EdgeInsets.only(
+                        bottom: SharedDesignTokens.spacingXs,
+                      ),
+                      padding: const EdgeInsets.all(
+                        SharedDesignTokens.spacingSm,
+                      ),
+                      decoration: BoxDecoration(
+                        color: semantic.surfaceSubtle,
+                        borderRadius: BorderRadius.circular(
+                          SharedDesignTokens.radiusSm,
+                        ),
+                        border: Border.all(color: semantic.border),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  s.accountName,
+                                  style: textTheme.titleSmall?.copyWith(
+                                    fontWeight: FontWeight.bold,
+                                  ),
                                 ),
                               ),
-                            ),
-                            if (s.isDiscrepancy)
-                              const DaywellStatusBadge(
-                                label: 'Differs',
-                                tone: DaywellStatusTone.warning,
-                                showIcon: false,
-                              )
-                            else if (s.reportedBalanceCents != null)
-                              const DaywellStatusBadge(
-                                label: 'Matched',
-                                tone: DaywellStatusTone.success,
-                                showIcon: false,
-                              ),
-                          ],
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          'Recorded: ${FinanceUiFormatters.formatEtbCents(s.recordedBalanceCents)}'
-                          '${s.reportedBalanceCents != null ? ' · SMS (${s.latestProviderLabel ?? ''}): ${FinanceUiFormatters.formatEtbCents(s.reportedBalanceCents!)}' : ' · No SMS balance yet'}',
-                          style: textTheme.bodySmall?.copyWith(
-                            color: semantic.textSecondary,
-                            fontFeatures: const [FontFeature.tabularFigures()],
+                              if (s.isDiscrepancy)
+                                const DaywellStatusBadge(
+                                  label: 'Differs',
+                                  tone: DaywellStatusTone.warning,
+                                  showIcon: false,
+                                )
+                              else if (s.reportedBalanceCents != null)
+                                const DaywellStatusBadge(
+                                  label: 'Matched',
+                                  tone: DaywellStatusTone.success,
+                                  showIcon: false,
+                                ),
+                            ],
                           ),
-                        ),
-                        if (s.isDiscrepancy && s.differenceCents != null)
+                          const SizedBox(height: 2),
                           Text(
-                            'Difference: ${FinanceUiFormatters.formatEtbCents(s.differenceCents!, includePlusSign: true)}',
+                            'Recorded: ${FinanceUiFormatters.formatEtbCents(s.recordedBalanceCents)}'
+                            '${s.reportedBalanceCents != null ? ' · SMS (${s.latestProviderLabel ?? ''}): ${FinanceUiFormatters.formatEtbCents(s.reportedBalanceCents!)}' : ' · No SMS balance yet'}',
                             style: textTheme.bodySmall?.copyWith(
-                              fontWeight: FontWeight.bold,
-                              color: semantic.warning,
+                              color: semantic.textSecondary,
                               fontFeatures: const [
                                 FontFeature.tabularFigures()
                               ],
                             ),
                           ),
+                          if (s.isDiscrepancy && s.differenceCents != null)
+                            Text(
+                              'Difference: ${FinanceUiFormatters.formatEtbCents(s.differenceCents!, includePlusSign: true)}',
+                              style: textTheme.bodySmall?.copyWith(
+                                fontWeight: FontWeight.bold,
+                                color: semantic.warning,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures()
+                                ],
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: SharedDesignTokens.spacingXs),
+                  Wrap(
+                    spacing: SharedDesignTokens.spacingSm,
+                    runSpacing: SharedDesignTokens.spacingXs,
+                    children: [
+                      DaywellButton(
+                        label: state.pendingSmsDraftCount > 0
+                            ? 'SMS Drafts (${state.pendingSmsDraftCount})'
+                            : 'Open SMS Drafts',
+                        variant: DaywellButtonVariant.outlined,
+                        size: DaywellButtonSize.compact,
+                        onPressed: widget.onOpenSmsDrafts ??
+                            () => FinanceSmsDraftsSheet.show(
+                                  context,
+                                  controller: widget.controller,
+                                ),
+                      ),
+                      DaywellButton(
+                        label: 'Add Missing Transaction',
+                        variant: DaywellButtonVariant.outlined,
+                        size: DaywellButtonSize.compact,
+                        onPressed: () => FinanceComposerSheet.show(
+                          context,
+                          controller: widget.controller,
+                        ),
+                      ),
+                      if (widget.onOpenAccounts != null)
+                        DaywellButton(
+                          label: 'Open Accounts',
+                          variant: DaywellButtonVariant.text,
+                          size: DaywellButtonSize.compact,
+                          onPressed: widget.onOpenAccounts,
+                        ),
+                    ],
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
+        if (showCategories) ...[
+          if (isAllMode) const SizedBox(height: SharedDesignTokens.spacingMd),
+
+          // 3. Categories Manager (Expandable)
+          DaywellCard(
+            padding: const EdgeInsets.all(SharedDesignTokens.spacingCompact),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (isAllMode)
+                  InkWell(
+                    borderRadius:
+                        BorderRadius.circular(SharedDesignTokens.radiusSm),
+                    onTap: () =>
+                        setState(() => _showCategories = !_showCategories),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Categories (${state.activeCategories.length})',
+                                  style: textTheme.titleMedium?.copyWith(
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                                Text(
+                                  'Organize expense & income groups and subcategories',
+                                  style: textTheme.bodySmall?.copyWith(
+                                    color: semantic.textSecondary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Icon(
+                            _showCategories
+                                ? Icons.expand_less
+                                : Icons.expand_more,
+                            color: semantic.textMuted,
+                          ),
+                        ],
+                      ),
+                    ),
+                  )
+                else
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Categories (${state.activeCategories.length})',
+                          style: textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        Text(
+                          'Organize expense & income groups and subcategories',
+                          style: textTheme.bodySmall?.copyWith(
+                            color: semantic.textSecondary,
+                          ),
+                        ),
                       ],
                     ),
                   ),
+                if (!isAllMode || _showCategories) ...[
+                  const Divider(),
+                  Wrap(
+                    spacing: SharedDesignTokens.spacingSm,
+                    runSpacing: SharedDesignTokens.spacingSm,
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Wrap(
+                        spacing: SharedDesignTokens.spacingSm,
+                        children: [
+                          ChoiceChip(
+                            label: const Text('Expense Categories'),
+                            selected: _categoryTabType == 'expense',
+                            onSelected: (_) =>
+                                setState(() => _categoryTabType = 'expense'),
+                          ),
+                          ChoiceChip(
+                            label: const Text('Income Categories'),
+                            selected: _categoryTabType == 'income',
+                            onSelected: (_) =>
+                                setState(() => _categoryTabType = 'income'),
+                          ),
+                        ],
+                      ),
+                      DaywellButton(
+                        label: '+ Add Category',
+                        variant: DaywellButtonVariant.outlined,
+                        size: DaywellButtonSize.compact,
+                        onPressed: () => _openCategoryEditorSheet(context),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: SharedDesignTokens.spacingCompact),
+                  _buildCategoryHierarchyList(context),
                 ],
-                const SizedBox(height: SharedDesignTokens.spacingXs),
+              ],
+            ),
+          ),
+        ],
+        if (isAllMode) ...[
+          const SizedBox(height: SharedDesignTokens.spacingMd),
+
+          // 4. Advanced Ledger Tools & Setup
+          DaywellCard(
+            padding: const EdgeInsets.all(SharedDesignTokens.spacingMd),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Advanced Tools & Setup',
+                  style: textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  audit != null
+                      ? (audit.isTierABalanced
+                          ? 'Ledger diagnostics balanced · ${state.journalEntries.length} total entries'
+                          : 'Ledger diagnostic alert · check Reports audit card')
+                      : 'Ledger diagnostics, exports, and account onboarding setup',
+                  style: textTheme.bodySmall?.copyWith(
+                    color: semantic.textSecondary,
+                  ),
+                ),
+                const SizedBox(height: SharedDesignTokens.spacingCompact),
                 Wrap(
                   spacing: SharedDesignTokens.spacingSm,
-                  runSpacing: SharedDesignTokens.spacingXs,
+                  runSpacing: SharedDesignTokens.spacingSm,
                   children: [
+                    if (widget.onOpenReports != null)
+                      DaywellButton(
+                        label: 'Reports, Audit & Exports',
+                        leadingIcon: Icons.analytics_outlined,
+                        variant: DaywellButtonVariant.outlined,
+                        size: DaywellButtonSize.compact,
+                        onPressed: widget.onOpenReports,
+                      ),
                     DaywellButton(
-                      label: state.pendingSmsDraftCount > 0
-                          ? 'SMS Drafts (${state.pendingSmsDraftCount})'
-                          : 'Open SMS Drafts',
+                      label: 'SMS Drafts',
+                      leadingIcon: Icons.sms_outlined,
                       variant: DaywellButtonVariant.outlined,
                       size: DaywellButtonSize.compact,
                       onPressed: widget.onOpenSmsDrafts ??
@@ -375,210 +560,28 @@ class _FinanceMoreTabState extends State<FinanceMoreTab> {
                               ),
                     ),
                     DaywellButton(
-                      label: 'Add Missing Transaction',
-                      variant: DaywellButtonVariant.outlined,
+                      label: 'Re-open Account Setup',
+                      leadingIcon: Icons.restart_alt,
+                      variant: DaywellButtonVariant.text,
                       size: DaywellButtonSize.compact,
-                      onPressed: () => FinanceComposerSheet.show(
-                        context,
-                        controller: widget.controller,
-                      ),
+                      onPressed: () async {
+                        final confirmed = await DaywellConfirmationDialog.show(
+                          context,
+                          title: 'Re-open Account Setup?',
+                          message:
+                              'Open the guided account setup flow again. Your existing accounts and transactions stay safe.',
+                          confirmLabel: 'Open Setup',
+                        );
+                        if (confirmed) {
+                          await widget.controller.resetSetup();
+                        }
+                      },
                     ),
-                    if (widget.onOpenAccounts != null)
-                      DaywellButton(
-                        label: 'Open Accounts',
-                        variant: DaywellButtonVariant.text,
-                        size: DaywellButtonSize.compact,
-                        onPressed: widget.onOpenAccounts,
-                      ),
                   ],
                 ),
               ],
-            ],
+            ),
           ),
-        ),
-        ],
-        if (showCategories) ...[
-        if (isAllMode) const SizedBox(height: SharedDesignTokens.spacingMd),
-
-        // 3. Categories Manager (Expandable)
-        DaywellCard(
-          padding: const EdgeInsets.all(SharedDesignTokens.spacingCompact),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (isAllMode)
-                InkWell(
-                  borderRadius:
-                      BorderRadius.circular(SharedDesignTokens.radiusSm),
-                  onTap: () =>
-                      setState(() => _showCategories = !_showCategories),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 4),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Categories (${state.activeCategories.length})',
-                                style: textTheme.titleMedium?.copyWith(
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                              Text(
-                                'Organize expense & income groups and subcategories',
-                                style: textTheme.bodySmall?.copyWith(
-                                  color: semantic.textSecondary,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        Icon(
-                          _showCategories
-                              ? Icons.expand_less
-                              : Icons.expand_more,
-                          color: semantic.textMuted,
-                        ),
-                      ],
-                    ),
-                  ),
-                )
-              else
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 4),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Categories (${state.activeCategories.length})',
-                        style: textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      Text(
-                        'Organize expense & income groups and subcategories',
-                        style: textTheme.bodySmall?.copyWith(
-                          color: semantic.textSecondary,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              if (!isAllMode || _showCategories) ...[
-                const Divider(),
-                Wrap(
-                  spacing: SharedDesignTokens.spacingSm,
-                  runSpacing: SharedDesignTokens.spacingSm,
-                  alignment: WrapAlignment.spaceBetween,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    Wrap(
-                      spacing: SharedDesignTokens.spacingSm,
-                      children: [
-                        ChoiceChip(
-                          label: const Text('Expense Categories'),
-                          selected: _categoryTabType == 'expense',
-                          onSelected: (_) =>
-                              setState(() => _categoryTabType = 'expense'),
-                        ),
-                        ChoiceChip(
-                          label: const Text('Income Categories'),
-                          selected: _categoryTabType == 'income',
-                          onSelected: (_) =>
-                              setState(() => _categoryTabType = 'income'),
-                        ),
-                      ],
-                    ),
-                    DaywellButton(
-                      label: '+ Add Category',
-                      variant: DaywellButtonVariant.outlined,
-                      size: DaywellButtonSize.compact,
-                      onPressed: () => _openCategoryEditorSheet(context),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: SharedDesignTokens.spacingCompact),
-                _buildCategoryHierarchyList(context),
-              ],
-            ],
-          ),
-        ),
-        ],
-        if (isAllMode) ...[
-        const SizedBox(height: SharedDesignTokens.spacingMd),
-
-        // 4. Advanced Ledger Tools & Setup
-        DaywellCard(
-          padding: const EdgeInsets.all(SharedDesignTokens.spacingMd),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Advanced Tools & Setup',
-                style: textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                audit != null
-                    ? (audit.isTierABalanced
-                        ? 'Ledger diagnostics balanced · ${state.journalEntries.length} total entries'
-                        : 'Ledger diagnostic alert · check Reports audit card')
-                    : 'Ledger diagnostics, exports, and account onboarding setup',
-                style: textTheme.bodySmall?.copyWith(
-                  color: semantic.textSecondary,
-                ),
-              ),
-              const SizedBox(height: SharedDesignTokens.spacingCompact),
-              Wrap(
-                spacing: SharedDesignTokens.spacingSm,
-                runSpacing: SharedDesignTokens.spacingSm,
-                children: [
-                  if (widget.onOpenReports != null)
-                    DaywellButton(
-                      label: 'Reports, Audit & Exports',
-                      leadingIcon: Icons.analytics_outlined,
-                      variant: DaywellButtonVariant.outlined,
-                      size: DaywellButtonSize.compact,
-                      onPressed: widget.onOpenReports,
-                    ),
-                  DaywellButton(
-                    label: 'SMS Drafts',
-                    leadingIcon: Icons.sms_outlined,
-                    variant: DaywellButtonVariant.outlined,
-                    size: DaywellButtonSize.compact,
-                    onPressed: widget.onOpenSmsDrafts ??
-                        () => FinanceSmsDraftsSheet.show(
-                              context,
-                              controller: widget.controller,
-                            ),
-                  ),
-                  DaywellButton(
-                    label: 'Re-open Account Setup',
-                    leadingIcon: Icons.restart_alt,
-                    variant: DaywellButtonVariant.text,
-                    size: DaywellButtonSize.compact,
-                    onPressed: () async {
-                      final confirmed = await DaywellConfirmationDialog.show(
-                        context,
-                        title: 'Re-open Account Setup?',
-                        message:
-                            'Open the guided account setup flow again. Your existing accounts and transactions stay safe.',
-                        confirmLabel: 'Open Setup',
-                      );
-                      if (confirmed) {
-                        await widget.controller.resetSetup();
-                      }
-                    },
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
         ],
         const SizedBox(height: SharedDesignTokens.spacingLg),
       ],

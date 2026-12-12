@@ -1612,11 +1612,9 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
       categories,
       preserveCategoryId: working.feeCategoryId,
     );
-    final feeCatName = categories
-            .where((c) => c.id == working.feeCategoryId)
-            .firstOrNull
-            ?.name ??
-        'Bank & Service Fees';
+    final feeCategory =
+        categories.where((c) => c.id == working.feeCategoryId).firstOrNull;
+    final feeCatName = feeCategory?.name ?? 'Bank & Service Fees';
 
     final fromName =
         _accountNameById(allAccounts, working.accountId, 'Source account');
@@ -1925,7 +1923,8 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
               DaywellDropdownField<String>(
                 label: 'Fee category',
                 value: feeCategoryItems
-                        .any((i) => i.value == working.feeCategoryId)
+                        .where((i) => i.value == working.feeCategoryId)
+                        .isNotEmpty
                     ? working.feeCategoryId
                     : null,
                 items: feeCategoryItems,
@@ -2308,11 +2307,12 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                                   if (nextType == null) return;
                                   final rows = readLatestSplit();
                                   final latest = _workingEdit ?? working;
+                                  const fallbackCatId = SystemControlAccounts
+                                      .canonicalDefaultExpenseCategoryId;
                                   final defaultCat = latest.categoryId ??
                                       (categoryItems.isNotEmpty
                                           ? categoryItems.first.value
-                                          : SystemControlAccounts
-                                              .canonicalDefaultExpenseCategoryId);
+                                          : fallbackCatId);
                                   if (nextType ==
                                       SmsSplitAllocationType.personalExpense) {
                                     rows[idx] = rows[idx].copyWith(

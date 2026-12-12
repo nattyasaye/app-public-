@@ -301,6 +301,11 @@ class PeopleBalancesSheets {
                     newPartyNameCtrl.text,
                   )
                 : null;
+            final hasFeeCat = feeCatItems.any((i) => i.value == feeCategoryId);
+            final fallbackFeeCat = feeCatItems.isEmpty
+                ? feeCategoryId
+                : (feeCatItems.first.value ?? feeCategoryId);
+            final selectedFeeCat = hasFeeCat ? feeCategoryId : fallbackFeeCat;
 
             return Padding(
               padding: EdgeInsets.only(
@@ -582,10 +587,7 @@ class PeopleBalancesSheets {
                         ),
                         DaywellDropdownField<String>(
                           label: 'Fee Category (Personal Expense)',
-                          value:
-                              feeCatItems.any((i) => i.value == feeCategoryId)
-                              ? feeCategoryId
-                              : feeCatItems.first.value,
+                          value: selectedFeeCat,
                           items: feeCatItems,
                           onChanged: (v) {
                             if (v != null) {
@@ -906,6 +908,11 @@ class PeopleBalancesSheets {
             final netCashMoved = debt.debtType == DebtType.payable
                 ? pCents + iCents + fCents
                 : pCents + iCents - fCents;
+            final hasFeeCat = feeCatItems.any((i) => i.value == feeCategoryId);
+            final fallbackFeeCat = feeCatItems.isEmpty
+                ? feeCategoryId
+                : (feeCatItems.first.value ?? feeCategoryId);
+            final selectedFeeCat = hasFeeCat ? feeCategoryId : fallbackFeeCat;
 
             return Padding(
               padding: EdgeInsets.only(
@@ -1044,10 +1051,7 @@ class PeopleBalancesSheets {
                         ),
                         DaywellDropdownField<String>(
                           label: 'Fee Category (Personal Expense)',
-                          value:
-                              feeCatItems.any((i) => i.value == feeCategoryId)
-                              ? feeCategoryId
-                              : feeCatItems.first.value,
+                          value: selectedFeeCat,
                           items: feeCatItems,
                           onChanged: (v) {
                             if (v != null) {
@@ -1200,8 +1204,7 @@ class PeopleBalancesSheets {
                                   allocatedCents: principal,
                                   interestCents: interest,
                                   feeCents: fee,
-                                  feeCategoryId:
-                                      fee > 0 ? feeCategoryId : null,
+                                  feeCategoryId: fee > 0 ? feeCategoryId : null,
                                   settlementDate: date.toIsoString(),
                                   description: desc,
                                 );
@@ -2237,107 +2240,12 @@ class PeopleBalancesSheets {
                     )
                   else
                     for (final rec in item.settlements) ...[
-                      DaywellCard(
-                        key: ValueKey<String>(
-                          'pb_settlement_row_${rec.allocation.id}',
-                        ),
-                        padding: const EdgeInsets.all(
-                          SharedDesignTokens.spacingCompact,
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    PeopleBalancesUiHelpers.formatDebtAmount(
-                                      item,
-                                      rec.allocation.allocatedCents,
-                                    ),
-                                    style: DaywellTypography.numericBody(
-                                      color: rec.isVoided
-                                          ? semantic.textMuted
-                                          : semantic.textPrimary,
-                                    ).copyWith(
-                                      decoration: rec.isVoided
-                                          ? TextDecoration.lineThrough
-                                          : null,
-                                    ),
-                                  ),
-                                ),
-                                Text(
-                                  rec.allocation.settlementDate,
-                                  style: textTheme.bodySmall?.copyWith(
-                                    color: semantic.textSecondary,
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(
-                              height: SharedDesignTokens.spacingXs,
-                            ),
-                            Wrap(
-                              spacing: SharedDesignTokens.spacingSm,
-                              runSpacing: SharedDesignTokens.spacingXs,
-                              children: [
-                                DaywellStatusBadge(
-                                  label: rec.isNonCash ? 'Non-Cash' : 'Cash',
-                                  tone: rec.isNonCash
-                                      ? DaywellStatusTone.info
-                                      : DaywellStatusTone.success,
-                                  showIcon: false,
-                                ),
-                                if (rec.isVoided)
-                                  const DaywellStatusBadge(
-                                    label: 'Voided',
-                                    tone: DaywellStatusTone.error,
-                                    showIcon: false,
-                                  ),
-                              ],
-                            ),
-                            if (rec.settlementEntry != null) ...[
-                              const SizedBox(
-                                height: SharedDesignTokens.spacingXs,
-                              ),
-                              Text(
-                                rec.settlementEntry!.description,
-                                style: textTheme.bodySmall?.copyWith(
-                                  color: semantic.textSecondary,
-                                ),
-                              ),
-                              if (rec.isVoided &&
-                                  rec.settlementEntry!.voidReason != null &&
-                                  rec.settlementEntry!.voidReason!
-                                      .trim()
-                                      .isNotEmpty)
-                                Text(
-                                  'Void reason: ${rec.settlementEntry!.voidReason!}',
-                                  style: textTheme.bodySmall?.copyWith(
-                                    color: semantic.error,
-                                  ),
-                                ),
-                            ],
-                            if (canMutateEtb && !rec.isVoided) ...[
-                              const SizedBox(
-                                height: SharedDesignTokens.spacingXs,
-                              ),
-                              DaywellButton(
-                                key: ValueKey<String>(
-                                  'pb_void_settlement_btn_${rec.allocation.id}',
-                                ),
-                                label: 'Void Settlement',
-                                variant: DaywellButtonVariant.destructive,
-                                size: DaywellButtonSize.compact,
-                                onPressed: () => showVoidSettlementDialog(
-                                  ctx,
-                                  controller: controller,
-                                  record: rec,
-                                ),
-                              ),
-                            ],
-                          ],
-                        ),
+                      _buildSettlementHistoryCard(
+                        ctx,
+                        controller: controller,
+                        item: item,
+                        rec: rec,
+                        canMutateEtb: canMutateEtb,
                       ),
                       const SizedBox(height: SharedDesignTokens.spacingSm),
                     ],
@@ -2346,6 +2254,105 @@ class PeopleBalancesSheets {
             ),
           );
         },
+      ),
+    );
+  }
+
+  static Widget _buildSettlementHistoryCard(
+    BuildContext context, {
+    required FinanceController controller,
+    required DebtTimelineItem item,
+    required DebtTimelineSettlementRecord rec,
+    required bool canMutateEtb,
+  }) {
+    final semantic = context.daywellColors;
+    final textTheme = Theme.of(context).textTheme;
+    final entry = rec.settlementEntry;
+    final voidReason = entry?.voidReason?.trim();
+    final amountColor =
+        rec.isVoided ? semantic.textMuted : semantic.textPrimary;
+
+    return DaywellCard(
+      key: ValueKey<String>('pb_settlement_row_${rec.allocation.id}'),
+      padding: const EdgeInsets.all(SharedDesignTokens.spacingCompact),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  PeopleBalancesUiHelpers.formatDebtAmount(
+                    item,
+                    rec.allocation.allocatedCents,
+                  ),
+                  style: DaywellTypography.numericBody(
+                    color: amountColor,
+                  ).copyWith(
+                    decoration:
+                        rec.isVoided ? TextDecoration.lineThrough : null,
+                  ),
+                ),
+              ),
+              Text(
+                rec.allocation.settlementDate,
+                style: textTheme.bodySmall?.copyWith(
+                  color: semantic.textSecondary,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: SharedDesignTokens.spacingXs),
+          Wrap(
+            spacing: SharedDesignTokens.spacingSm,
+            runSpacing: SharedDesignTokens.spacingXs,
+            children: [
+              DaywellStatusBadge(
+                label: rec.isNonCash ? 'Non-Cash' : 'Cash',
+                tone: rec.isNonCash
+                    ? DaywellStatusTone.info
+                    : DaywellStatusTone.success,
+                showIcon: false,
+              ),
+              if (rec.isVoided)
+                const DaywellStatusBadge(
+                  label: 'Voided',
+                  tone: DaywellStatusTone.error,
+                  showIcon: false,
+                ),
+            ],
+          ),
+          if (entry != null) ...[
+            const SizedBox(height: SharedDesignTokens.spacingXs),
+            Text(
+              entry.description,
+              style: textTheme.bodySmall?.copyWith(
+                color: semantic.textSecondary,
+              ),
+            ),
+            if (rec.isVoided && voidReason != null && voidReason.isNotEmpty)
+              Text(
+                'Void reason: ${entry.voidReason!}',
+                style: textTheme.bodySmall?.copyWith(color: semantic.error),
+              ),
+          ],
+          if (canMutateEtb && !rec.isVoided) ...[
+            const SizedBox(height: SharedDesignTokens.spacingXs),
+            DaywellButton(
+              key: ValueKey<String>(
+                'pb_void_settlement_btn_${rec.allocation.id}',
+              ),
+              label: 'Void Settlement',
+              variant: DaywellButtonVariant.destructive,
+              size: DaywellButtonSize.compact,
+              onPressed: () => showVoidSettlementDialog(
+                context,
+                controller: controller,
+                record: rec,
+              ),
+            ),
+          ],
+        ],
       ),
     );
   }

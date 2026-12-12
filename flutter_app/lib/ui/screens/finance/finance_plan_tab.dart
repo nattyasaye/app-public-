@@ -2353,7 +2353,6 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
       ),
     );
   }
-
 }
 
 /// Owns modal [ChangeNotifier] controllers for the full mounted lifetime of a

@@ -227,8 +227,7 @@ void main() {
         );
 
         // reportsStatements & auditExports
-        const reportExpectations =
-            <FinanceDestination, FinanceReportsViewMode>{
+        const reportExpectations = <FinanceDestination, FinanceReportsViewMode>{
           FinanceDestination.reportsStatements:
               FinanceReportsViewMode.reportsOnly,
           FinanceDestination.auditExports: FinanceReportsViewMode.auditOnly,
@@ -313,8 +312,7 @@ void main() {
         destinationNotifier.value = FinanceDestination.allTransactions;
         await tester.pumpAndSettle();
         final allTxState = tester.state(find.byType(FinanceTransactionsTab));
-        final showVoidedFinder =
-            find.widgetWithText(FilterChip, 'Show Voided');
+        final showVoidedFinder = find.widgetWithText(FilterChip, 'Show Voided');
         expect(tester.widget<FilterChip>(showVoidedFinder).selected, isTrue);
 
         destinationNotifier.value = FinanceDestination.voidedEntries;

@@ -540,8 +540,7 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
                 label:
                     'Load More (${filtered.length - visibleCount} remaining)',
                 variant: DaywellButtonVariant.outlined,
-                onPressed: () =>
-                    _setTxDisplayLimit(_activeTxDisplayLimit + 25),
+                onPressed: () => _setTxDisplayLimit(_activeTxDisplayLimit + 25),
               ),
             ),
         ],
@@ -983,13 +982,17 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
     final String amountDisplay;
     if (isMixedMultiCurrency) {
       final legDisplays = postings
-          .where((p) =>
-              !SystemControlAccounts.isSystemControlId(p.accountId) &&
-              !(accountById[p.accountId]?.isSystem ?? false))
-          .map((p) => FinanceUiFormatters.formatCurrencyCents(
-                p.amountCents,
-                currencyCode: accountById[p.accountId]?.currencyCode,
-              ))
+          .where(
+            (p) =>
+                !SystemControlAccounts.isSystemControlId(p.accountId) &&
+                !(accountById[p.accountId]?.isSystem ?? false),
+          )
+          .map(
+            (p) => FinanceUiFormatters.formatCurrencyCents(
+              p.amountCents,
+              currencyCode: accountById[p.accountId]?.currencyCode,
+            ),
+          )
           .toList(growable: false);
       amountDisplay = legDisplays.isNotEmpty
           ? legDisplays.join(' / ')
@@ -1482,15 +1485,17 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
                               SystemControlAccounts.isSystemControlId(
                                       p.accountId) ||
                                   (acc?.isSystem ?? false);
+                          final singleCurrency =
+                              classification.touchedCurrencies.length == 1
+                                  ? classification.touchedCurrencies.first
+                                  : null;
+                          final fallbackCurrency = singleCurrency != null &&
+                                  singleCurrency != 'UNVERIFIED'
+                              ? singleCurrency
+                              : null;
                           final postingCurrency = isSystemAcc
                               ? (classification.nativeCurrencyCode ??
-                                  (classification.touchedCurrencies.length ==
-                                              1 &&
-                                          classification
-                                                  .touchedCurrencies.first !=
-                                              'UNVERIFIED'
-                                      ? classification.touchedCurrencies.first
-                                      : null))
+                                  fallbackCurrency)
                               : acc?.currencyCode;
 
                           return DaywellCard(

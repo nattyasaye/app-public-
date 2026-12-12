@@ -1670,10 +1670,9 @@ class DatabasePersistenceCoordinator {
           'Invalid field "$ctx.partyType": length ${rawPartyType.trim().length} exceeds maximum of 50 characters.',
         );
       }
-      final partyType =
-          (rawPartyType == null || rawPartyType.trim().isEmpty)
-              ? 'person'
-              : rawPartyType.trim();
+      final partyType = (rawPartyType == null || rawPartyType.trim().isEmpty)
+          ? 'person'
+          : rawPartyType.trim();
       final phone = _optString(p, 'phone', ctx, allowEmpty: true);
       final notes = _optString(p, 'notes', ctx, allowEmpty: true);
       final isArchived = _optBool(p, 'isArchived', ctx) ?? false;
