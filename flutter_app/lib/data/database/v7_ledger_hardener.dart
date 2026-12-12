@@ -217,6 +217,7 @@ class V7LedgerHardener {
             status: Value(expectedStatus),
             writeOffEntryId:
                 clearWriteOff ? const Value(null) : const Value.absent(),
+            updatedAt: Value(EthiopiaClock.nowUtc()),
           ),
         );
       }
@@ -300,9 +301,14 @@ class V7LedgerHardener {
             outstandingCents: d.outstandingCents,
             dueDate: d.dueDate,
             description: d.description,
+            sourceType: d.sourceType,
+            sourceRef: d.sourceRef,
+            notes: d.notes,
+            currencyCode: d.currencyCode,
             status: DebtStatus.fromDbValue(d.status),
             writeOffEntryId: d.writeOffEntryId,
             createdAt: d.createdAt,
+            updatedAt: d.updatedAt,
           ),
         )
         .toList();
@@ -540,9 +546,10 @@ class V7LedgerHardener {
       if (voidedEntryIds.contains(debt.originEntryId)) {
         await (db.update(db.debtsTable)..where((tbl) => tbl.id.equals(debt.id)))
             .write(
-          const DebtsTableCompanion(
-            status: Value('voided'),
-            outstandingCents: Value(0),
+          DebtsTableCompanion(
+            status: const Value('voided'),
+            outstandingCents: const Value(0),
+            updatedAt: Value(EthiopiaClock.nowUtc()),
           ),
         );
         continue;
@@ -591,6 +598,7 @@ class V7LedgerHardener {
           DebtsTableCompanion(
             writeOffEntryId: Value(matchedId),
             outstandingCents: const Value(0),
+            updatedAt: Value(EthiopiaClock.nowUtc()),
           ),
         );
       } else {

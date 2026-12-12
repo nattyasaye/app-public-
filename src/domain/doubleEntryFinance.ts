@@ -192,10 +192,12 @@ export interface Account {
 export interface Party {
   id: string;
   name: string;
+  partyType?: string;
   phone?: string;
   notes?: string;
   isArchived: boolean;
   createdAt: string;
+  updatedAt?: string;
 }
 
 export interface JournalEntry {
@@ -232,9 +234,14 @@ export interface Debt {
   dueDate?: string; // YYYY-MM-DD
   /** Optional portion description (preserved across multi-receivable splits & later assignment). */
   description?: string;
+  sourceType?: string;
+  sourceRef?: string;
+  notes?: string;
+  currencyCode?: string;
   status: DebtStatus;
   writeOffEntryId?: string;
   createdAt: string;
+  updatedAt?: string;
 }
 
 export interface SettlementAllocation {

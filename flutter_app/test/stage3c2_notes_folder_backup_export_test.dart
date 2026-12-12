@@ -42,7 +42,7 @@ void main() {
       final snapshot = await coordinator.exportSnapshot();
       expect(snapshot['schemaVersion'], 5);
       expect(snapshot['snapshotFormatVersion'], 2);
-      expect(snapshot['databaseSchemaVersion'], 17);
+      expect(snapshot['databaseSchemaVersion'], 18);
 
       final exportedFolders =
           (snapshot['noteFolders'] as List).cast<Map<String, dynamic>>();
@@ -482,7 +482,7 @@ void main() {
       );
       expect(interp.schemaVersion, 5);
       expect(interp.snapshotFormatVersion, 2);
-      expect(interp.databaseSchemaVersion, 17);
+      expect(interp.databaseSchemaVersion, 18);
 
       // Legacy snapshot omitting noteFolders and note.folderId remains valid.
       final legacy = <String, dynamic>{

@@ -802,7 +802,7 @@ SELECT id FROM notes;
             await SharedFoundationBridge.exportCanonicalSnapshotJson(appState);
         final fullSnapshot =
             jsonDecode(fullSnapshotJson) as Map<String, dynamic>;
-        expect(fullSnapshot['databaseSchemaVersion'], 17);
+        expect(fullSnapshot['databaseSchemaVersion'], 18);
         final exportedNote =
             (fullSnapshot['notes'] as List).cast<Map<String, dynamic>>().single;
         expect(

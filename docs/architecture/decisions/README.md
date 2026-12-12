@@ -36,6 +36,7 @@ This directory holds Daywell's permanent record of significant architectural, da
 | [ADR-016](./ADR-016-final-notification-lifecycle-and-reliability.md) | Final Notification Lifecycle, Reliability & Cross-Module Hardening | **accepted** *(CI pending)* | Stage N5 (2026-12-07) | Notifications, Lifecycle, Recovery, Parity |
 | [ADR-017](./ADR-017-notes-nested-folders-and-schema-v17.md) | Notes Nested Folder Data Model and Schema Version 17 | **accepted** *(CI pending)* | Notes Stage 3B (2026-12-08) | Notes Folders, Schema v17, Migrations |
 | [ADR-018](./ADR-018-unencrypted-daywell-backup-and-sha256-validation.md) | Removal of Backup Encryption and Unencrypted `.daywell` (`format_version: 2`) with Canonical SHA-256 Validation | **accepted** *(CI pending)* | Backup Simplification (2026-12-11) | Backups, Integrity, Parity, Constitution |
+| [ADR-019](./ADR-019-people-balances-schema-v18.md) | People & Balances Schema v18, Backup/Restore, and Portability Foundation | **accepted** *(CI pending)* | Stage P3 (`schemaVersion = 18`, 2026-12-11) | Parties, Debts, Migrations, Portability |
 
 ---
 

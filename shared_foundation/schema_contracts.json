@@ -1,7 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "version": "2.0.0",
-  "schemaVersion": 17,
+  "schemaVersion": 18,
   "timeConvention": {
     "id": "Africa/Addis_Ababa",
     "fixedUtcOffsetMinutes": 180,
@@ -281,6 +281,19 @@
         "createdAt": { "type": "string", "format": "date-time", "required": true }
       }
     },
+    "Party": {
+      "plannedDatabaseSchemaVersion": 18,
+      "fields": {
+        "id": { "type": "string", "required": true },
+        "name": { "type": "string", "required": true },
+        "partyType": { "type": "string", "default": "person", "required": false, "plannedDatabaseSchemaVersion": 18 },
+        "phone": { "type": "string", "required": false },
+        "notes": { "type": "string", "required": false },
+        "isArchived": { "type": "boolean", "default": false },
+        "createdAt": { "type": "string", "format": "date-time", "required": true },
+        "updatedAt": { "type": "string", "format": "date-time", "required": false, "plannedDatabaseSchemaVersion": 18 }
+      }
+    },
     "Debt": {
       "fields": {
         "id": { "type": "string", "required": true },
@@ -291,13 +304,18 @@
         "outstandingCents": { "type": "integer", "minimum": 0, "required": true },
         "dueDate": { "type": "string", "format": "date", "required": false },
         "description": { "type": "string", "required": false },
+        "sourceType": { "type": "string", "required": false, "plannedDatabaseSchemaVersion": 18 },
+        "sourceRef": { "type": "string", "required": false, "plannedDatabaseSchemaVersion": 18 },
+        "notes": { "type": "string", "required": false, "plannedDatabaseSchemaVersion": 18 },
+        "currencyCode": { "type": "string", "required": false, "plannedDatabaseSchemaVersion": 18 },
         "status": {
           "type": "string",
           "enum": ["active", "settled", "written_off", "voided"],
           "default": "active"
         },
         "writeOffEntryId": { "type": "string", "required": false },
-        "createdAt": { "type": "string", "format": "date-time", "required": true }
+        "createdAt": { "type": "string", "format": "date-time", "required": true },
+        "updatedAt": { "type": "string", "format": "date-time", "required": false, "plannedDatabaseSchemaVersion": 18 }
       }
     },
     "Project": {

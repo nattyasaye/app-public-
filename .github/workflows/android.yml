@@ -70,6 +70,15 @@ jobs:
           failed=0
           mkdir -p build
           for test_file in \
+            test/database_migration_test.dart \
+            test/stage_p3_people_balances_schema_v18_test.dart \
+            test/stage_p2_people_balances_hardening_test.dart \
+            test/double_entry_finance_test.dart \
+            test/finance_repository_test.dart \
+            test/finance_v7_migration_test.dart \
+            test/finance_stage_a_compatibility_test.dart \
+            test/stage342_backup_snapshot_validation_test.dart \
+            test/stage344_snapshot_fidelity_restore_test.dart \
             test/stage_n6c1_editor_core_and_persistence_test.dart \
             test/stage_n6c2_lifecycle_and_layout_reliability_test.dart \
             test/stage_n63_appflowy_editing_capabilities_test.dart \

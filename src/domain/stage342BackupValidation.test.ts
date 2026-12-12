@@ -198,10 +198,10 @@ describe('Governance Stage 3.4.2: Web Fail-Closed Version Bounds & Backup Valida
     });
   });
 
-  it('1b. SharedStateBridge validates separated snapshotFormatVersion (1..2, omitted->1) and optional databaseSchemaVersion (1..17) fail-closed before mutating localStorage', () => {
+  it('1b. SharedStateBridge validates separated snapshotFormatVersion (1..2, omitted->1) and optional databaseSchemaVersion (1..18) fail-closed before mutating localStorage', () => {
     withMockBrowserStorage((store) => {
       for (const fmtVersion of [1, 2]) {
-        for (const dbVersion of [9, 10, 11, 12, 13, 14, 15, 16, 17]) {
+        for (const dbVersion of [9, 10, 11, 12, 13, 14, 15, 16, 17, 18]) {
           const res = SharedStateBridge.importFromAndroidJson(
             JSON.stringify({
               schemaVersion: 5,
@@ -258,13 +258,13 @@ describe('Governance Stage 3.4.2: Web Fail-Closed Version Bounds & Backup Valida
           expectedKind: 'invalid_snapshot_version',
         },
         {
-          name: 'future databaseSchemaVersion 18 (format-2)',
-          overrides: { snapshotFormatVersion: 2, databaseSchemaVersion: 18 },
+          name: 'future databaseSchemaVersion 19 (format-2)',
+          overrides: { snapshotFormatVersion: 2, databaseSchemaVersion: 19 },
           expectedKind: 'unsupported_future_schema',
         },
         {
-          name: 'future databaseSchemaVersion 18 (format-1)',
-          overrides: { snapshotFormatVersion: 1, databaseSchemaVersion: 18 },
+          name: 'future databaseSchemaVersion 19 (format-1)',
+          overrides: { snapshotFormatVersion: 1, databaseSchemaVersion: 19 },
           expectedKind: 'unsupported_future_schema',
         },
         {

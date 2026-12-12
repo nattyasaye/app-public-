@@ -260,10 +260,20 @@ export class DataPortabilityService {
     return this.toCsvWithBom(parties, [
       'id',
       'name',
+      {
+        key: 'partyType',
+        header: 'partyType',
+        transform: (val) => (typeof val === 'string' && val.trim() ? val.trim() : 'person'),
+      },
       'phone',
       'notes',
       'isArchived',
       'createdAt',
+      {
+        key: 'updatedAt',
+        header: 'updatedAt',
+        transform: (val, row) => (typeof val === 'string' && val.trim() ? val : row.createdAt),
+      },
     ]);
   }
 
@@ -403,9 +413,23 @@ export class DataPortabilityService {
         transform: (val) => (val / 100).toFixed(2),
       },
       'dueDate',
+      'description',
+      'sourceType',
+      'sourceRef',
+      'notes',
+      {
+        key: 'currencyCode',
+        header: 'recordedCurrencyCode',
+        transform: (val) => (typeof val === 'string' && val.trim() ? val.trim() : ''),
+      },
       'status',
       'writeOffEntryId',
       'createdAt',
+      {
+        key: 'updatedAt',
+        header: 'updatedAt',
+        transform: (val, row) => (typeof val === 'string' && val.trim() ? val : row.createdAt),
+      },
     ]);
   }
 
@@ -897,10 +921,12 @@ export class DataPortabilityService {
       'CREATE TABLE IF NOT EXISTS parties (',
       '    id TEXT PRIMARY KEY,',
       '    name TEXT NOT NULL,',
+      '    party_type TEXT NOT NULL DEFAULT \'person\',',
       '    phone TEXT,',
       '    notes TEXT,',
       '    is_archived INTEGER NOT NULL DEFAULT 0,',
-      '    created_at TEXT NOT NULL',
+      '    created_at TEXT NOT NULL,',
+      '    updated_at TEXT',
       ');',
       '',
       'CREATE TABLE IF NOT EXISTS journal_entries (',
@@ -927,13 +953,20 @@ export class DataPortabilityService {
       'CREATE TABLE IF NOT EXISTS debts (',
       '    id TEXT PRIMARY KEY,',
       '    origin_entry_id TEXT NOT NULL REFERENCES journal_entries(id),',
-      '    party_id TEXT NOT NULL REFERENCES parties(id),',
+      '    party_id TEXT REFERENCES parties(id),',
       '    debt_type TEXT NOT NULL CHECK(debt_type IN (\'receivable\', \'payable\')),',
       '    principal_cents INTEGER NOT NULL CHECK(principal_cents > 0),',
       '    outstanding_cents INTEGER NOT NULL,',
       '    due_date TEXT,',
+      '    description TEXT,',
+      '    source_type TEXT,',
+      '    source_ref TEXT,',
+      '    notes TEXT,',
+      '    currency_code TEXT,',
       '    status TEXT NOT NULL,',
-      '    created_at TEXT NOT NULL',
+      '    write_off_entry_id TEXT REFERENCES journal_entries(id),',
+      '    created_at TEXT NOT NULL,',
+      '    updated_at TEXT',
       ');',
       '',
       'CREATE TABLE IF NOT EXISTS settlement_allocations (',
@@ -943,6 +976,7 @@ export class DataPortabilityService {
       '    allocated_cents INTEGER NOT NULL CHECK(allocated_cents > 0),',
       '    settlement_date TEXT NOT NULL',
       ');',
+      'CREATE INDEX IF NOT EXISTS idx_settlement_allocations_debt_id ON settlement_allocations(debt_id);',
       '',
       'CREATE TABLE IF NOT EXISTS categories (',
       '    id TEXT PRIMARY KEY,',
@@ -1147,7 +1181,7 @@ export class DataPortabilityService {
 
     for (const p of payload.parties) {
       lines.push(
-        `INSERT INTO parties (id, name, phone, notes, is_archived, created_at) VALUES ('${p.id}', '${p.name.replace(/'/g, "''")}', ${sqlStr(p.phone)}, ${sqlStr(p.notes)}, ${p.isArchived ? 1 : 0}, '${p.createdAt}');`
+        `INSERT INTO parties (id, name, party_type, phone, notes, is_archived, created_at, updated_at) VALUES ('${p.id}', '${p.name.replace(/'/g, "''")}', ${sqlStr(p.partyType || 'person')}, ${sqlStr(p.phone)}, ${sqlStr(p.notes)}, ${p.isArchived ? 1 : 0}, '${p.createdAt}', ${sqlStr(p.updatedAt || p.createdAt)});`
       );
     }
 
@@ -1186,7 +1220,7 @@ export class DataPortabilityService {
 
     for (const d of payload.debts) {
       lines.push(
-        `INSERT INTO debts (id, origin_entry_id, party_id, debt_type, principal_cents, outstanding_cents, due_date, description, status, created_at) VALUES ('${d.id}', '${d.originEntryId}', ${sqlStr(d.partyId)}, '${d.debtType}', ${d.principalCents}, ${d.outstandingCents}, ${sqlStr(d.dueDate)}, ${sqlStr(d.description)}, '${d.status}', '${d.createdAt}');`
+        `INSERT INTO debts (id, origin_entry_id, party_id, debt_type, principal_cents, outstanding_cents, due_date, description, source_type, source_ref, notes, currency_code, status, write_off_entry_id, created_at, updated_at) VALUES ('${d.id}', '${d.originEntryId}', ${sqlStr(d.partyId)}, '${d.debtType}', ${d.principalCents}, ${d.outstandingCents}, ${sqlStr(d.dueDate)}, ${sqlStr(d.description)}, ${sqlStr(d.sourceType)}, ${sqlStr(d.sourceRef)}, ${sqlStr(d.notes)}, ${sqlStr(d.currencyCode)}, '${d.status}', ${sqlStr(d.writeOffEntryId)}, '${d.createdAt}', ${sqlStr(d.updatedAt || d.createdAt)});`
       );
     }
 
@@ -1303,10 +1337,12 @@ An expense incurred on **January 30** and paid/repaid on **February 2**:
 |---|---|---|---|
 | \`id\` | TEXT | PRIMARY KEY | UUID v4 identifier |
 | \`name\` | TEXT | NOT NULL | Contact name (borrower, lender, employer, colleague) |
+| \`party_type\` | TEXT | NOT NULL | Party classification (default \`person\`) |
 | \`phone\` | TEXT | NULLABLE | Phone number |
 | \`notes\` | TEXT | NULLABLE | Additional context |
 | \`is_archived\` | INTEGER | DEFAULT 0 | 1 if archived (blocked if outstanding balance > 0) |
 | \`created_at\` | TEXT | NOT NULL | ISO 8601 UTC timestamp |
+| \`updated_at\` | TEXT | NULLABLE | ISO 8601 UTC timestamp |
 
 ### \`journal_entries\`
 | Column | Type | Constraints | Description |
@@ -1336,13 +1372,20 @@ An expense incurred on **January 30** and paid/repaid on **February 2**:
 |---|---|---|---|
 | \`id\` | TEXT | PRIMARY KEY | UUID v4 identifier |
 | \`origin_entry_id\` | TEXT | NOT NULL | Foreign key to originating \`journal_entries.id\` |
-| \`party_id\` | TEXT | NOT NULL | Foreign key to \`parties.id\` |
+| \`party_id\` | TEXT | NULLABLE | Foreign key to \`parties.id\` (NULL for unassigned receivables) |
 | \`debt_type\` | TEXT | NOT NULL | \`receivable\` (they owe me) or \`payable\` (I owe them) |
 | \`principal_cents\` | INTEGER | NOT NULL (> 0) | Original principal in minor units |
 | \`outstanding_cents\`| INTEGER | NOT NULL (>= 0)| Remaining unpaid balance |
 | \`due_date\` | TEXT | NULLABLE | Expected due date (\`YYYY-MM-DD\`) |
-| \`status\` | TEXT | NOT NULL | \`active\`, \`settled\`, \`written_off\` |
+| \`description\` | TEXT | NULLABLE | Optional portion or item description |
+| \`source_type\` | TEXT | NULLABLE | Optional origin source classification |
+| \`source_ref\` | TEXT | NULLABLE | Optional origin source reference |
+| \`notes\` | TEXT | NULLABLE | Additional debt notes |
+| \`currency_code\` | TEXT | NULLABLE | Optional recorded ISO-4217 currency code (NULL when historical/unrecorded) |
+| \`status\` | TEXT | NOT NULL | \`active\`, \`settled\`, \`written_off\`, \`voided\` |
+| \`write_off_entry_id\` | TEXT | NULLABLE | Foreign key to write-off \`journal_entries.id\` |
 | \`created_at\` | TEXT | NOT NULL | ISO 8601 UTC timestamp |
+| \`updated_at\` | TEXT | NULLABLE | ISO 8601 UTC timestamp |
 
 ### \`settlement_allocations\`
 | Column | Type | Constraints | Description |

@@ -560,6 +560,110 @@ export class SharedStateBridge {
     return new Date(ms).toISOString();
   }
 
+  private static normalizePartyRecord(raw: unknown): Party | null {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    const p = raw as Record<string, any>;
+    const rawPartyType =
+      typeof p.partyType === 'string' && p.partyType.trim().length > 0
+        ? p.partyType.trim()
+        : 'person';
+    const createdAt =
+      this.normalizeOptionalIsoInstantString(p.createdAt) ??
+      (typeof p.createdAt === 'string' ? p.createdAt : undefined);
+    const updatedAt =
+      this.normalizeOptionalIsoInstantString(p.updatedAt) ?? createdAt;
+    const {
+      partyType: _pt,
+      updatedAt: _ua,
+      phone: _ph,
+      notes: _nt,
+      ...rest
+    } = p;
+    const phone =
+      typeof p.phone === 'string' && p.phone.trim().length > 0 ? p.phone : undefined;
+    const notes =
+      typeof p.notes === 'string' && p.notes.trim().length > 0 ? p.notes : undefined;
+    return {
+      ...rest,
+      partyType: rawPartyType,
+      ...(phone !== undefined ? { phone } : {}),
+      ...(notes !== undefined ? { notes } : {}),
+      ...(createdAt !== undefined ? { createdAt } : {}),
+      ...(updatedAt !== undefined ? { updatedAt } : {}),
+    } as Party;
+  }
+
+  private static normalizeDebtRecord(raw: unknown): Debt | null {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    const d = raw as Record<string, any>;
+    const normalizedStatus = tryNormalizeDebtStatus(
+      typeof d.status === 'string' ? d.status : undefined
+    );
+    const partyId =
+      typeof d.partyId === 'string' && d.partyId.trim().length > 0
+        ? d.partyId.trim()
+        : undefined;
+    const description =
+      typeof d.description === 'string' && d.description.trim().length > 0
+        ? d.description.trim().slice(0, 500)
+        : undefined;
+    const sourceType =
+      typeof d.sourceType === 'string' && d.sourceType.trim().length > 0
+        ? d.sourceType.trim().slice(0, 100)
+        : undefined;
+    const sourceRef =
+      typeof d.sourceRef === 'string' && d.sourceRef.trim().length > 0
+        ? d.sourceRef.trim().slice(0, 250)
+        : undefined;
+    const notes =
+      typeof d.notes === 'string' && d.notes.trim().length > 0
+        ? d.notes.trim().slice(0, 1000)
+        : undefined;
+    const currencyCode =
+      typeof d.currencyCode === 'string' && d.currencyCode.trim().length > 0
+        ? normalizeCurrencyCode(d.currencyCode)
+        : undefined;
+    const writeOffEntryId =
+      typeof d.writeOffEntryId === 'string' && d.writeOffEntryId.trim().length > 0
+        ? d.writeOffEntryId.trim()
+        : undefined;
+    const dueDate =
+      typeof d.dueDate === 'string' && d.dueDate.trim().length > 0
+        ? d.dueDate.trim()
+        : undefined;
+    const createdAt =
+      this.normalizeOptionalIsoInstantString(d.createdAt) ??
+      (typeof d.createdAt === 'string' ? d.createdAt : undefined);
+    const updatedAt =
+      this.normalizeOptionalIsoInstantString(d.updatedAt) ?? createdAt;
+    const {
+      partyId: _p,
+      description: _desc,
+      sourceType: _st,
+      sourceRef: _sr,
+      notes: _nt,
+      currencyCode: _cc,
+      writeOffEntryId: _wo,
+      dueDate: _dd,
+      updatedAt: _ua,
+      ...rest
+    } = d;
+    return {
+      ...rest,
+      ...(partyId !== undefined ? { partyId } : {}),
+      ...(dueDate !== undefined ? { dueDate } : {}),
+      ...(description !== undefined ? { description } : {}),
+      ...(sourceType !== undefined ? { sourceType } : {}),
+      ...(sourceRef !== undefined ? { sourceRef } : {}),
+      ...(notes !== undefined ? { notes } : {}),
+      ...(currencyCode !== undefined ? { currencyCode } : {}),
+      ...(normalizedStatus ? { status: normalizedStatus } : {}),
+      ...(writeOffEntryId !== undefined ? { writeOffEntryId } : {}),
+      ...(createdAt !== undefined ? { createdAt } : {}),
+      ...(updatedAt !== undefined ? { updatedAt } : {}),
+    } as Debt;
+  }
+
   private static normalizeTaskRecord(raw: unknown): SharedTask | null {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
     const t = raw as Record<string, any>;
@@ -1400,7 +1504,9 @@ export class SharedStateBridge {
       const parties = readCollectionWithCanonicalFallback<Party>(
         'daywell_parties',
         canonicalStored?.parties
-      );
+      )
+        .map((party) => this.normalizePartyRecord(party))
+        .filter((party): party is Party => party !== null);
       const rawJournalEntries = readCollectionWithCanonicalFallback<JournalEntry>(
         'daywell_journal_entries',
         canonicalStored?.journalEntries
@@ -1424,13 +1530,9 @@ export class SharedStateBridge {
         'daywell_debts',
         canonicalStored?.debts
       );
-      const debts = rawDebts.map((debt) => {
-        if (!debt || typeof debt !== 'object') return debt;
-        const normalized = tryNormalizeDebtStatus(
-          typeof debt.status === 'string' ? debt.status : undefined
-        );
-        return normalized ? { ...debt, status: normalized } : debt;
-      });
+      const debts = rawDebts
+        .map((debt) => this.normalizeDebtRecord(debt))
+        .filter((debt): debt is Debt => debt !== null);
       const settlementAllocations = readCollectionWithCanonicalFallback<SettlementAllocation>(
         'daywell_settlement_allocations',
         canonicalStored?.settlementAllocations
@@ -1672,6 +1774,17 @@ export class SharedStateBridge {
         ...restState
       } = state;
 
+      const parties = Array.isArray(state.parties)
+        ? state.parties
+            .map((p) => this.normalizePartyRecord(p))
+            .filter((p): p is Party => p !== null)
+        : undefined;
+      const debts = Array.isArray(state.debts)
+        ? state.debts
+            .map((d) => this.normalizeDebtRecord(d))
+            .filter((d): d is Debt => d !== null)
+        : undefined;
+
       const normalizedState: SharedDatabaseStateV7 = {
         ...restState,
         accounts,
@@ -1688,6 +1801,8 @@ export class SharedStateBridge {
         milestones,
         inboxItems,
         calendarEvents,
+        ...(parties !== undefined ? { parties } : {}),
+        ...(debts !== undefined ? { debts } : {}),
         ...(reminders !== undefined ? { reminders } : {}),
         ...(appSettings !== undefined ? { appSettings } : {}),
       };
@@ -2235,8 +2350,8 @@ export class SharedStateBridge {
   public static readonly LEGACY_OMITTED_SNAPSHOT_FORMAT_VERSION = 1;
   public static readonly MIN_SUPPORTED_SNAPSHOT_FORMAT_VERSION = 1;
   public static readonly MAX_SUPPORTED_SNAPSHOT_FORMAT_VERSION = 2;
-  public static readonly SUPPORTED_DATABASE_SCHEMA_VERSION = 17;
-  public static readonly MAX_SUPPORTED_DATABASE_SCHEMA_VERSION = 17;
+  public static readonly SUPPORTED_DATABASE_SCHEMA_VERSION = 18;
+  public static readonly MAX_SUPPORTED_DATABASE_SCHEMA_VERSION = 18;
   public static readonly MIN_SUPPORTED_CANONICAL_SCHEMA_VERSION = 4;
   public static readonly MAX_SUPPORTED_CANONICAL_SCHEMA_VERSION = 9;
   public static readonly SUPPORTED_FINANCE_SCHEMA_VERSION = 7;
@@ -2773,18 +2888,39 @@ export class SharedStateBridge {
         const ctx = `parties[${idx}]`;
         const id = this.requireUniqueId(p, 'parties', idx, partySeenIds);
         const name = this.requireBoundedString(p, 'name', ctx, 150);
+        const rawPartyType = this.optionalString(p, 'partyType', ctx, {
+          allowEmpty: true,
+        })?.trim();
+        if (rawPartyType && rawPartyType.length > 50) {
+          throw new BackupValidationError(
+            'invalid_payload',
+            `Field "${ctx}.partyType" exceeds maximum length of 50 characters.`
+          );
+        }
+        const partyType =
+          rawPartyType && rawPartyType.length > 0 ? rawPartyType : 'person';
         const phone = this.optionalString(p, 'phone', ctx, { allowEmpty: true });
         const notes = this.optionalString(p, 'notes', ctx, { allowEmpty: true });
         const isArchived = this.optionalBool(p, 'isArchived', ctx) ?? false;
         const createdAt = normalizeOptionalInstant(p.createdAt, `${ctx}.createdAt`) ?? nowIso;
+        const updatedAt = normalizeOptionalInstant(p.updatedAt, `${ctx}.updatedAt`) ?? createdAt;
+        const {
+          partyType: _droppedPt,
+          phone: _droppedPh,
+          notes: _droppedNt,
+          updatedAt: _droppedUa,
+          ...rest
+        } = p;
         return {
-          ...p,
+          ...rest,
           id,
           name,
+          partyType,
           ...(phone !== undefined ? { phone } : {}),
           ...(notes !== undefined ? { notes } : {}),
           isArchived,
           createdAt,
+          updatedAt,
         } as Party;
       });
 
@@ -4108,6 +4244,50 @@ export class SharedStateBridge {
           );
         }
         const description = rawDescription || undefined;
+        const rawSourceType = this.optionalString(d, 'sourceType', ctx, {
+          allowEmpty: true,
+        })?.trim();
+        if (rawSourceType && rawSourceType.length > 100) {
+          throw new BackupValidationError(
+            'invalid_payload',
+            `Field "${ctx}.sourceType" exceeds maximum length of 100 characters.`
+          );
+        }
+        const sourceType = rawSourceType || undefined;
+        const rawSourceRef = this.optionalString(d, 'sourceRef', ctx, {
+          allowEmpty: true,
+        })?.trim();
+        if (rawSourceRef && rawSourceRef.length > 250) {
+          throw new BackupValidationError(
+            'invalid_payload',
+            `Field "${ctx}.sourceRef" exceeds maximum length of 250 characters.`
+          );
+        }
+        const sourceRef = rawSourceRef || undefined;
+        const rawDebtNotes = this.optionalString(d, 'notes', ctx, {
+          allowEmpty: true,
+        })?.trim();
+        if (rawDebtNotes && rawDebtNotes.length > 1000) {
+          throw new BackupValidationError(
+            'invalid_payload',
+            `Field "${ctx}.notes" exceeds maximum length of 1000 characters.`
+          );
+        }
+        const notes = rawDebtNotes || undefined;
+        const rawCurrencyCode = this.optionalString(d, 'currencyCode', ctx, {
+          allowEmpty: true,
+        })?.trim();
+        let currencyCode: string | undefined;
+        if (rawCurrencyCode && rawCurrencyCode.length > 0) {
+          const normalizedCurrency = normalizeCurrencyCode(rawCurrencyCode);
+          if (!isValidCurrencyCode(normalizedCurrency)) {
+            throw new BackupValidationError(
+              'invalid_payload',
+              `Invalid field "${ctx}.currencyCode": "${rawCurrencyCode}" is not a recognized ISO-4217 currency code.`
+            );
+          }
+          currencyCode = normalizedCurrency;
+        }
         const rawStatus = this.optionalString(d, 'status', ctx, {
           allowEmpty: true,
         });
@@ -4128,7 +4308,20 @@ export class SharedStateBridge {
         const dueDate = normalizeOptionalDate(d.dueDate, `${ctx}.dueDate`);
         const createdAt =
           normalizeOptionalInstant(d.createdAt, `${ctx}.createdAt`) ?? nowIso;
-        const { writeOffEntryId: _droppedWo, partyId: _droppedParty, description: _droppedDesc, ...rest } = d;
+        const updatedAt =
+          normalizeOptionalInstant(d.updatedAt, `${ctx}.updatedAt`) ?? createdAt;
+        const {
+          writeOffEntryId: _droppedWo,
+          partyId: _droppedParty,
+          description: _droppedDesc,
+          sourceType: _droppedSt,
+          sourceRef: _droppedSr,
+          notes: _droppedNt,
+          currencyCode: _droppedCc,
+          dueDate: _droppedDd,
+          updatedAt: _droppedUa,
+          ...rest
+        } = d;
         return {
           ...rest,
           id,
@@ -4139,9 +4332,14 @@ export class SharedStateBridge {
           ...(outstandingCents !== undefined ? { outstandingCents } : {}),
           ...(dueDate !== undefined ? { dueDate } : {}),
           ...(description !== undefined ? { description } : {}),
+          ...(sourceType !== undefined ? { sourceType } : {}),
+          ...(sourceRef !== undefined ? { sourceRef } : {}),
+          ...(notes !== undefined ? { notes } : {}),
+          ...(currencyCode !== undefined ? { currencyCode } : {}),
           status: normalizedStatus,
           ...(safeWriteOff !== undefined ? { writeOffEntryId: safeWriteOff } : {}),
           createdAt,
+          updatedAt,
         } as Debt;
       });
 
@@ -4903,18 +5101,39 @@ export class SharedStateBridge {
         const ctx = `parties[${idx}]`;
         const id = this.requireUniqueId(p, 'parties', idx, partySeenIds);
         const name = this.requireBoundedString(p, 'name', ctx, 150);
+        const rawPartyType = this.optionalString(p, 'partyType', ctx, {
+          allowEmpty: true,
+        })?.trim();
+        if (rawPartyType && rawPartyType.length > 50) {
+          throw new BackupValidationError(
+            'invalid_payload',
+            `Field "${ctx}.partyType" exceeds maximum length of 50 characters.`
+          );
+        }
+        const partyType =
+          rawPartyType && rawPartyType.length > 0 ? rawPartyType : 'person';
         const phone = this.optionalString(p, 'phone', ctx, { allowEmpty: true });
         const notes = this.optionalString(p, 'notes', ctx, { allowEmpty: true });
         const isArchived = this.optionalBool(p, 'isArchived', ctx) ?? false;
         const createdAt = normalizeOptionalInstant(p.createdAt, `${ctx}.createdAt`) ?? nowIso;
+        const updatedAt = normalizeOptionalInstant(p.updatedAt, `${ctx}.updatedAt`) ?? createdAt;
+        const {
+          partyType: _droppedPt,
+          phone: _droppedPh,
+          notes: _droppedNt,
+          updatedAt: _droppedUa,
+          ...rest
+        } = p;
         return {
-          ...p,
+          ...rest,
           id,
           name,
+          partyType,
           ...(phone !== undefined ? { phone } : {}),
           ...(notes !== undefined ? { notes } : {}),
           isArchived,
           createdAt,
+          updatedAt,
         } as Party;
       });
 
@@ -5143,6 +5362,50 @@ export class SharedStateBridge {
           );
         }
         const description = rawDescription || undefined;
+        const rawSourceType = this.optionalString(d, 'sourceType', ctx, {
+          allowEmpty: true,
+        })?.trim();
+        if (rawSourceType && rawSourceType.length > 100) {
+          throw new BackupValidationError(
+            'invalid_payload',
+            `Field "${ctx}.sourceType" exceeds maximum length of 100 characters.`
+          );
+        }
+        const sourceType = rawSourceType || undefined;
+        const rawSourceRef = this.optionalString(d, 'sourceRef', ctx, {
+          allowEmpty: true,
+        })?.trim();
+        if (rawSourceRef && rawSourceRef.length > 250) {
+          throw new BackupValidationError(
+            'invalid_payload',
+            `Field "${ctx}.sourceRef" exceeds maximum length of 250 characters.`
+          );
+        }
+        const sourceRef = rawSourceRef || undefined;
+        const rawDebtNotes = this.optionalString(d, 'notes', ctx, {
+          allowEmpty: true,
+        })?.trim();
+        if (rawDebtNotes && rawDebtNotes.length > 1000) {
+          throw new BackupValidationError(
+            'invalid_payload',
+            `Field "${ctx}.notes" exceeds maximum length of 1000 characters.`
+          );
+        }
+        const notes = rawDebtNotes || undefined;
+        const rawCurrencyCode = this.optionalString(d, 'currencyCode', ctx, {
+          allowEmpty: true,
+        })?.trim();
+        let currencyCode: string | undefined;
+        if (rawCurrencyCode && rawCurrencyCode.length > 0) {
+          const normalizedCurrency = normalizeCurrencyCode(rawCurrencyCode);
+          if (!isValidCurrencyCode(normalizedCurrency)) {
+            throw new BackupValidationError(
+              'invalid_payload',
+              `Invalid field "${ctx}.currencyCode": "${rawCurrencyCode}" is not a recognized ISO-4217 currency code.`
+            );
+          }
+          currencyCode = normalizedCurrency;
+        }
         const rawStatus = this.optionalString(d, 'status', ctx, { allowEmpty: true });
         let normalizedStatus: DebtStatus;
         try {
@@ -5158,7 +5421,19 @@ export class SharedStateBridge {
           rawWriteOff && entrySeenIds.has(rawWriteOff) ? rawWriteOff : undefined;
         const dueDate = normalizeOptionalDate(d.dueDate, `${ctx}.dueDate`);
         const createdAt = normalizeOptionalInstant(d.createdAt, `${ctx}.createdAt`) ?? nowIso;
-        const { writeOffEntryId: _droppedWo, partyId: _droppedParty, description: _droppedDesc, ...rest } = d;
+        const updatedAt = normalizeOptionalInstant(d.updatedAt, `${ctx}.updatedAt`) ?? createdAt;
+        const {
+          writeOffEntryId: _droppedWo,
+          partyId: _droppedParty,
+          description: _droppedDesc,
+          sourceType: _droppedSt,
+          sourceRef: _droppedSr,
+          notes: _droppedNt,
+          currencyCode: _droppedCc,
+          dueDate: _droppedDd,
+          updatedAt: _droppedUa,
+          ...rest
+        } = d;
         return {
           ...rest,
           id,
@@ -5169,9 +5444,14 @@ export class SharedStateBridge {
           ...(outstandingCents !== undefined ? { outstandingCents } : {}),
           ...(dueDate !== undefined ? { dueDate } : {}),
           ...(description !== undefined ? { description } : {}),
+          ...(sourceType !== undefined ? { sourceType } : {}),
+          ...(sourceRef !== undefined ? { sourceRef } : {}),
+          ...(notes !== undefined ? { notes } : {}),
+          ...(currencyCode !== undefined ? { currencyCode } : {}),
           status: normalizedStatus,
           ...(safeWriteOff !== undefined ? { writeOffEntryId: safeWriteOff } : {}),
           createdAt,
+          updatedAt,
         } as Debt;
       });
 

@@ -195,6 +195,7 @@ abstract class IDebtRepositoryContract {
   Future<PartyModel> createParty(PartyModel party);
   Future<PartyModel> updateParty(PartyModel party);
   Future<void> archiveParty(String id);
+  Future<void> unarchiveParty(String id);
   Future<List<SettlementAllocationModel>> getSettlementAllocations();
 
   /// Records a new debt issuance linked to a journal entry.
@@ -207,7 +208,14 @@ abstract class IDebtRepositoryContract {
     required DebtModel debt,
   });
 
-  /// Atomically records a debt settlement allocation and updates outstanding balance.
+  /// Atomically records an opening receivable or payable debt without cash movement.
+  Future<DebtModel> recordOpeningDebt({
+    required JournalEntryModel entry,
+    required List<PostingModel> postings,
+    required DebtModel debt,
+  });
+
+  /// Atomically records a cash-linked debt settlement allocation and updates outstanding balance.
   Future<SettlementAllocationModel> recordSettlement({
     required SettlementAllocationModel allocation,
     required JournalEntryModel settlementEntry,
@@ -215,11 +223,36 @@ abstract class IDebtRepositoryContract {
     required DebtModel updatedDebt,
   });
 
+  /// Atomically records a non-cash debt settlement allocation without cash/fee/interest movement.
+  Future<SettlementAllocationModel> recordNonCashSettlement({
+    required SettlementAllocationModel allocation,
+    required JournalEntryModel settlementEntry,
+    required List<PostingModel> settlementPostings,
+    required DebtModel updatedDebt,
+  });
+
+  /// Updates user-facing debt metadata without mutating amounts, status, or postings.
+  Future<DebtModel> updateDebtMetadata({
+    required String debtId,
+    String? description,
+    bool clearDescription = false,
+    String? dueDate,
+    bool clearDueDate = false,
+    String? notes,
+    bool clearNotes = false,
+  });
+
   /// Writes off remaining active debt principal with a balanced write-off entry.
   Future<DebtModel> writeOffDebt({
     required String debtId,
     required String reason,
     required CalendarDate date,
+  });
+
+  /// Voids a debt settlement entry and recomputes affected debt balances cleanly.
+  Future<JournalEntryModel> voidDebtSettlement({
+    required String settlementEntryId,
+    required String voidReason,
   });
 
   /// Voids a debt's origin entry when no active/partial settlements or write-offs block it.

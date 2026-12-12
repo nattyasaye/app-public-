@@ -47,8 +47,8 @@ class SnapshotVersionPolicy {
   static const int minSupportedSnapshotFormatVersion = 1;
   static const int maxSupportedSnapshotFormatVersion = 2;
   static const int supportedFinanceSchemaVersion = 7;
-  static const int supportedDatabaseSchemaVersion = 17;
-  static const int maxSupportedDatabaseSchemaVersion = 17;
+  static const int supportedDatabaseSchemaVersion = 18;
+  static const int maxSupportedDatabaseSchemaVersion = 18;
   static const int minSupportedCanonicalSchemaVersion = 4;
   static const int maxSupportedCanonicalSchemaVersion = 9;
   static const int legacyOmittedSnapshotVersion = 5;
@@ -58,10 +58,10 @@ class SnapshotVersionPolicy {
   /// Rules:
   /// - Legacy format-1 snapshots (`snapshotFormatVersion == 1` or omitted)
   ///   accept `schemaVersion` `4..9` (or omitted -> `5`), optional
-  ///   `databaseSchemaVersion` `1..17`, and optional `financeSchemaVersion == 7`.
+  ///   `databaseSchemaVersion` `1..18`, and optional `financeSchemaVersion == 7`.
   /// - Format-2 snapshots (`snapshotFormatVersion == 2`) require explicit
   ///   canonical exchange `schemaVersion == 5`, optional `databaseSchemaVersion`
-  ///   `9`..`17` (when present, per ADR-007 backward compatibility), and
+  ///   `9`..`18` (when present, per ADR-007 backward compatibility), and
   ///   optional `financeSchemaVersion == 7` (when present).
   /// - When [expectedHeaderVersion] is provided (for `.daywell` envelopes), the
   ///   resolved exchange schemaVersion must match it exactly.
@@ -219,11 +219,12 @@ class SnapshotVersionPolicy {
           rawDbVersion != 14 &&
           rawDbVersion != 15 &&
           rawDbVersion != 16 &&
+          rawDbVersion != 17 &&
           rawDbVersion != supportedDatabaseSchemaVersion) {
         throw BackupValidationException(
           BackupFailureKind.invalidSnapshotVersion,
           'Snapshot format v2 requires databaseSchemaVersion 9, 10, 11, 12, '
-          '13, 14, 15, 16, or $supportedDatabaseSchemaVersion when specified '
+          '13, 14, 15, 16, 17, or $supportedDatabaseSchemaVersion when specified '
           '(got $rawDbVersion).',
         );
       }

@@ -228,7 +228,7 @@ void main() {
 
         final coordinator = DatabasePersistenceCoordinator(sourceDb);
         final exported = await coordinator.exportSnapshot();
-        expect(exported['databaseSchemaVersion'], 17);
+        expect(exported['databaseSchemaVersion'], 18);
         final exportedNote =
             (exported['notes'] as List).single as Map<String, dynamic>;
         expect(exportedNote['linkedModule'], 'tasks');
@@ -295,12 +295,12 @@ void main() {
         expect(v10Note?.linkedModule, isNull);
         expect(v10Note?.linkedId, isNull);
 
-        // Future v18 snapshot fails closed
+        // Future v19 snapshot fails closed
         expect(
           () => DatabasePersistenceCoordinator.validateAndPrepareSnapshot({
             'schemaVersion': 5,
             'snapshotFormatVersion': 2,
-            'databaseSchemaVersion': 18,
+            'databaseSchemaVersion': 19,
             'accounts': const [],
             'transactions': const [],
           }),

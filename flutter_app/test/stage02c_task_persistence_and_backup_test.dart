@@ -101,7 +101,7 @@ void main() {
     );
 
     test(
-      '3. Full v15 snapshot + .daywell unencrypted backup export declares databaseSchemaVersion 17 and restores all v10 Task fields & DailyPlanningEntries losslessly',
+      '3. Full v18 snapshot + .daywell unencrypted backup export declares databaseSchemaVersion 18 and restores all v10 Task fields & DailyPlanningEntries losslessly',
       () async {
         final sourceDb = AppDatabase(NativeDatabase.memory());
         await sourceDb.ensureInitialized();
@@ -157,7 +157,7 @@ void main() {
         final exported = await coordinator.exportSnapshot();
         expect(exported['schemaVersion'], 5);
         expect(exported['snapshotFormatVersion'], 2);
-        expect(exported['databaseSchemaVersion'], 17);
+        expect(exported['databaseSchemaVersion'], 18);
 
         // Export & validate through DaywellBackupService (.daywell)
         final backupService = DaywellBackupService();
@@ -310,7 +310,7 @@ void main() {
         final coordinator = DatabasePersistenceCoordinator(db);
         final finExport = await coordinator.exportFinanceOnlySnapshot();
         expect(finExport['financeOnly'], isTrue);
-        expect(finExport['databaseSchemaVersion'], 17);
+        expect(finExport['databaseSchemaVersion'], 18);
         expect(finExport.containsKey('tasks'), isFalse);
         expect(finExport.containsKey('dailyPlanningEntries'), isFalse);
 
@@ -364,12 +364,12 @@ void main() {
 
         final coordinator = DatabasePersistenceCoordinator(db);
 
-        // Future databaseSchemaVersion 18 fails closed
+        // Future databaseSchemaVersion 19 fails closed
         expect(
           () => DatabasePersistenceCoordinator.validateAndPrepareSnapshot({
             'schemaVersion': 5,
             'snapshotFormatVersion': 2,
-            'databaseSchemaVersion': 18,
+            'databaseSchemaVersion': 19,
             'accounts': const [],
             'transactions': const [],
           }),

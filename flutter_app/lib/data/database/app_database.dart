@@ -57,7 +57,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.forTesting(super.e);
 
   @override
-  int get schemaVersion => 17;
+  int get schemaVersion => 18;
 
   @override
   MigrationStrategy get migration {
@@ -422,18 +422,41 @@ class AppDatabase extends _$AppDatabase {
           // Level 0: Root & self-referencing parent tables
           await m.alterTable(TableMigration(financialCategories));
           await m.alterTable(TableMigration(accountsTable));
-          await m.alterTable(TableMigration(partiesTable));
+          final existingPartyColsV7 =
+              await _existingTableColumns('parties_table');
+          final partyNewColsV7 = <GeneratedColumn>[
+            for (final col in partiesTable.$columns)
+              if (!existingPartyColsV7.contains(col.$name)) col,
+          ];
+          await m.alterTable(
+            TableMigration(
+              partiesTable,
+              newColumns: partyNewColsV7,
+              columnTransformer: {
+                if (!existingPartyColsV7.contains('party_type'))
+                  partiesTable.partyType: const Constant('person'),
+                if (!existingPartyColsV7.contains('updated_at'))
+                  partiesTable.updatedAt: partiesTable.createdAt,
+              },
+            ),
+          );
           await m.alterTable(TableMigration(journalEntriesTable));
 
           // Level 1: Direct dependents on Level 0
           await m.alterTable(TableMigration(postingsTable));
+          final existingDebtColsV7 = await _existingTableColumns('debts_table');
+          final debtNewColsV7 = <GeneratedColumn>[
+            for (final col in debtsTable.$columns)
+              if (!existingDebtColsV7.contains(col.$name)) col,
+          ];
           await m.alterTable(
             TableMigration(
               debtsTable,
-              newColumns: [
-                debtsTable.writeOffEntryId,
-                debtsTable.description,
-              ],
+              newColumns: debtNewColsV7,
+              columnTransformer: {
+                if (!existingDebtColsV7.contains('updated_at'))
+                  debtsTable.updatedAt: debtsTable.createdAt,
+              },
             ),
           );
           await m.alterTable(
@@ -729,21 +752,27 @@ class AppDatabase extends _$AppDatabase {
           final debtCols = await customSelect(
             "PRAGMA table_info('debts_table')",
           ).get();
-          final hasDescription = debtCols.any(
-            (row) => row.read<String>('name') == 'description',
-          );
+          final existingDebtColNames = {
+            for (final row in debtCols) row.read<String>('name'),
+          };
+          final debtNewColsV16 = <GeneratedColumn>[
+            for (final col in debtsTable.$columns)
+              if (!existingDebtColNames.contains(col.$name)) col,
+          ];
           final partyNotNull = debtCols.any(
             (row) =>
                 row.read<String>('name') == 'party_id' &&
                 row.read<int>('notnull') != 0,
           );
-          if (partyNotNull || !hasDescription) {
+          if (partyNotNull || debtNewColsV16.isNotEmpty) {
             await m.alterTable(
               TableMigration(
                 debtsTable,
-                newColumns: hasDescription
-                    ? const <GeneratedColumn>[]
-                    : <GeneratedColumn>[debtsTable.description],
+                newColumns: debtNewColsV16,
+                columnTransformer: {
+                  if (!existingDebtColNames.contains('updated_at'))
+                    debtsTable.updatedAt: debtsTable.createdAt,
+                },
               ),
             );
             await createPerformanceIndices();
@@ -779,6 +808,74 @@ class AppDatabase extends _$AppDatabase {
           if (fkViolations.isNotEmpty) {
             throw LedgerMigrationException(
               'Schema v17 upgrade aborted due to foreign key violations '
+              '(${fkViolations.length} row(s)).',
+            );
+          }
+        }
+        if (from < 18) {
+          // Schema v17 -> v18: Additive People & Balances extensions on
+          // PartiesTable and DebtsTable plus settlement debtId index.
+          await _addColumnIfMissing(
+            table: 'parties_table',
+            column: 'party_type',
+            addFn: () => m.addColumn(partiesTable, partiesTable.partyType),
+          );
+          await _addColumnIfMissing(
+            table: 'parties_table',
+            column: 'updated_at',
+            addFn: () => m.addColumn(partiesTable, partiesTable.updatedAt),
+          );
+          await customStatement(
+            "UPDATE parties_table SET party_type = 'person' "
+            "WHERE party_type IS NULL OR trim(party_type) = '';",
+          );
+          await customStatement(
+            'UPDATE parties_table SET updated_at = created_at '
+            'WHERE updated_at IS NULL;',
+          );
+
+          await _addColumnIfMissing(
+            table: 'debts_table',
+            column: 'source_type',
+            addFn: () => m.addColumn(debtsTable, debtsTable.sourceType),
+          );
+          await _addColumnIfMissing(
+            table: 'debts_table',
+            column: 'source_ref',
+            addFn: () => m.addColumn(debtsTable, debtsTable.sourceRef),
+          );
+          await _addColumnIfMissing(
+            table: 'debts_table',
+            column: 'notes',
+            addFn: () => m.addColumn(debtsTable, debtsTable.notes),
+          );
+          await _addColumnIfMissing(
+            table: 'debts_table',
+            column: 'currency_code',
+            addFn: () => m.addColumn(debtsTable, debtsTable.currencyCode),
+          );
+          await _addColumnIfMissing(
+            table: 'debts_table',
+            column: 'updated_at',
+            addFn: () => m.addColumn(debtsTable, debtsTable.updatedAt),
+          );
+          // Initialize updated_at from created_at where missing; NEVER backfill
+          // NULL historical currency_code to 'ETB' or infer source metadata.
+          await customStatement(
+            'UPDATE debts_table SET updated_at = created_at '
+            'WHERE updated_at IS NULL;',
+          );
+
+          await customStatement(
+            'CREATE INDEX IF NOT EXISTS idx_settlement_allocations_debt_id '
+            'ON settlement_allocations_table(debt_id);',
+          );
+
+          final fkViolations =
+              await customSelect('PRAGMA foreign_key_check').get();
+          if (fkViolations.isNotEmpty) {
+            throw LedgerMigrationException(
+              'Schema v18 upgrade aborted due to foreign key violations '
               '(${fkViolations.length} row(s)).',
             );
           }
@@ -1165,6 +1262,11 @@ class AppDatabase extends _$AppDatabase {
     if (notesFoldersTableRows.isNotEmpty && noteCols.contains('folder_id')) {
       await _createV17NotesFolderIndices();
     }
+    final settlementAllocCols =
+        await _existingTableColumns('settlement_allocations_table');
+    if (settlementAllocCols.contains('debt_id')) {
+      await _createV18PeopleBalancesIndices();
+    }
   }
 
   Future<void> _createV9ProjectPerformanceIndices() async {
@@ -1246,6 +1348,13 @@ class AppDatabase extends _$AppDatabase {
     await customStatement(
       'CREATE INDEX IF NOT EXISTS idx_notes_folder_id '
       'ON notes(folder_id);',
+    );
+  }
+
+  Future<void> _createV18PeopleBalancesIndices() async {
+    await customStatement(
+      'CREATE INDEX IF NOT EXISTS idx_settlement_allocations_debt_id '
+      'ON settlement_allocations_table(debt_id);',
     );
   }
 

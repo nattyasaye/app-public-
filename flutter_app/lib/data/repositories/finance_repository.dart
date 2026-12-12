@@ -1030,9 +1030,14 @@ class DriftFinanceRepository implements IFinanceRepository {
               outstandingCents: debt.outstandingCents,
               dueDate: Value(debt.dueDate),
               description: Value(debt.description),
+              sourceType: Value(debt.sourceType),
+              sourceRef: Value(debt.sourceRef),
+              notes: Value(debt.notes),
+              currencyCode: Value(debt.currencyCode),
               status: Value(debt.status.dbValue),
               writeOffEntryId: Value(debt.writeOffEntryId),
               createdAt: debt.createdAt,
+              updatedAt: Value(debt.updatedAt ?? debt.createdAt),
             ),
           );
       await _syncVaultGoalsInTx();
@@ -1974,48 +1979,113 @@ class DriftFinanceRepository implements IFinanceRepository {
         .map((r) => PartyModel(
               id: r.id,
               name: r.name,
+              partyType: r.partyType,
               phone: r.phone,
               notes: r.notes,
               isArchived: r.isArchived,
               createdAt: r.createdAt,
+              updatedAt: r.updatedAt,
             ))
         .toList();
   }
 
   @override
   Future<PartyModel> createParty(PartyModel party) async {
+    final cleanName = party.name.trim();
+    if (cleanName.isEmpty) {
+      throw DoubleEntryValidationError('Person name is required.');
+    }
+    final effectiveUpdatedAt = party.updatedAt ?? party.createdAt;
     await _db.into(_db.partiesTable).insertOnConflictUpdate(
           PartiesTableCompanion.insert(
             id: party.id,
-            name: party.name.trim(),
+            name: cleanName,
+            partyType: Value(party.partyType),
             phone: Value(party.phone),
             notes: Value(party.notes),
             isArchived: Value(party.isArchived),
             createdAt: party.createdAt,
+            updatedAt: Value(effectiveUpdatedAt),
           ),
         );
-    return party;
+    return party.copyWith(name: cleanName, updatedAt: effectiveUpdatedAt);
   }
 
   @override
   Future<PartyModel> updateParty(PartyModel party) async {
+    final cleanName = party.name.trim();
+    if (cleanName.isEmpty) {
+      throw DoubleEntryValidationError('Person name is required.');
+    }
+    final effectiveUpdatedAt = party.updatedAt ?? EthiopiaClock.nowUtc();
     await (_db.update(_db.partiesTable)
           ..where((tbl) => tbl.id.equals(party.id)))
         .write(
       PartiesTableCompanion(
-        name: Value(party.name.trim()),
+        name: Value(cleanName),
+        partyType: Value(party.partyType),
         phone: Value(party.phone),
         notes: Value(party.notes),
         isArchived: Value(party.isArchived),
+        updatedAt: Value(effectiveUpdatedAt),
       ),
     );
-    return party;
+    return party.copyWith(name: cleanName, updatedAt: effectiveUpdatedAt);
   }
 
   @override
   Future<void> archiveParty(String id) async {
-    await (_db.update(_db.partiesTable)..where((tbl) => tbl.id.equals(id)))
-        .write(const PartiesTableCompanion(isArchived: Value(true)));
+    await _db.transaction(() async {
+      final partyRow = await (_db.select(_db.partiesTable)
+            ..where((tbl) => tbl.id.equals(id)))
+          .getSingleOrNull();
+      if (partyRow == null) {
+        throw DoubleEntryValidationError('Person not found.');
+      }
+      final partyDebts = await (_db.select(_db.debtsTable)
+            ..where((tbl) => tbl.partyId.equals(id)))
+          .get();
+      final hasActiveDebts = partyDebts.any(
+        (d) =>
+            d.status == DebtStatus.active.dbValue ||
+            (d.outstandingCents > 0 &&
+                d.status != DebtStatus.settled.dbValue &&
+                d.status != DebtStatus.writtenOff.dbValue &&
+                d.status != DebtStatus.voided.dbValue),
+      );
+      if (hasActiveDebts) {
+        throw DoubleEntryValidationError(
+          'Cannot archive "${partyRow.name}" while active receivables or '
+          'payables remain open. Settle or write off active balances first.',
+        );
+      }
+      await (_db.update(_db.partiesTable)..where((tbl) => tbl.id.equals(id)))
+          .write(
+        PartiesTableCompanion(
+          isArchived: const Value(true),
+          updatedAt: Value(EthiopiaClock.nowUtc()),
+        ),
+      );
+    });
+  }
+
+  @override
+  Future<void> unarchiveParty(String id) async {
+    await _db.transaction(() async {
+      final partyRow = await (_db.select(_db.partiesTable)
+            ..where((tbl) => tbl.id.equals(id)))
+          .getSingleOrNull();
+      if (partyRow == null) {
+        throw DoubleEntryValidationError('Person not found.');
+      }
+      await (_db.update(_db.partiesTable)..where((tbl) => tbl.id.equals(id)))
+          .write(
+        PartiesTableCompanion(
+          isArchived: const Value(false),
+          updatedAt: Value(EthiopiaClock.nowUtc()),
+        ),
+      );
+    });
   }
 
   @override
@@ -2039,6 +2109,7 @@ class DriftFinanceRepository implements IFinanceRepository {
         'Payable debts require an assigned party.',
       );
     }
+    final effectiveUpdatedAt = debt.updatedAt ?? debt.createdAt;
     await _db.into(_db.debtsTable).insert(
           DebtsTableCompanion.insert(
             id: debt.id,
@@ -2049,12 +2120,17 @@ class DriftFinanceRepository implements IFinanceRepository {
             outstandingCents: debt.outstandingCents,
             dueDate: Value(debt.dueDate),
             description: Value(debt.description),
+            sourceType: Value(debt.sourceType),
+            sourceRef: Value(debt.sourceRef),
+            notes: Value(debt.notes),
+            currencyCode: Value(debt.currencyCode),
             status: Value(debt.status.dbValue),
             writeOffEntryId: Value(debt.writeOffEntryId),
             createdAt: debt.createdAt,
+            updatedAt: Value(effectiveUpdatedAt),
           ),
         );
-    return debt;
+    return debt.copyWith(updatedAt: effectiveUpdatedAt);
   }
 
   @override
@@ -2069,6 +2145,7 @@ class DriftFinanceRepository implements IFinanceRepository {
       );
     }
     DoubleEntryEngine.validateBalancedEntry(postings);
+    final effectiveUpdatedAt = debt.updatedAt ?? debt.createdAt;
 
     await _db.transaction(() async {
       await V6LedgerMigrator.ensureSystemControlAccounts(_db);
@@ -2087,13 +2164,120 @@ class DriftFinanceRepository implements IFinanceRepository {
               outstandingCents: debt.outstandingCents,
               dueDate: Value(debt.dueDate),
               description: Value(debt.description),
+              sourceType: Value(debt.sourceType),
+              sourceRef: Value(debt.sourceRef),
+              notes: Value(debt.notes),
+              currencyCode: Value(debt.currencyCode),
               status: Value(debt.status.dbValue),
               writeOffEntryId: Value(debt.writeOffEntryId),
               createdAt: debt.createdAt,
+              updatedAt: Value(effectiveUpdatedAt),
             ),
           );
     });
-    return debt;
+    return debt.copyWith(updatedAt: effectiveUpdatedAt);
+  }
+
+  @override
+  Future<DebtModel> recordOpeningDebt({
+    required JournalEntryModel entry,
+    required List<PostingModel> postings,
+    required DebtModel debt,
+  }) async {
+    if (entry.entryType != EntryType.debtIssuance || entry.isVoided) {
+      throw DoubleEntryValidationError(
+        'Opening debt requires an active debtIssuance journal entry.',
+      );
+    }
+    if (debt.originEntryId != entry.id) {
+      throw DoubleEntryValidationError(
+        'Opening debt originEntryId must match entry id.',
+      );
+    }
+    if (debt.principalCents <= 0 ||
+        debt.outstandingCents != debt.principalCents ||
+        debt.status != DebtStatus.active) {
+      throw DoubleEntryValidationError(
+        'Opening debt must start active with positive principal equal to outstanding balance.',
+      );
+    }
+    if (debt.debtType == DebtType.payable && debt.partyId == null) {
+      throw DoubleEntryValidationError(
+        'Payable debts require an assigned party.',
+      );
+    }
+    if (debt.sourceType != 'opening_balance') {
+      throw DoubleEntryValidationError(
+        'Opening debt must carry sourceType "opening_balance".',
+      );
+    }
+    if (!DoubleEntryEngine.isEtb(debt.currencyCode ?? '')) {
+      throw DoubleEntryValidationError(
+        'First-release reporting supports ETB writes only; opening debt requires explicit currencyCode "ETB".',
+      );
+    }
+
+    final expectedControlId = debt.debtType == DebtType.payable
+        ? SystemControlAccounts.payable
+        : SystemControlAccounts.receivable;
+    final hasExpectedControl = postings.any((p) => p.accountId == expectedControlId);
+    final hasEquity =
+        postings.any((p) => p.accountId == SystemControlAccounts.equity);
+    final hasDisallowedAccount = postings.any(
+      (p) =>
+          p.accountId != expectedControlId &&
+          p.accountId != SystemControlAccounts.equity,
+    );
+    if (!hasExpectedControl || !hasEquity || hasDisallowedAccount) {
+      throw DoubleEntryValidationError(
+        'Opening debt postings must strictly pair $expectedControlId with opening equity (no cash, income, expense, or fee postings).',
+      );
+    }
+    DoubleEntryEngine.validateBalancedEntry(postings);
+
+    final effectiveUpdatedAt = debt.updatedAt ?? debt.createdAt;
+    await _db.transaction(() async {
+      await V6LedgerMigrator.ensureSystemControlAccounts(_db);
+      if (debt.partyId != null) {
+        final partyRow = await (_db.select(_db.partiesTable)
+              ..where((tbl) => tbl.id.equals(debt.partyId!)))
+            .getSingleOrNull();
+        if (partyRow == null) {
+          throw DoubleEntryValidationError('Selected person was not found.');
+        }
+        if (partyRow.isArchived) {
+          throw DoubleEntryValidationError(
+            'Cannot create an opening debt for archived person "${partyRow.name}".',
+          );
+        }
+      }
+      await _insertEntryAndPostingsInTx(
+        entry,
+        postings,
+        allowValidatedEquityDebtEntry: true,
+      );
+      await _db.into(_db.debtsTable).insert(
+            DebtsTableCompanion.insert(
+              id: debt.id,
+              originEntryId: debt.originEntryId,
+              partyId: Value(debt.partyId),
+              debtType: debt.debtType.name,
+              principalCents: debt.principalCents,
+              outstandingCents: debt.outstandingCents,
+              dueDate: Value(debt.dueDate),
+              description: Value(debt.description),
+              sourceType: Value(debt.sourceType),
+              sourceRef: Value(debt.sourceRef),
+              notes: Value(debt.notes),
+              currencyCode: const Value('ETB'),
+              status: Value(debt.status.dbValue),
+              writeOffEntryId: Value(debt.writeOffEntryId),
+              createdAt: debt.createdAt,
+              updatedAt: Value(effectiveUpdatedAt),
+            ),
+          );
+    });
+    return debt.copyWith(currencyCode: 'ETB', updatedAt: effectiveUpdatedAt);
   }
 
   @override
@@ -2186,6 +2370,181 @@ class DriftFinanceRepository implements IFinanceRepository {
   }
 
   @override
+  Future<SettlementAllocationModel> recordNonCashSettlement({
+    required SettlementAllocationModel allocation,
+    required JournalEntryModel settlementEntry,
+    required List<PostingModel> settlementPostings,
+    required DebtModel updatedDebt,
+  }) async {
+    if (allocation.allocatedCents <= 0) {
+      throw DoubleEntryValidationError(
+        'Allocated principal must be positive, got ${allocation.allocatedCents}.',
+      );
+    }
+    if (updatedDebt.id != allocation.debtId) {
+      throw DoubleEntryValidationError(
+        'Settlement debt mismatch: allocation targets "${allocation.debtId}" '
+        'but updatedDebt targets "${updatedDebt.id}".',
+      );
+    }
+    if (allocation.settlementEntryId != settlementEntry.id) {
+      throw DoubleEntryValidationError(
+        'Settlement entry mismatch: allocation targets '
+        '"${allocation.settlementEntryId}" but entry is "${settlementEntry.id}".',
+      );
+    }
+    if (settlementEntry.isVoided ||
+        settlementEntry.entryType != EntryType.settlement) {
+      throw DoubleEntryValidationError(
+        'Non-cash settlement requires an active settlement journal entry.',
+      );
+    }
+    DoubleEntryEngine.validateBalancedEntry(settlementPostings);
+
+    await _db.transaction(() async {
+      await V6LedgerMigrator.ensureSystemControlAccounts(_db);
+
+      final debtRow = await (_db.select(_db.debtsTable)
+            ..where((tbl) => tbl.id.equals(allocation.debtId)))
+          .getSingleOrNull();
+      if (debtRow == null) {
+        throw DoubleEntryValidationError(
+          'Referenced debt "${allocation.debtId}" not found.',
+        );
+      }
+
+      final liveDebt = _mapDebtRow(debtRow);
+      await _assertEtbDebtInTx(debtRow.id, debtOverride: liveDebt);
+
+      await V7LedgerHardener.reconcileAllDebtsV7(_db);
+      final reconciledRow = await (_db.select(_db.debtsTable)
+            ..where((tbl) => tbl.id.equals(allocation.debtId)))
+          .getSingle();
+      final reconciledDebt = _mapDebtRow(reconciledRow);
+
+      if (reconciledDebt.status != DebtStatus.active) {
+        throw DoubleEntryValidationError(
+          'Cannot settle debt in status "${reconciledDebt.status.name}".',
+        );
+      }
+      if (allocation.allocatedCents > reconciledDebt.outstandingCents) {
+        throw DoubleEntryValidationError(
+          'Over-allocation rejected: ${allocation.allocatedCents} exceeds '
+          'outstanding ${reconciledDebt.outstandingCents}.',
+        );
+      }
+
+      final expectedControlId = reconciledDebt.debtType == DebtType.payable
+          ? SystemControlAccounts.payable
+          : SystemControlAccounts.receivable;
+      final hasExpectedControl =
+          settlementPostings.any((p) => p.accountId == expectedControlId);
+      final hasEquity = settlementPostings
+          .any((p) => p.accountId == SystemControlAccounts.equity);
+      final hasDisallowedAccount = settlementPostings.any(
+        (p) =>
+            p.accountId != expectedControlId &&
+            p.accountId != SystemControlAccounts.equity,
+      );
+      if (!hasExpectedControl || !hasEquity || hasDisallowedAccount) {
+        throw DoubleEntryValidationError(
+          'Non-cash settlement postings must strictly pair $expectedControlId '
+          'with opening equity (no cash, bank, fee, or interest postings).',
+        );
+      }
+
+      await _insertEntryAndPostingsInTx(
+        settlementEntry,
+        settlementPostings,
+        allowValidatedEquityDebtEntry: true,
+      );
+
+      await _db.into(_db.settlementAllocationsTable).insert(
+            SettlementAllocationsTableCompanion.insert(
+              id: allocation.id,
+              settlementEntryId: allocation.settlementEntryId,
+              debtId: allocation.debtId,
+              allocatedCents: allocation.allocatedCents,
+              settlementDate: allocation.settlementDate,
+            ),
+          );
+
+      await V7LedgerHardener.reconcileAllDebtsV7(_db);
+    });
+
+    return allocation;
+  }
+
+  @override
+  Future<DebtModel> updateDebtMetadata({
+    required String debtId,
+    String? description,
+    bool clearDescription = false,
+    String? dueDate,
+    bool clearDueDate = false,
+    String? notes,
+    bool clearNotes = false,
+  }) async {
+    return _db.transaction(() async {
+      final row = await (_db.select(_db.debtsTable)
+            ..where((tbl) => tbl.id.equals(debtId)))
+          .getSingleOrNull();
+      if (row == null) {
+        throw DoubleEntryValidationError('Debt record not found: $debtId');
+      }
+      final mapped = _mapDebtRow(row);
+      final updated = DoubleEntryEngine.applyDebtMetadataEdit(
+        debt: mapped,
+        description: description,
+        clearDescription: clearDescription,
+        dueDate: dueDate,
+        clearDueDate: clearDueDate,
+        notes: notes,
+        clearNotes: clearNotes,
+      );
+      await (_db.update(_db.debtsTable)..where((tbl) => tbl.id.equals(debtId)))
+          .write(
+        DebtsTableCompanion(
+          description: Value(updated.description),
+          dueDate: Value(updated.dueDate),
+          notes: Value(updated.notes),
+          updatedAt: Value(updated.updatedAt),
+        ),
+      );
+      final persisted = await (_db.select(_db.debtsTable)
+            ..where((tbl) => tbl.id.equals(debtId)))
+          .getSingle();
+      return _mapDebtRow(persisted);
+    });
+  }
+
+  @override
+  Future<JournalEntryModel> voidDebtSettlement({
+    required String settlementEntryId,
+    required String voidReason,
+  }) async {
+    return _db.transaction(() async {
+      final row = await (_db.select(_db.journalEntriesTable)
+            ..where((tbl) => tbl.id.equals(settlementEntryId)))
+          .getSingleOrNull();
+      if (row == null) {
+        throw DoubleEntryValidationError(
+          'Settlement journal entry "$settlementEntryId" not found.',
+        );
+      }
+      if (row.entryType != EntryType.settlement.dbValue) {
+        throw DoubleEntryValidationError(
+          'Journal entry "$settlementEntryId" is not a debt settlement.',
+        );
+      }
+      final cleanReason = voidReason.trim().isEmpty
+          ? 'Voided debt settlement'
+          : voidReason.trim();
+      return _voidEntryInternalInTx(settlementEntryId, cleanReason);
+    });
+  }
+
+  @override
   Future<DebtModel> writeOffDebt({
     required String debtId,
     required String reason,
@@ -2270,12 +2629,14 @@ class DriftFinanceRepository implements IFinanceRepository {
       DoubleEntryEngine.validateBalancedEntry(postings);
       await _insertEntryAndPostingsInTx(writeOffEntry, postings);
 
+      final updatedAtNow = EthiopiaClock.nowUtc();
       await (_db.update(_db.debtsTable)..where((tbl) => tbl.id.equals(debtId)))
           .write(
         DebtsTableCompanion(
           outstandingCents: const Value(0),
           status: Value(DebtStatus.writtenOff.dbValue),
           writeOffEntryId: Value(entryId),
+          updatedAt: Value(updatedAtNow),
         ),
       );
 
@@ -2283,6 +2644,7 @@ class DriftFinanceRepository implements IFinanceRepository {
         outstandingCents: 0,
         status: DebtStatus.writtenOff,
         writeOffEntryId: entryId,
+        updatedAt: updatedAtNow,
       );
     });
 
@@ -2357,6 +2719,7 @@ class DriftFinanceRepository implements IFinanceRepository {
           .write(
         DebtsTableCompanion(
           partyId: Value(updated.partyId),
+          updatedAt: Value(EthiopiaClock.nowUtc()),
         ),
       );
       final persisted = await (_db.select(_db.debtsTable)
@@ -2688,6 +3051,7 @@ class DriftFinanceRepository implements IFinanceRepository {
               DebtsTableCompanion(
                 outstandingCents: Value(updatedDebt.outstandingCents),
                 status: Value(updatedDebt.status.dbValue),
+                updatedAt: Value(EthiopiaClock.nowUtc()),
               ),
             );
           }
@@ -4040,8 +4404,9 @@ class DriftFinanceRepository implements IFinanceRepository {
 
   Future<void> _insertEntryAndPostingsInTx(
     JournalEntryModel entry,
-    List<PostingModel> postings,
-  ) async {
+    List<PostingModel> postings, {
+    bool allowValidatedEquityDebtEntry = false,
+  }) async {
     if (!entry.isVoided) {
       if (postings
           .any((p) => p.accountId == SystemControlAccounts.legacyOffset)) {
@@ -4053,7 +4418,9 @@ class DriftFinanceRepository implements IFinanceRepository {
           .map((p) => p.accountId)
           .where((id) => !SystemControlAccounts.isSystemControlId(id))
           .toSet();
-      if (nonSystemIds.isEmpty && entry.entryType != EntryType.writeOff) {
+      if (nonSystemIds.isEmpty &&
+          entry.entryType != EntryType.writeOff &&
+          !allowValidatedEquityDebtEntry) {
         throw DoubleEntryValidationError(
           'New ledger entries must involve at least one active ETB account.',
         );
@@ -5641,6 +6008,15 @@ class DriftFinanceRepository implements IFinanceRepository {
                   );
               createdEntries.add(portionEntry);
             } else if (portion.type == SmsSplitAllocationType.receivable) {
+              AccountModel? sourceAccount;
+              for (final acc in allAccounts) {
+                if (acc.id == accountId) {
+                  sourceAccount = acc;
+                  break;
+                }
+              }
+              final confirmedEtb = sourceAccount != null &&
+                  DoubleEntryEngine.isEtb(sourceAccount.currencyCode);
               final built = DoubleEntryEngine.buildDirectReceivableWithFee(
                 entryId: portionEntryId,
                 debtId: 'debt-$portionEntryId',
@@ -5665,6 +6041,9 @@ class DriftFinanceRepository implements IFinanceRepository {
                     : null,
                 description: portionDesc,
                 note: portionNote,
+                sourceType: 'sms_split',
+                sourceRef: draft.id,
+                currencyCode: confirmedEtb ? 'ETB' : null,
                 createdAt: nowUtc,
               );
               DoubleEntryEngine.validateBalancedEntry(built.postings);
@@ -5679,9 +6058,14 @@ class DriftFinanceRepository implements IFinanceRepository {
                       outstandingCents: built.debt.outstandingCents,
                       dueDate: Value(built.debt.dueDate),
                       description: Value(built.debt.description),
+                      sourceType: Value(built.debt.sourceType),
+                      sourceRef: Value(built.debt.sourceRef),
+                      notes: Value(built.debt.notes),
+                      currencyCode: Value(built.debt.currencyCode),
                       status: Value(built.debt.status.dbValue),
                       writeOffEntryId: Value(built.debt.writeOffEntryId),
                       createdAt: built.debt.createdAt,
+                      updatedAt: Value(built.debt.updatedAt ?? built.debt.createdAt),
                     ),
                   );
               createdEntries.add(built.entry);
@@ -6378,9 +6762,14 @@ class DriftFinanceRepository implements IFinanceRepository {
       outstandingCents: row.outstandingCents,
       dueDate: row.dueDate,
       description: row.description,
+      sourceType: row.sourceType,
+      sourceRef: row.sourceRef,
+      notes: row.notes,
+      currencyCode: row.currencyCode,
       status: DebtStatus.fromDbValue(row.status),
       writeOffEntryId: row.writeOffEntryId,
       createdAt: row.createdAt,
+      updatedAt: row.updatedAt,
     );
   }
 

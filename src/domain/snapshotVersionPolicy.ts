@@ -7,8 +7,8 @@ export const SNAPSHOT_VERSION_BOUNDS = {
   minSupportedSnapshotFormatVersion: 1,
   maxSupportedSnapshotFormatVersion: 2,
   supportedFinanceSchemaVersion: 7,
-  supportedDatabaseSchemaVersion: 17,
-  maxSupportedDatabaseSchemaVersion: 17,
+  supportedDatabaseSchemaVersion: 18,
+  maxSupportedDatabaseSchemaVersion: 18,
   minSupportedCanonicalSchemaVersion: 4,
   maxSupportedCanonicalSchemaVersion: 9,
   legacyOmittedSnapshotVersion: 5,
@@ -188,11 +188,12 @@ export function interpretSnapshotVersions(
       dsv !== 14 &&
       dsv !== 15 &&
       dsv !== 16 &&
+      dsv !== 17 &&
       dsv !== SNAPSHOT_VERSION_BOUNDS.supportedDatabaseSchemaVersion
     ) {
       throw new BackupValidationError(
         'invalid_snapshot_version',
-        `Snapshot format v2 requires databaseSchemaVersion 9, 10, 11, 12, 13, 14, 15, 16, or ${SNAPSHOT_VERSION_BOUNDS.supportedDatabaseSchemaVersion} when specified (got ${dsv}).`
+        `Snapshot format v2 requires databaseSchemaVersion 9, 10, 11, 12, 13, 14, 15, 16, 17, or ${SNAPSHOT_VERSION_BOUNDS.supportedDatabaseSchemaVersion} when specified (got ${dsv}).`
       );
     }
     resolvedDatabaseSchemaVersion = dsv;

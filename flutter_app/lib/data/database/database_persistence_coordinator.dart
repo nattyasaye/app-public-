@@ -331,10 +331,13 @@ class DatabasePersistenceCoordinator {
           .map((p) => {
                 'id': p.id,
                 'name': p.name,
+                'partyType': p.partyType,
                 'phone': p.phone,
                 'notes': p.notes,
                 'isArchived': p.isArchived,
                 'createdAt': EthiopiaClock.toUtcIsoString(p.createdAt),
+                'updatedAt':
+                    EthiopiaClock.toUtcIsoString(p.updatedAt ?? p.createdAt),
               })
           .toList(),
       'journalEntries': journalEntries
@@ -373,9 +376,15 @@ class DatabasePersistenceCoordinator {
                 'outstandingCents': d.outstandingCents,
                 'dueDate': d.dueDate,
                 'description': d.description,
+                'sourceType': d.sourceType,
+                'sourceRef': d.sourceRef,
+                'notes': d.notes,
+                'currencyCode': d.currencyCode,
                 'status': DebtStatus.tryParse(d.status)?.dbValue ?? d.status,
                 'writeOffEntryId': d.writeOffEntryId,
                 'createdAt': EthiopiaClock.toUtcIsoString(d.createdAt),
+                'updatedAt':
+                    EthiopiaClock.toUtcIsoString(d.updatedAt ?? d.createdAt),
               })
           .toList(),
       'settlementAllocations': allocations
@@ -1110,10 +1119,13 @@ class DatabasePersistenceCoordinator {
           .map((p) => {
                 'id': p.id,
                 'name': p.name,
+                'partyType': p.partyType,
                 'phone': p.phone,
                 'notes': p.notes,
                 'isArchived': p.isArchived,
                 'createdAt': EthiopiaClock.toUtcIsoString(p.createdAt),
+                'updatedAt':
+                    EthiopiaClock.toUtcIsoString(p.updatedAt ?? p.createdAt),
               })
           .toList(),
       'journalEntries': journalEntries
@@ -1152,9 +1164,15 @@ class DatabasePersistenceCoordinator {
                 'outstandingCents': d.outstandingCents,
                 'dueDate': d.dueDate,
                 'description': d.description,
+                'sourceType': d.sourceType,
+                'sourceRef': d.sourceRef,
+                'notes': d.notes,
+                'currencyCode': d.currencyCode,
                 'status': DebtStatus.tryParse(d.status)?.dbValue ?? d.status,
                 'writeOffEntryId': d.writeOffEntryId,
                 'createdAt': EthiopiaClock.toUtcIsoString(d.createdAt),
+                'updatedAt':
+                    EthiopiaClock.toUtcIsoString(d.updatedAt ?? d.createdAt),
               })
           .toList(),
       'settlementAllocations': allocations
@@ -1174,7 +1192,8 @@ class DatabasePersistenceCoordinator {
   static const int legacyOmittedSnapshotFormatVersion = 1;
   static const int minSupportedSnapshotFormatVersion = 1;
   static const int maxSupportedSnapshotFormatVersion = 2;
-  static const int maxSupportedDatabaseSchemaVersion = 17;
+  static const int maxSupportedDatabaseSchemaVersion =
+      SnapshotVersionPolicy.maxSupportedDatabaseSchemaVersion;
   static const int minSupportedCanonicalSnapshotVersion = 4;
   static const int maxSupportedCanonicalSnapshotVersion = 9;
   static const int legacyOmittedSnapshotVersion = 5;
@@ -1641,18 +1660,32 @@ class DatabasePersistenceCoordinator {
       final ctx = 'parties[$i]';
       final id = _reqUniqueId(p, 'parties', i, partySeenIds);
       final name = _reqString(p, 'name', ctx, maxLength: 150).trim();
+      final rawPartyType = _optString(p, 'partyType', ctx, allowEmpty: true);
+      if (rawPartyType != null && rawPartyType.trim().length > 50) {
+        throw BackupValidationException(
+          BackupFailureKind.invalidPayload,
+          'Invalid field "$ctx.partyType": length ${rawPartyType.trim().length} exceeds maximum of 50 characters.',
+        );
+      }
+      final partyType =
+          (rawPartyType == null || rawPartyType.trim().isEmpty)
+              ? 'person'
+              : rawPartyType.trim();
       final phone = _optString(p, 'phone', ctx, allowEmpty: true);
       final notes = _optString(p, 'notes', ctx, allowEmpty: true);
       final isArchived = _optBool(p, 'isArchived', ctx) ?? false;
       final createdAt = _optInstantUtc(p, 'createdAt', ctx) ?? now;
+      final updatedAt = _optInstantUtc(p, 'updatedAt', ctx) ?? createdAt;
       partyCompanions.add(
         PartiesTableCompanion.insert(
           id: id,
           name: name,
+          partyType: Value(partyType),
           phone: Value(phone),
           notes: Value(notes),
           isArchived: Value(isArchived),
           createdAt: createdAt,
+          updatedAt: Value(updatedAt),
         ),
       );
     }
@@ -3459,6 +3492,44 @@ class DatabasePersistenceCoordinator {
                   ? rawDescription.substring(0, 500)
                   : rawDescription)
               : null;
+      final rawSourceType =
+          _optString(d, 'sourceType', ctx, allowEmpty: true)?.trim();
+      final String? sourceType =
+          (rawSourceType != null && rawSourceType.isNotEmpty)
+              ? (rawSourceType.length > 100
+                  ? rawSourceType.substring(0, 100)
+                  : rawSourceType)
+              : null;
+      final rawSourceRef =
+          _optString(d, 'sourceRef', ctx, allowEmpty: true)?.trim();
+      final String? sourceRef =
+          (rawSourceRef != null && rawSourceRef.isNotEmpty)
+              ? (rawSourceRef.length > 250
+                  ? rawSourceRef.substring(0, 250)
+                  : rawSourceRef)
+              : null;
+      final rawDebtNotes =
+          _optString(d, 'notes', ctx, allowEmpty: true)?.trim();
+      final String? debtNotes =
+          (rawDebtNotes != null && rawDebtNotes.isNotEmpty)
+              ? (rawDebtNotes.length > 1000
+                  ? rawDebtNotes.substring(0, 1000)
+                  : rawDebtNotes)
+              : null;
+      final rawCurrencyCode =
+          _optString(d, 'currencyCode', ctx, allowEmpty: true)?.trim();
+      String? debtCurrencyCode;
+      if (rawCurrencyCode != null && rawCurrencyCode.isNotEmpty) {
+        final normalizedCurrency =
+            DoubleEntryEngine.normalizeCurrencyCode(rawCurrencyCode);
+        if (!DoubleEntryEngine.isValidCurrencyCode(normalizedCurrency)) {
+          throw BackupValidationException(
+            BackupFailureKind.invalidPayload,
+            'Invalid field "$ctx.currencyCode": "$rawCurrencyCode" is not a recognized ISO-4217 currency code.',
+          );
+        }
+        debtCurrencyCode = normalizedCurrency;
+      }
       final rawStatus = _optString(d, 'status', ctx, allowEmpty: true);
       final String normalizedStatus;
       if (rawStatus == null) {
@@ -3495,6 +3566,7 @@ class DatabasePersistenceCoordinator {
         }
       }
       final createdAt = _optInstantUtc(d, 'createdAt', ctx) ?? now;
+      final updatedAt = _optInstantUtc(d, 'updatedAt', ctx) ?? createdAt;
       debtCompanions.add(
         DebtsTableCompanion.insert(
           id: id,
@@ -3505,9 +3577,14 @@ class DatabasePersistenceCoordinator {
           outstandingCents: outstandingCents,
           dueDate: Value(dueDate),
           description: Value(description),
+          sourceType: Value(sourceType),
+          sourceRef: Value(sourceRef),
+          notes: Value(debtNotes),
+          currencyCode: Value(debtCurrencyCode),
           status: Value(normalizedStatus),
           writeOffEntryId: Value(safeWriteOffId),
           createdAt: createdAt,
+          updatedAt: Value(updatedAt),
         ),
       );
     }

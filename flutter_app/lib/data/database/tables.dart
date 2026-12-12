@@ -411,10 +411,14 @@ class AccountsTable extends Table {
 class PartiesTable extends Table {
   TextColumn get id => text()(); // UUID v4
   TextColumn get name => text().withLength(min: 1, max: 150)();
+  // Schema v18 addition (People & Balances)
+  TextColumn get partyType => text().withDefault(const Constant('person'))();
   TextColumn get phone => text().nullable()();
   TextColumn get notes => text().nullable()();
   BoolColumn get isArchived => boolean().withDefault(const Constant(false))();
   DateTimeColumn get createdAt => dateTime()();
+  // Schema v18 addition (People & Balances)
+  DateTimeColumn get updatedAt => dateTime().nullable()();
 
   @override
   Set<Column> get primaryKey => {id};
@@ -476,6 +480,11 @@ class DebtsTable extends Table {
   IntColumn get outstandingCents => integer()(); // Remaining balance
   TextColumn get dueDate => text().nullable()(); // ISO Date YYYY-MM-DD
   TextColumn get description => text().nullable()(); // Optional item note
+  // Schema v18 additions (People & Balances)
+  TextColumn get sourceType => text().nullable()();
+  TextColumn get sourceRef => text().nullable()();
+  TextColumn get notes => text().nullable()();
+  TextColumn get currencyCode => text().nullable()();
   // active, settled, written_off, voided
   TextColumn get status => text().withDefault(const Constant('active'))();
   // Schema v7 addition: explicit link to write-off journal entry
@@ -484,6 +493,8 @@ class DebtsTable extends Table {
       .nullable()
       .references(JournalEntriesTable, #id, onDelete: KeyAction.restrict)();
   DateTimeColumn get createdAt => dateTime()();
+  // Schema v18 addition (People & Balances)
+  DateTimeColumn get updatedAt => dateTime().nullable()();
 
   @override
   Set<Column> get primaryKey => {id};

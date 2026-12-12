@@ -732,7 +732,7 @@ describe('Finance SMS Flexible Transaction Splitting & Optional Receivables', ()
     const okRes = SharedStateBridge.importFromAndroidJson(JSON.stringify(baseSnapshot));
     assert.equal(okRes.success, true, okRes.error);
     const reExported = JSON.parse(SharedStateBridge.exportFinanceOnlyJson(okRes.state));
-    assert.equal(reExported.databaseSchemaVersion, 17);
+    assert.equal(reExported.databaseSchemaVersion, 18);
     assert.equal(reExported.debts.length, 1);
     assert.equal(reExported.debts[0].partyId ?? null, null);
     assert.equal(reExported.debts[0].description, 'Unidentified share');

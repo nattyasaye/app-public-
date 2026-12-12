@@ -63,12 +63,12 @@ class FinanceExportService {
   static String exportPartiesCsv(List<PartyModel> parties) {
     final buffer = StringBuffer('\uFEFF');
     buffer.writeln(
-      '"Party ID","Party Name","Phone","Notes","Is Archived","Created At"',
+      '"Party ID","Party Name","Party Type","Phone","Notes","Is Archived","Created At","Updated At"',
     );
 
     for (final p in parties) {
       buffer.writeln(
-        '${_csvCell(p.id)},${_csvCell(p.name)},${_csvCell(p.phone)},${_csvCell(p.notes)},${p.isArchived ? 'TRUE' : 'FALSE'},${_csvCell(EthiopiaClock.toUtcIsoString(p.createdAt))}',
+        '${_csvCell(p.id)},${_csvCell(p.name)},${_csvCell(p.partyType)},${_csvCell(p.phone)},${_csvCell(p.notes)},${p.isArchived ? 'TRUE' : 'FALSE'},${_csvCell(EthiopiaClock.toUtcIsoString(p.createdAt))},${_csvCell(EthiopiaClock.toUtcIsoString(p.updatedAt ?? p.createdAt))}',
       );
     }
     return buffer.toString();
@@ -154,7 +154,7 @@ class FinanceExportService {
         : const <String, EntryCurrencyClassification>{};
     final buffer = StringBuffer('\uFEFF');
     buffer.writeln(
-      '"Debt ID","Origin Entry ID","Party ID","Debt Type","Currency","Reporting Status","Principal Cents","Principal Decimal","Outstanding Cents","Outstanding Decimal","Due Date","Status","Created At"',
+      '"Debt ID","Origin Entry ID","Party ID","Debt Type","Currency","Reporting Status","Principal Cents","Principal Decimal","Outstanding Cents","Outstanding Decimal","Due Date","Description","Source Type","Source Ref","Notes","Recorded Currency","Status","Created At","Updated At"',
     );
 
     for (final d in debts) {
@@ -182,7 +182,7 @@ class FinanceExportService {
                   ? 'EXCLUDED_${originCls!.nativeCurrencyCode ?? 'FOREIGN'}'
                   : 'CURRENCY_REVIEW');
       buffer.writeln(
-        '${_csvCell(d.id)},${_csvCell(d.originEntryId)},${_csvCell(d.partyId)},${_csvCell(d.debtType.name)},${_csvCell(currency)},${_csvCell(reportingStatus)},${d.principalCents},"${(d.principalCents / 100).toStringAsFixed(2)}",${d.outstandingCents},"${(d.outstandingCents / 100).toStringAsFixed(2)}",${_csvCell(d.dueDate)},${_csvCell(d.status.dbValue)},${_csvCell(EthiopiaClock.toUtcIsoString(d.createdAt))}',
+        '${_csvCell(d.id)},${_csvCell(d.originEntryId)},${_csvCell(d.partyId)},${_csvCell(d.debtType.name)},${_csvCell(currency)},${_csvCell(reportingStatus)},${d.principalCents},"${(d.principalCents / 100).toStringAsFixed(2)}",${d.outstandingCents},"${(d.outstandingCents / 100).toStringAsFixed(2)}",${_csvCell(d.dueDate)},${_csvCell(d.description)},${_csvCell(d.sourceType)},${_csvCell(d.sourceRef)},${_csvCell(d.notes)},${_csvCell(d.currencyCode)},${_csvCell(d.status.dbValue)},${_csvCell(EthiopiaClock.toUtcIsoString(d.createdAt))},${_csvCell(EthiopiaClock.toUtcIsoString(d.updatedAt ?? d.createdAt))}',
       );
     }
     return buffer.toString();
@@ -399,7 +399,7 @@ class FinanceExportService {
       'CREATE TABLE IF NOT EXISTS categories (id TEXT PRIMARY KEY, name TEXT NOT NULL, type TEXT NOT NULL, parent_id TEXT REFERENCES categories(id), color_hex TEXT NOT NULL, sort_order INTEGER NOT NULL, is_default INTEGER NOT NULL, is_archived INTEGER NOT NULL);',
     );
     buffer.writeln(
-      'CREATE TABLE IF NOT EXISTS parties (id TEXT PRIMARY KEY, name TEXT NOT NULL, phone TEXT, notes TEXT, is_archived INTEGER NOT NULL, created_at TEXT NOT NULL);',
+      'CREATE TABLE IF NOT EXISTS parties (id TEXT PRIMARY KEY, name TEXT NOT NULL, party_type TEXT NOT NULL DEFAULT \'person\', phone TEXT, notes TEXT, is_archived INTEGER NOT NULL, created_at TEXT NOT NULL, updated_at TEXT);',
     );
     buffer.writeln(
       'CREATE TABLE IF NOT EXISTS journal_entries (id TEXT PRIMARY KEY, entry_type TEXT NOT NULL, description TEXT NOT NULL, occurrence_date TEXT NOT NULL, is_voided INTEGER NOT NULL, void_reason TEXT, corrected_from_entry_id TEXT, legacy_source_tx_id TEXT, created_at TEXT NOT NULL);',
@@ -408,10 +408,13 @@ class FinanceExportService {
       'CREATE TABLE IF NOT EXISTS postings (id TEXT PRIMARY KEY, entry_id TEXT NOT NULL REFERENCES journal_entries(id), account_id TEXT NOT NULL REFERENCES accounts(id), amount_cents INTEGER NOT NULL, direction TEXT NOT NULL, account_movement_date TEXT NOT NULL, category_id TEXT, note TEXT);',
     );
     buffer.writeln(
-      'CREATE TABLE IF NOT EXISTS debts (id TEXT PRIMARY KEY, origin_entry_id TEXT NOT NULL REFERENCES journal_entries(id), party_id TEXT REFERENCES parties(id), debt_type TEXT NOT NULL, principal_cents INTEGER NOT NULL, outstanding_cents INTEGER NOT NULL, due_date TEXT, description TEXT, status TEXT NOT NULL, write_off_entry_id TEXT REFERENCES journal_entries(id), created_at TEXT NOT NULL);',
+      'CREATE TABLE IF NOT EXISTS debts (id TEXT PRIMARY KEY, origin_entry_id TEXT NOT NULL REFERENCES journal_entries(id), party_id TEXT REFERENCES parties(id), debt_type TEXT NOT NULL, principal_cents INTEGER NOT NULL, outstanding_cents INTEGER NOT NULL, due_date TEXT, description TEXT, source_type TEXT, source_ref TEXT, notes TEXT, currency_code TEXT, status TEXT NOT NULL, write_off_entry_id TEXT REFERENCES journal_entries(id), created_at TEXT NOT NULL, updated_at TEXT);',
     );
     buffer.writeln(
       'CREATE TABLE IF NOT EXISTS settlement_allocations (id TEXT PRIMARY KEY, settlement_entry_id TEXT NOT NULL REFERENCES journal_entries(id), debt_id TEXT NOT NULL REFERENCES debts(id), allocated_cents INTEGER NOT NULL, settlement_date TEXT NOT NULL);',
+    );
+    buffer.writeln(
+      'CREATE INDEX IF NOT EXISTS idx_settlement_allocations_debt_id ON settlement_allocations(debt_id);',
     );
     buffer.writeln(
       'CREATE TABLE IF NOT EXISTS commitments (id TEXT PRIMARY KEY, title TEXT NOT NULL, direction TEXT NOT NULL, amount_cents INTEGER NOT NULL, due_date TEXT NOT NULL, is_paid INTEGER NOT NULL, linked_account_id TEXT, category_id TEXT, linked_debt_id TEXT, settlement_entry_id TEXT, recurring_rule_id TEXT, legacy_paid_unverified INTEGER NOT NULL);',
@@ -467,7 +470,7 @@ class FinanceExportService {
     }
     for (final p in parties) {
       buffer.writeln(
-        'INSERT INTO parties VALUES (${_sqlText(p.id)}, ${_sqlText(p.name)}, ${_sqlText(p.phone)}, ${_sqlText(p.notes)}, ${p.isArchived ? 1 : 0}, ${_sqlText(EthiopiaClock.toUtcIsoString(p.createdAt))});',
+        'INSERT INTO parties VALUES (${_sqlText(p.id)}, ${_sqlText(p.name)}, ${_sqlText(p.partyType)}, ${_sqlText(p.phone)}, ${_sqlText(p.notes)}, ${p.isArchived ? 1 : 0}, ${_sqlText(EthiopiaClock.toUtcIsoString(p.createdAt))}, ${_sqlText(EthiopiaClock.toUtcIsoString(p.updatedAt ?? p.createdAt))});',
       );
     }
     for (final j in entries) {
@@ -482,7 +485,7 @@ class FinanceExportService {
     }
     for (final d in debts) {
       buffer.writeln(
-        'INSERT INTO debts VALUES (${_sqlText(d.id)}, ${_sqlText(d.originEntryId)}, ${_sqlText(d.partyId)}, ${_sqlText(d.debtType.name)}, ${d.principalCents}, ${d.outstandingCents}, ${_sqlText(d.dueDate)}, ${_sqlText(d.description)}, ${_sqlText(d.status.dbValue)}, ${_sqlText(d.writeOffEntryId)}, ${_sqlText(EthiopiaClock.toUtcIsoString(d.createdAt))});',
+        'INSERT INTO debts VALUES (${_sqlText(d.id)}, ${_sqlText(d.originEntryId)}, ${_sqlText(d.partyId)}, ${_sqlText(d.debtType.name)}, ${d.principalCents}, ${d.outstandingCents}, ${_sqlText(d.dueDate)}, ${_sqlText(d.description)}, ${_sqlText(d.sourceType)}, ${_sqlText(d.sourceRef)}, ${_sqlText(d.notes)}, ${_sqlText(d.currencyCode)}, ${_sqlText(d.status.dbValue)}, ${_sqlText(d.writeOffEntryId)}, ${_sqlText(EthiopiaClock.toUtcIsoString(d.createdAt))}, ${_sqlText(EthiopiaClock.toUtcIsoString(d.updatedAt ?? d.createdAt))});',
       );
     }
     for (final s in allocations) {

@@ -41,16 +41,16 @@ void main() {
     });
 
     test(
-      '1. Fresh installation creates all 28 v17 tables, indices, '
+      '1. Fresh installation creates all 28 v18 tables, indices, '
       'FK enforcement, system control accounts, and 11 starter categories',
       () async {
-        final dbFile = File(p.join(tempDir.path, 'fresh_v17.sqlite'));
+        final dbFile = File(p.join(tempDir.path, 'fresh_v18.sqlite'));
         final db = AppDatabase(NativeDatabase(dbFile));
 
         await db.ensureInitialized();
 
         final versionRows = await db.customSelect('PRAGMA user_version').get();
-        expect(versionRows.single.read<int>('user_version'), 17);
+        expect(versionRows.single.read<int>('user_version'), 18);
 
         final dailyRhythmCols = await db
             .customSelect("PRAGMA table_info('daily_rhythm_days')")
@@ -579,7 +579,7 @@ void main() {
         // 1. Upgraded schema version & FK integrity
         final versionRows =
             await migratedDb.customSelect('PRAGMA user_version').get();
-        expect(versionRows.single.read<int>('user_version'), 17);
+        expect(versionRows.single.read<int>('user_version'), 18);
 
         final fkCheckRows =
             await migratedDb.customSelect('PRAGMA foreign_key_check').get();
@@ -718,7 +718,7 @@ void main() {
 
         final reopenedVersion =
             await reopenedDb.customSelect('PRAGMA user_version').get();
-        expect(reopenedVersion.single.read<int>('user_version'), 17);
+        expect(reopenedVersion.single.read<int>('user_version'), 18);
 
         final reopenedEvents =
             await DriftCalendarRepository(reopenedDb).getEvents();
@@ -1039,7 +1039,7 @@ void main() {
 
         final versionRows =
             await migratedDb.customSelect('PRAGMA user_version').get();
-        expect(versionRows.single.read<int>('user_version'), 17);
+        expect(versionRows.single.read<int>('user_version'), 18);
 
         final fkCheck =
             await migratedDb.customSelect('PRAGMA foreign_key_check').get();
@@ -1354,7 +1354,7 @@ void main() {
 
         final versionRows =
             await reopened.customSelect('PRAGMA user_version').get();
-        expect(versionRows.single.read<int>('user_version'), 17);
+        expect(versionRows.single.read<int>('user_version'), 18);
 
         final fkRows = await reopened.customSelect('PRAGMA foreign_keys').get();
         expect(fkRows.single.read<int>('foreign_keys'), 1);
@@ -1406,19 +1406,19 @@ void main() {
     );
 
     test(
-      '2. Simulated v17 -> v18 upgrade preserves v17 data, applies defaults, '
+      '2. Simulated v18 -> v19 upgrade preserves v18 data, applies defaults, '
       'enforces FKs, and reopens idempotently',
       () async {
-        final dbFile = File(p.join(tempDir.path, 'forward_v18.sqlite'));
+        final dbFile = File(p.join(tempDir.path, 'forward_v19.sqlite'));
         await _seedRealisticV12Database(dbFile);
 
-        final upgradedDb = _TestForwardV18Database(NativeDatabase(dbFile));
+        final upgradedDb = _TestForwardV19Database(NativeDatabase(dbFile));
         await upgradedDb.ensureInitialized();
 
-        expect(upgradedDb.v18UpgradeCalls, 1);
+        expect(upgradedDb.v19UpgradeCalls, 1);
         final versionRows =
             await upgradedDb.customSelect('PRAGMA user_version').get();
-        expect(versionRows.single.read<int>('user_version'), 18);
+        expect(versionRows.single.read<int>('user_version'), 19);
 
         final fkEnabledRows =
             await upgradedDb.customSelect('PRAGMA foreign_keys').get();
@@ -1499,26 +1499,26 @@ void main() {
 
         await upgradedDb.close();
 
-        // Reopen existing v18 database: onUpgrade must NOT re-run
-        final reopenedV18 = _TestForwardV18Database(NativeDatabase(dbFile));
-        await reopenedV18.ensureInitialized();
-        expect(reopenedV18.v18UpgradeCalls, 0);
+        // Reopen existing v19 database: onUpgrade must NOT re-run
+        final reopenedV19 = _TestForwardV19Database(NativeDatabase(dbFile));
+        await reopenedV19.ensureInitialized();
+        expect(reopenedV19.v19UpgradeCalls, 0);
         final reopenedVersion =
-            await reopenedV18.customSelect('PRAGMA user_version').get();
-        expect(reopenedVersion.single.read<int>('user_version'), 18);
-        expect((await DriftTasksRepository(reopenedV18).getTasks()).length, 1);
-        expect((await DriftNotesRepository(reopenedV18).getNotes()).length, 1);
-        final reopenedChecklists = await reopenedV18
+            await reopenedV19.customSelect('PRAGMA user_version').get();
+        expect(reopenedVersion.single.read<int>('user_version'), 19);
+        expect((await DriftTasksRepository(reopenedV19).getTasks()).length, 1);
+        expect((await DriftNotesRepository(reopenedV19).getNotes()).length, 1);
+        final reopenedChecklists = await reopenedV19
             .customSelect('SELECT id FROM task_checklists_v12')
             .get();
         expect(reopenedChecklists.length, 1);
-        await reopenedV18.close();
+        await reopenedV19.close();
       },
     );
 
     test(
       '3. Deliberate mid-migration failure (DDL + DML throw and FK check '
-      'failure) rolls back atomically leaving v17 schema and data intact',
+      'failure) rolls back atomically leaving v18 schema and data intact',
       () async {
         for (final mode in <({String name, bool failMid, bool failFk})>[
           (name: 'mid_upgrade_throw', failMid: true, failFk: false),
@@ -1527,10 +1527,10 @@ void main() {
           final dbFile = File(p.join(tempDir.path, '${mode.name}.sqlite'));
           await _seedRealisticV12Database(dbFile);
 
-          final failingUpgrade = _TestForwardV18Database(
+          final failingUpgrade = _TestForwardV19Database(
             NativeDatabase(dbFile),
-            failMidV18Migration: mode.failMid,
-            failForeignKeyCheckInV18: mode.failFk,
+            failMidV19Migration: mode.failMid,
+            failForeignKeyCheckInV19: mode.failFk,
           );
 
           await expectLater(
@@ -1543,13 +1543,13 @@ void main() {
           try {
             expect(
               rawDb.select('PRAGMA user_version;').single['user_version'],
-              17,
+              18,
             );
-            final v17Table = rawDb.select(
+            final v19Table = rawDb.select(
               "SELECT name FROM sqlite_master "
               "WHERE type='table' AND name='task_checklists_v12';",
             );
-            expect(v17Table, isEmpty);
+            expect(v19Table, isEmpty);
 
             final noteCols = rawDb
                 .select("PRAGMA table_info('notes');")
@@ -1573,27 +1573,27 @@ void main() {
             rawDb.dispose();
           }
 
-          final recoveredV17 = AppDatabase(NativeDatabase(dbFile));
-          await recoveredV17.ensureInitialized();
+          final recoveredV18 = AppDatabase(NativeDatabase(dbFile));
+          await recoveredV18.ensureInitialized();
           final recoveredFkRows =
-              await recoveredV17.customSelect('PRAGMA foreign_keys').get();
+              await recoveredV18.customSelect('PRAGMA foreign_keys').get();
           expect(recoveredFkRows.single.read<int>('foreign_keys'), 1);
           expect(
-            (await DriftTasksRepository(recoveredV17).getTasks()).length,
+            (await DriftTasksRepository(recoveredV18).getTasks()).length,
             1,
           );
           expect(
-            (await DriftNotesRepository(recoveredV17).getNotes()).length,
+            (await DriftNotesRepository(recoveredV18).getNotes()).length,
             1,
           );
-          await recoveredV17.close();
+          await recoveredV18.close();
         }
       },
     );
 
     test(
-      '4. Production v17 AppDatabase and AppStateManager fail closed when '
-      'opening a v18 database without modifying user data or user_version',
+      '4. Production v18 AppDatabase and AppStateManager fail closed when '
+      'opening a v19 database without modifying user data or user_version',
       () async {
         final docsDir = Directory(p.join(tempDir.path, 'docs'))..createSync();
         final supportDir = Directory(p.join(tempDir.path, 'support'))
@@ -1601,23 +1601,23 @@ void main() {
         final dbFile = File(p.join(docsDir.path, 'personal_management.sqlite'));
 
         await _seedRealisticV12Database(dbFile);
-        final v18Prep = _TestForwardV18Database(NativeDatabase(dbFile));
-        await v18Prep.ensureInitialized();
-        await v18Prep.close();
+        final v19Prep = _TestForwardV19Database(NativeDatabase(dbFile));
+        await v19Prep.ensureInitialized();
+        await v19Prep.close();
 
-        final v18BytesBeforeOpen = dbFile.readAsBytesSync();
+        final v19BytesBeforeOpen = dbFile.readAsBytesSync();
 
         final prodDb = AppDatabase(NativeDatabase(dbFile));
         await expectLater(
           prodDb.ensureInitialized(),
           throwsA(
             isA<UnsupportedDatabaseVersionException>()
-                .having((e) => e.fromVersion, 'fromVersion', 18)
-                .having((e) => e.toVersion, 'toVersion', 17),
+                .having((e) => e.fromVersion, 'fromVersion', 19)
+                .having((e) => e.toVersion, 'toVersion', 18),
           ),
         );
         await prodDb.close();
-        expect(dbFile.readAsBytesSync(), equals(v18BytesBeforeOpen));
+        expect(dbFile.readAsBytesSync(), equals(v19BytesBeforeOpen));
 
         final exporter = RawDatabaseRecoveryExporter(
           documentsDirProvider: () async => docsDir,
@@ -1669,13 +1669,13 @@ void main() {
         await manager.disposeAsync();
 
         expect(dbFile.existsSync(), isTrue);
-        expect(dbFile.readAsBytesSync(), equals(v18BytesBeforeOpen));
+        expect(dbFile.readAsBytesSync(), equals(v19BytesBeforeOpen));
 
         final rawCheck = sqlite3.open(dbFile.path);
         try {
           expect(
             rawCheck.select('PRAGMA user_version;').single['user_version'],
-            18,
+            19,
           );
           expect(
             rawCheck.select('SELECT id FROM task_checklists_v12;').length,
@@ -1715,7 +1715,7 @@ void main() {
 
         final versionRows =
             await migratedDb.customSelect('PRAGMA user_version').get();
-        expect(versionRows.single.read<int>('user_version'), 17);
+        expect(versionRows.single.read<int>('user_version'), 18);
         expect(
           (await migratedDb.customSelect('PRAGMA foreign_keys').get())
               .single
@@ -1762,7 +1762,7 @@ void main() {
           (await reopened.customSelect('PRAGMA user_version').get())
               .single
               .read<int>('user_version'),
-          17,
+          18,
         );
         expect(
           await reopened.customSelect('PRAGMA foreign_key_check').get(),
@@ -1809,7 +1809,7 @@ void main() {
             await DatabasePersistenceCoordinator(reopened).exportSnapshot();
         expect(exported['schemaVersion'], 5);
         expect(exported['snapshotFormatVersion'], 2);
-        expect(exported['databaseSchemaVersion'], 17);
+        expect(exported['databaseSchemaVersion'], 18);
         final exportedRems = (exported['reminders'] as List).cast<Map>();
         expect(exportedRems.single['title'], 'Water Plants');
         expect(exportedRems.single['channelId'], 'daily_habits');
@@ -1842,7 +1842,7 @@ void main() {
           (await migratedFromV6.customSelect('PRAGMA user_version').get())
               .single
               .read<int>('user_version'),
-          17,
+          18,
         );
         expect(
           await migratedFromV6.customSelect('PRAGMA foreign_key_check').get(),
@@ -1864,7 +1864,7 @@ void main() {
           (await migratedFromV4.customSelect('PRAGMA user_version').get())
               .single
               .read<int>('user_version'),
-          17,
+          18,
         );
         expect(
           await migratedFromV4.customSelect('PRAGMA foreign_key_check').get(),
@@ -1949,7 +1949,7 @@ void main() {
 
         final versionRows =
             await migratedDb.customSelect('PRAGMA user_version').get();
-        expect(versionRows.single.read<int>('user_version'), 17);
+        expect(versionRows.single.read<int>('user_version'), 18);
         expect(
           await migratedDb.customSelect('PRAGMA foreign_key_check').get(),
           isEmpty,
@@ -1996,7 +1996,7 @@ void main() {
           (await reopened.customSelect('PRAGMA user_version').get())
               .single
               .read<int>('user_version'),
-          17,
+          18,
         );
         expect(
           await reopened.customSelect('PRAGMA foreign_key_check').get(),
@@ -2050,7 +2050,7 @@ void main() {
           (await prodDb.customSelect('PRAGMA user_version').get())
               .single
               .read<int>('user_version'),
-          17,
+          18,
         );
         await prodDb.close();
       },
@@ -2151,7 +2151,7 @@ void main() {
             await DatabasePersistenceCoordinator(sourceDb).exportSnapshot();
         expect(exported['schemaVersion'], 5);
         expect(exported['snapshotFormatVersion'], 2);
-        expect(exported['databaseSchemaVersion'], 17);
+        expect(exported['databaseSchemaVersion'], 18);
         expect(
           (exported['projectTrackingBlocks'] as List).length,
           1,
@@ -2267,7 +2267,7 @@ void main() {
           (await migratedDb.customSelect('PRAGMA user_version').get())
               .single
               .read<int>('user_version'),
-          17,
+          18,
         );
         expect(
           (await migratedDb.customSelect('PRAGMA foreign_keys').get())
@@ -2321,7 +2321,7 @@ void main() {
           (await reopened.customSelect('PRAGMA user_version').get())
               .single
               .read<int>('user_version'),
-          17,
+          18,
         );
         expect(
           await DriftProjectsRepository(reopened).getProjectById('proj-v1'),
@@ -2354,7 +2354,7 @@ void main() {
           (await migratedDb.customSelect('PRAGMA user_version').get())
               .single
               .read<int>('user_version'),
-          17,
+          18,
         );
         expect(
           await migratedDb.customSelect('PRAGMA foreign_key_check').get(),
@@ -2399,7 +2399,7 @@ void main() {
           (await reopened.customSelect('PRAGMA user_version').get())
               .single
               .read<int>('user_version'),
-          17,
+          18,
         );
         expect(
           await DriftProjectsRepository(reopened).getProjectById('proj-v2'),
@@ -2428,7 +2428,7 @@ void main() {
           (await migratedDb.customSelect('PRAGMA user_version').get())
               .single
               .read<int>('user_version'),
-          17,
+          18,
         );
         expect(
           await migratedDb.customSelect('PRAGMA foreign_key_check').get(),
@@ -2470,7 +2470,7 @@ void main() {
           (await reopened.customSelect('PRAGMA user_version').get())
               .single
               .read<int>('user_version'),
-          17,
+          18,
         );
         expect(
           await DriftProjectsRepository(reopened).getProjectById('proj-v5'),
@@ -2500,7 +2500,7 @@ void main() {
           (await migratedDb.customSelect('PRAGMA user_version').get())
               .single
               .read<int>('user_version'),
-          17,
+          18,
         );
         expect(
           await migratedDb.customSelect('PRAGMA foreign_key_check').get(),
@@ -2551,7 +2551,7 @@ void main() {
           (await reopened.customSelect('PRAGMA user_version').get())
               .single
               .read<int>('user_version'),
-          17,
+          18,
         );
         expect(
           await reopened.customSelect('PRAGMA foreign_key_check').get(),
@@ -2648,7 +2648,7 @@ void main() {
           (await recoveredDb.customSelect('PRAGMA user_version').get())
               .single
               .read<int>('user_version'),
-          17,
+          18,
         );
         expect(
           await recoveredDb.customSelect('PRAGMA foreign_key_check').get(),
@@ -2689,7 +2689,7 @@ void main() {
 
         final versionRows =
             await migratedDb.customSelect('PRAGMA user_version').get();
-        expect(versionRows.single.read<int>('user_version'), 17);
+        expect(versionRows.single.read<int>('user_version'), 18);
         expect(
           (await migratedDb.customSelect('PRAGMA foreign_keys').get())
               .single
@@ -2804,7 +2804,7 @@ void main() {
           (await reopened.customSelect('PRAGMA user_version').get())
               .single
               .read<int>('user_version'),
-          17,
+          18,
         );
         expect(
           await reopened.customSelect('PRAGMA foreign_key_check').get(),
@@ -2872,7 +2872,7 @@ void main() {
           (await prodDb.customSelect('PRAGMA user_version').get())
               .single
               .read<int>('user_version'),
-          17,
+          18,
         );
         expect((await DriftTasksRepository(prodDb).getTasks()).length, 1);
         await prodDb.close();
@@ -2907,7 +2907,7 @@ void main() {
           (await migratedDb.customSelect('PRAGMA user_version').get())
               .single
               .read<int>('user_version'),
-          17,
+          18,
         );
         expect(
           await migratedDb.customSelect('PRAGMA foreign_key_check').get(),
@@ -2961,7 +2961,7 @@ void main() {
           (await reopened.customSelect('PRAGMA user_version').get())
               .single
               .read<int>('user_version'),
-          17,
+          18,
         );
         final reopenedLinked =
             await DriftNotesRepository(reopened).getNotesByLink(
@@ -3001,7 +3001,7 @@ void main() {
           (await migratedDb.customSelect('PRAGMA user_version').get())
               .single
               .read<int>('user_version'),
-          17,
+          18,
         );
         expect(
           await migratedDb.customSelect('PRAGMA foreign_key_check').get(),
@@ -3068,7 +3068,7 @@ void main() {
           (await reopened.customSelect('PRAGMA user_version').get())
               .single
               .read<int>('user_version'),
-          17,
+          18,
         );
         final persisted =
             await DriftDailyRhythmRepository(reopened).getByDate('2026-11-22');
@@ -3113,7 +3113,7 @@ void main() {
           (await migratedDb.customSelect('PRAGMA user_version').get())
               .single
               .read<int>('user_version'),
-          17,
+          18,
         );
         expect(
           await migratedDb.customSelect('PRAGMA foreign_key_check').get(),
@@ -3153,7 +3153,7 @@ void main() {
           (await reopened.customSelect('PRAGMA user_version').get())
               .single
               .read<int>('user_version'),
-          17,
+          18,
         );
         final reopenedNew =
             await DriftCalendarRepository(reopened).getEventById('evt-v14-new');
@@ -3191,7 +3191,7 @@ void main() {
             (await migratedDb.customSelect('PRAGMA user_version').get())
                 .single
                 .read<int>('user_version'),
-            17,
+            18,
           );
           expect(
             (await migratedDb.customSelect('PRAGMA foreign_keys').get())
@@ -3382,7 +3382,7 @@ void main() {
             (await reopened.customSelect('PRAGMA user_version').get())
                 .single
                 .read<int>('user_version'),
-            17,
+            18,
           );
           expect(
             await reopened.customSelect('PRAGMA foreign_key_check').get(),
@@ -3397,6 +3397,296 @@ void main() {
           );
         } finally {
           await reopened.close();
+        }
+      },
+    );
+  });
+
+  group('Stage P3 Schema v17 -> v18 People & Balances Additive Migration', () {
+    late Directory tempDir;
+
+    setUp(() {
+      tempDir = Directory.systemTemp.createTempSync('daywell_p3_v18_test_');
+    });
+
+    tearDown(() {
+      if (tempDir.existsSync()) {
+        tempDir.deleteSync(recursive: true);
+      }
+    });
+
+    test(
+      '1. Realistic populated v17 database migrates additively to v18 preserving parties, duplicate names, assigned/unassigned/partially-settled/written-off debts, NULL currency codes, and settlement allocations',
+      () async {
+        final dbFile = File(p.join(tempDir.path, 'real_v17_to_v18.sqlite'));
+        _seedRawV17Database(dbFile, populateRecords: true);
+
+        final migratedDb = AppDatabase(NativeDatabase(dbFile));
+        await migratedDb.ensureInitialized();
+
+        try {
+          expect(
+            (await migratedDb.customSelect('PRAGMA user_version').get())
+                .single
+                .read<int>('user_version'),
+            18,
+          );
+          expect(
+            (await migratedDb.customSelect('PRAGMA foreign_keys').get())
+                .single
+                .read<int>('foreign_keys'),
+            1,
+          );
+          expect(
+            await migratedDb.customSelect('PRAGMA foreign_key_check').get(),
+            isEmpty,
+          );
+
+          final partyCols = (await migratedDb
+                  .customSelect("PRAGMA table_info('parties_table')")
+                  .get())
+              .map((r) => r.read<String>('name'))
+              .toSet();
+          expect(partyCols, containsAll(<String>['party_type', 'updated_at']));
+
+          final partyIndices = (await migratedDb
+                  .customSelect(
+                    "SELECT name, sql FROM sqlite_master WHERE type = 'index' AND tbl_name = 'parties_table'",
+                  )
+                  .get())
+              .map((r) => r.readNullable<String>('sql') ?? '')
+              .toList();
+          expect(
+            partyIndices.any((sql) => sql.toLowerCase().contains('unique')),
+            isFalse,
+          );
+
+          final debtCols = (await migratedDb
+                  .customSelect("PRAGMA table_info('debts_table')")
+                  .get())
+              .map((r) => r.read<String>('name'))
+              .toSet();
+          expect(
+            debtCols,
+            containsAll(<String>[
+              'source_type',
+              'source_ref',
+              'notes',
+              'currency_code',
+              'updated_at',
+            ]),
+          );
+
+          final settlementIndices = (await migratedDb
+                  .customSelect(
+                    "SELECT name FROM sqlite_master WHERE type = 'index' "
+                    "AND tbl_name = 'settlement_allocations_table'",
+                  )
+                  .get())
+              .map((r) => r.read<String>('name'))
+              .toSet();
+          expect(settlementIndices, contains('idx_settlement_allocations_debt_id'));
+
+          final repo = DriftFinanceRepository(migratedDb);
+          final parties = await repo.getParties(includeArchived: true);
+          expect(parties.length, 2);
+          final abebe1 = parties.firstWhere((p) => p.id == 'party-v17-abebe-1');
+          final abebe2 = parties.firstWhere((p) => p.id == 'party-v17-abebe-2');
+          expect(abebe1.name, 'Abebe Kebede');
+          expect(abebe2.name, 'Abebe Kebede');
+          expect(abebe1.partyType, 'person');
+          expect(abebe2.partyType, 'person');
+          expect(abebe1.phone, '+251911000111');
+          expect(abebe1.notes, 'Colleague');
+          expect(abebe1.isArchived, isFalse);
+          expect(abebe2.isArchived, isTrue);
+          expect(abebe1.updatedAt, abebe1.createdAt);
+          expect(abebe2.updatedAt, abebe2.createdAt);
+
+          final debts = await repo.getDebts();
+          expect(debts.length, 4);
+
+          final partialRec = debts.firstWhere((d) => d.id == 'debt-v17-rec');
+          expect(partialRec.originEntryId, 'je-v17-rec');
+          expect(partialRec.partyId, 'party-v17-abebe-1');
+          expect(partialRec.principalCents, 150000);
+          expect(partialRec.outstandingCents, 100000);
+          expect(partialRec.dueDate, '2026-06-01');
+          expect(partialRec.description, 'Lent for travel');
+          expect(partialRec.status, DebtStatus.active);
+          expect(partialRec.sourceType, isNull);
+          expect(partialRec.sourceRef, isNull);
+          expect(partialRec.notes, isNull);
+          expect(partialRec.currencyCode, isNull);
+          expect(partialRec.updatedAt, partialRec.createdAt);
+
+          final unassignedRec =
+              debts.firstWhere((d) => d.id == 'debt-v17-unassigned');
+          expect(unassignedRec.partyId, isNull);
+          expect(unassignedRec.isUnassignedReceivable, isTrue);
+          expect(unassignedRec.description, 'Shared taxi split');
+          expect(unassignedRec.currencyCode, isNull);
+          expect(unassignedRec.sourceType, isNull);
+
+          final writtenOff = debts.firstWhere((d) => d.id == 'debt-v17-wo');
+          expect(writtenOff.status, DebtStatus.writtenOff);
+          expect(writtenOff.outstandingCents, 0);
+          expect(writtenOff.writeOffEntryId, 'je-v17-wo');
+          expect(writtenOff.currencyCode, isNull);
+
+          final payable = debts.firstWhere((d) => d.id == 'debt-v17-pay');
+          expect(payable.debtType, DebtType.payable);
+          expect(payable.partyId, 'party-v17-abebe-2');
+          expect(payable.currencyCode, isNull);
+
+          // Confirm raw SQLite stored NULL for historical currency_code (never 'ETB').
+          final rawCurrencyRows = await migratedDb
+              .customSelect(
+                'SELECT id, currency_code, source_type, source_ref, notes '
+                'FROM debts_table;',
+              )
+              .get();
+          for (final row in rawCurrencyRows) {
+            expect(row.readNullable<String>('currency_code'), isNull);
+            expect(row.readNullable<String>('source_type'), isNull);
+            expect(row.readNullable<String>('source_ref'), isNull);
+            expect(row.readNullable<String>('notes'), isNull);
+          }
+
+          final allocations = await repo.getSettlementAllocations();
+          expect(allocations.length, 1);
+          expect(allocations.single.id, 'sa-v17-1');
+          expect(allocations.single.debtId, 'debt-v17-rec');
+          expect(allocations.single.settlementEntryId, 'je-v17-settle');
+          expect(allocations.single.allocatedCents, 50000);
+
+          // Mutate partyType & updatedAt to confirm reopen is idempotent and does not overwrite.
+          final customUpdatedAt = DateTime.utc(2026, 12, 10, 12, 30);
+          await repo.updateParty(
+            abebe1.copyWith(
+              partyType: 'merchant',
+              updatedAt: customUpdatedAt,
+            ),
+          );
+        } finally {
+          await migratedDb.close();
+        }
+
+        final reopened = AppDatabase(NativeDatabase(dbFile));
+        await reopened.ensureInitialized();
+        try {
+          expect(
+            (await reopened.customSelect('PRAGMA user_version').get())
+                .single
+                .read<int>('user_version'),
+            18,
+          );
+          expect(
+            await reopened.customSelect('PRAGMA foreign_key_check').get(),
+            isEmpty,
+          );
+          final partiesAfterReopen =
+              await DriftFinanceRepository(reopened).getParties(
+            includeArchived: true,
+          );
+          final updatedAbebe = partiesAfterReopen.firstWhere(
+            (p) => p.id == 'party-v17-abebe-1',
+          );
+          expect(updatedAbebe.partyType, 'merchant');
+          expect(updatedAbebe.updatedAt, DateTime.utc(2026, 12, 10, 12, 30));
+        } finally {
+          await reopened.close();
+        }
+      },
+    );
+
+    test(
+      '2. Empty v17 database with zero parties and zero debts migrates cleanly to v18',
+      () async {
+        final dbFile = File(p.join(tempDir.path, 'empty_v17_to_v18.sqlite'));
+        _seedRawV17Database(dbFile, populateRecords: false);
+
+        final migratedDb = AppDatabase(NativeDatabase(dbFile));
+        await migratedDb.ensureInitialized();
+        try {
+          expect(
+            (await migratedDb.customSelect('PRAGMA user_version').get())
+                .single
+                .read<int>('user_version'),
+            18,
+          );
+          expect(
+            await migratedDb.customSelect('PRAGMA foreign_key_check').get(),
+            isEmpty,
+          );
+          final repo = DriftFinanceRepository(migratedDb);
+          expect(await repo.getParties(includeArchived: true), isEmpty);
+          expect(await repo.getDebts(), isEmpty);
+          expect(await repo.getSettlementAllocations(), isEmpty);
+        } finally {
+          await migratedDb.close();
+        }
+      },
+    );
+
+    test(
+      '3. Deliberately failed v17 -> v18 migration rolls back atomically leaving v17 schema and data intact, and recovers cleanly on retry',
+      () async {
+        final dbFile = File(p.join(tempDir.path, 'v17_to_v18_fail.sqlite'));
+        _seedRawV17Database(dbFile, populateRecords: true);
+
+        final failingDb = _TestFailingV18FromV17Database(NativeDatabase(dbFile));
+        await expectLater(
+          failingDb.ensureInitialized(),
+          throwsA(isA<StateError>()),
+        );
+        await failingDb.close();
+
+        final rawCheck = sqlite3.open(dbFile.path);
+        try {
+          expect(
+            rawCheck.select('PRAGMA user_version;').single['user_version'],
+            17,
+          );
+          final partyCols = rawCheck
+              .select("PRAGMA table_info('parties_table');")
+              .map((r) => r['name'] as String)
+              .toSet();
+          expect(partyCols, isNot(contains('party_type')));
+          expect(partyCols, isNot(contains('updated_at')));
+          final debtCols = rawCheck
+              .select("PRAGMA table_info('debts_table');")
+              .map((r) => r['name'] as String)
+              .toSet();
+          expect(debtCols, isNot(contains('source_type')));
+          expect(debtCols, isNot(contains('currency_code')));
+          expect(
+            rawCheck.select(
+              "SELECT name FROM sqlite_master WHERE type='index' AND name='idx_settlement_allocations_debt_id';",
+            ),
+            isEmpty,
+          );
+          expect(rawCheck.select('SELECT id FROM parties_table;').length, 2);
+          expect(rawCheck.select('SELECT id FROM debts_table;').length, 4);
+        } finally {
+          rawCheck.dispose();
+        }
+
+        final prodDb = AppDatabase(NativeDatabase(dbFile));
+        await prodDb.ensureInitialized();
+        try {
+          expect(
+            (await prodDb.customSelect('PRAGMA user_version').get())
+                .single
+                .read<int>('user_version'),
+            18,
+          );
+          expect(
+            (await DriftFinanceRepository(prodDb).getDebts()).length,
+            4,
+          );
+        } finally {
+          await prodDb.close();
         }
       },
     );
@@ -4925,19 +5215,134 @@ void _seedRawV15Database(File dbFile) {
   }
 }
 
-class _TestForwardV18Database extends AppDatabase {
-  final bool failMidV18Migration;
-  final bool failForeignKeyCheckInV18;
-  int v18UpgradeCalls = 0;
+void _seedRawV17Database(File dbFile, {required bool populateRecords}) {
+  final rawDb = sqlite3.open(dbFile.path);
+  const ts1 = 1794304800; // 2026-11-10T10:00:00Z
+  const ts2 = 1794391200; // 2026-11-11T10:00:00Z
+  try {
+    rawDb.execute('''
+      PRAGMA foreign_keys = ON;
+      CREATE TABLE inbox_items (id TEXT NOT NULL PRIMARY KEY, raw_text TEXT NOT NULL, category TEXT NOT NULL DEFAULT 'general', is_processed INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL);
+      CREATE TABLE goals (id TEXT NOT NULL PRIMARY KEY, title TEXT NOT NULL, description TEXT, target_date TEXT, status TEXT NOT NULL DEFAULT 'active', created_at INTEGER NOT NULL);
+      CREATE TABLE projects (id TEXT NOT NULL PRIMARY KEY, goal_id TEXT REFERENCES goals (id) ON DELETE SET NULL, title TEXT NOT NULL, description TEXT, status TEXT NOT NULL DEFAULT 'active', target_date TEXT, is_archived INTEGER NOT NULL DEFAULT 0, start_date TEXT, custom_fields_json TEXT NOT NULL DEFAULT '{}', created_at INTEGER NOT NULL, updated_at INTEGER);
+      CREATE TABLE milestones (id TEXT NOT NULL PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects (id) ON DELETE CASCADE, title TEXT NOT NULL, due_date TEXT, is_completed INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL);
+      CREATE TABLE tasks (id TEXT NOT NULL PRIMARY KEY, title TEXT NOT NULL, description TEXT, status TEXT NOT NULL DEFAULT 'inbox', priority TEXT NOT NULL DEFAULT 'medium', completed_at INTEGER, due_date TEXT, scheduled_date TEXT, scheduled_time TEXT, estimated_duration_minutes INTEGER, project_id TEXT REFERENCES projects (id) ON DELETE SET NULL, milestone_id TEXT REFERENCES milestones (id) ON DELETE SET NULL, subtasks_json TEXT NOT NULL DEFAULT '[]', labels_json TEXT NOT NULL DEFAULT '[]', is_pinned INTEGER NOT NULL DEFAULT 0, is_my_day INTEGER NOT NULL DEFAULT 0, my_day_date TEXT, recurrence_rule TEXT, recurrence_config_json TEXT, is_archived INTEGER NOT NULL DEFAULT 0, sort_order INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+      CREATE TABLE daily_planning_entries (id TEXT NOT NULL PRIMARY KEY, plan_date TEXT NOT NULL, task_id TEXT NOT NULL REFERENCES tasks (id) ON DELETE CASCADE, action TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER, UNIQUE(task_id, plan_date));
+      CREATE TABLE daily_rhythm_days (date_iso TEXT NOT NULL PRIMARY KEY, bible_study_done INTEGER NOT NULL DEFAULT 0, bible_study_completed_at TEXT, prayer_done INTEGER NOT NULL DEFAULT 0, prayer_completed_at TEXT, task_review_confirmed INTEGER NOT NULL DEFAULT 0, task_reviewed_at TEXT, task_review_evidence_json TEXT, finance_close_status TEXT NOT NULL DEFAULT 'open', finance_closed_at TEXT, updated_at TEXT NOT NULL);
+      CREATE TABLE notes_folders (id TEXT NOT NULL PRIMARY KEY, name TEXT NOT NULL, parent_id TEXT REFERENCES notes_folders (id) ON DELETE RESTRICT, sort_order INTEGER NOT NULL DEFAULT 0, is_system INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+      CREATE TABLE notes (id TEXT NOT NULL PRIMARY KEY, title TEXT NOT NULL, content TEXT NOT NULL, category TEXT NOT NULL DEFAULT 'general', project_id TEXT REFERENCES projects (id) ON DELETE SET NULL, goal_id TEXT REFERENCES goals (id) ON DELETE SET NULL, linked_module TEXT, linked_id TEXT, folder_id TEXT REFERENCES notes_folders (id) ON DELETE SET NULL, tags_json TEXT NOT NULL DEFAULT '[]', is_pinned INTEGER NOT NULL DEFAULT 0, is_favorite INTEGER NOT NULL DEFAULT 0, is_archived INTEGER NOT NULL DEFAULT 0, is_trashed INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+      CREATE TABLE calendar_events (id TEXT NOT NULL PRIMARY KEY, title TEXT NOT NULL, date_iso TEXT NOT NULL, end_date_iso TEXT, start_time TEXT, end_time TEXT, is_all_day INTEGER NOT NULL DEFAULT 0, category TEXT NOT NULL DEFAULT 'personal', color_hex TEXT NOT NULL DEFAULT '#1B4D3E', has_reminder INTEGER NOT NULL DEFAULT 0, notes TEXT, location TEXT, recurrence TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+      CREATE TABLE project_tracking_blocks (id TEXT NOT NULL PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects (id) ON DELETE CASCADE, block_type TEXT NOT NULL, title TEXT NOT NULL, sort_order INTEGER NOT NULL DEFAULT 0, unit_label TEXT, target_value REAL, daily_target_value REAL, config_json TEXT NOT NULL DEFAULT '{}', is_archived INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+      CREATE TABLE project_tracking_records (id TEXT NOT NULL PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects (id) ON DELETE CASCADE, block_id TEXT NOT NULL REFERENCES project_tracking_blocks (id) ON DELETE CASCADE, parent_record_id TEXT REFERENCES project_tracking_records (id) ON DELETE RESTRICT, record_type TEXT NOT NULL, title TEXT, sort_order INTEGER NOT NULL DEFAULT 0, target_value REAL, delta_value REAL, duration_minutes INTEGER, is_completed INTEGER NOT NULL DEFAULT 0, completed_at INTEGER, recorded_date TEXT, scheduled_date TEXT, linked_task_id TEXT REFERENCES tasks (id) ON DELETE SET NULL, metadata_json TEXT NOT NULL DEFAULT '{}', created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+      CREATE TABLE financial_categories (id TEXT NOT NULL PRIMARY KEY, name TEXT NOT NULL, type TEXT NOT NULL, parent_id TEXT REFERENCES financial_categories (id) ON DELETE RESTRICT, sort_order INTEGER NOT NULL DEFAULT 0, color_hex TEXT NOT NULL DEFAULT '#4CAF50', is_default INTEGER NOT NULL DEFAULT 0, is_archived INTEGER NOT NULL DEFAULT 0);
+      CREATE TABLE accounts_table (id TEXT NOT NULL PRIMARY KEY, name TEXT NOT NULL, type TEXT NOT NULL, sub_type TEXT NOT NULL DEFAULT 'cash', is_system INTEGER NOT NULL DEFAULT 0, currency_code TEXT NOT NULL DEFAULT 'ETB', opening_balance_cents INTEGER NOT NULL DEFAULT 0, opening_balance_date TEXT, is_archived INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL);
+      CREATE TABLE parties_table (id TEXT NOT NULL PRIMARY KEY, name TEXT NOT NULL, phone TEXT, notes TEXT, is_archived INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL);
+      CREATE TABLE journal_entries_table (id TEXT NOT NULL PRIMARY KEY, entry_type TEXT NOT NULL, description TEXT NOT NULL, occurrence_date TEXT NOT NULL, is_voided INTEGER NOT NULL DEFAULT 0, void_reason TEXT, legacy_source_tx_id TEXT, corrected_from_entry_id TEXT REFERENCES journal_entries_table (id) ON DELETE RESTRICT, created_at INTEGER NOT NULL);
+      CREATE TABLE postings_table (id TEXT NOT NULL PRIMARY KEY, entry_id TEXT NOT NULL REFERENCES journal_entries_table (id) ON DELETE RESTRICT, account_id TEXT NOT NULL REFERENCES accounts_table (id) ON DELETE RESTRICT, amount_cents INTEGER NOT NULL, direction TEXT NOT NULL, account_movement_date TEXT NOT NULL, category_id TEXT REFERENCES financial_categories (id) ON DELETE RESTRICT, note TEXT);
+      CREATE TABLE debts_table (id TEXT NOT NULL PRIMARY KEY, origin_entry_id TEXT NOT NULL REFERENCES journal_entries_table (id) ON DELETE RESTRICT, party_id TEXT REFERENCES parties_table (id) ON DELETE RESTRICT, debt_type TEXT NOT NULL, principal_cents INTEGER NOT NULL, outstanding_cents INTEGER NOT NULL, due_date TEXT, description TEXT, status TEXT NOT NULL DEFAULT 'active', write_off_entry_id TEXT REFERENCES journal_entries_table (id) ON DELETE RESTRICT, created_at INTEGER NOT NULL);
+      CREATE INDEX idx_debts_party_status ON debts_table(party_id, status);
+      CREATE TABLE settlement_allocations_table (id TEXT NOT NULL PRIMARY KEY, settlement_entry_id TEXT NOT NULL REFERENCES journal_entries_table (id) ON DELETE RESTRICT, debt_id TEXT NOT NULL REFERENCES debts_table (id) ON DELETE RESTRICT, allocated_cents INTEGER NOT NULL, settlement_date TEXT NOT NULL);
+      CREATE TABLE budgets_table (id TEXT NOT NULL PRIMARY KEY, category_id TEXT NOT NULL REFERENCES financial_categories (id) ON DELETE RESTRICT, month_iso TEXT NOT NULL, limit_cents INTEGER NOT NULL, rollover_enabled INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+      CREATE TABLE recurring_rules_table (id TEXT NOT NULL PRIMARY KEY, title TEXT NOT NULL, rule_type TEXT NOT NULL, amount_cents INTEGER NOT NULL, frequency TEXT NOT NULL, interval INTEGER NOT NULL DEFAULT 1, start_date TEXT NOT NULL, next_occurrence_date TEXT NOT NULL, end_date TEXT, account_id TEXT REFERENCES accounts_table (id) ON DELETE RESTRICT, destination_account_id TEXT REFERENCES accounts_table (id) ON DELETE RESTRICT, category_id TEXT REFERENCES financial_categories (id) ON DELETE RESTRICT, linked_debt_id TEXT REFERENCES debts_table (id) ON DELETE RESTRICT, is_active INTEGER NOT NULL DEFAULT 1, auto_post INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL);
+      CREATE TABLE financial_transactions (id TEXT NOT NULL PRIMARY KEY, category_id TEXT NOT NULL REFERENCES financial_categories (id) ON DELETE RESTRICT, amount_cents INTEGER NOT NULL, type TEXT NOT NULL, transaction_date TEXT NOT NULL, note TEXT, payee TEXT, account_id TEXT, destination_account_id TEXT, is_superseded INTEGER NOT NULL DEFAULT 0, corrected_from_id TEXT, correction_reason TEXT, created_at INTEGER NOT NULL);
+      CREATE TABLE financial_commitments (id TEXT NOT NULL PRIMARY KEY, title TEXT NOT NULL, amount_cents INTEGER NOT NULL, due_date TEXT NOT NULL, is_paid INTEGER NOT NULL DEFAULT 0, direction TEXT NOT NULL DEFAULT 'outflow', legacy_paid_unverified INTEGER NOT NULL DEFAULT 0, recurring_rule TEXT, linked_account_id TEXT REFERENCES accounts_table (id) ON DELETE RESTRICT, category_id TEXT REFERENCES financial_categories (id) ON DELETE RESTRICT, linked_debt_id TEXT REFERENCES debts_table (id) ON DELETE RESTRICT, settlement_entry_id TEXT REFERENCES journal_entries_table (id) ON DELETE RESTRICT, recurring_rule_id TEXT REFERENCES recurring_rules_table (id) ON DELETE RESTRICT, created_at INTEGER NOT NULL);
+      CREATE TABLE commitment_settlements_table (id TEXT NOT NULL PRIMARY KEY, commitment_id TEXT NOT NULL REFERENCES financial_commitments (id) ON DELETE RESTRICT, entry_id TEXT NOT NULL REFERENCES journal_entries_table (id) ON DELETE RESTRICT, amount_cents INTEGER NOT NULL, settled_date TEXT NOT NULL, created_at INTEGER NOT NULL);
+      CREATE TABLE savings_goals (id TEXT NOT NULL PRIMARY KEY, title TEXT NOT NULL, target_cents INTEGER NOT NULL, current_allocated_cents INTEGER NOT NULL DEFAULT 0, target_date TEXT, linked_account_id TEXT REFERENCES accounts_table (id) ON DELETE RESTRICT, status TEXT NOT NULL DEFAULT 'active', created_at INTEGER NOT NULL);
+      CREATE TABLE reminders (id TEXT NOT NULL PRIMARY KEY, target_id TEXT NOT NULL, target_type TEXT NOT NULL, title TEXT, channel_id TEXT, trigger_time_utc INTEGER NOT NULL, is_active INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL);
+      CREATE TABLE app_settings (key TEXT NOT NULL PRIMARY KEY, value TEXT NOT NULL, updated_at INTEGER NOT NULL);
+      CREATE TABLE sms_drafts_table (id TEXT NOT NULL PRIMARY KEY, provider TEXT NOT NULL, fingerprint TEXT NOT NULL, transaction_reference TEXT, receipt_url TEXT, suggested_type TEXT NOT NULL DEFAULT 'unknown', direction TEXT NOT NULL DEFAULT 'uncertain', principal_cents INTEGER NOT NULL DEFAULT 0, service_fee_cents INTEGER NOT NULL DEFAULT 0, vat_cents INTEGER NOT NULL DEFAULT 0, other_charges_cents INTEGER NOT NULL DEFAULT 0, total_amount_cents INTEGER, has_amount_mismatch INTEGER NOT NULL DEFAULT 0, currency_code TEXT NOT NULL DEFAULT 'ETB', account_hint TEXT, counterparty_name TEXT, counterparty_hint TEXT, reported_balance_cents INTEGER, transaction_timestamp_utc INTEGER, transaction_date_iso TEXT, received_at_utc INTEGER NOT NULL, confidence TEXT NOT NULL DEFAULT 'unrecognized', status TEXT NOT NULL DEFAULT 'needs_review', is_non_ledger_notice INTEGER NOT NULL DEFAULT 0, parse_notes TEXT, suggested_account_id TEXT, suggested_category_id TEXT, approved_entry_id TEXT, raw_sms_text TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
 
-  _TestForwardV18Database(
+      INSERT INTO financial_categories (id, name, type)
+      VALUES ('cat-other-exp', 'Other Expense', 'expense');
+      INSERT INTO accounts_table (id, name, type, sub_type, is_system, opening_balance_cents, opening_balance_date, created_at)
+      VALUES ('acc-sys-equity', 'Opening Equity', 'equity', 'opening_equity', 1, 0, NULL, $ts1),
+             ('acc-sys-income', 'Income Equity', 'equity', 'nominal_income', 1, 0, NULL, $ts1),
+             ('acc-sys-expense', 'Expense Equity', 'equity', 'nominal_expense', 1, 0, NULL, $ts1),
+             ('acc-sys-receivable', 'Receivable Control', 'asset', 'receivable', 1, 0, NULL, $ts1),
+             ('acc-sys-payable', 'Payable Control', 'liability', 'payable', 1, 0, NULL, $ts1),
+             ('acc-sys-legacy-offset', 'Legacy Offset', 'equity', 'legacy_clearing', 1, 0, NULL, $ts1);
+      INSERT INTO app_settings (key, value, updated_at)
+      VALUES ('initial_seed_completed', 'true', $ts1),
+             ('v6_ledger_migrated', 'true', $ts1);
+    ''');
+
+    if (populateRecords) {
+      rawDb.execute('''
+        INSERT INTO accounts_table (id, name, type, sub_type, is_system, currency_code, opening_balance_cents, opening_balance_date, created_at)
+        VALUES ('acc-v17-cbe', 'CBE Main', 'asset', 'bank', 0, 'ETB', 500000, '2026-04-01', $ts1);
+        INSERT INTO parties_table (id, name, phone, notes, is_archived, created_at)
+        VALUES ('party-v17-abebe-1', 'Abebe Kebede', '+251911000111', 'Colleague', 0, $ts1),
+               ('party-v17-abebe-2', 'Abebe Kebede', '+251922000222', 'Supplier duplicate name', 1, $ts2);
+        INSERT INTO journal_entries_table (id, entry_type, description, occurrence_date, is_voided, created_at)
+        VALUES ('je-v17-rec', 'debt_issuance', 'Lent for travel', '2026-05-01', 0, $ts1),
+               ('je-v17-settle', 'settlement', 'Partial repayment', '2026-05-05', 0, $ts1),
+               ('je-v17-unassigned', 'split_expense', 'Shared taxi split', '2026-05-06', 0, $ts2),
+               ('je-v17-wo-orig', 'debt_issuance', 'Old uncollectible loan', '2026-05-02', 0, $ts1),
+               ('je-v17-wo', 'write_off', 'Debt Write-Off', '2026-05-08', 0, $ts2),
+               ('je-v17-pay', 'debt_issuance', 'Borrowed from supplier', '2026-05-03', 0, $ts2);
+        INSERT INTO postings_table (id, entry_id, account_id, amount_cents, direction, account_movement_date)
+        VALUES ('p-v17-rec-dr', 'je-v17-rec', 'acc-sys-receivable', 150000, 'debit', '2026-05-01'),
+               ('p-v17-rec-cr', 'je-v17-rec', 'acc-v17-cbe', 150000, 'credit', '2026-05-01'),
+               ('p-v17-set-dr', 'je-v17-settle', 'acc-v17-cbe', 50000, 'debit', '2026-05-05'),
+               ('p-v17-set-cr', 'je-v17-settle', 'acc-sys-receivable', 50000, 'credit', '2026-05-05'),
+               ('p-v17-un-dr', 'je-v17-unassigned', 'acc-sys-receivable', 30000, 'debit', '2026-05-06'),
+               ('p-v17-un-cr', 'je-v17-unassigned', 'acc-v17-cbe', 30000, 'credit', '2026-05-06'),
+               ('p-v17-wo1-dr', 'je-v17-wo-orig', 'acc-sys-receivable', 20000, 'debit', '2026-05-02'),
+               ('p-v17-wo1-cr', 'je-v17-wo-orig', 'acc-v17-cbe', 20000, 'credit', '2026-05-02'),
+               ('p-v17-wo2-dr', 'je-v17-wo', 'acc-sys-expense', 20000, 'debit', '2026-05-08'),
+               ('p-v17-wo2-cr', 'je-v17-wo', 'acc-sys-receivable', 20000, 'credit', '2026-05-08'),
+               ('p-v17-pay-dr', 'je-v17-pay', 'acc-v17-cbe', 45000, 'debit', '2026-05-03'),
+               ('p-v17-pay-cr', 'je-v17-pay', 'acc-sys-payable', 45000, 'credit', '2026-05-03');
+        INSERT INTO debts_table (id, origin_entry_id, party_id, debt_type, principal_cents, outstanding_cents, due_date, description, status, write_off_entry_id, created_at)
+        VALUES ('debt-v17-rec', 'je-v17-rec', 'party-v17-abebe-1', 'receivable', 150000, 100000, '2026-06-01', 'Lent for travel', 'active', NULL, $ts1),
+               ('debt-v17-unassigned', 'je-v17-unassigned', NULL, 'receivable', 30000, 30000, NULL, 'Shared taxi split', 'active', NULL, $ts2),
+               ('debt-v17-wo', 'je-v17-wo-orig', 'party-v17-abebe-1', 'receivable', 20000, 0, NULL, 'Old uncollectible loan', 'written_off', 'je-v17-wo', $ts1),
+               ('debt-v17-pay', 'je-v17-pay', 'party-v17-abebe-2', 'payable', 45000, 45000, '2026-06-15', 'Borrowed from supplier', 'active', NULL, $ts2);
+        INSERT INTO settlement_allocations_table (id, settlement_entry_id, debt_id, allocated_cents, settlement_date)
+        VALUES ('sa-v17-1', 'je-v17-settle', 'debt-v17-rec', 50000, '2026-05-05');
+        INSERT INTO app_settings (key, value, updated_at)
+        VALUES ('finance_setup_completed', 'true', $ts1);
+      ''');
+    }
+
+    rawDb.execute('PRAGMA user_version = 17;');
+  } finally {
+    rawDb.dispose();
+  }
+}
+
+class _TestFailingV18FromV17Database extends AppDatabase {
+  _TestFailingV18FromV17Database(super.e);
+
+  @override
+  MigrationStrategy get migration {
+    final baseStrategy = super.migration;
+    return MigrationStrategy(
+      onCreate: (Migrator m) => baseStrategy.onCreate(m),
+      onUpgrade: (Migrator m, int from, int to) async {
+        await baseStrategy.onUpgrade(m, from, to);
+        if (from < 18) {
+          throw StateError('Simulated v17->v18 failure after partial DDL');
+        }
+      },
+      beforeOpen: baseStrategy.beforeOpen,
+    );
+  }
+}
+
+class _TestForwardV19Database extends AppDatabase {
+  final bool failMidV19Migration;
+  final bool failForeignKeyCheckInV19;
+  int v19UpgradeCalls = 0;
+
+  _TestForwardV19Database(
     super.e, {
-    this.failMidV18Migration = false,
-    this.failForeignKeyCheckInV18 = false,
+    this.failMidV19Migration = false,
+    this.failForeignKeyCheckInV19 = false,
   });
 
   @override
-  int get schemaVersion => 18;
+  int get schemaVersion => 19;
 
   @override
   MigrationStrategy get migration {
@@ -4952,11 +5357,11 @@ class _TestForwardV18Database extends AppDatabase {
           );
         }
         await transaction(() async {
-          if (from < 17) {
-            await baseStrategy.onUpgrade(m, from, 17);
-          }
           if (from < 18) {
-            v18UpgradeCalls += 1;
+            await baseStrategy.onUpgrade(m, from, 18);
+          }
+          if (from < 19) {
+            v19UpgradeCalls += 1;
             await customStatement(
               "ALTER TABLE notes ADD COLUMN review_status TEXT NOT NULL "
               "DEFAULT 'active';",
@@ -4977,17 +5382,17 @@ class _TestForwardV18Database extends AppDatabase {
               'ON task_checklists_v12(task_id);',
             );
 
-            if (failMidV18Migration) {
+            if (failMidV19Migration) {
               await customStatement(
                 "UPDATE notes SET category = 'mutated_mid_upgrade' "
                 "WHERE id = 'note-v7-1';",
               );
               throw StateError(
-                'Simulated v17->v18 failure after partial DDL and DML',
+                'Simulated v18->v19 failure after partial DDL and DML',
               );
             }
 
-            if (failForeignKeyCheckInV18) {
+            if (failForeignKeyCheckInV19) {
               await customStatement(
                 'INSERT INTO task_checklists_v12 (id, task_id, label, is_done) '
                 "VALUES ('chk-orphan', 'missing-task-id', 'Orphan item', 0);",
@@ -5004,7 +5409,7 @@ class _TestForwardV18Database extends AppDatabase {
                 await customSelect('PRAGMA foreign_key_check').get();
             if (fkViolations.isNotEmpty) {
               throw StateError(
-                'Schema v17->v18 migration aborted due to foreign key integrity '
+                'Schema v18->v19 migration aborted due to foreign key integrity '
                 'violations (${fkViolations.length} row(s)).',
               );
             }
