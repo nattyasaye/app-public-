@@ -1527,7 +1527,7 @@ void main() {
     testWidgets(
       'Widget (PeopleBalancesWorkspace): renders Unassigned Receivables, partially settles before assignment, assigns to new and existing people without extra ledger entries, preserves repayment history, and settles after assignment',
       (WidgetTester tester) async {
-        await tester.binding.setSurfaceSize(const Size(800, 1000));
+        await tester.binding.setSurfaceSize(const Size(1100, 1000));
         addTearDown(() => tester.binding.setSurfaceSize(null));
 
         final db = AppDatabase(NativeDatabase.memory());

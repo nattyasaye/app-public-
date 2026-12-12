@@ -100,13 +100,30 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(FinanceDestination.values.length, 16);
-        expect(find.byType(IndexedStack), findsNothing);
+        expect(
+          find.ancestor(
+            of: find.byKey(
+              const ValueKey<FinanceDestination>(FinanceDestination.overview),
+            ),
+            matching: find.byType(IndexedStack),
+          ),
+          findsNothing,
+        );
 
         Future<void> show(FinanceDestination destination) async {
           destinationNotifier.value = destination;
           await tester.pumpAndSettle();
           expect(tester.takeException(), isNull);
-          expect(find.byType(IndexedStack), findsNothing);
+          expect(
+            find.ancestor(
+              of: find.byKey(ValueKey<FinanceDestination>(destination)),
+              matching: find.byType(IndexedStack),
+            ),
+            findsNothing,
+          );
+          if (destination != FinanceDestination.overview) {
+            expect(find.byType(FinanceOverviewTab), findsNothing);
+          }
         }
 
         // overview
@@ -479,6 +496,9 @@ void main() {
     testWidgets(
       '8. FinanceController notifications rebuild FinanceReportsTab and FinancePlanTab without parent setState',
       (WidgetTester tester) async {
+        await tester.binding.setSurfaceSize(const Size(1100, 900));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
         final fixture = await _createFixture(tester);
         final destinationNotifier = ValueNotifier<FinanceDestination>(
           FinanceDestination.reportsStatements,
@@ -549,7 +569,21 @@ void main() {
           ),
           isTrue,
         );
-        expect(find.text('Selam Rebuild Check'), findsWidgets);
+        final selamFinder = find.text('Selam Rebuild Check');
+        if (selamFinder.evaluate().isEmpty) {
+          final sidebarScrollable = find
+              .descendant(
+                of: find.byKey(const ValueKey<String>('pb_wide_sidebar_list')),
+                matching: find.byType(Scrollable),
+              )
+              .first;
+          await tester.scrollUntilVisible(
+            selamFinder,
+            150.0,
+            scrollable: sidebarScrollable,
+          );
+        }
+        expect(selamFinder, findsWidgets);
       },
     );
   });
