@@ -7154,6 +7154,20 @@ class DoubleEntryEngine {
       allocations: allocations,
     );
 
+    final debtById = {for (final d in debts) d.id: d};
+    final debtByOriginEntryId = {for (final d in debts) d.originEntryId: d};
+    final debtByWriteOffEntryId = {
+      for (final d in debts)
+        if (d.writeOffEntryId != null) d.writeOffEntryId!: d,
+    };
+    final allocsBySettlementEntryId =
+        <String, List<SettlementAllocationModel>>{};
+    for (final a in allocations) {
+      allocsBySettlementEntryId
+          .putIfAbsent(a.settlementEntryId, () => <SettlementAllocationModel>[])
+          .add(a);
+    }
+
     final allItems = <DebtTimelineItem>[];
     for (final debt in debts) {
       final originEntry = entryById[debt.originEntryId];
@@ -7166,7 +7180,27 @@ class DoubleEntryEngine {
           originEntry != null && (originClass?.isEligibleEtb ?? false);
       final isVoided =
           debt.status == DebtStatus.voided || (originEntry?.isVoided ?? false);
-      final isExcludedNonEtbOrAmbiguous = !isVoided && !eligibleEtb;
+      bool isExcludedNonEtbOrAmbiguous = !isVoided && !eligibleEtb;
+      if (isVoided && !eligibleEtb) {
+        if (originEntry == null) {
+          isExcludedNonEtbOrAmbiguous = true;
+        } else {
+          final underlyingClass = _classifyEntryCurrencyInternal(
+            entry: originEntry,
+            postingsByEntry: postingsByEntry,
+            accountById: accountById,
+            entryById: entryById,
+            debtById: debtById,
+            debtByOriginEntryId: debtByOriginEntryId,
+            debtByWriteOffEntryId: debtByWriteOffEntryId,
+            allocationsBySettlementEntryId: allocsBySettlementEntryId,
+            allocationsByDebtId: allocsByDebtId,
+            visiting: <String>{},
+            ignoreVoidFlag: true,
+          );
+          isExcludedNonEtbOrAmbiguous = !underlyingClass.isEligibleEtb;
+        }
+      }
       final isOverdue = debt.status == DebtStatus.active &&
           eligibleEtb &&
           debt.outstandingCents > 0 &&
@@ -7225,20 +7259,6 @@ class DoubleEntryEngine {
           activeSettledCents: activeSettledCents,
         ),
       );
-    }
-
-    final debtById = {for (final d in debts) d.id: d};
-    final debtByOriginEntryId = {for (final d in debts) d.originEntryId: d};
-    final debtByWriteOffEntryId = {
-      for (final d in debts)
-        if (d.writeOffEntryId != null) d.writeOffEntryId!: d,
-    };
-    final allocsBySettlementEntryId =
-        <String, List<SettlementAllocationModel>>{};
-    for (final a in allocations) {
-      allocsBySettlementEntryId
-          .putIfAbsent(a.settlementEntryId, () => <SettlementAllocationModel>[])
-          .add(a);
     }
 
     int grossReceivablesCents = 0;

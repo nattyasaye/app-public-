@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -96,17 +97,22 @@ Future<_PostF11cFixture> _createFinanceFixture(
         openingBalanceCents: 500000,
         openingBalanceDate: '2026-11-01',
       ),
-      if (seedUsdAccount)
-        AccountModel(
-          id: 'acc-usd',
-          name: 'Legacy USD Account',
-          type: AccountType.asset,
-          subType: AccountSubType.bank,
-          currencyCode: 'USD',
-          openingBalanceCents: 25000,
-          openingBalanceDate: '2026-10-01',
-        ),
     ]);
+    if (seedUsdAccount) {
+      await db.into(db.accountsTable).insert(
+            AccountsTableCompanion.insert(
+              id: 'acc-usd',
+              name: 'Legacy USD Account',
+              type: 'asset',
+              subType: const Value('bank'),
+              currencyCode: const Value('USD'),
+              openingBalanceCents: const Value(25000),
+              openingBalanceDate: const Value('2026-10-01'),
+              createdAt: DateTime.utc(2026, 10, 1),
+            ),
+          );
+      await controller.loadAll();
+    }
     if (seedPendingSms) {
       await controller.importSmsMessages(
         rawMessages: const <String>[
@@ -378,6 +384,9 @@ void main() {
               f.controller.state.debts.firstWhere((d) => d.id == d3.id);
         });
 
+        await tester.binding.setSurfaceSize(const Size(1100, 860));
+        addTearDown(() => unawaited(tester.binding.setSurfaceSize(null)));
+
         await tester.pumpWidget(
           MaterialApp(
             theme: DaywellTheme.light,
@@ -514,6 +523,18 @@ void main() {
         final phonePeopleRow = find.byKey(
           const ValueKey<String>('pb_nav_people'),
         );
+        if (phonePeopleRow.evaluate().isEmpty) {
+          await tester.scrollUntilVisible(
+            phonePeopleRow,
+            150,
+            scrollable: find
+                .descendant(
+                  of: find.byKey(const ValueKey<String>('pb_phone_layout')),
+                  matching: find.byType(Scrollable),
+                )
+                .first,
+          );
+        }
         await tester.ensureVisible(phonePeopleRow);
         await tester.tap(phonePeopleRow);
         await tester.pumpAndSettle();
@@ -522,9 +543,10 @@ void main() {
           findsOneWidget,
         );
 
-        await tester.tap(
-          find.byKey(ValueKey<String>('pb_person_tile_$personId')).first,
-        );
+        final phonePersonTile =
+            find.byKey(ValueKey<String>('pb_person_tile_$personId')).first;
+        await tester.ensureVisible(phonePersonTile);
+        await tester.tap(phonePersonTile);
         await tester.pumpAndSettle();
         expect(find.byType(PersonDetailContent), findsOneWidget);
 
@@ -572,9 +594,23 @@ void main() {
         await tester.tap(widePeopleNav);
         await tester.pumpAndSettle();
 
-        await tester.tap(
-          find.byKey(ValueKey<String>('pb_person_tile_$personId')).first,
+        final widePersonTile = find.byKey(
+          ValueKey<String>('pb_person_tile_$personId'),
         );
+        if (widePersonTile.evaluate().isEmpty) {
+          await tester.scrollUntilVisible(
+            widePersonTile,
+            150,
+            scrollable: find
+                .descendant(
+                  of: find.byKey(const ValueKey<String>('pb_wide_sidebar_list')),
+                  matching: find.byType(Scrollable),
+                )
+                .first,
+          );
+        }
+        await tester.ensureVisible(widePersonTile.first);
+        await tester.tap(widePersonTile.first);
         await tester.pumpAndSettle();
         expect(find.byType(PersonDetailContent), findsOneWidget);
 
@@ -645,12 +681,15 @@ void main() {
             )
             .first;
 
+        final aboutTile = find.text('About Daywell');
         await tester.scrollUntilVisible(
-          find.text('About Daywell'),
+          aboutTile,
           200,
           scrollable: moreScroll,
         );
-        await tester.tap(find.text('About Daywell'));
+        await tester.ensureVisible(aboutTile);
+        await tester.pumpAndSettle();
+        await tester.tap(aboutTile);
         await tester.pumpAndSettle();
         expect(find.text('SQLite (Schema v18)'), findsOneWidget);
         expect(AppDatabase.currentSchemaVersion, 18);
@@ -659,12 +698,15 @@ void main() {
         await tester.pumpAndSettle();
 
         // Voided Finance Entries -> FinanceDestination.voidedEntries
+        final voidedTile = find.text('Voided Finance Entries');
         await tester.scrollUntilVisible(
-          find.text('Voided Finance Entries'),
+          voidedTile,
           -200,
           scrollable: moreScroll,
         );
-        await tester.tap(find.text('Voided Finance Entries'));
+        await tester.ensureVisible(voidedTile);
+        await tester.pumpAndSettle();
+        await tester.tap(voidedTile);
         await tester.pumpAndSettle();
         final voidedTab = tester.widget<FinanceTransactionsTab>(
           find.byType(FinanceTransactionsTab),
@@ -681,12 +723,15 @@ void main() {
               matching: find.byType(Scrollable),
             )
             .first;
+        final financeSettingsTile = find.text('Finance & SMS settings');
         await tester.scrollUntilVisible(
-          find.text('Finance & SMS settings'),
+          financeSettingsTile,
           200,
           scrollable: moreScroll2,
         );
-        await tester.tap(find.text('Finance & SMS settings'));
+        await tester.ensureVisible(financeSettingsTile);
+        await tester.pumpAndSettle();
+        await tester.tap(financeSettingsTile);
         await tester.pumpAndSettle();
         final moreTab = tester.widget<FinanceMoreTab>(
           find.byType(FinanceMoreTab),
@@ -746,16 +791,19 @@ void main() {
               openingBalanceCents: 500000,
               openingBalanceDate: '2026-11-01',
             ),
-            AccountModel(
-              id: 'acc-usd',
-              name: 'USD Bank',
-              type: AccountType.asset,
-              subType: AccountSubType.bank,
-              currencyCode: 'USD',
-              openingBalanceCents: 50000,
-              openingBalanceDate: '2026-11-01',
-            ),
           ]);
+          await db.into(db.accountsTable).insert(
+                AccountsTableCompanion.insert(
+                  id: 'acc-usd',
+                  name: 'USD Bank',
+                  type: 'asset',
+                  subType: const Value('bank'),
+                  currencyCode: const Value('USD'),
+                  openingBalanceCents: const Value(50000),
+                  openingBalanceDate: const Value('2026-11-01'),
+                  createdAt: DateTime.utc(2026, 11, 1),
+                ),
+              );
           final party = PartyModel(id: 'party-sara', name: 'Sara');
           await repo.createParty(party);
 
@@ -828,7 +876,9 @@ void main() {
         await tester.pumpAndSettle();
 
         // Item 8: Inline SMS Drafts banner action switches Finance destination inline
-        await tester.tap(find.text('Review Drafts'));
+        final reviewDraftsBtn = find.text('Review Drafts');
+        await tester.ensureVisible(reviewDraftsBtn);
+        await tester.tap(reviewDraftsBtn);
         await tester.pumpAndSettle();
         final smsSheet = tester.widget<FinanceSmsDraftsSheet>(
           find.byType(FinanceSmsDraftsSheet),
@@ -867,9 +917,23 @@ void main() {
         await tester.pumpAndSettle();
 
         // Item 5: Archive guard dialog has only OK and triggers no error banner
-        await tester.tap(
-          find.byKey(ValueKey<String>('pb_person_tile_$openPartyId')).first,
+        final openPartyTile = find.byKey(
+          ValueKey<String>('pb_person_tile_$openPartyId'),
         );
+        if (openPartyTile.evaluate().isEmpty) {
+          await tester.scrollUntilVisible(
+            openPartyTile,
+            150,
+            scrollable: find
+                .descendant(
+                  of: find.byKey(const ValueKey<String>('pb_wide_sidebar_list')),
+                  matching: find.byType(Scrollable),
+                )
+                .first,
+          );
+        }
+        await tester.ensureVisible(openPartyTile.first);
+        await tester.tap(openPartyTile.first);
         await tester.pumpAndSettle();
         await tester.tap(find.text('Archive'));
         await tester.pumpAndSettle();

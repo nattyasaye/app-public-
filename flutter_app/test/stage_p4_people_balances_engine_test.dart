@@ -278,7 +278,7 @@ void main() {
           expect(updatedPay.status, DebtStatus.active);
 
           // Repository rejects cash account posting disguised as non-cash settlement
-          expect(
+          await expectLater(
             () => f.repo.recordNonCashSettlement(
               allocation: SettlementAllocationModel(
                 id: 'alloc-bad-nc',
