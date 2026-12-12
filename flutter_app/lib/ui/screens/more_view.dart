@@ -228,7 +228,7 @@ class MoreView extends StatelessWidget {
                   ),
                   const SizedBox(height: SharedDesignTokens.spacingCompact),
                   const _AboutRow(label: 'Version', value: '1.0.2+3'),
-                  _AboutRow(
+                  const _AboutRow(
                     label: 'Local Storage',
                     value:
                         'SQLite (Schema v${AppStateManager.localDatabaseSchemaVersion})',

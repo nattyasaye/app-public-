@@ -1991,7 +1991,7 @@ class DriftFinanceRepository implements IFinanceRepository {
     return rows.map(_mapPartyRow).toList();
   }
 
-  PartyModel _mapPartyRow(Party r) {
+  PartyModel _mapPartyRow(PartiesTableData r) {
     return PartyModel(
       id: r.id,
       name: r.name,

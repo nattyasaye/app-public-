@@ -764,7 +764,7 @@ class _PeopleBalancesWorkspaceState extends State<PeopleBalancesWorkspace> {
         ),
         const SizedBox(height: SharedDesignTokens.spacingCompact),
         if (archived.isEmpty)
-          DaywellEmptyState(
+          const DaywellEmptyState(
             icon: Icons.archive_outlined,
             message: 'No archived people',
             subtitle:

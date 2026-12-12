@@ -8,6 +8,7 @@ import 'package:personal_management_app/data/database/app_database.dart';
 import 'package:personal_management_app/data/repositories/finance_repository.dart';
 import 'package:personal_management_app/services/export/finance_export_service.dart';
 import 'package:personal_management_app/ui/screens/finance/people_balances_workspace.dart';
+// ignore: depend_on_referenced_packages
 import 'package:sqlite3/sqlite3.dart' as sqlite;
 
 import 'support/sqlite_test_helper.dart';
@@ -367,7 +368,7 @@ void main() {
                 settlementPostings: attemptA['postings'] as List<PostingModel>,
                 updatedDebt: attemptA['updatedDebt'] as DebtModel,
               )
-              .then((_) => successes++)
+              .then<void>((_) => successes++)
               .catchError((Object _) {
             failures++;
           }),
@@ -378,7 +379,7 @@ void main() {
                 settlementPostings: attemptB['postings'] as List<PostingModel>,
                 updatedDebt: attemptB['updatedDebt'] as DebtModel,
               )
-              .then((_) => successes++)
+              .then<void>((_) => successes++)
               .catchError((Object _) {
             failures++;
           }),

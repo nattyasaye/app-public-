@@ -7,7 +7,6 @@ import 'package:personal_management_app/core/interfaces/platform_service_interfa
 import 'package:personal_management_app/data/database/app_database.dart';
 import 'package:personal_management_app/data/database/database_persistence_coordinator.dart';
 import 'package:personal_management_app/data/repositories/finance_repository.dart';
-import 'package:personal_management_app/domain/finance/double_entry_engine.dart';
 import 'package:personal_management_app/services/backup/daywell_backup_service.dart';
 import 'package:personal_management_app/services/export/finance_export_service.dart';
 
@@ -323,7 +322,7 @@ void main() {
           final writtenOff = await repo.writeOffDebt(
             debtId: 'debt-writeoff',
             reason: 'Forgiven balance',
-            date: CalendarDate(2026, 11, 22),
+            date: CalendarDate(year: 2026, month: 11, day: 22),
           );
           expect(writtenOff.status, DebtStatus.writtenOff);
           expect(writtenOff.writeOffEntryId, isNotNull);
@@ -470,7 +469,7 @@ void main() {
           expect(afterFinOnlyDebts.single.sourceRef, 'sms-77');
 
           // Backward compatibility: restore valid v17 snapshot missing v18 fields.
-          final v17Created = '2026-10-05T09:00:00.000Z';
+          const v17Created = '2026-10-05T09:00:00.000Z';
           final v17Snapshot = <String, dynamic>{
             'schemaVersion': 5,
             'snapshotFormatVersion': 2,
