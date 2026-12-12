@@ -603,7 +603,8 @@ void main() {
             150,
             scrollable: find
                 .descendant(
-                  of: find.byKey(const ValueKey<String>('pb_wide_sidebar_list')),
+                  of: find
+                      .byKey(const ValueKey<String>('pb_wide_sidebar_list')),
                   matching: find.byType(Scrollable),
                 )
                 .first,
@@ -926,7 +927,8 @@ void main() {
             150,
             scrollable: find
                 .descendant(
-                  of: find.byKey(const ValueKey<String>('pb_wide_sidebar_list')),
+                  of: find
+                      .byKey(const ValueKey<String>('pb_wide_sidebar_list')),
                   matching: find.byType(Scrollable),
                 )
                 .first,
