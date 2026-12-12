@@ -20,12 +20,16 @@ class FinanceAccountsTab extends StatefulWidget {
   final FinanceController controller;
   final VoidCallback? onOpenTransactions;
   final VoidCallback? onOpenMoreReconciliation;
+  final VoidCallback? onOpenSmsDrafts;
+  final VoidCallback? onOpenLegacyArchive;
 
   const FinanceAccountsTab({
     super.key,
     required this.controller,
     this.onOpenTransactions,
     this.onOpenMoreReconciliation,
+    this.onOpenSmsDrafts,
+    this.onOpenLegacyArchive,
   });
 
   @override
@@ -165,10 +169,11 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
             message:
                 'Imported SMS balances never overwrite your recorded balances automatically. Open an account to compare details or add a missing entry.',
             actionLabel: 'SMS Drafts',
-            onActionPressed: () => FinanceSmsDraftsSheet.show(
-              context,
-              controller: widget.controller,
-            ),
+            onActionPressed: widget.onOpenSmsDrafts ??
+                () => FinanceSmsDraftsSheet.show(
+                      context,
+                      controller: widget.controller,
+                    ),
           ),
         ],
         const SizedBox(height: SharedDesignTokens.spacingMd),
@@ -287,14 +292,18 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
                     const SizedBox(height: SharedDesignTokens.spacingSm),
                   ],
                   if (legacyEntriesCount > 0 &&
-                      widget.onOpenTransactions != null)
+                      (widget.onOpenLegacyArchive != null ||
+                          widget.onOpenTransactions != null))
                     Align(
                       alignment: AlignmentDirectional.centerEnd,
                       child: DaywellButton(
-                        label: 'View in Transactions',
+                        label: widget.onOpenLegacyArchive != null
+                            ? 'Open Legacy Archive'
+                            : 'View in Transactions',
                         variant: DaywellButtonVariant.text,
                         size: DaywellButtonSize.compact,
-                        onPressed: widget.onOpenTransactions,
+                        onPressed: widget.onOpenLegacyArchive ??
+                            widget.onOpenTransactions,
                       ),
                     ),
                 ],
@@ -783,10 +792,14 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
                             size: DaywellButtonSize.compact,
                             onPressed: () {
                               Navigator.of(sheetCtx).pop();
-                              FinanceSmsDraftsSheet.show(
-                                context,
-                                controller: widget.controller,
-                              );
+                              if (widget.onOpenSmsDrafts != null) {
+                                widget.onOpenSmsDrafts!();
+                              } else {
+                                FinanceSmsDraftsSheet.show(
+                                  context,
+                                  controller: widget.controller,
+                                );
+                              }
                             },
                           ),
                           DaywellButton(

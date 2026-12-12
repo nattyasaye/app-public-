@@ -239,6 +239,9 @@ class InboxItemModel {
 /// Zero duplicated mutable domain collections live here; every module's state
 /// is owned exclusively by its controller and backed by SQLite.
 class AppStateManager extends ChangeNotifier {
+  static const int localDatabaseSchemaVersion =
+      AppDatabase.currentSchemaVersion;
+
   late AppDatabase _db;
   final AppDatabase Function()? _databaseBuilder;
   final RawDatabaseRecoveryExporter _recoveryExporter;

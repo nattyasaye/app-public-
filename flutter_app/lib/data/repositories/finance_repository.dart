@@ -985,35 +985,48 @@ class DriftFinanceRepository implements IFinanceRepository {
     final dateIso = date.toIsoString();
     final cleanNote =
         (note != null && note.trim().isNotEmpty) ? note.trim() : null;
-    final built = DoubleEntryEngine.buildSplitExpense(
-      entryId: entryId,
-      debtId: debtId,
-      partyId: partyId,
-      myExpenseAccountId: SystemControlAccounts.expense,
-      receivableAccountId: SystemControlAccounts.receivable,
-      paidAssetAccountId: paidAccountId,
-      myShareCents: myShareCents,
-      theirShareCents: theirShareCents,
-      occurrenceDate: dateIso,
-      movementDate: movementDate?.toIsoString(),
-      dueDate: dueDate?.toIsoString(),
-      description: description.trim(),
-      categoryId: myCategoryId,
-      note: cleanNote,
-    );
 
-    final entry = built['entry'] as JournalEntryModel;
-    final postings = built['postings'] as List<PostingModel>;
-    final debt = built['debt'] as DebtModel;
-
-    DoubleEntryEngine.validateBalancedEntry(postings);
-
+    late JournalEntryModel entry;
     await _db.transaction(() async {
       await V6LedgerMigrator.ensureSystemControlAccounts(_db);
       await _assertSpendableEtbAccountsInTx(
         [paidAccountId],
         roleLabel: 'Paid account',
       );
+      final paidAccountRow = await (_db.select(_db.accountsTable)
+            ..where((tbl) => tbl.id.equals(paidAccountId)))
+          .getSingleOrNull();
+      final verifiedCurrency = (paidAccountRow != null &&
+              DoubleEntryEngine.isEtb(paidAccountRow.currencyCode))
+          ? 'ETB'
+          : null;
+
+      final built = DoubleEntryEngine.buildSplitExpense(
+        entryId: entryId,
+        debtId: debtId,
+        partyId: partyId,
+        myExpenseAccountId: SystemControlAccounts.expense,
+        receivableAccountId: SystemControlAccounts.receivable,
+        paidAssetAccountId: paidAccountId,
+        myShareCents: myShareCents,
+        theirShareCents: theirShareCents,
+        occurrenceDate: dateIso,
+        movementDate: movementDate?.toIsoString(),
+        dueDate: dueDate?.toIsoString(),
+        description: description.trim(),
+        categoryId: myCategoryId,
+        note: cleanNote,
+        notes: cleanNote,
+        sourceType: 'manual_split',
+        currencyCode: verifiedCurrency,
+      );
+
+      entry = built['entry'] as JournalEntryModel;
+      final postings = built['postings'] as List<PostingModel>;
+      final debt = built['debt'] as DebtModel;
+
+      DoubleEntryEngine.validateBalancedEntry(postings);
+
       await _ensureCategoryExists(
         myCategoryId,
         DoubleEntryEngine.canonicalCategoryNameForSeed(myCategoryId),

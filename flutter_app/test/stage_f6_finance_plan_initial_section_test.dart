@@ -17,7 +17,6 @@ const Map<String, String> _kChipLabels = <String, String>{
   'commitments': 'Bills',
   'recurring': 'Recurring',
   'savings': 'Savings',
-  'debts': 'Debts & Parties',
 };
 
 const Map<String, String> _kSectionHeaders = <String, String>{
@@ -25,7 +24,6 @@ const Map<String, String> _kSectionHeaders = <String, String>{
   'commitments': 'Commitments & Upcoming Bills',
   'recurring': 'Recurring Rules & Schedules',
   'savings': 'Savings Goals & Vaults',
-  'debts': 'Debts, Loans & Parties',
 };
 
 Future<({AppDatabase db, FinanceController controller})> _createFixture(
@@ -119,7 +117,13 @@ void main() {
       _useTallViewport(tester);
       final fixture = await _createFixture(tester);
 
-      for (final invalid in const <String>['unknown', '', '   ', 'plan']) {
+      for (final invalid in const <String>[
+        'unknown',
+        '',
+        '   ',
+        'plan',
+        'debts',
+      ]) {
         await tester.pumpWidget(
           _wrapPlan(
             FinancePlanTab(
@@ -133,7 +137,7 @@ void main() {
       }
 
       expect(FinancePlanTab.normalizeSection('  Budgets '), 'budgets');
-      expect(FinancePlanTab.normalizeSection('DEBTS'), 'debts');
+      expect(FinancePlanTab.normalizeSection('DEBTS'), 'all');
     });
 
     testWidgets(

@@ -20,10 +20,10 @@ import '../../screens/finance/people_balances_workspace.dart';
 /// because [FinanceReportsTab] and [FinancePlanTab] read `controller.state`
 /// directly during `build` without managing their own controller listener.
 ///
-/// Renders a single active child without an `IndexedStack` or per-destination
-/// `ValueKey` on the underlying screen widgets so Flutter naturally reuses the
-/// existing `Element` and `State` when switching across sibling destinations
-/// backed by the same screen class.
+/// Assigns an explicit [ValueKey<FinanceDestination>] per destination so
+/// each destination keeps isolated widget state and scroll position, while
+/// sibling [FinanceTransactionsTab] destinations (`voidedEntries` and
+/// `legacyArchive`) use isolated local filter state.
 class FinanceWorkspaceContentHost extends StatelessWidget {
   final FinanceController controller;
   final FinanceDestination destination;
@@ -36,6 +36,21 @@ class FinanceWorkspaceContentHost extends StatelessWidget {
   /// transition. When omitted, routes inline to [FinanceDestination.budgets].
   final VoidCallback? onOpenLegacyPlan;
 
+  /// Controls whether [PeopleBalancesWorkspace] renders its own controller
+  /// error banner. Inside [FinanceView], `false` avoids duplicating the
+  /// host error banner.
+  final bool showPeopleErrorBanner;
+
+  /// Optional handler registration for unifying [PeopleBalancesWorkspace]
+  /// internal back navigation with [FinanceView] and [DaywellAppShell].
+  final ValueChanged<
+          ({bool Function() hasBackTarget, bool Function() handleBack})?>?
+      onRegisterPeopleBackHandler;
+
+  /// Notifies the host whenever [PeopleBalancesWorkspace] internal back
+  /// state changes so standalone back scopes can refresh.
+  final VoidCallback? onPeopleBackNavigationStateChanged;
+
   const FinanceWorkspaceContentHost({
     super.key,
     required this.controller,
@@ -44,11 +59,16 @@ class FinanceWorkspaceContentHost extends StatelessWidget {
     this.dailyRhythmController,
     this.requestedShowVoidedNonce,
     this.onOpenLegacyPlan,
+    this.showPeopleErrorBanner = true,
+    this.onRegisterPeopleBackHandler,
+    this.onPeopleBackNavigationStateChanged,
   });
 
   Widget _buildDestination() {
+    final key = ValueKey<FinanceDestination>(destination);
     return switch (destination) {
       FinanceDestination.overview => FinanceOverviewTab(
+          key: key,
           controller: controller,
           onOpenTransactions: () =>
               onSelectDestination(FinanceDestination.allTransactions),
@@ -60,83 +80,129 @@ class FinanceWorkspaceContentHost extends StatelessWidget {
               onSelectDestination(FinanceDestination.legacyMore),
           onOpenPlan: onOpenLegacyPlan ??
               () => onSelectDestination(FinanceDestination.budgets),
+          onOpenSmsDrafts: () =>
+              onSelectDestination(FinanceDestination.smsDrafts),
+          onOpenLegacyArchive: () =>
+              onSelectDestination(FinanceDestination.legacyArchive),
         ),
       FinanceDestination.allTransactions => FinanceTransactionsTab(
+          key: key,
           controller: controller,
           dailyRhythmController: dailyRhythmController,
           requestedShowVoidedNonce: requestedShowVoidedNonce,
           viewMode: FinanceTransactionsViewMode.all,
+          onOpenSmsDrafts: () =>
+              onSelectDestination(FinanceDestination.smsDrafts),
         ),
       FinanceDestination.smsDrafts => FinanceSmsDraftsSheet(
+          key: key,
           controller: controller,
           presentationMode: FinanceSmsDraftsPresentationMode.embedded,
         ),
       FinanceDestination.accounts => FinanceAccountsTab(
+          key: key,
           controller: controller,
           onOpenTransactions: () =>
               onSelectDestination(FinanceDestination.allTransactions),
           onOpenMoreReconciliation: () =>
               onSelectDestination(FinanceDestination.balanceCheck),
+          onOpenSmsDrafts: () =>
+              onSelectDestination(FinanceDestination.smsDrafts),
+          onOpenLegacyArchive: () =>
+              onSelectDestination(FinanceDestination.legacyArchive),
         ),
       FinanceDestination.categories => FinanceMoreTab(
+          key: key,
           controller: controller,
           onOpenAccounts: () =>
               onSelectDestination(FinanceDestination.accounts),
           onOpenReports: () =>
               onSelectDestination(FinanceDestination.reportsStatements),
+          onOpenSmsDrafts: () =>
+              onSelectDestination(FinanceDestination.smsDrafts),
+          onOpenPlan: onOpenLegacyPlan ??
+              () => onSelectDestination(FinanceDestination.budgets),
           viewMode: FinanceMoreViewMode.categoriesOnly,
         ),
       FinanceDestination.budgets => FinancePlanTab(
+          key: key,
           controller: controller,
           initialSection: 'budgets',
         ),
       FinanceDestination.billsCommitments => FinancePlanTab(
+          key: key,
           controller: controller,
           initialSection: 'commitments',
         ),
       FinanceDestination.recurringRules => FinancePlanTab(
+          key: key,
           controller: controller,
           initialSection: 'recurring',
         ),
       FinanceDestination.savingsGoals => FinancePlanTab(
+          key: key,
           controller: controller,
           initialSection: 'savings',
         ),
       FinanceDestination.debtsParties => PeopleBalancesWorkspace(
+          key: key,
           controller: controller,
+          showControllerErrorBanner: showPeopleErrorBanner,
+          onRegisterBackHandler: onRegisterPeopleBackHandler,
+          onBackNavigationStateChanged: onPeopleBackNavigationStateChanged,
         ),
       FinanceDestination.balanceCheck => FinanceMoreTab(
+          key: key,
           controller: controller,
           onOpenAccounts: () =>
               onSelectDestination(FinanceDestination.accounts),
           onOpenReports: () =>
               onSelectDestination(FinanceDestination.reportsStatements),
+          onOpenSmsDrafts: () =>
+              onSelectDestination(FinanceDestination.smsDrafts),
+          onOpenPlan: onOpenLegacyPlan ??
+              () => onSelectDestination(FinanceDestination.budgets),
           viewMode: FinanceMoreViewMode.balanceCheckOnly,
         ),
       FinanceDestination.voidedEntries => FinanceTransactionsTab(
+          key: key,
           controller: controller,
           dailyRhythmController: dailyRhythmController,
           viewMode: FinanceTransactionsViewMode.voidedOnly,
+          isolateFilterState: true,
+          onOpenSmsDrafts: () =>
+              onSelectDestination(FinanceDestination.smsDrafts),
         ),
       FinanceDestination.legacyArchive => FinanceTransactionsTab(
+          key: key,
           controller: controller,
           dailyRhythmController: dailyRhythmController,
           viewMode: FinanceTransactionsViewMode.legacyOnly,
+          isolateFilterState: true,
+          onOpenSmsDrafts: () =>
+              onSelectDestination(FinanceDestination.smsDrafts),
         ),
       FinanceDestination.reportsStatements => FinanceReportsTab(
+          key: key,
           controller: controller,
           viewMode: FinanceReportsViewMode.reportsOnly,
         ),
       FinanceDestination.auditExports => FinanceReportsTab(
+          key: key,
           controller: controller,
           viewMode: FinanceReportsViewMode.auditOnly,
         ),
       FinanceDestination.legacyMore => FinanceMoreTab(
+          key: key,
           controller: controller,
           onOpenAccounts: () =>
               onSelectDestination(FinanceDestination.accounts),
           onOpenReports: () =>
               onSelectDestination(FinanceDestination.reportsStatements),
+          onOpenSmsDrafts: () =>
+              onSelectDestination(FinanceDestination.smsDrafts),
+          onOpenPlan: onOpenLegacyPlan ??
+              () => onSelectDestination(FinanceDestination.budgets),
           viewMode: FinanceMoreViewMode.all,
         ),
     };

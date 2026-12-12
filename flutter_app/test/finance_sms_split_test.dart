@@ -10,8 +10,8 @@ import 'package:personal_management_app/core/theme/daywell_theme.dart';
 import 'package:personal_management_app/data/database/app_database.dart';
 import 'package:personal_management_app/data/database/database_persistence_coordinator.dart';
 import 'package:personal_management_app/data/repositories/finance_repository.dart';
-import 'package:personal_management_app/ui/screens/finance/finance_plan_tab.dart';
 import 'package:personal_management_app/ui/screens/finance/finance_sms_drafts_sheet.dart';
+import 'package:personal_management_app/ui/screens/finance/people_balances_workspace.dart';
 import 'package:personal_management_app/ui/widgets/shared_ui_widgets.dart';
 
 import 'support/sqlite_test_helper.dart';
@@ -1525,7 +1525,7 @@ void main() {
     );
 
     testWidgets(
-      'Widget (FinancePlanTab): People/Debts renders Unassigned / To Identify, partially settles before assignment, assigns to new and existing people without extra ledger entries, preserves repayment history, and settles after assignment',
+      'Widget (PeopleBalancesWorkspace): renders Unassigned Receivables, partially settles before assignment, assigns to new and existing people without extra ledger entries, preserves repayment history, and settles after assignment',
       (WidgetTester tester) async {
         await tester.binding.setSurfaceSize(const Size(800, 1000));
         addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -1642,23 +1642,24 @@ void main() {
           MaterialApp(
             theme: DaywellTheme.light,
             home: Scaffold(
-              body: ListenableBuilder(
-                listenable: controller,
-                builder: (BuildContext _, Widget? __) =>
-                    FinancePlanTab(controller: controller),
+              body: SizedBox(
+                width: 1100,
+                height: 860,
+                child: PeopleBalancesWorkspace(controller: controller),
               ),
             ),
           ),
         );
         await tester.pumpAndSettle();
 
-        // Filter to Debts & Parties.
-        await tester.tap(find.text('Debts & Parties'));
+        // Open Unassigned section in People & Balances.
+        await tester.tap(
+          find.byKey(const ValueKey<String>('pb_nav_unassigned')),
+        );
         await tester.pumpAndSettle();
 
-        // Verify Unassigned / To Identify section displays unassigned receivables and balances.
-        expect(find.text('Unassigned / To Identify (2)'), findsOneWidget);
-        expect(find.text('1,400.00 ETB'), findsOneWidget);
+        // Verify Unassigned Receivables section displays unassigned receivables.
+        expect(find.text('Unassigned Receivables'), findsOneWidget);
         expect(find.text('Shared taxi (TBD)'), findsOneWidget);
         expect(find.text('800.00 ETB'), findsOneWidget);
         expect(find.text('Team snacks (TBD)'), findsOneWidget);
@@ -1668,24 +1669,26 @@ void main() {
         await tester.tap(
           find.descendant(
             of: debtCardFor('Shared taxi (TBD)'),
-            matching: find.text('Settle'),
+            matching: find.text('Cash Settle'),
           ),
         );
         await tester.pumpAndSettle();
-        expect(find.text('Settle Debt: Unassigned'), findsOneWidget);
-        final principalField = find.widgetWithText(
-          DaywellTextField,
-          'Principal Payment (ETB) *',
-        );
+        expect(find.text('Cash Settlement: Unassigned'), findsOneWidget);
         await tester.enterText(
           find.descendant(
-            of: principalField,
+            of: find.byKey(
+              const ValueKey<String>('pb_cash_settle_principal_field'),
+            ),
             matching: find.byType(TextFormField),
           ),
           '300.00',
         );
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Post Settlement'));
+        final cashSubmit = find.byKey(
+          const ValueKey<String>('pb_cash_settle_submit_btn'),
+        );
+        await tester.ensureVisible(cashSubmit);
+        await tester.tap(cashSubmit);
         await pumpUntil(
           () =>
               controller.state.debts
@@ -1706,7 +1709,7 @@ void main() {
         expect(
           find.descendant(
             of: debtCardFor('Shared taxi (TBD)'),
-            matching: find.textContaining('Repayments (1): 300.00 ETB'),
+            matching: find.text('1 settlement record(s)'),
           ),
           findsOneWidget,
         );
@@ -1719,30 +1722,24 @@ void main() {
         await tester.tap(
           find.descendant(
             of: debtCardFor('Shared taxi (TBD)'),
-            matching: find.text('Assign person'),
+            matching: find.text('Assign Person'),
           ),
         );
         await tester.pumpAndSettle();
-        expect(find.text('Assign person'), findsWidgets);
-        await tester.tap(find.text('+ Create new person'));
-        await tester.pumpAndSettle();
-        final newPersonField = find.descendant(
-          of: find.byType(AlertDialog),
-          matching: find.widgetWithText(DaywellTextField, 'New person name'),
+        await tester.tap(
+          find.byKey(const ValueKey<String>('pb_assign_switch_new_btn')),
         );
+        await tester.pumpAndSettle();
         await tester.enterText(
           find.descendant(
-            of: newPersonField,
+            of: find.byKey(const ValueKey<String>('pb_assign_new_name_field')),
             matching: find.byType(TextFormField),
           ),
           'Dawit',
         );
         await tester.pumpAndSettle();
         await tester.tap(
-          find.descendant(
-            of: find.byType(AlertDialog),
-            matching: find.text('Assign'),
-          ),
+          find.byKey(const ValueKey<String>('pb_assign_submit_btn')),
         );
         await pumpUntil(
           () =>
@@ -1759,7 +1756,40 @@ void main() {
         final updatedOne =
             controller.state.debts.firstWhere((d) => d.id == debtOne.id);
         expect(updatedOne.outstandingCents, 50000);
-        expect(find.text('Unassigned / To Identify (1)'), findsOneWidget);
+
+        // Assign remaining unassigned debtTwo to EXISTING person ("Sara").
+        await tester.tap(
+          find.descendant(
+            of: debtCardFor('Team snacks (TBD)'),
+            matching: find.text('Assign Person'),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey<String>('pb_assign_existing_dropdown')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Sara').last);
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey<String>('pb_assign_submit_btn')),
+        );
+        await pumpUntil(
+          () => controller.state.debts
+              .where((d) => d.isUnassignedReceivable)
+              .isEmpty,
+          reason: 'Assigning existing person Sara did not persist.',
+        );
+
+        expect(controller.state.journalEntries.length, entriesBeforeAssign);
+        expect(controller.state.debts.length, debtsBeforeAssign);
+        expect(find.text('No unassigned receivables'), findsOneWidget);
+
+        // Inspect All Records to verify assigned person cards and settle debtTwo.
+        await tester.tap(
+          find.byKey(const ValueKey<String>('pb_nav_allRecords')),
+        );
+        await tester.pumpAndSettle();
         expect(
           find.descendant(
             of: debtCardFor('Shared taxi (TBD)'),
@@ -1777,45 +1807,10 @@ void main() {
         expect(
           find.descendant(
             of: debtCardFor('Shared taxi (TBD)'),
-            matching: find.textContaining('Repayments (1): 300.00 ETB'),
+            matching: find.text('1 settlement record(s)'),
           ),
           findsOneWidget,
         );
-
-        // Assign debtTwo to EXISTING person ("Sara").
-        await tester.tap(
-          find.descendant(
-            of: debtCardFor('Team snacks (TBD)'),
-            matching: find.text('Assign person'),
-          ),
-        );
-        await tester.pumpAndSettle();
-        await tester.tap(
-          find.descendant(
-            of: find.byType(AlertDialog),
-            matching:
-                find.widgetWithText(DaywellDropdownField<String>, 'Person'),
-          ),
-        );
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Sara').last);
-        await tester.pumpAndSettle();
-        await tester.tap(
-          find.descendant(
-            of: find.byType(AlertDialog),
-            matching: find.text('Assign'),
-          ),
-        );
-        await pumpUntil(
-          () => controller.state.debts
-              .where((d) => d.isUnassignedReceivable)
-              .isEmpty,
-          reason: 'Assigning existing person Sara did not persist.',
-        );
-
-        expect(controller.state.journalEntries.length, entriesBeforeAssign);
-        expect(controller.state.debts.length, debtsBeforeAssign);
-        expect(find.textContaining('Unassigned / To Identify'), findsNothing);
         expect(
           find.descendant(
             of: debtCardFor('Team snacks (TBD)'),
@@ -1828,12 +1823,16 @@ void main() {
         await tester.tap(
           find.descendant(
             of: debtCardFor('Team snacks (TBD)'),
-            matching: find.text('Settle'),
+            matching: find.text('Cash Settle'),
           ),
         );
         await tester.pumpAndSettle();
-        expect(find.text('Settle Debt: Sara'), findsOneWidget);
-        await tester.tap(find.text('Post Settlement'));
+        expect(find.text('Cash Settlement: Sara'), findsOneWidget);
+        final settleSubmit = find.byKey(
+          const ValueKey<String>('pb_cash_settle_submit_btn'),
+        );
+        await tester.ensureVisible(settleSubmit);
+        await tester.tap(settleSubmit);
         await pumpUntil(
           () =>
               controller.state.debts

@@ -33,6 +33,8 @@ class PeopleBalancesUiHelpers {
         return 'Opening Balance';
       case 'sms_split':
         return 'SMS Split';
+      case 'manual_split':
+        return 'Manual Split';
       case 'split_expense':
         return 'Split Expense';
       case 'manual':

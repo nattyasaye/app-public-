@@ -327,14 +327,25 @@ void main() {
           isFalse,
         );
 
-        // Attempting to archive openId fails gracefully via repository guard without dropping data
+        // Attempting to archive openId shows informational guard dialog with OK-only dismissal and no error banner
         await tester.tap(
           find.byKey(ValueKey<String>('pb_person_tile_$openId')).first,
         );
         await tester.pumpAndSettle();
         await tester.tap(find.text('Archive'));
         await tester.pumpAndSettle();
-        await tester.tap(find.widgetWithText(FilledButton, 'Archive'));
+        expect(
+          find.textContaining('Cannot Archive'),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: find.byType(AlertDialog),
+            matching: find.text('Archive'),
+          ),
+          findsNothing,
+        );
+        await tester.tap(find.widgetWithText(TextButton, 'OK'));
         await tester.pumpAndSettle();
         expect(
           f.controller.state.parties
@@ -342,7 +353,10 @@ void main() {
               .isArchived,
           isFalse,
         );
-        expect(find.byKey(const ValueKey<String>('pb_error_banner')), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey<String>('pb_error_banner')),
+          findsNothing,
+        );
       },
     );
 

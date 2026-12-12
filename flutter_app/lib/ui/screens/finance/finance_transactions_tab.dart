@@ -38,6 +38,8 @@ class FinanceTransactionsTab extends StatefulWidget {
   final DailyRhythmController? dailyRhythmController;
   final int? requestedShowVoidedNonce;
   final FinanceTransactionsViewMode viewMode;
+  final bool isolateFilterState;
+  final VoidCallback? onOpenSmsDrafts;
 
   const FinanceTransactionsTab({
     super.key,
@@ -45,6 +47,8 @@ class FinanceTransactionsTab extends StatefulWidget {
     this.dailyRhythmController,
     this.requestedShowVoidedNonce,
     this.viewMode = FinanceTransactionsViewMode.all,
+    this.isolateFilterState = false,
+    this.onOpenSmsDrafts,
   });
 
   @override
@@ -57,10 +61,114 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
   bool _showLegacyEntries = false;
   bool _showMoreFilters = false;
 
+  String _localSearchQuery = '';
+  String _localTypeFilter = 'all';
+  String _localAccountFilter = 'all';
+  String _localDatePresetFilter = 'all';
+  CalendarDate? _localCustomStartDate;
+  CalendarDate? _localCustomEndDate;
+  int _localTxDisplayLimit = 25;
+
+  String get _activeSearchQuery => widget.isolateFilterState
+      ? _localSearchQuery
+      : widget.controller.state.searchQuery;
+  String get _activeTypeFilter => widget.isolateFilterState
+      ? _localTypeFilter
+      : widget.controller.state.typeFilter;
+  String get _activeAccountFilter => widget.isolateFilterState
+      ? _localAccountFilter
+      : widget.controller.state.accountFilter;
+  String get _activeDatePresetFilter => widget.isolateFilterState
+      ? _localDatePresetFilter
+      : widget.controller.state.datePresetFilter;
+  CalendarDate? get _activeCustomStartDate => widget.isolateFilterState
+      ? _localCustomStartDate
+      : widget.controller.state.customStartDate;
+  CalendarDate? get _activeCustomEndDate => widget.isolateFilterState
+      ? _localCustomEndDate
+      : widget.controller.state.customEndDate;
+  int get _activeTxDisplayLimit => widget.isolateFilterState
+      ? _localTxDisplayLimit
+      : widget.controller.state.txDisplayLimit;
+  bool get _isAnyActiveFilter =>
+      _activeTypeFilter != 'all' ||
+      _activeAccountFilter != 'all' ||
+      _activeDatePresetFilter != 'all' ||
+      _activeSearchQuery.trim().isNotEmpty;
+
+  void _openSmsDrafts(BuildContext context) {
+    if (widget.onOpenSmsDrafts != null) {
+      widget.onOpenSmsDrafts!();
+    } else {
+      FinanceSmsDraftsSheet.show(
+        context,
+        controller: widget.controller,
+      );
+    }
+  }
+
+  void _setSearchQuery(String query) {
+    if (widget.isolateFilterState) {
+      setState(() => _localSearchQuery = query);
+    } else {
+      widget.controller.setSearchQuery(query);
+    }
+  }
+
+  void _setTypeFilter(String filter) {
+    if (widget.isolateFilterState) {
+      setState(() => _localTypeFilter = filter);
+    } else {
+      widget.controller.setTypeFilter(filter);
+    }
+  }
+
+  void _setAccountFilter(String accountId) {
+    if (widget.isolateFilterState) {
+      setState(() => _localAccountFilter = accountId);
+    } else {
+      widget.controller.setAccountFilter(accountId);
+    }
+  }
+
+  void _setDatePresetFilter(String preset) {
+    if (widget.isolateFilterState) {
+      setState(() {
+        _localDatePresetFilter = preset;
+        if (preset != 'custom') {
+          _localCustomStartDate = null;
+          _localCustomEndDate = null;
+        }
+      });
+    } else {
+      widget.controller.setDatePresetFilter(preset);
+    }
+  }
+
+  void _setCustomDateRange(CalendarDate? start, CalendarDate? end) {
+    if (widget.isolateFilterState) {
+      setState(() {
+        _localDatePresetFilter = 'custom';
+        _localCustomStartDate = start;
+        _localCustomEndDate = end;
+      });
+    } else {
+      widget.controller.setCustomDateRange(start, end);
+    }
+  }
+
+  void _setTxDisplayLimit(int limit) {
+    if (widget.isolateFilterState) {
+      setState(() => _localTxDisplayLimit = limit);
+    } else {
+      widget.controller.setTxDisplayLimit(limit);
+    }
+  }
+
   @override
   void initState() {
     super.initState();
-    _searchCtrl.text = widget.controller.state.searchQuery;
+    _searchCtrl.text = _activeSearchQuery;
     if (widget.viewMode == FinanceTransactionsViewMode.all &&
         widget.requestedShowVoidedNonce != null) {
       _showVoided = true;
@@ -79,16 +187,34 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
         _showMoreFilters = true;
       });
     }
+    if (oldWidget.isolateFilterState != widget.isolateFilterState) {
+      _searchCtrl.text = _activeSearchQuery;
+    }
   }
 
   void _clearFilters() {
     _searchCtrl.clear();
-    if (widget.viewMode == FinanceTransactionsViewMode.all && _showVoided) {
+    if (widget.isolateFilterState) {
       setState(() {
-        _showVoided = false;
+        if (widget.viewMode == FinanceTransactionsViewMode.all) {
+          _showVoided = false;
+        }
+        _localSearchQuery = '';
+        _localTypeFilter = 'all';
+        _localAccountFilter = 'all';
+        _localDatePresetFilter = 'all';
+        _localCustomStartDate = null;
+        _localCustomEndDate = null;
+        _localTxDisplayLimit = 25;
       });
+    } else {
+      if (widget.viewMode == FinanceTransactionsViewMode.all && _showVoided) {
+        setState(() {
+          _showVoided = false;
+        });
+      }
+      widget.controller.clearAllFilters();
     }
-    widget.controller.clearAllFilters();
   }
 
   @override
@@ -131,13 +257,13 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
     final isLegacyMode =
         widget.viewMode == FinanceTransactionsViewMode.legacyOnly;
     final primaryFiltered = isLegacyMode ? legacyFiltered : etbFiltered;
-    final visibleCount = state.txDisplayLimit < primaryFiltered.length
-        ? state.txDisplayLimit
+    final activeLimit = _activeTxDisplayLimit;
+    final visibleCount = activeLimit < primaryFiltered.length
+        ? activeLimit
         : primaryFiltered.length;
     final visibleEntries =
         primaryFiltered.take(visibleCount).toList(growable: false);
-    final hasActiveFilters =
-        state.isAnyFilterActive || (isAllMode && _showVoided);
+    final hasActiveFilters = _isAnyActiveFilter || (isAllMode && _showVoided);
     final activeSummary = switch (widget.viewMode) {
       FinanceTransactionsViewMode.all => '${etbFiltered.length} ETB entries',
       FinanceTransactionsViewMode.voidedOnly =>
@@ -146,11 +272,11 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
         '${legacyFiltered.length} legacy entries',
     };
     final isMoreFiltersExpanded = _showMoreFilters ||
-        state.typeFilter == 'split' ||
-        state.typeFilter == 'debt' ||
-        state.typeFilter == 'settlement' ||
-        state.accountFilter != 'all' ||
-        state.datePresetFilter != 'all' ||
+        _activeTypeFilter == 'split' ||
+        _activeTypeFilter == 'debt' ||
+        _activeTypeFilter == 'settlement' ||
+        _activeAccountFilter != 'all' ||
+        _activeDatePresetFilter != 'all' ||
         (isAllMode && _showVoided);
 
     return Column(
@@ -158,10 +284,10 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
         DaywellSearchFilterBar(
           searchController: _searchCtrl,
           searchHintText: 'Search ledger description, category, or account...',
-          onSearchChanged: widget.controller.setSearchQuery,
+          onSearchChanged: _setSearchQuery,
           onSearchCleared: () {
             _searchCtrl.clear();
-            widget.controller.setSearchQuery('');
+            _setSearchQuery('');
           },
           trailingAction: Row(
             mainAxisSize: MainAxisSize.min,
@@ -172,10 +298,7 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
                     ? 'SMS Drafts (${state.pendingSmsDraftCount})'
                     : 'SMS Drafts',
                 isSelected: state.pendingSmsDraftCount > 0,
-                onPressed: () => FinanceSmsDraftsSheet.show(
-                  context,
-                  controller: widget.controller,
-                ),
+                onPressed: () => _openSmsDrafts(context),
               ),
               const SizedBox(width: SharedDesignTokens.spacingXs),
               DaywellButton(
@@ -251,10 +374,10 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
         return DailyFinanceCloseCard(
           summary: summary,
           record: drCtrl.state.dayFor(todayIso),
-          isShowingTodayFilter: state.datePresetFilter == 'today',
+          isShowingTodayFilter: _activeDatePresetFilter == 'today',
           isSaving: drCtrl.state.isSaving,
           errorMessage: drCtrl.state.errorMessage,
-          onFilterToday: () => widget.controller.setDatePresetFilter('today'),
+          onFilterToday: () => _setDatePresetFilter('today'),
           onConfirmClose: () async {
             final res = await drCtrl.confirmFinanceClose(
               dateIso: todayIso,
@@ -294,8 +417,7 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
     final isLegacyMode =
         widget.viewMode == FinanceTransactionsViewMode.legacyOnly;
     final hasCloseCard = isAllMode && widget.dailyRhythmController != null;
-    final hasActiveFilters =
-        state.isAnyFilterActive || (isAllMode && _showVoided);
+    final hasActiveFilters = _isAnyActiveFilter || (isAllMode && _showVoided);
     final hasLegacySection = !isLegacyMode && legacyFiltered.isNotEmpty;
 
     if (visibleEntries.isEmpty && !hasLegacySection) {
@@ -350,10 +472,7 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
                 message:
                     'SMS drafts stay separate from your ledger until you explicitly approve them.',
                 actionLabel: 'Review Drafts',
-                onActionPressed: () => FinanceSmsDraftsSheet.show(
-                  context,
-                  controller: widget.controller,
-                ),
+                onActionPressed: () => _openSmsDrafts(context),
               ),
               const SizedBox(height: SharedDesignTokens.spacingSm),
             ],
@@ -378,10 +497,7 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
             message:
                 'SMS drafts stay separate from your ledger until you explicitly approve them.',
             actionLabel: 'Review Drafts',
-            onActionPressed: () => FinanceSmsDraftsSheet.show(
-              context,
-              controller: widget.controller,
-            ),
+            onActionPressed: () => _openSmsDrafts(context),
           ),
           const SizedBox(height: SharedDesignTokens.spacingSm),
         ],
@@ -424,8 +540,8 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
                 label:
                     'Load More (${filtered.length - visibleCount} remaining)',
                 variant: DaywellButtonVariant.outlined,
-                onPressed: () => widget.controller
-                    .setTxDisplayLimit(state.txDisplayLimit + 25),
+                onPressed: () =>
+                    _setTxDisplayLimit(_activeTxDisplayLimit + 25),
               ),
             ),
         ],
@@ -511,21 +627,23 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
   }
 
   Widget _compactTypeChip(String value, String label) {
-    final selected = widget.controller.state.typeFilter == value;
+    final selected = _activeTypeFilter == value;
     return ChoiceChip(
       label: Text(label),
       selected: selected,
-      onSelected: (_) => widget.controller.setTypeFilter(value),
+      onSelected: (_) => _setTypeFilter(value),
     );
   }
 
   Widget _buildAccountFilterDropdown(BuildContext context) {
     final state = widget.controller.state;
-    final accounts = state.etbUserAccounts;
+    final accounts = widget.viewMode == FinanceTransactionsViewMode.legacyOnly
+        ? state.accounts.where((a) => !a.isSystem).toList(growable: false)
+        : state.etbUserAccounts;
+    final activeAcc = _activeAccountFilter;
     return DropdownButton<String>(
-      value: state.accountFilter == 'all' ||
-              accounts.any((a) => a.id == state.accountFilter)
-          ? state.accountFilter
+      value: activeAcc == 'all' || accounts.any((a) => a.id == activeAcc)
+          ? activeAcc
           : 'all',
       underline: const SizedBox.shrink(),
       items: [
@@ -537,15 +655,14 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
           ),
       ],
       onChanged: (val) {
-        if (val != null) widget.controller.setAccountFilter(val);
+        if (val != null) _setAccountFilter(val);
       },
     );
   }
 
   Widget _buildDateFilterDropdown(BuildContext context) {
-    final state = widget.controller.state;
     return DropdownButton<String>(
-      value: state.datePresetFilter,
+      value: _activeDatePresetFilter,
       underline: const SizedBox.shrink(),
       items: const [
         DropdownMenuItem(value: 'all', child: Text('Any Date')),
@@ -561,18 +678,18 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
           final today = CalendarDate.today();
           final start = await FinanceUiFormatters.pickCalendarDate(
             context,
-            initialDate: state.customStartDate ?? today.addDays(-30),
+            initialDate: _activeCustomStartDate ?? today.addDays(-30),
           );
           if (start == null || !context.mounted) return;
           final end = await FinanceUiFormatters.pickCalendarDate(
             context,
-            initialDate: state.customEndDate ?? today,
+            initialDate: _activeCustomEndDate ?? today,
             firstDate: start,
           );
           if (end == null) return;
-          widget.controller.setCustomDateRange(start, end);
+          _setCustomDateRange(start, end);
         } else {
-          widget.controller.setDatePresetFilter(val);
+          _setDatePresetFilter(val);
         }
       },
     );
@@ -584,9 +701,10 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
     required Map<String, TransactionCategoryModel> categoryById,
     required Map<String, AccountModel> accountById,
   }) {
-    final state = widget.controller.state;
     final today = CalendarDate.today();
-    final query = state.searchQuery.trim().toLowerCase();
+    final query = _activeSearchQuery.trim().toLowerCase();
+    final activeAccFilter = _activeAccountFilter;
+    final activeType = _activeTypeFilter;
 
     final list = entries.where((entry) {
       switch (widget.viewMode) {
@@ -599,19 +717,19 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
       }
       final ps = postingsByEntry[entry.id] ?? const <PostingModel>[];
 
-      if (state.accountFilter != 'all' &&
-          !ps.any((p) => p.accountId == state.accountFilter)) {
+      if (activeAccFilter != 'all' &&
+          !ps.any((p) => p.accountId == activeAccFilter)) {
         return false;
       }
 
-      if (!_matchesTypeFilter(entry, ps, state.typeFilter)) {
+      if (!_matchesTypeFilter(entry, ps, activeType)) {
         return false;
       }
 
       final entryDate = SharedDateFormatter.tryParseFlexibleToCalendarDate(
         entry.occurrenceDate,
       );
-      if (entryDate != null && !_matchesDateFilter(entryDate, today, state)) {
+      if (entryDate != null && !_matchesDateFilter(entryDate, today)) {
         return false;
       }
 
@@ -694,9 +812,8 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
   bool _matchesDateFilter(
     CalendarDate date,
     CalendarDate today,
-    dynamic state,
   ) {
-    switch (state.datePresetFilter as String) {
+    switch (_activeDatePresetFilter) {
       case 'today':
         return date == today;
       case 'yesterday':
@@ -706,8 +823,8 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
       case 'this_month':
         return date.year == today.year && date.month == today.month;
       case 'custom':
-        final start = state.customStartDate as CalendarDate?;
-        final end = state.customEndDate as CalendarDate?;
+        final start = _activeCustomStartDate;
+        final end = _activeCustomEndDate;
         if (start != null && date.jdn < start.jdn) return false;
         if (end != null && date.jdn > end.jdn) return false;
         return true;

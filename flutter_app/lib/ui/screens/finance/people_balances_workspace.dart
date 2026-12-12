@@ -44,10 +44,17 @@ enum _AllRecordsFilter {
 /// payables.
 class PeopleBalancesWorkspace extends StatefulWidget {
   final FinanceController controller;
+  final ValueChanged<({bool Function() hasBackTarget, bool Function() handleBack})?>?
+      onRegisterBackHandler;
+  final VoidCallback? onBackNavigationStateChanged;
+  final bool showControllerErrorBanner;
 
   const PeopleBalancesWorkspace({
     super.key,
     required this.controller,
+    this.onRegisterBackHandler,
+    this.onBackNavigationStateChanged,
+    this.showControllerErrorBanner = true,
   });
 
   @override
@@ -65,8 +72,30 @@ class _PeopleBalancesWorkspaceState extends State<PeopleBalancesWorkspace> {
   _PersonDirectoryFilter _personFilter = _PersonDirectoryFilter.all;
   _AllRecordsFilter _recordFilter = _AllRecordsFilter.all;
 
+  ({bool Function() hasBackTarget, bool Function() handleBack})
+      get _backHandler => (
+            hasBackTarget: () => _hasInternalBackTarget,
+            handleBack: _handleInternalBack,
+          );
+
+  @override
+  void initState() {
+    super.initState();
+    widget.onRegisterBackHandler?.call(_backHandler);
+  }
+
+  @override
+  void didUpdateWidget(covariant PeopleBalancesWorkspace oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.onRegisterBackHandler != widget.onRegisterBackHandler) {
+      oldWidget.onRegisterBackHandler?.call(null);
+      widget.onRegisterBackHandler?.call(_backHandler);
+    }
+  }
+
   @override
   void dispose() {
+    widget.onRegisterBackHandler?.call(null);
     _searchController.dispose();
     super.dispose();
   }
@@ -74,8 +103,8 @@ class _PeopleBalancesWorkspaceState extends State<PeopleBalancesWorkspace> {
   bool get _hasInternalBackTarget =>
       _selectedPartyId != null || _phoneShowingSectionDetail;
 
-  void _handleInternalBack() {
-    if (!mounted) return;
+  bool _handleInternalBack() {
+    if (!mounted || !_hasInternalBackTarget) return false;
     setState(() {
       if (_selectedPartyId != null) {
         _selectedPartyId = null;
@@ -83,6 +112,8 @@ class _PeopleBalancesWorkspaceState extends State<PeopleBalancesWorkspace> {
         _phoneShowingSectionDetail = false;
       }
     });
+    widget.onBackNavigationStateChanged?.call();
+    return true;
   }
 
   void _selectSection(PeopleBalancesSection nextSection, {required bool isWide}) {
@@ -92,12 +123,14 @@ class _PeopleBalancesWorkspaceState extends State<PeopleBalancesWorkspace> {
       _phoneShowingSectionDetail =
           !isWide && nextSection != PeopleBalancesSection.overview;
     });
+    widget.onBackNavigationStateChanged?.call();
   }
 
   void _selectPerson(String partyId) {
     setState(() {
       _selectedPartyId = partyId;
     });
+    widget.onBackNavigationStateChanged?.call();
   }
 
   PersonBalanceSummary? _findPerson(
@@ -172,6 +205,9 @@ class _PeopleBalancesWorkspaceState extends State<PeopleBalancesWorkspace> {
         byId[item.debt.id] = item;
       }
     }
+    for (final item in summary.unassignedEtbRecords) {
+      byId.putIfAbsent(item.debt.id, () => item);
+    }
     for (final item in summary.unassignedReceivables) {
       byId.putIfAbsent(item.debt.id, () => item);
     }
@@ -199,11 +235,14 @@ class _PeopleBalancesWorkspaceState extends State<PeopleBalancesWorkspace> {
         case _AllRecordsFilter.active:
           return item.isEligibleEtb && d.status == DebtStatus.active;
         case _AllRecordsFilter.closed:
-          return item.isEligibleEtb && d.status != DebtStatus.active;
+          return !item.isExcludedHistoricalOrNonEtb &&
+              d.status != DebtStatus.active;
         case _AllRecordsFilter.receivables:
-          return item.isEligibleEtb && d.debtType == DebtType.receivable;
+          return !item.isExcludedHistoricalOrNonEtb &&
+              d.debtType == DebtType.receivable;
         case _AllRecordsFilter.payables:
-          return item.isEligibleEtb && d.debtType == DebtType.payable;
+          return !item.isExcludedHistoricalOrNonEtb &&
+              d.debtType == DebtType.payable;
         case _AllRecordsFilter.overdue:
           return item.isOverdue;
         case _AllRecordsFilter.openingBalances:
@@ -257,15 +296,37 @@ class _PeopleBalancesWorkspaceState extends State<PeopleBalancesWorkspace> {
       return;
     }
 
-    final hasOpen = person.hasOpenEtbBalances;
+    if (person.hasOpenEtbBalances) {
+      await showDialog<void>(
+        context: context,
+        builder: (dialogCtx) => AlertDialog(
+          icon: Icon(
+            Icons.archive_outlined,
+            color: Theme.of(dialogCtx).colorScheme.primary,
+          ),
+          title: Text('Cannot Archive ${person.party.name}'),
+          content: Text(
+            '${person.party.name} still has active ETB balances. '
+            'Active balances must be settled or written off before archiving. '
+            'Any archived person with open balances stays in global totals.',
+          ),
+          actions: [
+            DaywellButton(
+              label: 'OK',
+              variant: DaywellButtonVariant.text,
+              onPressed: () => Navigator.of(dialogCtx).pop(),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
+
     final confirmed = await DaywellConfirmationDialog.show(
       context,
       title: 'Archive ${person.party.name}?',
-      message: hasOpen
-          ? '${person.party.name} still has active ETB balances. '
-              'Active balances must be settled or written off before archiving. '
-              'Any archived person with open balances stays in global totals.'
-          : '${person.party.name} will move to Archived People while keeping all closed records and history accessible.',
+      message:
+          '${person.party.name} will move to Archived People while keeping all closed records and history accessible.',
       confirmLabel: 'Archive',
       isDestructive: false,
       icon: Icons.archive_outlined,
@@ -368,6 +429,9 @@ class _PeopleBalancesWorkspaceState extends State<PeopleBalancesWorkspace> {
       for (final d in p.excludedHistoricalOrNonEtbDebts) {
         ids.add(d.debt.id);
       }
+    }
+    for (final d in summary.unassignedEtbRecords) {
+      ids.add(d.debt.id);
     }
     for (final d in summary.unassignedReceivables) {
       ids.add(d.debt.id);
@@ -610,7 +674,14 @@ class _PeopleBalancesWorkspaceState extends State<PeopleBalancesWorkspace> {
     BuildContext context,
     PeopleBalancesSummary summary,
   ) {
-    final items = summary.unassignedReceivables;
+    final activeItems = summary.unassignedReceivables;
+    final allUnassigned = summary.unassignedEtbRecords.isNotEmpty
+        ? summary.unassignedEtbRecords
+        : activeItems;
+    final activeIds = activeItems.map((e) => e.debt.id).toSet();
+    final closedOrVoidedItems = allUnassigned
+        .where((item) => !activeIds.contains(item.debt.id))
+        .toList(growable: false);
 
     return Column(
       key: const ValueKey<String>('pb_section_unassigned'),
@@ -618,7 +689,7 @@ class _PeopleBalancesWorkspaceState extends State<PeopleBalancesWorkspace> {
       children: [
         DaywellSectionHeader(
           title: 'Unassigned Receivables',
-          count: items.length,
+          count: activeItems.length,
         ),
         const SizedBox(height: SharedDesignTokens.spacingSm),
         const DaywellStatusBanner(
@@ -628,7 +699,7 @@ class _PeopleBalancesWorkspaceState extends State<PeopleBalancesWorkspace> {
           tone: DaywellStatusTone.info,
         ),
         const SizedBox(height: SharedDesignTokens.spacingCompact),
-        if (items.isEmpty)
+        if (activeItems.isEmpty)
           const DaywellEmptyState(
             icon: Icons.check_circle_outline,
             message: 'No unassigned receivables',
@@ -636,10 +707,22 @@ class _PeopleBalancesWorkspaceState extends State<PeopleBalancesWorkspace> {
                 'All active receivables are already linked to a specific person.',
           )
         else
-          for (final item in items) ...[
+          for (final item in activeItems) ...[
             _buildDebtCard(context, item),
             const SizedBox(height: SharedDesignTokens.spacingSm),
           ],
+        if (closedOrVoidedItems.isNotEmpty) ...[
+          const SizedBox(height: SharedDesignTokens.spacingMd),
+          DaywellSectionHeader(
+            title: 'Closed & Voided Unassigned Records',
+            count: closedOrVoidedItems.length,
+          ),
+          const SizedBox(height: SharedDesignTokens.spacingSm),
+          for (final item in closedOrVoidedItems) ...[
+            _buildDebtCard(context, item),
+            const SizedBox(height: SharedDesignTokens.spacingSm),
+          ],
+        ],
       ],
     );
   }
@@ -899,13 +982,15 @@ class _PeopleBalancesWorkspaceState extends State<PeopleBalancesWorkspace> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  if (errorMessage != null) ...[
+                  if (widget.showControllerErrorBanner &&
+                      errorMessage != null) ...[
                     DaywellStatusBanner(
                       key: const ValueKey<String>('pb_error_banner'),
                       message: errorMessage,
                       tone: DaywellStatusTone.error,
                       actionLabel: 'Reload',
                       onActionPressed: widget.controller.loadAll,
+                      onDismiss: widget.controller.clearError,
                     ),
                     const SizedBox(height: SharedDesignTokens.spacingCompact),
                   ],
@@ -981,32 +1066,27 @@ class _PeopleBalancesWorkspaceState extends State<PeopleBalancesWorkspace> {
     final activePeople = _filterPeople(summary, archived: false);
     final semantic = context.daywellColors;
 
-    return PopScope(
-      canPop: !_hasInternalBackTarget,
-      onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) {
-          _handleInternalBack();
-        }
-      },
-      child: SafeArea(
-        key: const ValueKey<String>('pb_phone_layout'),
-        bottom: false,
-        child: selectedPerson != null
-            ? SingleChildScrollView(
-                padding: const EdgeInsets.all(SharedDesignTokens.spacingCompact),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (errorMessage != null) ...[
-                      DaywellStatusBanner(
-                        key: const ValueKey<String>('pb_error_banner'),
-                        message: errorMessage,
-                        tone: DaywellStatusTone.error,
-                        actionLabel: 'Reload',
-                        onActionPressed: widget.controller.loadAll,
-                      ),
-                      const SizedBox(height: SharedDesignTokens.spacingCompact),
-                    ],
+    final safeArea = SafeArea(
+      key: const ValueKey<String>('pb_phone_layout'),
+      bottom: false,
+      child: selectedPerson != null
+          ? SingleChildScrollView(
+              padding: const EdgeInsets.all(SharedDesignTokens.spacingCompact),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (widget.showControllerErrorBanner &&
+                      errorMessage != null) ...[
+                    DaywellStatusBanner(
+                      key: const ValueKey<String>('pb_error_banner'),
+                      message: errorMessage,
+                      tone: DaywellStatusTone.error,
+                      actionLabel: 'Reload',
+                      onActionPressed: widget.controller.loadAll,
+                      onDismiss: widget.controller.clearError,
+                    ),
+                    const SizedBox(height: SharedDesignTokens.spacingCompact),
+                  ],
                     PersonDetailContent(
                       summary: selectedPerson,
                       onBack: _handleInternalBack,
@@ -1071,13 +1151,15 @@ class _PeopleBalancesWorkspaceState extends State<PeopleBalancesWorkspace> {
                           ),
                         ),
                         const SizedBox(height: SharedDesignTokens.spacingXs),
-                        if (errorMessage != null) ...[
+                        if (widget.showControllerErrorBanner &&
+                            errorMessage != null) ...[
                           DaywellStatusBanner(
                             key: const ValueKey<String>('pb_error_banner'),
                             message: errorMessage,
                             tone: DaywellStatusTone.error,
                             actionLabel: 'Reload',
                             onActionPressed: widget.controller.loadAll,
+                            onDismiss: widget.controller.clearError,
                           ),
                           const SizedBox(
                             height: SharedDesignTokens.spacingCompact,
@@ -1092,13 +1174,15 @@ class _PeopleBalancesWorkspaceState extends State<PeopleBalancesWorkspace> {
                       SharedDesignTokens.spacingCompact,
                     ),
                     children: [
-                      if (errorMessage != null) ...[
+                      if (widget.showControllerErrorBanner &&
+                          errorMessage != null) ...[
                         DaywellStatusBanner(
                           key: const ValueKey<String>('pb_error_banner'),
                           message: errorMessage,
                           tone: DaywellStatusTone.error,
                           actionLabel: 'Reload',
                           onActionPressed: widget.controller.loadAll,
+                          onDismiss: widget.controller.clearError,
                         ),
                         const SizedBox(
                           height: SharedDesignTokens.spacingCompact,
@@ -1162,7 +1246,18 @@ class _PeopleBalancesWorkspaceState extends State<PeopleBalancesWorkspace> {
                         ],
                     ],
                   ),
-      ),
+    );
+    if (widget.onRegisterBackHandler != null) {
+      return safeArea;
+    }
+    return PopScope(
+      canPop: !_hasInternalBackTarget,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) {
+          _handleInternalBack();
+        }
+      },
+      child: safeArea,
     );
   }
 

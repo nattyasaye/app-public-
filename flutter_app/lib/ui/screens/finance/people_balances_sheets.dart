@@ -1963,6 +1963,9 @@ class PeopleBalancesSheets {
             }
             if (currentItem != null) break;
           }
+          currentItem ??= summary.unassignedEtbRecords
+              .where((d) => d.debt.id == debtId)
+              .firstOrNull;
           currentItem ??= summary.unassignedReceivables
               .where((d) => d.debt.id == debtId)
               .firstOrNull;

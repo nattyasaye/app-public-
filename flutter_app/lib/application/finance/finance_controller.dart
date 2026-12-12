@@ -189,6 +189,12 @@ class FinanceController extends ChangeNotifier {
     notifyListeners();
   }
 
+  void clearError() {
+    if (_state.errorMessage == null) return;
+    _state = _state.copyWith(clearError: true);
+    notifyListeners();
+  }
+
   void clearAllFilters() {
     _state = _state.copyWith(
       typeFilter: 'all',

@@ -48,6 +48,7 @@ part 'app_database.g.dart';
   SmsDraftsTable,
 ])
 class AppDatabase extends _$AppDatabase {
+  static const int currentSchemaVersion = 18;
   static const String seedSentinelKey = 'initial_seed_completed';
   static const String financeSetupKey = 'is_finance_setup_completed';
   static const String openingBalanceKey = 'opening_balance_cents';

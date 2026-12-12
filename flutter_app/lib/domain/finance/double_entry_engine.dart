@@ -1511,6 +1511,7 @@ class PeopleBalancesSummary {
   final int overduePayableCents;
   final List<PersonBalanceSummary> people;
   final List<DebtTimelineItem> unassignedReceivables;
+  final List<DebtTimelineItem> unassignedEtbRecords;
   final int unassignedReceivableCount;
   final int unassignedReceivableCents;
   final List<DebtTimelineItem> excludedHistoricalOrNonEtbDebts;
@@ -1529,6 +1530,7 @@ class PeopleBalancesSummary {
     required this.overduePayableCents,
     this.people = const [],
     this.unassignedReceivables = const [],
+    this.unassignedEtbRecords = const [],
     required this.unassignedReceivableCount,
     required this.unassignedReceivableCents,
     this.excludedHistoricalOrNonEtbDebts = const [],
@@ -4437,15 +4439,37 @@ class DoubleEntryEngine {
     required String description,
     String? categoryId,
     String? note,
+    String? notes,
+    String? sourceType,
+    String? sourceRef,
+    String? currencyCode,
   }) {
     final total = myShareCents + theirShareCents;
     final effectiveMovementDate = movementDate ?? occurrenceDate;
+    final cleanDescription = description.trim();
     final cleanNote =
         (note != null && note.trim().isNotEmpty) ? note.trim() : null;
+    final cleanNotes =
+        (notes != null && notes.trim().isNotEmpty) ? notes.trim() : cleanNote;
+    final cleanSourceType =
+        (sourceType != null && sourceType.trim().isNotEmpty)
+            ? sourceType.trim()
+            : 'manual_split';
+    final cleanSourceRef =
+        (sourceRef != null && sourceRef.trim().isNotEmpty)
+            ? sourceRef.trim()
+            : null;
+    final cleanCurrency =
+        (currencyCode != null && currencyCode.trim().isNotEmpty)
+            ? (isEtb(currencyCode)
+                ? 'ETB'
+                : normalizeCurrencyCode(currencyCode))
+            : null;
+
     final entry = JournalEntryModel(
       id: entryId,
       entryType: EntryType.splitExpense,
-      description: description,
+      description: cleanDescription,
       occurrenceDate: occurrenceDate,
     );
 
@@ -4490,6 +4514,11 @@ class DoubleEntryEngine {
       principalCents: theirShareCents,
       outstandingCents: theirShareCents,
       dueDate: dueDate,
+      description: cleanDescription.isNotEmpty ? cleanDescription : null,
+      sourceType: cleanSourceType,
+      sourceRef: cleanSourceRef,
+      notes: cleanNotes,
+      currencyCode: cleanCurrency,
       status: DebtStatus.active,
     );
 
@@ -7193,6 +7222,19 @@ class DoubleEntryEngine {
       );
     }
 
+    final debtById = {for (final d in debts) d.id: d};
+    final debtByOriginEntryId = {for (final d in debts) d.originEntryId: d};
+    final debtByWriteOffEntryId = {
+      for (final d in debts)
+        if (d.writeOffEntryId != null) d.writeOffEntryId!: d,
+    };
+    final allocsBySettlementEntryId = <String, List<SettlementAllocationModel>>{};
+    for (final a in allocations) {
+      allocsBySettlementEntryId
+          .putIfAbsent(a.settlementEntryId, () => <SettlementAllocationModel>[])
+          .add(a);
+    }
+
     int grossReceivablesCents = 0;
     int grossPayablesCents = 0;
     int activeReceivableCount = 0;
@@ -7203,12 +7245,14 @@ class DoubleEntryEngine {
     int overduePayableCents = 0;
 
     final unassignedReceivables = <DebtTimelineItem>[];
+    final unassignedEtbRecords = <DebtTimelineItem>[];
     final excludedDebts = <DebtTimelineItem>[];
     final itemsByParty = <String, List<DebtTimelineItem>>{};
 
     for (final item in allItems) {
       final d = item.debt;
-      if (d.partyId != null && d.partyId!.isNotEmpty) {
+      final isUnassigned = d.partyId == null || d.partyId!.isEmpty;
+      if (!isUnassigned) {
         itemsByParty.putIfAbsent(d.partyId!, () => <DebtTimelineItem>[]).add(item);
       }
 
@@ -7226,8 +7270,9 @@ class DoubleEntryEngine {
             overdueReceivableCount += 1;
             overdueReceivableCents += outstanding;
           }
-          if (d.partyId == null || d.partyId!.isEmpty) {
+          if (isUnassigned) {
             unassignedReceivables.add(item);
+            unassignedEtbRecords.add(item);
           }
         } else {
           grossPayablesCents += outstanding;
@@ -7236,6 +7281,29 @@ class DoubleEntryEngine {
             overduePayableCount += 1;
             overduePayableCents += outstanding;
           }
+        }
+      } else if (isUnassigned && d.debtType == DebtType.receivable) {
+        final isVoidedRecord =
+            d.status == DebtStatus.voided || (item.originEntry?.isVoided ?? false);
+        bool isEtbUnassigned = item.isEligibleEtb;
+        if (!isEtbUnassigned && isVoidedRecord && item.originEntry != null) {
+          final underlying = _classifyEntryCurrencyInternal(
+            entry: item.originEntry!,
+            postingsByEntry: postingsByEntry,
+            accountById: accountById,
+            entryById: entryById,
+            debtById: debtById,
+            debtByOriginEntryId: debtByOriginEntryId,
+            debtByWriteOffEntryId: debtByWriteOffEntryId,
+            allocationsBySettlementEntryId: allocsBySettlementEntryId,
+            allocationsByDebtId: allocsByDebtId,
+            visiting: <String>{},
+            ignoreVoidFlag: true,
+          );
+          isEtbUnassigned = underlying.isEligibleEtb;
+        }
+        if (isEtbUnassigned) {
+          unassignedEtbRecords.add(item);
         }
       }
     }
@@ -7338,6 +7406,7 @@ class DoubleEntryEngine {
     });
 
     unassignedReceivables.sort(_compareTimelineItems);
+    unassignedEtbRecords.sort(_compareTimelineItems);
     excludedDebts.sort(_compareTimelineItems);
 
     final unassignedTotalCents = unassignedReceivables.fold<int>(
@@ -7359,6 +7428,8 @@ class DoubleEntryEngine {
       people: List<PersonBalanceSummary>.unmodifiable(personSummaries),
       unassignedReceivables:
           List<DebtTimelineItem>.unmodifiable(unassignedReceivables),
+      unassignedEtbRecords:
+          List<DebtTimelineItem>.unmodifiable(unassignedEtbRecords),
       unassignedReceivableCount: unassignedReceivables.length,
       unassignedReceivableCents: unassignedTotalCents,
       excludedHistoricalOrNonEtbDebts:

@@ -388,7 +388,7 @@ void main() {
           }
         }
 
-        // Update to Show Voided entry route.
+        // Update to Show Voided entry route -> dedicated Voided Entries destination.
         rebuildParent(() {
           requestedTab = (tabIndex: 1, nonce: 2);
           requestedShowVoidedNonce = 1;
@@ -398,11 +398,11 @@ void main() {
         final txTab = tester.widget<FinanceTransactionsTab>(
           find.byType(FinanceTransactionsTab),
         );
-        expect(txTab.viewMode, FinanceTransactionsViewMode.all);
-        final showVoidedChip = tester.widget<FilterChip>(
-          find.widgetWithText(FilterChip, 'Show Voided'),
+        expect(txTab.viewMode, FinanceTransactionsViewMode.voidedOnly);
+        expect(
+          _navRowFor(tester, FinanceDestination.voidedEntries).isSelected,
+          isTrue,
         );
-        expect(showVoidedChip.selected, isTrue);
 
         // Update to SMS Drafts notification route -> embedded SMS Drafts destination.
         rebuildParent(() {

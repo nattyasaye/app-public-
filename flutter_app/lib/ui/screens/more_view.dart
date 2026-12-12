@@ -228,9 +228,10 @@ class MoreView extends StatelessWidget {
                   ),
                   const SizedBox(height: SharedDesignTokens.spacingCompact),
                   const _AboutRow(label: 'Version', value: '1.0.2+3'),
-                  const _AboutRow(
+                  _AboutRow(
                     label: 'Local Storage',
-                    value: 'SQLite (Schema v14)',
+                    value:
+                        'SQLite (Schema v${AppStateManager.localDatabaseSchemaVersion})',
                   ),
                   const _AboutRow(
                     label: 'Backup Format',
@@ -585,8 +586,8 @@ class MoreView extends StatelessWidget {
                       ),
                       subtitle: Text(
                         voidedFinanceEntriesCount > 0
-                            ? '$voidedFinanceEntriesCount voided entr${voidedFinanceEntriesCount == 1 ? 'y' : 'ies'} — inspect or unvoid in Ledger'
-                            : 'Open Finance Ledger with Show Voided turned on',
+                            ? '$voidedFinanceEntriesCount voided entr${voidedFinanceEntriesCount == 1 ? 'y' : 'ies'} — inspect or unvoid in Voided Entries'
+                            : 'Open Voided Entries in Finance',
                         style: textTheme.bodySmall?.copyWith(
                           color: semantic.textSecondary,
                         ),

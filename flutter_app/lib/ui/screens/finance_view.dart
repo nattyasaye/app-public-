@@ -73,6 +73,8 @@ class _FinanceViewState extends State<FinanceView> {
   int? _pendingShowVoidedNonce;
   int? _lastHandledShowVoidedNonce;
   int? _lastHandledSmsDraftsNonce;
+  ({bool Function() hasBackTarget, bool Function() handleBack})?
+      _peopleBackHandler;
 
   @override
   void initState() {
@@ -91,8 +93,8 @@ class _FinanceViewState extends State<FinanceView> {
     }
     if (widget.requestedShowVoidedNonce != null) {
       _lastHandledShowVoidedNonce = widget.requestedShowVoidedNonce;
-      _pendingShowVoidedNonce = widget.requestedShowVoidedNonce;
-      return FinanceDestination.allTransactions;
+      _pendingShowVoidedNonce = null;
+      return FinanceDestination.voidedEntries;
     }
     if (widget.requestedTab != null) {
       return resolveFinanceDestinationFromLegacyTabIndex(
@@ -100,6 +102,16 @@ class _FinanceViewState extends State<FinanceView> {
       );
     }
     return FinanceDestination.overview;
+  }
+
+  void _registerPeopleBackHandler(
+    ({bool Function() hasBackTarget, bool Function() handleBack})? handler,
+  ) {
+    _peopleBackHandler = handler;
+  }
+
+  void _onPeopleBackNavigationStateChanged() {
+    if (mounted) setState(() {});
   }
 
   void _onControllerChanged() {
@@ -133,6 +145,10 @@ class _FinanceViewState extends State<FinanceView> {
     }
     if (!widget.effectiveController.state.isSetupCompleted) {
       return _setupWizardKey.currentState?.handleBackStep() ?? false;
+    }
+    if (_destinationHistory.current == FinanceDestination.debtsParties &&
+        (_peopleBackHandler?.handleBack() ?? false)) {
+      return true;
     }
     if (_destinationHistory.canPop) {
       setState(() {
@@ -173,8 +189,8 @@ class _FinanceViewState extends State<FinanceView> {
     } else if (showVoidedUpdated) {
       _lastHandledShowVoidedNonce = widget.requestedShowVoidedNonce;
       setState(() {
-        _pendingShowVoidedNonce = widget.requestedShowVoidedNonce;
-        _destinationHistory.record(FinanceDestination.allTransactions);
+        _pendingShowVoidedNonce = null;
+        _destinationHistory.record(FinanceDestination.voidedEntries);
       });
       if (_scaffoldKey.currentState?.isDrawerOpen ?? false) {
         _scaffoldKey.currentState?.closeDrawer();
@@ -263,6 +279,8 @@ class _FinanceViewState extends State<FinanceView> {
         final bool canHandleStandaloneBack = widget.shellController == null &&
             financeState.isSetupCompleted &&
             (_destinationHistory.canPop ||
+                (activeDestination == FinanceDestination.debtsParties &&
+                    (_peopleBackHandler?.hasBackTarget() ?? false)) ||
                 (_scaffoldKey.currentState?.isDrawerOpen ?? false));
 
         final Widget scaffold = Scaffold(
@@ -405,6 +423,7 @@ class _FinanceViewState extends State<FinanceView> {
                         tone: DaywellStatusTone.error,
                         actionLabel: 'Reload',
                         onActionPressed: ctrl.loadAll,
+                        onDismiss: ctrl.clearError,
                       ),
                     ),
                   Expanded(
@@ -415,6 +434,10 @@ class _FinanceViewState extends State<FinanceView> {
                       dailyRhythmController:
                           widget.effectiveDailyRhythmController,
                       requestedShowVoidedNonce: _pendingShowVoidedNonce,
+                      showPeopleErrorBanner: false,
+                      onRegisterPeopleBackHandler: _registerPeopleBackHandler,
+                      onPeopleBackNavigationStateChanged:
+                          _onPeopleBackNavigationStateChanged,
                     ),
                   ),
                 ],

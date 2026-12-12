@@ -23,6 +23,8 @@ class FinanceOverviewTab extends StatefulWidget {
   final VoidCallback? onOpenReports;
   final VoidCallback? onOpenAccounts;
   final VoidCallback? onOpenMoreTab;
+  final VoidCallback? onOpenSmsDrafts;
+  final VoidCallback? onOpenLegacyArchive;
 
   const FinanceOverviewTab({
     super.key,
@@ -32,6 +34,8 @@ class FinanceOverviewTab extends StatefulWidget {
     this.onOpenReports,
     this.onOpenAccounts,
     this.onOpenMoreTab,
+    this.onOpenSmsDrafts,
+    this.onOpenLegacyArchive,
   });
 
   @override
@@ -295,10 +299,11 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
             message:
                 'Imported bank or mobile money SMS stay as drafts until you approve them.',
             actionLabel: 'Review Drafts',
-            onActionPressed: () => FinanceSmsDraftsSheet.show(
-              context,
-              controller: widget.controller,
-            ),
+            onActionPressed: widget.onOpenSmsDrafts ??
+                () => FinanceSmsDraftsSheet.show(
+                      context,
+                      controller: widget.controller,
+                    ),
           ),
         ],
         if (discrepancies.isNotEmpty) ...[
@@ -397,10 +402,11 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
               leadingIcon: Icons.sms_outlined,
               variant: DaywellButtonVariant.outlined,
               size: DaywellButtonSize.compact,
-              onPressed: () => FinanceSmsDraftsSheet.show(
-                context,
-                controller: widget.controller,
-              ),
+              onPressed: widget.onOpenSmsDrafts ??
+                  () => FinanceSmsDraftsSheet.show(
+                        context,
+                        controller: widget.controller,
+                      ),
             ),
             DaywellButton(
               label: _showMoreQuickActions ? 'Less' : 'More',
@@ -732,14 +738,18 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
                       valueColor: semantic.textSecondary,
                     ),
                   if (legacyEntriesCount > 0 &&
-                      widget.onOpenTransactions != null)
+                      (widget.onOpenLegacyArchive != null ||
+                          widget.onOpenTransactions != null))
                     Align(
                       alignment: AlignmentDirectional.centerEnd,
                       child: DaywellButton(
-                        label: 'View in Transactions',
+                        label: widget.onOpenLegacyArchive != null
+                            ? 'Open Legacy Archive'
+                            : 'View in Transactions',
                         variant: DaywellButtonVariant.text,
                         size: DaywellButtonSize.compact,
-                        onPressed: widget.onOpenTransactions,
+                        onPressed: widget.onOpenLegacyArchive ??
+                            widget.onOpenTransactions,
                       ),
                     ),
                 ],

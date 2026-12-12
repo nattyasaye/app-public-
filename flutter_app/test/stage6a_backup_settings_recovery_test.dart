@@ -13,6 +13,7 @@ import 'package:personal_management_app/main.dart';
 import 'package:personal_management_app/ui/app_state.dart';
 import 'package:personal_management_app/ui/screens/backup_view.dart';
 import 'package:personal_management_app/ui/screens/finance/finance_more_tab.dart';
+import 'package:personal_management_app/ui/screens/finance/finance_transactions_tab.dart';
 import 'package:personal_management_app/ui/screens/finance_view.dart';
 import 'package:personal_management_app/ui/screens/more_view.dart';
 import 'package:personal_management_app/ui/screens/notes_view.dart';
@@ -154,7 +155,10 @@ void main() {
           moreScrollable,
           find.text('About Daywell'),
         );
-        expect(find.text('SQLite (Schema v14)'), findsOneWidget);
+        expect(
+          find.text('SQLite (Schema v${AppDatabase.currentSchemaVersion})'),
+          findsOneWidget,
+        );
         expect(find.text('Ethiopian Birr (ETB)'), findsOneWidget);
         await tester.tap(find.text('Done'));
         await settle(tester);
@@ -188,7 +192,7 @@ void main() {
         final archivedChip = tester.widget<ChoiceChip>(archivedChipFinder);
         expect(archivedChip.selected, isTrue);
 
-        // Back to More -> Route 3: Voided Finance Entries -> FinanceView Transactions tab with Show Voided ON
+        // Back to More -> Route 3: Voided Finance Entries -> FinanceView Voided Entries destination
         shellController.openSecondaryRoute(DaywellSecondaryRoute.more);
         await settle(tester);
         await scrollToAndTap(
@@ -197,7 +201,7 @@ void main() {
           find.text('Voided Finance Entries'),
         );
         expect(find.byType(FinanceView), findsOneWidget);
-        // Complete Finance setup so Transactions tab renders if not completed yet
+        // Complete Finance setup so Voided Entries view renders if not completed yet
         if (!isolated.state.financeController.state.isSetupCompleted) {
           await tester.runAsync(
             () => isolated.state.financeController.completeSetup(<AccountModel>[
@@ -213,9 +217,10 @@ void main() {
           );
           await settle(tester);
         }
-        final showVoidedChip = find.widgetWithText(FilterChip, 'Show Voided');
-        expect(showVoidedChip, findsOneWidget);
-        expect(tester.widget<FilterChip>(showVoidedChip).selected, isTrue);
+        final voidedTab = tester.widget<FinanceTransactionsTab>(
+          find.byType(FinanceTransactionsTab),
+        );
+        expect(voidedTab.viewMode, FinanceTransactionsViewMode.voidedOnly);
 
         // Back to More -> Route 4: Notes Trash -> NotesView section trash
         shellController.openSecondaryRoute(DaywellSecondaryRoute.more);

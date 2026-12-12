@@ -36,6 +36,8 @@ class FinanceMoreTab extends StatefulWidget {
   final FinanceController controller;
   final VoidCallback? onOpenAccounts;
   final VoidCallback? onOpenReports;
+  final VoidCallback? onOpenSmsDrafts;
+  final VoidCallback? onOpenPlan;
   final FinanceMoreViewMode viewMode;
 
   const FinanceMoreTab({
@@ -43,6 +45,8 @@ class FinanceMoreTab extends StatefulWidget {
     required this.controller,
     this.onOpenAccounts,
     this.onOpenReports,
+    this.onOpenSmsDrafts,
+    this.onOpenPlan,
     this.viewMode = FinanceMoreViewMode.all,
   });
 
@@ -90,13 +94,8 @@ class _FinanceMoreTabState extends State<FinanceMoreTab> {
             .where((g) => g.status == SavingsGoalStatus.active)
             .length
         : 0;
-    final unpaidCommitments = isAllMode
-        ? state.commitments
-            .where((c) =>
-                c.status == CommitmentStatus.unpaid ||
-                c.status == CommitmentStatus.partial)
-            .length
-        : 0;
+    final unpaidCommitments =
+        isAllMode ? state.pendingCommitments.length : 0;
     final openDebts = isAllMode
         ? state.debts.where((d) => d.status == DebtStatus.active).length
         : 0;
@@ -181,10 +180,11 @@ class _FinanceMoreTabState extends State<FinanceMoreTab> {
                     ? DaywellButtonVariant.secondary
                     : DaywellButtonVariant.outlined,
                 size: DaywellButtonSize.compact,
-                onPressed: () => FinanceSmsDraftsSheet.show(
-                  context,
-                  controller: widget.controller,
-                ),
+                onPressed: widget.onOpenSmsDrafts ??
+                    () => FinanceSmsDraftsSheet.show(
+                          context,
+                          controller: widget.controller,
+                        ),
               ),
             ],
           ),
@@ -223,18 +223,21 @@ class _FinanceMoreTabState extends State<FinanceMoreTab> {
                     label: 'Open Planning',
                     variant: DaywellButtonVariant.primary,
                     size: DaywellButtonSize.compact,
-                    onPressed: () {
-                      Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => Scaffold(
-                            appBar: AppBar(
-                              title: const Text('Planning & Budgets'),
+                    onPressed: widget.onOpenPlan ??
+                        () {
+                          Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => Scaffold(
+                                appBar: AppBar(
+                                  title: const Text('Planning & Budgets'),
+                                ),
+                                body: FinancePlanTab(
+                                  controller: widget.controller,
+                                ),
+                              ),
                             ),
-                            body: FinancePlanTab(controller: widget.controller),
-                          ),
-                        ),
-                      );
-                    },
+                          );
+                        },
                   ),
                 ],
               ),
@@ -364,10 +367,11 @@ class _FinanceMoreTabState extends State<FinanceMoreTab> {
                           : 'Open SMS Drafts',
                       variant: DaywellButtonVariant.outlined,
                       size: DaywellButtonSize.compact,
-                      onPressed: () => FinanceSmsDraftsSheet.show(
-                        context,
-                        controller: widget.controller,
-                      ),
+                      onPressed: widget.onOpenSmsDrafts ??
+                          () => FinanceSmsDraftsSheet.show(
+                                context,
+                                controller: widget.controller,
+                              ),
                     ),
                     DaywellButton(
                       label: 'Add Missing Transaction',
@@ -545,10 +549,11 @@ class _FinanceMoreTabState extends State<FinanceMoreTab> {
                     leadingIcon: Icons.sms_outlined,
                     variant: DaywellButtonVariant.outlined,
                     size: DaywellButtonSize.compact,
-                    onPressed: () => FinanceSmsDraftsSheet.show(
-                      context,
-                      controller: widget.controller,
-                    ),
+                    onPressed: widget.onOpenSmsDrafts ??
+                        () => FinanceSmsDraftsSheet.show(
+                              context,
+                              controller: widget.controller,
+                            ),
                   ),
                   DaywellButton(
                     label: 'Re-open Account Setup',

@@ -7,8 +7,7 @@ import 'package:personal_management_app/core/theme/daywell_theme.dart';
 import 'package:personal_management_app/data/database/app_database.dart';
 import 'package:personal_management_app/data/repositories/finance_repository.dart';
 import 'package:personal_management_app/services/export/finance_export_service.dart';
-import 'package:personal_management_app/ui/screens/finance/finance_plan_tab.dart';
-import 'package:personal_management_app/ui/widgets/shared_ui_widgets.dart';
+import 'package:personal_management_app/ui/screens/finance/people_balances_workspace.dart';
 import 'package:sqlite3/sqlite3.dart' as sqlite;
 
 import 'support/sqlite_test_helper.dart';
@@ -615,23 +614,25 @@ void main() {
           MaterialApp(
             theme: DaywellTheme.light,
             home: Scaffold(
-              body: ListenableBuilder(
-                listenable: controller,
-                builder: (BuildContext _, Widget? __) =>
-                    FinancePlanTab(controller: controller),
+              body: SizedBox(
+                width: 1100,
+                height: 860,
+                child: PeopleBalancesWorkspace(controller: controller),
               ),
             ),
           ),
         );
         await tester.pumpAndSettle();
 
-        await tester.tap(find.text('Debts & Parties'));
+        await tester.tap(
+          find.byKey(const ValueKey<String>('pb_nav_allRecords')),
+        );
         await tester.pumpAndSettle();
 
-        await tester.tap(find.text('Settle').first);
+        await tester.tap(find.text('Cash Settle').first);
         await tester.pumpAndSettle();
 
-        expect(find.text('Settle Debt: Abebe'), findsOneWidget);
+        expect(find.text('Cash Settlement: Abebe'), findsOneWidget);
         expect(
           find.text(
             "Your expense only — this does not change the person's balance.",
@@ -641,9 +642,8 @@ void main() {
 
         await tester.enterText(
           find.descendant(
-            of: find.widgetWithText(
-              DaywellTextField,
-              'Principal Payment (ETB) *',
+            of: find.byKey(
+              const ValueKey<String>('pb_cash_settle_principal_field'),
             ),
             matching: find.byType(TextFormField),
           ),
@@ -651,25 +651,25 @@ void main() {
         );
         await tester.enterText(
           find.descendant(
-            of: find.widgetWithText(
-              DaywellTextField,
-              'Optional Transaction Fee (ETB)',
-            ),
+            of: find.byKey(const ValueKey<String>('pb_cash_settle_fee_field')),
             matching: find.byType(TextFormField),
           ),
           '15.00',
         );
         await tester.enterText(
           find.descendant(
-            of: find.widgetWithText(DaywellTextField, 'Optional Note'),
+            of: find.byKey(const ValueKey<String>('pb_cash_settle_note_field')),
             matching: find.byType(TextFormField),
           ),
           'Telebirr ref #42',
         );
         await tester.pumpAndSettle();
 
-        await tester.ensureVisible(find.text('Post Settlement'));
-        await tester.tap(find.text('Post Settlement'));
+        final submitFinder = find.byKey(
+          const ValueKey<String>('pb_cash_settle_submit_btn'),
+        );
+        await tester.ensureVisible(submitFinder);
+        await tester.tap(submitFinder);
         await tester.runAsync(
           () => Future<void>.delayed(const Duration(milliseconds: 200)),
         );
@@ -731,40 +731,42 @@ void main() {
           MaterialApp(
             theme: DaywellTheme.light,
             home: Scaffold(
-              body: ListenableBuilder(
-                listenable: controller,
-                builder: (BuildContext _, Widget? __) =>
-                    FinancePlanTab(controller: controller),
+              body: SizedBox(
+                width: 1080,
+                height: 1200,
+                child: PeopleBalancesWorkspace(controller: controller),
               ),
             ),
           ),
         );
         await tester.pumpAndSettle();
 
-        await tester.tap(find.text('Debts & Parties'));
+        await tester.tap(
+          find.byKey(const ValueKey<String>('pb_nav_allRecords')),
+        );
         await tester.pumpAndSettle();
 
-        await tester.tap(find.text('Settle').first);
+        await tester.tap(find.text('Cash Settle').first);
         await tester.pumpAndSettle();
 
         await tester.enterText(
           find.descendant(
-            of: find.widgetWithText(
-              DaywellTextField,
-              'Optional Transaction Fee (ETB)',
-            ),
+            of: find.byKey(const ValueKey<String>('pb_cash_settle_fee_field')),
             matching: find.byType(TextFormField),
           ),
           '-5',
         );
         await tester.pumpAndSettle();
 
-        await tester.ensureVisible(find.text('Post Settlement'));
-        await tester.tap(find.text('Post Settlement'));
+        final submitFinder = find.byKey(
+          const ValueKey<String>('pb_cash_settle_submit_btn'),
+        );
+        await tester.ensureVisible(submitFinder);
+        await tester.tap(submitFinder);
         await tester.pumpAndSettle();
 
         expect(
-          find.text('Enter valid non-negative transaction fee.'),
+          find.text('Enter valid non-negative fee.'),
           findsOneWidget,
         );
         expect(controller.state.settlementAllocations, isEmpty);
