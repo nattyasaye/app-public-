@@ -225,8 +225,7 @@ class PeopleBalancesOverviewView extends StatelessWidget {
                 summary.grossReceivablesCents,
               ),
               amountColor: semantic.income,
-              subtitle:
-                  '${summary.activeReceivableCount} active receivable(s)',
+              subtitle: '${summary.activeReceivableCount} active receivable(s)',
               overdueText: summary.overdueReceivableCount > 0
                   ? '${summary.overdueReceivableCount} overdue (${FinanceUiFormatters.formatEtbCents(summary.overdueReceivableCents)})'
                   : null,

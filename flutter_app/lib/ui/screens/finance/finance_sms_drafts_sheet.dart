@@ -953,233 +953,231 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
               top: SharedDesignTokens.spacingMd,
               bottom: bottomPadding,
             ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'SMS Drafts',
+                            style: textTheme.titleLarge?.copyWith(
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          Text(
+                            'Balances update only after approval',
+                            style: textTheme.bodySmall?.copyWith(
+                              color: semantic.textSecondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    DaywellButton(
+                      label: 'Scan & Paste',
+                      variant: _showSourcesPanel
+                          ? DaywellButtonVariant.secondary
+                          : DaywellButtonVariant.outlined,
+                      size: DaywellButtonSize.compact,
+                      trailingIcon: _showSourcesPanel
+                          ? Icons.expand_less
+                          : Icons.expand_more,
+                      onPressed: () => setState(
+                        () => _showSourcesPanel = !_showSourcesPanel,
+                      ),
+                    ),
+                    if (showCloseButton) ...[
+                      const SizedBox(width: SharedDesignTokens.spacingXs),
+                      DaywellIconButton(
+                        icon: Icons.close,
+                        tooltip: 'Close SMS drafts',
+                        onPressed: () => Navigator.of(context).pop(),
+                      ),
+                    ],
+                  ],
+                ),
+                const SizedBox(height: SharedDesignTokens.spacingSm),
+                Expanded(
+                  child: ListView(
+                    key: ValueKey<FinanceSmsDraftsPresentationMode>(
+                      widget.presentationMode,
+                    ),
+                    controller: scrollController,
                     children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'SMS Drafts',
-                              style: textTheme.titleLarge?.copyWith(
-                                fontWeight: FontWeight.bold,
+                      if (_globalError != null) ...[
+                        DaywellStatusBanner(
+                          tone: DaywellStatusTone.error,
+                          message: _globalError!,
+                          onDismiss: () => setState(() => _globalError = null),
+                        ),
+                        const SizedBox(height: SharedDesignTokens.spacingSm),
+                      ],
+                      if (_actionBanner != null) ...[
+                        _buildActionBannerCard(
+                          context,
+                          _actionBanner!,
+                          drafts,
+                        ),
+                        const SizedBox(height: SharedDesignTokens.spacingSm),
+                      ],
+                      if (_showSourcesPanel) ...[
+                        _buildAndroidInboxScanCard(context, state),
+                        const SizedBox(height: SharedDesignTokens.spacingSm),
+                        _buildPasteSmsCard(context),
+                        const SizedBox(height: SharedDesignTokens.spacingSm),
+                      ],
+                      Wrap(
+                        spacing: SharedDesignTokens.spacingSm,
+                        runSpacing: SharedDesignTokens.spacingXs,
+                        children: [
+                          for (final tab in _SmsDraftFilter.values)
+                            FilterChip(
+                              label: Text(
+                                switch (tab) {
+                                  _SmsDraftFilter.needsReview =>
+                                    '${tab.label} ($needsReviewCount)',
+                                  _SmsDraftFilter.unrecognized =>
+                                    '${tab.label} ($unrecognizedCount)',
+                                  _SmsDraftFilter.approved =>
+                                    '${tab.label} ($approvedCount)',
+                                  _SmsDraftFilter.dismissed =>
+                                    '${tab.label} ($dismissedCount)',
+                                },
                               ),
+                              selected: _filter == tab,
+                              onSelected: (_) => setState(() => _filter = tab),
                             ),
-                            Text(
-                              'Balances update only after approval',
-                              style: textTheme.bodySmall?.copyWith(
-                                color: semantic.textSecondary,
+                        ],
+                      ),
+                      const SizedBox(height: SharedDesignTokens.spacingSm),
+                      if (_filter == _SmsDraftFilter.needsReview) ...[
+                        if (!inboxHasItems)
+                          DaywellEmptyState(
+                            icon: Icons.mark_email_read_outlined,
+                            message: "You're all caught up",
+                            subtitle:
+                                'New CBE, Telebirr, and BOA alerts appear here for quick review before saving.',
+                            actionLabel:
+                                _showSourcesPanel ? null : 'Scan & Paste',
+                            onActionPressed: _showSourcesPanel
+                                ? null
+                                : () => setState(
+                                      () => _showSourcesPanel = true,
+                                    ),
+                          )
+                        else ...[
+                          if (checkFirstDrafts.isNotEmpty) ...[
+                            _buildSectionLabel(
+                              context,
+                              'Check first (${checkFirstDrafts.length})',
+                            ),
+                            const SizedBox(
+                              height: SharedDesignTokens.spacingXs,
+                            ),
+                            for (final draft in checkFirstDrafts) ...[
+                              _buildSingleDraftCard(
+                                context,
+                                draft: draft,
+                                allDrafts: drafts,
+                                allAccounts: state.accounts,
+                                spendableAccounts: spendableAccounts,
+                                transferableAccounts: transferableAccounts,
+                                categories: state.categories,
                               ),
-                            ),
+                              const SizedBox(
+                                height: SharedDesignTokens.spacingSm,
+                              ),
+                            ],
                           ],
+                          if (matchedRes.pairs.isNotEmpty) ...[
+                            _buildSectionLabel(
+                              context,
+                              'Matched transfers (${matchedRes.pairs.length})',
+                            ),
+                            const SizedBox(
+                              height: SharedDesignTokens.spacingXs,
+                            ),
+                            for (final pair in matchedRes.pairs) ...[
+                              _buildMatchedPairCard(
+                                context,
+                                pair: pair,
+                                allAccounts: state.accounts,
+                                spendableAccounts: spendableAccounts,
+                                transferableAccounts: transferableAccounts,
+                                categories: state.categories,
+                              ),
+                              const SizedBox(
+                                height: SharedDesignTokens.spacingSm,
+                              ),
+                            ],
+                          ],
+                          if (readyDrafts.isNotEmpty) ...[
+                            _buildSectionLabel(
+                              context,
+                              'Ready to approve (${readyDrafts.length})',
+                            ),
+                            const SizedBox(
+                              height: SharedDesignTokens.spacingXs,
+                            ),
+                            for (final draft in readyDrafts) ...[
+                              _buildSingleDraftCard(
+                                context,
+                                draft: draft,
+                                allDrafts: drafts,
+                                allAccounts: state.accounts,
+                                spendableAccounts: spendableAccounts,
+                                transferableAccounts: transferableAccounts,
+                                categories: state.categories,
+                              ),
+                              const SizedBox(
+                                height: SharedDesignTokens.spacingSm,
+                              ),
+                            ],
+                          ],
+                        ],
+                      ] else if (otherTabDrafts.isEmpty) ...[
+                        DaywellEmptyState(
+                          icon: Icons.mark_email_read_outlined,
+                          message: switch (_filter) {
+                            _SmsDraftFilter.unrecognized =>
+                              'No bank notices or card holds',
+                            _SmsDraftFilter.approved =>
+                              'No approved SMS drafts yet',
+                            _SmsDraftFilter.dismissed =>
+                              'No ignored SMS drafts',
+                            _SmsDraftFilter.needsReview =>
+                              "You're all caught up",
+                          },
+                          subtitle: _filter == _SmsDraftFilter.dismissed
+                              ? 'Ignored alerts stay protected from duplicate re-import and can be restored anytime.'
+                              : 'Messages in this view will appear here.',
                         ),
-                      ),
-                      DaywellButton(
-                        label: 'Scan & Paste',
-                        variant: _showSourcesPanel
-                            ? DaywellButtonVariant.secondary
-                            : DaywellButtonVariant.outlined,
-                        size: DaywellButtonSize.compact,
-                        trailingIcon: _showSourcesPanel
-                            ? Icons.expand_less
-                            : Icons.expand_more,
-                        onPressed: () => setState(
-                          () => _showSourcesPanel = !_showSourcesPanel,
-                        ),
-                      ),
-                      if (showCloseButton) ...[
-                        const SizedBox(width: SharedDesignTokens.spacingXs),
-                        DaywellIconButton(
-                          icon: Icons.close,
-                          tooltip: 'Close SMS drafts',
-                          onPressed: () => Navigator.of(context).pop(),
-                        ),
+                      ] else ...[
+                        for (final draft in otherTabDrafts) ...[
+                          _buildSingleDraftCard(
+                            context,
+                            draft: draft,
+                            allDrafts: drafts,
+                            allAccounts: state.accounts,
+                            spendableAccounts: spendableAccounts,
+                            transferableAccounts: transferableAccounts,
+                            categories: state.categories,
+                          ),
+                          const SizedBox(
+                            height: SharedDesignTokens.spacingSm,
+                          ),
+                        ],
                       ],
                     ],
                   ),
-                  const SizedBox(height: SharedDesignTokens.spacingSm),
-                  Expanded(
-                    child: ListView(
-                      key: ValueKey<FinanceSmsDraftsPresentationMode>(
-                        widget.presentationMode,
-                      ),
-                      controller: scrollController,
-                      children: [
-                        if (_globalError != null) ...[
-                          DaywellStatusBanner(
-                            tone: DaywellStatusTone.error,
-                            message: _globalError!,
-                            onDismiss: () =>
-                                setState(() => _globalError = null),
-                          ),
-                          const SizedBox(height: SharedDesignTokens.spacingSm),
-                        ],
-                        if (_actionBanner != null) ...[
-                          _buildActionBannerCard(
-                            context,
-                            _actionBanner!,
-                            drafts,
-                          ),
-                          const SizedBox(height: SharedDesignTokens.spacingSm),
-                        ],
-                        if (_showSourcesPanel) ...[
-                          _buildAndroidInboxScanCard(context, state),
-                          const SizedBox(height: SharedDesignTokens.spacingSm),
-                          _buildPasteSmsCard(context),
-                          const SizedBox(height: SharedDesignTokens.spacingSm),
-                        ],
-                        Wrap(
-                          spacing: SharedDesignTokens.spacingSm,
-                          runSpacing: SharedDesignTokens.spacingXs,
-                          children: [
-                            for (final tab in _SmsDraftFilter.values)
-                              FilterChip(
-                                label: Text(
-                                  switch (tab) {
-                                    _SmsDraftFilter.needsReview =>
-                                      '${tab.label} ($needsReviewCount)',
-                                    _SmsDraftFilter.unrecognized =>
-                                      '${tab.label} ($unrecognizedCount)',
-                                    _SmsDraftFilter.approved =>
-                                      '${tab.label} ($approvedCount)',
-                                    _SmsDraftFilter.dismissed =>
-                                      '${tab.label} ($dismissedCount)',
-                                  },
-                                ),
-                                selected: _filter == tab,
-                                onSelected: (_) =>
-                                    setState(() => _filter = tab),
-                              ),
-                          ],
-                        ),
-                        const SizedBox(height: SharedDesignTokens.spacingSm),
-                        if (_filter == _SmsDraftFilter.needsReview) ...[
-                          if (!inboxHasItems)
-                            DaywellEmptyState(
-                              icon: Icons.mark_email_read_outlined,
-                              message: "You're all caught up",
-                              subtitle:
-                                  'New CBE, Telebirr, and BOA alerts appear here for quick review before saving.',
-                              actionLabel:
-                                  _showSourcesPanel ? null : 'Scan & Paste',
-                              onActionPressed: _showSourcesPanel
-                                  ? null
-                                  : () => setState(
-                                        () => _showSourcesPanel = true,
-                                      ),
-                            )
-                          else ...[
-                            if (checkFirstDrafts.isNotEmpty) ...[
-                              _buildSectionLabel(
-                                context,
-                                'Check first (${checkFirstDrafts.length})',
-                              ),
-                              const SizedBox(
-                                height: SharedDesignTokens.spacingXs,
-                              ),
-                              for (final draft in checkFirstDrafts) ...[
-                                _buildSingleDraftCard(
-                                  context,
-                                  draft: draft,
-                                  allDrafts: drafts,
-                                  allAccounts: state.accounts,
-                                  spendableAccounts: spendableAccounts,
-                                  transferableAccounts: transferableAccounts,
-                                  categories: state.categories,
-                                ),
-                                const SizedBox(
-                                  height: SharedDesignTokens.spacingSm,
-                                ),
-                              ],
-                            ],
-                            if (matchedRes.pairs.isNotEmpty) ...[
-                              _buildSectionLabel(
-                                context,
-                                'Matched transfers (${matchedRes.pairs.length})',
-                              ),
-                              const SizedBox(
-                                height: SharedDesignTokens.spacingXs,
-                              ),
-                              for (final pair in matchedRes.pairs) ...[
-                                _buildMatchedPairCard(
-                                  context,
-                                  pair: pair,
-                                  allAccounts: state.accounts,
-                                  spendableAccounts: spendableAccounts,
-                                  transferableAccounts: transferableAccounts,
-                                  categories: state.categories,
-                                ),
-                                const SizedBox(
-                                  height: SharedDesignTokens.spacingSm,
-                                ),
-                              ],
-                            ],
-                            if (readyDrafts.isNotEmpty) ...[
-                              _buildSectionLabel(
-                                context,
-                                'Ready to approve (${readyDrafts.length})',
-                              ),
-                              const SizedBox(
-                                height: SharedDesignTokens.spacingXs,
-                              ),
-                              for (final draft in readyDrafts) ...[
-                                _buildSingleDraftCard(
-                                  context,
-                                  draft: draft,
-                                  allDrafts: drafts,
-                                  allAccounts: state.accounts,
-                                  spendableAccounts: spendableAccounts,
-                                  transferableAccounts: transferableAccounts,
-                                  categories: state.categories,
-                                ),
-                                const SizedBox(
-                                  height: SharedDesignTokens.spacingSm,
-                                ),
-                              ],
-                            ],
-                          ],
-                        ] else if (otherTabDrafts.isEmpty) ...[
-                          DaywellEmptyState(
-                            icon: Icons.mark_email_read_outlined,
-                            message: switch (_filter) {
-                              _SmsDraftFilter.unrecognized =>
-                                'No bank notices or card holds',
-                              _SmsDraftFilter.approved =>
-                                'No approved SMS drafts yet',
-                              _SmsDraftFilter.dismissed =>
-                                'No ignored SMS drafts',
-                              _SmsDraftFilter.needsReview =>
-                                "You're all caught up",
-                            },
-                            subtitle: _filter == _SmsDraftFilter.dismissed
-                                ? 'Ignored alerts stay protected from duplicate re-import and can be restored anytime.'
-                                : 'Messages in this view will appear here.',
-                          ),
-                        ] else ...[
-                          for (final draft in otherTabDrafts) ...[
-                            _buildSingleDraftCard(
-                              context,
-                              draft: draft,
-                              allDrafts: drafts,
-                              allAccounts: state.accounts,
-                              spendableAccounts: spendableAccounts,
-                              transferableAccounts: transferableAccounts,
-                              categories: state.categories,
-                            ),
-                            const SizedBox(
-                              height: SharedDesignTokens.spacingSm,
-                            ),
-                          ],
-                        ],
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            );
+                ),
+              ],
+            ),
+          );
         }
 
         if (widget.presentationMode ==
