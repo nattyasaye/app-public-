@@ -80,7 +80,8 @@ class _FinanceViewState extends State<FinanceView> {
   void initState() {
     super.initState();
     final initialDestination = _resolveInitialDestination();
-    _destinationHistory = FinanceDestinationHistory(initial: initialDestination);
+    _destinationHistory =
+        FinanceDestinationHistory(initial: initialDestination);
     widget.effectiveController.addListener(_onControllerChanged);
     widget.shellController
         ?.registerTabBackHandler(DaywellTabId.finance, _handleModuleBack);

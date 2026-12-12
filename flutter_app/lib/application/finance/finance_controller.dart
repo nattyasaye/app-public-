@@ -1263,7 +1263,8 @@ class FinanceController extends ChangeNotifier {
     return newParty.id;
   }
 
-  PeopleBalancesSummary get peopleBalancesSummary => _state.peopleBalancesSummary;
+  PeopleBalancesSummary get peopleBalancesSummary =>
+      _state.peopleBalancesSummary;
 
   PeopleBalancesSummary getPeopleBalancesSummary({String? asOfDateIso}) {
     return DoubleEntryEngine.computePeopleBalances(

@@ -144,7 +144,10 @@ void main() {
         expect(txTabSource.contains('Note (optional)'), isFalse);
         expect(txTabSource.contains('entry.voidReason'), isTrue);
         expect(planTabSource.contains('Payment Note (optional)'), isFalse);
-        expect(peopleSheetsSource.contains("label: 'Notes (optional)'"), isTrue);
+        expect(
+          peopleSheetsSource.contains("label: 'Notes (optional)'"),
+          isTrue,
+        );
       },
     );
 

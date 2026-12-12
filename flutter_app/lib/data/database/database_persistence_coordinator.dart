@@ -19,6 +19,9 @@ import 'app_settings_policy.dart';
 import 'v6_ledger_migrator.dart';
 import 'v7_ledger_hardener.dart';
 
+typedef ProjectRecordList = List<ProjectTrackingRecordEntity>;
+typedef ProjectRecordsByBlockMap = Map<String, ProjectRecordList>;
+
 /// Validated, normalized snapshot ready for atomic Phase B SQLite persistence.
 class PreparedSnapshotImport {
   final int snapshotVersion;
@@ -1435,7 +1438,7 @@ class DatabasePersistenceCoordinator {
         const <String, String>{},
     Map<String, ProjectTrackingBlockEntity> existingProjectBlocksById =
         const <String, ProjectTrackingBlockEntity>{},
-    Map<String, List<ProjectTrackingRecordEntity>> existingProjectRecordsByBlockId =
+    ProjectRecordsByBlockMap existingProjectRecordsByBlockId =
         const <String, List<ProjectTrackingRecordEntity>>{},
     Set<String> existingMilestoneIds = const <String>{},
     Set<String> existingTransactionIds = const <String>{},

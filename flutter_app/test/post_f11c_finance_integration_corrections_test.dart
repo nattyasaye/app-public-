@@ -56,8 +56,13 @@ class _NoOpNotificationService implements INotificationService {
   Future<void> cancelAllReminders() async {}
 }
 
-Future<({AppDatabase db, DriftFinanceRepository repo, FinanceController controller})>
-    _createFinanceFixture(
+typedef _PostF11cFixture = ({
+  AppDatabase db,
+  DriftFinanceRepository repo,
+  FinanceController controller,
+});
+
+Future<_PostF11cFixture> _createFinanceFixture(
   WidgetTester tester, {
   bool seedUsdAccount = false,
   bool seedPendingSms = false,
@@ -445,7 +450,10 @@ void main() {
           find.byKey(ValueKey<String>('pb_debt_card_${settledDebt.id}')),
         );
         await tester.pumpAndSettle();
-        expect(find.text('This balance record is no longer available.'), findsNothing);
+        expect(
+          find.text('This balance record is no longer available.'),
+          findsNothing,
+        );
         expect(find.text('Settled unassigned lunch'), findsWidgets);
         await tester.tap(find.byTooltip('Close details'));
         await tester.pumpAndSettle();
@@ -457,7 +465,10 @@ void main() {
           find.byKey(ValueKey<String>('pb_debt_card_${voidedDebt.id}')),
         );
         await tester.pumpAndSettle();
-        expect(find.text('This balance record is no longer available.'), findsNothing);
+        expect(
+          find.text('This balance record is no longer available.'),
+          findsNothing,
+        );
         expect(find.text('Voided unassigned order'), findsWidgets);
         await tester.tap(find.byTooltip('Close details'));
         await tester.pumpAndSettle();
@@ -605,7 +616,8 @@ void main() {
               openingBalanceDate: '2026-11-01',
             ),
           ]);
-          final entry = await created.state.financeController.recordDirectExpense(
+          final finCtrl = created.state.financeController;
+          final entry = await finCtrl.recordDirectExpense(
             accountId: 'acc-more-etb',
             categoryId: 'cat-food',
             amountCents: 5000,
@@ -977,7 +989,9 @@ void main() {
 
         await tester.tap(
           find.byKey(
-            FinanceWorkspaceNavPanel.itemKey(FinanceDestination.allTransactions),
+            FinanceWorkspaceNavPanel.itemKey(
+              FinanceDestination.allTransactions,
+            ),
           ),
         );
         await tester.pumpAndSettle();

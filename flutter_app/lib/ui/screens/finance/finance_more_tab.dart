@@ -258,8 +258,9 @@ class _FinanceMoreTabState extends State<FinanceMoreTab> {
                 InkWell(
                   borderRadius:
                       BorderRadius.circular(SharedDesignTokens.radiusSm),
-                  onTap: () =>
-                      setState(() => _showReconciliation = !_showReconciliation),
+                  onTap: () => setState(
+                    () => _showReconciliation = !_showReconciliation,
+                  ),
                   child: Padding(
                     padding: const EdgeInsets.symmetric(vertical: 4),
                     child: Row(

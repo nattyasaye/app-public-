@@ -817,7 +817,9 @@ class DebtModel {
   }) {
     if (raw == null || raw.trim().isEmpty) return null;
     final trimmed = raw.trim();
-    return trimmed.length > maxLength ? trimmed.substring(0, maxLength) : trimmed;
+    return trimmed.length > maxLength
+        ? trimmed.substring(0, maxLength)
+        : trimmed;
   }
 
   static String? _normalizeOptionalCurrencyCode(String? raw) {
@@ -7099,7 +7101,8 @@ class DoubleEntryEngine {
     }
     final cleanNotes =
         (!clearNotes && notes != null && notes.trim().isEmpty) ? null : notes;
-    final effectiveClearNotes = clearNotes || (notes != null && cleanNotes == null);
+    final effectiveClearNotes =
+        clearNotes || (notes != null && cleanNotes == null);
 
     return debt.copyWith(
       description: clearDescription ? null : description?.trim(),
@@ -7144,7 +7147,9 @@ class DoubleEntryEngine {
     }
     final allocsByDebtId = <String, List<SettlementAllocationModel>>{};
     for (final a in allocations) {
-      allocsByDebtId.putIfAbsent(a.debtId, () => <SettlementAllocationModel>[]).add(a);
+      allocsByDebtId
+          .putIfAbsent(a.debtId, () => <SettlementAllocationModel>[])
+          .add(a);
     }
     final classifications = classifyAllEntries(
       accounts: accounts,
@@ -7157,8 +7162,9 @@ class DoubleEntryEngine {
     final allItems = <DebtTimelineItem>[];
     for (final debt in debts) {
       final originEntry = entryById[debt.originEntryId];
-      final writeOffEntry =
-          debt.writeOffEntryId != null ? entryById[debt.writeOffEntryId!] : null;
+      final writeOffEntry = debt.writeOffEntryId != null
+          ? entryById[debt.writeOffEntryId!]
+          : null;
       final party = debt.partyId != null ? partyById[debt.partyId!] : null;
       final originClass = classifications[debt.originEntryId];
       final eligibleEtb =
@@ -7181,9 +7187,11 @@ class DoubleEntryEngine {
         if (!sVoided) {
           activeSettledCents += alloc.allocatedCents;
         }
-        final sPostings =
-            sEntry != null ? (postingsByEntry[sEntry.id] ?? const <PostingModel>[]) : const <PostingModel>[];
-        final sScan = _collectFinancialCurrenciesForEntry(sPostings, accountById);
+        final sPostings = sEntry != null
+            ? (postingsByEntry[sEntry.id] ?? const <PostingModel>[])
+            : const <PostingModel>[];
+        final sScan =
+            _collectFinancialCurrenciesForEntry(sPostings, accountById);
         final isNonCash = sEntry != null &&
             sEntry.entryType == EntryType.settlement &&
             sScan.financialLegCount == 0 &&
@@ -7199,7 +7207,9 @@ class DoubleEntryEngine {
       }
 
       timelineSettlements.sort((a, b) {
-        final cmp = b.allocation.settlementDate.compareTo(a.allocation.settlementDate);
+        final bDate = b.allocation.settlementDate;
+        final aDate = a.allocation.settlementDate;
+        final cmp = bDate.compareTo(aDate);
         if (cmp != 0) return cmp;
         return a.allocation.id.compareTo(b.allocation.id);
       });
@@ -7228,7 +7238,8 @@ class DoubleEntryEngine {
       for (final d in debts)
         if (d.writeOffEntryId != null) d.writeOffEntryId!: d,
     };
-    final allocsBySettlementEntryId = <String, List<SettlementAllocationModel>>{};
+    final allocsBySettlementEntryId =
+        <String, List<SettlementAllocationModel>>{};
     for (final a in allocations) {
       allocsBySettlementEntryId
           .putIfAbsent(a.settlementEntryId, () => <SettlementAllocationModel>[])
@@ -7253,7 +7264,9 @@ class DoubleEntryEngine {
       final d = item.debt;
       final isUnassigned = d.partyId == null || d.partyId!.isEmpty;
       if (!isUnassigned) {
-        itemsByParty.putIfAbsent(d.partyId!, () => <DebtTimelineItem>[]).add(item);
+        itemsByParty
+            .putIfAbsent(d.partyId!, () => <DebtTimelineItem>[])
+            .add(item);
       }
 
       if (item.isExcludedHistoricalOrNonEtb) {
@@ -7283,8 +7296,8 @@ class DoubleEntryEngine {
           }
         }
       } else if (isUnassigned && d.debtType == DebtType.receivable) {
-        final isVoidedRecord =
-            d.status == DebtStatus.voided || (item.originEntry?.isVoided ?? false);
+        final originVoided = item.originEntry?.isVoided ?? false;
+        final isVoidedRecord = d.status == DebtStatus.voided || originVoided;
         bool isEtbUnassigned = item.isEligibleEtb;
         if (!isEtbUnassigned && isVoidedRecord && item.originEntry != null) {
           final underlying = _classifyEntryCurrencyInternal(

@@ -62,7 +62,8 @@ void _expectSelectedSection(WidgetTester tester, String expectedId) {
     expect(
       chip.selected,
       entry.key == expectedId,
-      reason: 'Expected chip "${entry.value}" selected=${entry.key == expectedId}',
+      reason:
+          'Expected chip "${entry.value}" selected=${entry.key == expectedId}',
     );
   }
 
@@ -244,15 +245,17 @@ void main() {
       },
     );
 
-    testWidgets('6. preserves compatibility for callers omitting initialSection',
-        (WidgetTester tester) async {
-      _useTallViewport(tester);
-      final fixture = await _createFixture(tester);
-      final widget = FinancePlanTab(controller: fixture.controller);
+    testWidgets(
+      '6. preserves compatibility for callers omitting initialSection',
+      (WidgetTester tester) async {
+        _useTallViewport(tester);
+        final fixture = await _createFixture(tester);
+        final widget = FinancePlanTab(controller: fixture.controller);
 
-      expect(widget.initialSection, FinancePlanTab.defaultSection);
-      await tester.pumpWidget(_wrapPlan(widget));
-      _expectSelectedSection(tester, 'all');
-    });
+        expect(widget.initialSection, FinancePlanTab.defaultSection);
+        await tester.pumpWidget(_wrapPlan(widget));
+        _expectSelectedSection(tester, 'all');
+      },
+    );
   });
 }

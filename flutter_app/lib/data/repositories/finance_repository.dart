@@ -2503,15 +2503,14 @@ class DriftFinanceRepository implements IFinanceRepository {
         );
       }
 
-      final expectedControlId = reconciledDebt.debtType == DebtType.payable
+      final isPayable = reconciledDebt.debtType == DebtType.payable;
+      final expectedControlId = isPayable
           ? SystemControlAccounts.payable
           : SystemControlAccounts.receivable;
-      final expectedControlDirection = reconciledDebt.debtType == DebtType.payable
-          ? PostingDirection.debit
-          : PostingDirection.credit;
-      final expectedEquityDirection = reconciledDebt.debtType == DebtType.payable
-          ? PostingDirection.credit
-          : PostingDirection.debit;
+      final expectedControlDirection =
+          isPayable ? PostingDirection.debit : PostingDirection.credit;
+      final expectedEquityDirection =
+          isPayable ? PostingDirection.credit : PostingDirection.debit;
       final hasExpectedControl = settlementPostings.any(
         (p) =>
             p.accountId == expectedControlId &&
@@ -6152,7 +6151,9 @@ class DriftFinanceRepository implements IFinanceRepository {
                       status: Value(built.debt.status.dbValue),
                       writeOffEntryId: Value(built.debt.writeOffEntryId),
                       createdAt: built.debt.createdAt,
-                      updatedAt: Value(built.debt.updatedAt ?? built.debt.createdAt),
+                      updatedAt: Value(
+                        built.debt.updatedAt ?? built.debt.createdAt,
+                      ),
                     ),
                   );
               createdEntries.add(built.entry);

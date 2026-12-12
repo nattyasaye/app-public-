@@ -87,7 +87,10 @@ void main() {
         expect(find.text('Report Period'), findsOneWidget);
         expect(find.text('Income vs. Expenses'), findsOneWidget);
         expect(find.text('Category Expense Breakdown'), findsOneWidget);
-        expect(find.textContaining('Monthly Budget Progress ('), findsOneWidget);
+        expect(
+          find.textContaining('Monthly Budget Progress ('),
+          findsOneWidget,
+        );
         expect(find.text('Savings Vaults & Goals'), findsOneWidget);
         expect(find.text('Detailed Financial Statements'), findsOneWidget);
         // Collapsed by default.
@@ -125,7 +128,10 @@ void main() {
         expect(find.text('Report Period'), findsOneWidget);
         expect(find.text('Income vs. Expenses'), findsOneWidget);
         expect(find.text('Category Expense Breakdown'), findsOneWidget);
-        expect(find.textContaining('Monthly Budget Progress ('), findsOneWidget);
+        expect(
+          find.textContaining('Monthly Budget Progress ('),
+          findsOneWidget,
+        );
         expect(find.text('Savings Vaults & Goals'), findsOneWidget);
         expect(find.text('Detailed Financial Statements'), findsOneWidget);
         expect(find.text('Balance Sheet Snapshot (ETB)'), findsNothing);

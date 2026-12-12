@@ -320,7 +320,10 @@ void main() {
         destinationNotifier.value = FinanceDestination.voidedEntries;
         await tester.pumpAndSettle();
         expect(
-          identical(allTxState, tester.state(find.byType(FinanceTransactionsTab))),
+          identical(
+            allTxState,
+            tester.state(find.byType(FinanceTransactionsTab)),
+          ),
           isFalse,
         );
         expect(find.widgetWithText(FilterChip, 'Show Voided'), findsNothing);
@@ -409,7 +412,10 @@ void main() {
           find.byType(FinanceTransactionsTab),
         );
         allTx.onOpenSmsDrafts!();
-        expect(selected, const <FinanceDestination>[FinanceDestination.smsDrafts]);
+        expect(
+          selected,
+          const <FinanceDestination>[FinanceDestination.smsDrafts],
+        );
         selected.clear();
 
         // Accounts callbacks

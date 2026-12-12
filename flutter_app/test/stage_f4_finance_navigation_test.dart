@@ -3,34 +3,37 @@ import 'package:personal_management_app/ui/screens/finance/finance_navigation.da
 
 void main() {
   group('FinanceDestination and visible sidebar metadata', () {
-    test('all destination enum values have unique canonical snake_case IDs', () {
-      const expectedIds = <FinanceDestination, String>{
-        FinanceDestination.overview: 'overview',
-        FinanceDestination.allTransactions: 'all_transactions',
-        FinanceDestination.smsDrafts: 'sms_drafts',
-        FinanceDestination.accounts: 'accounts',
-        FinanceDestination.categories: 'categories',
-        FinanceDestination.budgets: 'budgets',
-        FinanceDestination.billsCommitments: 'bills_commitments',
-        FinanceDestination.recurringRules: 'recurring_rules',
-        FinanceDestination.savingsGoals: 'savings_goals',
-        FinanceDestination.debtsParties: 'debts_parties',
-        FinanceDestination.balanceCheck: 'balance_check',
-        FinanceDestination.voidedEntries: 'voided_entries',
-        FinanceDestination.legacyArchive: 'legacy_archive',
-        FinanceDestination.reportsStatements: 'reports_statements',
-        FinanceDestination.auditExports: 'audit_exports',
-        FinanceDestination.legacyMore: 'legacy_more',
-      };
+    test(
+      'all destination enum values have unique canonical snake_case IDs',
+      () {
+        const expectedIds = <FinanceDestination, String>{
+          FinanceDestination.overview: 'overview',
+          FinanceDestination.allTransactions: 'all_transactions',
+          FinanceDestination.smsDrafts: 'sms_drafts',
+          FinanceDestination.accounts: 'accounts',
+          FinanceDestination.categories: 'categories',
+          FinanceDestination.budgets: 'budgets',
+          FinanceDestination.billsCommitments: 'bills_commitments',
+          FinanceDestination.recurringRules: 'recurring_rules',
+          FinanceDestination.savingsGoals: 'savings_goals',
+          FinanceDestination.debtsParties: 'debts_parties',
+          FinanceDestination.balanceCheck: 'balance_check',
+          FinanceDestination.voidedEntries: 'voided_entries',
+          FinanceDestination.legacyArchive: 'legacy_archive',
+          FinanceDestination.reportsStatements: 'reports_statements',
+          FinanceDestination.auditExports: 'audit_exports',
+          FinanceDestination.legacyMore: 'legacy_more',
+        };
 
-      expect(FinanceDestination.values.length, expectedIds.length);
-      for (final entry in expectedIds.entries) {
-        expect(entry.key.id, entry.value);
-      }
+        expect(FinanceDestination.values.length, expectedIds.length);
+        for (final entry in expectedIds.entries) {
+          expect(entry.key.id, entry.value);
+        }
 
-      final uniqueIds = FinanceDestination.values.map((d) => d.id).toSet();
-      expect(uniqueIds.length, FinanceDestination.values.length);
-    });
+        final uniqueIds = FinanceDestination.values.map((d) => d.id).toSet();
+        expect(uniqueIds.length, FinanceDestination.values.length);
+      },
+    );
 
     test('lists all 15 visible destinations under the expected groups', () {
       expect(kFinanceVisibleDestinations.length, 15);
@@ -296,7 +299,10 @@ void main() {
       final history = FinanceDestinationHistory();
       expect(history.current, FinanceDestination.overview);
       expect(history.canPop, isFalse);
-      expect(history.entries, <FinanceDestination>[FinanceDestination.overview]);
+      expect(
+        history.entries,
+        <FinanceDestination>[FinanceDestination.overview],
+      );
     });
 
     test('records destinations and ignores consecutive duplicates', () {
@@ -343,7 +349,10 @@ void main() {
 
       expect(history.current, FinanceDestination.overview);
       expect(history.canPop, isFalse);
-      expect(history.entries, <FinanceDestination>[FinanceDestination.overview]);
+      expect(
+        history.entries,
+        <FinanceDestination>[FinanceDestination.overview],
+      );
     });
 
     test('pops back through prior destinations and returns overview at root',
@@ -363,7 +372,10 @@ void main() {
       // Popping at root remains anchored at overview.
       expect(history.pop(), FinanceDestination.overview);
       expect(history.current, FinanceDestination.overview);
-      expect(history.entries, <FinanceDestination>[FinanceDestination.overview]);
+      expect(
+        history.entries,
+        <FinanceDestination>[FinanceDestination.overview],
+      );
     });
 
     test('returns overview when popping from a non-overview single-entry root',
@@ -376,7 +388,10 @@ void main() {
 
       expect(history.pop(), FinanceDestination.overview);
       expect(history.current, FinanceDestination.overview);
-      expect(history.entries, <FinanceDestination>[FinanceDestination.overview]);
+      expect(
+        history.entries,
+        <FinanceDestination>[FinanceDestination.overview],
+      );
     });
 
     test('exposes unmodifiable history snapshots', () {

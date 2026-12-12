@@ -42,10 +42,14 @@ enum _AllRecordsFilter {
 /// Consumes P4 projections from [FinanceController.peopleBalancesSummary]
 /// directly without re-computing debt balances or offsetting receivables and
 /// payables.
+typedef PeopleBalancesBackHandler = ({
+  bool Function() hasBackTarget,
+  bool Function() handleBack,
+});
+
 class PeopleBalancesWorkspace extends StatefulWidget {
   final FinanceController controller;
-  final ValueChanged<({bool Function() hasBackTarget, bool Function() handleBack})?>?
-      onRegisterBackHandler;
+  final ValueChanged<PeopleBalancesBackHandler?>? onRegisterBackHandler;
   final VoidCallback? onBackNavigationStateChanged;
   final bool showControllerErrorBanner;
 
@@ -116,7 +120,10 @@ class _PeopleBalancesWorkspaceState extends State<PeopleBalancesWorkspace> {
     return true;
   }
 
-  void _selectSection(PeopleBalancesSection nextSection, {required bool isWide}) {
+  void _selectSection(
+    PeopleBalancesSection nextSection, {
+    required bool isWide,
+  }) {
     setState(() {
       _section = nextSection;
       _selectedPartyId = null;
@@ -144,7 +151,10 @@ class _PeopleBalancesWorkspaceState extends State<PeopleBalancesWorkspace> {
     return null;
   }
 
-  bool _matchesPersonSearch(PersonBalanceSummary person, String normalizedQuery) {
+  bool _matchesPersonSearch(
+    PersonBalanceSummary person,
+    String normalizedQuery,
+  ) {
     if (normalizedQuery.isEmpty) return true;
     final p = person.party;
     if (p.name.toLowerCase().contains(normalizedQuery)) return true;
@@ -345,7 +355,8 @@ class _PeopleBalancesWorkspaceState extends State<PeopleBalancesWorkspace> {
     final textTheme = Theme.of(context).textTheme;
 
     final activePeopleCount = summary.people.where((p) => !p.isArchived).length;
-    final archivedPeopleCount = summary.people.where((p) => p.isArchived).length;
+    final archivedPeopleCount =
+        summary.people.where((p) => p.isArchived).length;
     final allRecordsCount = _collectAllRecordsCountUnfiltered(summary);
 
     final items = <({
@@ -915,7 +926,9 @@ class _PeopleBalancesWorkspaceState extends State<PeopleBalancesWorkspace> {
                   children: [
                     Expanded(
                       child: DaywellButton(
-                        key: const ValueKey<String>('pb_sidebar_add_balance_btn'),
+                        key: const ValueKey<String>(
+                          'pb_sidebar_add_balance_btn',
+                        ),
                         label: 'Add Balance',
                         variant: DaywellButtonVariant.primary,
                         size: DaywellButtonSize.compact,
@@ -927,7 +940,9 @@ class _PeopleBalancesWorkspaceState extends State<PeopleBalancesWorkspace> {
                     const SizedBox(width: SharedDesignTokens.spacingSm),
                     Expanded(
                       child: DaywellButton(
-                        key: const ValueKey<String>('pb_sidebar_new_person_btn'),
+                        key: const ValueKey<String>(
+                          'pb_sidebar_new_person_btn',
+                        ),
                         label: 'New Person',
                         variant: DaywellButtonVariant.secondary,
                         size: DaywellButtonSize.compact,

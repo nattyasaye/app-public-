@@ -162,36 +162,37 @@ void main() {
   setUpAll(configureSqliteForHostTests);
 
   group('Stage F7B — FinanceTransactionsTab viewMode', () {
-    testWidgets('1 & 2. defaults to all mode with collapsed legacy card and Show Voided toggle', (
-      WidgetTester tester,
-    ) async {
-      final fixture = await _createFixture(tester);
-      final tab = FinanceTransactionsTab(controller: fixture.controller);
-      expect(tab.viewMode, FinanceTransactionsViewMode.all);
+    testWidgets(
+      '1 & 2. defaults to all mode with collapsed legacy card and Show Voided toggle',
+      (WidgetTester tester) async {
+        final fixture = await _createFixture(tester);
+        final tab = FinanceTransactionsTab(controller: fixture.controller);
+        expect(tab.viewMode, FinanceTransactionsViewMode.all);
 
-      await tester.pumpWidget(_wrapTab(tab));
-      await tester.pumpAndSettle();
+        await tester.pumpWidget(_wrapTab(tab));
+        await tester.pumpAndSettle();
 
-      expect(find.textContaining('Active ETB Coffee'), findsOneWidget);
-      expect(find.textContaining('Voided ETB Lunch'), findsNothing);
-      expect(
-        find.textContaining('Legacy Non-ETB Entries (1) · Read-Only'),
-        findsOneWidget,
-      );
-      expect(find.textContaining('Active USD Hotel'), findsNothing);
+        expect(find.textContaining('Active ETB Coffee'), findsOneWidget);
+        expect(find.textContaining('Voided ETB Lunch'), findsNothing);
+        expect(
+          find.textContaining('Legacy Non-ETB Entries (1) · Read-Only'),
+          findsOneWidget,
+        );
+        expect(find.textContaining('Active USD Hotel'), findsNothing);
 
-      await tester.tap(find.widgetWithText(FilterChip, 'More Filters'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(FilterChip, 'Show Voided'));
-      await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(FilterChip, 'More Filters'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(FilterChip, 'Show Voided'));
+        await tester.pumpAndSettle();
 
-      expect(find.textContaining('Active ETB Coffee'), findsOneWidget);
-      expect(find.textContaining('Voided ETB Lunch'), findsOneWidget);
-      expect(
-        find.textContaining('Legacy Non-ETB Entries (2) · Read-Only'),
-        findsOneWidget,
-      );
-    });
+        expect(find.textContaining('Active ETB Coffee'), findsOneWidget);
+        expect(find.textContaining('Voided ETB Lunch'), findsOneWidget);
+        expect(
+          find.textContaining('Legacy Non-ETB Entries (2) · Read-Only'),
+          findsOneWidget,
+        );
+      },
+    );
 
     testWidgets(
       '3 & 4. voidedOnly shows voided ETB entries only, separates voided legacy entries, and hides Show Voided chip',

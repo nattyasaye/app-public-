@@ -582,8 +582,9 @@ class PersonSummaryTile extends StatelessWidget {
                     icon: party.isArchived
                         ? Icons.unarchive_outlined
                         : Icons.archive_outlined,
-                    tooltip:
-                        party.isArchived ? 'Unarchive person' : 'Archive person',
+                    tooltip: party.isArchived
+                        ? 'Unarchive person'
+                        : 'Archive person',
                     iconSize: DaywellIconSize.sm,
                     onPressed: onArchiveToggle,
                   ),
@@ -802,7 +803,9 @@ class DebtTimelineCard extends StatelessWidget {
                   showIcon: false,
                 ),
               DaywellStatusBadge(
-                label: PeopleBalancesUiHelpers.formatSourceType(debt.sourceType),
+                label: PeopleBalancesUiHelpers.formatSourceType(
+                  debt.sourceType,
+                ),
                 tone: DaywellStatusTone.info,
                 showIcon: false,
               ),

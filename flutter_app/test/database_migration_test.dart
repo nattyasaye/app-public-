@@ -3485,7 +3485,10 @@ void main() {
                   .get())
               .map((r) => r.read<String>('name'))
               .toSet();
-          expect(settlementIndices, contains('idx_settlement_allocations_debt_id'));
+          expect(
+            settlementIndices,
+            contains('idx_settlement_allocations_debt_id'),
+          );
 
           final repo = DriftFinanceRepository(migratedDb);
           final parties = await repo.getParties(includeArchived: true);
@@ -3635,7 +3638,8 @@ void main() {
         final dbFile = File(p.join(tempDir.path, 'v17_to_v18_fail.sqlite'));
         _seedRawV17Database(dbFile, populateRecords: true);
 
-        final failingDb = _TestFailingV18FromV17Database(NativeDatabase(dbFile));
+        final failingDb =
+            _TestFailingV18FromV17Database(NativeDatabase(dbFile));
         await expectLater(
           failingDb.ensureInitialized(),
           throwsA(isA<StateError>()),

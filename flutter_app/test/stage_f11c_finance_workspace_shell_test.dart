@@ -164,7 +164,9 @@ void main() {
           FinanceDestination destination,
           Matcher matcher,
         ) async {
-          final item = find.byKey(FinanceWorkspaceNavPanel.itemKey(destination));
+          final item = find.byKey(
+            FinanceWorkspaceNavPanel.itemKey(destination),
+          );
           await tester.ensureVisible(item);
           await tester.tap(item);
           await tester.pumpAndSettle();
@@ -418,7 +420,10 @@ void main() {
           smsSheet.presentationMode,
           FinanceSmsDraftsPresentationMode.embedded,
         );
-        expect(_navRowFor(tester, FinanceDestination.smsDrafts).isSelected, isTrue);
+        expect(
+          _navRowFor(tester, FinanceDestination.smsDrafts).isSelected,
+          isTrue,
+        );
         expect(tester.takeException(), isNull);
       },
     );

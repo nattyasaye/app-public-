@@ -154,7 +154,9 @@ class PeopleBalancesSheets {
                     const SizedBox(height: SharedDesignTokens.spacingMd),
                     DaywellButton(
                       key: const ValueKey<String>('pb_party_save_btn'),
-                      label: existing == null ? 'Create Person' : 'Save Changes',
+                      label: existing == null
+                          ? 'Create Person'
+                          : 'Save Changes',
                       fullWidth: true,
                       isLoading: isSaving,
                       onPressed: isSaving
@@ -549,7 +551,9 @@ class PeopleBalancesSheets {
                     DaywellTextField(
                       key: const ValueKey<String>('pb_description_field'),
                       controller: descCtrl,
-                      label: isCashMode ? 'Description' : 'Reason / Description',
+                      label: isCashMode
+                          ? 'Description'
+                          : 'Reason / Description',
                       hintText: isReceivable
                           ? (isCashMode
                               ? 'e.g. Lunch split or loan'
@@ -578,7 +582,8 @@ class PeopleBalancesSheets {
                         ),
                         DaywellDropdownField<String>(
                           label: 'Fee Category (Personal Expense)',
-                          value: feeCatItems.any((i) => i.value == feeCategoryId)
+                          value:
+                              feeCatItems.any((i) => i.value == feeCategoryId)
                               ? feeCategoryId
                               : feeCatItems.first.value,
                           items: feeCatItems,
@@ -625,7 +630,9 @@ class PeopleBalancesSheets {
                           },
                         ),
                         if (isCashMode) ...[
-                          Text('Account Movement: ${movementDate.toIsoString()}'),
+                          Text(
+                            'Account Movement: ${movementDate.toIsoString()}',
+                          ),
                           DaywellButton(
                             label: 'Change Movement',
                             variant: DaywellButtonVariant.text,
@@ -699,7 +706,8 @@ class PeopleBalancesSheets {
                               }
 
                               int feeCents = 0;
-                              if (isCashMode && feeCtrl.text.trim().isNotEmpty) {
+                              if (isCashMode &&
+                                  feeCtrl.text.trim().isNotEmpty) {
                                 final parsed =
                                     FinanceUiFormatters.parseEtbToCents(
                                   feeCtrl.text,
@@ -1036,7 +1044,8 @@ class PeopleBalancesSheets {
                         ),
                         DaywellDropdownField<String>(
                           label: 'Fee Category (Personal Expense)',
-                          value: feeCatItems.any((i) => i.value == feeCategoryId)
+                          value:
+                              feeCatItems.any((i) => i.value == feeCategoryId)
                               ? feeCategoryId
                               : feeCatItems.first.value,
                           items: feeCatItems,
@@ -1097,7 +1106,9 @@ class PeopleBalancesSheets {
                                 fontWeight: FontWeight.bold,
                               ),
                             ),
-                            const SizedBox(height: SharedDesignTokens.spacingXs),
+                            const SizedBox(
+                              height: SharedDesignTokens.spacingXs,
+                            ),
                             _SummaryLine(
                               label: 'Principal reduction (person balance)',
                               value: FinanceUiFormatters.formatEtbCents(pCents),
@@ -1918,7 +1929,8 @@ class PeopleBalancesSheets {
                             ? 'Voided settlement'
                             : reasonCtrl.text.trim();
                         final ok = await controller.voidDebtSettlement(
-                          settlementEntryId: record.allocation.settlementEntryId,
+                          settlementEntryId:
+                              record.allocation.settlementEntryId,
                           voidReason: reason,
                         );
                         if (dialogCtx.mounted) {
@@ -1999,6 +2011,13 @@ class PeopleBalancesSheets {
           final textTheme = Theme.of(ctx).textTheme;
           final canMutateEtb = item.isEligibleEtb;
 
+          final partyLabel =
+              PeopleBalancesUiHelpers.partyDisplayNameForItem(item);
+          final statusLabel =
+              PeopleBalancesUiHelpers.formatDebtStatus(debt.status);
+          final currencyCodeLabel =
+              PeopleBalancesUiHelpers.displayCurrencyForItem(item);
+
           return Padding(
             padding: const EdgeInsets.all(SharedDesignTokens.spacingMd),
             child: SingleChildScrollView(
@@ -2045,9 +2064,7 @@ class PeopleBalancesSheets {
                       children: [
                         _SummaryLine(
                           label: 'Person',
-                          value: PeopleBalancesUiHelpers.partyDisplayNameForItem(
-                            item,
-                          ),
+                          value: partyLabel,
                         ),
                         _SummaryLine(
                           label: 'Direction',
@@ -2057,13 +2074,12 @@ class PeopleBalancesSheets {
                         ),
                         _SummaryLine(
                           label: 'Status',
-                          value:
-                              PeopleBalancesUiHelpers.formatDebtStatus(debt.status),
+                          value: statusLabel,
                         ),
                         _SummaryLine(
                           label: 'Currency',
                           value: FinanceUiFormatters.currencyDisplayLabel(
-                            PeopleBalancesUiHelpers.displayCurrencyForItem(item),
+                            currencyCodeLabel,
                           ),
                         ),
                         _SummaryLine(
@@ -2258,7 +2274,9 @@ class PeopleBalancesSheets {
                                 ),
                               ],
                             ),
-                            const SizedBox(height: SharedDesignTokens.spacingXs),
+                            const SizedBox(
+                              height: SharedDesignTokens.spacingXs,
+                            ),
                             Wrap(
                               spacing: SharedDesignTokens.spacingSm,
                               runSpacing: SharedDesignTokens.spacingXs,

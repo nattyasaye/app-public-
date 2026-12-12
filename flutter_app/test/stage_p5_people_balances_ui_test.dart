@@ -13,8 +13,13 @@ import 'package:personal_management_app/ui/screens/finance/people_balances_works
 
 import 'support/sqlite_test_helper.dart';
 
-Future<({AppDatabase db, DriftFinanceRepository repo, FinanceController controller})>
-    _createFixture(WidgetTester tester) async {
+typedef _P5Fixture = ({
+  AppDatabase db,
+  DriftFinanceRepository repo,
+  FinanceController controller,
+});
+
+Future<_P5Fixture> _createFixture(WidgetTester tester) async {
   final db = AppDatabase(NativeDatabase.memory());
   final repo = DriftFinanceRepository(db);
   final controller = FinanceController(repository: repo);
@@ -110,7 +115,10 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        expect(find.byKey(const ValueKey<String>('pb_wide_layout')), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey<String>('pb_wide_layout')),
+          findsOneWidget,
+        );
         expect(find.byType(IndexedStack), findsNothing);
         expect(
           find.byKey(const ValueKey<String>('pb_overview_owed_to_me_card')),
@@ -131,9 +139,13 @@ void main() {
         expect(find.text('Display only'), findsOneWidget);
         expect(find.textContaining('950.00'), findsWidgets); // 800 + 150 ETB
         expect(find.textContaining('300.00'), findsWidgets); // 300 ETB payable
-        expect(find.textContaining('+650.00'), findsWidgets); // net display only
+        // net display only
+        expect(find.textContaining('+650.00'), findsWidgets);
         expect(find.textContaining('overdue'), findsWidgets);
-        expect(find.textContaining('Unassigned Receivables (1)'), findsOneWidget);
+        expect(
+          find.textContaining('Unassigned Receivables (1)'),
+          findsOneWidget,
+        );
       },
     );
 
@@ -160,8 +172,14 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        expect(find.byKey(const ValueKey<String>('pb_phone_layout')), findsOneWidget);
-        expect(find.byKey(const ValueKey<String>('pb_wide_layout')), findsNothing);
+        expect(
+          find.byKey(const ValueKey<String>('pb_phone_layout')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey<String>('pb_wide_layout')),
+          findsNothing,
+        );
         expect(
           find.byKey(ValueKey<String>('pb_person_detail_$abebeId')),
           findsNothing,
@@ -184,7 +202,9 @@ void main() {
           findsOneWidget,
         );
 
-        await tester.tap(find.byKey(const ValueKey<String>('pb_person_back_btn')));
+        await tester.tap(
+          find.byKey(const ValueKey<String>('pb_person_back_btn')),
+        );
         await tester.pumpAndSettle();
         expect(
           find.byKey(ValueKey<String>('pb_person_detail_$abebeId')),
@@ -196,7 +216,10 @@ void main() {
           _wrapWorkspace(f.controller, size: const Size(1000, 800)),
         );
         await tester.pumpAndSettle();
-        expect(find.byKey(const ValueKey<String>('pb_wide_layout')), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey<String>('pb_wide_layout')),
+          findsOneWidget,
+        );
 
         await tester.tap(
           find.byKey(ValueKey<String>('pb_person_tile_$abebeId')).first,
@@ -207,7 +230,10 @@ void main() {
           findsOneWidget,
         );
         // Sidebar still remains mounted beside person detail on wide layout
-        expect(find.byKey(const ValueKey<String>('pb_nav_people')), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey<String>('pb_nav_people')),
+          findsOneWidget,
+        );
       },
     );
 
@@ -286,7 +312,9 @@ void main() {
         await tester.ensureVisible(
           find.byKey(const ValueKey<String>('pb_party_save_btn')),
         );
-        await tester.tap(find.byKey(const ValueKey<String>('pb_party_save_btn')));
+        await tester.tap(
+          find.byKey(const ValueKey<String>('pb_party_save_btn')),
+        );
         await tester.pumpAndSettle();
         expect(
           f.controller.state.parties
@@ -374,7 +402,9 @@ void main() {
         await tester.pumpAndSettle();
 
         // Mode A: Someone owes me 500 ETB + 15 ETB user transfer fee
-        await tester.tap(find.byKey(const ValueKey<String>('pb_add_balance_btn')));
+        await tester.tap(
+          find.byKey(const ValueKey<String>('pb_add_balance_btn')),
+        );
         await tester.pumpAndSettle();
 
         expect(
@@ -404,7 +434,8 @@ void main() {
         final modeADebt = f.controller.state.debts
             .firstWhere((d) => d.description == 'Mode A lend with fee');
         expect(modeADebt.principalCents, 50000);
-        expect(modeADebt.outstandingCents, 50000); // Fee does NOT inflate balance
+        // Fee does NOT inflate balance
+        expect(modeADebt.outstandingCents, 50000);
         expect(f.controller.state.totalExpenseCents, 1500);
         final cashBeforeOpening = f.controller.state.liquidCashCents;
 
@@ -414,9 +445,13 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        await tester.tap(find.byKey(const ValueKey<String>('pb_dir_payable_chip')));
+        await tester.tap(
+          find.byKey(const ValueKey<String>('pb_dir_payable_chip')),
+        );
         await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const ValueKey<String>('pb_mode_opening_chip')));
+        await tester.tap(
+          find.byKey(const ValueKey<String>('pb_mode_opening_chip')),
+        );
         await tester.pumpAndSettle();
 
         // Unassigned switch must not exist for Payables, and account selector hidden in Opening mode
@@ -679,7 +714,8 @@ void main() {
         final debtCountBefore = f.controller.state.debts.length;
         final entryCountBefore = f.controller.state.journalEntries.length;
         final postingCountBefore = f.controller.state.postings.length;
-        final allocCountBefore = f.controller.state.settlementAllocations.length;
+        final allocCountBefore =
+            f.controller.state.settlementAllocations.length;
 
         await tester.pumpWidget(
           _wrapWorkspace(f.controller, size: const Size(1024, 820)),
@@ -691,7 +727,9 @@ void main() {
           f.controller.peopleBalancesSummary.grossReceivablesCents,
           20000,
         );
-        await tester.tap(find.byKey(const ValueKey<String>('pb_nav_historical')));
+        await tester.tap(
+          find.byKey(const ValueKey<String>('pb_nav_historical')),
+        );
         await tester.pumpAndSettle();
         expect(find.text('Legacy USD/Unknown Loan'), findsOneWidget);
         expect(find.text('Cash Settle'), findsNothing);
@@ -699,7 +737,9 @@ void main() {
         expect(find.text('Write Off'), findsNothing);
 
         // Assign unassigned receivable by creating a new person inline
-        await tester.tap(find.byKey(const ValueKey<String>('pb_nav_unassigned')));
+        await tester.tap(
+          find.byKey(const ValueKey<String>('pb_nav_unassigned')),
+        );
         await tester.pumpAndSettle();
         expect(find.text('Unassigned coffee split'), findsOneWidget);
 
@@ -723,7 +763,10 @@ void main() {
         expect(f.controller.state.debts.length, debtCountBefore);
         expect(f.controller.state.journalEntries.length, entryCountBefore);
         expect(f.controller.state.postings.length, postingCountBefore);
-        expect(f.controller.state.settlementAllocations.length, allocCountBefore);
+        expect(
+          f.controller.state.settlementAllocations.length,
+          allocCountBefore,
+        );
         expect(find.text('No unassigned receivables'), findsOneWidget);
       },
     );
