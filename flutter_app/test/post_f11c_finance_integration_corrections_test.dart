@@ -61,6 +61,15 @@ typedef _PostF11cFixture = ({
   FinanceController controller,
 });
 
+Future<void> _flushCrossZoneDrift(WidgetTester tester) async {
+  for (var i = 0; i < 6; i++) {
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 5)),
+    );
+    await tester.pumpAndSettle();
+  }
+}
+
 Future<_PostF11cFixture> _createFinanceFixture(
   WidgetTester tester, {
   bool seedUsdAccount = false,
@@ -70,6 +79,8 @@ Future<_PostF11cFixture> _createFinanceFixture(
   final repo = DriftFinanceRepository(db);
   final controller = FinanceController(repository: repo);
   addTearDown(() async {
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
     controller.dispose();
     await tester.runAsync(
       () => db.close().timeout(const Duration(seconds: 10)),
@@ -939,6 +950,7 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(reviewDraftsBtn);
         await tester.pumpAndSettle();
+        await _flushCrossZoneDrift(tester);
         final smsSheet = tester.widget<FinanceSmsDraftsSheet>(
           find.byType(FinanceSmsDraftsSheet),
         );
@@ -1031,8 +1043,11 @@ void main() {
         expect(find.byType(DaywellStatusBanner), findsNothing);
 
         // Item 6: Trigger controller error while in People & Balances -> single FinanceView banner & Dismiss clears it
+        await _flushCrossZoneDrift(tester);
         await tester.runAsync(
-          () => f.controller.deleteAccount('non-existent-account-id'),
+          () => f.controller
+              .deleteAccount('non-existent-account-id')
+              .timeout(const Duration(seconds: 15)),
         );
         await tester.pumpAndSettle();
         expect(find.text('Finance Action Error'), findsOneWidget);
