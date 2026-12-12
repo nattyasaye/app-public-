@@ -1883,6 +1883,31 @@ export function DaywellFinanceModule({
     }
   };
 
+  const handleUpdateDebtMetadata = (payload: {
+    debtId: string;
+    description: string;
+    dueDate?: string;
+  }): { ok: boolean; error?: string } => {
+    const target = debts.find((d) => d.id === payload.debtId);
+    if (!target) return { ok: false, error: 'Debt record not found.' };
+    const cleanDesc = payload.description.trim();
+    if (!cleanDesc) return { ok: false, error: 'Description cannot be blank.' };
+    setDebts((prev) =>
+      prev.map((d) =>
+        d.id === payload.debtId
+          ? {
+              ...d,
+              description: cleanDesc,
+              dueDate: payload.dueDate?.trim() || undefined,
+            }
+          : d
+      )
+    );
+    showToast('Updated debt details. Ledger balances unchanged.');
+    setTimeout(notifyCanonicalSynced, 0);
+    return { ok: true };
+  };
+
   const handleWriteOffDebt = (debtId: string, reason: string) => {
     const target = debts.find((d) => d.id === debtId);
     if (!target || target.outstandingCents <= 0) return;
@@ -2661,14 +2686,22 @@ export function DaywellFinanceModule({
           postings={postings}
           accounts={accounts}
           categories={categories}
+          parties={parties}
           debts={debts}
           allocations={allocations}
+          commitments={commitments}
           commitmentSettlements={commitmentSettlements}
+          smsDrafts={smsDrafts}
           simpleTransactions={simpleTransactions}
           onOpenComposer={openComposer}
           onVoidEntry={handleVoidEntry}
           onRestoreEntry={handleRestoreEntry}
           onRefundExpense={handleExpenseRefund}
+          onOpenPeopleBalances={() => navigateFinanceTab('plan')}
+          onAssignDebtParty={handleAssignDebtParty}
+          onCreateParty={handleCreateParty}
+          onSettleDebt={handleSettleDebt}
+          onUpdateDebtMetadata={handleUpdateDebtMetadata}
           onRequestConfirm={requestConfirm}
           dailyRhythmRecord={dailyRhythmTodayRecord}
           pendingSmsDraftCount={pendingSmsDraftCount}
