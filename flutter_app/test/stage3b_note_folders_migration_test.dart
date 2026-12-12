@@ -38,7 +38,7 @@ void main() {
           (await db.customSelect('PRAGMA user_version').get())
               .single
               .read<int>('user_version'),
-          17,
+          db.schemaVersion,
         );
         expect(
           await db.customSelect('PRAGMA foreign_key_check').get(),
@@ -194,7 +194,7 @@ void main() {
           (await db.customSelect('PRAGMA user_version').get())
               .single
               .read<int>('user_version'),
-          17,
+          db.schemaVersion,
         );
         expect(
           await db.customSelect('PRAGMA foreign_key_check').get(),
