@@ -183,6 +183,8 @@ class UnifiedSplitPortionSummary {
   final DebtStatus? debtStatus;
   final int? debtPrincipalCents;
   final int? debtOutstandingCents;
+  final String? debtDueDate;
+  final String? description;
   final UnifiedTransactionStatus status;
   final bool isCurrentEntry;
 
@@ -208,8 +210,82 @@ class UnifiedSplitPortionSummary {
     this.debtStatus,
     this.debtPrincipalCents,
     this.debtOutstandingCents,
+    this.debtDueDate,
+    this.description,
     required this.status,
     required this.isCurrentEntry,
+  });
+}
+
+enum UnifiedManualSplitAllocationKind { personalExpense, receivable }
+
+class UnifiedManualSplitPortionInspection {
+  final int portionIndex;
+  final int portionNumber;
+  final int totalPortions;
+  final UnifiedManualSplitAllocationKind allocationKind;
+  final String allocationTypeLabel;
+  final String title;
+  final int portionAmountCents;
+  final String? categoryName;
+  final String? personDisplayLabel;
+  final bool isUnassignedReceivable;
+  final DebtStatus? debtStatus;
+  final int? debtPrincipalCents;
+  final int? debtOutstandingCents;
+  final String? debtDueDate;
+  final String? description;
+  final String parentTitle;
+  final String? parentDescription;
+  final String parentOccurrenceDate;
+  final String? parentAccountLabel;
+  final int parentPrincipalCents;
+  final int parentFeeCents;
+  final String? parentFeeCategoryName;
+  final int parentTotalOutflowCents;
+  final UnifiedTransactionStatus parentStatus;
+  final String? currencyCode;
+  final bool isEtb;
+  final bool isMixedCurrency;
+  final bool isVoided;
+  final bool isSuperseded;
+  final bool isLegacyReadOnly;
+  final bool isReadOnly;
+  final bool hasSeparateLedgerEntry;
+
+  const UnifiedManualSplitPortionInspection({
+    required this.portionIndex,
+    required this.portionNumber,
+    required this.totalPortions,
+    required this.allocationKind,
+    required this.allocationTypeLabel,
+    required this.title,
+    required this.portionAmountCents,
+    this.categoryName,
+    this.personDisplayLabel,
+    required this.isUnassignedReceivable,
+    this.debtStatus,
+    this.debtPrincipalCents,
+    this.debtOutstandingCents,
+    this.debtDueDate,
+    this.description,
+    required this.parentTitle,
+    this.parentDescription,
+    required this.parentOccurrenceDate,
+    this.parentAccountLabel,
+    required this.parentPrincipalCents,
+    required this.parentFeeCents,
+    this.parentFeeCategoryName,
+    required this.parentTotalOutflowCents,
+    required this.parentStatus,
+    this.currencyCode,
+    required this.isEtb,
+    required this.isMixedCurrency,
+    required this.isVoided,
+    required this.isSuperseded,
+    required this.isLegacyReadOnly,
+    this.isReadOnly = true,
+    this.hasSeparateLedgerEntry = false,
   });
 }
 
@@ -2030,6 +2106,8 @@ class UnifiedTransactionPresenter {
           idx.categories,
           p.categoryId,
         );
+        final cleanNote =
+            (p.note != null && p.note!.trim().isNotEmpty) ? p.note!.trim() : null;
         portions.add(
           UnifiedSplitPortionSummary(
             portionIndex: pIdx,
@@ -2037,15 +2115,14 @@ class UnifiedTransactionPresenter {
             available: true,
             type: UnifiedTransactionType.expense,
             typeLabel: UnifiedTransactionType.expense.label,
-            title: (p.note != null && p.note!.trim().isNotEmpty)
-                ? p.note!.trim()
-                : (catName ?? 'Personal Expense'),
+            title: cleanNote ?? catName ?? 'Personal Expense',
             principalCents: p.amountCents,
             feeCents: 0,
             totalCents: p.amountCents,
             direction: UnifiedFinancialDirection.outflow,
             categoryId: p.categoryId,
             categoryName: catName,
+            description: cleanNote,
             isUnassignedReceivable: false,
             status: status,
             isCurrentEntry: true,
@@ -2056,6 +2133,12 @@ class UnifiedTransactionPresenter {
       if (activeLinkedDebts.isNotEmpty) {
         for (final d in activeLinkedDebts) {
           final party = d.partyId != null ? idx.partyById[d.partyId!] : null;
+          final cleanDesc = (d.description != null && d.description!.trim().isNotEmpty)
+              ? d.description!.trim()
+              : null;
+          final cleanDueDate = (d.dueDate != null && d.dueDate!.trim().isNotEmpty)
+              ? d.dueDate!.trim()
+              : null;
           portions.add(
             UnifiedSplitPortionSummary(
               portionIndex: pIdx,
@@ -2063,9 +2146,7 @@ class UnifiedTransactionPresenter {
               available: true,
               type: UnifiedTransactionType.lend,
               typeLabel: 'Receivable Portion',
-              title: (d.description != null && d.description!.trim().isNotEmpty)
-                  ? d.description!.trim()
-                  : (party?.name ?? 'Receivable'),
+              title: cleanDesc ?? party?.name ?? 'Receivable',
               principalCents: d.principalCents,
               feeCents: 0,
               totalCents: d.principalCents,
@@ -2077,6 +2158,8 @@ class UnifiedTransactionPresenter {
               debtStatus: d.status,
               debtPrincipalCents: d.principalCents,
               debtOutstandingCents: d.outstandingCents,
+              debtDueDate: cleanDueDate,
+              description: cleanDesc,
               status: status,
               isCurrentEntry: true,
             ),
@@ -2085,6 +2168,8 @@ class UnifiedTransactionPresenter {
         }
       } else {
         for (final p in receivableDebits) {
+          final cleanNote =
+              (p.note != null && p.note!.trim().isNotEmpty) ? p.note!.trim() : null;
           portions.add(
             UnifiedSplitPortionSummary(
               portionIndex: pIdx,
@@ -2092,13 +2177,12 @@ class UnifiedTransactionPresenter {
               available: true,
               type: UnifiedTransactionType.lend,
               typeLabel: 'Receivable Portion',
-              title: (p.note != null && p.note!.trim().isNotEmpty)
-                  ? p.note!.trim()
-                  : 'Receivable',
+              title: cleanNote ?? 'Receivable',
               principalCents: p.amountCents,
               feeCents: 0,
               totalCents: p.amountCents,
               direction: UnifiedFinancialDirection.outflow,
+              description: cleanNote,
               isUnassignedReceivable: true,
               status: status,
               isCurrentEntry: true,
@@ -2951,6 +3035,98 @@ class UnifiedTransactionPresenter {
       settleableDebtIds: settleableDebtIds,
       canEditDebtInfo: editableDebtIds.isNotEmpty,
       editableDebtIds: editableDebtIds,
+    );
+  }
+
+  /// Builds a strict read-only inspection model for a single portion of a manual split
+  /// transaction without creating synthetic entry IDs or independent financial actions.
+  static UnifiedManualSplitPortionInspection? buildManualSplitPortionInspection(
+    UnifiedTransactionViewModel? vm,
+    int? portionIndex,
+  ) {
+    if (vm == null || portionIndex == null) return null;
+    final split = vm.splitGroup;
+    if (split == null || split.kind != UnifiedSplitGroupKind.manualSplit) {
+      return null;
+    }
+    UnifiedSplitPortionSummary? portion;
+    for (final candidate in split.portions) {
+      if (candidate.portionIndex == portionIndex && candidate.available) {
+        portion = candidate;
+        break;
+      }
+    }
+    if (portion == null) return null;
+
+    final isReceivable = portion.type == UnifiedTransactionType.lend;
+    final cleanPortionDesc =
+        (portion.description != null && portion.description!.trim().isNotEmpty)
+            ? portion.description!.trim()
+            : null;
+    final cleanCategoryName =
+        (portion.categoryName != null && portion.categoryName!.trim().isNotEmpty)
+            ? portion.categoryName!.trim()
+            : null;
+    final cleanPartyName =
+        (portion.partyName != null && portion.partyName!.trim().isNotEmpty)
+            ? portion.partyName!.trim()
+            : null;
+    final cleanTitle = portion.title.trim().isNotEmpty
+        ? portion.title.trim()
+        : (isReceivable ? 'Receivable' : 'Personal Expense');
+    final cleanParentDesc = vm.description.trim();
+
+    return UnifiedManualSplitPortionInspection(
+      portionIndex: portion.portionIndex,
+      portionNumber: portion.portionIndex + 1,
+      totalPortions: split.totalPortions,
+      allocationKind: isReceivable
+          ? UnifiedManualSplitAllocationKind.receivable
+          : UnifiedManualSplitAllocationKind.personalExpense,
+      allocationTypeLabel: isReceivable
+          ? 'Receivable allocation'
+          : 'Personal expense allocation',
+      title: cleanTitle,
+      portionAmountCents: portion.principalCents,
+      categoryName: cleanCategoryName,
+      personDisplayLabel: isReceivable
+          ? (cleanPartyName ??
+              (portion.isUnassignedReceivable
+                  ? 'Unassigned (To Identify)'
+                  : 'Not specified'))
+          : null,
+      isUnassignedReceivable: portion.isUnassignedReceivable,
+      debtStatus: portion.debtStatus,
+      debtPrincipalCents: portion.debtPrincipalCents,
+      debtOutstandingCents: portion.debtOutstandingCents,
+      debtDueDate:
+          (portion.debtDueDate != null && portion.debtDueDate!.trim().isNotEmpty)
+              ? portion.debtDueDate!.trim()
+              : null,
+      description: (cleanPortionDesc != null &&
+              cleanPortionDesc != cleanCategoryName &&
+              cleanPortionDesc != cleanPartyName)
+          ? cleanPortionDesc
+          : null,
+      parentTitle: vm.title,
+      parentDescription:
+          (cleanParentDesc.isNotEmpty && cleanParentDesc != vm.title)
+              ? cleanParentDesc
+              : null,
+      parentOccurrenceDate: vm.occurrenceDate,
+      parentAccountLabel:
+          vm.sourceAccountName ?? vm.primaryAccountName ?? vm.accountsDisplayLabel,
+      parentPrincipalCents: vm.principalCents,
+      parentFeeCents: vm.feeCents,
+      parentFeeCategoryName: vm.feeCategoryName,
+      parentTotalOutflowCents: vm.totalOutflowCents,
+      parentStatus: vm.status,
+      currencyCode: vm.currencyCode,
+      isEtb: vm.isEtb,
+      isMixedCurrency: vm.isMixedCurrency,
+      isVoided: vm.isVoided,
+      isSuperseded: vm.isSuperseded,
+      isLegacyReadOnly: vm.isLegacyReadOnly,
     );
   }
 }

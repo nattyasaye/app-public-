@@ -11,6 +11,7 @@ import '../../domain/calendar/calendar_view_helpers.dart';
 import '../../domain/daily_rhythm/daily_rhythm_workflows.dart';
 import '../../domain/finance/double_entry_engine.dart';
 import '../../domain/finance/financial_engine.dart';
+import '../../domain/finance/unified_transaction_presenter.dart';
 import '../../domain/inbox/inbox_models.dart';
 import '../../domain/notes/note_helpers.dart';
 import '../../domain/notes/note_models.dart';
@@ -20,6 +21,7 @@ import '../../domain/tasks/task_summary_engine.dart';
 import '../app_state.dart';
 import '../shell/daywell_shell_routes.dart';
 import '../widgets/daily_rhythm_dashboard_widgets.dart';
+import '../widgets/finance/finance_transaction_detail_sheet.dart';
 import '../widgets/shared_ui_widgets.dart';
 import 'finance/finance_formatters.dart';
 import 'projects/project_detail_screen.dart';
@@ -64,6 +66,7 @@ class _DashboardViewState extends State<DashboardView> {
   Future<void>? _activeRefreshFuture;
   final GlobalKey _dailyRhythmSectionKey = GlobalKey();
   int? _lastHandledDailyRhythmFocusNonce;
+  bool _isFinanceDetailOpen = false;
 
   @override
   void initState() {
@@ -130,6 +133,29 @@ class _DashboardViewState extends State<DashboardView> {
 
   void _goToBackup() {
     widget.onOpenBackup?.call();
+  }
+
+  void _openFinanceTransaction(String entryId) {
+    final handler = widget.onOpenFinanceTransaction;
+    if (handler != null) {
+      handler(entryId);
+      return;
+    }
+    unawaited(_openFallbackTransactionDetail(entryId));
+  }
+
+  Future<void> _openFallbackTransactionDetail(String entryId) async {
+    if (!mounted || _isFinanceDetailOpen) return;
+    _isFinanceDetailOpen = true;
+    try {
+      await FinanceTransactionDetailSheet.show(
+        context,
+        controller: widget.state.financeController,
+        initialEntryId: entryId,
+      );
+    } finally {
+      _isFinanceDetailOpen = false;
+    }
   }
 
   Future<void> _handleRefresh() {
@@ -268,8 +294,7 @@ class _DashboardViewState extends State<DashboardView> {
                               state: widget.state,
                               onOpenFinance: () =>
                                   _goToTab(DaywellTabId.finance),
-                              onOpenTransaction:
-                                  widget.onOpenFinanceTransaction,
+                              onOpenTransaction: _openFinanceTransaction,
                             ),
                             const SizedBox(
                                 height: SharedDesignTokens.spacingLg),
@@ -324,7 +349,7 @@ class _DashboardViewState extends State<DashboardView> {
                   DashboardFinanceSection(
                     state: widget.state,
                     onOpenFinance: () => _goToTab(DaywellTabId.finance),
-                    onOpenTransaction: widget.onOpenFinanceTransaction,
+                    onOpenTransaction: _openFinanceTransaction,
                   ),
                   const SizedBox(height: SharedDesignTokens.spacingLg),
                   DashboardTasksSection(
@@ -1277,76 +1302,122 @@ List<_FinanceActivityPreviewItem> _buildRecentFinanceActivity(
       postingsByEntry.putIfAbsent(p.entryId, () => []).add(p);
     }
 
-    return ledgerEntries.map((entry) {
-      final entryPostings = postingsByEntry[entry.id] ?? const <PostingModel>[];
-      final hasIncome = entryPostings.any(
-        (p) =>
-            p.accountId == SystemControlAccounts.income &&
-            p.direction == PostingDirection.credit,
-      );
-      final hasExpense = entryPostings.any(
-        (p) =>
-            p.accountId == SystemControlAccounts.expense &&
-            p.direction == PostingDirection.debit,
-      );
+    return List<_FinanceActivityPreviewItem>.generate(
+      ledgerEntries.length,
+      (int index) {
+        final entry = ledgerEntries[index];
+        final entryPostings =
+            postingsByEntry[entry.id] ?? const <PostingModel>[];
+        final hasIncome = entryPostings.any(
+          (p) =>
+              p.accountId == SystemControlAccounts.income &&
+              p.direction == PostingDirection.credit,
+        );
+        final hasExpense = entryPostings.any(
+          (p) =>
+              p.accountId == SystemControlAccounts.expense &&
+              p.direction == PostingDirection.debit,
+        );
 
-      final String kind;
-      if (entry.entryType == EntryType.transfer) {
-        kind = 'transfer';
-      } else if (hasIncome && !hasExpense) {
-        kind = 'income';
-      } else {
-        kind = 'expense';
-      }
-
-      String? categoryId;
-      for (final p in entryPostings) {
-        if (p.categoryId != null) {
-          categoryId = p.categoryId;
-          break;
+        String kind;
+        if (entry.entryType == EntryType.transfer) {
+          kind = 'transfer';
+        } else if (hasIncome && !hasExpense) {
+          kind = 'income';
+        } else {
+          kind = 'expense';
         }
-      }
 
-      int amountCents = 0;
-      if (kind == 'transfer') {
-        amountCents = entryPostings
-            .where((p) =>
-                p.direction == PostingDirection.debit &&
-                p.accountId != SystemControlAccounts.expense)
-            .fold<int>(0, (sum, p) => sum + p.amountCents);
-      } else {
-        amountCents = entryPostings
-            .where((p) => p.direction == PostingDirection.debit)
-            .fold<int>(0, (sum, p) => sum + p.amountCents);
-      }
+        String? categoryId;
+        for (final p in entryPostings) {
+          if (p.categoryId != null) {
+            categoryId = p.categoryId;
+            break;
+          }
+        }
 
-      final sign = kind == 'income' ? '+' : (kind == 'transfer' ? '' : '-');
-      final amountText = '$sign${FinancialEngine.formatBirr(amountCents)}';
+        int amountCents = 0;
+        if (kind == 'transfer') {
+          amountCents = entryPostings
+              .where(
+                (p) =>
+                    p.direction == PostingDirection.debit &&
+                    p.accountId != SystemControlAccounts.expense,
+              )
+              .fold<int>(0, (sum, p) => sum + p.amountCents);
+        } else {
+          amountCents = entryPostings
+              .where((p) => p.direction == PostingDirection.debit)
+              .fold<int>(0, (sum, p) => sum + p.amountCents);
+        }
 
-      final title = kind == 'transfer'
-          ? 'Transfer'
-          : (categoryId != null
-              ? (categoryNames[categoryId] ?? entry.description)
-              : entry.description);
-      final parsedDate = SharedDateFormatter.tryParseFlexibleToCalendarDate(
-        entry.occurrenceDate,
-      );
-      final detail = entry.description.trim().isNotEmpty &&
-              entry.description.trim() != title
-          ? entry.description.trim()
-          : (parsedDate != null
-              ? SharedDateFormatter.formatDual(parsedDate, useAmharic: false)
-              : entry.occurrenceDate);
+        var sign = kind == 'income' ? '+' : (kind == 'transfer' ? '' : '-');
+        var amountText = '$sign${FinancialEngine.formatBirr(amountCents)}';
 
-      return _FinanceActivityPreviewItem(
-        entryId: entry.id,
-        title: title,
-        detail: detail,
-        amountCents: amountCents,
-        kind: kind,
-        amountText: amountText,
-      );
-    }).toList(growable: false);
+        // Align the visible preview rows (up to 2) with UnifiedTransactionPresenter
+        // so non-income inflows (borrow, refund, receivable repayments) and
+        // non-cash entries do not show a misleading '-' outflow sign.
+        if (index < 2) {
+          final vm = UnifiedTransactionPresenter.presentEntry(
+            entryId: entry.id,
+            accounts: financeState.accounts,
+            entries: financeState.journalEntries,
+            postings: financeState.postings,
+            categories: financeState.categories,
+            parties: financeState.parties,
+            debts: financeState.debts,
+            allocations: financeState.settlementAllocations,
+            commitments: financeState.commitments,
+            commitmentSettlements: financeState.commitmentSettlements,
+            smsDrafts: financeState.smsDrafts,
+          );
+          if (vm != null) {
+            kind = switch (vm.direction) {
+              UnifiedFinancialDirection.inflow => 'income',
+              UnifiedFinancialDirection.internalTransfer => 'transfer',
+              UnifiedFinancialDirection.nonCash => 'non_cash',
+              UnifiedFinancialDirection.outflow => 'expense',
+            };
+            amountCents = vm.amountCents;
+            sign = switch (vm.direction) {
+              UnifiedFinancialDirection.inflow => '+',
+              UnifiedFinancialDirection.outflow => '-',
+              UnifiedFinancialDirection.internalTransfer ||
+              UnifiedFinancialDirection.nonCash =>
+                '',
+            };
+            amountText = vm.isMixedCurrency
+                ? FinanceTransactionDetailSheet.formatVmSignedAmount(vm)
+                : '$sign${FinancialEngine.formatBirr(amountCents)}';
+          }
+        }
+
+        final title = kind == 'transfer'
+            ? 'Transfer'
+            : (categoryId != null
+                ? (categoryNames[categoryId] ?? entry.description)
+                : entry.description);
+        final parsedDate = SharedDateFormatter.tryParseFlexibleToCalendarDate(
+          entry.occurrenceDate,
+        );
+        final detail = entry.description.trim().isNotEmpty &&
+                entry.description.trim() != title
+            ? entry.description.trim()
+            : (parsedDate != null
+                ? SharedDateFormatter.formatDual(parsedDate, useAmharic: false)
+                : entry.occurrenceDate);
+
+        return _FinanceActivityPreviewItem(
+          entryId: entry.id,
+          title: title,
+          detail: detail,
+          amountCents: amountCents,
+          kind: kind,
+          amountText: amountText,
+        );
+      },
+      growable: false,
+    );
   }
 
   String? resolveVerifiedLegacyEntryId(TransactionModel tx) {
@@ -1432,6 +1503,8 @@ class _FinanceTransactionsPreview extends StatelessWidget {
                         amountColor = semantic.income;
                       case 'transfer':
                         amountColor = semantic.transfer;
+                      case 'non_cash':
+                        amountColor = semantic.textPrimary;
                       default:
                         amountColor = semantic.expense;
                     }

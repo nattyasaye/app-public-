@@ -19,7 +19,6 @@ import 'package:personal_management_app/main.dart';
 import 'package:personal_management_app/ui/app_state.dart';
 import 'package:personal_management_app/ui/screens/dashboard_view.dart';
 import 'package:personal_management_app/ui/screens/finance/finance_accounts_tab.dart';
-import 'package:personal_management_app/ui/screens/finance/finance_navigation.dart';
 import 'package:personal_management_app/ui/screens/finance/finance_transactions_tab.dart';
 import 'package:personal_management_app/ui/screens/finance/people_balances_workspace.dart';
 import 'package:personal_management_app/ui/screens/finance_view.dart';
@@ -142,7 +141,7 @@ void main() {
 
   group('Stage 2D.3 — Dashboard & Account Detail Transaction Navigation', () {
     testWidgets(
-      '1 & 2. Tapping Dashboard recent transactions opens exact FinanceTransactionDetailSheet via MainDaywellScreen, supports sequential & repeated taps, and Back returns cleanly to Dashboard',
+      '1 & 2. Tapping Dashboard recent transactions opens exact FinanceTransactionDetailSheet over Today via MainDaywellScreen, supports sequential & repeated taps, and returns directly to Today',
       (WidgetTester tester) async {
         await tester.binding.setSurfaceSize(const Size(1100, 860));
         addTearDown(() => unawaited(tester.binding.setSurfaceSize(null)));
@@ -207,54 +206,74 @@ void main() {
         await tester.scrollUntilVisible(
           find.text('Morning coffee & pastry'),
           200,
-          scrollable: find.byType(Scrollable).first,
+          scrollable: find
+              .descendant(
+                of: find.byType(DashboardView),
+                matching: find.byType(Scrollable),
+              )
+              .first,
         );
         await _settle(tester);
         expect(find.text('Morning coffee & pastry'), findsOneWidget);
         expect(find.text('Weekly market groceries'), findsOneWidget);
 
-        // Tap first recent activity item -> navigates to Finance > All Transactions and opens exact detail sheet.
+        // Tap first recent activity item -> stays on Today and opens exact detail sheet.
         await tester.tap(find.text('Morning coffee & pastry'));
         await _settle(tester);
-        expect(shellController.currentTab, DaywellTabId.finance);
+        expect(shellController.currentTab, DaywellTabId.today);
+        expect(find.byType(FinanceTransactionsTab), findsNothing);
         expect(find.text('Transaction information'), findsOneWidget);
-        expect(find.text('-185.00 ETB'), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byType(BottomSheet),
+            matching: find.text('-185.00 ETB'),
+          ),
+          findsOneWidget,
+        );
         expect(expense1Id, isNotEmpty);
 
-        // Close detail sheet -> lands cleanly on Finance All Transactions.
-        await tester.tap(find.byTooltip('Close transaction details'));
+        // Close detail sheet -> returns directly to Today Dashboard.
+        await tester.tap(find.byTooltip('Close'));
         await _settle(tester);
         expect(find.text('Transaction information'), findsNothing);
-        expect(find.byType(FinanceTransactionsTab), findsOneWidget);
-
-        // Back from Finance root destination returns to Today Dashboard cleanly.
-        final backFromFinance = await shellController.handleSystemBack();
-        await _settle(tester);
-        expect(backFromFinance, isTrue);
         expect(shellController.currentTab, DaywellTabId.today);
         expect(find.byType(DashboardView), findsOneWidget);
 
-        // Re-tap the SAME transaction again -> must reopen detail cleanly (nonce incremented).
+        // Re-tap the SAME transaction again -> reopens detail cleanly on Today.
         await tester.tap(find.text('Morning coffee & pastry'));
         await _settle(tester);
+        expect(shellController.currentTab, DaywellTabId.today);
         expect(find.text('Transaction information'), findsOneWidget);
-        expect(find.text('-185.00 ETB'), findsOneWidget);
-        await tester.tap(find.byTooltip('Close transaction details'));
+        expect(
+          find.descendant(
+            of: find.byType(BottomSheet),
+            matching: find.text('-185.00 ETB'),
+          ),
+          findsOneWidget,
+        );
+        await tester.binding.handlePopRoute();
         await _settle(tester);
-        await shellController.handleSystemBack();
-        await _settle(tester);
+        expect(find.text('Transaction information'), findsNothing);
+        expect(shellController.currentTab, DaywellTabId.today);
 
         // Tap SECOND recent activity item -> opens exact second entry, not stale first entry.
         await tester.tap(find.text('Weekly market groceries'));
         await _settle(tester);
+        expect(shellController.currentTab, DaywellTabId.today);
         expect(expense2Id, isNot(equals(expense1Id)));
         expect(find.text('Transaction information'), findsOneWidget);
-        expect(find.text('-420.00 ETB'), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byType(BottomSheet),
+            matching: find.text('-420.00 ETB'),
+          ),
+          findsOneWidget,
+        );
       },
     );
 
     testWidgets(
-      '3. Stale dashboard inspect requests do not reopen after switching away from Finance or toggling destinations',
+      '3. Stale dashboard inspect state does not reopen after dismissing detail sheet and switching tabs',
       (WidgetTester tester) async {
         await tester.binding.setSurfaceSize(const Size(1100, 860));
         addTearDown(() => unawaited(tester.binding.setSurfaceSize(null)));
@@ -313,12 +332,13 @@ void main() {
 
         await tester.tap(find.text('Stale guard taxi fare'));
         await _settle(tester);
+        expect(shellController.currentTab, DaywellTabId.today);
         expect(find.text('Transaction information'), findsOneWidget);
 
-        await tester.tap(find.byTooltip('Close transaction details'));
+        await tester.tap(find.byTooltip('Close'));
         await _settle(tester);
 
-        // Switch away to Tasks and then back to Finance -> detail sheet must NOT reopen.
+        // Switch away to Tasks and then to Finance -> detail sheet must NOT reopen.
         shellController.selectTab(DaywellTabId.tasks);
         await _settle(tester);
         shellController.selectTab(DaywellTabId.finance);
@@ -537,10 +557,16 @@ void main() {
         await tester.tap(find.text('Account coffee split'));
         await _settle(tester);
         expect(find.text('Transaction information'), findsOneWidget);
-        expect(find.text('-121.00 ETB'), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byType(BottomSheet).last,
+            matching: find.text('-121.00 ETB'),
+          ),
+          findsOneWidget,
+        );
 
         // Dismiss detail sheet -> returns cleanly to Account Detail.
-        await tester.tap(find.byTooltip('Close transaction details'));
+        await tester.tap(find.byTooltip('Close'));
         await _settle(tester);
         expect(find.text('Transaction information'), findsNothing);
         expect(find.text('Recent Activity'), findsOneWidget);
@@ -618,7 +644,7 @@ void main() {
         expect(find.text('-55.00 ETB'), findsOneWidget);
 
         // Missing entry fallback verification when inspect is requested with unknown ID.
-        await tester.tap(find.byTooltip('Close transaction details'));
+        await tester.tap(find.byTooltip('Close'));
         await _settle(tester);
 
         await tester.pumpWidget(

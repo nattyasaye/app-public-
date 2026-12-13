@@ -17,6 +17,8 @@ import 'ui/screens/calendar_view.dart';
 import 'ui/screens/dashboard_view.dart';
 import 'ui/screens/finance/finance_composer_sheet.dart';
 import 'ui/screens/finance/finance_formatters.dart';
+import 'ui/screens/finance/people_balances_workspace.dart'
+    show PeopleBalancesFocusRequest;
 import 'ui/screens/finance_view.dart';
 import 'ui/screens/more_view.dart';
 import 'ui/screens/notes_view.dart';
@@ -27,6 +29,7 @@ import 'ui/shell/daywell_app_shell.dart';
 import 'ui/shell/daywell_shell_routes.dart';
 import 'ui/shell/daywell_shell_status_view.dart';
 import 'ui/shell/daywell_theme_controller.dart';
+import 'ui/widgets/finance/finance_transaction_detail_sheet.dart';
 import 'ui/widgets/notes/daywell_appflowy_theme.dart';
 import 'ui/widgets/quick_capture_dialog.dart';
 import 'ui/widgets/shared_ui_widgets.dart';
@@ -194,8 +197,9 @@ class _MainDaywellScreenState extends State<MainDaywellScreen>
   int _tasksSubTabNonce = 0;
   ({int tabIndex, int nonce})? _requestedFinanceTab;
   int _financeTabNonce = 0;
-  ({String entryId, int nonce})? _requestedFinanceTransaction;
-  int _financeTransactionNonce = 0;
+  PeopleBalancesFocusRequest? _requestedFinancePeopleFocus;
+  int _financePeopleFocusNonce = 0;
+  bool _isDashboardTransactionDetailOpen = false;
   int? _requestedFinanceVoidedNonce;
   int? _requestedFinanceSmsDraftsNonce;
   int _financeSmsDraftsNonce = 0;
@@ -320,9 +324,9 @@ class _MainDaywellScreenState extends State<MainDaywellScreen>
             (!_lastShellHasSecondary && nextHasSecondary));
     _lastShellTab = nextTab;
     _lastShellHasSecondary = nextHasSecondary;
-    if (leftFinanceTab && _requestedFinanceTransaction != null) {
+    if (leftFinanceTab && _requestedFinancePeopleFocus != null) {
       setState(() {
-        _requestedFinanceTransaction = null;
+        _requestedFinancePeopleFocus = null;
       });
     }
     if (leftNotesTab) {
@@ -576,6 +580,44 @@ class _MainDaywellScreenState extends State<MainDaywellScreen>
     });
   }
 
+  Future<void> _openDashboardTransactionDetail(String entryId) async {
+    if (!mounted || _isDashboardTransactionDetailOpen) return;
+    _isDashboardTransactionDetailOpen = true;
+    try {
+      await FinanceTransactionDetailSheet.show(
+        context,
+        controller: _state.financeController,
+        initialEntryId: entryId,
+        onOpenSmsDrafts: () {
+          if (!mounted) return;
+          setState(() {
+            _requestedFinancePeopleFocus = null;
+            _requestedFinanceTab = (
+              tabIndex: 0,
+              nonce: ++_financeTabNonce,
+            );
+            _requestedFinanceSmsDraftsNonce = ++_financeSmsDraftsNonce;
+          });
+          _shellController.selectTab(DaywellTabId.finance);
+        },
+        onOpenPeopleBalances: ({String? partyId, String? debtId}) {
+          if (!mounted) return;
+          setState(() {
+            _requestedFinanceTab = null;
+            _requestedFinancePeopleFocus = (
+              partyId: partyId,
+              debtId: debtId,
+              nonce: ++_financePeopleFocusNonce,
+            );
+          });
+          _shellController.selectTab(DaywellTabId.finance);
+        },
+      );
+    } finally {
+      _isDashboardTransactionDetailOpen = false;
+    }
+  }
+
   Widget _buildTabPage(DaywellTabId tab) {
     switch (tab) {
       case DaywellTabId.today:
@@ -595,7 +637,7 @@ class _MainDaywellScreenState extends State<MainDaywellScreen>
           },
           onOpenFinanceTab: (int tabIndex) {
             setState(() {
-              _requestedFinanceTransaction = null;
+              _requestedFinancePeopleFocus = null;
               _requestedFinanceTab = (
                 tabIndex: tabIndex,
                 nonce: ++_financeTabNonce,
@@ -604,13 +646,7 @@ class _MainDaywellScreenState extends State<MainDaywellScreen>
             _shellController.selectTab(DaywellTabId.finance);
           },
           onOpenFinanceTransaction: (String entryId) {
-            setState(() {
-              _requestedFinanceTransaction = (
-                entryId: entryId,
-                nonce: ++_financeTransactionNonce,
-              );
-            });
-            _shellController.selectTab(DaywellTabId.finance);
+            unawaited(_openDashboardTransactionDetail(entryId));
           },
           onOpenNote: (String noteId) {
             setState(() {
@@ -723,7 +759,7 @@ class _MainDaywellScreenState extends State<MainDaywellScreen>
           requestedTab: _requestedFinanceTab,
           requestedShowVoidedNonce: _requestedFinanceVoidedNonce,
           requestedSmsDraftsNonce: _requestedFinanceSmsDraftsNonce,
-          requestedTransactionInspect: _requestedFinanceTransaction,
+          requestedPeopleFocus: _requestedFinancePeopleFocus,
           shellController: _shellController,
           onOpenQuickCapture: () => _openQuickCapture(),
           onOpenMore: () => _shellController.openSecondaryRoute(

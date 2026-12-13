@@ -156,8 +156,45 @@ export interface UnifiedSplitPortionSummary {
   debtStatus?: DebtStatus;
   debtPrincipalCents?: number;
   debtOutstandingCents?: number;
+  debtDueDate?: string;
+  description?: string;
   status: UnifiedTransactionStatus;
   isCurrentEntry: boolean;
+}
+
+export interface UnifiedManualSplitPortionInspection {
+  portionIndex: number;
+  portionNumber: number;
+  totalPortions: number;
+  allocationKind: 'personal_expense' | 'receivable';
+  allocationTypeLabel: string;
+  title: string;
+  portionAmountCents: number;
+  categoryName?: string;
+  personDisplayLabel?: string;
+  isUnassignedReceivable: boolean;
+  debtStatus?: DebtStatus;
+  debtPrincipalCents?: number;
+  debtOutstandingCents?: number;
+  debtDueDate?: string;
+  description?: string;
+  parentTitle: string;
+  parentDescription?: string;
+  parentOccurrenceDate: string;
+  parentAccountLabel?: string;
+  parentPrincipalCents: number;
+  parentFeeCents: number;
+  parentFeeCategoryName?: string;
+  parentTotalOutflowCents: number;
+  parentStatus: UnifiedTransactionStatus;
+  currencyCode?: string;
+  isEtb: boolean;
+  isMixedCurrency: boolean;
+  isVoided: boolean;
+  isSuperseded: boolean;
+  isLegacyReadOnly: boolean;
+  isReadOnly: true;
+  hasSeparateLedgerEntry: false;
 }
 
 export interface UnifiedSplitGroupInfo {
@@ -1395,19 +1432,21 @@ function presentEntryWithIndexes(
     let pIdx = 0;
     for (const p of personalDebits) {
       const catName = resolveEffectiveCategoryName(idx.categories, p.categoryId);
+      const cleanNote = p.note?.trim() || undefined;
       portions.push({
         portionIndex: pIdx,
         entryId: entry.id,
         available: true,
         type: 'expense',
         typeLabel: TYPE_LABELS.expense,
-        title: p.note?.trim() || catName || 'Personal Expense',
+        title: cleanNote || catName || 'Personal Expense',
         principalCents: p.amountCents,
         feeCents: 0,
         totalCents: p.amountCents,
         direction: 'outflow',
         categoryId: p.categoryId,
         categoryName: catName,
+        description: cleanNote,
         isUnassignedReceivable: false,
         status,
         isCurrentEntry: true,
@@ -1417,13 +1456,15 @@ function presentEntryWithIndexes(
     if (activeLinkedDebts.length > 0) {
       for (const d of activeLinkedDebts) {
         const party = d.partyId ? idx.partyById.get(d.partyId) : undefined;
+        const cleanDesc = d.description?.trim() || undefined;
+        const cleanDueDate = d.dueDate?.trim() || undefined;
         portions.push({
           portionIndex: pIdx,
           entryId: entry.id,
           available: true,
           type: 'lend',
           typeLabel: 'Receivable Portion',
-          title: d.description?.trim() || party?.name || 'Receivable',
+          title: cleanDesc || party?.name || 'Receivable',
           principalCents: d.principalCents,
           feeCents: 0,
           totalCents: d.principalCents,
@@ -1435,6 +1476,8 @@ function presentEntryWithIndexes(
           debtStatus: d.status,
           debtPrincipalCents: d.principalCents,
           debtOutstandingCents: d.outstandingCents,
+          debtDueDate: cleanDueDate,
+          description: cleanDesc,
           status,
           isCurrentEntry: true,
         });
@@ -1442,17 +1485,19 @@ function presentEntryWithIndexes(
       }
     } else {
       for (const p of receivableDebits) {
+        const cleanNote = p.note?.trim() || undefined;
         portions.push({
           portionIndex: pIdx,
           entryId: entry.id,
           available: true,
           type: 'lend',
           typeLabel: 'Receivable Portion',
-          title: p.note?.trim() || 'Receivable',
+          title: cleanNote || 'Receivable',
           principalCents: p.amountCents,
           feeCents: 0,
           totalCents: p.amountCents,
           direction: 'outflow',
+          description: cleanNote,
           isUnassignedReceivable: true,
           status,
           isCurrentEntry: true,
@@ -2407,4 +2452,75 @@ export function resolveDebtHistories(
     result.set(debt.id, resolveDebtHistoryWithIndexes(debt, idx));
   }
   return result;
+}
+
+/**
+ * Builds a strict read-only inspection model for a single portion of a manual split
+ * transaction without creating synthetic entry IDs or independent financial actions.
+ */
+export function buildManualSplitPortionInspection(
+  vm: UnifiedTransactionViewModel | null | undefined,
+  portionIndex: number | null | undefined
+): UnifiedManualSplitPortionInspection | null {
+  if (!vm || portionIndex === null || portionIndex === undefined) {
+    return null;
+  }
+  const split = vm.splitGroup;
+  if (!split || split.kind !== 'manual_split') {
+    return null;
+  }
+  const portion = split.portions.find((p) => p.portionIndex === portionIndex && p.available);
+  if (!portion) {
+    return null;
+  }
+
+  const isReceivable = portion.type === 'lend';
+  const cleanPortionDesc = portion.description?.trim() || undefined;
+  const cleanTitle = portion.title.trim() || (isReceivable ? 'Receivable' : 'Personal Expense');
+  const cleanParentDesc = vm.description.trim();
+
+  return {
+    portionIndex: portion.portionIndex,
+    portionNumber: portion.portionIndex + 1,
+    totalPortions: split.totalPortions,
+    allocationKind: isReceivable ? 'receivable' : 'personal_expense',
+    allocationTypeLabel: isReceivable ? 'Receivable allocation' : 'Personal expense allocation',
+    title: cleanTitle,
+    portionAmountCents: portion.principalCents,
+    categoryName: portion.categoryName?.trim() || undefined,
+    personDisplayLabel: isReceivable
+      ? portion.partyName?.trim() ||
+        (portion.isUnassignedReceivable ? 'Unassigned (To Identify)' : 'Not specified')
+      : undefined,
+    isUnassignedReceivable: portion.isUnassignedReceivable,
+    debtStatus: portion.debtStatus,
+    debtPrincipalCents: portion.debtPrincipalCents,
+    debtOutstandingCents: portion.debtOutstandingCents,
+    debtDueDate: portion.debtDueDate?.trim() || undefined,
+    description:
+      cleanPortionDesc &&
+      cleanPortionDesc !== portion.categoryName?.trim() &&
+      cleanPortionDesc !== portion.partyName?.trim()
+        ? cleanPortionDesc
+        : undefined,
+    parentTitle: vm.title,
+    parentDescription:
+      cleanParentDesc && cleanParentDesc !== vm.title ? cleanParentDesc : undefined,
+    parentOccurrenceDate: vm.occurrenceDate,
+    parentAccountLabel:
+      vm.sourceAccountName ?? vm.primaryAccountName ?? vm.accountsDisplayLabel,
+    parentPrincipalCents: vm.principalCents,
+    parentFeeCents: vm.feeCents,
+    parentFeeCategoryName: vm.feeCategoryName,
+    parentTotalOutflowCents: vm.totalOutflowCents,
+    parentStatus: vm.status,
+    currencyCode: vm.currencyCode,
+    isEtb: vm.isEtb,
+    isMixedCurrency: vm.isMixedCurrency,
+    isVoided: vm.isVoided,
+    isSuperseded: vm.isSuperseded,
+    isLegacyReadOnly: vm.isLegacyReadOnly,
+    isReadOnly: true,
+    hasSeparateLedgerEntry: false,
+  };
 }

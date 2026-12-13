@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  ArrowLeft,
   ArrowUpRight,
   Ban,
   ChevronRight,
@@ -35,6 +36,7 @@ import { formatBirr } from '../../domain/financialEngine';
 import { CalendarDate } from '../../domain/date';
 import { FinanceSmsDraft } from '../../domain/financeSms';
 import {
+  buildManualSplitPortionInspection,
   presentUnifiedTransactions,
   UnifiedTransactionViewModel,
 } from '../../domain/unifiedTransactionPresenter';
@@ -134,6 +136,7 @@ export interface FinanceTransactionDetailModalProps {
     tone: 'danger' | 'primary',
     onConfirm: () => void
   ) => void;
+  initialInspectManualPortionIndex?: number;
 }
 
 export function FinanceTransactionDetailModal({
@@ -162,10 +165,14 @@ export function FinanceTransactionDetailModal({
   onSettleDebt,
   onUpdateDebtMetadata,
   onRequestConfirm,
+  initialInspectManualPortionIndex,
 }: FinanceTransactionDetailModalProps) {
   const effectiveOpen = isOpen ?? Boolean(entryId);
   const [activeEntryId, setActiveEntryId] = useState<string | null>(entryId);
   const [inspectError, setInspectError] = useState<string | null>(null);
+  const [inspectedManualPortionIndex, setInspectedManualPortionIndex] = useState<number | null>(
+    initialInspectManualPortionIndex ?? null
+  );
 
   // Refund Expense modal state
   const [refundTargetEntry, setRefundTargetEntry] = useState<JournalEntry | null>(null);
@@ -199,6 +206,7 @@ export function FinanceTransactionDetailModal({
   useEffect(() => {
     setActiveEntryId(entryId);
     setInspectError(null);
+    setInspectedManualPortionIndex(initialInspectManualPortionIndex ?? null);
     setRefundTargetEntry(null);
     setRefundError(null);
     setAssignDebtTarget(null);
@@ -207,7 +215,20 @@ export function FinanceTransactionDetailModal({
     setSettleError(null);
     setEditDebtTarget(null);
     setEditDebtError(null);
-  }, [entryId, effectiveOpen]);
+  }, [entryId, effectiveOpen, initialInspectManualPortionIndex]);
+
+  useEffect(() => {
+    if (!effectiveOpen || inspectedManualPortionIndex === null) return;
+    if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.stopPropagation();
+        setInspectedManualPortionIndex(null);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [effectiveOpen, inspectedManualPortionIndex]);
 
   const accountById = useMemo(() => new Map(accounts.map((a) => [a.id, a])), [accounts]);
   const entryById = useMemo(() => new Map(entries.map((e) => [e.id, e])), [entries]);
@@ -291,9 +312,14 @@ export function FinanceTransactionDetailModal({
 
   const inspectVm = activeEntryId ? vmById.get(activeEntryId) ?? null : null;
   const inspectEntry = activeEntryId ? entryById.get(activeEntryId) ?? null : null;
+  const inspectedPortionModel = buildManualSplitPortionInspection(
+    inspectVm,
+    inspectedManualPortionIndex
+  );
 
   const switchToSiblingEntry = (siblingEntryId: string) => {
     setInspectError(null);
+    setInspectedManualPortionIndex(null);
     setActiveEntryId(siblingEntryId);
   };
 
@@ -956,12 +982,22 @@ export function FinanceTransactionDetailModal({
                       </span>
                     </div>
 
+                    {inspectVm.splitGroup.kind === 'manual_split' && (
+                      <div className="text-[11px] text-[var(--dw-text-muted)]">
+                        Tap any portion to inspect its allocation details.
+                      </div>
+                    )}
+
                     <div className="space-y-1.5">
                       {inspectVm.splitGroup.portions.map((portion) => {
-                        const isNavigable =
+                        const isManualSplit = inspectVm.splitGroup?.kind === 'manual_split';
+                        const isManualInspectable = isManualSplit && portion.available;
+                        const isSmsNavigable =
+                          !isManualSplit &&
                           portion.available &&
                           Boolean(portion.entryId) &&
                           !portion.isCurrentEntry;
+                        const isInteractive = isManualInspectable || isSmsNavigable;
                         const labelAmount = formatVmCents(inspectVm, portion.principalCents);
                         const portionSubtitle = [
                           portion.typeLabel,
@@ -975,12 +1011,18 @@ export function FinanceTransactionDetailModal({
                           .filter(Boolean)
                           .join(' · ');
 
-                        if (isNavigable) {
+                        if (isInteractive) {
                           return (
                             <button
-                              key={`${portion.portionIndex}-${portion.entryId}`}
+                              key={`${portion.portionIndex}-${portion.entryId || 'portion'}`}
                               type="button"
-                              onClick={() => switchToSiblingEntry(portion.entryId!)}
+                              onClick={() => {
+                                if (isManualInspectable) {
+                                  setInspectedManualPortionIndex(portion.portionIndex);
+                                } else if (portion.entryId) {
+                                  switchToSiblingEntry(portion.entryId);
+                                }
+                              }}
                               className="min-h-[44px] w-full text-left p-2.5 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-card)] hover:bg-[var(--dw-surface-muted)] flex items-center justify-between gap-2 cursor-pointer transition-colors"
                             >
                               <div className="min-w-0">
@@ -1003,7 +1045,7 @@ export function FinanceTransactionDetailModal({
                           <div
                             key={`${portion.portionIndex}-${portion.entryId || 'unavail'}`}
                             className={`min-h-[44px] p-2.5 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] flex items-center justify-between gap-2 ${
-                              portion.isCurrentEntry
+                              !isManualSplit && portion.isCurrentEntry
                                 ? 'bg-[var(--dw-surface-muted)] border-[var(--dw-primary)]/40'
                                 : 'bg-[var(--dw-card)] opacity-75'
                             }`}
@@ -1022,7 +1064,7 @@ export function FinanceTransactionDetailModal({
                               <span className="font-mono tabular-nums font-semibold text-[var(--dw-text-primary)]">
                                 {labelAmount}
                               </span>
-                              {portion.isCurrentEntry && (
+                              {!isManualSplit && portion.isCurrentEntry && (
                                 <DaywellStatusBadge tone="info" showIcon={false} label="Current" />
                               )}
                               {!portion.available && (
@@ -1613,6 +1655,225 @@ export function FinanceTransactionDetailModal({
               />
             </div>
           </form>
+        </div>
+      )}
+
+      {/* Stage 2E.2: Read-Only Manual Split Portion Inspection Dialog */}
+      {inspectVm && inspectedPortionModel && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Manual split portion ${inspectedPortionModel.portionNumber} of ${inspectedPortionModel.totalPortions}: ${inspectedPortionModel.title}`}
+          className="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-4"
+        >
+          <div className="w-full max-w-md rounded-[var(--dw-radius-lg)] bg-[var(--dw-card)] border border-[var(--dw-border)] p-5 space-y-4 shadow-xl max-h-[90vh] overflow-y-auto">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-1.5 mb-1">
+                  <DaywellStatusBadge
+                    tone="info"
+                    showIcon={false}
+                    label="Manual Split Allocation"
+                  />
+                  <DaywellStatusBadge
+                    tone="neutral"
+                    showIcon={false}
+                    label={inspectedPortionModel.allocationTypeLabel}
+                  />
+                  {inspectedPortionModel.isSuperseded && (
+                    <DaywellStatusBadge tone="neutral" showIcon={false} label="Superseded" />
+                  )}
+                  {!inspectedPortionModel.isSuperseded && inspectedPortionModel.isVoided && (
+                    <DaywellStatusBadge tone="error" showIcon={false} label="Voided" />
+                  )}
+                </div>
+                <h3 className="dw-type-title text-[var(--dw-text-primary)] break-words">
+                  {inspectedPortionModel.title}
+                </h3>
+                <p className="text-xs text-[var(--dw-text-muted)] mt-0.5">
+                  Portion {inspectedPortionModel.portionNumber} of{' '}
+                  {inspectedPortionModel.totalPortions} · Allocation within manual split
+                </p>
+              </div>
+              <DaywellIconButton
+                label="Close portion detail"
+                size="compact"
+                tone="muted"
+                onClick={() => setInspectedManualPortionIndex(null)}
+                icon={<X className="w-4 h-4" />}
+              />
+            </div>
+
+            <div className="p-3.5 rounded-[var(--dw-radius-md)] bg-[var(--dw-surface-subtle)] border border-[var(--dw-border)] flex items-center justify-between gap-3">
+              <div>
+                <div className="text-[11px] uppercase tracking-wider font-semibold text-[var(--dw-text-muted)]">
+                  Allocated amount
+                </div>
+                <div className="text-xs text-[var(--dw-text-secondary)] mt-0.5">
+                  Portion of {formatVmCents(inspectVm, inspectedPortionModel.parentTotalOutflowCents)}{' '}
+                  parent transaction
+                </div>
+              </div>
+              <div
+                className={`text-lg font-bold font-mono tabular-nums ${
+                  inspectedPortionModel.isVoided || inspectedPortionModel.isSuperseded
+                    ? 'text-[var(--dw-text-disabled)] line-through'
+                    : 'text-[var(--dw-on-expense-container)]'
+                }`}
+              >
+                {formatVmCents(inspectVm, inspectedPortionModel.portionAmountCents)}
+              </div>
+            </div>
+
+            <DaywellStatusBanner
+              tone="info"
+              title="Allocation Within Parent Transaction"
+              message={`This ${formatVmCents(
+                inspectVm,
+                inspectedPortionModel.portionAmountCents
+              )} portion is an allocation inside "${
+                inspectedPortionModel.parentTitle
+              }" (${formatVmCents(
+                inspectVm,
+                inspectedPortionModel.parentTotalOutflowCents
+              )} total), not a separate ledger entry. Edits, refunds, settlements, and voids apply on the parent transaction.`}
+            />
+
+            <div className="p-3.5 rounded-[var(--dw-radius-md)] bg-[var(--dw-surface-subtle)] border border-[var(--dw-border)] space-y-2 text-xs">
+              <div className="text-[11px] uppercase tracking-wider font-semibold text-[var(--dw-text-muted)]">
+                Allocation details
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[var(--dw-text-muted)]">Allocation type</span>
+                <span className="font-semibold text-[var(--dw-text-primary)]">
+                  {inspectedPortionModel.allocationTypeLabel}
+                </span>
+              </div>
+
+              {inspectedPortionModel.allocationKind === 'personal_expense' && (
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[var(--dw-text-muted)]">Category</span>
+                  <span className="font-semibold text-[var(--dw-text-primary)]">
+                    {inspectedPortionModel.categoryName || 'Not specified'}
+                  </span>
+                </div>
+              )}
+
+              {inspectedPortionModel.allocationKind === 'receivable' && (
+                <>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[var(--dw-text-muted)]">Person</span>
+                    <span className="font-semibold text-[var(--dw-text-primary)]">
+                      {inspectedPortionModel.personDisplayLabel || 'Unassigned (To Identify)'}
+                    </span>
+                  </div>
+                  {inspectedPortionModel.debtStatus && (
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[var(--dw-text-muted)]">Debt status</span>
+                      <span className="font-semibold text-[var(--dw-text-primary)]">
+                        {inspectedPortionModel.debtStatus === 'written_off'
+                          ? 'Written Off'
+                          : inspectedPortionModel.debtStatus === 'settled'
+                            ? 'Settled'
+                            : inspectedPortionModel.debtStatus === 'voided'
+                              ? 'Voided'
+                              : 'Active'}
+                      </span>
+                    </div>
+                  )}
+                  {inspectedPortionModel.debtOutstandingCents !== undefined && (
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[var(--dw-text-muted)]">Outstanding balance</span>
+                      <span className="font-semibold font-mono tabular-nums text-[var(--dw-text-primary)]">
+                        {formatVmCents(inspectVm, inspectedPortionModel.debtOutstandingCents)}
+                      </span>
+                    </div>
+                  )}
+                  {inspectedPortionModel.debtDueDate && (
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[var(--dw-text-muted)]">Due date</span>
+                      <span className="font-semibold text-[var(--dw-text-primary)]">
+                        {formatDualDateLabel(inspectedPortionModel.debtDueDate)}
+                      </span>
+                    </div>
+                  )}
+                </>
+              )}
+
+              {inspectedPortionModel.description && (
+                <div className="flex items-start justify-between gap-2 pt-1 border-t border-[var(--dw-divider)]">
+                  <span className="text-[var(--dw-text-muted)] shrink-0">Description</span>
+                  <span className="text-[var(--dw-text-primary)] text-right break-words">
+                    {inspectedPortionModel.description}
+                  </span>
+                </div>
+              )}
+            </div>
+
+            <div className="p-3.5 rounded-[var(--dw-radius-md)] bg-[var(--dw-surface-subtle)] border border-[var(--dw-border)] space-y-2 text-xs">
+              <div className="text-[11px] uppercase tracking-wider font-semibold text-[var(--dw-text-muted)]">
+                Parent manual split transaction
+              </div>
+              <div className="flex items-start justify-between gap-2">
+                <span className="text-[var(--dw-text-muted)] shrink-0">Parent transaction</span>
+                <span className="font-semibold text-[var(--dw-text-primary)] text-right break-words">
+                  {inspectedPortionModel.parentTitle}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[var(--dw-text-muted)]">Date</span>
+                <span className="font-semibold text-[var(--dw-text-primary)]">
+                  {formatDualDateLabel(inspectedPortionModel.parentOccurrenceDate)}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[var(--dw-text-muted)]">Parent total</span>
+                <span className="font-semibold font-mono tabular-nums text-[var(--dw-text-primary)]">
+                  {formatVmCents(inspectVm, inspectedPortionModel.parentTotalOutflowCents)}
+                </span>
+              </div>
+              {inspectedPortionModel.parentFeeCents > 0 && !inspectedPortionModel.isMixedCurrency && (
+                <div className="flex items-start justify-between gap-2">
+                  <span className="text-[var(--dw-text-muted)] shrink-0">
+                    Parent transaction fee
+                  </span>
+                  <span className="font-semibold font-mono tabular-nums text-[var(--dw-text-primary)] text-right">
+                    {formatVmCents(inspectVm, inspectedPortionModel.parentFeeCents)}
+                    {inspectedPortionModel.parentFeeCategoryName
+                      ? ` (${inspectedPortionModel.parentFeeCategoryName})`
+                      : ''}
+                    {' · Applied on parent'}
+                  </span>
+                </div>
+              )}
+              {inspectedPortionModel.parentAccountLabel && (
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[var(--dw-text-muted)]">Paid from</span>
+                  <span className="font-semibold text-[var(--dw-text-primary)] text-right">
+                    {inspectedPortionModel.parentAccountLabel}
+                  </span>
+                </div>
+              )}
+              {inspectedPortionModel.parentDescription && (
+                <div className="flex items-start justify-between gap-2 pt-1 border-t border-[var(--dw-divider)]">
+                  <span className="text-[var(--dw-text-muted)] shrink-0">Parent description</span>
+                  <span className="text-[var(--dw-text-secondary)] text-right break-words">
+                    {inspectedPortionModel.parentDescription}
+                  </span>
+                </div>
+              )}
+            </div>
+
+            <div className="flex justify-end pt-2 border-t border-[var(--dw-divider)]">
+              <DaywellButton
+                label="Back to Parent Transaction"
+                variant="outlined"
+                size="compact"
+                leadingIcon={<ArrowLeft className="w-3.5 h-3.5" />}
+                onClick={() => setInspectedManualPortionIndex(null)}
+              />
+            </div>
+          </div>
         </div>
       )}
     </>

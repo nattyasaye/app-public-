@@ -40,6 +40,7 @@ class FinanceView extends StatefulWidget {
   final int? requestedShowVoidedNonce;
   final int? requestedSmsDraftsNonce;
   final ({String entryId, int nonce})? requestedTransactionInspect;
+  final PeopleBalancesFocusRequest? requestedPeopleFocus;
 
   const FinanceView({
     super.key,
@@ -53,6 +54,7 @@ class FinanceView extends StatefulWidget {
     this.requestedShowVoidedNonce,
     this.requestedSmsDraftsNonce,
     this.requestedTransactionInspect,
+    this.requestedPeopleFocus,
   }) : assert(
           state != null || controller != null,
           'Either state or controller must be provided to FinanceView',
@@ -82,6 +84,7 @@ class _FinanceViewState extends State<FinanceView> {
   PeopleBalancesBackHandler? _peopleBackHandler;
   PeopleBalancesFocusRequest? _pendingPeopleFocus;
   int _peopleFocusNonce = 0;
+  int? _lastHandledPeopleFocusNonce;
 
   @override
   void initState() {
@@ -98,6 +101,11 @@ class _FinanceViewState extends State<FinanceView> {
     if (widget.requestedSmsDraftsNonce != null) {
       _lastHandledSmsDraftsNonce = widget.requestedSmsDraftsNonce;
       return FinanceDestination.smsDrafts;
+    }
+    if (widget.requestedPeopleFocus != null) {
+      _lastHandledPeopleFocusNonce = widget.requestedPeopleFocus!.nonce;
+      _pendingPeopleFocus = widget.requestedPeopleFocus;
+      return FinanceDestination.debtsParties;
     }
     if (widget.requestedShowVoidedNonce != null) {
       _lastHandledShowVoidedNonce = widget.requestedShowVoidedNonce;
@@ -218,6 +226,8 @@ class _FinanceViewState extends State<FinanceView> {
     final smsDraftsUpdated = widget.requestedSmsDraftsNonce != null &&
         widget.requestedSmsDraftsNonce != _lastHandledSmsDraftsNonce &&
         widget.requestedSmsDraftsNonce != oldWidget.requestedSmsDraftsNonce;
+    final peopleFocusUpdated = widget.requestedPeopleFocus != null &&
+        widget.requestedPeopleFocus!.nonce != _lastHandledPeopleFocusNonce;
     final showVoidedUpdated = widget.requestedShowVoidedNonce != null &&
         widget.requestedShowVoidedNonce != _lastHandledShowVoidedNonce &&
         widget.requestedShowVoidedNonce != oldWidget.requestedShowVoidedNonce;
@@ -231,6 +241,17 @@ class _FinanceViewState extends State<FinanceView> {
     if (smsDraftsUpdated) {
       _lastHandledSmsDraftsNonce = widget.requestedSmsDraftsNonce;
       _selectDestination(FinanceDestination.smsDrafts, closeDrawer: true);
+    } else if (peopleFocusUpdated) {
+      _lastHandledPeopleFocusNonce = widget.requestedPeopleFocus!.nonce;
+      setState(() {
+        _pendingShowVoidedNonce = null;
+        _pendingTransactionInspect = null;
+        _pendingPeopleFocus = widget.requestedPeopleFocus;
+        _destinationHistory.record(FinanceDestination.debtsParties);
+      });
+      if (_scaffoldKey.currentState?.isDrawerOpen ?? false) {
+        _scaffoldKey.currentState?.closeDrawer();
+      }
     } else if (showVoidedUpdated) {
       _lastHandledShowVoidedNonce = widget.requestedShowVoidedNonce;
       setState(() {

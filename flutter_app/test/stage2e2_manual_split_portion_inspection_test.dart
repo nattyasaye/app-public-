@@ -1,0 +1,426 @@
+import 'package:drift/drift.dart' show Value;
+import 'package:drift/native.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:personal_management_app/application/finance/finance_controller.dart';
+import 'package:personal_management_app/core/date/shared_date.dart';
+import 'package:personal_management_app/core/theme/daywell_theme.dart';
+import 'package:personal_management_app/data/database/app_database.dart';
+import 'package:personal_management_app/data/repositories/finance_repository.dart';
+import 'package:personal_management_app/domain/finance/double_entry_engine.dart';
+import 'package:personal_management_app/domain/finance/finance_models.dart';
+import 'package:personal_management_app/domain/finance/finance_sms_models.dart';
+import 'package:personal_management_app/domain/finance/unified_transaction_presenter.dart';
+import 'package:personal_management_app/ui/screens/finance/finance_transactions_tab.dart';
+
+import 'support/sqlite_test_helper.dart';
+
+Future<({
+  AppDatabase db,
+  DriftFinanceRepository repo,
+  FinanceController controller,
+  PartyModel sara,
+})> _createFixture(WidgetTester tester) async {
+  final result = await tester.runAsync(() async {
+    final db = AppDatabase(NativeDatabase.memory());
+    await db.ensureInitialized();
+    final repo = DriftFinanceRepository(db);
+    final controller = FinanceController(repository: repo);
+    await controller.completeSetup([
+      AccountModel(
+        id: 'acc-cbe',
+        name: 'CBE Main',
+        type: AccountType.asset,
+        subType: AccountSubType.bank,
+        currencyCode: 'ETB',
+        openingBalanceCents: 2500000,
+        openingBalanceDate: '2026-11-01',
+      ),
+      AccountModel(
+        id: 'acc-telebirr',
+        name: 'Telebirr Wallet',
+        type: AccountType.asset,
+        subType: AccountSubType.mobileMoney,
+        currencyCode: 'ETB',
+        openingBalanceCents: 800000,
+        openingBalanceDate: '2026-11-01',
+      ),
+    ]);
+    final sara = await controller.createParty(name: 'Sara Tadesse');
+    return (
+      db: db,
+      repo: repo,
+      controller: controller,
+      sara: sara!,
+    );
+  });
+
+  final fixture = result!;
+  addTearDown(() async {
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+    fixture.controller.dispose();
+    final closeFuture = fixture.db.close();
+    await tester.runAsync(
+      () => closeFuture.timeout(const Duration(seconds: 10)),
+    );
+  });
+  return fixture;
+}
+
+Future<void> _insertMultiAllocationSplit(
+  AppDatabase db, {
+  required String entryId,
+  required String paidAssetAccountId,
+  required List<MultiAllocationSplitItem> allocations,
+  required String occurrenceDate,
+  required String description,
+  int feeCents = 0,
+  String? feeCategoryId,
+  int? stripCategoryForAmountCents,
+}) async {
+  final built = DoubleEntryEngine.buildMultiAllocationSplitExpense(
+    entryId: entryId,
+    expenseAccountId: SystemControlAccounts.expense,
+    receivableAccountId: SystemControlAccounts.receivable,
+    paidAssetAccountId: paidAssetAccountId,
+    allocations: allocations,
+    occurrenceDate: occurrenceDate,
+    description: description,
+    feeCents: feeCents,
+    feeCategoryId: feeCategoryId,
+  );
+  await db.into(db.journalEntriesTable).insert(
+        JournalEntriesTableCompanion.insert(
+          id: built.entry.id,
+          entryType: built.entry.entryType.dbValue,
+          description: built.entry.description,
+          occurrenceDate: built.entry.occurrenceDate,
+          createdAt: built.entry.createdAt,
+        ),
+      );
+  for (final p in built.postings) {
+    final effectiveCategoryId =
+        (stripCategoryForAmountCents != null &&
+                p.amountCents == stripCategoryForAmountCents &&
+                p.accountId == SystemControlAccounts.expense)
+            ? null
+            : p.categoryId;
+    await db.into(db.postingsTable).insert(
+          PostingsTableCompanion.insert(
+            id: p.id,
+            entryId: p.entryId,
+            accountId: p.accountId,
+            amountCents: p.amountCents,
+            direction: p.direction.name,
+            accountMovementDate: p.accountMovementDate,
+            categoryId: Value(effectiveCategoryId),
+            note: Value(p.note),
+          ),
+        );
+  }
+  for (final d in built.debts) {
+    await db.into(db.debtsTable).insert(
+          DebtsTableCompanion.insert(
+            id: d.id,
+            originEntryId: d.originEntryId,
+            partyId: Value(d.partyId),
+            debtType: d.debtType.name,
+            principalCents: d.principalCents,
+            outstandingCents: d.outstandingCents,
+            dueDate: Value(d.dueDate),
+            description: Value(d.description),
+            sourceType: Value(d.sourceType),
+            sourceRef: Value(d.sourceRef),
+            notes: Value(d.notes),
+            currencyCode: Value(d.currencyCode),
+            status: Value(d.status.dbValue),
+            createdAt: d.createdAt,
+            updatedAt: Value(d.updatedAt ?? d.createdAt),
+          ),
+        );
+  }
+}
+
+Widget _wrapTab(Widget child) {
+  return MaterialApp(
+    theme: DaywellTheme.forBrightness(Brightness.light),
+    home: Scaffold(body: child),
+  );
+}
+
+void main() {
+  setUpAll(configureSqliteForHostTests);
+
+  group('Stage 2E.2 — Manual Split Portion Inspection (Flutter)', () {
+    testWidgets(
+      '1-5 & 8-9. inspects personal expense and receivable portions from manual split detail and returns cleanly via button and system back without ledger mutations',
+      (WidgetTester tester) async {
+        final fixture = await _createFixture(tester);
+        await tester.runAsync(() async {
+          await _insertMultiAllocationSplit(
+            fixture.db,
+            entryId: 'je-split-500',
+            paidAssetAccountId: 'acc-cbe',
+            occurrenceDate: '2026-11-12',
+            description: 'Dinner bill with Sara',
+            allocations: [
+              const MultiAllocationSplitItem(
+                treatment: SplitAllocationTreatment.personalExpense,
+                amountCents: 30000,
+                categoryId: 'cat-food',
+                description: 'My dinner plate',
+              ),
+              MultiAllocationSplitItem(
+                treatment: SplitAllocationTreatment.receivable,
+                amountCents: 20000,
+                partyId: fixture.sara.id,
+                description: 'Sara share',
+                dueDate: '2026-11-20',
+              ),
+            ],
+          );
+          await fixture.controller.loadAll();
+        });
+
+        final initialEntryCount = fixture.controller.state.journalEntries.length;
+        final initialPostingCount = fixture.controller.state.postings.length;
+
+        await tester.pumpWidget(
+          _wrapTab(FinanceTransactionsTab(controller: fixture.controller)),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.textContaining('Dinner bill with Sara').first);
+        await tester.pumpAndSettle();
+
+        expect(find.text('Manual split portions (2)'), findsOneWidget);
+        expect(
+          find.text('Tap any portion to inspect its allocation details.'),
+          findsOneWidget,
+        );
+        // Manual split portions must not carry SMS-style "Current" badges
+        expect(find.text('Current'), findsNothing);
+
+        // Minimum 48dp touch target for portion tiles
+        final portion0Size = tester.getSize(
+          find.ancestor(
+            of: find.text('My dinner plate').first,
+            matching: find.byType(InkWell),
+          ),
+        );
+        expect(portion0Size.height, greaterThanOrEqualTo(48));
+
+        // 1) Tap 300 ETB personal expense portion
+        await tester.tap(find.text('My dinner plate').first);
+        await tester.pumpAndSettle();
+
+        expect(find.text('Manual Split Allocation'), findsOneWidget);
+        expect(find.text('Personal expense allocation'), findsWidgets);
+        expect(
+          find.text('Portion 1 of 2 · Allocation within manual split'),
+          findsOneWidget,
+        );
+        expect(find.text('300.00 ETB'), findsOneWidget);
+        expect(
+          find.text('Portion of 500.00 ETB parent transaction'),
+          findsOneWidget,
+        );
+        expect(find.text('Food & Dining'), findsOneWidget);
+        expect(find.text('Dinner bill with Sara'), findsOneWidget);
+        expect(find.text('CBE Main'), findsOneWidget);
+        expect(find.text('Back to Parent Transaction'), findsOneWidget);
+
+        // Return to parent transaction detail via "Back to Parent Transaction"
+        final backBtn = find.text('Back to Parent Transaction');
+        await tester.scrollUntilVisible(
+          backBtn,
+          150,
+          scrollable: find.byType(Scrollable).last,
+        );
+        await tester.tap(backBtn);
+        await tester.pumpAndSettle();
+
+        // Parent detail and its contextual actions remain intact
+        expect(find.text('Manual split portions (2)'), findsOneWidget);
+        expect(find.text('Open in People & Balances'), findsOneWidget);
+        expect(find.text('Settle'), findsOneWidget);
+        expect(find.text('Void Entry'), findsOneWidget);
+
+        // 2) Tap 200 ETB receivable portion
+        await tester.tap(find.text('Sara share').first);
+        await tester.pumpAndSettle();
+
+        expect(find.text('Manual Split Allocation'), findsOneWidget);
+        expect(find.text('Receivable allocation'), findsWidgets);
+        expect(
+          find.text('Portion 2 of 2 · Allocation within manual split'),
+          findsOneWidget,
+        );
+        expect(find.text('200.00 ETB'), findsWidgets);
+        expect(find.text('Sara Tadesse'), findsOneWidget);
+        expect(find.text('Active'), findsOneWidget);
+        expect(find.text('Outstanding balance'), findsOneWidget);
+        expect(find.text('Due date'), findsOneWidget);
+
+        // System Back pops ONLY the portion sheet back to parent detail
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+
+        expect(find.text('Manual Split Allocation'), findsNothing);
+        expect(find.text('Manual split portions (2)'), findsOneWidget);
+        expect(find.text('Void Entry'), findsOneWidget);
+
+        // Zero ledger mutations occurred during inspection
+        expect(fixture.controller.state.journalEntries.length, initialEntryCount);
+        expect(fixture.controller.state.postings.length, initialPostingCount);
+      },
+    );
+
+    testWidgets(
+      '6, 7 & 10. handles incomplete portion fields, parent fee context, non-split entries, and SMS split sibling switching safely',
+      (WidgetTester tester) async {
+        final fixture = await _createFixture(tester);
+        String directEntryId = '';
+        await tester.runAsync(() async {
+          await _insertMultiAllocationSplit(
+            fixture.db,
+            entryId: 'je-split-incomplete',
+            paidAssetAccountId: 'acc-telebirr',
+            occurrenceDate: '2026-11-12',
+            description: 'Market run',
+            feeCents: 100,
+            feeCategoryId: 'cat-fees',
+            stripCategoryForAmountCents: 5000,
+            allocations: const [
+              MultiAllocationSplitItem(
+                treatment: SplitAllocationTreatment.personalExpense,
+                amountCents: 7000,
+                categoryId: 'cat-food',
+                description: 'Groceries',
+              ),
+              MultiAllocationSplitItem(
+                treatment: SplitAllocationTreatment.personalExpense,
+                amountCents: 5000,
+                categoryId: 'cat-food',
+              ),
+              MultiAllocationSplitItem(
+                treatment: SplitAllocationTreatment.receivable,
+                amountCents: 8000,
+              ),
+            ],
+          );
+
+          final direct = await fixture.controller.recordDirectExpense(
+            accountId: 'acc-cbe',
+            categoryId: 'cat-food',
+            amountCents: 15000,
+            date: CalendarDate(year: 2026, month: 11, day: 11),
+            description: 'Solo lunch',
+          );
+          directEntryId = direct!.id;
+
+          const rawSms =
+              'You have transferred ETB 200.00 to Tomoca Coffee (0911000001) on 12/04/2026 14:00:00. '
+              'The service fee is ETB 0.00. Total paid is ETB 200.00. Your transaction number is TB26100SPLIT2E2.';
+          final imported = await fixture.controller.importSmsMessages(
+            rawMessages: [rawSms],
+            providerHint: SmsProvider.telebirr,
+            receivedAtUtc: DateTime.utc(2026, 4, 12, 14, 0),
+          );
+          final draft = imported!.importedDrafts.first;
+          await fixture.controller.approveSmsDraft(
+            draftId: draft.id,
+            finalType: SmsSuggestedTransactionType.expense,
+            accountId: 'acc-telebirr',
+            occurrenceDate: CalendarDate(year: 2026, month: 4, day: 12),
+            description: 'SMS Coffee Split',
+            principalCentsOverride: 20000,
+            feeCentsOverride: 0,
+            splitAllocations: [
+              const SmsSplitAllocationModel(
+                id: 'sp-1',
+                type: SmsSplitAllocationType.personalExpense,
+                amountCents: 12000,
+                categoryId: 'cat-food',
+                description: 'My Coffee',
+              ),
+              SmsSplitAllocationModel(
+                id: 'sp-2',
+                type: SmsSplitAllocationType.receivable,
+                amountCents: 8000,
+                partyId: fixture.sara.id,
+                description: 'Sara Coffee',
+              ),
+            ],
+          );
+          await fixture.controller.loadAll();
+        });
+
+        final state = fixture.controller.state;
+        final directVm = UnifiedTransactionPresenter.presentEntry(
+          entryId: directEntryId,
+          accounts: state.accounts,
+          entries: state.journalEntries,
+          postings: state.postings,
+          categories: state.categories,
+          parties: state.parties,
+          debts: state.debts,
+          smsDrafts: state.smsDrafts,
+        );
+        expect(
+          UnifiedTransactionPresenter.buildManualSplitPortionInspection(
+            directVm,
+            0,
+          ),
+          isNull,
+        );
+
+        await tester.pumpWidget(
+          _wrapTab(FinanceTransactionsTab(controller: fixture.controller)),
+        );
+        await tester.pumpAndSettle();
+
+        // Open manual split with incomplete portions + parent fee
+        await tester.tap(find.textContaining('Market run').first);
+        await tester.pumpAndSettle();
+
+        // Tap expense portion missing category & description ("Personal Expense" fallback title)
+        await tester.tap(find.text('Personal Expense').first);
+        await tester.pumpAndSettle();
+        expect(find.text('Not specified'), findsOneWidget);
+        expect(find.text('50.00 ETB'), findsOneWidget);
+        expect(find.text('Parent transaction fee'), findsOneWidget);
+        expect(
+          find.text('1.00 ETB (Financial Fees) · Applied on parent'),
+          findsOneWidget,
+        );
+
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+
+        // Tap unassigned receivable portion missing person & description ("Receivable" fallback title)
+        await tester.tap(find.text('Receivable').first);
+        await tester.pumpAndSettle();
+        expect(find.text('Unassigned (To Identify)'), findsOneWidget);
+        expect(find.text('80.00 ETB'), findsOneWidget);
+
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        await tester.tap(find.byTooltip('Close'));
+        await tester.pumpAndSettle();
+
+        // SMS split keeps sibling switching & "Current" badge unchanged
+        await tester.tap(find.textContaining('My Coffee').first);
+        await tester.pumpAndSettle();
+        expect(find.text('Split portions (1 of 2)'), findsOneWidget);
+        expect(find.text('Current'), findsOneWidget);
+        await tester.tap(find.text('Sara Coffee').first);
+        await tester.pumpAndSettle();
+        expect(find.text('Split portions (2 of 2)'), findsOneWidget);
+        expect(find.text('Manual Split Allocation'), findsNothing);
+      },
+    );
+  });
+}
