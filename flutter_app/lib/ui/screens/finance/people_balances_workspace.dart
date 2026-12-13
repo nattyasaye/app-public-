@@ -67,6 +67,7 @@ class PeopleBalancesWorkspace extends StatefulWidget {
   final VoidCallback? onBackNavigationStateChanged;
   final bool showControllerErrorBanner;
   final PeopleBalancesFocusRequest? requestedFocus;
+  final VoidCallback? onOpenSmsDrafts;
 
   const PeopleBalancesWorkspace({
     super.key,
@@ -75,6 +76,7 @@ class PeopleBalancesWorkspace extends StatefulWidget {
     this.onBackNavigationStateChanged,
     this.showControllerErrorBanner = true,
     this.requestedFocus,
+    this.onOpenSmsDrafts,
   });
 
   @override
@@ -201,6 +203,7 @@ class _PeopleBalancesWorkspaceState extends State<PeopleBalancesWorkspace> {
           context,
           controller: widget.controller,
           debtId: targetDebtId,
+          onOpenSmsDrafts: widget.onOpenSmsDrafts,
         );
       });
     }
@@ -913,6 +916,7 @@ class _PeopleBalancesWorkspaceState extends State<PeopleBalancesWorkspace> {
                 context,
                 controller: widget.controller,
                 debtId: item.debt.id,
+                onOpenSmsDrafts: widget.onOpenSmsDrafts,
               ),
             ),
             const SizedBox(height: SharedDesignTokens.spacingSm),
@@ -935,6 +939,7 @@ class _PeopleBalancesWorkspaceState extends State<PeopleBalancesWorkspace> {
         context,
         controller: widget.controller,
         debtId: item.debt.id,
+        onOpenSmsDrafts: widget.onOpenSmsDrafts,
       ),
       onAssignPerson: !readOnly &&
               item.debt.isUnassignedReceivable &&
@@ -1114,6 +1119,7 @@ class _PeopleBalancesWorkspaceState extends State<PeopleBalancesWorkspace> {
                         context,
                         controller: widget.controller,
                         debtId: item.debt.id,
+                        onOpenSmsDrafts: widget.onOpenSmsDrafts,
                       ),
                       onCashSettle: (item) =>
                           PeopleBalancesSheets.showCashSettlementSheet(
@@ -1201,6 +1207,7 @@ class _PeopleBalancesWorkspaceState extends State<PeopleBalancesWorkspace> {
                 context,
                 controller: widget.controller,
                 debtId: item.debt.id,
+                onOpenSmsDrafts: widget.onOpenSmsDrafts,
               ),
               onCashSettle: (item) =>
                   PeopleBalancesSheets.showCashSettlementSheet(

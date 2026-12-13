@@ -10,7 +10,9 @@ import '../../../core/shared_foundation.dart';
 import '../../../core/theme/daywell_theme.dart';
 import '../../../domain/finance/finance_contracts.dart';
 import '../../../domain/finance/finance_reconciliation.dart';
+import '../../../domain/finance/unified_transaction_presenter.dart';
 import '../../widgets/finance/finance_shared_widgets.dart';
+import '../../widgets/finance/finance_transaction_detail_sheet.dart';
 import '../../widgets/shared_ui_widgets.dart';
 import 'finance_formatters.dart';
 
@@ -126,22 +128,28 @@ enum FinanceSmsDraftsPresentationMode {
 class FinanceSmsDraftsSheet extends StatefulWidget {
   final FinanceController controller;
   final FinanceSmsDraftsPresentationMode presentationMode;
+  final void Function({String? partyId, String? debtId})? onOpenPeopleBalances;
 
   const FinanceSmsDraftsSheet({
     super.key,
     required this.controller,
     this.presentationMode = FinanceSmsDraftsPresentationMode.modalSheet,
+    this.onOpenPeopleBalances,
   });
 
   static Future<void> show(
     BuildContext context, {
     required FinanceController controller,
+    void Function({String? partyId, String? debtId})? onOpenPeopleBalances,
   }) {
     return showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      builder: (_) => FinanceSmsDraftsSheet(controller: controller),
+      builder: (_) => FinanceSmsDraftsSheet(
+        controller: controller,
+        onOpenPeopleBalances: onOpenPeopleBalances,
+      ),
     );
   }
 
@@ -938,6 +946,23 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
               .toList(growable: false),
         };
 
+        final approvedResolutions = _filter == _SmsDraftFilter.approved &&
+                otherTabDrafts.isNotEmpty
+            ? UnifiedTransactionPresenter.resolveApprovedSmsDrafts(
+                drafts: otherTabDrafts,
+                accounts: state.accounts,
+                entries: state.journalEntries,
+                postings: state.postings,
+                categories: state.categories,
+                parties: state.parties,
+                debts: state.debts,
+                allocations: state.settlementAllocations,
+                commitments: state.commitments,
+                commitmentSettlements: state.commitmentSettlements,
+                smsDrafts: state.smsDrafts,
+              )
+            : const <String, UnifiedApprovedSmsResolution>{};
+
         final inboxHasItems = checkFirstDrafts.isNotEmpty ||
             matchedRes.pairs.isNotEmpty ||
             readyDrafts.isNotEmpty;
@@ -1167,6 +1192,7 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                             spendableAccounts: spendableAccounts,
                             transferableAccounts: transferableAccounts,
                             categories: state.categories,
+                            approvedResolution: approvedResolutions[draft.id],
                           ),
                           const SizedBox(
                             height: SharedDesignTokens.spacingSm,
@@ -3132,6 +3158,7 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
     required List<AccountModel> spendableAccounts,
     required List<AccountModel> transferableAccounts,
     required List<TransactionCategoryModel> categories,
+    UnifiedApprovedSmsResolution? approvedResolution,
   }) {
     final semantic = context.daywellColors;
     final textTheme = Theme.of(context).textTheme;
@@ -3428,19 +3455,261 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                 onPressed: _isBusy ? null : () => _restoreDraft(draft.id),
               ),
             ),
-          ] else if (draft.status == SmsDraftStatus.approved &&
-              draft.allApprovedEntryIds.isNotEmpty) ...[
+          ] else if (draft.status == SmsDraftStatus.approved) ...[
             const Divider(height: SharedDesignTokens.spacingMd),
-            Text(
-              draft.allApprovedEntryIds.length > 1
-                  ? 'Saved ${draft.allApprovedEntryIds.length} ledger entries: ${draft.allApprovedEntryIds.join(', ')}'
-                  : 'Saved ledger entry: ${draft.allApprovedEntryIds.first}',
-              style: textTheme.bodySmall?.copyWith(
-                color: semantic.textSecondary,
-              ),
+            _buildApprovedTransactionsSection(
+              context,
+              draft: draft,
+              resolution: approvedResolution,
             ),
           ],
         ],
+      ),
+    );
+  }
+
+  Future<void> _inspectApprovedEntry(
+    BuildContext context,
+    String entryId,
+  ) {
+    return FinanceTransactionDetailSheet.show(
+      context,
+      controller: widget.controller,
+      initialEntryId: entryId,
+      onOpenPeopleBalances: widget.onOpenPeopleBalances == null
+          ? null
+          : ({partyId, debtId}) {
+              if (mounted &&
+                  widget.presentationMode ==
+                      FinanceSmsDraftsPresentationMode.modalSheet &&
+                  Navigator.of(context).canPop()) {
+                Navigator.of(context).pop();
+              }
+              widget.onOpenPeopleBalances!(
+                partyId: partyId,
+                debtId: debtId,
+              );
+            },
+    );
+  }
+
+  Widget _buildApprovedTransactionsSection(
+    BuildContext context, {
+    required FinanceSmsDraftModel draft,
+    required UnifiedApprovedSmsResolution? resolution,
+  }) {
+    final semantic = context.daywellColors;
+    final textTheme = Theme.of(context).textTheme;
+
+    if (resolution == null || !resolution.hasAnyEntryReference) {
+      return Text(
+        'Saved to ledger — linked transaction reference unavailable.',
+        style: textTheme.bodySmall?.copyWith(
+          color: semantic.textSecondary,
+        ),
+      );
+    }
+
+    if (!resolution.isSplit) {
+      return _buildApprovedPortionTile(
+        context,
+        portion: resolution.portions.single,
+        showSplitIndex: false,
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Expanded(
+              child: Text(
+                'Created ${resolution.portions.length} split transactions',
+                style: textTheme.labelMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
+                  color: semantic.textSecondary,
+                ),
+              ),
+            ),
+            if (resolution.hasMissingEntries)
+              Text(
+                '${resolution.availableCount} of ${resolution.portions.length} available',
+                style: textTheme.labelSmall?.copyWith(
+                  color: semantic.textMuted,
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(height: SharedDesignTokens.spacingXs),
+        for (var i = 0; i < resolution.portions.length; i++) ...[
+          _buildApprovedPortionTile(
+            context,
+            portion: resolution.portions[i],
+            showSplitIndex: true,
+          ),
+          if (i < resolution.portions.length - 1)
+            const SizedBox(height: SharedDesignTokens.spacingXs),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildApprovedPortionTile(
+    BuildContext context, {
+    required UnifiedApprovedSmsPortionResolution portion,
+    required bool showSplitIndex,
+  }) {
+    final semantic = context.daywellColors;
+    final textTheme = Theme.of(context).textTheme;
+    final vm = portion.vm;
+
+    if (!portion.available || vm == null || portion.resolvedEntryId == null) {
+      final fallbackTitle = showSplitIndex
+          ? 'Portion ${portion.portionIndex + 1} unavailable'
+          : 'Transaction unavailable';
+      return Container(
+        constraints: const BoxConstraints(minHeight: 48),
+        padding: const EdgeInsets.symmetric(
+          horizontal: SharedDesignTokens.spacingSm,
+          vertical: SharedDesignTokens.spacingXs,
+        ),
+        decoration: BoxDecoration(
+          color: semantic.surfaceSubtle,
+          borderRadius: BorderRadius.circular(SharedDesignTokens.radiusSm),
+          border: Border.all(color: semantic.border),
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    fallbackTitle,
+                    style: textTheme.bodyMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  Text(
+                    'This approved ledger entry is no longer available.',
+                    style: textTheme.labelSmall?.copyWith(
+                      color: semantic.textMuted,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: SharedDesignTokens.spacingXs),
+            const DaywellStatusBadge(
+              label: 'Unavailable',
+              tone: DaywellStatusTone.info,
+              showIcon: false,
+            ),
+          ],
+        ),
+      );
+    }
+
+    final subtitleParts = <String>[
+      if (showSplitIndex) 'Portion ${portion.portionIndex + 1}',
+      vm.typeLabel,
+      if (vm.categoryName != null) vm.categoryName!,
+      if (vm.counterpartyName != null) vm.counterpartyName!,
+      if (vm.isUnassignedReceivable) 'Unassigned',
+      if (!showSplitIndex && vm.accountsDisplayLabel != null)
+        vm.accountsDisplayLabel!,
+      if (showSplitIndex && vm.feeCents > 0)
+        'Fee ${FinanceTransactionDetailSheet.formatVmCents(vm, vm.feeCents)}',
+    ];
+    final statusBadgeLabel = vm.isVoided
+        ? 'Voided'
+        : (portion.wasCorrected ? 'Edited' : null);
+    final statusBadgeTone =
+        vm.isVoided ? DaywellStatusTone.error : DaywellStatusTone.info;
+
+    return Semantics(
+      button: true,
+      label: 'Inspect ${vm.title}',
+      child: Material(
+        color: semantic.surfaceSubtle,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(SharedDesignTokens.radiusSm),
+          side: BorderSide(color: semantic.border),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () => _inspectApprovedEntry(context, portion.resolvedEntryId!),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 48),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: SharedDesignTokens.spacingSm,
+                vertical: SharedDesignTokens.spacingXs,
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                vm.title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: textTheme.bodyMedium?.copyWith(
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                            if (statusBadgeLabel != null) ...[
+                              const SizedBox(
+                                width: SharedDesignTokens.spacingXs,
+                              ),
+                              DaywellStatusBadge(
+                                label: statusBadgeLabel,
+                                tone: statusBadgeTone,
+                                showIcon: false,
+                              ),
+                            ],
+                          ],
+                        ),
+                        if (subtitleParts.isNotEmpty)
+                          Text(
+                            subtitleParts.join(' · '),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: textTheme.labelSmall?.copyWith(
+                              color: semantic.textMuted,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: SharedDesignTokens.spacingSm),
+                  FinanceAmountText(
+                    text: FinanceTransactionDetailSheet.formatVmSignedAmount(vm),
+                    color: FinanceTransactionDetailSheet.amountColor(
+                      semantic,
+                      vm,
+                    ),
+                    strikethrough: vm.isVoided || vm.isSuperseded,
+                  ),
+                  const SizedBox(width: SharedDesignTokens.spacingXs),
+                  Icon(
+                    Icons.chevron_right,
+                    size: 18,
+                    color: semantic.textMuted,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }

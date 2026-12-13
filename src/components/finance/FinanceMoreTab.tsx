@@ -37,6 +37,7 @@ import {
 } from '../../domain/financeV7Engine';
 import { formatBirr } from '../../domain/financialEngine';
 import { SHARED_DESIGN_TOKENS } from '../../domain/sharedFoundation';
+import { FinanceSmsDraft } from '../../domain/financeSms';
 import { AccountReconciliationSummary } from '../../domain/financeReconciliation';
 import {
   ComposerKind,
@@ -79,6 +80,7 @@ export interface FinanceMoreTabProps {
   budgets: SharedBudget[];
   recurringRules: SharedRecurringRule[];
   simpleTransactions: SimpleTransaction[];
+  smsDrafts?: FinanceSmsDraft[];
   availableLiquidCashCents: number;
   integrityReport: FinanceV7IntegrityReport;
   reconciliationSummaries: AccountReconciliationSummary[];
@@ -97,6 +99,19 @@ export interface FinanceMoreTabProps {
     correctedFromEntryId?: string,
     prefill?: Omit<FinanceComposerPrefill, 'nonce' | 'kind' | 'correctedFromEntryId'>
   ) => void;
+  onVoidEntry?: (entryId: string, reason: string) => { ok: boolean; error?: string } | void;
+  onRestoreEntry?: (entryId: string) => { ok: boolean; error?: string } | void;
+  onRefundExpense?: (payload: {
+    originalEntryId: string;
+    refundAccountId: string;
+    refundCents: number;
+    refundDateIso: string;
+  }) => { ok: boolean; error?: string };
+  onUpdateDebtMetadata?: (payload: {
+    debtId: string;
+    description: string;
+    dueDate?: string;
+  }) => { ok: boolean; error?: string };
   onSettleDebt: (payload: {
     debtId: string;
     accountId: string;
@@ -167,6 +182,7 @@ export function FinanceMoreTab({
   savingsGoals,
   budgets,
   recurringRules,
+  smsDrafts = [],
   simpleTransactions,
   availableLiquidCashCents,
   integrityReport,
@@ -177,12 +193,16 @@ export function FinanceMoreTab({
   onVoidCommitmentSettlement,
   onMarkLegacyUnpaid,
   onOpenComposer,
+  onVoidEntry,
+  onRestoreEntry,
+  onRefundExpense,
   onSettleDebt,
   onWriteOffDebt,
   onVoidDebtWriteOff,
   onVoidDebtOrigin,
   onAssignDebtParty,
   onCreateParty,
+  onUpdateDebtMetadata,
   onAddSavingsGoal,
   onFundSavingsGoal,
   onReleaseAndArchiveGoal,
@@ -478,19 +498,26 @@ export function FinanceMoreTab({
               savingsGoals={savingsGoals}
               budgets={budgets}
               recurringRules={recurringRules}
+              smsDrafts={smsDrafts}
+              simpleTransactions={simpleTransactions}
               availableLiquidCashCents={availableLiquidCashCents}
               onAddCommitment={onAddCommitment}
               onLinkCommitmentAccount={onLinkCommitmentAccount}
               onRecordCommitmentSettlement={onRecordCommitmentSettlement}
               onVoidCommitmentSettlement={onVoidCommitmentSettlement}
               onMarkLegacyUnpaid={onMarkLegacyUnpaid}
-              onOpenComposer={(kind) => onOpenComposer(kind)}
+              onOpenComposer={onOpenComposer}
+              onVoidEntry={onVoidEntry}
+              onRestoreEntry={onRestoreEntry}
+              onRefundExpense={onRefundExpense}
               onSettleDebt={onSettleDebt}
               onWriteOffDebt={onWriteOffDebt}
               onVoidDebtWriteOff={onVoidDebtWriteOff}
               onVoidDebtOrigin={onVoidDebtOrigin}
               onAssignDebtParty={onAssignDebtParty}
               onCreateParty={onCreateParty}
+              onUpdateDebtMetadata={onUpdateDebtMetadata}
+              onOpenSmsDrafts={onOpenSmsDrafts}
               onAddSavingsGoal={onAddSavingsGoal}
               onFundSavingsGoal={onFundSavingsGoal}
               onReleaseAndArchiveGoal={onReleaseAndArchiveGoal}

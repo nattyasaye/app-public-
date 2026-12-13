@@ -1,0 +1,499 @@
+import 'dart:async' show unawaited;
+import 'dart:convert';
+
+import 'package:drift/drift.dart' show Value;
+import 'package:drift/native.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:personal_management_app/application/finance/finance_controller.dart';
+import 'package:personal_management_app/core/date/shared_date.dart';
+import 'package:personal_management_app/core/theme/daywell_theme.dart';
+import 'package:personal_management_app/data/database/app_database.dart';
+import 'package:personal_management_app/data/repositories/finance_repository.dart';
+import 'package:personal_management_app/domain/finance/double_entry_engine.dart';
+import 'package:personal_management_app/domain/finance/finance_models.dart';
+import 'package:personal_management_app/domain/finance/finance_sms_models.dart';
+import 'package:personal_management_app/domain/finance/unified_transaction_presenter.dart';
+import 'package:personal_management_app/ui/screens/finance/finance_sms_drafts_sheet.dart';
+import 'package:personal_management_app/ui/widgets/finance/finance_transaction_detail_sheet.dart';
+
+import 'support/sqlite_test_helper.dart';
+
+Future<({
+  AppDatabase db,
+  DriftFinanceRepository repo,
+  FinanceController controller,
+  PartyModel sara,
+})> _createFixture(WidgetTester tester) async {
+  final result = await tester.runAsync(() async {
+    final db = AppDatabase(NativeDatabase.memory());
+    await db.ensureInitialized();
+    final repo = DriftFinanceRepository(db);
+    final controller = FinanceController(repository: repo);
+    await controller.completeSetup([
+      AccountModel(
+        id: 'acc-cbe',
+        name: 'CBE Main',
+        type: AccountType.asset,
+        subType: AccountSubType.bank,
+        currencyCode: 'ETB',
+        openingBalanceCents: 2500000,
+        openingBalanceDate: '2026-11-01',
+      ),
+      AccountModel(
+        id: 'acc-telebirr',
+        name: 'Telebirr Wallet',
+        type: AccountType.asset,
+        subType: AccountSubType.mobileMoney,
+        currencyCode: 'ETB',
+        openingBalanceCents: 800000,
+        openingBalanceDate: '2026-11-01',
+      ),
+    ]);
+    final sara = await controller.createParty(name: 'Sara Tadesse');
+    return (
+      db: db,
+      repo: repo,
+      controller: controller,
+      sara: sara!,
+    );
+  });
+
+  final fixture = result!;
+  addTearDown(() async {
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+    fixture.controller.dispose();
+    await tester.runAsync(
+      () => fixture.db.close().timeout(const Duration(seconds: 10)),
+    );
+  });
+  return fixture;
+}
+
+void main() {
+  setUpAll(configureSqliteForHostTests);
+
+  group('Stage 2D.4 — Flutter SMS Approved Records & Split-Transaction Navigation', () {
+    testWidgets(
+      '1, 2, 6 & 7. Approved single and multi-portion split SMS drafts resolve SmsDraftsTable.approvedEntryId + device_sms_draft_review_edits_json, open exact FinanceTransactionDetailSheet sequentially, and Close returns to SMS Approved',
+      (WidgetTester tester) async {
+        final fixture = await _createFixture(tester);
+        late String singleEntryId;
+        late String splitPortion1Id;
+        late String splitPortion2Id;
+
+        await tester.runAsync(() async {
+          const singleSms =
+              'You have transferred ETB 150.00 to Bole Bakery (0911000099) on 12/11/2026 09:00:00. '
+              'Your transaction number is TB2D4SINGLE.';
+          const splitSms =
+              'You have transferred ETB 200.00 to Tomoca Coffee (0911000001) on 12/11/2026 14:00:00. '
+              'The service fee is ETB 1.00. Total paid is ETB 201.00. Your transaction number is TB2D4SPLIT.';
+
+          final imported = await fixture.controller.importSmsMessages(
+            rawMessages: [singleSms, splitSms],
+            providerHint: SmsProvider.telebirr,
+            receivedAtUtc: DateTime.utc(2026, 11, 12, 14, 0),
+          );
+          final drafts = imported!.importedDrafts;
+          final singleDraft = drafts.firstWhere(
+            (d) => d.rawSmsText.contains('TB2D4SINGLE'),
+          );
+          final splitDraft = drafts.firstWhere(
+            (d) => d.rawSmsText.contains('TB2D4SPLIT'),
+          );
+
+          final singleEntry = await fixture.controller.approveSmsDraft(
+            draftId: singleDraft.id,
+            finalType: SmsSuggestedTransactionType.expense,
+            accountId: 'acc-telebirr',
+            categoryId: 'cat-food',
+            occurrenceDate: CalendarDate(year: 2026, month: 11, day: 12),
+            description: 'Bole Bakery breakfast',
+          );
+          singleEntryId = singleEntry!.id;
+
+          await fixture.controller.approveSmsDraft(
+            draftId: splitDraft.id,
+            finalType: SmsSuggestedTransactionType.expense,
+            accountId: 'acc-telebirr',
+            occurrenceDate: CalendarDate(year: 2026, month: 11, day: 12),
+            description: 'Tomoca split',
+            principalCentsOverride: 20000,
+            feeCentsOverride: 100,
+            splitAllocations: [
+              const SmsSplitAllocationModel(
+                id: 'sp-1',
+                type: SmsSplitAllocationType.personalExpense,
+                amountCents: 12100,
+                categoryId: 'cat-food',
+                description: 'My Tomoca coffee',
+                feeAssigned: true,
+              ),
+              SmsSplitAllocationModel(
+                id: 'sp-2',
+                type: SmsSplitAllocationType.receivable,
+                amountCents: 8000,
+                partyId: fixture.sara.id,
+                description: 'Sara Tomoca coffee',
+              ),
+            ],
+          );
+
+          // Verify existing SmsDraftsTable + device_sms_draft_review_edits_json mapping
+          final splitRow = await (fixture.db.select(fixture.db.smsDraftsTable)
+                ..where((t) => t.id.equals(splitDraft.id)))
+              .getSingle();
+          final reviewSetting = await (fixture.db.select(fixture.db.appSettings)
+                ..where(
+                  (t) => t.key.equals(
+                    DriftFinanceRepository.deviceSmsDraftReviewEditsKey,
+                  ),
+                ))
+              .getSingle();
+          final decodedReview =
+              jsonDecode(reviewSetting.value) as Map<String, dynamic>;
+          final draftEdits =
+              decodedReview[splitDraft.id] as Map<String, dynamic>;
+          final storedIds = (jsonDecode(
+            draftEdits['approvedEntryIdsJson'] as String,
+          ) as List<dynamic>)
+              .cast<String>();
+
+          expect(splitRow.approvedEntryId, isNotNull);
+          expect(storedIds.length, 2);
+          expect(storedIds.first, splitRow.approvedEntryId);
+
+          final loadedSplit = fixture.controller.state.smsDrafts
+              .firstWhere((d) => d.id == splitDraft.id);
+          expect(loadedSplit.allApprovedEntryIds, equals(storedIds));
+          splitPortion1Id = storedIds[0];
+          splitPortion2Id = storedIds[1];
+
+          // Confirm existing split accounting & fee assignment invariant stayed untouched
+          final p1FeePosting = fixture.controller.state.postings.where(
+            (p) =>
+                p.entryId == splitPortion1Id &&
+                p.direction == 'debit' &&
+                p.amountCents == 100,
+          );
+          expect(p1FeePosting.length, 1);
+          final p2Debt = fixture.controller.state.debts.firstWhere(
+            (d) => d.originEntryId == splitPortion2Id,
+          );
+          expect(p2Debt.principalCents, 8000);
+        });
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: DaywellTheme.forBrightness(Brightness.light),
+            home: Scaffold(
+              body: FinanceSmsDraftsSheet(
+                controller: fixture.controller,
+                presentationMode: FinanceSmsDraftsPresentationMode.embedded,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Switch to Approved tab
+        await tester.tap(find.text('Approved (2)'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Created 2 split transactions'), findsOneWidget);
+        expect(find.text('Bole Bakery breakfast'), findsWidgets);
+        expect(find.text('My Tomoca coffee'), findsWidgets);
+        expect(find.text('Sara Tomoca coffee'), findsWidgets);
+        // Raw internal IDs must never appear in the calm Approved cards
+        expect(find.textContaining(singleEntryId), findsNothing);
+        expect(find.textContaining(splitPortion1Id), findsNothing);
+        expect(find.textContaining(splitPortion2Id), findsNothing);
+        expect(find.textContaining('device_sms_draft_review_edits_json'), findsNothing);
+
+        // 1. Open single approved SMS -> verify detail + SMS context, then Close -> back on SMS Approved
+        final singleTile = find.ancestor(
+          of: find.text('Bole Bakery breakfast'),
+          matching: find.byType(InkWell),
+        );
+        await tester.scrollUntilVisible(
+          singleTile,
+          150,
+          scrollable: find.byType(Scrollable).last,
+        );
+        await tester.tap(singleTile);
+        await tester.pumpAndSettle();
+        expect(find.text('Transaction information'), findsOneWidget);
+        expect(find.text('Original payment & split context'), findsOneWidget);
+        expect(find.text('-150.00 ETB'), findsOneWidget);
+
+        await tester.tap(find.byTooltip('Close'));
+        await tester.pumpAndSettle();
+        expect(find.text('Transaction information'), findsNothing);
+        expect(find.text('Created 2 split transactions'), findsOneWidget);
+
+        // 2 & 6. Sequentially open Split Portion 1 then Split Portion 2
+        final p1Tile = find.ancestor(
+          of: find.text('My Tomoca coffee'),
+          matching: find.byType(InkWell),
+        );
+        await tester.scrollUntilVisible(
+          p1Tile,
+          150,
+          scrollable: find.byType(Scrollable).last,
+        );
+        await tester.tap(p1Tile);
+        await tester.pumpAndSettle();
+        expect(find.text('-121.00 ETB'), findsOneWidget);
+        expect(find.text('Original payment & split context'), findsOneWidget);
+
+        await tester.tap(find.byTooltip('Close'));
+        await tester.pumpAndSettle();
+        expect(find.text('Transaction information'), findsNothing);
+
+        final p2Tile = find.ancestor(
+          of: find.text('Sara Tomoca coffee'),
+          matching: find.byType(InkWell),
+        );
+        await tester.scrollUntilVisible(
+          p2Tile,
+          150,
+          scrollable: find.byType(Scrollable).last,
+        );
+        await tester.tap(p2Tile);
+        await tester.pumpAndSettle();
+        expect(find.text('-80.00 ETB'), findsOneWidget);
+        expect(find.text('Original payment & split context'), findsOneWidget);
+        expect(find.text('Sara Tadesse'), findsWidgets);
+
+        // Dismiss -> back cleanly on SMS Approved
+        await tester.tap(find.byTooltip('Close'));
+        await tester.pumpAndSettle();
+        expect(find.text('Transaction information'), findsNothing);
+        expect(find.text('Created 2 split transactions'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      '3, 4, 5 & 8. Corrected entries resolve via lineage, missing/stale and empty references produce safe fallbacks, and modalSheet mode returns cleanly',
+      (WidgetTester tester) async {
+        final fixture = await _createFixture(tester);
+        late String originalSingleId;
+        late String replacementSingleId;
+
+        await tester.runAsync(() async {
+          const msgA =
+              'You have transferred ETB 90.00 to Cafe One (0911000011) on 12/11/2026 09:00:00. '
+              'Your transaction number is TB2D4CORR.';
+          const msgMissing =
+              'You have transferred ETB 70.00 to Missing Vendor (0911000012) on 12/11/2026 10:00:00. '
+              'Your transaction number is TB2D4MISS.';
+          const msgEmptyRef =
+              'You have transferred ETB 60.00 to Empty Ref Shop (0911000013) on 12/11/2026 11:00:00. '
+              'Your transaction number is TB2D4EMPTY.';
+          const msgInbox =
+              'You have transferred ETB 45.00 to Coffee Shop (0911000014) on 12/11/2026 12:00:00. '
+              'Your transaction number is TB2D4INBOX.';
+
+          final imported = await fixture.controller.importSmsMessages(
+            rawMessages: [msgA, msgMissing, msgEmptyRef, msgInbox],
+            providerHint: SmsProvider.telebirr,
+            receivedAtUtc: DateTime.utc(2026, 11, 12, 12, 0),
+          );
+          final drafts = imported!.importedDrafts;
+          final draftCorr = drafts.firstWhere(
+            (d) => d.rawSmsText.contains('TB2D4CORR'),
+          );
+          final draftMissing = drafts.firstWhere(
+            (d) => d.rawSmsText.contains('TB2D4MISS'),
+          );
+          final draftEmpty = drafts.firstWhere(
+            (d) => d.rawSmsText.contains('TB2D4EMPTY'),
+          );
+
+          final orig = await fixture.controller.approveSmsDraft(
+            draftId: draftCorr.id,
+            finalType: SmsSuggestedTransactionType.expense,
+            accountId: 'acc-telebirr',
+            categoryId: 'cat-food',
+            occurrenceDate: CalendarDate(year: 2026, month: 11, day: 12),
+            description: 'Original cafe expense',
+          );
+          originalSingleId = orig!.id;
+
+          final replacementBuilt = DoubleEntryEngine.buildDirectExpense(
+            entryId: 'je-sms-corr-replacement',
+            paidAccountId: 'acc-telebirr',
+            categoryId: 'cat-transport',
+            amountCents: 9500,
+            date: '2026-11-12',
+            description: 'Corrected taxi ride',
+          );
+          final replacement = await fixture.controller.correctJournalEntry(
+            originalEntryId: originalSingleId,
+            replacementEntry: replacementBuilt['entry'] as JournalEntryModel,
+            replacementPostings:
+                replacementBuilt['postings'] as List<PostingModel>,
+            correctionReason: 'Updated merchant & category',
+          );
+          replacementSingleId = replacement!.id;
+
+          final missEntry = await fixture.controller.approveSmsDraft(
+            draftId: draftMissing.id,
+            finalType: SmsSuggestedTransactionType.expense,
+            accountId: 'acc-telebirr',
+            categoryId: 'cat-food',
+            occurrenceDate: CalendarDate(year: 2026, month: 11, day: 12),
+            description: 'Deleted expense',
+          );
+          await (fixture.db.delete(fixture.db.postingsTable)
+                ..where((t) => t.entryId.equals(missEntry!.id)))
+              .go();
+          await (fixture.db.delete(fixture.db.journalEntriesTable)
+                ..where((t) => t.id.equals(missEntry!.id)))
+              .go();
+
+          await fixture.controller.approveSmsDraft(
+            draftId: draftEmpty.id,
+            finalType: SmsSuggestedTransactionType.expense,
+            accountId: 'acc-telebirr',
+            categoryId: 'cat-food',
+            occurrenceDate: CalendarDate(year: 2026, month: 11, day: 12),
+            description: 'Orphaned approved draft',
+          );
+          await (fixture.db.update(fixture.db.smsDraftsTable)
+                ..where((t) => t.id.equals(draftEmpty.id)))
+              .write(const SmsDraftsTableCompanion(approvedEntryId: Value(null)));
+
+          await fixture.controller.loadAll();
+        });
+
+        // Verify domain lineage resolver directly
+        final resolvedList = UnifiedTransactionPresenter.resolveApprovedSmsDrafts(
+          drafts: fixture.controller.state.smsDrafts,
+          accounts: fixture.controller.state.accounts,
+          entries: fixture.controller.state.journalEntries,
+          postings: fixture.controller.state.postings,
+          categories: fixture.controller.state.categories,
+          parties: fixture.controller.state.parties,
+          debts: fixture.controller.state.debts,
+          allocations: fixture.controller.state.settlementAllocations,
+          commitments: fixture.controller.state.commitments,
+          commitmentSettlements: fixture.controller.state.commitmentSettlements,
+        );
+        final corrResolved = resolvedList.values.firstWhere(
+          (r) =>
+              r.portions.isNotEmpty &&
+              r.portions.first.originalEntryId == originalSingleId,
+        );
+        expect(corrResolved.portions.first.resolvedEntryId, replacementSingleId);
+        expect(corrResolved.portions.first.wasCorrected, isTrue);
+
+        // Render via modalSheet mode to verify modal close/back returns to SMS Approved
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: DaywellTheme.forBrightness(Brightness.light),
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => Center(
+                  child: ElevatedButton(
+                    onPressed: () => unawaited(
+                      FinanceSmsDraftsSheet.show(
+                        context,
+                        controller: fixture.controller,
+                      ),
+                    ),
+                    child: const Text('Launch SMS Drafts'),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // 8. Verify remaining Inbox draft can still be approved cleanly
+        await tester.tap(find.text('Launch SMS Drafts'));
+        await tester.pumpAndSettle();
+        expect(find.text('Inbox (1)'), findsOneWidget);
+        expect(find.text('Approved (3)'), findsOneWidget);
+
+        // Switch to Approved (3) inside modalSheet
+        await tester.tap(find.text('Approved (3)'));
+        await tester.pumpAndSettle();
+
+        // 3. Corrected entry row renders replacement title & 'Edited' badge and opens detail with SMS context
+        final corrTile = find.ancestor(
+          of: find.text('Corrected taxi ride'),
+          matching: find.byType(InkWell),
+        );
+        await tester.scrollUntilVisible(
+          corrTile,
+          150,
+          scrollable: find.byType(Scrollable).last,
+        );
+        expect(find.text('Corrected taxi ride'), findsOneWidget);
+        expect(find.text('Edited'), findsOneWidget);
+
+        // 4. Stale/missing entry renders safe non-navigable fallback
+        await tester.scrollUntilVisible(
+          find.text('Transaction unavailable'),
+          150,
+          scrollable: find.byType(Scrollable).last,
+        );
+        expect(find.text('Transaction unavailable'), findsOneWidget);
+        expect(
+          find.text('This approved ledger entry is no longer available.'),
+          findsOneWidget,
+        );
+
+        // 5. Empty approved references render calm non-navigable text
+        await tester.scrollUntilVisible(
+          find.text('Saved to ledger — linked transaction reference unavailable.'),
+          150,
+          scrollable: find.byType(Scrollable).last,
+        );
+        expect(
+          find.text('Saved to ledger — linked transaction reference unavailable.'),
+          findsOneWidget,
+        );
+
+        // Tap Corrected taxi ride -> opens detail modal over modalSheet, preserves SMS context, Close returns to Approved
+        await tester.scrollUntilVisible(
+          corrTile,
+          -150,
+          scrollable: find.byType(Scrollable).last,
+        );
+        await tester.tap(corrTile);
+        await tester.pumpAndSettle();
+        expect(find.text('Transaction information'), findsOneWidget);
+        expect(find.text('-95.00 ETB'), findsOneWidget);
+        expect(find.text('Original payment & split context'), findsOneWidget);
+
+        await tester.tap(find.byTooltip('Close'));
+        await tester.pumpAndSettle();
+        expect(find.text('Transaction information'), findsNothing);
+        expect(find.text('Corrected taxi ride'), findsOneWidget);
+
+        // Close FinanceSmsDraftsSheet itself -> back to caller
+        await tester.tap(find.byTooltip('Close SMS drafts'));
+        await tester.pumpAndSettle();
+        expect(find.byType(FinanceSmsDraftsSheet), findsNothing);
+
+        // Verify Inbox approval flow still works normally
+        await tester.tap(find.text('Launch SMS Drafts'));
+        await tester.pumpAndSettle();
+        await tester.scrollUntilVisible(
+          find.text('Approve'),
+          150,
+          scrollable: find.byType(Scrollable).last,
+        );
+        await tester.tap(find.text('Approve'));
+        await tester.pumpAndSettle();
+        expect(find.text('Approved (4)'), findsOneWidget);
+      },
+    );
+  });
+}

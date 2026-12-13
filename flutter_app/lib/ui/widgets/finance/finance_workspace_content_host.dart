@@ -120,6 +120,7 @@ class FinanceWorkspaceContentHost extends StatelessWidget {
           key: key,
           controller: controller,
           presentationMode: FinanceSmsDraftsPresentationMode.embedded,
+          onOpenPeopleBalances: _handleOpenPeopleBalances,
         ),
       FinanceDestination.accounts => FinanceAccountsTab(
           key: key,
@@ -174,6 +175,8 @@ class FinanceWorkspaceContentHost extends StatelessWidget {
           onRegisterBackHandler: onRegisterPeopleBackHandler,
           onBackNavigationStateChanged: onPeopleBackNavigationStateChanged,
           requestedFocus: requestedPeopleFocus,
+          onOpenSmsDrafts: () =>
+              onSelectDestination(FinanceDestination.smsDrafts),
         ),
       FinanceDestination.balanceCheck => FinanceMoreTab(
           key: key,

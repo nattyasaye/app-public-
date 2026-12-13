@@ -17,8 +17,13 @@ import {
 } from 'lucide-react';
 import {
   Account,
+  Debt,
   getAccountSubType,
   isActiveVerifiedEtbAccount,
+  SettlementAllocation,
+  SharedCommitment,
+  SharedCommitmentSettlement,
+  SimpleTransaction,
   TransactionCategory,
 } from '../../domain/financeV7Engine';
 import { formatBirr } from '../../domain/financialEngine';
@@ -28,6 +33,18 @@ import {
   Party,
   Posting,
 } from '../../domain/doubleEntryFinance';
+import {
+  resolveApprovedSmsDrafts,
+  UnifiedApprovedSmsPortionResolution,
+  UnifiedApprovedSmsResolution,
+} from '../../domain/unifiedTransactionPresenter';
+import {
+  amountToneClass,
+  FinanceTransactionDetailModal,
+  formatVmCents,
+  formatVmSignedAmount,
+} from './FinanceTransactionDetailModal';
+import { ComposerKind, FinanceComposerPrefill } from './financeV7Types';
 import {
   addSmsSplitPortion,
   buildConciseDraftHeadline,
@@ -127,8 +144,48 @@ export interface FinanceSmsDraftsModalProps {
   parties?: Party[];
   entries?: JournalEntry[];
   postings?: Posting[];
+  debts?: Debt[];
+  allocations?: SettlementAllocation[];
+  commitments?: SharedCommitment[];
+  commitmentSettlements?: SharedCommitmentSettlement[];
+  simpleTransactions?: SimpleTransaction[];
   onClose: () => void;
   onCreateParty?: (name: string) => Party;
+  onOpenComposer?: (
+    kind: ComposerKind,
+    correctedFromEntryId?: string,
+    prefill?: Omit<FinanceComposerPrefill, 'nonce' | 'kind' | 'correctedFromEntryId'>
+  ) => void;
+  onVoidEntry?: (entryId: string, reason: string) => { ok: boolean; error?: string } | void;
+  onRestoreEntry?: (entryId: string) => { ok: boolean; error?: string } | void;
+  onRefundExpense?: (payload: {
+    originalEntryId: string;
+    refundAccountId: string;
+    refundCents: number;
+    refundDateIso: string;
+  }) => { ok: boolean; error?: string };
+  onOpenPeopleBalances?: (focus?: { partyId?: string; debtId?: string }) => void;
+  onAssignDebtParty?: (debtId: string, partyId: string) => { ok: boolean; error?: string };
+  onSettleDebt?: (payload: {
+    debtId: string;
+    accountId: string;
+    principalCents: number;
+    interestCents: number;
+    feeCents: number;
+    dateIso: string;
+  }) => { ok: boolean; error?: string };
+  onUpdateDebtMetadata?: (payload: {
+    debtId: string;
+    description: string;
+    dueDate?: string;
+  }) => { ok: boolean; error?: string };
+  onRequestConfirm?: (
+    title: string,
+    message: string,
+    confirmLabel: string,
+    tone: 'danger' | 'primary',
+    onConfirm: () => void
+  ) => void;
   onImportMessages: (payload: {
     rawMessages: string[];
     providerHint?: SmsProvider;
@@ -175,6 +232,8 @@ export interface FinanceSmsDraftsModalProps {
   }) => { ok: boolean; error?: string };
   initialEditingDraftId?: string;
   initialSplitEnabled?: boolean;
+  initialFilterTab?: DraftFilterTab;
+  initialInspectEntryId?: string | null;
 }
 
 function statusBadgeMeta(status: SmsDraftStatus): { label: string; tone: DaywellStatusTone } {
@@ -218,8 +277,22 @@ export function FinanceSmsDraftsModal({
   parties = [],
   entries,
   postings,
+  debts = [],
+  allocations = [],
+  commitments = [],
+  commitmentSettlements = [],
+  simpleTransactions = [],
   onClose,
   onCreateParty,
+  onOpenComposer,
+  onVoidEntry,
+  onRestoreEntry,
+  onRefundExpense,
+  onOpenPeopleBalances,
+  onAssignDebtParty,
+  onSettleDebt,
+  onUpdateDebtMetadata,
+  onRequestConfirm,
   onImportMessages,
   onUpdateDraftReview,
   onDismissDraft,
@@ -227,8 +300,12 @@ export function FinanceSmsDraftsModal({
   onApproveDraft,
   initialEditingDraftId,
   initialSplitEnabled = false,
+  initialFilterTab,
+  initialInspectEntryId = null,
 }: FinanceSmsDraftsModalProps) {
-  const [filterTab, setFilterTab] = useState<DraftFilterTab>('needs_review');
+  const [filterTab, setFilterTab] = useState<DraftFilterTab>(
+    initialFilterTab ?? 'needs_review'
+  );
   const [importOpen, setImportOpen] = useState(false);
   const [pasteInput, setPasteInput] = useState('');
   const [providerHint, setProviderHint] = useState<'auto' | SmsProvider>('auto');
@@ -240,6 +317,7 @@ export function FinanceSmsDraftsModal({
   const [workingEdit, setWorkingEdit] = useState<DraftEditState | null>(null);
   const [confirmDuplicateDraftId, setConfirmDuplicateDraftId] = useState<string | null>(null);
   const [newPersonByRowId, setNewPersonByRowId] = useState<Record<string, string>>({});
+  const [inspectEntryId, setInspectEntryId] = useState<string | null>(initialInspectEntryId);
 
   const activeParties = useMemo(
     () => parties.filter((p) => !p.isArchived),
@@ -375,9 +453,12 @@ export function FinanceSmsDraftsModal({
       setWorkingEdit(null);
     }
     setConfirmDuplicateDraftId(null);
+    setInspectEntryId(initialInspectEntryId ?? null);
     const hasPending = drafts.some((d) => d.status === 'needs_review');
-    setImportOpen(!hasPending);
-    if (!hasPending && drafts.some((d) => d.status === 'unrecognized')) {
+    setImportOpen(!hasPending && !initialFilterTab);
+    if (initialFilterTab) {
+      setFilterTab(initialFilterTab);
+    } else if (!hasPending && drafts.some((d) => d.status === 'unrecognized')) {
       setFilterTab('unrecognized');
     } else {
       setFilterTab('needs_review');
@@ -390,12 +471,16 @@ export function FinanceSmsDraftsModal({
     if (!isOpen || typeof window === 'undefined') return;
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
+        if (inspectEntryId !== null) {
+          setInspectEntryId(null);
+          return;
+        }
         onClose();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
+  }, [isOpen, inspectEntryId, onClose]);
 
   const buildEffectiveDraftValues = (draft: FinanceSmsDraft): DraftEditState => {
     const finalType: DraftEditState['finalType'] =
@@ -714,6 +799,38 @@ export function FinanceSmsDraftsModal({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [drafts, accounts, categories, entries, postings, filterTab, editingDraftId, workingEdit]);
+
+  const approvedResolutions = useMemo(() => {
+    if (filterTab !== 'approved' || otherTabDrafts.length === 0) {
+      return new Map<string, UnifiedApprovedSmsResolution>();
+    }
+    return resolveApprovedSmsDrafts({
+      drafts: otherTabDrafts,
+      accounts,
+      entries: entries ?? [],
+      postings: postings ?? [],
+      categories,
+      parties,
+      debts,
+      allocations,
+      commitments,
+      commitmentSettlements,
+      smsDrafts: drafts,
+    });
+  }, [
+    filterTab,
+    otherTabDrafts,
+    accounts,
+    entries,
+    postings,
+    categories,
+    parties,
+    debts,
+    allocations,
+    commitments,
+    commitmentSettlements,
+    drafts,
+  ]);
 
   if (!isOpen) return null;
 
@@ -2574,18 +2691,120 @@ export function FinanceSmsDraftsModal({
           </div>
         )}
 
-        {draft.status === 'approved' && getApprovedSmsEntryIds(draft).length > 0 && (
-          <div className="text-[11px] text-[var(--dw-text-muted)] pt-2 border-t border-[var(--dw-divider)] flex flex-wrap items-center justify-between gap-2">
-            <span>
-              {getApprovedSmsEntryIds(draft).length > 1
-                ? `Saved ${getApprovedSmsEntryIds(draft).length} ledger entries`
-                : 'Saved to ledger'}
-            </span>
-            <span className="font-mono text-[var(--dw-text-primary)]">
-              {getApprovedSmsEntryIds(draft).join(', ')}
-            </span>
-          </div>
-        )}
+        {draft.status === 'approved' && (() => {
+          const resolution = approvedResolutions.get(draft.id);
+          if (!resolution || !resolution.hasAnyEntryReference) {
+            return (
+              <div className="text-xs text-[var(--dw-text-muted)] pt-2 border-t border-[var(--dw-divider)]">
+                Saved to ledger — linked transaction reference unavailable.
+              </div>
+            );
+          }
+
+          const renderPortionRow = (
+            portion: UnifiedApprovedSmsPortionResolution,
+            showSplitIndex: boolean
+          ) => {
+            if (!portion.available || !portion.vm || !portion.resolvedEntryId) {
+              const fallbackTitle = showSplitIndex
+                ? `Portion ${portion.portionIndex + 1} unavailable`
+                : 'Transaction unavailable';
+              return (
+                <div
+                  key={`${draft.id}-portion-unavail-${portion.portionIndex}-${portion.originalEntryId}`}
+                  className="min-h-[44px] p-2.5 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-surface-subtle)] flex items-center justify-between gap-2"
+                >
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-[var(--dw-text-primary)] truncate">
+                      {fallbackTitle}
+                    </div>
+                    <div className="text-[11px] text-[var(--dw-text-muted)] truncate">
+                      This approved ledger entry is no longer available.
+                    </div>
+                  </div>
+                  <DaywellStatusBadge tone="neutral" showIcon={false} label="Unavailable" />
+                </div>
+              );
+            }
+
+            const vm = portion.vm;
+            const subtitle = [
+              showSplitIndex ? `Portion ${portion.portionIndex + 1}` : undefined,
+              vm.typeLabel,
+              vm.categoryName,
+              vm.counterpartyName,
+              vm.isUnassignedReceivable ? 'Unassigned' : undefined,
+              !showSplitIndex ? vm.accountsDisplayLabel : undefined,
+              showSplitIndex && vm.feeCents > 0
+                ? `Fee ${formatVmCents(vm, vm.feeCents)}`
+                : undefined,
+            ]
+              .filter(Boolean)
+              .join(' · ');
+
+            return (
+              <button
+                key={`${draft.id}-portion-${portion.portionIndex}-${portion.resolvedEntryId}`}
+                type="button"
+                aria-label={`Inspect ${vm.title}`}
+                onClick={() => setInspectEntryId(portion.resolvedEntryId)}
+                className="min-h-[44px] w-full text-left p-2.5 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-surface-subtle)] hover:bg-[var(--dw-surface-muted)] flex items-center justify-between gap-2 cursor-pointer transition-colors"
+              >
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-xs font-semibold text-[var(--dw-text-primary)] truncate">
+                      {vm.title}
+                    </span>
+                    {vm.isVoided ? (
+                      <DaywellStatusBadge tone="error" showIcon={false} label="Voided" />
+                    ) : portion.wasCorrected ? (
+                      <DaywellStatusBadge tone="info" showIcon={false} label="Edited" />
+                    ) : null}
+                  </div>
+                  {subtitle && (
+                    <div className="text-[11px] text-[var(--dw-text-muted)] truncate">
+                      {subtitle}
+                    </div>
+                  )}
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <span
+                    className={`text-xs font-mono tabular-nums font-semibold ${amountToneClass(vm)}`}
+                  >
+                    {formatVmSignedAmount(vm)}
+                  </span>
+                  <ChevronRight className="w-4 h-4 text-[var(--dw-text-muted)]" />
+                </div>
+              </button>
+            );
+          };
+
+          if (!resolution.isSplit) {
+            return (
+              <div className="pt-2 border-t border-[var(--dw-divider)]">
+                {renderPortionRow(resolution.portions[0], false)}
+              </div>
+            );
+          }
+
+          return (
+            <div className="pt-2 border-t border-[var(--dw-divider)] space-y-2">
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="font-semibold text-[var(--dw-text-secondary)]">
+                  Created {resolution.portions.length} split transactions
+                </span>
+                {resolution.hasMissingEntries && (
+                  <span className="text-[11px] text-[var(--dw-text-muted)]">
+                    {resolution.availableCount} of {resolution.portions.length} available
+                  </span>
+                )}
+              </div>
+              <div className="space-y-1.5">
+                {resolution.portions.map((portion) => renderPortionRow(portion, true))}
+              </div>
+            </div>
+          );
+        })()}
       </DaywellCard>
     );
   };
@@ -2860,6 +3079,52 @@ export function FinanceSmsDraftsModal({
           )}
         </div>
       </div>
+
+      {inspectEntryId !== null && (
+        <FinanceTransactionDetailModal
+          isOpen={true}
+          entryId={inspectEntryId}
+          onClose={() => setInspectEntryId(null)}
+          accounts={accounts}
+          entries={entries ?? []}
+          postings={postings ?? []}
+          categories={categories}
+          parties={parties}
+          debts={debts}
+          allocations={allocations}
+          commitments={commitments}
+          commitmentSettlements={commitmentSettlements}
+          smsDrafts={drafts}
+          simpleTransactions={simpleTransactions}
+          onOpenComposer={(kind, correctedFromEntryId, prefill) => {
+            setInspectEntryId(null);
+            onClose();
+            onOpenComposer?.(kind, correctedFromEntryId, prefill);
+          }}
+          onVoidEntry={onVoidEntry ?? (() => ({ ok: false, error: 'Action unavailable.' }))}
+          onRestoreEntry={onRestoreEntry ?? (() => ({ ok: false, error: 'Action unavailable.' }))}
+          onRefundExpense={onRefundExpense}
+          onOpenPeopleBalances={
+            onOpenPeopleBalances
+              ? (focus) => {
+                  setInspectEntryId(null);
+                  onClose();
+                  onOpenPeopleBalances(focus);
+                }
+              : undefined
+          }
+          onAssignDebtParty={onAssignDebtParty}
+          onCreateParty={onCreateParty}
+          onSettleDebt={onSettleDebt}
+          onUpdateDebtMetadata={onUpdateDebtMetadata}
+          onRequestConfirm={
+            onRequestConfirm ??
+            ((_title, _message, _confirmLabel, _tone, onConfirm) => {
+              onConfirm();
+            })
+          }
+        />
+      )}
     </div>
   );
 }

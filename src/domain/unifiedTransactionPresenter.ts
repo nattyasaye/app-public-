@@ -300,6 +300,56 @@ export interface UnifiedTransactionPresenterInput {
   smsDrafts?: FinanceSmsDraft[];
 }
 
+export interface UnifiedApprovedSmsPortionResolution {
+  portionIndex: number;
+  totalPortions: number;
+  originalEntryId: string;
+  resolvedEntryId: string | null;
+  available: boolean;
+  wasCorrected: boolean;
+  vm: UnifiedTransactionViewModel | null;
+}
+
+export interface UnifiedApprovedSmsResolution {
+  draftId: string;
+  entryIds: string[];
+  hasAnyEntryReference: boolean;
+  isSplit: boolean;
+  availableCount: number;
+  missingCount: number;
+  hasMissingEntries: boolean;
+  hasCorrectedEntries: boolean;
+  portions: UnifiedApprovedSmsPortionResolution[];
+}
+
+export type UnifiedDebtHistoryEntryKind =
+  | 'origin'
+  | 'repayment'
+  | 'non_cash_settlement'
+  | 'write_off';
+
+export interface UnifiedDebtHistoryEntryResolution {
+  kind: UnifiedDebtHistoryEntryKind;
+  allocationId?: string;
+  allocatedCents?: number;
+  settlementDate?: string;
+  isNonCash: boolean;
+  isVoided: boolean;
+  originalEntryId: string | null;
+  resolvedEntryId: string | null;
+  available: boolean;
+  wasCorrected: boolean;
+  vm: UnifiedTransactionViewModel | null;
+}
+
+export interface UnifiedDebtHistoryResolution {
+  debtId: string;
+  origin: UnifiedDebtHistoryEntryResolution;
+  settlements: UnifiedDebtHistoryEntryResolution[];
+  writeOff: UnifiedDebtHistoryEntryResolution | null;
+  hasAnyInspectableEntry: boolean;
+}
+
 const SYSTEM_CONTROL_ID_SET = new Set<string>(Object.values(SYSTEM_CONTROL_ACCOUNT_IDS));
 
 const SMS_PROVIDER_DISPLAY_NAMES: Readonly<Record<SmsProvider, string>> = {
@@ -2113,4 +2163,248 @@ export function presentUnifiedTransactions(
 ): UnifiedTransactionViewModel[] {
   const idx = buildIndexes(params);
   return params.entries.map((entry) => presentEntryWithIndexes(entry, idx));
+}
+
+function resolveApprovedSmsDraftWithIndexes(
+  draft: FinanceSmsDraft,
+  idx: PresenterIndexes
+): UnifiedApprovedSmsResolution {
+  const entryIds = getApprovedSmsEntryIds(draft);
+  const portions: UnifiedApprovedSmsPortionResolution[] = [];
+  let availableCount = 0;
+  let missingCount = 0;
+  let hasCorrectedEntries = false;
+
+  for (let i = 0; i < entryIds.length; i++) {
+    const origId = entryIds[i];
+    const targetEntry = resolveActiveReplacementOrSelf(origId, idx);
+    if (!targetEntry) {
+      missingCount += 1;
+      portions.push({
+        portionIndex: i,
+        totalPortions: entryIds.length,
+        originalEntryId: origId,
+        resolvedEntryId: null,
+        available: false,
+        wasCorrected: false,
+        vm: null,
+      });
+      continue;
+    }
+
+    const vm = presentEntryWithIndexes(targetEntry, idx);
+    const wasCorrected = targetEntry.id !== origId || vm.isCorrected;
+    if (wasCorrected) {
+      hasCorrectedEntries = true;
+    }
+    availableCount += 1;
+    portions.push({
+      portionIndex: i,
+      totalPortions: entryIds.length,
+      originalEntryId: origId,
+      resolvedEntryId: vm.entryId,
+      available: true,
+      wasCorrected,
+      vm,
+    });
+  }
+
+  return {
+    draftId: draft.id,
+    entryIds,
+    hasAnyEntryReference: entryIds.length > 0,
+    isSplit: entryIds.length > 1,
+    availableCount,
+    missingCount,
+    hasMissingEntries: missingCount > 0,
+    hasCorrectedEntries,
+    portions,
+  };
+}
+
+/**
+ * Resolves the resulting transaction(s) for a single approved SMS draft via its
+ * canonical `approvedEntryIds` / `approvedEntryId` list and correction lineage.
+ * Never fabricates or substitutes unrelated entries when an ID is missing.
+ */
+export function resolveApprovedSmsTransactions(
+  params: UnifiedTransactionPresenterInput & { draft: FinanceSmsDraft }
+): UnifiedApprovedSmsResolution {
+  const existingDrafts = params.smsDrafts ?? [];
+  const effectiveDrafts = existingDrafts.some((d) => d.id === params.draft.id)
+    ? existingDrafts
+    : [...existingDrafts, params.draft];
+  const idx = buildIndexes({
+    ...params,
+    smsDrafts: effectiveDrafts,
+  });
+  return resolveApprovedSmsDraftWithIndexes(params.draft, idx);
+}
+
+/**
+ * Batch-resolves approved SMS drafts with shared pre-built indexes.
+ */
+export function resolveApprovedSmsDrafts(
+  params: UnifiedTransactionPresenterInput & { drafts: FinanceSmsDraft[] }
+): Map<string, UnifiedApprovedSmsResolution> {
+  const mergedById = new Map<string, FinanceSmsDraft>();
+  for (const d of params.smsDrafts ?? []) {
+    mergedById.set(d.id, d);
+  }
+  for (const d of params.drafts) {
+    mergedById.set(d.id, d);
+  }
+  const idx = buildIndexes({
+    ...params,
+    smsDrafts: Array.from(mergedById.values()),
+  });
+  const result = new Map<string, UnifiedApprovedSmsResolution>();
+  for (const draft of params.drafts) {
+    result.set(draft.id, resolveApprovedSmsDraftWithIndexes(draft, idx));
+  }
+  return result;
+}
+
+function resolveSingleDebtHistoryEntryRef(
+  kind: UnifiedDebtHistoryEntryKind,
+  rawEntryId: string | undefined,
+  idx: PresenterIndexes,
+  meta?: {
+    allocationId?: string;
+    allocatedCents?: number;
+    settlementDate?: string;
+  }
+): UnifiedDebtHistoryEntryResolution {
+  const cleanId = rawEntryId?.trim() || null;
+  if (!cleanId) {
+    return {
+      kind,
+      ...(meta?.allocationId ? { allocationId: meta.allocationId } : {}),
+      ...(meta?.allocatedCents !== undefined ? { allocatedCents: meta.allocatedCents } : {}),
+      ...(meta?.settlementDate ? { settlementDate: meta.settlementDate } : {}),
+      isNonCash: kind === 'non_cash_settlement',
+      isVoided: false,
+      originalEntryId: null,
+      resolvedEntryId: null,
+      available: false,
+      wasCorrected: false,
+      vm: null,
+    };
+  }
+
+  const targetEntry = resolveActiveReplacementOrSelf(cleanId, idx);
+  if (!targetEntry) {
+    return {
+      kind,
+      ...(meta?.allocationId ? { allocationId: meta.allocationId } : {}),
+      ...(meta?.allocatedCents !== undefined ? { allocatedCents: meta.allocatedCents } : {}),
+      ...(meta?.settlementDate ? { settlementDate: meta.settlementDate } : {}),
+      isNonCash: kind === 'non_cash_settlement',
+      isVoided: false,
+      originalEntryId: cleanId,
+      resolvedEntryId: null,
+      available: false,
+      wasCorrected: false,
+      vm: null,
+    };
+  }
+
+  const vm = presentEntryWithIndexes(targetEntry, idx);
+  const isNonCash =
+    kind !== 'origin' &&
+    kind !== 'write_off' &&
+    vm.transactionType === 'non_cash_settlement';
+  const effectiveKind: UnifiedDebtHistoryEntryKind =
+    kind === 'origin' || kind === 'write_off'
+      ? kind
+      : isNonCash
+      ? 'non_cash_settlement'
+      : 'repayment';
+  const wasCorrected = targetEntry.id !== cleanId || vm.isCorrected;
+
+  return {
+    kind: effectiveKind,
+    ...(meta?.allocationId ? { allocationId: meta.allocationId } : {}),
+    ...(meta?.allocatedCents !== undefined ? { allocatedCents: meta.allocatedCents } : {}),
+    ...(meta?.settlementDate ? { settlementDate: meta.settlementDate } : {}),
+    isNonCash,
+    isVoided: vm.isVoided,
+    originalEntryId: cleanId,
+    resolvedEntryId: vm.entryId,
+    available: true,
+    wasCorrected,
+    vm,
+  };
+}
+
+function resolveDebtHistoryWithIndexes(
+  debt: Debt,
+  idx: PresenterIndexes
+): UnifiedDebtHistoryResolution {
+  const origin = resolveSingleDebtHistoryEntryRef('origin', debt.originEntryId, idx);
+
+  const debtAllocations = [...(idx.allocationsByDebtId.get(debt.id) ?? [])].sort((a, b) => {
+    if (a.settlementDate !== b.settlementDate) {
+      return b.settlementDate.localeCompare(a.settlementDate);
+    }
+    return b.id.localeCompare(a.id);
+  });
+
+  const settlements = debtAllocations.map((alloc) =>
+    resolveSingleDebtHistoryEntryRef('repayment', alloc.settlementEntryId, idx, {
+      allocationId: alloc.id,
+      allocatedCents: alloc.allocatedCents,
+      settlementDate: alloc.settlementDate,
+    })
+  );
+
+  const hasWriteOffContext =
+    Boolean(debt.writeOffEntryId?.trim()) || debt.status === 'written_off';
+  const writeOff = hasWriteOffContext
+    ? resolveSingleDebtHistoryEntryRef('write_off', debt.writeOffEntryId, idx)
+    : null;
+
+  return {
+    debtId: debt.id,
+    origin,
+    settlements,
+    writeOff,
+    hasAnyInspectableEntry:
+      origin.available ||
+      settlements.some((s) => s.available) ||
+      Boolean(writeOff?.available),
+  };
+}
+
+/**
+ * Resolves reliable ledger entry references for a debt's origin, repayments /
+ * non-cash settlements, and write-off via correction lineage (`correctedFromEntryId`).
+ * Never fabricates or substitutes unrelated entries when an ID is missing.
+ */
+export function resolveDebtHistoryTransactions(
+  params: UnifiedTransactionPresenterInput & { debt: Debt }
+): UnifiedDebtHistoryResolution {
+  const existingDebts = params.debts ?? [];
+  const effectiveDebts = existingDebts.some((d) => d.id === params.debt.id)
+    ? existingDebts
+    : [...existingDebts, params.debt];
+  const idx = buildIndexes({
+    ...params,
+    debts: effectiveDebts,
+  });
+  return resolveDebtHistoryWithIndexes(params.debt, idx);
+}
+
+/**
+ * Batch-resolves debt histories across all debts with shared pre-built indexes.
+ */
+export function resolveDebtHistories(
+  params: UnifiedTransactionPresenterInput & { debts: Debt[] }
+): Map<string, UnifiedDebtHistoryResolution> {
+  const idx = buildIndexes(params);
+  const result = new Map<string, UnifiedDebtHistoryResolution>();
+  for (const debt of params.debts) {
+    result.set(debt.id, resolveDebtHistoryWithIndexes(debt, idx));
+  }
+  return result;
 }

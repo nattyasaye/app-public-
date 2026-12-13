@@ -2845,6 +2845,7 @@ export function DaywellFinanceModule({
           savingsGoals={savingsGoals}
           budgets={budgets}
           recurringRules={recurringRules}
+          smsDrafts={smsDrafts}
           simpleTransactions={simpleTransactions}
           availableLiquidCashCents={breakdown.liquidCashCents}
           integrityReport={integrityReport}
@@ -2855,9 +2856,13 @@ export function DaywellFinanceModule({
           onVoidCommitmentSettlement={handleVoidCommitmentSettlement}
           onMarkLegacyUnpaid={handleMarkLegacyUnpaid}
           onOpenComposer={openComposer}
+          onVoidEntry={handleVoidEntry}
+          onRestoreEntry={handleRestoreEntry}
+          onRefundExpense={handleExpenseRefund}
           onSettleDebt={handleSettleDebt}
           onAssignDebtParty={handleAssignDebtParty}
           onCreateParty={handleCreateParty}
+          onUpdateDebtMetadata={handleUpdateDebtMetadata}
           onWriteOffDebt={handleWriteOffDebt}
           onVoidDebtWriteOff={handleVoidDebtWriteOff}
           onVoidDebtOrigin={handleVoidDebtOrigin}
@@ -2908,8 +2913,30 @@ export function DaywellFinanceModule({
         parties={parties}
         entries={entries}
         postings={postings}
+        debts={debts}
+        allocations={allocations}
+        commitments={commitments}
+        commitmentSettlements={commitmentSettlements}
+        simpleTransactions={simpleTransactions}
         onClose={() => setSmsDraftsOpen(false)}
         onCreateParty={handleCreateParty}
+        onOpenComposer={openComposer}
+        onVoidEntry={handleVoidEntry}
+        onRestoreEntry={handleRestoreEntry}
+        onRefundExpense={handleExpenseRefund}
+        onOpenPeopleBalances={(focus) => {
+          const nextNonce = ++peopleFocusNonceRef.current;
+          setRequestedPeopleFocus({
+            partyId: focus?.partyId,
+            debtId: focus?.debtId,
+            nonce: nextNonce,
+          });
+          navigateFinanceTab('plan', { preservePeopleFocus: true });
+        }}
+        onAssignDebtParty={handleAssignDebtParty}
+        onSettleDebt={handleSettleDebt}
+        onUpdateDebtMetadata={handleUpdateDebtMetadata}
+        onRequestConfirm={requestConfirm}
         onImportMessages={handleImportSmsMessages}
         onUpdateDraftReview={handleUpdateSmsDraftReview}
         onDismissDraft={handleDismissSmsDraft}

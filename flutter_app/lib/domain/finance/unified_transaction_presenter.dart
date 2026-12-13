@@ -239,6 +239,114 @@ class UnifiedSplitGroupInfo {
   });
 }
 
+/// Resolution result for a single ledger entry referenced by an approved SMS draft
+/// (either a standalone transaction or one portion of a split SMS).
+class UnifiedApprovedSmsPortionResolution {
+  final int portionIndex;
+  final int totalPortions;
+  final String originalEntryId;
+  final String? resolvedEntryId;
+  final bool available;
+  final bool wasCorrected;
+  final UnifiedTransactionViewModel? vm;
+
+  const UnifiedApprovedSmsPortionResolution({
+    required this.portionIndex,
+    required this.totalPortions,
+    required this.originalEntryId,
+    required this.resolvedEntryId,
+    required this.available,
+    required this.wasCorrected,
+    required this.vm,
+  });
+}
+
+/// Resolution summary mapping an approved [FinanceSmsDraftModel] through its
+/// canonical approved entry IDs and correction lineage (`correctedFromEntryId`).
+class UnifiedApprovedSmsResolution {
+  final String draftId;
+  final List<String> entryIds;
+  final bool hasAnyEntryReference;
+  final bool isSplit;
+  final int availableCount;
+  final int missingCount;
+  final bool hasMissingEntries;
+  final bool hasCorrectedEntries;
+  final List<UnifiedApprovedSmsPortionResolution> portions;
+
+  const UnifiedApprovedSmsResolution({
+    required this.draftId,
+    required this.entryIds,
+    required this.hasAnyEntryReference,
+    required this.isSplit,
+    required this.availableCount,
+    required this.missingCount,
+    required this.hasMissingEntries,
+    required this.hasCorrectedEntries,
+    required this.portions,
+  });
+}
+
+enum UnifiedDebtHistoryEntryKind {
+  origin,
+  repayment,
+  nonCashSettlement,
+  writeOff,
+}
+
+class UnifiedDebtHistoryEntryResolution {
+  final UnifiedDebtHistoryEntryKind kind;
+  final String? allocationId;
+  final int? allocatedCents;
+  final String? settlementDate;
+  final bool isNonCash;
+  final bool isVoided;
+  final String? originalEntryId;
+  final String? resolvedEntryId;
+  final bool available;
+  final bool wasCorrected;
+  final UnifiedTransactionViewModel? vm;
+
+  const UnifiedDebtHistoryEntryResolution({
+    required this.kind,
+    this.allocationId,
+    this.allocatedCents,
+    this.settlementDate,
+    required this.isNonCash,
+    required this.isVoided,
+    required this.originalEntryId,
+    required this.resolvedEntryId,
+    required this.available,
+    required this.wasCorrected,
+    required this.vm,
+  });
+}
+
+class UnifiedDebtHistoryResolution {
+  final String debtId;
+  final UnifiedDebtHistoryEntryResolution origin;
+  final List<UnifiedDebtHistoryEntryResolution> settlements;
+  final UnifiedDebtHistoryEntryResolution? writeOff;
+  final bool hasAnyInspectableEntry;
+
+  const UnifiedDebtHistoryResolution({
+    required this.debtId,
+    required this.origin,
+    required this.settlements,
+    this.writeOff,
+    required this.hasAnyInspectableEntry,
+  });
+
+  UnifiedDebtHistoryEntryResolution? settlementForAllocation(
+    String allocationId,
+  ) {
+    for (final rec in settlements) {
+      if (rec.allocationId == allocationId) return rec;
+    }
+    return null;
+  }
+}
+
 class UnifiedTransactionViewModel {
   // Identity & Classification
   final String entryId;
@@ -696,6 +804,304 @@ class UnifiedTransactionPresenter {
     return entries
         .map((e) => _presentEntryWithIndexes(e, idx))
         .toList(growable: false);
+  }
+
+  /// Resolves the resulting transaction(s) for a single approved [draft] using
+  /// its existing approved entry ID list (`allApprovedEntryIds`) and active
+  /// correction lineage (`correctedFromEntryId`). Never fabricates or
+  /// substitutes unrelated entries when an entry ID is missing.
+  static UnifiedApprovedSmsResolution resolveApprovedSmsDraft({
+    required FinanceSmsDraftModel draft,
+    required List<AccountModel> accounts,
+    required List<JournalEntryModel> entries,
+    required List<PostingModel> postings,
+    List<TransactionCategoryModel> categories = const [],
+    List<PartyModel> parties = const [],
+    List<DebtModel> debts = const [],
+    List<SettlementAllocationModel> allocations = const [],
+    List<CommitmentModel> commitments = const [],
+    List<CommitmentSettlementModel> commitmentSettlements = const [],
+    List<FinanceSmsDraftModel> smsDrafts = const [],
+  }) {
+    final effectiveDrafts = smsDrafts.any((d) => d.id == draft.id)
+        ? smsDrafts
+        : <FinanceSmsDraftModel>[...smsDrafts, draft];
+    final idx = _PresenterIndexes.build(
+      accounts: accounts,
+      entries: entries,
+      postings: postings,
+      categories: categories,
+      parties: parties,
+      debts: debts,
+      allocations: allocations,
+      commitments: commitments,
+      commitmentSettlements: commitmentSettlements,
+      smsDrafts: effectiveDrafts,
+    );
+    return _resolveApprovedSmsDraftWithIndexes(draft, idx);
+  }
+
+  /// Batch-resolves approved SMS drafts with shared pre-built indexes.
+  static Map<String, UnifiedApprovedSmsResolution> resolveApprovedSmsDrafts({
+    required List<FinanceSmsDraftModel> drafts,
+    required List<AccountModel> accounts,
+    required List<JournalEntryModel> entries,
+    required List<PostingModel> postings,
+    List<TransactionCategoryModel> categories = const [],
+    List<PartyModel> parties = const [],
+    List<DebtModel> debts = const [],
+    List<SettlementAllocationModel> allocations = const [],
+    List<CommitmentModel> commitments = const [],
+    List<CommitmentSettlementModel> commitmentSettlements = const [],
+    List<FinanceSmsDraftModel> smsDrafts = const [],
+  }) {
+    final mergedById = <String, FinanceSmsDraftModel>{
+      for (final d in smsDrafts) d.id: d,
+      for (final d in drafts) d.id: d,
+    };
+    final idx = _PresenterIndexes.build(
+      accounts: accounts,
+      entries: entries,
+      postings: postings,
+      categories: categories,
+      parties: parties,
+      debts: debts,
+      allocations: allocations,
+      commitments: commitments,
+      commitmentSettlements: commitmentSettlements,
+      smsDrafts: mergedById.values.toList(growable: false),
+    );
+    final result = <String, UnifiedApprovedSmsResolution>{};
+    for (final draft in drafts) {
+      result[draft.id] = _resolveApprovedSmsDraftWithIndexes(draft, idx);
+    }
+    return Map<String, UnifiedApprovedSmsResolution>.unmodifiable(result);
+  }
+
+  static UnifiedApprovedSmsResolution _resolveApprovedSmsDraftWithIndexes(
+    FinanceSmsDraftModel draft,
+    _PresenterIndexes idx,
+  ) {
+    final entryIds = draft.allApprovedEntryIds;
+    final portions = <UnifiedApprovedSmsPortionResolution>[];
+    var availableCount = 0;
+    var missingCount = 0;
+    var hasCorrectedEntries = false;
+
+    for (var i = 0; i < entryIds.length; i++) {
+      final origId = entryIds[i];
+      final targetEntry = _resolveActiveReplacementOrSelf(origId, idx);
+      if (targetEntry == null) {
+        missingCount += 1;
+        portions.add(
+          UnifiedApprovedSmsPortionResolution(
+            portionIndex: i,
+            totalPortions: entryIds.length,
+            originalEntryId: origId,
+            resolvedEntryId: null,
+            available: false,
+            wasCorrected: false,
+            vm: null,
+          ),
+        );
+        continue;
+      }
+
+      final vm = _presentEntryWithIndexes(targetEntry, idx);
+      final wasCorrected = targetEntry.id != origId || vm.isCorrected;
+      if (wasCorrected) {
+        hasCorrectedEntries = true;
+      }
+      availableCount += 1;
+      portions.add(
+        UnifiedApprovedSmsPortionResolution(
+          portionIndex: i,
+          totalPortions: entryIds.length,
+          originalEntryId: origId,
+          resolvedEntryId: vm.entryId,
+          available: true,
+          wasCorrected: wasCorrected,
+          vm: vm,
+        ),
+      );
+    }
+
+    return UnifiedApprovedSmsResolution(
+      draftId: draft.id,
+      entryIds: List<String>.unmodifiable(entryIds),
+      hasAnyEntryReference: entryIds.isNotEmpty,
+      isSplit: entryIds.length > 1,
+      availableCount: availableCount,
+      missingCount: missingCount,
+      hasMissingEntries: missingCount > 0,
+      hasCorrectedEntries: hasCorrectedEntries,
+      portions: List<UnifiedApprovedSmsPortionResolution>.unmodifiable(
+        portions,
+      ),
+    );
+  }
+
+  /// Resolves reliable ledger entry references for [debt]'s original debt
+  /// transaction, repayments / non-cash settlements, and write-off via active
+  /// correction lineage (`correctedFromEntryId`). Never fabricates or substitutes
+  /// unrelated entries when a reference is missing or orphaned.
+  static UnifiedDebtHistoryResolution resolveDebtHistoryTransactions({
+    required DebtModel debt,
+    required List<AccountModel> accounts,
+    required List<JournalEntryModel> entries,
+    required List<PostingModel> postings,
+    List<TransactionCategoryModel> categories = const [],
+    List<PartyModel> parties = const [],
+    List<DebtModel> debts = const [],
+    List<SettlementAllocationModel> allocations = const [],
+    List<CommitmentModel> commitments = const [],
+    List<CommitmentSettlementModel> commitmentSettlements = const [],
+    List<FinanceSmsDraftModel> smsDrafts = const [],
+  }) {
+    final effectiveDebts = debts.any((d) => d.id == debt.id)
+        ? debts
+        : <DebtModel>[...debts, debt];
+    final idx = _PresenterIndexes.build(
+      accounts: accounts,
+      entries: entries,
+      postings: postings,
+      categories: categories,
+      parties: parties,
+      debts: effectiveDebts,
+      allocations: allocations,
+      commitments: commitments,
+      commitmentSettlements: commitmentSettlements,
+      smsDrafts: smsDrafts,
+    );
+    return _resolveDebtHistoryWithIndexes(debt, idx);
+  }
+
+  static UnifiedDebtHistoryEntryResolution _resolveSingleDebtHistoryEntryRef(
+    UnifiedDebtHistoryEntryKind kind,
+    String? rawEntryId,
+    _PresenterIndexes idx, {
+    String? allocationId,
+    int? allocatedCents,
+    String? settlementDate,
+  }) {
+    final trimmed = rawEntryId?.trim();
+    final cleanId = (trimmed != null && trimmed.isNotEmpty) ? trimmed : null;
+    if (cleanId == null) {
+      return UnifiedDebtHistoryEntryResolution(
+        kind: kind,
+        allocationId: allocationId,
+        allocatedCents: allocatedCents,
+        settlementDate: settlementDate,
+        isNonCash: kind == UnifiedDebtHistoryEntryKind.nonCashSettlement,
+        isVoided: false,
+        originalEntryId: null,
+        resolvedEntryId: null,
+        available: false,
+        wasCorrected: false,
+        vm: null,
+      );
+    }
+
+    final targetEntry = _resolveActiveReplacementOrSelf(cleanId, idx);
+    if (targetEntry == null) {
+      return UnifiedDebtHistoryEntryResolution(
+        kind: kind,
+        allocationId: allocationId,
+        allocatedCents: allocatedCents,
+        settlementDate: settlementDate,
+        isNonCash: kind == UnifiedDebtHistoryEntryKind.nonCashSettlement,
+        isVoided: false,
+        originalEntryId: cleanId,
+        resolvedEntryId: null,
+        available: false,
+        wasCorrected: false,
+        vm: null,
+      );
+    }
+
+    final vm = _presentEntryWithIndexes(targetEntry, idx);
+    final isNonCash = kind != UnifiedDebtHistoryEntryKind.origin &&
+        kind != UnifiedDebtHistoryEntryKind.writeOff &&
+        vm.transactionType == UnifiedTransactionType.nonCashSettlement;
+    final effectiveKind = (kind == UnifiedDebtHistoryEntryKind.origin ||
+            kind == UnifiedDebtHistoryEntryKind.writeOff)
+        ? kind
+        : (isNonCash
+            ? UnifiedDebtHistoryEntryKind.nonCashSettlement
+            : UnifiedDebtHistoryEntryKind.repayment);
+    final wasCorrected = targetEntry.id != cleanId || vm.isCorrected;
+
+    return UnifiedDebtHistoryEntryResolution(
+      kind: effectiveKind,
+      allocationId: allocationId,
+      allocatedCents: allocatedCents,
+      settlementDate: settlementDate,
+      isNonCash: isNonCash,
+      isVoided: vm.isVoided,
+      originalEntryId: cleanId,
+      resolvedEntryId: vm.entryId,
+      available: true,
+      wasCorrected: wasCorrected,
+      vm: vm,
+    );
+  }
+
+  static UnifiedDebtHistoryResolution _resolveDebtHistoryWithIndexes(
+    DebtModel debt,
+    _PresenterIndexes idx,
+  ) {
+    final origin = _resolveSingleDebtHistoryEntryRef(
+      UnifiedDebtHistoryEntryKind.origin,
+      debt.originEntryId,
+      idx,
+    );
+
+    final debtAllocations = List<SettlementAllocationModel>.of(
+      idx.allocationsByDebtId[debt.id] ?? const [],
+    )..sort((a, b) {
+        if (a.settlementDate != b.settlementDate) {
+          return b.settlementDate.compareTo(a.settlementDate);
+        }
+        return b.id.compareTo(a.id);
+      });
+
+    final settlements = debtAllocations
+        .map(
+          (alloc) => _resolveSingleDebtHistoryEntryRef(
+            UnifiedDebtHistoryEntryKind.repayment,
+            alloc.settlementEntryId,
+            idx,
+            allocationId: alloc.id,
+            allocatedCents: alloc.allocatedCents,
+            settlementDate: alloc.settlementDate,
+          ),
+        )
+        .toList(growable: false);
+
+    final hasWriteOffContext =
+        (debt.writeOffEntryId?.trim().isNotEmpty ?? false) ||
+            debt.status == DebtStatus.writtenOff;
+    final writeOff = hasWriteOffContext
+        ? _resolveSingleDebtHistoryEntryRef(
+            UnifiedDebtHistoryEntryKind.writeOff,
+            debt.writeOffEntryId,
+            idx,
+          )
+        : null;
+
+    final hasAnyInspectableEntry = origin.available ||
+        settlements.any((s) => s.available) ||
+        (writeOff?.available ?? false);
+
+    return UnifiedDebtHistoryResolution(
+      debtId: debt.id,
+      origin: origin,
+      settlements: List<UnifiedDebtHistoryEntryResolution>.unmodifiable(
+        settlements,
+      ),
+      writeOff: writeOff,
+      hasAnyInspectableEntry: hasAnyInspectableEntry,
+    );
   }
 
   static bool _isSystemAccountId(

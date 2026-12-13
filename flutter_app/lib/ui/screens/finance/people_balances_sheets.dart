@@ -5,7 +5,9 @@ import '../../../core/date/shared_date.dart';
 import '../../../core/shared_foundation.dart';
 import '../../../core/theme/daywell_theme.dart';
 import '../../../domain/finance/double_entry_engine.dart';
+import '../../../domain/finance/unified_transaction_presenter.dart';
 import '../../widgets/finance/finance_shared_widgets.dart';
+import '../../widgets/finance/finance_transaction_detail_sheet.dart';
 import '../../widgets/finance/people_balances_cards.dart';
 import '../../widgets/shared_ui_widgets.dart';
 import 'finance_formatters.dart';
@@ -1927,11 +1929,13 @@ class PeopleBalancesSheets {
   }
 
   /// Full Debt Detail & Settlement History sheet inspecting provenance,
-  /// metadata, active/voided/non-cash settlements, and guarded actions.
+  /// metadata, active/voided/non-cash settlements, ledger transaction links,
+  /// and guarded actions.
   static Future<void> showDebtDetailHistorySheet(
     BuildContext context, {
     required FinanceController controller,
     required String debtId,
+    VoidCallback? onOpenSmsDrafts,
   }) async {
     await showModalBottomSheet<void>(
       context: context,
@@ -1987,6 +1991,21 @@ class PeopleBalancesSheets {
 
           final item = currentItem;
           final debt = item.debt;
+          final state = controller.state;
+          final historyResolution =
+              UnifiedTransactionPresenter.resolveDebtHistoryTransactions(
+            debt: debt,
+            accounts: state.accounts,
+            entries: state.journalEntries,
+            postings: state.postings,
+            categories: state.categories,
+            parties: state.parties,
+            debts: state.debts,
+            allocations: state.settlementAllocations,
+            commitments: state.commitments,
+            commitmentSettlements: state.commitmentSettlements,
+            smsDrafts: state.smsDrafts,
+          );
           final semantic = ctx.daywellColors;
           final textTheme = Theme.of(ctx).textTheme;
           final canMutateEtb = item.isEligibleEtb;
@@ -1997,6 +2016,24 @@ class PeopleBalancesSheets {
               PeopleBalancesUiHelpers.formatDebtStatus(debt.status);
           final currencyCodeLabel =
               PeopleBalancesUiHelpers.displayCurrencyForItem(item);
+
+          Future<void> openTransactionDetail(String entryId) async {
+            await FinanceTransactionDetailSheet.show(
+              ctx,
+              controller: controller,
+              initialEntryId: entryId,
+              onOpenSmsDrafts: onOpenSmsDrafts == null
+                  ? null
+                  : () {
+                      if (sheetCtx.mounted &&
+                          Navigator.of(sheetCtx).canPop()) {
+                        Navigator.of(sheetCtx).pop();
+                      }
+                      onOpenSmsDrafts();
+                    },
+              onOpenPeopleBalances: null,
+            );
+          }
 
           return Padding(
             padding: const EdgeInsets.all(SharedDesignTokens.spacingMd),
@@ -2102,28 +2139,43 @@ class PeopleBalancesSheets {
                           ),
                         ),
                         if (debt.sourceRef != null &&
-                            debt.sourceRef!.trim().isNotEmpty)
+                            debt.sourceRef!.trim().isNotEmpty &&
+                            debt.sourceType != 'sms_split')
                           _SummaryLine(
                             label: 'Source Ref',
                             value: debt.sourceRef!,
                           ),
-                        if (item.originEntry != null)
-                          _SummaryLine(
-                            label: 'Origin Entry',
-                            value: item.originEntry!.description,
-                          ),
-                        if (item.writeOffEntry != null) ...[
-                          const Divider(height: 16),
-                          Text(
-                            'Write-Off: ${item.writeOffEntry!.description} (${item.writeOffEntry!.occurrenceDate})',
-                            style: textTheme.bodySmall?.copyWith(
-                              color: semantic.warning,
-                            ),
-                          ),
-                        ],
                       ],
                     ),
                   ),
+                  const SizedBox(height: SharedDesignTokens.spacingCompact),
+                  _buildLinkedTransactionTile(
+                    ctx,
+                    tileKey: ValueKey<String>('pb_origin_entry_${debt.id}'),
+                    kindLabel: 'Original transaction',
+                    resolution: historyResolution.origin,
+                    item: item,
+                    unavailableMessage:
+                        historyResolution.origin.originalEntryId == null
+                            ? 'Debt-only record — no linked ledger transaction.'
+                            : 'Original ledger transaction is unavailable.',
+                    onInspect: openTransactionDetail,
+                  ),
+                  if (historyResolution.writeOff != null) ...[
+                    const SizedBox(height: SharedDesignTokens.spacingXs),
+                    _buildLinkedTransactionTile(
+                      ctx,
+                      tileKey: ValueKey<String>('pb_writeoff_entry_${debt.id}'),
+                      kindLabel: 'Write-off',
+                      resolution: historyResolution.writeOff!,
+                      item: item,
+                      unavailableMessage:
+                          historyResolution.writeOff!.originalEntryId == null
+                              ? 'Write-off recorded without a linked ledger transaction.'
+                              : 'Write-off ledger transaction is unavailable.',
+                      onInspect: openTransactionDetail,
+                    ),
+                  ],
                   if (canMutateEtb) ...[
                     const SizedBox(height: SharedDesignTokens.spacingCompact),
                     Wrap(
@@ -2194,7 +2246,7 @@ class PeopleBalancesSheets {
                   ],
                   const SizedBox(height: SharedDesignTokens.spacingMd),
                   DaywellSectionHeader(
-                    title: 'Settlement History',
+                    title: 'Settlement & Repayment History',
                     count: item.settlements.length,
                   ),
                   const SizedBox(height: SharedDesignTokens.spacingSm),
@@ -2203,7 +2255,7 @@ class PeopleBalancesSheets {
                       padding: EdgeInsets.all(
                         SharedDesignTokens.spacingCompact,
                       ),
-                      child: Text('No settlements recorded yet.'),
+                      child: Text('No repayments or settlements recorded yet.'),
                     )
                   else
                     for (final rec in item.settlements) ...[
@@ -2212,7 +2264,11 @@ class PeopleBalancesSheets {
                         controller: controller,
                         item: item,
                         rec: rec,
+                        resolution: historyResolution.settlementForAllocation(
+                          rec.allocation.id,
+                        ),
                         canMutateEtb: canMutateEtb,
+                        onInspectTransaction: openTransactionDetail,
                       ),
                       const SizedBox(height: SharedDesignTokens.spacingSm),
                     ],
@@ -2225,19 +2281,159 @@ class PeopleBalancesSheets {
     );
   }
 
+  static Widget _buildLinkedTransactionTile(
+    BuildContext context, {
+    required Key tileKey,
+    required String kindLabel,
+    required UnifiedDebtHistoryEntryResolution resolution,
+    required DebtTimelineItem item,
+    required String unavailableMessage,
+    required Future<void> Function(String entryId) onInspect,
+  }) {
+    final semantic = context.daywellColors;
+    final textTheme = Theme.of(context).textTheme;
+    final vm = resolution.vm;
+    final resolvedEntryId = resolution.resolvedEntryId;
+
+    if (!resolution.available || resolvedEntryId == null || vm == null) {
+      return DaywellCard(
+        key: tileKey,
+        borderColor: semantic.divider,
+        padding: const EdgeInsets.all(SharedDesignTokens.spacingCompact),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              kindLabel,
+              style: textTheme.labelMedium?.copyWith(
+                color: semantic.textSecondary,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              unavailableMessage,
+              style: textTheme.bodySmall?.copyWith(
+                color: semantic.textMuted,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final displayAmount = vm.isEtb
+        ? FinanceUiFormatters.formatEtbCents(vm.amountCents)
+        : PeopleBalancesUiHelpers.formatDebtAmount(item, vm.amountCents);
+    final isVoided = vm.isVoided;
+    final isSuperseded = vm.isSuperseded;
+
+    return DaywellCard(
+      key: tileKey,
+      borderColor: semantic.divider,
+      padding: EdgeInsets.zero,
+      child: Semantics(
+        button: true,
+        label: 'Inspect $kindLabel: ${vm.title}',
+        child: InkWell(
+          borderRadius: BorderRadius.circular(SharedDesignTokens.radiusMd),
+          onTap: () => onInspect(resolvedEntryId),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 48),
+            child: Padding(
+              padding: const EdgeInsets.all(SharedDesignTokens.spacingCompact),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Wrap(
+                          spacing: SharedDesignTokens.spacingXs,
+                          runSpacing: SharedDesignTokens.spacingXs,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            Text(
+                              kindLabel,
+                              style: textTheme.labelMedium?.copyWith(
+                                color: semantic.textSecondary,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            if (isVoided)
+                              const DaywellStatusBadge(
+                                label: 'Voided',
+                                tone: DaywellStatusTone.error,
+                                showIcon: false,
+                              )
+                            else if (resolution.wasCorrected && !isSuperseded)
+                              const DaywellStatusBadge(
+                                label: 'Edited',
+                                tone: DaywellStatusTone.success,
+                                showIcon: false,
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          vm.title,
+                          style: textTheme.bodyMedium?.copyWith(
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        Text(
+                          '${vm.typeLabel} · ${vm.occurrenceDate}',
+                          style: textTheme.bodySmall?.copyWith(
+                            color: semantic.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: SharedDesignTokens.spacingSm),
+                  FinanceAmountText(
+                    text: displayAmount,
+                    color: isVoided ? semantic.textMuted : semantic.textPrimary,
+                  ),
+                  const SizedBox(width: SharedDesignTokens.spacingXs),
+                  Icon(
+                    Icons.chevron_right,
+                    color: semantic.textMuted,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   static Widget _buildSettlementHistoryCard(
     BuildContext context, {
     required FinanceController controller,
     required DebtTimelineItem item,
     required DebtTimelineSettlementRecord rec,
+    UnifiedDebtHistoryEntryResolution? resolution,
     required bool canMutateEtb,
+    Future<void> Function(String entryId)? onInspectTransaction,
   }) {
     final semantic = context.daywellColors;
     final textTheme = Theme.of(context).textTheme;
     final entry = rec.settlementEntry;
-    final voidReason = entry?.voidReason?.trim();
-    final amountColor =
-        rec.isVoided ? semantic.textMuted : semantic.textPrimary;
+    final resolvedVm = resolution?.vm;
+    final voidReason = (resolvedVm?.voidReason ?? entry?.voidReason)?.trim();
+    final isVoided = resolution?.isVoided ?? rec.isVoided;
+    final isNonCash = resolution?.isNonCash ?? rec.isNonCash;
+    final amountColor = isVoided ? semantic.textMuted : semantic.textPrimary;
+    final resolvedSettlementEntryId =
+        (resolution != null && resolution.available)
+            ? resolution.resolvedEntryId
+            : null;
+    final inspectHandler =
+        resolvedSettlementEntryId != null ? onInspectTransaction : null;
+    final kindLabel = isNonCash ? 'Settlement' : 'Repayment';
+    final summaryTitle = resolvedVm?.title ?? entry?.description;
 
     return DaywellCard(
       key: ValueKey<String>('pb_settlement_row_${rec.allocation.id}'),
@@ -2248,21 +2444,34 @@ class PeopleBalancesSheets {
           Row(
             children: [
               Expanded(
-                child: Text(
-                  PeopleBalancesUiHelpers.formatDebtAmount(
-                    item,
-                    rec.allocation.allocatedCents,
-                  ),
-                  style: DaywellTypography.numericBody(
-                    color: amountColor,
-                  ).copyWith(
-                    decoration:
-                        rec.isVoided ? TextDecoration.lineThrough : null,
-                  ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      kindLabel,
+                      style: textTheme.labelMedium?.copyWith(
+                        color: semantic.textSecondary,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      PeopleBalancesUiHelpers.formatDebtAmount(
+                        item,
+                        rec.allocation.allocatedCents,
+                      ),
+                      style: DaywellTypography.numericBody(
+                        color: amountColor,
+                      ).copyWith(
+                        decoration:
+                            isVoided ? TextDecoration.lineThrough : null,
+                      ),
+                    ),
+                  ],
                 ),
               ),
               Text(
-                rec.allocation.settlementDate,
+                resolvedVm?.occurrenceDate ?? rec.allocation.settlementDate,
                 style: textTheme.bodySmall?.copyWith(
                   color: semantic.textSecondary,
                 ),
@@ -2275,48 +2484,82 @@ class PeopleBalancesSheets {
             runSpacing: SharedDesignTokens.spacingXs,
             children: [
               DaywellStatusBadge(
-                label: rec.isNonCash ? 'Non-Cash' : 'Cash',
-                tone: rec.isNonCash
+                label: isNonCash ? 'Non-Cash' : 'Cash',
+                tone: isNonCash
                     ? DaywellStatusTone.info
                     : DaywellStatusTone.success,
                 showIcon: false,
               ),
-              if (rec.isVoided)
+              if (isVoided)
                 const DaywellStatusBadge(
                   label: 'Voided',
                   tone: DaywellStatusTone.error,
                   showIcon: false,
+                )
+              else if (resolution?.wasCorrected ?? false)
+                const DaywellStatusBadge(
+                  label: 'Edited',
+                  tone: DaywellStatusTone.success,
+                  showIcon: false,
                 ),
             ],
           ),
-          if (entry != null) ...[
+          if (summaryTitle != null && summaryTitle.trim().isNotEmpty) ...[
             const SizedBox(height: SharedDesignTokens.spacingXs),
             Text(
-              entry.description,
+              summaryTitle,
               style: textTheme.bodySmall?.copyWith(
                 color: semantic.textSecondary,
               ),
             ),
-            if (rec.isVoided && voidReason != null && voidReason.isNotEmpty)
+            if (isVoided && voidReason != null && voidReason.isNotEmpty)
               Text(
-                'Void reason: ${entry.voidReason!}',
+                'Void reason: $voidReason',
                 style: textTheme.bodySmall?.copyWith(color: semantic.error),
               ),
           ],
-          if (canMutateEtb && !rec.isVoided) ...[
+          if (inspectHandler == null) ...[
             const SizedBox(height: SharedDesignTokens.spacingXs),
-            DaywellButton(
+            Text(
               key: ValueKey<String>(
-                'pb_void_settlement_btn_${rec.allocation.id}',
+                'pb_settlement_unavailable_${rec.allocation.id}',
               ),
-              label: 'Void Settlement',
-              variant: DaywellButtonVariant.destructive,
-              size: DaywellButtonSize.compact,
-              onPressed: () => showVoidSettlementDialog(
-                context,
-                controller: controller,
-                record: rec,
-              ),
+              'Linked ledger transaction is unavailable.',
+              style: textTheme.bodySmall?.copyWith(color: semantic.textMuted),
+            ),
+          ],
+          if (inspectHandler != null || (canMutateEtb && !isVoided)) ...[
+            const SizedBox(height: SharedDesignTokens.spacingXs),
+            Wrap(
+              spacing: SharedDesignTokens.spacingSm,
+              runSpacing: SharedDesignTokens.spacingXs,
+              children: [
+                if (inspectHandler != null && resolvedSettlementEntryId != null)
+                  DaywellButton(
+                    key: ValueKey<String>(
+                      'pb_inspect_settlement_btn_${rec.allocation.id}',
+                    ),
+                    label: 'Inspect transaction',
+                    leadingIcon: Icons.receipt_long_outlined,
+                    variant: DaywellButtonVariant.outlined,
+                    size: DaywellButtonSize.regular,
+                    onPressed: () => inspectHandler(resolvedSettlementEntryId),
+                  ),
+                if (canMutateEtb && !isVoided)
+                  DaywellButton(
+                    key: ValueKey<String>(
+                      'pb_void_settlement_btn_${rec.allocation.id}',
+                    ),
+                    label: 'Void Settlement',
+                    variant: DaywellButtonVariant.destructive,
+                    size: DaywellButtonSize.regular,
+                    onPressed: () => showVoidSettlementDialog(
+                      context,
+                      controller: controller,
+                      record: rec,
+                    ),
+                  ),
+              ],
             ),
           ],
         ],

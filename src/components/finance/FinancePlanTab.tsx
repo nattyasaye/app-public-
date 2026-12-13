@@ -9,6 +9,7 @@ import {
   X,
   AlertTriangle,
   Ban,
+  ChevronRight,
   RotateCcw,
 } from 'lucide-react';
 import {
@@ -35,16 +36,21 @@ import {
   SharedCommitmentSettlement,
   SharedRecurringRule,
   SharedSavingsGoal,
+  SimpleTransaction,
   TransactionCategory,
 } from '../../domain/financeV7Engine';
 import { formatBirr } from '../../domain/financialEngine';
 import { CalendarDate } from '../../domain/date';
+import { FinanceSmsDraft } from '../../domain/financeSms';
+import { resolveDebtHistories } from '../../domain/unifiedTransactionPresenter';
 import {
   centsToInputText,
   ComposerKind,
+  FinanceComposerPrefill,
   PeopleBalancesFocusRequest,
   tryParseStrictDecimalToCents,
 } from './financeV7Types';
+import { FinanceTransactionDetailModal } from './FinanceTransactionDetailModal';
 import {
   DaywellButton,
   DaywellCard,
@@ -151,6 +157,9 @@ export interface FinancePlanTabProps {
   savingsGoals: SharedSavingsGoal[];
   budgets: SharedBudget[];
   recurringRules: SharedRecurringRule[];
+  smsDrafts?: FinanceSmsDraft[];
+  simpleTransactions?: SimpleTransaction[];
+  initialInspectEntryId?: string | null;
   availableLiquidCashCents: number;
   onAddCommitment: (
     c: Omit<SharedCommitment, 'id' | 'isPaid'>
@@ -170,7 +179,19 @@ export interface FinancePlanTabProps {
     commitmentId: string
   ) => { ok: boolean; error?: string } | void;
   onMarkLegacyUnpaid: (commitmentId: string) => void;
-  onOpenComposer: (kind: ComposerKind) => void;
+  onOpenComposer: (
+    kind: ComposerKind,
+    correctedFromEntryId?: string,
+    prefill?: Omit<FinanceComposerPrefill, 'nonce' | 'kind' | 'correctedFromEntryId'>
+  ) => void;
+  onVoidEntry?: (entryId: string, reason: string) => { ok: boolean; error?: string } | void;
+  onRestoreEntry?: (entryId: string) => { ok: boolean; error?: string } | void;
+  onRefundExpense?: (payload: {
+    originalEntryId: string;
+    refundAccountId: string;
+    refundCents: number;
+    refundDateIso: string;
+  }) => { ok: boolean; error?: string };
   onSettleDebt: (payload: {
     debtId: string;
     accountId: string;
@@ -184,6 +205,12 @@ export interface FinancePlanTabProps {
   onVoidDebtOrigin: (debtId: string) => { ok: boolean; error?: string };
   onAssignDebtParty?: (debtId: string, partyId: string) => { ok: boolean; error?: string };
   onCreateParty?: (name: string) => Party;
+  onUpdateDebtMetadata?: (payload: {
+    debtId: string;
+    description: string;
+    dueDate?: string;
+  }) => { ok: boolean; error?: string };
+  onOpenSmsDrafts?: () => void;
   onAddSavingsGoal: (
     g: Omit<SharedSavingsGoal, 'id' | 'currentAllocatedCents' | 'status'>
   ) => { ok: boolean; error?: string } | void;
@@ -231,6 +258,9 @@ export function FinancePlanTab({
   savingsGoals,
   budgets,
   recurringRules,
+  smsDrafts = [],
+  simpleTransactions = [],
+  initialInspectEntryId = null,
   availableLiquidCashCents,
   onAddCommitment,
   onLinkCommitmentAccount,
@@ -238,12 +268,17 @@ export function FinancePlanTab({
   onVoidCommitmentSettlement,
   onMarkLegacyUnpaid,
   onOpenComposer,
+  onVoidEntry,
+  onRestoreEntry,
+  onRefundExpense,
   onSettleDebt,
   onWriteOffDebt,
   onVoidDebtWriteOff,
   onVoidDebtOrigin,
   onAssignDebtParty,
   onCreateParty,
+  onUpdateDebtMetadata,
+  onOpenSmsDrafts,
   onAddSavingsGoal,
   onFundSavingsGoal,
   onReleaseAndArchiveGoal,
@@ -263,9 +298,28 @@ export function FinancePlanTab({
   );
   const [banner, setBanner] = useState<string | null>(null);
   const [dismissedFocusNonce, setDismissedFocusNonce] = useState<number | null>(null);
+  const [inspectEntryId, setInspectEntryId] = useState<string | null>(
+    initialInspectEntryId ?? null
+  );
   const [assigningDebtId, setAssigningDebtId] = useState<string | null>(null);
   const [assignPartyId, setAssignPartyId] = useState<string>('');
   const [newAssignPartyName, setNewAssignPartyName] = useState<string>('');
+
+  useEffect(() => {
+    setInspectEntryId(initialInspectEntryId ?? null);
+  }, [initialInspectEntryId]);
+
+  useEffect(() => {
+    if (inspectEntryId === null) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.stopPropagation();
+        setInspectEntryId(null);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [inspectEntryId]);
 
   const debtsSectionRef = useRef<HTMLDivElement | null>(null);
   const unassignedSectionRef = useRef<HTMLDivElement | null>(null);
@@ -347,6 +401,33 @@ export function FinancePlanTab({
   const voidedEntryIds = useMemo(
     () => new Set(entries.filter((e) => e.isVoided).map((e) => e.id)),
     [entries]
+  );
+  const debtHistoryByDebtId = useMemo(
+    () =>
+      resolveDebtHistories({
+        accounts,
+        entries,
+        postings,
+        categories,
+        parties,
+        debts,
+        allocations,
+        commitments,
+        commitmentSettlements,
+        smsDrafts,
+      }),
+    [
+      accounts,
+      entries,
+      postings,
+      categories,
+      parties,
+      debts,
+      allocations,
+      commitments,
+      commitmentSettlements,
+      smsDrafts,
+    ]
   );
 
   // Month canonical spend for budgets (resolves legacy aliases and parent-category rollups)
@@ -944,9 +1025,10 @@ export function FinancePlanTab({
                     ? 'ETB'
                     : '');
                 const isForeign = originCls?.status === 'excluded_non_etb';
-                const debtRepayments = allocations.filter(
-                  (a) => a.debtId === d.id && !entryById.get(a.settlementEntryId)?.isVoided
-                );
+                const debtHistory = debtHistoryByDebtId.get(d.id);
+                const resolvedOrigin = debtHistory?.origin;
+                const resolvedSettlements = debtHistory?.settlements ?? [];
+                const resolvedWriteOff = debtHistory?.writeOff;
                 const isAssigning = assigningDebtId === d.id;
                 const isHighlighted = Boolean(
                   activeFocus &&
@@ -972,7 +1054,7 @@ export function FinancePlanTab({
                     }`}
                   >
                     <div className="flex flex-wrap items-center justify-between gap-3">
-                      <div className="space-y-0.5">
+                      <div className="space-y-0.5 min-w-0 flex-1">
                         <div className="text-sm font-semibold text-[var(--dw-text-primary)] flex flex-wrap items-center gap-1.5">
                           <span>
                             {partyName} · {d.debtType === 'receivable' ? 'Owes Me' : 'I Owe'}
@@ -1011,17 +1093,172 @@ export function FinancePlanTab({
                           · Status: {d.status}
                           {d.dueDate ? ` · Due ${d.dueDate}` : ''}
                         </div>
-                        {debtRepayments.length > 0 && (
-                          <div className="text-[11px] text-[var(--dw-text-muted)]">
-                            Repayments ({debtRepayments.length}):{' '}
-                            {debtRepayments
-                              .map(
-                                (r) =>
-                                  `${formatCurrencyCents(r.allocatedCents, debtCurrency)} on ${r.settlementDate}`
-                              )
-                              .join(' · ')}
-                          </div>
-                        )}
+                        <div
+                          data-debt-history={d.id}
+                          className="pt-1.5 space-y-1.5"
+                        >
+                          {resolvedOrigin?.available &&
+                          resolvedOrigin.resolvedEntryId &&
+                          resolvedOrigin.vm ? (
+                            <button
+                              type="button"
+                              data-inspect-kind="origin"
+                              data-entry-id={resolvedOrigin.resolvedEntryId}
+                              onClick={() =>
+                                setInspectEntryId(resolvedOrigin.resolvedEntryId!)
+                              }
+                              aria-label={`Inspect Original transaction for ${partyName}: ${resolvedOrigin.vm.title}`}
+                              className="min-h-[44px] w-full text-left px-2.5 py-1.5 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-surface-subtle)] hover:bg-[var(--dw-surface-muted)] flex items-center justify-between gap-2 cursor-pointer transition-colors"
+                            >
+                              <div className="min-w-0">
+                                <div className="text-[11px] font-semibold text-[var(--dw-text-primary)] truncate">
+                                  Original transaction · {resolvedOrigin.vm.title}
+                                </div>
+                                <div className="text-[11px] text-[var(--dw-text-muted)] truncate">
+                                  {resolvedOrigin.vm.typeLabel} · {resolvedOrigin.vm.occurrenceDate}
+                                  {resolvedOrigin.isVoided
+                                    ? ' · Voided'
+                                    : resolvedOrigin.wasCorrected
+                                    ? ' · Edited'
+                                    : ''}
+                                </div>
+                              </div>
+                              <div className="flex items-center gap-1 shrink-0 font-mono tabular-nums font-semibold text-[var(--dw-text-primary)]">
+                                <span>
+                                  {formatCurrencyCents(
+                                    resolvedOrigin.vm.amountCents,
+                                    resolvedOrigin.vm.currencyCode || debtCurrency
+                                  )}
+                                </span>
+                                <ChevronRight className="w-3.5 h-3.5 text-[var(--dw-text-muted)]" />
+                              </div>
+                            </button>
+                          ) : (
+                            <div
+                              data-unavailable-kind="origin"
+                              className="text-[11px] text-[var(--dw-text-muted)]"
+                            >
+                              {resolvedOrigin?.originalEntryId
+                                ? 'Original transaction: Linked ledger entry unavailable'
+                                : 'Original transaction: Debt-only historical record'}
+                            </div>
+                          )}
+
+                          {resolvedSettlements.length > 0 && (
+                            <div className="pl-2.5 border-l border-[var(--dw-border)] space-y-1">
+                              {resolvedSettlements.map((sRes, sIdx) => {
+                                const sLabel = sRes.isNonCash
+                                  ? 'Settlement (Non-Cash)'
+                                  : 'Repayment';
+                                const sAmount = formatCurrencyCents(
+                                  sRes.allocatedCents ?? sRes.vm?.amountCents ?? 0,
+                                  sRes.vm?.currencyCode || debtCurrency
+                                );
+                                const sDate =
+                                  sRes.vm?.occurrenceDate || sRes.settlementDate || '';
+                                if (
+                                  sRes.available &&
+                                  sRes.resolvedEntryId &&
+                                  sRes.vm
+                                ) {
+                                  return (
+                                    <button
+                                      key={sRes.allocationId || `${d.id}-s-${sIdx}`}
+                                      type="button"
+                                      data-inspect-kind={sRes.kind}
+                                      data-entry-id={sRes.resolvedEntryId}
+                                      onClick={() =>
+                                        setInspectEntryId(sRes.resolvedEntryId!)
+                                      }
+                                      aria-label={`Inspect ${sLabel} on ${sDate} for ${sAmount}`}
+                                      className="min-h-[44px] w-full text-left px-2.5 py-1.5 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-card)] hover:bg-[var(--dw-surface-muted)] flex items-center justify-between gap-2 cursor-pointer transition-colors"
+                                    >
+                                      <div className="min-w-0">
+                                        <div className="text-[11px] font-semibold text-[var(--dw-text-primary)] truncate">
+                                          {sLabel} · {sDate}
+                                        </div>
+                                        <div className="text-[11px] text-[var(--dw-text-muted)] truncate">
+                                          {sRes.vm.title}
+                                          {sRes.isVoided
+                                            ? ' · Voided'
+                                            : sRes.wasCorrected
+                                            ? ' · Edited'
+                                            : ''}
+                                        </div>
+                                      </div>
+                                      <div className="flex items-center gap-1 shrink-0 font-mono tabular-nums font-semibold text-[var(--dw-text-primary)]">
+                                        <span className={sRes.isVoided ? 'line-through text-[var(--dw-text-muted)]' : ''}>
+                                          {sAmount}
+                                        </span>
+                                        <ChevronRight className="w-3.5 h-3.5 text-[var(--dw-text-muted)]" />
+                                      </div>
+                                    </button>
+                                  );
+                                }
+                                return (
+                                  <div
+                                    key={sRes.allocationId || `${d.id}-s-unavail-${sIdx}`}
+                                    data-unavailable-kind={sRes.kind}
+                                    className="py-1 text-[11px] text-[var(--dw-text-muted)]"
+                                  >
+                                    {sLabel} · {sDate} ·{' '}
+                                    <span className="font-mono tabular-nums">{sAmount}</span>{' '}
+                                    · Linked transaction unavailable
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
+
+                          {resolvedWriteOff && (
+                            resolvedWriteOff.available &&
+                            resolvedWriteOff.resolvedEntryId &&
+                            resolvedWriteOff.vm ? (
+                              <button
+                                type="button"
+                                data-inspect-kind="write_off"
+                                data-entry-id={resolvedWriteOff.resolvedEntryId}
+                                onClick={() =>
+                                  setInspectEntryId(resolvedWriteOff.resolvedEntryId!)
+                                }
+                                aria-label={`Inspect Write-off for ${partyName}: ${resolvedWriteOff.vm.title}`}
+                                className="min-h-[44px] w-full text-left px-2.5 py-1.5 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-surface-subtle)] hover:bg-[var(--dw-surface-muted)] flex items-center justify-between gap-2 cursor-pointer transition-colors"
+                              >
+                                <div className="min-w-0">
+                                  <div className="text-[11px] font-semibold text-[var(--dw-text-primary)] truncate">
+                                    Write-off · {resolvedWriteOff.vm.title}
+                                  </div>
+                                  <div className="text-[11px] text-[var(--dw-text-muted)] truncate">
+                                    {resolvedWriteOff.vm.occurrenceDate}
+                                    {resolvedWriteOff.isVoided
+                                      ? ' · Voided'
+                                      : resolvedWriteOff.wasCorrected
+                                      ? ' · Edited'
+                                      : ''}
+                                  </div>
+                                </div>
+                                <div className="flex items-center gap-1 shrink-0 font-mono tabular-nums font-semibold text-[var(--dw-text-primary)]">
+                                  <span>
+                                    {formatCurrencyCents(
+                                      resolvedWriteOff.vm.amountCents,
+                                      resolvedWriteOff.vm.currencyCode || debtCurrency
+                                    )}
+                                  </span>
+                                  <ChevronRight className="w-3.5 h-3.5 text-[var(--dw-text-muted)]" />
+                                </div>
+                              </button>
+                            ) : (
+                              <div
+                                data-unavailable-kind="write_off"
+                                className="text-[11px] text-[var(--dw-text-muted)]"
+                              >
+                                {resolvedWriteOff.originalEntryId
+                                  ? 'Write-off: Linked ledger entry unavailable'
+                                  : 'Write-off recorded without a linked ledger entry'}
+                              </div>
+                            )
+                          )}
+                        </div>
                       </div>
                       <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                         {!eligible ? (
@@ -2138,6 +2375,50 @@ export function FinancePlanTab({
             </div>
           </form>
         </div>
+      )}
+
+      {/* Stage 2D.5 Unified Transaction Detail Modal */}
+      {inspectEntryId !== null && (
+        <FinanceTransactionDetailModal
+          isOpen={true}
+          entryId={inspectEntryId}
+          onClose={() => setInspectEntryId(null)}
+          accounts={accounts}
+          entries={entries}
+          postings={postings}
+          categories={categories}
+          parties={parties}
+          debts={debts}
+          allocations={allocations}
+          commitments={commitments}
+          commitmentSettlements={commitmentSettlements}
+          smsDrafts={smsDrafts}
+          simpleTransactions={simpleTransactions}
+          onOpenComposer={onOpenComposer}
+          onVoidEntry={
+            onVoidEntry ??
+            (() => ({ ok: false, error: 'Void action unavailable here.' }))
+          }
+          onRestoreEntry={
+            onRestoreEntry ??
+            (() => ({ ok: false, error: 'Restore action unavailable here.' }))
+          }
+          onRefundExpense={onRefundExpense}
+          onOpenSmsDrafts={
+            onOpenSmsDrafts
+              ? () => {
+                  setInspectEntryId(null);
+                  onOpenSmsDrafts();
+                }
+              : undefined
+          }
+          onOpenPeopleBalances={undefined}
+          onAssignDebtParty={onAssignDebtParty}
+          onCreateParty={onCreateParty}
+          onSettleDebt={onSettleDebt}
+          onUpdateDebtMetadata={onUpdateDebtMetadata}
+          onRequestConfirm={onRequestConfirm}
+        />
       )}
     </div>
   );
