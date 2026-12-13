@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Plus,
   CheckCircle2,
@@ -39,7 +39,12 @@ import {
 } from '../../domain/financeV7Engine';
 import { formatBirr } from '../../domain/financialEngine';
 import { CalendarDate } from '../../domain/date';
-import { centsToInputText, ComposerKind, tryParseStrictDecimalToCents } from './financeV7Types';
+import {
+  centsToInputText,
+  ComposerKind,
+  PeopleBalancesFocusRequest,
+  tryParseStrictDecimalToCents,
+} from './financeV7Types';
 import {
   DaywellButton,
   DaywellCard,
@@ -49,7 +54,91 @@ import {
   DaywellStatusBanner,
 } from '../ui';
 
-interface FinancePlanTabProps {
+export interface ResolvedPeopleBalancesFocus {
+  hasRequest: boolean;
+  matchedDebtId?: string;
+  matchedPartyId?: string;
+  isUnassignedSection: boolean;
+  isMissingRecord: boolean;
+  noticeMessage?: string;
+}
+
+export function resolvePeopleBalancesFocus({
+  focus,
+  debts,
+  parties,
+}: {
+  focus?: PeopleBalancesFocusRequest | null;
+  debts: Debt[];
+  parties: Party[];
+}): ResolvedPeopleBalancesFocus {
+  if (!focus) {
+    return {
+      hasRequest: false,
+      isUnassignedSection: false,
+      isMissingRecord: false,
+    };
+  }
+
+  const requestedDebtId = focus.debtId?.trim() || undefined;
+  const requestedPartyId = focus.partyId?.trim() || undefined;
+  if (!requestedDebtId && !requestedPartyId) {
+    return {
+      hasRequest: true,
+      isUnassignedSection: false,
+      isMissingRecord: false,
+    };
+  }
+
+  const matchedDebt = requestedDebtId
+    ? debts.find((d) => d.id === requestedDebtId)
+    : undefined;
+  const effectivePartyId =
+    requestedPartyId || matchedDebt?.partyId?.trim() || undefined;
+  const matchedParty = effectivePartyId
+    ? parties.find((p) => p.id === effectivePartyId)
+    : undefined;
+
+  if (matchedDebt) {
+    const isUnassigned =
+      matchedDebt.debtType === 'receivable' && !matchedDebt.partyId?.trim();
+    return {
+      hasRequest: true,
+      matchedDebtId: matchedDebt.id,
+      matchedPartyId: matchedParty?.id,
+      isUnassignedSection: isUnassigned,
+      isMissingRecord: false,
+    };
+  }
+
+  if (matchedParty) {
+    const hasAnyDebtForParty = debts.some(
+      (d) => d.partyId?.trim() === matchedParty.id
+    );
+    return {
+      hasRequest: true,
+      matchedPartyId: matchedParty.id,
+      isUnassignedSection: false,
+      isMissingRecord: false,
+      noticeMessage: hasAnyDebtForParty
+        ? undefined
+        : requestedDebtId
+          ? `Showing ${matchedParty.name}. The requested debt record is no longer available.`
+          : `Showing ${matchedParty.name}. No debt records are currently linked to this person.`,
+    };
+  }
+
+  return {
+    hasRequest: true,
+    isUnassignedSection: false,
+    isMissingRecord: true,
+    noticeMessage:
+      'The requested person or debt record is no longer available.',
+  };
+}
+
+export interface FinancePlanTabProps {
+  requestedPeopleFocus?: PeopleBalancesFocusRequest | null;
   accounts: Account[];
   categories: TransactionCategory[];
   parties: Party[];
@@ -129,6 +218,7 @@ interface FinancePlanTabProps {
 }
 
 export function FinancePlanTab({
+  requestedPeopleFocus,
   accounts,
   categories,
   parties,
@@ -172,9 +262,40 @@ export function FinancePlanTab({
     [budgets, monthIso]
   );
   const [banner, setBanner] = useState<string | null>(null);
+  const [dismissedFocusNonce, setDismissedFocusNonce] = useState<number | null>(null);
   const [assigningDebtId, setAssigningDebtId] = useState<string | null>(null);
   const [assignPartyId, setAssignPartyId] = useState<string>('');
   const [newAssignPartyName, setNewAssignPartyName] = useState<string>('');
+
+  const debtsSectionRef = useRef<HTMLDivElement | null>(null);
+  const unassignedSectionRef = useRef<HTMLDivElement | null>(null);
+  const debtRowRefs = useRef<Record<string, HTMLDivElement | null>>({});
+
+  const activeFocus = useMemo(() => {
+    if (!requestedPeopleFocus || requestedPeopleFocus.nonce === dismissedFocusNonce) {
+      return null;
+    }
+    return resolvePeopleBalancesFocus({
+      focus: requestedPeopleFocus,
+      debts,
+      parties,
+    });
+  }, [requestedPeopleFocus, dismissedFocusNonce, debts, parties]);
+
+  useEffect(() => {
+    if (!activeFocus || !requestedPeopleFocus) return;
+    const firstPartyDebtId = activeFocus.matchedPartyId
+      ? debts.find((d) => d.partyId?.trim() === activeFocus.matchedPartyId)?.id
+      : undefined;
+    const targetEl =
+      (activeFocus.matchedDebtId && debtRowRefs.current[activeFocus.matchedDebtId]) ||
+      (firstPartyDebtId && debtRowRefs.current[firstPartyDebtId]) ||
+      (activeFocus.isUnassignedSection ? unassignedSectionRef.current : null) ||
+      debtsSectionRef.current;
+    if (targetEl && typeof targetEl.scrollIntoView === 'function') {
+      targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  }, [requestedPeopleFocus?.nonce, activeFocus, debts]);
 
   const liquidEtbAccounts = useMemo(
     () =>
@@ -744,6 +865,7 @@ export function FinancePlanTab({
       </DaywellCard>
 
       {/* 2. Debts (Receivables & Payables) */}
+      <div ref={debtsSectionRef}>
       <DaywellCard padding="lg" radius="lg" className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
@@ -769,6 +891,24 @@ export function FinancePlanTab({
             />
           </div>
         </div>
+
+        {activeFocus &&
+          (activeFocus.noticeMessage ||
+            activeFocus.matchedDebtId ||
+            activeFocus.matchedPartyId) && (
+            <DaywellStatusBanner
+              tone={activeFocus.isMissingRecord ? 'warning' : 'info'}
+              message={
+                activeFocus.noticeMessage ||
+                (activeFocus.matchedPartyId
+                  ? `Focused from transaction detail: ${partyById.get(activeFocus.matchedPartyId) || 'Selected person'}`
+                  : 'Focused on unassigned receivable from transaction detail')
+              }
+              onDismiss={() =>
+                requestedPeopleFocus && setDismissedFocusNonce(requestedPeopleFocus.nonce)
+              }
+            />
+          )}
 
         <div className="space-y-3">
           {debts.length === 0 ? (
@@ -808,9 +948,29 @@ export function FinancePlanTab({
                   (a) => a.debtId === d.id && !entryById.get(a.settlementEntryId)?.isVoided
                 );
                 const isAssigning = assigningDebtId === d.id;
+                const isHighlighted = Boolean(
+                  activeFocus &&
+                    (activeFocus.matchedDebtId
+                      ? activeFocus.matchedDebtId === d.id
+                      : activeFocus.matchedPartyId &&
+                        d.partyId?.trim() === activeFocus.matchedPartyId)
+                );
 
                 return (
-                  <div key={d.id} className="py-3 space-y-2 text-xs">
+                  <div
+                    key={d.id}
+                    ref={(el) => {
+                      debtRowRefs.current[d.id] = el;
+                    }}
+                    data-debt-id={d.id}
+                    data-party-id={d.partyId || undefined}
+                    data-highlighted={isHighlighted ? 'true' : undefined}
+                    className={`py-3 space-y-2 text-xs transition-colors ${
+                      isHighlighted
+                        ? 'px-3 -mx-1 rounded-[var(--dw-radius-md)] bg-[var(--dw-primary-container)]/35 ring-1 ring-[var(--dw-primary)]'
+                        : ''
+                    }`}
+                  >
                     <div className="flex flex-wrap items-center justify-between gap-3">
                       <div className="space-y-0.5">
                         <div className="text-sm font-semibold text-[var(--dw-text-primary)] flex flex-wrap items-center gap-1.5">
@@ -1008,7 +1168,10 @@ export function FinancePlanTab({
               return (
                 <>
                   {unassignedReceivables.length > 0 && (
-                    <div className="rounded-[var(--dw-radius-md)] border border-[var(--dw-border)] bg-[var(--dw-surface-muted)]/40 px-3">
+                    <div
+                      ref={unassignedSectionRef}
+                      className="rounded-[var(--dw-radius-md)] border border-[var(--dw-border)] bg-[var(--dw-surface-muted)]/40 px-3"
+                    >
                       <div className="py-2 flex flex-wrap items-center justify-between gap-2 border-b border-[var(--dw-divider)]">
                         <span className="text-xs font-semibold text-[var(--dw-text-primary)]">
                           Unassigned / To Identify ({unassignedReceivables.length})
@@ -1033,6 +1196,7 @@ export function FinancePlanTab({
           )}
         </div>
       </DaywellCard>
+      </div>
 
       {/* 3. Savings Goals */}
       <DaywellCard padding="lg" radius="lg" className="space-y-3">

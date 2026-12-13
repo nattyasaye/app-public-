@@ -194,6 +194,8 @@ class _MainDaywellScreenState extends State<MainDaywellScreen>
   int _tasksSubTabNonce = 0;
   ({int tabIndex, int nonce})? _requestedFinanceTab;
   int _financeTabNonce = 0;
+  ({String entryId, int nonce})? _requestedFinanceTransaction;
+  int _financeTransactionNonce = 0;
   int? _requestedFinanceVoidedNonce;
   int? _requestedFinanceSmsDraftsNonce;
   int _financeSmsDraftsNonce = 0;
@@ -313,8 +315,16 @@ class _MainDaywellScreenState extends State<MainDaywellScreen>
     final leftNotesTab = _lastShellTab == DaywellTabId.notes &&
         (nextTab != DaywellTabId.notes ||
             (!_lastShellHasSecondary && nextHasSecondary));
+    final leftFinanceTab = _lastShellTab == DaywellTabId.finance &&
+        (nextTab != DaywellTabId.finance ||
+            (!_lastShellHasSecondary && nextHasSecondary));
     _lastShellTab = nextTab;
     _lastShellHasSecondary = nextHasSecondary;
+    if (leftFinanceTab && _requestedFinanceTransaction != null) {
+      setState(() {
+        _requestedFinanceTransaction = null;
+      });
+    }
     if (leftNotesTab) {
       final flush = _flushNotesPendingEdits;
       if (flush != null) {
@@ -585,9 +595,19 @@ class _MainDaywellScreenState extends State<MainDaywellScreen>
           },
           onOpenFinanceTab: (int tabIndex) {
             setState(() {
+              _requestedFinanceTransaction = null;
               _requestedFinanceTab = (
                 tabIndex: tabIndex,
                 nonce: ++_financeTabNonce,
+              );
+            });
+            _shellController.selectTab(DaywellTabId.finance);
+          },
+          onOpenFinanceTransaction: (String entryId) {
+            setState(() {
+              _requestedFinanceTransaction = (
+                entryId: entryId,
+                nonce: ++_financeTransactionNonce,
               );
             });
             _shellController.selectTab(DaywellTabId.finance);
@@ -703,6 +723,7 @@ class _MainDaywellScreenState extends State<MainDaywellScreen>
           requestedTab: _requestedFinanceTab,
           requestedShowVoidedNonce: _requestedFinanceVoidedNonce,
           requestedSmsDraftsNonce: _requestedFinanceSmsDraftsNonce,
+          requestedTransactionInspect: _requestedFinanceTransaction,
           shellController: _shellController,
           onOpenQuickCapture: () => _openQuickCapture(),
           onOpenMore: () => _shellController.openSecondaryRoute(

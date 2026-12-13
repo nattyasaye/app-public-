@@ -14,7 +14,8 @@ import '../widgets/shared_ui_widgets.dart';
 import 'finance/finance_composer_sheet.dart';
 import 'finance/finance_navigation.dart';
 import 'finance/finance_setup_wizard.dart';
-import 'finance/people_balances_workspace.dart' show PeopleBalancesBackHandler;
+import 'finance/people_balances_workspace.dart'
+    show PeopleBalancesBackHandler, PeopleBalancesFocusRequest;
 
 /// Stage F11C redesigned Finance workspace shell integrating
 /// [FinanceWorkspaceNavPanel], [FinanceDestinationHistory], and
@@ -38,6 +39,7 @@ class FinanceView extends StatefulWidget {
   final ({int tabIndex, int nonce})? requestedTab;
   final int? requestedShowVoidedNonce;
   final int? requestedSmsDraftsNonce;
+  final ({String entryId, int nonce})? requestedTransactionInspect;
 
   const FinanceView({
     super.key,
@@ -50,6 +52,7 @@ class FinanceView extends StatefulWidget {
     this.requestedTab,
     this.requestedShowVoidedNonce,
     this.requestedSmsDraftsNonce,
+    this.requestedTransactionInspect,
   }) : assert(
           state != null || controller != null,
           'Either state or controller must be provided to FinanceView',
@@ -74,7 +77,11 @@ class _FinanceViewState extends State<FinanceView> {
   int? _pendingShowVoidedNonce;
   int? _lastHandledShowVoidedNonce;
   int? _lastHandledSmsDraftsNonce;
+  ({String entryId, int nonce})? _pendingTransactionInspect;
+  int? _lastHandledTransactionInspectNonce;
   PeopleBalancesBackHandler? _peopleBackHandler;
+  PeopleBalancesFocusRequest? _pendingPeopleFocus;
+  int _peopleFocusNonce = 0;
 
   @override
   void initState() {
@@ -97,6 +104,12 @@ class _FinanceViewState extends State<FinanceView> {
       _pendingShowVoidedNonce = null;
       return FinanceDestination.voidedEntries;
     }
+    if (widget.requestedTransactionInspect != null) {
+      _lastHandledTransactionInspectNonce =
+          widget.requestedTransactionInspect!.nonce;
+      _pendingTransactionInspect = widget.requestedTransactionInspect;
+      return FinanceDestination.allTransactions;
+    }
     if (widget.requestedTab != null) {
       return resolveFinanceDestinationFromLegacyTabIndex(
         widget.requestedTab!.tabIndex,
@@ -117,20 +130,47 @@ class _FinanceViewState extends State<FinanceView> {
     if (mounted) setState(() {});
   }
 
+  void _openPeopleBalances({String? partyId, String? debtId}) {
+    if (_scaffoldKey.currentState?.isDrawerOpen ?? false) {
+      _scaffoldKey.currentState?.closeDrawer();
+    }
+    setState(() {
+      _peopleFocusNonce += 1;
+      _pendingPeopleFocus = (
+        partyId: partyId,
+        debtId: debtId,
+        nonce: _peopleFocusNonce,
+      );
+      _pendingShowVoidedNonce = null;
+      _pendingTransactionInspect = null;
+      _destinationHistory.record(FinanceDestination.debtsParties);
+    });
+  }
+
   void _selectDestination(
     FinanceDestination destination, {
     bool closeDrawer = false,
     bool preserveShowVoidedNonce = false,
+    bool preservePeopleFocus = false,
+    bool preserveTransactionInspect = false,
   }) {
     if (closeDrawer && (_scaffoldKey.currentState?.isDrawerOpen ?? false)) {
       _scaffoldKey.currentState?.closeDrawer();
     }
     final shouldUpdate = _destinationHistory.current != destination ||
-        (!preserveShowVoidedNonce && _pendingShowVoidedNonce != null);
+        (!preserveShowVoidedNonce && _pendingShowVoidedNonce != null) ||
+        (!preservePeopleFocus && _pendingPeopleFocus != null) ||
+        (!preserveTransactionInspect && _pendingTransactionInspect != null);
     if (!shouldUpdate) return;
     setState(() {
       if (!preserveShowVoidedNonce) {
         _pendingShowVoidedNonce = null;
+      }
+      if (!preservePeopleFocus) {
+        _pendingPeopleFocus = null;
+      }
+      if (!preserveTransactionInspect) {
+        _pendingTransactionInspect = null;
       }
       _destinationHistory.record(destination);
     });
@@ -152,6 +192,8 @@ class _FinanceViewState extends State<FinanceView> {
     if (_destinationHistory.canPop) {
       setState(() {
         _pendingShowVoidedNonce = null;
+        _pendingPeopleFocus = null;
+        _pendingTransactionInspect = null;
         _destinationHistory.pop();
       });
       return true;
@@ -179,6 +221,10 @@ class _FinanceViewState extends State<FinanceView> {
     final showVoidedUpdated = widget.requestedShowVoidedNonce != null &&
         widget.requestedShowVoidedNonce != _lastHandledShowVoidedNonce &&
         widget.requestedShowVoidedNonce != oldWidget.requestedShowVoidedNonce;
+    final transactionInspectUpdated =
+        widget.requestedTransactionInspect != null &&
+            widget.requestedTransactionInspect!.nonce !=
+                _lastHandledTransactionInspectNonce;
     final requestedTabUpdated = widget.requestedTab != null &&
         widget.requestedTab != oldWidget.requestedTab;
 
@@ -189,7 +235,20 @@ class _FinanceViewState extends State<FinanceView> {
       _lastHandledShowVoidedNonce = widget.requestedShowVoidedNonce;
       setState(() {
         _pendingShowVoidedNonce = null;
+        _pendingTransactionInspect = null;
         _destinationHistory.record(FinanceDestination.voidedEntries);
+      });
+      if (_scaffoldKey.currentState?.isDrawerOpen ?? false) {
+        _scaffoldKey.currentState?.closeDrawer();
+      }
+    } else if (transactionInspectUpdated) {
+      _lastHandledTransactionInspectNonce =
+          widget.requestedTransactionInspect!.nonce;
+      setState(() {
+        _pendingShowVoidedNonce = null;
+        _pendingPeopleFocus = null;
+        _pendingTransactionInspect = widget.requestedTransactionInspect;
+        _destinationHistory.resetTo(FinanceDestination.allTransactions);
       });
       if (_scaffoldKey.currentState?.isDrawerOpen ?? false) {
         _scaffoldKey.currentState?.closeDrawer();
@@ -409,10 +468,16 @@ class _FinanceViewState extends State<FinanceView> {
                       dailyRhythmController:
                           widget.effectiveDailyRhythmController,
                       requestedShowVoidedNonce: _pendingShowVoidedNonce,
+                      requestedTransactionInspect:
+                          activeDestination == FinanceDestination.allTransactions
+                              ? _pendingTransactionInspect
+                              : null,
                       showPeopleErrorBanner: false,
                       onRegisterPeopleBackHandler: _registerPeopleBackHandler,
                       onPeopleBackNavigationStateChanged:
                           _onPeopleBackNavigationStateChanged,
+                      requestedPeopleFocus: _pendingPeopleFocus,
+                      onOpenPeopleBalances: _openPeopleBalances,
                     ),
                   ),
                 ],

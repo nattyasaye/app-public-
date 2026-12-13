@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Archive,
   CheckCircle2,
@@ -38,7 +38,13 @@ import {
 import { formatBirr } from '../../domain/financialEngine';
 import { SHARED_DESIGN_TOKENS } from '../../domain/sharedFoundation';
 import { AccountReconciliationSummary } from '../../domain/financeReconciliation';
-import { ComposerKind, FinanceComposerPrefill, FinanceMoreFocusSection, FinanceV7Tab } from './financeV7Types';
+import {
+  ComposerKind,
+  FinanceComposerPrefill,
+  FinanceMoreFocusSection,
+  FinanceV7Tab,
+  PeopleBalancesFocusRequest,
+} from './financeV7Types';
 import { FinancePlanTab } from './FinancePlanTab';
 import {
   DaywellButton,
@@ -59,6 +65,7 @@ const CATEGORY_SWATCHES = [
 
 export interface FinanceMoreTabProps {
   focusSection?: FinanceMoreFocusSection;
+  requestedPeopleFocus?: PeopleBalancesFocusRequest | null;
   accounts: Account[];
   categories: TransactionCategory[];
   parties: Party[];
@@ -147,6 +154,7 @@ export interface FinanceMoreTabProps {
 
 export function FinanceMoreTab({
   focusSection = 'planning',
+  requestedPeopleFocus,
   accounts,
   categories,
   parties,
@@ -193,13 +201,21 @@ export function FinanceMoreTab({
   onReopenSetup,
   onRequestConfirm,
 }: FinanceMoreTabProps) {
-  const [planningOpen, setPlanningOpen] = useState(focusSection === 'planning');
+  const [planningOpen, setPlanningOpen] = useState(
+    focusSection === 'planning' || Boolean(requestedPeopleFocus)
+  );
   const [reconcileOpen, setReconcileOpen] = useState(
     focusSection === 'advanced' || reconciliationSummaries.some((s) => s.isDiscrepancy)
   );
   const [categoriesOpen, setCategoriesOpen] = useState(false);
   const [diagnosticsOpen, setDiagnosticsOpen] = useState(focusSection === 'advanced');
   const [noticeBanner, setNoticeBanner] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (requestedPeopleFocus) {
+      setPlanningOpen(true);
+    }
+  }, [requestedPeopleFocus?.nonce]);
 
   // Categories CRUD modal state
   const [categoryTabType, setCategoryTabType] = useState<'expense' | 'income'>('expense');
@@ -449,6 +465,7 @@ export function FinanceMoreTab({
         {planningOpen && (
           <div className="pt-2 border-t border-[var(--dw-divider)]">
             <FinancePlanTab
+              requestedPeopleFocus={requestedPeopleFocus}
               accounts={accounts}
               categories={categories}
               parties={parties}

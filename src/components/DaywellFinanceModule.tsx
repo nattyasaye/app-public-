@@ -92,6 +92,7 @@ import {
   FinanceV7Tab,
   FinanceV7TabRequest,
   normalizeFinanceTabRequest,
+  PeopleBalancesFocusRequest,
 } from './finance/financeV7Types';
 import {
   DaywellButton,
@@ -110,6 +111,8 @@ interface DaywellFinanceModuleProps {
   requestedTab?: {
     tab: FinanceV7TabRequest;
     showVoidedNonce?: number;
+    openSmsDraftsNonce?: number;
+    peopleFocus?: { partyId?: string; debtId?: string };
     nonce: number;
   } | null;
 }
@@ -138,20 +141,50 @@ export function DaywellFinanceModule({
   const [activeTab, setActiveTab] = useState<FinanceV7Tab>('overview');
   const [moreFocusSection, setMoreFocusSection] =
     useState<FinanceMoreFocusSection>('planning');
+  const [requestedPeopleFocus, setRequestedPeopleFocus] =
+    useState<PeopleBalancesFocusRequest | null>(null);
+  const peopleFocusNonceRef = useRef(0);
   const isApplyingExternalSyncRef = useRef(false);
 
-  const navigateFinanceTab = useCallback((req: FinanceV7TabRequest) => {
-    const normalized = normalizeFinanceTabRequest(req);
-    setActiveTab(normalized.tab);
-    if (normalized.moreFocus) {
-      setMoreFocusSection(normalized.moreFocus);
-    }
-  }, []);
+  const navigateFinanceTab = useCallback(
+    (req: FinanceV7TabRequest, options?: { preservePeopleFocus?: boolean }) => {
+      if (!options?.preservePeopleFocus) {
+        setRequestedPeopleFocus(null);
+      }
+      const normalized = normalizeFinanceTabRequest(req);
+      setActiveTab(normalized.tab);
+      if (normalized.moreFocus) {
+        setMoreFocusSection(normalized.moreFocus);
+      }
+    },
+    []
+  );
 
   useEffect(() => {
     if (!requestedTab?.tab) return;
-    navigateFinanceTab(requestedTab.tab);
-  }, [requestedTab?.nonce, requestedTab?.tab, navigateFinanceTab]);
+    if (requestedTab.peopleFocus) {
+      const nextNonce = ++peopleFocusNonceRef.current;
+      setRequestedPeopleFocus({
+        partyId: requestedTab.peopleFocus.partyId,
+        debtId: requestedTab.peopleFocus.debtId,
+        nonce: nextNonce,
+      });
+      navigateFinanceTab(requestedTab.tab, { preservePeopleFocus: true });
+    } else {
+      navigateFinanceTab(requestedTab.tab);
+    }
+  }, [
+    requestedTab?.nonce,
+    requestedTab?.tab,
+    requestedTab?.peopleFocus?.partyId,
+    requestedTab?.peopleFocus?.debtId,
+    navigateFinanceTab,
+  ]);
+
+  useEffect(() => {
+    if (!requestedTab?.openSmsDraftsNonce) return;
+    setSmsDraftsOpen(true);
+  }, [requestedTab?.openSmsDraftsNonce]);
 
   // 1. Setup State
   const [isSetupCompleted, setIsSetupCompleted] = useState<boolean>(() => {
@@ -2697,7 +2730,15 @@ export function DaywellFinanceModule({
           onVoidEntry={handleVoidEntry}
           onRestoreEntry={handleRestoreEntry}
           onRefundExpense={handleExpenseRefund}
-          onOpenPeopleBalances={() => navigateFinanceTab('plan')}
+          onOpenPeopleBalances={(focus) => {
+            const nextNonce = ++peopleFocusNonceRef.current;
+            setRequestedPeopleFocus({
+              partyId: focus?.partyId,
+              debtId: focus?.debtId,
+              nonce: nextNonce,
+            });
+            navigateFinanceTab('plan', { preservePeopleFocus: true });
+          }}
           onAssignDebtParty={handleAssignDebtParty}
           onCreateParty={handleCreateParty}
           onSettleDebt={handleSettleDebt}
@@ -2731,12 +2772,34 @@ export function DaywellFinanceModule({
           postings={postings}
           simpleTransactions={simpleTransactions}
           reconciliationSummaries={reconciliationSummaries}
+          parties={parties}
+          debts={debts}
+          allocations={allocations}
+          commitments={commitments}
+          commitmentSettlements={commitmentSettlements}
+          smsDrafts={smsDrafts}
           onSaveAccount={handleSaveAccount}
           onToggleArchiveAccount={handleToggleArchiveAccount}
           onDeleteAccount={handleDeleteAccount}
           onOpenComposer={openComposer}
           onOpenSmsDrafts={() => setSmsDraftsOpen(true)}
           onNavigateTab={(tab) => navigateFinanceTab(tab)}
+          onVoidEntry={handleVoidEntry}
+          onRestoreEntry={handleRestoreEntry}
+          onRefundExpense={handleExpenseRefund}
+          onOpenPeopleBalances={(focus) => {
+            const nextNonce = ++peopleFocusNonceRef.current;
+            setRequestedPeopleFocus({
+              partyId: focus?.partyId,
+              debtId: focus?.debtId,
+              nonce: nextNonce,
+            });
+            navigateFinanceTab('plan', { preservePeopleFocus: true });
+          }}
+          onAssignDebtParty={handleAssignDebtParty}
+          onCreateParty={handleCreateParty}
+          onSettleDebt={handleSettleDebt}
+          onUpdateDebtMetadata={handleUpdateDebtMetadata}
           onRequestConfirm={requestConfirm}
         />
       )}
@@ -2769,6 +2832,7 @@ export function DaywellFinanceModule({
       {activeTab === 'more' && (
         <FinanceMoreTab
           focusSection={moreFocusSection}
+          requestedPeopleFocus={requestedPeopleFocus}
           accounts={accounts}
           categories={categories}
           parties={parties}

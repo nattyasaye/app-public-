@@ -30,6 +30,7 @@ class FinanceWorkspaceContentHost extends StatelessWidget {
   final ValueChanged<FinanceDestination> onSelectDestination;
   final DailyRhythmController? dailyRhythmController;
   final int? requestedShowVoidedNonce;
+  final ({String entryId, int nonce})? requestedTransactionInspect;
 
   /// Optional legacy callback invoked by [FinanceOverviewTab.onOpenPlan] when
   /// the caller needs to preserve the existing pushed Planning route during
@@ -51,6 +52,14 @@ class FinanceWorkspaceContentHost extends StatelessWidget {
   /// state changes so standalone back scopes can refresh.
   final VoidCallback? onPeopleBackNavigationStateChanged;
 
+  /// Optional focus request forwarded to [PeopleBalancesWorkspace] when
+  /// opening a specific person/debt from a transaction detail sheet.
+  final PeopleBalancesFocusRequest? requestedPeopleFocus;
+
+  /// Optional callback invoked when a transaction detail action requests
+  /// opening People & Balances for a specific [partyId] and/or [debtId].
+  final void Function({String? partyId, String? debtId})? onOpenPeopleBalances;
+
   const FinanceWorkspaceContentHost({
     super.key,
     required this.controller,
@@ -58,11 +67,22 @@ class FinanceWorkspaceContentHost extends StatelessWidget {
     required this.onSelectDestination,
     this.dailyRhythmController,
     this.requestedShowVoidedNonce,
+    this.requestedTransactionInspect,
     this.onOpenLegacyPlan,
     this.showPeopleErrorBanner = true,
     this.onRegisterPeopleBackHandler,
     this.onPeopleBackNavigationStateChanged,
+    this.requestedPeopleFocus,
+    this.onOpenPeopleBalances,
   });
+
+  void _handleOpenPeopleBalances({String? partyId, String? debtId}) {
+    if (onOpenPeopleBalances != null) {
+      onOpenPeopleBalances!(partyId: partyId, debtId: debtId);
+    } else {
+      onSelectDestination(FinanceDestination.debtsParties);
+    }
+  }
 
   Widget _buildDestination() {
     final key = ValueKey<FinanceDestination>(destination);
@@ -90,11 +110,11 @@ class FinanceWorkspaceContentHost extends StatelessWidget {
           controller: controller,
           dailyRhythmController: dailyRhythmController,
           requestedShowVoidedNonce: requestedShowVoidedNonce,
+          requestedInspectEntry: requestedTransactionInspect,
           viewMode: FinanceTransactionsViewMode.all,
           onOpenSmsDrafts: () =>
               onSelectDestination(FinanceDestination.smsDrafts),
-          onOpenPeopleBalances: ({partyId, debtId}) =>
-              onSelectDestination(FinanceDestination.debtsParties),
+          onOpenPeopleBalances: _handleOpenPeopleBalances,
         ),
       FinanceDestination.smsDrafts => FinanceSmsDraftsSheet(
           key: key,
@@ -112,6 +132,7 @@ class FinanceWorkspaceContentHost extends StatelessWidget {
               onSelectDestination(FinanceDestination.smsDrafts),
           onOpenLegacyArchive: () =>
               onSelectDestination(FinanceDestination.legacyArchive),
+          onOpenPeopleBalances: _handleOpenPeopleBalances,
         ),
       FinanceDestination.categories => FinanceMoreTab(
           key: key,
@@ -152,6 +173,7 @@ class FinanceWorkspaceContentHost extends StatelessWidget {
           showControllerErrorBanner: showPeopleErrorBanner,
           onRegisterBackHandler: onRegisterPeopleBackHandler,
           onBackNavigationStateChanged: onPeopleBackNavigationStateChanged,
+          requestedFocus: requestedPeopleFocus,
         ),
       FinanceDestination.balanceCheck => FinanceMoreTab(
           key: key,
@@ -174,8 +196,7 @@ class FinanceWorkspaceContentHost extends StatelessWidget {
           isolateFilterState: true,
           onOpenSmsDrafts: () =>
               onSelectDestination(FinanceDestination.smsDrafts),
-          onOpenPeopleBalances: ({partyId, debtId}) =>
-              onSelectDestination(FinanceDestination.debtsParties),
+          onOpenPeopleBalances: _handleOpenPeopleBalances,
         ),
       FinanceDestination.legacyArchive => FinanceTransactionsTab(
           key: key,
@@ -185,8 +206,7 @@ class FinanceWorkspaceContentHost extends StatelessWidget {
           isolateFilterState: true,
           onOpenSmsDrafts: () =>
               onSelectDestination(FinanceDestination.smsDrafts),
-          onOpenPeopleBalances: ({partyId, debtId}) =>
-              onSelectDestination(FinanceDestination.debtsParties),
+          onOpenPeopleBalances: _handleOpenPeopleBalances,
         ),
       FinanceDestination.reportsStatements => FinanceReportsTab(
           key: key,

@@ -324,4 +324,12 @@ class FinanceDestinationHistory {
       ..add(FinanceDestination.overview);
     return FinanceDestination.overview;
   }
+
+  /// Resets history to a single root [destination] so external entry points
+  /// (such as Dashboard -> Transaction Detail) return cleanly on Back.
+  void resetTo(FinanceDestination destination) {
+    _entries
+      ..clear()
+      ..add(destination);
+  }
 }

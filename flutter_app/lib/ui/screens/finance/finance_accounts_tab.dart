@@ -9,6 +9,7 @@ import '../../../core/theme/daywell_theme.dart';
 import '../../../domain/finance/double_entry_engine.dart';
 import '../../../domain/finance/finance_reconciliation.dart';
 import '../../widgets/finance/finance_shared_widgets.dart';
+import '../../widgets/finance/finance_transaction_detail_sheet.dart';
 import '../../widgets/shared_ui_widgets.dart';
 import 'finance_composer_sheet.dart';
 import 'finance_formatters.dart';
@@ -23,6 +24,7 @@ class FinanceAccountsTab extends StatefulWidget {
   final VoidCallback? onOpenMoreReconciliation;
   final VoidCallback? onOpenSmsDrafts;
   final VoidCallback? onOpenLegacyArchive;
+  final void Function({String? partyId, String? debtId})? onOpenPeopleBalances;
 
   const FinanceAccountsTab({
     super.key,
@@ -31,6 +33,7 @@ class FinanceAccountsTab extends StatefulWidget {
     this.onOpenMoreReconciliation,
     this.onOpenSmsDrafts,
     this.onOpenLegacyArchive,
+    this.onOpenPeopleBalances,
   });
 
   @override
@@ -532,73 +535,106 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
   Future<void> _openAccountDetailSheet(
     BuildContext context,
     AccountModel account,
-    AccountReconciliationSummary? summary,
+    AccountReconciliationSummary? initialSummary,
   ) async {
-    final state = widget.controller.state;
-    final balanceCents = state.getAccountBalanceCents(account);
-    final accountById = {for (final a in state.accounts) a.id: a};
+    var isOpeningDetail = false;
 
-    final relatedEntryIds = state.postings
-        .where((p) => p.accountId == account.id)
-        .map((p) => p.entryId)
-        .toSet();
-    final recentEntries = state.journalEntries
-        .where((e) => !e.isVoided && relatedEntryIds.contains(e.id))
-        .toList()
-      ..sort((a, b) {
-        final cmp = b.occurrenceDate.compareTo(a.occurrenceDate);
-        return cmp != 0 ? cmp : b.createdAt.compareTo(a.createdAt);
-      });
-    final displayEntries = recentEntries.take(8).toList(growable: false);
+    void dismissAccountSheet(BuildContext sheetCtx) {
+      final route = ModalRoute.of(sheetCtx);
+      if (route != null && route.isActive) {
+        if (route.isCurrent) {
+          Navigator.of(sheetCtx).pop();
+        } else {
+          Navigator.of(sheetCtx).removeRoute(route);
+        }
+      }
+    }
 
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
       builder: (sheetCtx) {
-        final semantic = Theme.of(sheetCtx).brightness == Brightness.dark
-            ? const DaywellSemanticColors.dark()
-            : const DaywellSemanticColors.light();
-        final textTheme = Theme.of(sheetCtx).textTheme;
-        final isLiability = account.type == AccountType.liability;
-        return DraggableScrollableSheet(
-          expand: false,
-          initialChildSize: 0.78,
-          minChildSize: 0.5,
-          maxChildSize: 0.94,
-          builder: (_, scrollCtrl) => Padding(
-            padding: const EdgeInsets.all(SharedDesignTokens.spacingMd),
-            child: ListView(
-              controller: scrollCtrl,
-              children: [
-                Row(
+        return ListenableBuilder(
+          listenable: widget.controller,
+          builder: (sheetCtx, _) {
+            final state = widget.controller.state;
+            final currentAccount = state.accounts
+                    .where((a) => a.id == account.id)
+                    .firstOrNull ??
+                account;
+            final balanceCents = state.getAccountBalanceCents(currentAccount);
+            final accountById = {for (final a in state.accounts) a.id: a};
+            final summary = FinanceReconciliationHelper.buildAccountSummaries(
+                  accounts: state.accounts,
+                  entries: state.journalEntries,
+                  postings: state.postings,
+                  smsDrafts: state.smsDrafts,
+                )
+                    .where((s) => s.accountId == currentAccount.id)
+                    .firstOrNull ??
+                initialSummary;
+
+            final relatedEntryIds = state.postings
+                .where((p) => p.accountId == currentAccount.id)
+                .map((p) => p.entryId)
+                .toSet();
+            final recentEntries = state.journalEntries
+                .where((e) => !e.isVoided && relatedEntryIds.contains(e.id))
+                .toList()
+              ..sort((a, b) {
+                final cmp = b.occurrenceDate.compareTo(a.occurrenceDate);
+                return cmp != 0 ? cmp : b.createdAt.compareTo(a.createdAt);
+              });
+            final displayEntries =
+                recentEntries.take(8).toList(growable: false);
+
+            final semantic = Theme.of(sheetCtx).brightness == Brightness.dark
+                ? const DaywellSemanticColors.dark()
+                : const DaywellSemanticColors.light();
+            final textTheme = Theme.of(sheetCtx).textTheme;
+            final isLiability = currentAccount.type == AccountType.liability;
+
+            return DraggableScrollableSheet(
+              expand: false,
+              initialChildSize: 0.78,
+              minChildSize: 0.5,
+              maxChildSize: 0.94,
+              builder: (_, scrollCtrl) => Padding(
+                padding: const EdgeInsets.all(SharedDesignTokens.spacingMd),
+                child: ListView(
+                  controller: scrollCtrl,
                   children: [
-                    Icon(
-                      FinanceUiFormatters.accountSubTypeIcon(account.subType),
-                      color: Theme.of(sheetCtx).colorScheme.primary,
-                    ),
-                    const SizedBox(width: SharedDesignTokens.spacingSm),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            account.name,
-                            style: textTheme.titleLarge?.copyWith(
-                              fontWeight: FontWeight.bold,
-                            ),
+                    Row(
+                      children: [
+                        Icon(
+                          FinanceUiFormatters.accountSubTypeIcon(
+                            currentAccount.subType,
                           ),
-                          Text(
-                            FinanceUiFormatters.accountSubTypeLabel(
-                              account.subType,
-                            ),
-                            style: textTheme.bodySmall?.copyWith(
-                              color: semantic.textSecondary,
-                            ),
+                          color: Theme.of(sheetCtx).colorScheme.primary,
+                        ),
+                        const SizedBox(width: SharedDesignTokens.spacingSm),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                currentAccount.name,
+                                style: textTheme.titleLarge?.copyWith(
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                              Text(
+                                FinanceUiFormatters.accountSubTypeLabel(
+                                  currentAccount.subType,
+                                ),
+                                style: textTheme.bodySmall?.copyWith(
+                                  color: semantic.textSecondary,
+                                ),
+                              ),
+                            ],
                           ),
-                        ],
-                      ),
-                    ),
+                        ),
                     DaywellIconButton(
                       icon: Icons.close,
                       tooltip: 'Close',
@@ -632,7 +668,7 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        'Starting balance: ${FinanceUiFormatters.formatEtbCents(account.openingBalanceCents)} on ${account.openingBalanceDate}',
+                        'Starting balance: ${FinanceUiFormatters.formatEtbCents(currentAccount.openingBalanceCents)} on ${currentAccount.openingBalanceDate}',
                         style: textTheme.bodySmall?.copyWith(
                           color: semantic.textSecondary,
                         ),
@@ -749,7 +785,7 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
                               Navigator.of(sheetCtx).pop();
                               _openOpeningBalanceRevisionSheet(
                                 context,
-                                account,
+                                currentAccount,
                                 summary: summary,
                                 fromReconciliation: true,
                               );
@@ -798,7 +834,7 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
                             .where((p) => p.entryId == entry.id)
                             .toList(growable: false);
                         final netForAccount = entryPostings
-                            .where((p) => p.accountId == account.id)
+                            .where((p) => p.accountId == currentAccount.id)
                             .fold<int>(
                               0,
                               (sum, p) =>
@@ -825,32 +861,69 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
                                 endpoints.isUnambiguous
                             ? '${entry.occurrenceDate} · ${endpoints.sourceName} → ${endpoints.destinationName}'
                             : entry.occurrenceDate;
-
-                        return ListTile(
-                          dense: true,
-                          contentPadding: EdgeInsets.zero,
-                          title: Text(
-                            title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          subtitle: Text(subLabel),
-                          trailing: Text(
+                        final displayAmountText =
                             FinanceUiFormatters.formatEtbCents(
-                              isLiability ? -netForAccount : netForAccount,
-                              includePlusSign: true,
+                          isLiability ? -netForAccount : netForAccount,
+                          includePlusSign: true,
+                        );
+
+                        return Semantics(
+                          button: true,
+                          label: '$title, $displayAmountText, $subLabel',
+                          child: ListTile(
+                            dense: true,
+                            minTileHeight: 48,
+                            contentPadding: EdgeInsets.zero,
+                            onTap: () {
+                              if (isOpeningDetail) return;
+                              isOpeningDetail = true;
+                              unawaited(
+                                FinanceTransactionDetailSheet.show(
+                                  sheetCtx,
+                                  controller: widget.controller,
+                                  initialEntryId: entry.id,
+                                  onOpenSmsDrafts:
+                                      widget.onOpenSmsDrafts != null
+                                          ? () {
+                                              dismissAccountSheet(sheetCtx);
+                                              widget.onOpenSmsDrafts!();
+                                            }
+                                          : null,
+                                  onOpenPeopleBalances:
+                                      widget.onOpenPeopleBalances != null
+                                          ? ({partyId, debtId}) {
+                                              dismissAccountSheet(sheetCtx);
+                                              widget.onOpenPeopleBalances!(
+                                                partyId: partyId,
+                                                debtId: debtId,
+                                              );
+                                            }
+                                          : null,
+                                ).whenComplete(() {
+                                  isOpeningDetail = false;
+                                }),
+                              );
+                            },
+                            title: Text(
+                              title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                             ),
-                            style: textTheme.bodyMedium?.copyWith(
-                              fontWeight: FontWeight.bold,
-                              fontFeatures: const [
-                                FontFeature.tabularFigures()
-                              ],
-                              color: (isLiability
-                                          ? -netForAccount
-                                          : netForAccount) >=
-                                      0
-                                  ? semantic.income
-                                  : semantic.expense,
+                            subtitle: Text(subLabel),
+                            trailing: Text(
+                              displayAmountText,
+                              style: textTheme.bodyMedium?.copyWith(
+                                fontWeight: FontWeight.bold,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures()
+                                ],
+                                color: (isLiability
+                                            ? -netForAccount
+                                            : netForAccount) >=
+                                        0
+                                    ? semantic.income
+                                    : semantic.expense,
+                              ),
                             ),
                           ),
                         );
@@ -866,7 +939,10 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
                         variant: DaywellButtonVariant.outlined,
                         onPressed: () {
                           Navigator.of(sheetCtx).pop();
-                          _openAccountEditorSheet(context, existing: account);
+                          _openAccountEditorSheet(
+                            context,
+                            existing: currentAccount,
+                          );
                         },
                       ),
                     ),
@@ -879,7 +955,7 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
                           Navigator.of(sheetCtx).pop();
                           _openOpeningBalanceRevisionSheet(
                             context,
-                            account,
+                            currentAccount,
                             summary: summary,
                           );
                         },
@@ -890,6 +966,8 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
               ],
             ),
           ),
+        );
+          },
         );
       },
     );

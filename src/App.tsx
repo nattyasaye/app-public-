@@ -51,7 +51,10 @@ import {
   Account,
   CategoryBudget,
   Debt,
+  FOUNDATION_DEFAULT_EXPENSE_CATEGORIES,
+  FOUNDATION_DEFAULT_INCOME_CATEGORIES,
   JournalEntry,
+  Party,
   Posting,
   SettlementAllocation,
   SimpleTransaction,
@@ -60,6 +63,7 @@ import {
   buildQuickCaptureExpenseEntryV7,
   calculateAvailableToSpendBreakdownV7,
   classifyAllJournalEntries,
+  ensureSystemControlAccounts,
   formatCurrencyCents,
   hydrateLedgerFromSimpleTransactions,
   isActiveVerifiedEtbAccount,
@@ -70,7 +74,22 @@ import {
   SharedSavingsGoal,
   TransactionCategory,
 } from './domain/financeV7Engine';
-import { FinanceComposerPrefill, FinanceV7TabRequest } from './components/finance/financeV7Types';
+import {
+  ConfirmActionState,
+  FinanceComposerPrefill,
+  FinanceV7TabRequest,
+} from './components/finance/financeV7Types';
+import { DashboardRecentFinanceActivityList } from './components/finance/DashboardRecentFinanceActivityList';
+import { FinanceTransactionDetailModal } from './components/finance/FinanceTransactionDetailModal';
+import {
+  assignDebtPartyFromCanonicalStorage,
+  createPartyFromCanonicalStorage,
+  refundExpenseFromCanonicalStorage,
+  settleDebtFromCanonicalStorage,
+  unvoidJournalEntryFromCanonicalStorage,
+  updateDebtMetadataFromCanonicalStorage,
+  voidJournalEntryFromCanonicalStorage,
+} from './services/financeWebActions';
 import { DaywellFinanceModule } from './components/DaywellFinanceModule';
 import { DaywellCalendarModule, CalendarEvent } from './components/DaywellCalendarModule';
 import { DaywellTasksModule, DaywellTask, DEFAULT_SAMPLE_TASKS } from './components/DaywellTasksModule';
@@ -231,6 +250,9 @@ export default function App() {
   const [showUnsavedQuickCapture, setShowUnsavedQuickCapture] = useState(false);
   const [isSubmittingQuickCapture, setIsSubmittingQuickCapture] = useState(false);
   const [showTodayFinanceDetails, setShowTodayFinanceDetails] = useState(false);
+  const [todayInspectEntryId, setTodayInspectEntryId] = useState<string | null>(null);
+  const [todayConfirmState, setTodayConfirmState] = useState<ConfirmActionState | null>(null);
+  const financeRequestNonceRef = useRef(0);
   const [financeComposerPrefill, setFinanceComposerPrefill] =
     useState<FinanceComposerPrefill | null>(null);
   const [financeSyncTick, setFinanceSyncTick] = useState(0);
@@ -265,6 +287,8 @@ export default function App() {
   const [requestedFinanceTab, setRequestedFinanceTab] = useState<{
     tab: FinanceV7TabRequest;
     showVoidedNonce?: number;
+    openSmsDraftsNonce?: number;
+    peopleFocus?: { partyId?: string; debtId?: string };
     nonce: number;
   } | null>(null);
   const [showWebAboutDetails, setShowWebAboutDetails] = useState(false);
@@ -634,41 +658,55 @@ export default function App() {
       }
     };
     const rawAccounts = readArr<Account>('daywell_accounts');
+    const rawCategories = readArr<TransactionCategory>('daywell_categories');
+    const categories =
+      rawCategories.length > 0
+        ? rawCategories
+        : [...FOUNDATION_DEFAULT_EXPENSE_CATEGORIES, ...FOUNDATION_DEFAULT_INCOME_CATEGORIES];
     const rawTxs =
       readArr<SimpleTransaction>('daywell_finance_transactions').length > 0
         ? readArr<SimpleTransaction>('daywell_finance_transactions')
         : readArr<SimpleTransaction>('daywell_transactions');
     const rawEntries = readArr<JournalEntry>('daywell_journal_entries');
     const rawPostings = readArr<Posting>('daywell_postings');
+    const parties = readArr<Party>('daywell_parties');
     const debts = readArr<Debt>('daywell_debts');
     const allocations = readArr<SettlementAllocation>('daywell_settlement_allocations');
+    const commitments = readArr<SharedCommitment>('daywell_commitments');
+    const commitmentSettlements = readArr<SharedCommitmentSettlement>(
+      'daywell_commitment_settlements'
+    );
     const hydrated = hydrateLedgerFromSimpleTransactions({
       accounts: rawAccounts,
       transactions: rawTxs,
       entries: rawEntries,
       postings: rawPostings,
     });
+    const canonicalAccounts = ensureSystemControlAccounts(hydrated.accounts);
+    const smsDrafts = FinanceSmsService.loadDrafts({
+      accounts: canonicalAccounts,
+      categories,
+    });
     const horizon = localStorage.getItem('daywell_finance_planning_horizon') || undefined;
     const breakdown = calculateAvailableToSpendBreakdownV7({
-      accounts: hydrated.accounts,
+      accounts: canonicalAccounts,
       postings: hydrated.postings,
       entries: hydrated.entries,
       debts,
       allocations,
-      commitments: readArr<SharedCommitment>('daywell_commitments'),
-      commitmentSettlements: readArr<SharedCommitmentSettlement>('daywell_commitment_settlements'),
+      commitments,
+      commitmentSettlements,
       recurringRules: readArr<SharedRecurringRule>('daywell_recurring_rules'),
       savingsGoals: readArr<SharedSavingsGoal>('daywell_savings_goals'),
       planningPeriodEndIso: horizon,
     });
     const classificationsByEntryId = classifyAllJournalEntries({
-      accounts: hydrated.accounts,
+      accounts: canonicalAccounts,
       entries: hydrated.entries,
       postings: hydrated.postings,
       debts,
       allocations,
     });
-    const accountById = new Map(hydrated.accounts.map((a) => [a.id, a]));
     const postingsByEntry = new Map<string, Posting[]>();
     for (const p of hydrated.postings) {
       const list = postingsByEntry.get(p.entryId) || [];
@@ -693,7 +731,21 @@ export default function App() {
         const formattedAmount = formatBirr(maxAmount);
         return { entry, cls, formattedAmount };
       });
-    return { breakdown, recentEntries, entries: hydrated.entries };
+    return {
+      breakdown,
+      recentEntries,
+      accounts: canonicalAccounts,
+      entries: hydrated.entries,
+      postings: hydrated.postings,
+      categories,
+      parties,
+      debts,
+      allocations,
+      commitments,
+      commitmentSettlements,
+      smsDrafts,
+      simpleTransactions: rawTxs,
+    };
   }, [financeSyncTick, activeScreen]);
   const todaySafeHarbor = todayFinanceSummary.breakdown;
 
@@ -891,8 +943,23 @@ export default function App() {
     }
   };
 
+  useEffect(() => {
+    if (activeScreen !== 'today') {
+      setTodayInspectEntryId(null);
+      setTodayConfirmState(null);
+    }
+  }, [activeScreen]);
+
   const handleBack = () => {
-    // 1. If Quick Capture modal is open, close it first without popping the underlying screen
+    // 1. If a Today Finance confirm/detail dialog or Quick Capture modal is open, close it first
+    if (todayConfirmState) {
+      setTodayConfirmState(null);
+      return;
+    }
+    if (todayInspectEntryId) {
+      setTodayInspectEntryId(null);
+      return;
+    }
     if (isQuickCaptureOpen) {
       handleAttemptCloseQuickCapture();
       return;
@@ -912,6 +979,10 @@ export default function App() {
 
   const activeScreenRef = useRef(activeScreen);
   activeScreenRef.current = activeScreen;
+  const todayConfirmOpenRef = useRef(Boolean(todayConfirmState));
+  todayConfirmOpenRef.current = Boolean(todayConfirmState);
+  const todayInspectOpenRef = useRef(Boolean(todayInspectEntryId));
+  todayInspectOpenRef.current = Boolean(todayInspectEntryId);
   const isQuickCaptureOpenRef = useRef(isQuickCaptureOpen);
   isQuickCaptureOpenRef.current = isQuickCaptureOpen;
   const handleAttemptCloseQuickCaptureRef = useRef(handleAttemptCloseQuickCapture);
@@ -928,6 +999,24 @@ export default function App() {
     }
 
     const onPopState = (e: PopStateEvent) => {
+      if (todayConfirmOpenRef.current || todayInspectOpenRef.current) {
+        if (todayConfirmOpenRef.current) {
+          setTodayConfirmState(null);
+        } else {
+          setTodayInspectEntryId(null);
+        }
+        try {
+          window.history.pushState(
+            { screen: activeScreenRef.current },
+            '',
+            `#${activeScreenRef.current}`
+          );
+        } catch {
+          // ignore
+        }
+        return;
+      }
+
       // Intercept if Quick Capture modal is open
       if (isQuickCaptureOpenRef.current) {
         handleAttemptCloseQuickCaptureRef.current();
@@ -2096,37 +2185,10 @@ export default function App() {
                               )}
                             </div>
 
-                            {todayFinanceSummary.recentEntries.length > 0 && (
-                              <div className="pt-2 space-y-1.5 border-t border-[var(--dw-divider)]">
-                                <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--dw-text-muted)]">
-                                  Recent activity
-                                </div>
-                                {todayFinanceSummary.recentEntries.map(({ entry, formattedAmount }) => (
-                                  <div
-                                    key={entry.id}
-                                    className={`flex items-center justify-between gap-2 text-[11px] ${
-                                      entry.isVoided ? 'opacity-55' : ''
-                                    }`}
-                                  >
-                                    <div className="min-w-0 flex items-center gap-1.5">
-                                      <span
-                                        className={`truncate font-medium text-[var(--dw-text-primary)] ${
-                                          entry.isVoided ? 'line-through' : ''
-                                        }`}
-                                      >
-                                        {entry.description}
-                                      </span>
-                                      {entry.isVoided && (
-                                        <DaywellStatusBadge tone="neutral" showIcon={false} label="Voided" />
-                                      )}
-                                    </div>
-                                    <span className="dw-type-mono font-semibold text-[var(--dw-text-secondary)] shrink-0">
-                                      {formattedAmount}
-                                    </span>
-                                  </div>
-                                ))}
-                              </div>
-                            )}
+                            <DashboardRecentFinanceActivityList
+                              items={todayFinanceSummary.recentEntries}
+                              onSelectEntry={(entryId) => setTodayInspectEntryId(entryId)}
+                            />
                           </div>
                         )}
                       </DaywellCard>
@@ -4141,6 +4203,90 @@ export default function App() {
                   </div>
                 </div>
               </div>
+            )}
+
+            {/* Today Dashboard Reusable Finance Transaction Detail Modal */}
+            {activeScreen === 'today' && todayInspectEntryId !== null && (
+              <FinanceTransactionDetailModal
+                isOpen={true}
+                entryId={todayInspectEntryId}
+                onClose={() => {
+                  setTodayConfirmState(null);
+                  setTodayInspectEntryId(null);
+                }}
+                accounts={todayFinanceSummary.accounts}
+                entries={todayFinanceSummary.entries}
+                postings={todayFinanceSummary.postings}
+                categories={todayFinanceSummary.categories}
+                parties={todayFinanceSummary.parties}
+                debts={todayFinanceSummary.debts}
+                allocations={todayFinanceSummary.allocations}
+                commitments={todayFinanceSummary.commitments}
+                commitmentSettlements={todayFinanceSummary.commitmentSettlements}
+                smsDrafts={todayFinanceSummary.smsDrafts}
+                simpleTransactions={todayFinanceSummary.simpleTransactions}
+                onOpenComposer={(kind, correctedFromEntryId, prefill) => {
+                  const nonce = ++financeRequestNonceRef.current + Date.now();
+                  setTodayConfirmState(null);
+                  setTodayInspectEntryId(null);
+                  setFinanceComposerPrefill({
+                    nonce,
+                    kind,
+                    correctedFromEntryId,
+                    ...prefill,
+                  });
+                  setRequestedFinanceTab({ tab: 'transactions', nonce });
+                  navigateTo('finance');
+                }}
+                onVoidEntry={voidJournalEntryFromCanonicalStorage}
+                onRestoreEntry={unvoidJournalEntryFromCanonicalStorage}
+                onRefundExpense={refundExpenseFromCanonicalStorage}
+                onOpenSmsDrafts={() => {
+                  const nonce = ++financeRequestNonceRef.current + Date.now();
+                  setTodayConfirmState(null);
+                  setTodayInspectEntryId(null);
+                  setRequestedFinanceTab({
+                    tab: 'transactions',
+                    openSmsDraftsNonce: nonce,
+                    nonce,
+                  });
+                  navigateTo('finance');
+                }}
+                onOpenPeopleBalances={(focus) => {
+                  const nonce = ++financeRequestNonceRef.current + Date.now();
+                  setTodayConfirmState(null);
+                  setTodayInspectEntryId(null);
+                  setRequestedFinanceTab({
+                    tab: 'plan',
+                    peopleFocus: focus,
+                    nonce,
+                  });
+                  navigateTo('finance');
+                }}
+                onAssignDebtParty={assignDebtPartyFromCanonicalStorage}
+                onCreateParty={createPartyFromCanonicalStorage}
+                onSettleDebt={settleDebtFromCanonicalStorage}
+                onUpdateDebtMetadata={updateDebtMetadataFromCanonicalStorage}
+                onRequestConfirm={(title, message, confirmLabel, tone, onConfirm) => {
+                  setTodayConfirmState({ title, message, confirmLabel, tone, onConfirm });
+                }}
+              />
+            )}
+
+            {activeScreen === 'today' && todayConfirmState && (
+              <DaywellConfirmationDialog
+                isOpen={true}
+                title={todayConfirmState.title}
+                description={todayConfirmState.message}
+                confirmLabel={todayConfirmState.confirmLabel}
+                destructive={todayConfirmState.tone === 'danger'}
+                onCancel={() => setTodayConfirmState(null)}
+                onConfirm={() => {
+                  const fn = todayConfirmState.onConfirm;
+                  setTodayConfirmState(null);
+                  fn();
+                }}
+              />
             )}
 
             {/* Toast Notification */}

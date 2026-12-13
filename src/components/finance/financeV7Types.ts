@@ -37,6 +37,12 @@ export interface ConfirmActionState {
   onConfirm: () => void;
 }
 
+export interface PeopleBalancesFocusRequest {
+  partyId?: string;
+  debtId?: string;
+  nonce: number;
+}
+
 export function normalizeFinanceTabRequest(tab: FinanceV7TabRequest): {
   tab: FinanceV7Tab;
   moreFocus?: FinanceMoreFocusSection;

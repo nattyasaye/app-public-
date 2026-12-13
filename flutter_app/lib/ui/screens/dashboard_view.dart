@@ -33,6 +33,7 @@ class DashboardView extends StatefulWidget {
   final void Function(DaywellTabId tab)? onSelectTab;
   final void Function(int tabIndex)? onOpenTasksSubTab;
   final void Function(int tabIndex)? onOpenFinanceTab;
+  final void Function(String entryId)? onOpenFinanceTransaction;
   final void Function(String noteId)? onOpenNote;
   final VoidCallback? onOpenBackup;
   final VoidCallback? onOpenProjects;
@@ -47,6 +48,7 @@ class DashboardView extends StatefulWidget {
     this.onSelectTab,
     this.onOpenTasksSubTab,
     this.onOpenFinanceTab,
+    this.onOpenFinanceTransaction,
     this.onOpenNote,
     this.onOpenBackup,
     this.onOpenProjects,
@@ -266,6 +268,8 @@ class _DashboardViewState extends State<DashboardView> {
                               state: widget.state,
                               onOpenFinance: () =>
                                   _goToTab(DaywellTabId.finance),
+                              onOpenTransaction:
+                                  widget.onOpenFinanceTransaction,
                             ),
                             const SizedBox(
                                 height: SharedDesignTokens.spacingLg),
@@ -320,6 +324,7 @@ class _DashboardViewState extends State<DashboardView> {
                   DashboardFinanceSection(
                     state: widget.state,
                     onOpenFinance: () => _goToTab(DaywellTabId.finance),
+                    onOpenTransaction: widget.onOpenFinanceTransaction,
                   ),
                   const SizedBox(height: SharedDesignTokens.spacingLg),
                   DashboardTasksSection(
@@ -716,11 +721,13 @@ bool _financeHasData(FinanceModuleState financeState) {
 class DashboardFinanceSection extends StatelessWidget {
   final AppStateManager state;
   final VoidCallback onOpenFinance;
+  final void Function(String entryId)? onOpenTransaction;
 
   const DashboardFinanceSection({
     super.key,
     required this.state,
     required this.onOpenFinance,
+    this.onOpenTransaction,
   });
 
   @override
@@ -841,6 +848,7 @@ class DashboardFinanceSection extends StatelessWidget {
                   _FinanceTransactionsPreview(
                     items: recentActivity,
                     onOpenFinance: onOpenFinance,
+                    onOpenTransaction: onOpenTransaction,
                   ),
                 ],
               ],
@@ -1226,6 +1234,7 @@ class _FinanceCommitmentsPreview extends StatelessWidget {
 }
 
 class _FinanceActivityPreviewItem {
+  final String? entryId;
   final String title;
   final String detail;
   final int amountCents;
@@ -1233,6 +1242,7 @@ class _FinanceActivityPreviewItem {
   final String amountText;
 
   const _FinanceActivityPreviewItem({
+    this.entryId,
     required this.title,
     required this.detail,
     required this.amountCents,
@@ -1329,6 +1339,7 @@ List<_FinanceActivityPreviewItem> _buildRecentFinanceActivity(
               : entry.occurrenceDate);
 
       return _FinanceActivityPreviewItem(
+        entryId: entry.id,
         title: title,
         detail: detail,
         amountCents: amountCents,
@@ -1336,6 +1347,22 @@ List<_FinanceActivityPreviewItem> _buildRecentFinanceActivity(
         amountText: amountText,
       );
     }).toList(growable: false);
+  }
+
+  String? resolveVerifiedLegacyEntryId(TransactionModel tx) {
+    final matches = financeState.journalEntries
+        .where((e) => e.legacySourceTxId == tx.id)
+        .toList(growable: false);
+    if (matches.length == 1) {
+      return matches.first.id;
+    }
+    final activeMatches = matches
+        .where((e) => !e.isVoided && e.supersededByEntryId == null)
+        .toList(growable: false);
+    if (activeMatches.length == 1) {
+      return activeMatches.first.id;
+    }
+    return null;
   }
 
   final recentTransactions = financeState.activeTransactions.where((tx) {
@@ -1357,6 +1384,7 @@ List<_FinanceActivityPreviewItem> _buildRecentFinanceActivity(
               );
     final sign = tx.type == 'income' ? '+' : (tx.type == 'transfer' ? '' : '-');
     return _FinanceActivityPreviewItem(
+      entryId: resolveVerifiedLegacyEntryId(tx),
       title: tx.categoryName,
       detail: detail,
       amountCents: tx.amountCents,
@@ -1369,10 +1397,12 @@ List<_FinanceActivityPreviewItem> _buildRecentFinanceActivity(
 class _FinanceTransactionsPreview extends StatelessWidget {
   final List<_FinanceActivityPreviewItem> items;
   final VoidCallback onOpenFinance;
+  final void Function(String entryId)? onOpenTransaction;
 
   const _FinanceTransactionsPreview({
     required this.items,
     required this.onOpenFinance,
+    this.onOpenTransaction,
   });
 
   @override
@@ -1405,43 +1435,69 @@ class _FinanceTransactionsPreview extends StatelessWidget {
                       default:
                         amountColor = semantic.expense;
                     }
+                    final row = _AdaptiveItemRow(
+                      content: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            item.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: textTheme.bodyMedium?.copyWith(
+                              fontWeight: FontWeight.w600,
+                              color: semantic.textPrimary,
+                            ),
+                          ),
+                          Text(
+                            item.detail,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: textTheme.bodySmall?.copyWith(
+                              color: semantic.textSecondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                      trailing: Text(
+                        item.amountText,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: DaywellTypography.numericBody(
+                          color: amountColor,
+                        ),
+                      ),
+                    );
+                    final canTap =
+                        item.entryId != null && onOpenTransaction != null;
 
                     return Padding(
                       padding: const EdgeInsets.only(
                         bottom: SharedDesignTokens.spacingSm,
                       ),
-                      child: _AdaptiveItemRow(
-                        content: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              item.title,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: textTheme.bodyMedium?.copyWith(
-                                fontWeight: FontWeight.w600,
-                                color: semantic.textPrimary,
+                      child: canTap
+                          ? Semantics(
+                              button: true,
+                              label: '${item.title}, ${item.amountText}',
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(
+                                  SharedDesignTokens.radiusSm,
+                                ),
+                                onTap: () =>
+                                    onOpenTransaction!(item.entryId!),
+                                child: ConstrainedBox(
+                                  constraints: const BoxConstraints(
+                                    minHeight: 48,
+                                  ),
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      vertical: SharedDesignTokens.spacingXs,
+                                    ),
+                                    child: row,
+                                  ),
+                                ),
                               ),
-                            ),
-                            Text(
-                              item.detail,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: textTheme.bodySmall?.copyWith(
-                                color: semantic.textSecondary,
-                              ),
-                            ),
-                          ],
-                        ),
-                        trailing: Text(
-                          item.amountText,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: DaywellTypography.numericBody(
-                            color: amountColor,
-                          ),
-                        ),
-                      ),
+                            )
+                          : row,
                     );
                   },
                 ),

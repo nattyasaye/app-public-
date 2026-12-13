@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Archive,
@@ -24,8 +24,11 @@ import {
   Account,
   AccountSubType,
   canDeleteSimpleAccount,
+  Debt,
   JournalEntry,
+  Party,
   Posting,
+  SettlementAllocation,
   SimpleTransaction,
   TransactionCategory,
 } from '../../domain/doubleEntryFinance';
@@ -40,11 +43,15 @@ import {
   normalizeCurrencyCode,
   OpeningBalanceRevisionItem,
   resolveTransferDisplayEndpoints,
+  SharedCommitment,
+  SharedCommitmentSettlement,
   summarizeDirectExpense,
   summarizeTransferEntry,
 } from '../../domain/financeV7Engine';
+import { FinanceSmsDraft } from '../../domain/financeSms';
 import { formatBirr } from '../../domain/financialEngine';
 import { AccountReconciliationSummary } from '../../domain/financeReconciliation';
+import { FinanceTransactionDetailModal } from './FinanceTransactionDetailModal';
 import {
   centsToInputText,
   ComposerKind,
@@ -95,6 +102,12 @@ export interface FinanceAccountsTabProps {
   postings: Posting[];
   simpleTransactions: SimpleTransaction[];
   reconciliationSummaries: AccountReconciliationSummary[];
+  parties?: Party[];
+  debts?: Debt[];
+  allocations?: SettlementAllocation[];
+  commitments?: SharedCommitment[];
+  commitmentSettlements?: SharedCommitmentSettlement[];
+  smsDrafts?: FinanceSmsDraft[];
   onSaveAccount: (payload: {
     editingAccount?: Account;
     name: string;
@@ -112,6 +125,33 @@ export interface FinanceAccountsTabProps {
   ) => void;
   onOpenSmsDrafts: () => void;
   onNavigateTab: (tab: FinanceV7Tab) => void;
+  onVoidEntry?: (entryId: string, reason: string) => { ok: boolean; error?: string } | void;
+  onRestoreEntry?: (entryId: string) => { ok: boolean; error?: string } | void;
+  onRefundExpense?: (payload: {
+    originalEntryId: string;
+    refundAccountId: string;
+    refundCents: number;
+    refundDateIso: string;
+  }) => { ok: boolean; error?: string };
+  onOpenPeopleBalances?: (focus?: { partyId?: string; debtId?: string }) => void;
+  onAssignDebtParty?: (debtId: string, partyId: string) => { ok: boolean; error?: string };
+  onCreateParty?: (name: string) => Party;
+  onSettleDebt?: (payload: {
+    debtId: string;
+    accountId: string;
+    principalCents: number;
+    interestCents: number;
+    feeCents: number;
+    dateIso: string;
+  }) => { ok: boolean; error?: string };
+  onUpdateDebtMetadata?: (payload: {
+    debtId: string;
+    description: string;
+    dueDate?: string;
+  }) => { ok: boolean; error?: string };
+  onInspectEntry?: (entryId: string) => void;
+  initialSelectedAccountId?: string | null;
+  initialInspectEntryId?: string | null;
   onRequestConfirm: (
     title: string,
     message: string,
@@ -128,12 +168,29 @@ export function FinanceAccountsTab({
   postings,
   simpleTransactions,
   reconciliationSummaries,
+  parties = [],
+  debts = [],
+  allocations = [],
+  commitments = [],
+  commitmentSettlements = [],
+  smsDrafts = [],
   onSaveAccount,
   onToggleArchiveAccount,
   onDeleteAccount,
   onOpenComposer,
   onOpenSmsDrafts,
   onNavigateTab,
+  onVoidEntry,
+  onRestoreEntry,
+  onRefundExpense,
+  onOpenPeopleBalances,
+  onAssignDebtParty,
+  onCreateParty,
+  onSettleDebt,
+  onUpdateDebtMetadata,
+  onInspectEntry,
+  initialSelectedAccountId = null,
+  initialInspectEntryId = null,
   onRequestConfirm,
 }: FinanceAccountsTabProps) {
   const [noticeBanner, setNoticeBanner] = useState<string | null>(null);
@@ -141,8 +198,16 @@ export function FinanceAccountsTab({
   const [showLegacyArchive, setShowLegacyArchive] = useState(false);
 
   // Selected Account Detail Drawer/Modal
-  const [selectedAccountId, setSelectedAccountId] = useState<string | null>(null);
+  const [selectedAccountId, setSelectedAccountId] = useState<string | null>(initialSelectedAccountId);
+  const [inspectEntryId, setInspectEntryId] = useState<string | null>(initialInspectEntryId);
   const [showManageMenu, setShowManageMenu] = useState(false);
+
+  useEffect(() => {
+    if (!selectedAccountId) {
+      setInspectEntryId(null);
+      setShowManageMenu(false);
+    }
+  }, [selectedAccountId]);
 
   // Account Create/Edit Modal
   const [accountModalOpen, setAccountModalOpen] = useState(false);
@@ -896,9 +961,21 @@ export function FinanceAccountsTab({
                     No recorded transactions on this account yet.
                   </p>
                 ) : (
-                  <div className="divide-y divide-[var(--dw-divider)] border border-[var(--dw-border)] rounded-[var(--dw-radius-md)] px-3">
+                  <div className="divide-y divide-[var(--dw-divider)] border border-[var(--dw-border)] rounded-[var(--dw-radius-md)] overflow-hidden">
                     {selectedAccountRecentEntries.map(({ entry, signedDisplayCents, subtitle }) => (
-                      <div key={entry.id} className="py-2.5 flex items-center justify-between gap-2 text-xs">
+                      <button
+                        key={entry.id}
+                        type="button"
+                        aria-label={`Inspect transaction ${entry.description || subtitle}`}
+                        onClick={() => {
+                          if (onInspectEntry) {
+                            onInspectEntry(entry.id);
+                          } else {
+                            setInspectEntryId(entry.id);
+                          }
+                        }}
+                        className="w-full min-h-[44px] px-3 py-2.5 flex items-center justify-between gap-2 text-left text-xs hover:bg-[var(--dw-surface-subtle)] transition-colors cursor-pointer"
+                      >
                         <div className="flex items-center gap-2 min-w-0">
                           {signedDisplayCents >= 0 ? (
                             <ArrowDownLeft className="w-3.5 h-3.5 text-[var(--dw-income)] shrink-0" />
@@ -924,7 +1001,7 @@ export function FinanceAccountsTab({
                           {signedDisplayCents > 0 ? '+' : ''}
                           {formatBirr(signedDisplayCents)}
                         </span>
-                      </div>
+                      </button>
                     ))}
                   </div>
                 )}
@@ -1174,6 +1251,53 @@ export function FinanceAccountsTab({
             )}
           </div>
         </div>
+      )}
+
+      {/* Reusable Transaction Detail Modal opened from Account Detail Recent Activity */}
+      {!onInspectEntry && inspectEntryId !== null && (
+        <FinanceTransactionDetailModal
+          isOpen={true}
+          entryId={inspectEntryId}
+          onClose={() => setInspectEntryId(null)}
+          accounts={accounts}
+          entries={entries}
+          postings={postings}
+          categories={categories}
+          parties={parties}
+          debts={debts}
+          allocations={allocations}
+          commitments={commitments}
+          commitmentSettlements={commitmentSettlements}
+          smsDrafts={smsDrafts}
+          simpleTransactions={simpleTransactions}
+          onOpenComposer={(kind, correctedFromEntryId, prefill) => {
+            setInspectEntryId(null);
+            setSelectedAccountId(null);
+            onOpenComposer(kind, correctedFromEntryId, prefill);
+          }}
+          onVoidEntry={onVoidEntry || (() => ({ ok: false, error: 'Action unavailable.' }))}
+          onRestoreEntry={onRestoreEntry || (() => ({ ok: false, error: 'Action unavailable.' }))}
+          onRefundExpense={onRefundExpense}
+          onOpenSmsDrafts={() => {
+            setInspectEntryId(null);
+            setSelectedAccountId(null);
+            onOpenSmsDrafts();
+          }}
+          onOpenPeopleBalances={
+            onOpenPeopleBalances
+              ? (focus) => {
+                  setInspectEntryId(null);
+                  setSelectedAccountId(null);
+                  onOpenPeopleBalances(focus);
+                }
+              : undefined
+          }
+          onAssignDebtParty={onAssignDebtParty}
+          onCreateParty={onCreateParty}
+          onSettleDebt={onSettleDebt}
+          onUpdateDebtMetadata={onUpdateDebtMetadata}
+          onRequestConfirm={onRequestConfirm}
+        />
       )}
     </div>
   );

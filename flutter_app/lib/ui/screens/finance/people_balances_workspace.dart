@@ -48,6 +48,12 @@ typedef PeopleBalancesBackHandler = ({
   bool Function() handleBack,
 });
 
+typedef PeopleBalancesFocusRequest = ({
+  String? partyId,
+  String? debtId,
+  int nonce,
+});
+
 typedef _PeopleNavItem = ({
   PeopleBalancesSection section,
   String label,
@@ -60,6 +66,7 @@ class PeopleBalancesWorkspace extends StatefulWidget {
   final ValueChanged<PeopleBalancesBackHandler?>? onRegisterBackHandler;
   final VoidCallback? onBackNavigationStateChanged;
   final bool showControllerErrorBanner;
+  final PeopleBalancesFocusRequest? requestedFocus;
 
   const PeopleBalancesWorkspace({
     super.key,
@@ -67,6 +74,7 @@ class PeopleBalancesWorkspace extends StatefulWidget {
     this.onRegisterBackHandler,
     this.onBackNavigationStateChanged,
     this.showControllerErrorBanner = true,
+    this.requestedFocus,
   });
 
   @override
@@ -78,6 +86,7 @@ class _PeopleBalancesWorkspaceState extends State<PeopleBalancesWorkspace> {
   PeopleBalancesSection _section = PeopleBalancesSection.overview;
   String? _selectedPartyId;
   bool _phoneShowingSectionDetail = false;
+  int? _lastHandledFocusNonce;
 
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
@@ -92,7 +101,15 @@ class _PeopleBalancesWorkspaceState extends State<PeopleBalancesWorkspace> {
   @override
   void initState() {
     super.initState();
+    _applyRequestedFocus();
     widget.onRegisterBackHandler?.call(_backHandler);
+    if (_hasInternalBackTarget) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          widget.onBackNavigationStateChanged?.call();
+        }
+      });
+    }
   }
 
   @override
@@ -101,6 +118,15 @@ class _PeopleBalancesWorkspaceState extends State<PeopleBalancesWorkspace> {
     if (oldWidget.onRegisterBackHandler != widget.onRegisterBackHandler) {
       oldWidget.onRegisterBackHandler?.call(null);
       widget.onRegisterBackHandler?.call(_backHandler);
+    }
+    final nextFocus = widget.requestedFocus;
+    if (nextFocus != null && nextFocus.nonce != _lastHandledFocusNonce) {
+      setState(_applyRequestedFocus);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          widget.onBackNavigationStateChanged?.call();
+        }
+      });
     }
   }
 
@@ -125,6 +151,82 @@ class _PeopleBalancesWorkspaceState extends State<PeopleBalancesWorkspace> {
     });
     widget.onBackNavigationStateChanged?.call();
     return true;
+  }
+
+  void _applyRequestedFocus() {
+    final req = widget.requestedFocus;
+    if (req == null || req.nonce == _lastHandledFocusNonce) return;
+    _lastHandledFocusNonce = req.nonce;
+
+    final summary = widget.controller.peopleBalancesSummary;
+    final rawPartyId = req.partyId?.trim();
+    final rawDebtId = req.debtId?.trim();
+    final normalizedPartyId =
+        rawPartyId != null && rawPartyId.isNotEmpty ? rawPartyId : null;
+    final normalizedDebtId =
+        rawDebtId != null && rawDebtId.isNotEmpty ? rawDebtId : null;
+
+    final debtItem = normalizedDebtId != null
+        ? _findDebtItemById(summary, normalizedDebtId)
+        : null;
+
+    var targetParty = _findPerson(summary, normalizedPartyId);
+    if (targetParty == null && debtItem?.party != null) {
+      targetParty = _findPerson(summary, debtItem!.party!.id);
+    }
+
+    if (targetParty != null) {
+      _selectedPartyId = targetParty.party.id;
+      _section = targetParty.isArchived
+          ? PeopleBalancesSection.archivedPeople
+          : PeopleBalancesSection.people;
+      _phoneShowingSectionDetail = false;
+    } else if (debtItem != null) {
+      _selectedPartyId = null;
+      _section = debtItem.isExcludedHistoricalOrNonEtb
+          ? PeopleBalancesSection.historical
+          : PeopleBalancesSection.unassigned;
+      _phoneShowingSectionDetail = true;
+    } else {
+      _selectedPartyId = null;
+      _section = PeopleBalancesSection.overview;
+      _phoneShowingSectionDetail = false;
+    }
+
+    if (debtItem != null) {
+      final targetDebtId = debtItem.debt.id;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        PeopleBalancesSheets.showDebtDetailHistorySheet(
+          context,
+          controller: widget.controller,
+          debtId: targetDebtId,
+        );
+      });
+    }
+  }
+
+  DebtTimelineItem? _findDebtItemById(
+    PeopleBalancesSummary summary,
+    String debtId,
+  ) {
+    for (final p in summary.people) {
+      for (final candidate in [
+        ...p.activeEtbDebts,
+        ...p.settledOrClosedDebts,
+        ...p.excludedHistoricalOrNonEtbDebts,
+      ]) {
+        if (candidate.debt.id == debtId) return candidate;
+      }
+    }
+    for (final candidate in [
+      ...summary.unassignedEtbRecords,
+      ...summary.unassignedReceivables,
+      ...summary.excludedHistoricalOrNonEtbDebts,
+    ]) {
+      if (candidate.debt.id == debtId) return candidate;
+    }
+    return null;
   }
 
   void _selectSection(
