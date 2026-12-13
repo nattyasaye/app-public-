@@ -12,6 +12,7 @@ import {
 } from '../domain/doubleEntryFinance';
 import {
   Account,
+  applyDebtMetadataEdit,
   assertEtbDebtEligible,
   assertEtbPostingAccounts,
   buildDebtSettlement,
@@ -317,6 +318,8 @@ export function settleDebtFromCanonicalStorage(payload: {
   interestCents: number;
   feeCents: number;
   dateIso: string;
+  feeCategoryId?: string;
+  description?: string;
 }): { ok: boolean; error?: string } {
   const ctx = loadHydratedCanonicalFinanceContext();
   const target = ctx.debts.find((d) => d.id === payload.debtId);
@@ -350,13 +353,16 @@ export function settleDebtFromCanonicalStorage(payload: {
           ? SYSTEM_CONTROL_ACCOUNT_IDS.expense
           : SYSTEM_CONTROL_ACCOUNT_IDS.income,
       feeAccountId: SYSTEM_CONTROL_ACCOUNT_IDS.expense,
+      feeCategoryId: payload.feeCategoryId,
       allocatedPrincipalCents: payload.principalCents,
       interestCents: payload.interestCents,
       feeCents: payload.feeCents,
       settlementDate: payload.dateIso,
-      description: `Debt Settlement: ${
-        ctx.parties.find((p) => p.id === target.partyId)?.name || target.debtType
-      }`,
+      description:
+        payload.description?.trim() ||
+        `Debt Settlement: ${
+          ctx.parties.find((p) => p.id === target.partyId)?.name || target.debtType
+        }`,
     });
 
     const nextOutstanding = Math.max(0, target.outstandingCents - payload.principalCents);
@@ -404,30 +410,39 @@ export function updateDebtMetadataFromCanonicalStorage(payload: {
   debtId: string;
   description: string;
   dueDate?: string;
+  clearDueDate?: boolean;
+  notes?: string;
+  clearNotes?: boolean;
 }): { ok: boolean; error?: string } {
   const ctx = loadHydratedCanonicalFinanceContext();
   const target = ctx.debts.find((d) => d.id === payload.debtId);
   if (!target) return { ok: false, error: 'Debt record not found.' };
-  const cleanDesc = payload.description.trim();
-  if (!cleanDesc) return { ok: false, error: 'Description cannot be blank.' };
 
-  SharedStateBridge.saveCanonicalState({
-    ...ctx.canonical,
-    accounts: toSharedAccounts(ctx.accounts),
-    categories: toSharedCategories(ctx.categories),
-    journalEntries: ctx.entries,
-    postings: ctx.postings,
-    debts: ctx.debts.map((d) =>
-      d.id === payload.debtId
-        ? {
-            ...d,
-            description: cleanDesc,
-            dueDate: payload.dueDate?.trim() || undefined,
-          }
-        : d
-    ),
-    transactions: ctx.simpleTransactions,
-  });
-  dispatchCanonicalSync();
-  return { ok: true };
+  try {
+    const updated = applyDebtMetadataEdit({
+      debt: target,
+      description: payload.description,
+      dueDate: payload.dueDate,
+      clearDueDate: payload.clearDueDate,
+      notes: payload.notes,
+      clearNotes: payload.clearNotes,
+    });
+
+    SharedStateBridge.saveCanonicalState({
+      ...ctx.canonical,
+      accounts: toSharedAccounts(ctx.accounts),
+      categories: toSharedCategories(ctx.categories),
+      journalEntries: ctx.entries,
+      postings: ctx.postings,
+      debts: ctx.debts.map((d) => (d.id === payload.debtId ? updated : d)),
+      transactions: ctx.simpleTransactions,
+    });
+    dispatchCanonicalSync();
+    return { ok: true };
+  } catch (err: unknown) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Failed to update debt details.',
+    };
+  }
 }

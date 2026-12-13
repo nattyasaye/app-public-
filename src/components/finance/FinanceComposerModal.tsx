@@ -159,7 +159,12 @@ export function FinanceComposerModal({
         targetCategories[0]?.id ||
         (targetKind === 'income' ? 'cat-other-inc' : 'cat-other-exp')
     );
-    setPartyId(parties[0]?.id || '');
+    const activeParties = parties.filter((p) => !p.isArchived);
+    const matchedPrefillParty =
+      prefill?.partyId && parties.some((p) => p.id === prefill.partyId)
+        ? prefill.partyId
+        : undefined;
+    setPartyId(matchedPrefillParty || activeParties[0]?.id || '');
     setNewPartyName('');
     setOccurrenceDate(prefill?.occurrenceDate || todayIso);
     setMovementDate(prefill?.movementDate || prefill?.occurrenceDate || todayIso);
@@ -509,11 +514,13 @@ export function FinanceComposerModal({
                 className="w-full px-3 py-2 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-card)] text-[var(--dw-text-primary)]"
               >
                 <option value="">+ Add new person</option>
-                {parties.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
+                {parties
+                  .filter((p) => !p.isArchived || p.id === partyId)
+                  .map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}{p.isArchived ? ' (Archived)' : ''}
+                    </option>
+                  ))}
               </select>
             </div>
             {!partyId ? (

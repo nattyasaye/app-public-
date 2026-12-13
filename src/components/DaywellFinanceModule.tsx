@@ -12,6 +12,7 @@ import {
 import {
   Account,
   AccountSubType,
+  applyDebtMetadataEdit,
   assertCanArchiveAccountV7,
   assertCanArchiveSavingsGoalV7,
   assertEtbDebtEligible,
@@ -22,12 +23,15 @@ import {
   buildDirectExpense,
   buildDirectIncome,
   buildLendMoney,
+  buildNonCashDebtSettlement,
+  buildOpeningDebt,
   buildSplitExpense,
   buildThirdPartyPaidExpense,
   buildTransfer,
   calculateAvailableToSpendBreakdownV7,
   canCorrectJournalEntryV7,
   categoryIdsMatchOrAlias,
+  computePeopleBalances,
   correctJournalEntryV7,
   Debt,
   ensureSystemControlAccounts,
@@ -85,14 +89,20 @@ import { FinanceComposerModal } from './finance/FinanceComposerModal';
 import { FinanceSmsDraftsModal } from './finance/FinanceSmsDraftsModal';
 import { buildAccountReconciliationSummaries } from '../domain/financeReconciliation';
 import {
+  CashSettleDebtPayload,
   ComposerKind,
   ConfirmActionState,
+  CreatePartyOptions,
   FinanceComposerPrefill,
   FinanceMoreFocusSection,
   FinanceV7Tab,
   FinanceV7TabRequest,
+  NonCashSettleDebtPayload,
   normalizeFinanceTabRequest,
+  OpeningDebtPayload,
   PeopleBalancesFocusRequest,
+  UpdateDebtMetadataPayload,
+  UpdatePartyPayload,
 } from './finance/financeV7Types';
 import {
   DaywellButton,
@@ -971,17 +981,97 @@ export function DaywellFinanceModule({
   // -------------------------------------------------------------
   // Composer Submission (7 Double-Entry Modes + Correction Replacement)
   // -------------------------------------------------------------
-  const handleCreateParty = (name: string): Party => {
-    const existing = parties.find((p) => p.name.toLowerCase() === name.trim().toLowerCase());
-    if (existing) return existing;
+  const handleCreateParty = (name: string, options?: CreatePartyOptions): Party => {
+    const cleanName = name.trim();
+    if (!options?.allowDuplicate) {
+      const existing = parties.find((p) => p.name.toLowerCase() === cleanName.toLowerCase());
+      if (existing) return existing;
+    }
+    const nowIso = EthiopiaClock.nowUtc().toISOString();
     const p: Party = {
       id: `party-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
-      name: name.trim(),
+      name: cleanName,
+      ...(options?.partyType?.trim() ? { partyType: options.partyType.trim() } : { partyType: 'person' }),
+      ...(options?.phone?.trim() ? { phone: options.phone.trim() } : {}),
+      ...(options?.notes?.trim() ? { notes: options.notes.trim() } : {}),
       isArchived: false,
-      createdAt: EthiopiaClock.nowUtc().toISOString(),
+      createdAt: nowIso,
+      updatedAt: nowIso,
     };
     setParties((prev) => [...prev, p]);
+    setTimeout(notifyCanonicalSynced, 0);
     return p;
+  };
+
+  const handleUpdateParty = (
+    payload: UpdatePartyPayload
+  ): { ok: boolean; error?: string; party?: Party } => {
+    const cleanName = payload.name.trim();
+    if (!cleanName) {
+      return { ok: false, error: 'Person or organization name is required.' };
+    }
+    const target = parties.find((p) => p.id === payload.partyId);
+    if (!target) {
+      return { ok: false, error: 'Person record not found.' };
+    }
+    const nowIso = EthiopiaClock.nowUtc().toISOString();
+    const updated: Party = {
+      ...target,
+      name: cleanName,
+      partyType: payload.partyType?.trim() || 'person',
+      phone: payload.phone?.trim() || undefined,
+      notes: payload.notes?.trim() || undefined,
+      updatedAt: nowIso,
+    };
+    setParties((prev) => prev.map((p) => (p.id === payload.partyId ? updated : p)));
+    showToast(`Updated details for ${updated.name}.`);
+    setTimeout(notifyCanonicalSynced, 0);
+    return { ok: true, party: updated };
+  };
+
+  const handleArchiveParty = (partyId: string): { ok: boolean; error?: string } => {
+    const target = parties.find((p) => p.id === partyId);
+    if (!target) return { ok: false, error: 'Person record not found.' };
+    if (target.isArchived) return { ok: true };
+    const summary = computePeopleBalances({
+      parties,
+      debts,
+      entries,
+      postings,
+      allocations,
+      accounts,
+      asOfDateIso: todayStr,
+    });
+    const personSummary = summary.people.find((p) => p.party.id === partyId);
+    const hasOpenEtb = Boolean(
+      personSummary &&
+        (personSummary.grossReceivablesCents > 0 || personSummary.grossPayablesCents > 0)
+    );
+    if (hasOpenEtb) {
+      return {
+        ok: false,
+        error: `${target.name} still has active ETB balances. Settle or write off open balances before archiving.`,
+      };
+    }
+    const nowIso = EthiopiaClock.nowUtc().toISOString();
+    setParties((prev) =>
+      prev.map((p) => (p.id === partyId ? { ...p, isArchived: true, updatedAt: nowIso } : p))
+    );
+    showToast(`Archived ${target.name}. History remains preserved.`);
+    setTimeout(notifyCanonicalSynced, 0);
+    return { ok: true };
+  };
+
+  const handleUnarchiveParty = (partyId: string): { ok: boolean; error?: string } => {
+    const target = parties.find((p) => p.id === partyId);
+    if (!target) return { ok: false, error: 'Person record not found.' };
+    const nowIso = EthiopiaClock.nowUtc().toISOString();
+    setParties((prev) =>
+      prev.map((p) => (p.id === partyId ? { ...p, isArchived: false, updatedAt: nowIso } : p))
+    );
+    showToast(`Restored ${target.name} to active people.`);
+    setTimeout(notifyCanonicalSynced, 0);
+    return { ok: true };
   };
 
   const handleComposerSubmit = (payload: {
@@ -1817,14 +1907,7 @@ export function DaywellFinanceModule({
     setTimeout(notifyCanonicalSynced, 0);
   };
 
-  const handleSettleDebt = (payload: {
-    debtId: string;
-    accountId: string;
-    principalCents: number;
-    interestCents: number;
-    feeCents: number;
-    dateIso: string;
-  }): { ok: boolean; error?: string } => {
+  const handleSettleDebt = (payload: CashSettleDebtPayload): { ok: boolean; error?: string } => {
     const target = debts.find((d) => d.id === payload.debtId);
     if (!target) return { ok: false, error: 'Debt not found.' };
     try {
@@ -1854,13 +1937,16 @@ export function DaywellFinanceModule({
             ? SYSTEM_CONTROL_ACCOUNT_IDS.expense
             : SYSTEM_CONTROL_ACCOUNT_IDS.income,
         feeAccountId: SYSTEM_CONTROL_ACCOUNT_IDS.expense,
+        feeCategoryId: payload.feeCategoryId,
         allocatedPrincipalCents: payload.principalCents,
         interestCents: payload.interestCents,
         feeCents: payload.feeCents,
         settlementDate: payload.dateIso,
-        description: `Debt Settlement: ${
-          parties.find((p) => p.id === target.partyId)?.name || target.debtType
-        }`,
+        description:
+          payload.description?.trim() ||
+          `Debt Settlement: ${
+            parties.find((p) => p.id === target.partyId)?.name || target.debtType
+          }`,
       });
 
       const nextOutstanding = Math.max(0, target.outstandingCents - payload.principalCents);
@@ -1895,6 +1981,103 @@ export function DaywellFinanceModule({
     }
   };
 
+  const handleRecordOpeningDebt = (
+    payload: OpeningDebtPayload
+  ): { ok: boolean; error?: string } => {
+    try {
+      const cleanPartyId = payload.partyId?.trim() || undefined;
+      if (cleanPartyId) {
+        const party = parties.find((p) => p.id === cleanPartyId);
+        if (!party) {
+          return { ok: false, error: 'Selected person was not found.' };
+        }
+        if (party.isArchived) {
+          return { ok: false, error: 'Restore this person before adding a new balance.' };
+        }
+      }
+      const stamp = `${Date.now()}-${Math.random().toString(36).slice(2, 5)}`;
+      const res = buildOpeningDebt({
+        entryId: `entry-open-debt-${stamp}`,
+        debtId: `debt-open-${stamp}`,
+        debtType: payload.debtType,
+        partyId: cleanPartyId,
+        principalCents: payload.principalCents,
+        occurrenceDate: payload.occurrenceDate,
+        dueDate: payload.dueDate,
+        description: payload.description,
+        notes: payload.notes,
+        currencyCode: 'ETB',
+      });
+      const nextEntries = [res.entry, ...entries];
+      const nextPostings = [...res.postings, ...postings];
+      setDebts((prev) => [res.debt, ...prev]);
+      setEntries(nextEntries);
+      setPostings(nextPostings);
+      dailyRhythmWorkflowService.notifyFinanceLedgerMutation({
+        prevEntries: entries,
+        prevPostings: postings,
+        nextEntries,
+        nextPostings,
+        todayIso: todayStr,
+      });
+      showToast('Opening balance recorded to ledger without moving cash.');
+      setTimeout(notifyCanonicalSynced, 0);
+      return { ok: true };
+    } catch (err: unknown) {
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : 'Could not record opening balance.',
+      };
+    }
+  };
+
+  const handleNonCashSettleDebt = (
+    payload: NonCashSettleDebtPayload
+  ): { ok: boolean; error?: string } => {
+    const target = debts.find((d) => d.id === payload.debtId);
+    if (!target) return { ok: false, error: 'Debt not found.' };
+    try {
+      assertEtbDebtEligible({
+        debt: target,
+        entries,
+        postings,
+        accounts,
+        allocations,
+      });
+      const entryId = `entry-ncset-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`;
+      const res = buildNonCashDebtSettlement({
+        settlementEntryId: entryId,
+        debt: target,
+        allocatedPrincipalCents: payload.principalCents,
+        settlementDate: payload.settlementDate,
+        description: payload.description,
+        note: payload.settlementNote,
+        currencyCode: 'ETB',
+      });
+      const nextEntries = [res.entry, ...entries];
+      const nextPostings = [...res.postings, ...postings];
+      setDebts((prev) => prev.map((d) => (d.id === target.id ? res.updatedDebt : d)));
+      setAllocations((prev) => [res.allocation, ...prev]);
+      setEntries(nextEntries);
+      setPostings(nextPostings);
+      dailyRhythmWorkflowService.notifyFinanceLedgerMutation({
+        prevEntries: entries,
+        prevPostings: postings,
+        nextEntries,
+        nextPostings,
+        todayIso: todayStr,
+      });
+      showToast('Non-cash settlement posted without moving cash.');
+      setTimeout(notifyCanonicalSynced, 0);
+      return { ok: true };
+    } catch (err: unknown) {
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : 'Non-cash settlement failed.',
+      };
+    }
+  };
+
   const handleAssignDebtParty = (
     debtId: string,
     partyId: string
@@ -1916,29 +2099,30 @@ export function DaywellFinanceModule({
     }
   };
 
-  const handleUpdateDebtMetadata = (payload: {
-    debtId: string;
-    description: string;
-    dueDate?: string;
-  }): { ok: boolean; error?: string } => {
+  const handleUpdateDebtMetadata = (
+    payload: UpdateDebtMetadataPayload
+  ): { ok: boolean; error?: string } => {
     const target = debts.find((d) => d.id === payload.debtId);
     if (!target) return { ok: false, error: 'Debt record not found.' };
-    const cleanDesc = payload.description.trim();
-    if (!cleanDesc) return { ok: false, error: 'Description cannot be blank.' };
-    setDebts((prev) =>
-      prev.map((d) =>
-        d.id === payload.debtId
-          ? {
-              ...d,
-              description: cleanDesc,
-              dueDate: payload.dueDate?.trim() || undefined,
-            }
-          : d
-      )
-    );
-    showToast('Updated debt details. Ledger balances unchanged.');
-    setTimeout(notifyCanonicalSynced, 0);
-    return { ok: true };
+    try {
+      const updated = applyDebtMetadataEdit({
+        debt: target,
+        description: payload.description,
+        dueDate: payload.dueDate,
+        clearDueDate: payload.clearDueDate,
+        notes: payload.notes,
+        clearNotes: payload.clearNotes,
+      });
+      setDebts((prev) => prev.map((d) => (d.id === payload.debtId ? updated : d)));
+      showToast('Updated debt details. Ledger balances unchanged.');
+      setTimeout(notifyCanonicalSynced, 0);
+      return { ok: true };
+    } catch (err: unknown) {
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : 'Could not update debt details.',
+      };
+    }
   };
 
   const handleWriteOffDebt = (debtId: string, reason: string) => {
@@ -2860,8 +3044,13 @@ export function DaywellFinanceModule({
           onRestoreEntry={handleRestoreEntry}
           onRefundExpense={handleExpenseRefund}
           onSettleDebt={handleSettleDebt}
+          onNonCashSettleDebt={handleNonCashSettleDebt}
+          onRecordOpeningDebt={handleRecordOpeningDebt}
           onAssignDebtParty={handleAssignDebtParty}
           onCreateParty={handleCreateParty}
+          onUpdateParty={handleUpdateParty}
+          onArchiveParty={handleArchiveParty}
+          onUnarchiveParty={handleUnarchiveParty}
           onUpdateDebtMetadata={handleUpdateDebtMetadata}
           onWriteOffDebt={handleWriteOffDebt}
           onVoidDebtWriteOff={handleVoidDebtWriteOff}

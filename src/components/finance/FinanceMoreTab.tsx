@@ -14,11 +14,13 @@ import {
   ShieldCheck,
   SlidersHorizontal,
   Trash2,
+  Users,
   X,
 } from 'lucide-react';
 import {
   Account,
   canDeleteSimpleCategory,
+  computePeopleBalances,
   JournalEntry,
   Party,
   Posting,
@@ -40,11 +42,17 @@ import { SHARED_DESIGN_TOKENS } from '../../domain/sharedFoundation';
 import { FinanceSmsDraft } from '../../domain/financeSms';
 import { AccountReconciliationSummary } from '../../domain/financeReconciliation';
 import {
+  CashSettleDebtPayload,
   ComposerKind,
+  CreatePartyOptions,
   FinanceComposerPrefill,
   FinanceMoreFocusSection,
   FinanceV7Tab,
+  NonCashSettleDebtPayload,
+  OpeningDebtPayload,
   PeopleBalancesFocusRequest,
+  UpdateDebtMetadataPayload,
+  UpdatePartyPayload,
 } from './financeV7Types';
 import { FinancePlanTab } from './FinancePlanTab';
 import {
@@ -107,24 +115,20 @@ export interface FinanceMoreTabProps {
     refundCents: number;
     refundDateIso: string;
   }) => { ok: boolean; error?: string };
-  onUpdateDebtMetadata?: (payload: {
-    debtId: string;
-    description: string;
-    dueDate?: string;
-  }) => { ok: boolean; error?: string };
-  onSettleDebt: (payload: {
-    debtId: string;
-    accountId: string;
-    principalCents: number;
-    interestCents: number;
-    feeCents: number;
-    dateIso: string;
-  }) => { ok: boolean; error?: string };
+  onUpdateDebtMetadata?: (payload: UpdateDebtMetadataPayload) => { ok: boolean; error?: string };
+  onSettleDebt: (payload: CashSettleDebtPayload) => { ok: boolean; error?: string };
+  onNonCashSettleDebt?: (payload: NonCashSettleDebtPayload) => { ok: boolean; error?: string };
+  onRecordOpeningDebt?: (payload: OpeningDebtPayload) => { ok: boolean; error?: string };
   onWriteOffDebt: (debtId: string, reason: string) => void;
   onVoidDebtWriteOff: (debtId: string) => { ok: boolean; error?: string } | void;
   onVoidDebtOrigin: (debtId: string) => { ok: boolean; error?: string };
   onAssignDebtParty?: (debtId: string, partyId: string) => { ok: boolean; error?: string };
-  onCreateParty?: (name: string) => Party;
+  onCreateParty?: (name: string, options?: CreatePartyOptions) => Party;
+  onUpdateParty?: (
+    payload: UpdatePartyPayload
+  ) => { ok: boolean; error?: string; party?: Party };
+  onArchiveParty?: (partyId: string) => { ok: boolean; error?: string };
+  onUnarchiveParty?: (partyId: string) => { ok: boolean; error?: string };
   onAddSavingsGoal: (g: Omit<SharedSavingsGoal, 'id' | 'currentAllocatedCents' | 'status'>) => { ok: boolean; error?: string } | void;
   onFundSavingsGoal: (payload: {
     goalId: string;
@@ -197,11 +201,16 @@ export function FinanceMoreTab({
   onRestoreEntry,
   onRefundExpense,
   onSettleDebt,
+  onNonCashSettleDebt,
+  onRecordOpeningDebt,
   onWriteOffDebt,
   onVoidDebtWriteOff,
   onVoidDebtOrigin,
   onAssignDebtParty,
   onCreateParty,
+  onUpdateParty,
+  onArchiveParty,
+  onUnarchiveParty,
   onUpdateDebtMetadata,
   onAddSavingsGoal,
   onFundSavingsGoal,
@@ -275,6 +284,19 @@ export function FinanceMoreTab({
     [reconciliationSummaries]
   );
 
+  const peopleSummary = useMemo(
+    () =>
+      computePeopleBalances({
+        parties,
+        debts,
+        entries,
+        postings,
+        allocations,
+        accounts,
+      }),
+    [parties, debts, entries, postings, allocations, accounts]
+  );
+
   const openCreateCategory = () => {
     setEditingCategory(undefined);
     setCatName('');
@@ -346,6 +368,45 @@ export function FinanceMoreTab({
             variant={pendingSmsDraftCount > 0 ? 'secondary' : 'outlined'}
             size="compact"
             onClick={onOpenSmsDrafts}
+          />
+        </div>
+      </DaywellCard>
+
+      {/* 0b. People & Balances Quick Access Summary */}
+      <DaywellCard padding="md" radius="lg">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <Users className="w-4 h-4 text-[var(--dw-primary)] shrink-0" />
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-sm font-semibold text-[var(--dw-text-primary)]">
+                  People &amp; Balances
+                </span>
+                {peopleSummary.unassignedReceivableCount > 0 && (
+                  <DaywellStatusBadge
+                    tone="info"
+                    showIcon={false}
+                    label={`${peopleSummary.unassignedReceivableCount} unassigned`}
+                  />
+                )}
+              </div>
+              <div className="text-xs text-[var(--dw-text-muted)]">
+                Owed to me:{' '}
+                <span className="font-mono tabular-nums text-[var(--dw-on-income-container)] font-semibold">
+                  {formatBirr(peopleSummary.grossReceivablesCents)}
+                </span>{' '}
+                · I owe:{' '}
+                <span className="font-mono tabular-nums text-[var(--dw-on-expense-container)] font-semibold">
+                  {formatBirr(peopleSummary.grossPayablesCents)}
+                </span>
+              </div>
+            </div>
+          </div>
+          <DaywellButton
+            label={planningOpen ? 'People & Balances Open' : 'Open People & Balances'}
+            variant="secondary"
+            size="compact"
+            onClick={() => setPlanningOpen(true)}
           />
         </div>
       </DaywellCard>
@@ -511,11 +572,16 @@ export function FinanceMoreTab({
               onRestoreEntry={onRestoreEntry}
               onRefundExpense={onRefundExpense}
               onSettleDebt={onSettleDebt}
+              onNonCashSettleDebt={onNonCashSettleDebt}
+              onRecordOpeningDebt={onRecordOpeningDebt}
               onWriteOffDebt={onWriteOffDebt}
               onVoidDebtWriteOff={onVoidDebtWriteOff}
               onVoidDebtOrigin={onVoidDebtOrigin}
               onAssignDebtParty={onAssignDebtParty}
               onCreateParty={onCreateParty}
+              onUpdateParty={onUpdateParty}
+              onArchiveParty={onArchiveParty}
+              onUnarchiveParty={onUnarchiveParty}
               onUpdateDebtMetadata={onUpdateDebtMetadata}
               onOpenSmsDrafts={onOpenSmsDrafts}
               onAddSavingsGoal={onAddSavingsGoal}

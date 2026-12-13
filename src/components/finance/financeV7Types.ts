@@ -21,12 +21,66 @@ export interface FinanceComposerPrefill {
   accountId?: string;
   destinationAccountId?: string;
   categoryId?: string;
+  partyId?: string;
   occurrenceDate?: string;
   movementDate?: string;
   feeText?: string;
   feeCategoryId?: string;
   payee?: string;
   correctedFromEntryId?: string;
+}
+
+export interface CreatePartyOptions {
+  partyType?: string;
+  phone?: string;
+  notes?: string;
+  allowDuplicate?: boolean;
+}
+
+export interface UpdatePartyPayload {
+  partyId: string;
+  name: string;
+  partyType?: string;
+  phone?: string;
+  notes?: string;
+}
+
+export interface OpeningDebtPayload {
+  debtType: 'receivable' | 'payable';
+  partyId?: string;
+  principalCents: number;
+  occurrenceDate: string;
+  dueDate?: string;
+  description: string;
+  notes?: string;
+}
+
+export interface CashSettleDebtPayload {
+  debtId: string;
+  accountId: string;
+  principalCents: number;
+  interestCents: number;
+  feeCents: number;
+  dateIso: string;
+  feeCategoryId?: string;
+  description?: string;
+}
+
+export interface NonCashSettleDebtPayload {
+  debtId: string;
+  principalCents: number;
+  settlementDate: string;
+  description: string;
+  settlementNote?: string;
+}
+
+export interface UpdateDebtMetadataPayload {
+  debtId: string;
+  description: string;
+  dueDate?: string;
+  clearDueDate?: boolean;
+  notes?: string;
+  clearNotes?: boolean;
 }
 
 export interface ConfirmActionState {

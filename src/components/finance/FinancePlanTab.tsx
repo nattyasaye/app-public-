@@ -8,9 +8,6 @@ import {
   Archive,
   X,
   AlertTriangle,
-  Ban,
-  ChevronRight,
-  RotateCcw,
 } from 'lucide-react';
 import {
   Account,
@@ -23,7 +20,6 @@ import {
   getCanonicalBudgetSpentCentsV7,
   getCommitmentRemainingCents,
   isActiveVerifiedEtbAccount,
-  isDebtEligibleEtb,
   JournalEntry,
   normalizeCurrencyCode,
   Party,
@@ -42,15 +38,21 @@ import {
 import { formatBirr } from '../../domain/financialEngine';
 import { CalendarDate } from '../../domain/date';
 import { FinanceSmsDraft } from '../../domain/financeSms';
-import { resolveDebtHistories } from '../../domain/unifiedTransactionPresenter';
 import {
+  CashSettleDebtPayload,
   centsToInputText,
   ComposerKind,
+  CreatePartyOptions,
   FinanceComposerPrefill,
+  NonCashSettleDebtPayload,
+  OpeningDebtPayload,
   PeopleBalancesFocusRequest,
   tryParseStrictDecimalToCents,
+  UpdateDebtMetadataPayload,
+  UpdatePartyPayload,
 } from './financeV7Types';
 import { FinanceTransactionDetailModal } from './FinanceTransactionDetailModal';
+import { PeopleBalancesWorkspace } from './PeopleBalancesWorkspace';
 import {
   DaywellButton,
   DaywellCard,
@@ -192,24 +194,20 @@ export interface FinancePlanTabProps {
     refundCents: number;
     refundDateIso: string;
   }) => { ok: boolean; error?: string };
-  onSettleDebt: (payload: {
-    debtId: string;
-    accountId: string;
-    principalCents: number;
-    interestCents: number;
-    feeCents: number;
-    dateIso: string;
-  }) => { ok: boolean; error?: string };
+  onSettleDebt: (payload: CashSettleDebtPayload) => { ok: boolean; error?: string };
+  onNonCashSettleDebt?: (payload: NonCashSettleDebtPayload) => { ok: boolean; error?: string };
+  onRecordOpeningDebt?: (payload: OpeningDebtPayload) => { ok: boolean; error?: string };
   onWriteOffDebt: (debtId: string, reason: string) => void;
   onVoidDebtWriteOff: (debtId: string) => { ok: boolean; error?: string } | void;
   onVoidDebtOrigin: (debtId: string) => { ok: boolean; error?: string };
   onAssignDebtParty?: (debtId: string, partyId: string) => { ok: boolean; error?: string };
-  onCreateParty?: (name: string) => Party;
-  onUpdateDebtMetadata?: (payload: {
-    debtId: string;
-    description: string;
-    dueDate?: string;
-  }) => { ok: boolean; error?: string };
+  onCreateParty?: (name: string, options?: CreatePartyOptions) => Party;
+  onUpdateParty?: (
+    payload: UpdatePartyPayload
+  ) => { ok: boolean; error?: string; party?: Party };
+  onArchiveParty?: (partyId: string) => { ok: boolean; error?: string };
+  onUnarchiveParty?: (partyId: string) => { ok: boolean; error?: string };
+  onUpdateDebtMetadata?: (payload: UpdateDebtMetadataPayload) => { ok: boolean; error?: string };
   onOpenSmsDrafts?: () => void;
   onAddSavingsGoal: (
     g: Omit<SharedSavingsGoal, 'id' | 'currentAllocatedCents' | 'status'>
@@ -272,11 +270,16 @@ export function FinancePlanTab({
   onRestoreEntry,
   onRefundExpense,
   onSettleDebt,
+  onNonCashSettleDebt,
+  onRecordOpeningDebt,
   onWriteOffDebt,
   onVoidDebtWriteOff,
   onVoidDebtOrigin,
   onAssignDebtParty,
   onCreateParty,
+  onUpdateParty,
+  onArchiveParty,
+  onUnarchiveParty,
   onUpdateDebtMetadata,
   onOpenSmsDrafts,
   onAddSavingsGoal,
@@ -301,9 +304,6 @@ export function FinancePlanTab({
   const [inspectEntryId, setInspectEntryId] = useState<string | null>(
     initialInspectEntryId ?? null
   );
-  const [assigningDebtId, setAssigningDebtId] = useState<string | null>(null);
-  const [assignPartyId, setAssignPartyId] = useState<string>('');
-  const [newAssignPartyName, setNewAssignPartyName] = useState<string>('');
 
   useEffect(() => {
     setInspectEntryId(initialInspectEntryId ?? null);
@@ -374,8 +374,12 @@ export function FinancePlanTab({
     [accounts]
   );
   const accountById = useMemo(() => new Map(accounts.map((a) => [a.id, a])), [accounts]);
-  const entryById = useMemo(() => new Map(entries.map((e) => [e.id, e])), [entries]);
   const debtById = useMemo(() => new Map(debts.map((d) => [d.id, d])), [debts]);
+  const entryById = useMemo(() => new Map(entries.map((e) => [e.id, e])), [entries]);
+  const voidedEntryIds = useMemo(
+    () => new Set(entries.filter((e) => e.isVoided).map((e) => e.id)),
+    [entries]
+  );
   const ruleById = useMemo(() => new Map(recurringRules.map((r) => [r.id, r])), [recurringRules]);
   const settlementsByCommitmentId = useMemo(() => {
     const map = new Map<string, SharedCommitmentSettlement[]>();
@@ -396,38 +400,6 @@ export function FinancePlanTab({
         allocations,
       }),
     [accounts, entries, postings, debts, allocations]
-  );
-  const partyById = useMemo(() => new Map(parties.map((p) => [p.id, p.name])), [parties]);
-  const voidedEntryIds = useMemo(
-    () => new Set(entries.filter((e) => e.isVoided).map((e) => e.id)),
-    [entries]
-  );
-  const debtHistoryByDebtId = useMemo(
-    () =>
-      resolveDebtHistories({
-        accounts,
-        entries,
-        postings,
-        categories,
-        parties,
-        debts,
-        allocations,
-        commitments,
-        commitmentSettlements,
-        smsDrafts,
-      }),
-    [
-      accounts,
-      entries,
-      postings,
-      categories,
-      parties,
-      debts,
-      allocations,
-      commitments,
-      commitmentSettlements,
-      smsDrafts,
-    ]
   );
 
   // Month canonical spend for budgets (resolves legacy aliases and parent-category rollups)
@@ -459,14 +431,6 @@ export function FinancePlanTab({
   const [settleComAccId, setSettleComAccId] = useState('');
   const [settleComAmtStr, setSettleComAmtStr] = useState('');
   const [settleComDate, setSettleComDate] = useState(todayIso);
-
-  // Settle Debt modal state
-  const [settleDebtTarget, setSettleDebtTarget] = useState<Debt | null>(null);
-  const [settleDebtAccId, setSettleDebtAccId] = useState('');
-  const [settleDebtPrincipalStr, setSettleDebtPrincipalStr] = useState('');
-  const [settleDebtInterestStr, setSettleDebtInterestStr] = useState('0');
-  const [settleDebtFeeStr, setSettleDebtFeeStr] = useState('0');
-  const [settleDebtDate, setSettleDebtDate] = useState(todayIso);
 
   // Add Savings Goal modal state
   const [goalModalOpen, setGoalModalOpen] = useState(false);
@@ -508,15 +472,6 @@ export function FinancePlanTab({
     setSettleComAccId(c.linkedAccountId || liquidEtbAccounts[0]?.id || allSpendableAccounts[0]?.id || '');
     setSettleComAmtStr(centsToInputText(remaining));
     setSettleComDate(todayIso);
-  };
-
-  const openSettleDebt = (d: Debt) => {
-    setSettleDebtTarget(d);
-    setSettleDebtAccId(liquidEtbAccounts[0]?.id || '');
-    setSettleDebtPrincipalStr(centsToInputText(d.outstandingCents));
-    setSettleDebtInterestStr('0');
-    setSettleDebtFeeStr('0');
-    setSettleDebtDate(todayIso);
   };
 
   const openFundGoal = (g: SharedSavingsGoal, direction: 'deposit' | 'withdraw' = 'deposit') => {
@@ -571,42 +526,6 @@ export function FinancePlanTab({
       return;
     }
     setSettleComTarget(null);
-  };
-
-  const handleSubmitSettleDebt = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!settleDebtTarget) return;
-    const principalCents = tryParseStrictDecimalToCents(settleDebtPrincipalStr);
-    const interestCents = settleDebtInterestStr.trim()
-      ? tryParseStrictDecimalToCents(settleDebtInterestStr)
-      : 0;
-    const feeCents = settleDebtFeeStr.trim()
-      ? tryParseStrictDecimalToCents(settleDebtFeeStr)
-      : 0;
-    if (
-      principalCents === null ||
-      principalCents <= 0 ||
-      interestCents === null ||
-      interestCents < 0 ||
-      feeCents === null ||
-      feeCents < 0
-    ) {
-      setBanner('Enter valid ETB principal, interest, and fee amounts (up to 2 decimal places).');
-      return;
-    }
-    const res = onSettleDebt({
-      debtId: settleDebtTarget.id,
-      accountId: settleDebtAccId,
-      principalCents,
-      interestCents,
-      feeCents,
-      dateIso: settleDebtDate,
-    });
-    if (!res.ok) {
-      setBanner(res.error || 'Could not settle debt.');
-      return;
-    }
-    setSettleDebtTarget(null);
   };
 
   const handleSubmitGoal = (e: React.FormEvent) => {
@@ -945,495 +864,43 @@ export function FinancePlanTab({
         </div>
       </DaywellCard>
 
-      {/* 2. Debts (Receivables & Payables) */}
-      <div ref={debtsSectionRef}>
-      <DaywellCard padding="lg" radius="lg" className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h3 className="text-sm font-semibold text-[var(--dw-text-primary)]">
-              Debts (Receivables &amp; Payables)
-            </h3>
-            <p className="text-xs text-[var(--dw-text-muted)]">
-              Principal stays immutable (use Void &amp; Re-issue to adjust) · Interest &amp; fees separated on settlement
-            </p>
-          </div>
-          <div className="flex items-center gap-2">
-            <DaywellButton
-              label="+ Lend Money"
-              variant="secondary"
-              size="compact"
-              onClick={() => onOpenComposer('lend')}
-            />
-            <DaywellButton
-              label="+ Borrow Money"
-              variant="outlined"
-              size="compact"
-              onClick={() => onOpenComposer('borrow')}
-            />
-          </div>
-        </div>
-
-        {activeFocus &&
-          (activeFocus.noticeMessage ||
-            activeFocus.matchedDebtId ||
-            activeFocus.matchedPartyId) && (
-            <DaywellStatusBanner
-              tone={activeFocus.isMissingRecord ? 'warning' : 'info'}
-              message={
-                activeFocus.noticeMessage ||
-                (activeFocus.matchedPartyId
-                  ? `Focused from transaction detail: ${partyById.get(activeFocus.matchedPartyId) || 'Selected person'}`
-                  : 'Focused on unassigned receivable from transaction detail')
-              }
-              onDismiss={() =>
-                requestedPeopleFocus && setDismissedFocusNonce(requestedPeopleFocus.nonce)
-              }
-            />
-          )}
-
-        <div className="space-y-3">
-          {debts.length === 0 ? (
-            <p className="py-5 text-center text-xs text-[var(--dw-text-muted)]">
-              No receivables or payables recorded yet.
-            </p>
-          ) : (
-            (() => {
-              const activeParties = parties.filter((p) => !p.isArchived);
-              const unassignedReceivables = debts.filter(
-                (d) => d.debtType === 'receivable' && !d.partyId?.trim()
-              );
-              const assignedDebts = debts.filter(
-                (d) => !(d.debtType === 'receivable' && !d.partyId?.trim())
-              );
-              const unassignedOutstandingCents = unassignedReceivables
-                .filter((d) => d.status === 'active')
-                .reduce((sum, d) => sum + Math.max(0, d.outstandingCents), 0);
-
-              const renderDebtRow = (d: Debt) => {
-                const isUnassigned = d.debtType === 'receivable' && !d.partyId?.trim();
-                const partyName = isUnassigned
-                  ? 'Unassigned'
-                  : (d.partyId ? partyById.get(d.partyId) : undefined) || d.partyId || 'Unassigned';
-                const originEntry = entryById.get(d.originEntryId);
-                const eligible = isDebtEligibleEtb(d, entryById, classificationsByEntryId);
-                const originCls = classificationsByEntryId.get(d.originEntryId);
-                const debtCurrency =
-                  originCls?.nativeCurrencyCode ||
-                  (originCls && originCls.touchedCurrencies.length === 1 && originCls.touchedCurrencies[0] !== 'UNVERIFIED'
-                    ? originCls.touchedCurrencies[0]
-                    : eligible
-                    ? 'ETB'
-                    : '');
-                const isForeign = originCls?.status === 'excluded_non_etb';
-                const debtHistory = debtHistoryByDebtId.get(d.id);
-                const resolvedOrigin = debtHistory?.origin;
-                const resolvedSettlements = debtHistory?.settlements ?? [];
-                const resolvedWriteOff = debtHistory?.writeOff;
-                const isAssigning = assigningDebtId === d.id;
-                const isHighlighted = Boolean(
-                  activeFocus &&
-                    (activeFocus.matchedDebtId
-                      ? activeFocus.matchedDebtId === d.id
-                      : activeFocus.matchedPartyId &&
-                        d.partyId?.trim() === activeFocus.matchedPartyId)
-                );
-
-                return (
-                  <div
-                    key={d.id}
-                    ref={(el) => {
-                      debtRowRefs.current[d.id] = el;
-                    }}
-                    data-debt-id={d.id}
-                    data-party-id={d.partyId || undefined}
-                    data-highlighted={isHighlighted ? 'true' : undefined}
-                    className={`py-3 space-y-2 text-xs transition-colors ${
-                      isHighlighted
-                        ? 'px-3 -mx-1 rounded-[var(--dw-radius-md)] bg-[var(--dw-primary-container)]/35 ring-1 ring-[var(--dw-primary)]'
-                        : ''
-                    }`}
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-3">
-                      <div className="space-y-0.5 min-w-0 flex-1">
-                        <div className="text-sm font-semibold text-[var(--dw-text-primary)] flex flex-wrap items-center gap-1.5">
-                          <span>
-                            {partyName} · {d.debtType === 'receivable' ? 'Owes Me' : 'I Owe'}
-                          </span>
-                          {isUnassigned && (
-                            <DaywellStatusBadge tone="info" showIcon={false} label="To Identify" />
-                          )}
-                          {isForeign && (
-                            <DaywellStatusBadge
-                              tone="warning"
-                              showIcon={false}
-                              label={`Legacy (${debtCurrency || 'Non-ETB'}) · Read-only`}
-                            />
-                          )}
-                          {!eligible && !isForeign && (
-                            <DaywellStatusBadge tone="warning" showIcon={false} label="Legacy · Read-only" />
-                          )}
-                        </div>
-                        {(d.description || originEntry?.description) && (
-                          <div className="text-[var(--dw-text-secondary)]">
-                            {d.description || originEntry?.description}
-                            {d.description && originEntry?.description && d.description !== originEntry.description
-                              ? ` · From: ${originEntry.description}`
-                              : ''}
-                          </div>
-                        )}
-                        <div className="text-[var(--dw-text-muted)]">
-                          Principal{' '}
-                          <span className="font-mono tabular-nums">
-                            {formatCurrencyCents(d.principalCents, debtCurrency)}
-                          </span>{' '}
-                          · Outstanding{' '}
-                          <span className="font-mono tabular-nums">
-                            {formatCurrencyCents(d.outstandingCents, debtCurrency)}
-                          </span>{' '}
-                          · Status: {d.status}
-                          {d.dueDate ? ` · Due ${d.dueDate}` : ''}
-                        </div>
-                        <div
-                          data-debt-history={d.id}
-                          className="pt-1.5 space-y-1.5"
-                        >
-                          {resolvedOrigin?.available &&
-                          resolvedOrigin.resolvedEntryId &&
-                          resolvedOrigin.vm ? (
-                            <button
-                              type="button"
-                              data-inspect-kind="origin"
-                              data-entry-id={resolvedOrigin.resolvedEntryId}
-                              onClick={() =>
-                                setInspectEntryId(resolvedOrigin.resolvedEntryId!)
-                              }
-                              aria-label={`Inspect Original transaction for ${partyName}: ${resolvedOrigin.vm.title}`}
-                              className="min-h-[44px] w-full text-left px-2.5 py-1.5 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-surface-subtle)] hover:bg-[var(--dw-surface-muted)] flex items-center justify-between gap-2 cursor-pointer transition-colors"
-                            >
-                              <div className="min-w-0">
-                                <div className="text-[11px] font-semibold text-[var(--dw-text-primary)] truncate">
-                                  Original transaction · {resolvedOrigin.vm.title}
-                                </div>
-                                <div className="text-[11px] text-[var(--dw-text-muted)] truncate">
-                                  {resolvedOrigin.vm.typeLabel} · {resolvedOrigin.vm.occurrenceDate}
-                                  {resolvedOrigin.isVoided
-                                    ? ' · Voided'
-                                    : resolvedOrigin.wasCorrected
-                                    ? ' · Edited'
-                                    : ''}
-                                </div>
-                              </div>
-                              <div className="flex items-center gap-1 shrink-0 font-mono tabular-nums font-semibold text-[var(--dw-text-primary)]">
-                                <span>
-                                  {formatCurrencyCents(
-                                    resolvedOrigin.vm.amountCents,
-                                    resolvedOrigin.vm.currencyCode || debtCurrency
-                                  )}
-                                </span>
-                                <ChevronRight className="w-3.5 h-3.5 text-[var(--dw-text-muted)]" />
-                              </div>
-                            </button>
-                          ) : (
-                            <div
-                              data-unavailable-kind="origin"
-                              className="text-[11px] text-[var(--dw-text-muted)]"
-                            >
-                              {resolvedOrigin?.originalEntryId
-                                ? 'Original transaction: Linked ledger entry unavailable'
-                                : 'Original transaction: Debt-only historical record'}
-                            </div>
-                          )}
-
-                          {resolvedSettlements.length > 0 && (
-                            <div className="pl-2.5 border-l border-[var(--dw-border)] space-y-1">
-                              {resolvedSettlements.map((sRes, sIdx) => {
-                                const sLabel = sRes.isNonCash
-                                  ? 'Settlement (Non-Cash)'
-                                  : 'Repayment';
-                                const sAmount = formatCurrencyCents(
-                                  sRes.allocatedCents ?? sRes.vm?.amountCents ?? 0,
-                                  sRes.vm?.currencyCode || debtCurrency
-                                );
-                                const sDate =
-                                  sRes.vm?.occurrenceDate || sRes.settlementDate || '';
-                                if (
-                                  sRes.available &&
-                                  sRes.resolvedEntryId &&
-                                  sRes.vm
-                                ) {
-                                  return (
-                                    <button
-                                      key={sRes.allocationId || `${d.id}-s-${sIdx}`}
-                                      type="button"
-                                      data-inspect-kind={sRes.kind}
-                                      data-entry-id={sRes.resolvedEntryId}
-                                      onClick={() =>
-                                        setInspectEntryId(sRes.resolvedEntryId!)
-                                      }
-                                      aria-label={`Inspect ${sLabel} on ${sDate} for ${sAmount}`}
-                                      className="min-h-[44px] w-full text-left px-2.5 py-1.5 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-card)] hover:bg-[var(--dw-surface-muted)] flex items-center justify-between gap-2 cursor-pointer transition-colors"
-                                    >
-                                      <div className="min-w-0">
-                                        <div className="text-[11px] font-semibold text-[var(--dw-text-primary)] truncate">
-                                          {sLabel} · {sDate}
-                                        </div>
-                                        <div className="text-[11px] text-[var(--dw-text-muted)] truncate">
-                                          {sRes.vm.title}
-                                          {sRes.isVoided
-                                            ? ' · Voided'
-                                            : sRes.wasCorrected
-                                            ? ' · Edited'
-                                            : ''}
-                                        </div>
-                                      </div>
-                                      <div className="flex items-center gap-1 shrink-0 font-mono tabular-nums font-semibold text-[var(--dw-text-primary)]">
-                                        <span className={sRes.isVoided ? 'line-through text-[var(--dw-text-muted)]' : ''}>
-                                          {sAmount}
-                                        </span>
-                                        <ChevronRight className="w-3.5 h-3.5 text-[var(--dw-text-muted)]" />
-                                      </div>
-                                    </button>
-                                  );
-                                }
-                                return (
-                                  <div
-                                    key={sRes.allocationId || `${d.id}-s-unavail-${sIdx}`}
-                                    data-unavailable-kind={sRes.kind}
-                                    className="py-1 text-[11px] text-[var(--dw-text-muted)]"
-                                  >
-                                    {sLabel} · {sDate} ·{' '}
-                                    <span className="font-mono tabular-nums">{sAmount}</span>{' '}
-                                    · Linked transaction unavailable
-                                  </div>
-                                );
-                              })}
-                            </div>
-                          )}
-
-                          {resolvedWriteOff && (
-                            resolvedWriteOff.available &&
-                            resolvedWriteOff.resolvedEntryId &&
-                            resolvedWriteOff.vm ? (
-                              <button
-                                type="button"
-                                data-inspect-kind="write_off"
-                                data-entry-id={resolvedWriteOff.resolvedEntryId}
-                                onClick={() =>
-                                  setInspectEntryId(resolvedWriteOff.resolvedEntryId!)
-                                }
-                                aria-label={`Inspect Write-off for ${partyName}: ${resolvedWriteOff.vm.title}`}
-                                className="min-h-[44px] w-full text-left px-2.5 py-1.5 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-surface-subtle)] hover:bg-[var(--dw-surface-muted)] flex items-center justify-between gap-2 cursor-pointer transition-colors"
-                              >
-                                <div className="min-w-0">
-                                  <div className="text-[11px] font-semibold text-[var(--dw-text-primary)] truncate">
-                                    Write-off · {resolvedWriteOff.vm.title}
-                                  </div>
-                                  <div className="text-[11px] text-[var(--dw-text-muted)] truncate">
-                                    {resolvedWriteOff.vm.occurrenceDate}
-                                    {resolvedWriteOff.isVoided
-                                      ? ' · Voided'
-                                      : resolvedWriteOff.wasCorrected
-                                      ? ' · Edited'
-                                      : ''}
-                                  </div>
-                                </div>
-                                <div className="flex items-center gap-1 shrink-0 font-mono tabular-nums font-semibold text-[var(--dw-text-primary)]">
-                                  <span>
-                                    {formatCurrencyCents(
-                                      resolvedWriteOff.vm.amountCents,
-                                      resolvedWriteOff.vm.currencyCode || debtCurrency
-                                    )}
-                                  </span>
-                                  <ChevronRight className="w-3.5 h-3.5 text-[var(--dw-text-muted)]" />
-                                </div>
-                              </button>
-                            ) : (
-                              <div
-                                data-unavailable-kind="write_off"
-                                className="text-[11px] text-[var(--dw-text-muted)]"
-                              >
-                                {resolvedWriteOff.originalEntryId
-                                  ? 'Write-off: Linked ledger entry unavailable'
-                                  : 'Write-off recorded without a linked ledger entry'}
-                              </div>
-                            )
-                          )}
-                        </div>
-                      </div>
-                      <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                        {!eligible ? (
-                          <span className="text-[11px] text-[var(--dw-on-warning-container)] font-medium">
-                            Read-only
-                          </span>
-                        ) : (
-                          <>
-                            {isUnassigned && onAssignDebtParty && d.status !== 'voided' && (
-                              <DaywellButton
-                                label={isAssigning ? 'Close' : 'Assign person'}
-                                variant="secondary"
-                                size="compact"
-                                onClick={() => {
-                                  if (isAssigning) {
-                                    setAssigningDebtId(null);
-                                    setAssignPartyId('');
-                                    setNewAssignPartyName('');
-                                  } else {
-                                    setAssigningDebtId(d.id);
-                                    setAssignPartyId(activeParties[0]?.id || '');
-                                    setNewAssignPartyName('');
-                                  }
-                                }}
-                              />
-                            )}
-                            {d.status === 'active' && (
-                              <>
-                                <DaywellButton
-                                  label="Settle"
-                                  variant="primary"
-                                  size="compact"
-                                  onClick={() => openSettleDebt(d)}
-                                />
-                                <DaywellButton
-                                  label="Write Off"
-                                  variant="outlined"
-                                  size="compact"
-                                  onClick={() =>
-                                    onRequestConfirm(
-                                      'Write Off Debt?',
-                                      `Write off remaining ${formatBirr(d.outstandingCents)} for ${partyName}?`,
-                                      'Write Off',
-                                      'danger',
-                                      () => onWriteOffDebt(d.id, 'Forgiven / written off')
-                                    )
-                                  }
-                                />
-                                <DaywellButton
-                                  label="Void & Re-issue"
-                                  variant="outlined"
-                                  size="compact"
-                                  leadingIcon={<Ban className="w-3 h-3" />}
-                                  onClick={() => {
-                                    const res = onVoidDebtOrigin(d.id);
-                                    if (!res.ok) setBanner(res.error || 'Cannot void debt.');
-                                  }}
-                                  className="!text-[var(--dw-error)] !border-[var(--dw-error)]/30"
-                                />
-                              </>
-                            )}
-                            {d.status === 'written_off' && d.writeOffEntryId && (
-                              <DaywellButton
-                                label="Void Write-Off"
-                                variant="outlined"
-                                size="compact"
-                                leadingIcon={<RotateCcw className="w-3 h-3" />}
-                                onClick={() => {
-                                  const res = onVoidDebtWriteOff(d.id);
-                                  if (res && !res.ok && res.error) {
-                                    setBanner(res.error);
-                                  }
-                                }}
-                              />
-                            )}
-                          </>
-                        )}
-                      </div>
-                    </div>
-
-                    {isAssigning && onAssignDebtParty && (
-                      <div className="p-2.5 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-surface-muted)] flex flex-wrap items-end gap-2">
-                        <div className="min-w-[160px] flex-1">
-                          <label className="block text-[11px] font-medium text-[var(--dw-text-muted)] mb-1">
-                            Existing person
-                          </label>
-                          <select
-                            value={assignPartyId}
-                            onChange={(e) => setAssignPartyId(e.target.value)}
-                            className="w-full min-h-[38px] px-2 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-card)] text-[var(--dw-text-primary)]"
-                          >
-                            <option value="">— Create new below —</option>
-                            {activeParties.map((p) => (
-                              <option key={p.id} value={p.id}>
-                                {p.name}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                        {onCreateParty && (
-                          <div className="min-w-[160px] flex-1">
-                            <label className="block text-[11px] font-medium text-[var(--dw-text-muted)] mb-1">
-                              Or new person name
-                            </label>
-                            <input
-                              type="text"
-                              value={newAssignPartyName}
-                              onChange={(e) => setNewAssignPartyName(e.target.value)}
-                              placeholder="e.g. Abebe"
-                              className="w-full min-h-[38px] px-2 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-card)] text-[var(--dw-text-primary)]"
-                            />
-                          </div>
-                        )}
-                        <DaywellButton
-                          label="Save person"
-                          variant="primary"
-                          size="compact"
-                          onClick={() => {
-                            let targetPartyId = assignPartyId;
-                            if (!targetPartyId && newAssignPartyName.trim() && onCreateParty) {
-                              const created = onCreateParty(newAssignPartyName.trim());
-                              targetPartyId = created.id;
-                            }
-                            if (!targetPartyId) {
-                              setBanner('Select an existing person or enter a new name.');
-                              return;
-                            }
-                            const res = onAssignDebtParty(d.id, targetPartyId);
-                            if (!res.ok) {
-                              setBanner(res.error || 'Could not assign person.');
-                              return;
-                            }
-                            setAssigningDebtId(null);
-                            setAssignPartyId('');
-                            setNewAssignPartyName('');
-                          }}
-                        />
-                      </div>
-                    )}
-                  </div>
-                );
-              };
-
-              return (
-                <>
-                  {unassignedReceivables.length > 0 && (
-                    <div
-                      ref={unassignedSectionRef}
-                      className="rounded-[var(--dw-radius-md)] border border-[var(--dw-border)] bg-[var(--dw-surface-muted)]/40 px-3"
-                    >
-                      <div className="py-2 flex flex-wrap items-center justify-between gap-2 border-b border-[var(--dw-divider)]">
-                        <span className="text-xs font-semibold text-[var(--dw-text-primary)]">
-                          Unassigned / To Identify ({unassignedReceivables.length})
-                        </span>
-                        <span className="text-xs font-mono tabular-nums text-[var(--dw-text-secondary)]">
-                          Outstanding: {formatBirr(unassignedOutstandingCents)}
-                        </span>
-                      </div>
-                      <div className="divide-y divide-[var(--dw-divider)]">
-                        {unassignedReceivables.map(renderDebtRow)}
-                      </div>
-                    </div>
-                  )}
-                  {assignedDebts.length > 0 && (
-                    <div className="divide-y divide-[var(--dw-divider)]">
-                      {assignedDebts.map(renderDebtRow)}
-                    </div>
-                  )}
-                </>
-              );
-            })()
-          )}
-        </div>
-      </DaywellCard>
-      </div>
+      {/* 2. People & Balances / Debts (Receivables & Payables) */}
+      <PeopleBalancesWorkspace
+        accounts={accounts}
+        categories={categories}
+        parties={parties}
+        entries={entries}
+        postings={postings}
+        debts={debts}
+        allocations={allocations}
+        commitments={commitments}
+        commitmentSettlements={commitmentSettlements}
+        smsDrafts={smsDrafts}
+        requestedPeopleFocus={requestedPeopleFocus}
+        activeFocus={activeFocus}
+        onDismissFocus={() =>
+          requestedPeopleFocus && setDismissedFocusNonce(requestedPeopleFocus.nonce)
+        }
+        debtsSectionRef={debtsSectionRef}
+        unassignedSectionRef={unassignedSectionRef}
+        debtRowRefs={debtRowRefs}
+        onInspectEntry={(entryId) => setInspectEntryId(entryId)}
+        onOpenComposer={onOpenComposer}
+        onSettleDebt={onSettleDebt}
+        onNonCashSettleDebt={onNonCashSettleDebt}
+        onRecordOpeningDebt={onRecordOpeningDebt}
+        onWriteOffDebt={onWriteOffDebt}
+        onVoidDebtWriteOff={onVoidDebtWriteOff}
+        onVoidDebtOrigin={onVoidDebtOrigin}
+        onVoidEntry={onVoidEntry}
+        onAssignDebtParty={onAssignDebtParty}
+        onCreateParty={onCreateParty}
+        onUpdateParty={onUpdateParty}
+        onArchiveParty={onArchiveParty}
+        onUnarchiveParty={onUnarchiveParty}
+        onUpdateDebtMetadata={onUpdateDebtMetadata}
+        onRequestConfirm={onRequestConfirm}
+      />
 
       {/* 3. Savings Goals */}
       <DaywellCard padding="lg" radius="lg" className="space-y-3">
@@ -1925,88 +1392,6 @@ export function FinancePlanTab({
             </div>
             <div className="flex justify-end gap-2 pt-2">
               <DaywellButton label="Cancel" variant="text" size="compact" onClick={() => setSettleComTarget(null)} />
-              <DaywellButton type="submit" label="Post Settlement" variant="primary" size="compact" />
-            </div>
-          </form>
-        </div>
-      )}
-
-      {/* Settle Debt Modal */}
-      {settleDebtTarget && (
-        <div role="dialog" aria-modal="true" aria-label="Settle Debt" className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-          <form
-            onSubmit={handleSubmitSettleDebt}
-            className="w-full max-w-md rounded-[var(--dw-radius-lg)] bg-[var(--dw-card)] border border-[var(--dw-border)] p-5 space-y-3 text-xs shadow-xl"
-          >
-            <div className="flex items-center justify-between">
-              <h3 className="dw-type-title text-[var(--dw-text-primary)]">
-                Settle {settleDebtTarget.debtType === 'receivable' ? 'Receivable' : 'Payable'}
-              </h3>
-              <DaywellIconButton
-                label="Close"
-                size="compact"
-                tone="muted"
-                onClick={() => setSettleDebtTarget(null)}
-                icon={<X className="w-4 h-4" />}
-              />
-            </div>
-            <div>
-              <label className="block font-medium text-[var(--dw-text-secondary)] mb-1">Cash / Bank Account</label>
-              <select
-                value={settleDebtAccId}
-                onChange={(e) => setSettleDebtAccId(e.target.value)}
-                className="w-full px-3 py-2 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-canvas)] text-[var(--dw-text-primary)]"
-              >
-                {liquidEtbAccounts.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="grid grid-cols-3 gap-2">
-              <div>
-                <label className="block font-medium text-[var(--dw-text-secondary)] mb-1">Principal</label>
-                <input
-                  type="number"
-                  step="0.01"
-                  value={settleDebtPrincipalStr}
-                  onChange={(e) => setSettleDebtPrincipalStr(e.target.value)}
-                  className="w-full px-2.5 py-2 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-canvas)] text-[var(--dw-text-primary)] font-mono"
-                />
-              </div>
-              <div>
-                <label className="block font-medium text-[var(--dw-text-secondary)] mb-1">Interest</label>
-                <input
-                  type="number"
-                  step="0.01"
-                  value={settleDebtInterestStr}
-                  onChange={(e) => setSettleDebtInterestStr(e.target.value)}
-                  className="w-full px-2.5 py-2 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-canvas)] text-[var(--dw-text-primary)] font-mono"
-                />
-              </div>
-              <div>
-                <label className="block font-medium text-[var(--dw-text-secondary)] mb-1">Fee</label>
-                <input
-                  type="number"
-                  step="0.01"
-                  value={settleDebtFeeStr}
-                  onChange={(e) => setSettleDebtFeeStr(e.target.value)}
-                  className="w-full px-2.5 py-2 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-canvas)] text-[var(--dw-text-primary)] font-mono"
-                />
-              </div>
-            </div>
-            <div>
-              <label className="block font-medium text-[var(--dw-text-secondary)] mb-1">Settlement Date</label>
-              <input
-                type="date"
-                value={settleDebtDate}
-                onChange={(e) => setSettleDebtDate(e.target.value)}
-                className="w-full px-3 py-2 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-canvas)] text-[var(--dw-text-primary)] font-mono"
-              />
-            </div>
-            <div className="flex justify-end gap-2 pt-2">
-              <DaywellButton label="Cancel" variant="text" size="compact" onClick={() => setSettleDebtTarget(null)} />
               <DaywellButton type="submit" label="Post Settlement" variant="primary" size="compact" />
             </div>
           </form>
