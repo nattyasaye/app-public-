@@ -124,6 +124,7 @@ export interface FinanceAccountsTabProps {
     prefill?: Omit<FinanceComposerPrefill, 'nonce' | 'kind' | 'correctedFromEntryId'>
   ) => void;
   onOpenSmsDrafts: () => void;
+  onInspectSmsDraft?: (draftId: string) => void;
   onNavigateTab: (tab: FinanceV7Tab) => void;
   onVoidEntry?: (entryId: string, reason: string) => { ok: boolean; error?: string } | void;
   onRestoreEntry?: (entryId: string) => { ok: boolean; error?: string } | void;
@@ -179,6 +180,7 @@ export function FinanceAccountsTab({
   onDeleteAccount,
   onOpenComposer,
   onOpenSmsDrafts,
+  onInspectSmsDraft,
   onNavigateTab,
   onVoidEntry,
   onRestoreEntry,
@@ -1283,6 +1285,15 @@ export function FinanceAccountsTab({
             setSelectedAccountId(null);
             onOpenSmsDrafts();
           }}
+          onInspectSmsDraft={
+            onInspectSmsDraft
+              ? (draftId) => {
+                  setInspectEntryId(null);
+                  setSelectedAccountId(null);
+                  onInspectSmsDraft(draftId);
+                }
+              : undefined
+          }
           onOpenPeopleBalances={
             onOpenPeopleBalances
               ? (focus) => {

@@ -2974,7 +2974,14 @@ export function DaywellFinanceModule({
           onToggleArchiveAccount={handleToggleArchiveAccount}
           onDeleteAccount={handleDeleteAccount}
           onOpenComposer={openComposer}
-          onOpenSmsDrafts={() => setSmsDraftsOpen(true)}
+          onOpenSmsDrafts={() => {
+            setInspectSmsDraftId(null);
+            setSmsDraftsOpen(true);
+          }}
+          onInspectSmsDraft={(draftId) => {
+            setInspectSmsDraftId(draftId);
+            setSmsDraftsOpen(true);
+          }}
           onNavigateTab={(tab) => navigateFinanceTab(tab)}
           onVoidEntry={handleVoidEntry}
           onRestoreEntry={handleRestoreEntry}
@@ -3076,7 +3083,14 @@ export function DaywellFinanceModule({
           onToggleArchiveCategory={handleToggleArchiveCategory}
           onDeleteCategory={handleDeleteCategory}
           pendingSmsDraftCount={pendingSmsDraftCount}
-          onOpenSmsDrafts={() => setSmsDraftsOpen(true)}
+          onOpenSmsDrafts={() => {
+            setInspectSmsDraftId(null);
+            setSmsDraftsOpen(true);
+          }}
+          onInspectSmsDraft={(draftId) => {
+            setInspectSmsDraftId(draftId);
+            setSmsDraftsOpen(true);
+          }}
           onNavigateTab={(tab) => navigateFinanceTab(tab)}
           onReopenSetup={() => {
             setSetupStep(1);

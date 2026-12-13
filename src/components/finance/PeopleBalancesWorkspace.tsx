@@ -113,7 +113,7 @@ export interface PeopleBalancesWorkspaceProps {
   debtsSectionRef?: React.RefObject<HTMLDivElement | null>;
   unassignedSectionRef?: React.RefObject<HTMLDivElement | null>;
   debtRowRefs?: React.MutableRefObject<Record<string, HTMLDivElement | null>>;
-  onInspectEntry: (entryId: string) => void;
+  onInspectEntry: (entryId: string, splitPortionIndex?: number) => void;
   onOpenComposer: (
     kind: ComposerKind,
     correctedFromEntryId?: string,
@@ -789,39 +789,73 @@ export function PeopleBalancesWorkspace({
 
         {/* Linked Unified Transaction History */}
         <div data-debt-history={d.id} className="pt-1 space-y-1.5">
-          {resolvedOrigin?.available && resolvedOrigin.resolvedEntryId && resolvedOrigin.vm ? (
-            <button
-              type="button"
-              data-inspect-kind="origin"
-              data-entry-id={resolvedOrigin.resolvedEntryId}
-              onClick={() => onInspectEntry(resolvedOrigin.resolvedEntryId!)}
-              aria-label={`Inspect Original transaction for ${partyName}: ${resolvedOrigin.vm.title}`}
-              className="min-h-[44px] w-full text-left px-2.5 py-1.5 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-surface-subtle)] hover:bg-[var(--dw-surface-muted)] flex items-center justify-between gap-2 cursor-pointer transition-colors"
-            >
-              <div className="min-w-0">
-                <div className="text-[11px] font-semibold text-[var(--dw-text-primary)] truncate">
-                  Original transaction · {resolvedOrigin.vm.title}
+          {resolvedOrigin?.available && resolvedOrigin.resolvedEntryId && resolvedOrigin.vm ? (() => {
+            const originVm = resolvedOrigin.vm;
+            const originPortion =
+              originVm.isManualSplit &&
+              resolvedOrigin.splitPortionIndex !== undefined
+                ? originVm.splitGroup?.portions.find(
+                    (p) =>
+                      p.available &&
+                      p.portionIndex === resolvedOrigin.splitPortionIndex
+                  )
+                : undefined;
+            const targetPortionIndex = originVm.isManualSplit
+              ? (originPortion?.portionIndex ?? resolvedOrigin.splitPortionIndex)
+              : undefined;
+            const originTitle = originPortion ? originPortion.title : originVm.title;
+            const originAmountCents = originPortion
+              ? originPortion.principalCents
+              : originVm.amountCents;
+            const originSubtitle = [
+              originPortion
+                ? `Split ${originPortion.portionIndex + 1}/${originVm.splitGroup?.portions.length ?? 1}`
+                : undefined,
+              originPortion ? originPortion.typeLabel : originVm.typeLabel,
+              originVm.occurrenceDate,
+              resolvedOrigin.isVoided
+                ? 'Voided'
+                : resolvedOrigin.wasCorrected
+                  ? 'Edited'
+                  : undefined,
+            ]
+              .filter(Boolean)
+              .join(' · ');
+
+            return (
+              <button
+                type="button"
+                data-inspect-kind="origin"
+                data-entry-id={resolvedOrigin.resolvedEntryId}
+                data-portion-index={
+                  targetPortionIndex !== undefined ? targetPortionIndex : undefined
+                }
+                onClick={() =>
+                  onInspectEntry(resolvedOrigin.resolvedEntryId!, targetPortionIndex)
+                }
+                aria-label={`Inspect Original transaction for ${partyName}: ${originTitle}`}
+                className="min-h-[44px] w-full text-left px-2.5 py-1.5 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-surface-subtle)] hover:bg-[var(--dw-surface-muted)] flex items-center justify-between gap-2 cursor-pointer transition-colors"
+              >
+                <div className="min-w-0">
+                  <div className="text-[11px] font-semibold text-[var(--dw-text-primary)] truncate">
+                    Original transaction · {originTitle}
+                  </div>
+                  <div className="text-[11px] text-[var(--dw-text-muted)] truncate">
+                    {originSubtitle}
+                  </div>
                 </div>
-                <div className="text-[11px] text-[var(--dw-text-muted)] truncate">
-                  {resolvedOrigin.vm.typeLabel} · {resolvedOrigin.vm.occurrenceDate}
-                  {resolvedOrigin.isVoided
-                    ? ' · Voided'
-                    : resolvedOrigin.wasCorrected
-                      ? ' · Edited'
-                      : ''}
+                <div className="flex items-center gap-1 shrink-0 font-mono tabular-nums font-semibold text-[var(--dw-text-primary)]">
+                  <span>
+                    {formatCurrencyCents(
+                      originAmountCents,
+                      originVm.currencyCode || debtCurrency
+                    )}
+                  </span>
+                  <ChevronRight className="w-3.5 h-3.5 text-[var(--dw-text-muted)]" />
                 </div>
-              </div>
-              <div className="flex items-center gap-1 shrink-0 font-mono tabular-nums font-semibold text-[var(--dw-text-primary)]">
-                <span>
-                  {formatCurrencyCents(
-                    resolvedOrigin.vm.amountCents,
-                    resolvedOrigin.vm.currencyCode || debtCurrency
-                  )}
-                </span>
-                <ChevronRight className="w-3.5 h-3.5 text-[var(--dw-text-muted)]" />
-              </div>
-            </button>
-          ) : (
+              </button>
+            );
+          })() : (
             <div data-unavailable-kind="origin" className="text-[11px] text-[var(--dw-text-muted)]">
               {resolvedOrigin?.originalEntryId
                 ? 'Original transaction: Linked ledger entry unavailable'

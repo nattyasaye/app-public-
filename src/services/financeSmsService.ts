@@ -16,6 +16,7 @@ import {
   JournalEntry,
   Party,
   Posting,
+  SettlementAllocation,
   SimpleTransaction,
   TransactionCategory,
 } from '../domain/doubleEntryFinance';
@@ -30,6 +31,8 @@ import {
   parseFinancialSmsMessage,
   repairExistingSmsDraft,
   SMS_PROVIDER_LABELS,
+  SmsApprovalClassification,
+  SmsApprovedClassification,
   SmsDraftApprovalBuildResult,
   SmsDraftStatus,
   SmsImportBatchSummary,
@@ -55,6 +58,8 @@ export interface PendingSmsApprovalIntent {
   entryIds?: string[];
   postingIds: string[];
   debtIds?: string[];
+  allocationIds?: string[];
+  previousUpdatedDebts?: Debt[];
   simpleTxId: string;
   simpleTxIds?: string[];
   addedFeeCategoryId?: string;
@@ -71,6 +76,8 @@ export interface SmsApprovalRecoveryResult {
   entryIds?: string[];
   postingIds?: string[];
   debtIds?: string[];
+  allocationIds?: string[];
+  restoredDebts?: Debt[];
   simpleTxId?: string;
   simpleTxIds?: string[];
   addedFeeCategoryId?: string;
@@ -126,6 +133,22 @@ function isValidPendingIntent(value: unknown): value is PendingSmsApprovalIntent
     candidate.debtIds === undefined ||
     (Array.isArray(candidate.debtIds) &&
       candidate.debtIds.every((id) => typeof id === 'string' && id.length > 0));
+  const hasAllocationIds =
+    candidate.allocationIds === undefined ||
+    (Array.isArray(candidate.allocationIds) &&
+      candidate.allocationIds.every((id) => typeof id === 'string' && id.length > 0));
+  const hasPreviousUpdatedDebts =
+    candidate.previousUpdatedDebts === undefined ||
+    (Array.isArray(candidate.previousUpdatedDebts) &&
+      candidate.previousUpdatedDebts.every(
+        (d) =>
+          Boolean(
+            d &&
+              typeof d === 'object' &&
+              typeof (d as { id?: unknown }).id === 'string' &&
+              typeof (d as { originEntryId?: unknown }).originEntryId === 'string'
+          )
+      ));
   const hasSimpleTxIds =
     candidate.simpleTxIds === undefined ||
     (Array.isArray(candidate.simpleTxIds) &&
@@ -134,6 +157,7 @@ function isValidPendingIntent(value: unknown): value is PendingSmsApprovalIntent
     typeof candidate.simpleTxId === 'string' &&
     (candidate.simpleTxId.length > 0 ||
       (Array.isArray(candidate.debtIds) && candidate.debtIds.length > 0) ||
+      (Array.isArray(candidate.allocationIds) && candidate.allocationIds.length > 0) ||
       Array.isArray(candidate.simpleTxIds));
   return (
     candidate.version === 1 &&
@@ -143,6 +167,8 @@ function isValidPendingIntent(value: unknown): value is PendingSmsApprovalIntent
     candidate.entryId.length > 0 &&
     hasEntryIds &&
     hasDebtIds &&
+    hasAllocationIds &&
+    hasPreviousUpdatedDebts &&
     hasSimpleTxIds &&
     Array.isArray(candidate.postingIds) &&
     candidate.postingIds.every((id) => typeof id === 'string' && id.length > 0) &&
@@ -230,10 +256,17 @@ export class FinanceSmsService {
     const targetSimpleTxIdSet = new Set(targetSimpleTxIds);
     const targetDebtIds = intent.debtIds ?? [];
     const targetDebtIdSet = new Set(targetDebtIds);
+    const targetAllocationIds = intent.allocationIds ?? [];
+    const targetAllocationIdSet = new Set(targetAllocationIds);
+    const previousUpdatedDebts = intent.previousUpdatedDebts ?? [];
 
     const storedEntries = readStoredArraySafe<JournalEntry>(store, 'daywell_journal_entries');
     const storedPostings = readStoredArraySafe<Posting>(store, 'daywell_postings');
     const storedDebts = readStoredArraySafe<Debt>(store, 'daywell_debts');
+    const storedAllocations = readStoredArraySafe<SettlementAllocation>(
+      store,
+      'daywell_settlement_allocations'
+    );
     const storedFinanceTxs = readStoredArraySafe<SimpleTransaction>(
       store,
       'daywell_finance_transactions'
@@ -262,6 +295,13 @@ export class FinanceSmsService {
     const hasDebts = targetDebtIds.every((did) =>
       storedDebts.items.some((d) => d && d.id === did)
     );
+    const hasAllocations = targetAllocationIds.every((aid) =>
+      storedAllocations.items.some((a) => a && a.id === aid)
+    );
+    const hasUpdatedDebts = previousUpdatedDebts.every((prev) => {
+      const current = storedDebts.items.find((d) => d && d.id === prev.id);
+      return Boolean(current && current.outstandingCents !== prev.outstandingCents);
+    });
     const currentDraft = storedDrafts.items.find((d) => d && d.id === intent.draftId);
     const isDraftApproved = Boolean(
       currentDraft &&
@@ -276,6 +316,8 @@ export class FinanceSmsService {
       hasFinanceTxs &&
       hasLegacyTxs &&
       hasDebts &&
+      hasAllocations &&
+      hasUpdatedDebts &&
       isDraftApproved
     ) {
       clearStorageKey(store, FINANCE_SMS_PENDING_APPROVAL_KEY);
@@ -336,13 +378,37 @@ export class FinanceSmsService {
       }
     }
 
+    if (storedAllocations.exists) {
+      const cleanedAllocations = storedAllocations.items.filter(
+        (a) =>
+          a &&
+          !targetAllocationIdSet.has(a.id) &&
+          !targetEntryIdSet.has(a.settlementEntryId)
+      );
+      if (cleanedAllocations.length !== storedAllocations.items.length) {
+        store.setItem(
+          'daywell_settlement_allocations',
+          JSON.stringify(cleanedAllocations)
+        );
+      }
+    }
+
     if (storedDebts.exists) {
-      const cleanedDebts = storedDebts.items.filter(
+      const prevUpdatedById = new Map(previousUpdatedDebts.map((d) => [d.id, d]));
+      const filteredDebts = storedDebts.items.filter(
         (d) =>
           d && !targetDebtIdSet.has(d.id) && !targetEntryIdSet.has(d.originEntryId)
       );
-      if (cleanedDebts.length !== storedDebts.items.length) {
-        store.setItem('daywell_debts', JSON.stringify(cleanedDebts));
+      const restoredDebtsList = filteredDebts.map(
+        (d) => prevUpdatedById.get(d.id) ?? d
+      );
+      for (const prev of previousUpdatedDebts) {
+        if (!restoredDebtsList.some((d) => d.id === prev.id)) {
+          restoredDebtsList.push(prev);
+        }
+      }
+      if (JSON.stringify(restoredDebtsList) !== JSON.stringify(storedDebts.items)) {
+        store.setItem('daywell_debts', JSON.stringify(restoredDebtsList));
       }
     }
 
@@ -415,6 +481,8 @@ export class FinanceSmsService {
       entryIds: targetEntryIds,
       postingIds: intent.postingIds,
       debtIds: targetDebtIds,
+      ...(targetAllocationIds.length > 0 ? { allocationIds: targetAllocationIds } : {}),
+      ...(previousUpdatedDebts.length > 0 ? { restoredDebts: previousUpdatedDebts } : {}),
       simpleTxId: intent.simpleTxId,
       simpleTxIds: targetSimpleTxIds,
       ...(intent.addedFeeCategoryId ? { addedFeeCategoryId: intent.addedFeeCategoryId } : {}),
@@ -631,6 +699,14 @@ export class FinanceSmsService {
   public static updateDraftReview(params: {
     draftId: string;
     suggestedType?: SmsSuggestedTransactionType;
+    reviewedClassification?: SmsApprovalClassification;
+    clearReviewedClassification?: boolean;
+    reviewedPartyId?: string;
+    clearReviewedPartyId?: boolean;
+    reviewedDebtId?: string;
+    clearReviewedDebtId?: boolean;
+    reviewedDueDate?: string;
+    clearReviewedDueDate?: boolean;
     suggestedAccountId?: string;
     clearSuggestedAccountId?: boolean;
     suggestedCategoryId?: string;
@@ -680,6 +756,26 @@ export class FinanceSmsService {
     const updatedDraft: FinanceSmsDraft = {
       ...current,
       ...(params.suggestedType ? { suggestedType: params.suggestedType } : {}),
+      reviewedClassification: params.clearReviewedClassification
+        ? undefined
+        : params.reviewedClassification !== undefined
+          ? params.reviewedClassification
+          : current.reviewedClassification,
+      reviewedPartyId: params.clearReviewedPartyId
+        ? undefined
+        : params.reviewedPartyId !== undefined
+          ? params.reviewedPartyId
+          : current.reviewedPartyId,
+      reviewedDebtId: params.clearReviewedDebtId
+        ? undefined
+        : params.reviewedDebtId !== undefined
+          ? params.reviewedDebtId
+          : current.reviewedDebtId,
+      reviewedDueDate: params.clearReviewedDueDate
+        ? undefined
+        : params.reviewedDueDate !== undefined
+          ? params.reviewedDueDate
+          : current.reviewedDueDate,
       suggestedAccountId: params.clearSuggestedAccountId
         ? undefined
         : params.suggestedAccountId !== undefined
@@ -804,11 +900,15 @@ export class FinanceSmsService {
 
   public static approveDraft(params: {
     draftId: string;
-    finalType: 'expense' | 'income' | 'transfer';
+    finalType?: 'expense' | 'income' | 'transfer';
+    finalClassification?: SmsApprovedClassification;
     accountId: string;
     destinationAccountId?: string;
     categoryId?: string;
     feeCategoryId?: string;
+    partyId?: string;
+    debtId?: string;
+    dueDate?: string;
     principalCentsOverride?: number;
     feeCentsOverride?: number;
     splitAllocations?: SmsSplitAllocation[];
@@ -819,6 +919,10 @@ export class FinanceSmsService {
     accounts: Account[];
     categories: TransactionCategory[];
     parties?: Party[];
+    debts?: Debt[];
+    allocations?: SettlementAllocation[];
+    entries?: JournalEntry[];
+    postings?: Posting[];
     entryId?: string;
     storage?: SmsDraftStorageLike;
   }): { drafts: FinanceSmsDraft[]; result: SmsDraftApprovalBuildResult } {
@@ -830,6 +934,9 @@ export class FinanceSmsService {
     const current = existing[idx];
     const effectiveDraftForMatch: FinanceSmsDraft = {
       ...current,
+      ...(params.finalClassification
+        ? { reviewedClassification: params.finalClassification }
+        : {}),
       ...(params.principalCentsOverride !== undefined
         ? { reviewedPrincipalCents: params.principalCentsOverride }
         : {}),
@@ -860,10 +967,14 @@ export class FinanceSmsService {
     const result = buildApprovedSmsLedgerEntry({
       draft: current,
       finalType: params.finalType,
+      finalClassification: params.finalClassification,
       accountId: params.accountId,
       destinationAccountId: params.destinationAccountId,
       categoryId: params.categoryId,
       feeCategoryId: params.feeCategoryId,
+      partyId: params.partyId,
+      debtId: params.debtId,
+      dueDate: params.dueDate,
       principalCentsOverride: params.principalCentsOverride,
       feeCentsOverride: params.feeCentsOverride,
       splitAllocations: params.splitAllocations,
@@ -875,6 +986,10 @@ export class FinanceSmsService {
       accounts: params.accounts,
       categories: params.categories,
       parties: params.parties,
+      debts: params.debts,
+      allocations: params.allocations,
+      entries: params.entries,
+      postings: params.postings,
       nowIso,
     });
 
@@ -898,11 +1013,15 @@ export class FinanceSmsService {
    */
   public static approveDraftAtomically(params: {
     draftId: string;
-    finalType: 'expense' | 'income' | 'transfer';
+    finalType?: 'expense' | 'income' | 'transfer';
+    finalClassification?: SmsApprovedClassification;
     accountId: string;
     destinationAccountId?: string;
     categoryId?: string;
     feeCategoryId?: string;
+    partyId?: string;
+    debtId?: string;
+    dueDate?: string;
     principalCentsOverride?: number;
     feeCentsOverride?: number;
     splitAllocations?: SmsSplitAllocation[];
@@ -914,6 +1033,7 @@ export class FinanceSmsService {
     categories: TransactionCategory[];
     parties?: Party[];
     debts?: Debt[];
+    allocations?: SettlementAllocation[];
     entries: JournalEntry[];
     postings: Posting[];
     simpleTransactions: SimpleTransaction[];
@@ -927,6 +1047,7 @@ export class FinanceSmsService {
     entries: JournalEntry[];
     postings: Posting[];
     debts: Debt[];
+    allocations: SettlementAllocation[];
     simpleTransactions: SimpleTransaction[];
     savingsGoals: SharedSavingsGoal[];
   } {
@@ -945,6 +1066,17 @@ export class FinanceSmsService {
       recovery.recovered && recovery.outcome === 'rolled_back'
         ? (recovery.debtIds ?? [])
         : []
+    );
+    const rolledBackAllocationIds = new Set(
+      recovery.recovered && recovery.outcome === 'rolled_back'
+        ? (recovery.allocationIds ?? [])
+        : []
+    );
+    const restoredDebtById = new Map(
+      (recovery.recovered && recovery.outcome === 'rolled_back'
+        ? (recovery.restoredDebts ?? [])
+        : []
+      ).map((d) => [d.id, d])
     );
     const rolledBackSimpleTxIds = new Set(
       recovery.recovered && recovery.outcome === 'rolled_back'
@@ -970,6 +1102,28 @@ export class FinanceSmsService {
               !(t.journalEntryId && rolledBackEntryIds.has(t.journalEntryId))
           )
         : params.simpleTransactions;
+    const rawBaseAllocations = params.allocations ?? [];
+    const baseAllocations =
+      rolledBackEntryIds.size > 0 || rolledBackAllocationIds.size > 0
+        ? rawBaseAllocations.filter(
+            (a) =>
+              !rolledBackAllocationIds.has(a.id) &&
+              !rolledBackEntryIds.has(a.settlementEntryId)
+          )
+        : rawBaseAllocations;
+    const rawBaseDebts = params.debts ?? [];
+    const filteredBaseDebts =
+      rolledBackEntryIds.size > 0 || rolledBackDebtIds.size > 0
+        ? rawBaseDebts.filter(
+            (d) =>
+              !rolledBackDebtIds.has(d.id) &&
+              !rolledBackEntryIds.has(d.originEntryId)
+          )
+        : rawBaseDebts;
+    const baseDebts =
+      restoredDebtById.size > 0
+        ? filteredBaseDebts.map((d) => restoredDebtById.get(d.id) ?? d)
+        : filteredBaseDebts;
 
     const existing = this.loadDrafts({ storage: params.storage, skipRepair: true });
     const idx = existing.findIndex((d) => d.id === params.draftId);
@@ -979,6 +1133,9 @@ export class FinanceSmsService {
     const current = existing[idx];
     const effectiveDraftForMatch: FinanceSmsDraft = {
       ...current,
+      ...(params.finalClassification
+        ? { reviewedClassification: params.finalClassification }
+        : {}),
       ...(params.principalCentsOverride !== undefined
         ? { reviewedPrincipalCents: params.principalCentsOverride }
         : {}),
@@ -1017,10 +1174,14 @@ export class FinanceSmsService {
     const result = buildApprovedSmsLedgerEntry({
       draft: current,
       finalType: params.finalType,
+      finalClassification: params.finalClassification,
       accountId: params.accountId,
       destinationAccountId: params.destinationAccountId,
       categoryId: params.categoryId,
       feeCategoryId: params.feeCategoryId,
+      partyId: params.partyId,
+      debtId: params.debtId,
+      dueDate: params.dueDate,
       principalCentsOverride: params.principalCentsOverride,
       feeCentsOverride: params.feeCentsOverride,
       splitAllocations: params.splitAllocations,
@@ -1032,6 +1193,10 @@ export class FinanceSmsService {
       accounts: params.accounts,
       categories: params.categories,
       parties: params.parties,
+      debts: baseDebts,
+      allocations: baseAllocations,
+      entries: baseEntries,
+      postings: basePostings,
       nowIso,
     });
 
@@ -1054,17 +1219,22 @@ export class FinanceSmsService {
       : params.categories;
     const nextEntries = [...result.entries, ...baseEntries];
     const nextPostings = [...result.postings, ...basePostings];
-    const rawBaseDebts = params.debts ?? [];
-    const baseDebts =
-      rolledBackEntryIds.size > 0 || rolledBackDebtIds.size > 0
-        ? rawBaseDebts.filter(
-            (d) =>
-              !rolledBackDebtIds.has(d.id) &&
-              !rolledBackEntryIds.has(d.originEntryId)
-          )
-        : rawBaseDebts;
+
+    const updatedDebtById = new Map(result.updatedDebts.map((d) => [d.id, d]));
+    const previousUpdatedDebts = result.updatedDebts
+      .map((ud) => baseDebts.find((d) => d.id === ud.id))
+      .filter((d): d is Debt => Boolean(d));
+    const mergedBaseDebts =
+      updatedDebtById.size > 0
+        ? baseDebts.map((d) => updatedDebtById.get(d.id) ?? d)
+        : baseDebts;
     const nextDebts =
-      result.debts.length > 0 ? [...result.debts, ...baseDebts] : baseDebts;
+      result.debts.length > 0 ? [...result.debts, ...mergedBaseDebts] : mergedBaseDebts;
+    const nextAllocations =
+      result.allocations.length > 0
+        ? [...result.allocations, ...baseAllocations]
+        : baseAllocations;
+
     const nextSimpleTransactions =
       result.simpleTxs.length > 0
         ? [...result.simpleTxs, ...baseSimpleTransactions]
@@ -1082,13 +1252,27 @@ export class FinanceSmsService {
 
     const store = resolveStorage(params.storage);
     if (store) {
+      const debtsMutated =
+        result.debts.length > 0 ||
+        result.updatedDebts.length > 0 ||
+        rolledBackDebtIds.size > 0 ||
+        rolledBackEntryIds.size > 0 ||
+        restoredDebtById.size > 0;
+      const allocationsMutated =
+        result.allocations.length > 0 ||
+        rolledBackAllocationIds.size > 0 ||
+        rolledBackEntryIds.size > 0;
+
       const stagedWrites: Array<[string, string]> = [
         ['daywell_categories', JSON.stringify(nextCategories)],
         ['daywell_journal_entries', JSON.stringify(nextEntries)],
         ['daywell_postings', JSON.stringify(nextPostings)],
-        ...(result.debts.length > 0 ||
-        rolledBackDebtIds.size > 0 ||
-        rolledBackEntryIds.size > 0
+        ...(allocationsMutated
+          ? ([
+              ['daywell_settlement_allocations', JSON.stringify(nextAllocations)],
+            ] as Array<[string, string]>)
+          : []),
+        ...(debtsMutated
           ? ([['daywell_debts', JSON.stringify(nextDebts)]] as Array<[string, string]>)
           : []),
         ['daywell_finance_transactions', JSON.stringify(nextSimpleTransactions)],
@@ -1110,6 +1294,10 @@ export class FinanceSmsService {
         entryIds: result.entries.map((e) => e.id),
         postingIds: result.postings.map((p) => p.id),
         ...(result.debts.length > 0 ? { debtIds: result.debts.map((d) => d.id) } : {}),
+        ...(result.allocations.length > 0
+          ? { allocationIds: result.allocations.map((a) => a.id) }
+          : {}),
+        ...(previousUpdatedDebts.length > 0 ? { previousUpdatedDebts } : {}),
         simpleTxId: result.simpleTx?.id ?? '',
         simpleTxIds: result.simpleTxs.map((t) => t.id),
         ...(addedFeeCategoryId ? { addedFeeCategoryId } : {}),
@@ -1160,6 +1348,7 @@ export class FinanceSmsService {
       entries: nextEntries,
       postings: nextPostings,
       debts: nextDebts,
+      allocations: nextAllocations,
       simpleTransactions: nextSimpleTransactions,
       savingsGoals: nextSavingsGoals,
     };

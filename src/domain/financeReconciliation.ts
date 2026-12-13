@@ -5,15 +5,28 @@
  * - Never mutates ledger balances, creates parallel balances, or auto-posts SMS drafts.
  */
 
-import { Account, JournalEntry, Posting } from './doubleEntryFinance';
+import {
+  Account,
+  classifyAllJournalEntries,
+  Debt,
+  JournalEntry,
+  Party,
+  Posting,
+  SettlementAllocation,
+} from './doubleEntryFinance';
 import { calculateV7AccountBalance, isEtbCurrency } from './financeV7Engine';
 import { SYSTEM_CONTROL_ACCOUNT_IDS } from './sharedFoundation';
 import {
+  baseSuggestedTypeForClassification,
   effectiveDraftFeeCents,
   effectiveDraftPrincipalCents,
+  effectiveSmsDraftClassification,
   FinanceSmsDraft,
   getApprovedSmsEntryIds,
+  isClassificationAllowedForDirection,
+  isSmsDebtClassification,
   SMS_PROVIDER_LABELS,
+  SmsApprovalClassification,
   suggestTransferDestinationAccount,
 } from './financeSms';
 
@@ -43,6 +56,9 @@ export interface SmsDraftReviewIssueSummary {
   canQuickApprove: boolean;
   missingAccount: boolean;
   missingDestination: boolean;
+  missingPerson: boolean;
+  missingDebt: boolean;
+  debtOverpayment: boolean;
   uncertainTypeOrDirection: boolean;
   amountMismatch: boolean;
   estimatedDate: boolean;
@@ -450,9 +466,11 @@ export function findMatchedApprovedTransferCounterpart(params: {
   selectedAccountId?: string;
 }): MatchedApprovedTransferCounterpart | null {
   const { draft, allDrafts, accounts = [], entries, postings, selectedAccountId } = params;
+  const draftClass = effectiveSmsDraftClassification(draft);
   if (
     draft.status !== 'needs_review' ||
     draft.isNonLedgerNotice ||
+    isSmsDebtClassification(draftClass) ||
     effectiveDraftPrincipalCents(draft) <= 0 ||
     (draft.direction !== 'incoming' && draft.direction !== 'outgoing')
   ) {
@@ -462,7 +480,7 @@ export function findMatchedApprovedTransferCounterpart(params: {
   for (const other of allDrafts) {
     if (other.id === draft.id) continue;
     if (other.status !== 'approved' || other.isNonLedgerNotice) continue;
-    if (other.suggestedType !== 'transfer') continue;
+    if (effectiveSmsDraftClassification(other) !== 'transfer') continue;
     const approvedIds = getApprovedSmsEntryIds(other);
     const approvedEntryId = approvedIds[0];
     if (!approvedEntryId) continue;
@@ -565,28 +583,111 @@ export function classifySmsDraftReviewIssues(params: {
   draft: FinanceSmsDraft;
   allDrafts: FinanceSmsDraft[];
   selectedType?: FinanceSmsDraft['suggestedType'];
+  selectedClassification?: SmsApprovalClassification;
   selectedAccountId?: string;
   selectedDestinationAccountId?: string;
+  selectedPartyId?: string;
+  selectedDebtId?: string;
   accounts?: Account[];
   entries?: JournalEntry[];
   postings?: Posting[];
+  parties?: Party[];
+  debts?: Debt[];
+  allocations?: SettlementAllocation[];
 }): SmsDraftReviewIssueSummary {
   const { draft, allDrafts } = params;
-  const effectiveType = params.selectedType ?? draft.suggestedType;
+  const effectiveClassification: SmsApprovalClassification =
+    params.selectedClassification ??
+    (params.selectedType && params.selectedType !== 'unknown'
+      ? params.selectedType
+      : effectiveSmsDraftClassification(draft));
+  const effectiveType = baseSuggestedTypeForClassification(effectiveClassification);
   const effectiveAccountId =
     params.selectedAccountId !== undefined ? params.selectedAccountId : draft.suggestedAccountId;
-  const effectiveDestinationId = params.selectedDestinationAccountId;
+  const effectiveDestinationId =
+    params.selectedDestinationAccountId !== undefined
+      ? params.selectedDestinationAccountId
+      : draft.reviewedDestinationAccountId;
+  const effectivePartyId =
+    params.selectedPartyId !== undefined ? params.selectedPartyId : draft.reviewedPartyId;
+  const effectiveDebtId =
+    params.selectedDebtId !== undefined ? params.selectedDebtId : draft.reviewedDebtId;
 
   const warnings: string[] = [];
   const nonLedgerNotice = draft.isNonLedgerNotice;
+  const invalidDirectionClass =
+    effectiveClassification !== 'unknown' &&
+    !isClassificationAllowedForDirection(effectiveClassification, draft.direction);
   const uncertainTypeOrDirection =
-    effectiveType === 'unknown' || draft.direction === 'uncertain';
+    effectiveType === 'unknown' || draft.direction === 'uncertain' || invalidDirectionClass;
   const missingAccount = !nonLedgerNotice && !effectiveAccountId?.trim();
   const missingDestination =
     !nonLedgerNotice &&
-    effectiveType === 'transfer' &&
+    effectiveClassification === 'transfer' &&
     (!effectiveDestinationId?.trim() || effectiveDestinationId === effectiveAccountId);
+
+  const isLendOrBorrow =
+    effectiveClassification === 'lend' || effectiveClassification === 'borrow';
+  let missingPerson = false;
+  if (!nonLedgerNotice && isLendOrBorrow) {
+    const cleanPartyId = effectivePartyId?.trim() || '';
+    if (!cleanPartyId) {
+      missingPerson = true;
+    } else if (params.parties) {
+      const matchedParty = params.parties.find((p) => p.id === cleanPartyId);
+      if (!matchedParty || matchedParty.isArchived) {
+        missingPerson = true;
+      }
+    }
+  }
+
   const effectivePrincipal = effectiveDraftPrincipalCents(draft);
+  const isSettlementClass =
+    effectiveClassification === 'repay_debt' ||
+    effectiveClassification === 'collect_repayment';
+  let missingDebt = false;
+  let debtOverpayment = false;
+  if (!nonLedgerNotice && isSettlementClass) {
+    const cleanDebtId = effectiveDebtId?.trim() || '';
+    const targetDebt =
+      cleanDebtId && params.debts
+        ? params.debts.find((d) => d.id === cleanDebtId)
+        : undefined;
+    const expectedDebtType =
+      effectiveClassification === 'repay_debt' ? 'payable' : 'receivable';
+    if (!cleanDebtId) {
+      missingDebt = true;
+    } else if (params.debts) {
+      if (
+        !targetDebt ||
+        targetDebt.status !== 'active' ||
+        targetDebt.debtType !== expectedDebtType
+      ) {
+        missingDebt = true;
+      } else {
+        let isDebtEtbEligible = !targetDebt.currencyCode || isEtbCurrency(targetDebt.currencyCode);
+        if (isDebtEtbEligible && params.accounts && params.entries && params.postings) {
+          const classifications = classifyAllJournalEntries({
+            accounts: params.accounts,
+            entries: params.entries,
+            postings: params.postings,
+            debts: [targetDebt],
+            allocations: params.allocations,
+          });
+          isDebtEtbEligible = Boolean(classifications.get(targetDebt.originEntryId)?.isEligibleEtb);
+        }
+        if (!isDebtEtbEligible) {
+          missingDebt = true;
+        } else if (effectivePrincipal > targetDebt.outstandingCents) {
+          debtOverpayment = true;
+          warnings.push(
+            `SMS principal (${(effectivePrincipal / 100).toFixed(2)} ETB) exceeds remaining debt balance (${(targetDebt.outstandingCents / 100).toFixed(2)} ETB). Review fee allocation or choose another debt.`
+          );
+        }
+      }
+    }
+  }
+
   const effectiveFee = effectiveDraftFeeCents(draft);
   const hasReviewedFeeOrPrincipal =
     draft.reviewedFeeCents !== undefined || draft.reviewedPrincipalCents !== undefined;
@@ -601,13 +702,27 @@ export function classifySmsDraftReviewIssues(params: {
     warnings.push('Card authorization or lock notice — not a settled transaction.');
   }
   if (uncertainTypeOrDirection) {
-    warnings.push('Transaction type or direction is unclear. Choose Expense, Income, or Transfer.');
+    warnings.push('Transaction type or direction is unclear. Choose a valid classification before approving.');
   }
   if (missingAccount) {
     warnings.push('No matching account found. Select an account before approving.');
   }
   if (missingDestination) {
     warnings.push('Select a different destination account for this transfer.');
+  }
+  if (missingPerson) {
+    warnings.push(
+      effectiveClassification === 'lend'
+        ? 'Select an active person before approving this lending SMS.'
+        : 'Select an active lender before approving this borrowing SMS.'
+    );
+  }
+  if (missingDebt) {
+    warnings.push(
+      effectiveClassification === 'repay_debt'
+        ? 'Select an active payable debt to repay before approving.'
+        : 'Select an active receivable debt to collect before approving.'
+    );
   }
   if (amountMismatch) {
     warnings.push('SMS total does not match principal + fees. Open Edit to confirm or correct the fee before approving.');
@@ -617,7 +732,10 @@ export function classifySmsDraftReviewIssues(params: {
   }
 
   const matchedApprovedTransfer = findMatchedApprovedTransferCounterpart({
-    draft,
+    draft: {
+      ...draft,
+      reviewedClassification: effectiveClassification,
+    },
     allDrafts,
     accounts: params.accounts,
     entries: params.entries,
@@ -627,7 +745,7 @@ export function classifySmsDraftReviewIssues(params: {
 
   const isMatchedCompleteTransfer =
     !nonLedgerNotice &&
-    effectiveType === 'transfer' &&
+    effectiveClassification === 'transfer' &&
     !missingAccount &&
     !missingDestination &&
     !uncertainTypeOrDirection;
@@ -704,6 +822,9 @@ export function classifySmsDraftReviewIssues(params: {
     uncertainTypeOrDirection ||
     missingAccount ||
     missingDestination ||
+    missingPerson ||
+    missingDebt ||
+    debtOverpayment ||
     amountMismatch ||
     estimatedDate ||
     draft.confidence === 'low' ||
@@ -715,14 +836,23 @@ export function classifySmsDraftReviewIssues(params: {
     !nonLedgerNotice &&
     !isMatchedApprovedTransferCounterpart &&
     !amountMismatch &&
+    !invalidDirectionClass &&
     effectiveType !== 'unknown' &&
     effectivePrincipal > 0 &&
     !missingAccount &&
-    !missingDestination;
+    !missingDestination &&
+    !missingPerson &&
+    !missingDebt &&
+    !debtOverpayment;
 
   const severity: SmsDraftReviewSeverity = possiblePairOrDuplicateTitle
     ? 'duplicate_or_pair'
-    : missingAccount || missingDestination || uncertainTypeOrDirection
+    : missingAccount ||
+        missingDestination ||
+        missingPerson ||
+        missingDebt ||
+        debtOverpayment ||
+        uncertainTypeOrDirection
       ? 'action_required'
       : amountMismatch || draft.confidence === 'low'
         ? 'warning'
@@ -735,6 +865,9 @@ export function classifySmsDraftReviewIssues(params: {
     canQuickApprove,
     missingAccount,
     missingDestination,
+    missingPerson,
+    missingDebt,
+    debtOverpayment,
     uncertainTypeOrDirection,
     amountMismatch,
     estimatedDate,

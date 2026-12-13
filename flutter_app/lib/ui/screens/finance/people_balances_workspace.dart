@@ -68,6 +68,7 @@ class PeopleBalancesWorkspace extends StatefulWidget {
   final bool showControllerErrorBanner;
   final PeopleBalancesFocusRequest? requestedFocus;
   final VoidCallback? onOpenSmsDrafts;
+  final void Function(String draftId)? onInspectSmsDraft;
 
   const PeopleBalancesWorkspace({
     super.key,
@@ -77,6 +78,7 @@ class PeopleBalancesWorkspace extends StatefulWidget {
     this.showControllerErrorBanner = true,
     this.requestedFocus,
     this.onOpenSmsDrafts,
+    this.onInspectSmsDraft,
   });
 
   @override
@@ -204,6 +206,7 @@ class _PeopleBalancesWorkspaceState extends State<PeopleBalancesWorkspace> {
           controller: widget.controller,
           debtId: targetDebtId,
           onOpenSmsDrafts: widget.onOpenSmsDrafts,
+          onInspectSmsDraft: widget.onInspectSmsDraft,
         );
       });
     }
@@ -917,6 +920,7 @@ class _PeopleBalancesWorkspaceState extends State<PeopleBalancesWorkspace> {
                 controller: widget.controller,
                 debtId: item.debt.id,
                 onOpenSmsDrafts: widget.onOpenSmsDrafts,
+                onInspectSmsDraft: widget.onInspectSmsDraft,
               ),
             ),
             const SizedBox(height: SharedDesignTokens.spacingSm),
@@ -940,6 +944,7 @@ class _PeopleBalancesWorkspaceState extends State<PeopleBalancesWorkspace> {
         controller: widget.controller,
         debtId: item.debt.id,
         onOpenSmsDrafts: widget.onOpenSmsDrafts,
+        onInspectSmsDraft: widget.onInspectSmsDraft,
       ),
       onAssignPerson: !readOnly &&
               item.debt.isUnassignedReceivable &&
@@ -1120,6 +1125,7 @@ class _PeopleBalancesWorkspaceState extends State<PeopleBalancesWorkspace> {
                         controller: widget.controller,
                         debtId: item.debt.id,
                         onOpenSmsDrafts: widget.onOpenSmsDrafts,
+                        onInspectSmsDraft: widget.onInspectSmsDraft,
                       ),
                       onCashSettle: (item) =>
                           PeopleBalancesSheets.showCashSettlementSheet(
@@ -1208,6 +1214,7 @@ class _PeopleBalancesWorkspaceState extends State<PeopleBalancesWorkspace> {
                 controller: widget.controller,
                 debtId: item.debt.id,
                 onOpenSmsDrafts: widget.onOpenSmsDrafts,
+                onInspectSmsDraft: widget.onInspectSmsDraft,
               ),
               onCashSettle: (item) =>
                   PeopleBalancesSheets.showCashSettlementSheet(

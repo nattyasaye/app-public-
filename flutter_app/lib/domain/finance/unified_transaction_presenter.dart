@@ -333,10 +333,13 @@ class UnifiedManualSplitPortionFeedItem {
   final int? debtOutstandingCents;
   final String? debtDueDate;
   final String parentTitle;
+  final int parentFeeCents;
   final int parentTotalOutflowCents;
   final UnifiedTransactionStatus status;
+  final bool isCorrected;
   final bool isVoided;
   final bool isSuperseded;
+  final bool canOpenInPeopleBalances;
 
   const UnifiedManualSplitPortionFeedItem({
     required this.key,
@@ -369,10 +372,13 @@ class UnifiedManualSplitPortionFeedItem {
     this.debtOutstandingCents,
     this.debtDueDate,
     required this.parentTitle,
+    this.parentFeeCents = 0,
     required this.parentTotalOutflowCents,
     required this.status,
+    this.isCorrected = false,
     required this.isVoided,
     required this.isSuperseded,
+    this.canOpenInPeopleBalances = false,
   });
 }
 
@@ -3451,10 +3457,16 @@ class UnifiedTransactionPresenter {
           debtOutstandingCents: portion.debtOutstandingCents,
           debtDueDate: portion.debtDueDate,
           parentTitle: vm.title,
+          parentFeeCents: vm.feeCents,
           parentTotalOutflowCents: vm.totalOutflowCents,
           status: vm.status,
+          isCorrected: vm.isCorrected,
           isVoided: vm.isVoided,
           isSuperseded: vm.isSuperseded,
+          canOpenInPeopleBalances: isReceivable &&
+              (portion.debtId != null ||
+                  portion.partyId != null ||
+                  vm.canOpenInPeopleBalances),
         ),
       );
     }

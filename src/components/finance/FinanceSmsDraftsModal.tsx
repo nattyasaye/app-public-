@@ -3603,6 +3603,10 @@ export function FinanceSmsDraftsModal({
           onVoidEntry={onVoidEntry ?? (() => ({ ok: false, error: 'Action unavailable.' }))}
           onRestoreEntry={onRestoreEntry ?? (() => ({ ok: false, error: 'Action unavailable.' }))}
           onRefundExpense={onRefundExpense}
+          onInspectSmsDraft={(draftId) => {
+            setInspectEntryId(null);
+            setInspectDraftId(draftId);
+          }}
           onOpenPeopleBalances={
             onOpenPeopleBalances
               ? (focus) => {

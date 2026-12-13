@@ -160,6 +160,7 @@ export interface FinanceMoreTabProps {
   onDeleteCategory: (categoryId: string) => { ok: boolean; error?: string };
   pendingSmsDraftCount?: number;
   onOpenSmsDrafts: () => void;
+  onInspectSmsDraft?: (draftId: string) => void;
   onNavigateTab: (tab: FinanceV7Tab) => void;
   onReopenSetup: () => void;
   onRequestConfirm: (
@@ -226,6 +227,7 @@ export function FinanceMoreTab({
   onDeleteCategory,
   pendingSmsDraftCount = 0,
   onOpenSmsDrafts,
+  onInspectSmsDraft,
   onNavigateTab,
   onReopenSetup,
   onRequestConfirm,
@@ -584,6 +586,7 @@ export function FinanceMoreTab({
               onUnarchiveParty={onUnarchiveParty}
               onUpdateDebtMetadata={onUpdateDebtMetadata}
               onOpenSmsDrafts={onOpenSmsDrafts}
+              onInspectSmsDraft={onInspectSmsDraft}
               onAddSavingsGoal={onAddSavingsGoal}
               onFundSavingsGoal={onFundSavingsGoal}
               onReleaseAndArchiveGoal={onReleaseAndArchiveGoal}

@@ -23,6 +23,7 @@ class FinanceAccountsTab extends StatefulWidget {
   final VoidCallback? onOpenTransactions;
   final VoidCallback? onOpenMoreReconciliation;
   final VoidCallback? onOpenSmsDrafts;
+  final void Function(String draftId)? onInspectSmsDraft;
   final VoidCallback? onOpenLegacyArchive;
   final void Function({String? partyId, String? debtId})? onOpenPeopleBalances;
 
@@ -32,6 +33,7 @@ class FinanceAccountsTab extends StatefulWidget {
     this.onOpenTransactions,
     this.onOpenMoreReconciliation,
     this.onOpenSmsDrafts,
+    this.onInspectSmsDraft,
     this.onOpenLegacyArchive,
     this.onOpenPeopleBalances,
   });
@@ -887,6 +889,13 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
                                           ? () {
                                               dismissAccountSheet(sheetCtx);
                                               widget.onOpenSmsDrafts!();
+                                            }
+                                          : null,
+                                  onInspectSmsDraft:
+                                      widget.onInspectSmsDraft != null
+                                          ? (draftId) {
+                                              dismissAccountSheet(sheetCtx);
+                                              widget.onInspectSmsDraft!(draftId);
                                             }
                                           : null,
                                   onOpenPeopleBalances:

@@ -192,7 +192,18 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        await tester.tap(find.textContaining('Dinner bill with Sara').first);
+        // Stage 3B.3 surfaces portions in FinanceTransactionsTab; tap a portion row,
+        // return to the parent sheet via Back to Parent Transaction, then verify parent->portion flow.
+        await tester.tap(find.text('My dinner plate').first);
+        await tester.pumpAndSettle();
+        expect(find.text('Manual Split Allocation'), findsOneWidget);
+        final initBackBtn = find.text('Back to Parent Transaction');
+        await tester.scrollUntilVisible(
+          initBackBtn,
+          150,
+          scrollable: find.byType(Scrollable).last,
+        );
+        await tester.tap(initBackBtn);
         await tester.pumpAndSettle();
 
         expect(find.text('Manual split portions (2)'), findsOneWidget);
@@ -203,17 +214,17 @@ void main() {
         // Manual split portions must not carry SMS-style "Current" badges
         expect(find.text('Current'), findsNothing);
 
-        // Minimum 48dp touch target for portion tiles
+        // Minimum 48dp touch target for portion tiles inside parent detail
         final portion0Size = tester.getSize(
           find.ancestor(
-            of: find.text('My dinner plate').first,
+            of: find.text('My dinner plate').last,
             matching: find.byType(InkWell),
           ),
         );
         expect(portion0Size.height, greaterThanOrEqualTo(48));
 
         // 1) Tap 300 ETB personal expense portion
-        await tester.tap(find.text('My dinner plate').first);
+        await tester.tap(find.text('My dinner plate').last);
         await tester.pumpAndSettle();
 
         expect(find.text('Manual Split Allocation'), findsOneWidget);
@@ -249,7 +260,7 @@ void main() {
         expect(find.text('Void Entry'), findsOneWidget);
 
         // 2) Tap 200 ETB receivable portion
-        await tester.tap(find.text('Sara share').first);
+        await tester.tap(find.text('Sara share').last);
         await tester.pumpAndSettle();
 
         expect(find.text('Manual Split Allocation'), findsOneWidget);
@@ -382,12 +393,20 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Open manual split with incomplete portions + parent fee
-        await tester.tap(find.textContaining('Market run').first);
+        // Open manual split with incomplete portions + parent fee via surfaced portion -> parent
+        await tester.tap(find.text('Groceries').first);
+        await tester.pumpAndSettle();
+        final marketBackBtn = find.text('Back to Parent Transaction');
+        await tester.scrollUntilVisible(
+          marketBackBtn,
+          150,
+          scrollable: find.byType(Scrollable).last,
+        );
+        await tester.tap(marketBackBtn);
         await tester.pumpAndSettle();
 
         // Tap expense portion missing category & description ("Personal Expense" fallback title)
-        await tester.tap(find.text('Personal Expense').first);
+        await tester.tap(find.text('Personal Expense').last);
         await tester.pumpAndSettle();
         expect(find.text('Not specified'), findsOneWidget);
         expect(find.text('50.00 ETB'), findsOneWidget);
@@ -401,7 +420,7 @@ void main() {
         await tester.pumpAndSettle();
 
         // Tap unassigned receivable portion missing person & description ("Receivable" fallback title)
-        await tester.tap(find.text('Receivable').first);
+        await tester.tap(find.text('Receivable').last);
         await tester.pumpAndSettle();
         expect(find.text('Unassigned (To Identify)'), findsOneWidget);
         expect(find.text('80.00 ETB'), findsOneWidget);

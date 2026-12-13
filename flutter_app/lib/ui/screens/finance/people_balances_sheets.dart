@@ -1936,6 +1936,7 @@ class PeopleBalancesSheets {
     required FinanceController controller,
     required String debtId,
     VoidCallback? onOpenSmsDrafts,
+    void Function(String draftId)? onInspectSmsDraft,
   }) async {
     await showModalBottomSheet<void>(
       context: context,
@@ -2017,11 +2018,15 @@ class PeopleBalancesSheets {
           final currencyCodeLabel =
               PeopleBalancesUiHelpers.displayCurrencyForItem(item);
 
-          Future<void> openTransactionDetail(String entryId) async {
+          Future<void> openTransactionDetail(
+            String entryId, {
+            int? manualPortionIndex,
+          }) async {
             await FinanceTransactionDetailSheet.show(
               ctx,
               controller: controller,
               initialEntryId: entryId,
+              initialInspectManualPortionIndex: manualPortionIndex,
               onOpenSmsDrafts: onOpenSmsDrafts == null
                   ? null
                   : () {
@@ -2030,6 +2035,15 @@ class PeopleBalancesSheets {
                         Navigator.of(sheetCtx).pop();
                       }
                       onOpenSmsDrafts();
+                    },
+              onInspectSmsDraft: onInspectSmsDraft == null
+                  ? null
+                  : (draftId) {
+                      if (sheetCtx.mounted &&
+                          Navigator.of(sheetCtx).canPop()) {
+                        Navigator.of(sheetCtx).pop();
+                      }
+                      onInspectSmsDraft(draftId);
                     },
               onOpenPeopleBalances: null,
             );
@@ -2288,7 +2302,8 @@ class PeopleBalancesSheets {
     required UnifiedDebtHistoryEntryResolution resolution,
     required DebtTimelineItem item,
     required String unavailableMessage,
-    required Future<void> Function(String entryId) onInspect,
+    required Future<void> Function(String entryId, {int? manualPortionIndex})
+        onInspect,
   }) {
     final semantic = context.daywellColors;
     final textTheme = Theme.of(context).textTheme;
@@ -2322,9 +2337,30 @@ class PeopleBalancesSheets {
       );
     }
 
+    UnifiedSplitPortionSummary? originPortion;
+    if (vm.isManualSplit && resolution.splitPortionIndex != null) {
+      for (final p
+          in vm.splitGroup?.portions ?? const <UnifiedSplitPortionSummary>[]) {
+        if (p.available && p.portionIndex == resolution.splitPortionIndex) {
+          originPortion = p;
+          break;
+        }
+      }
+    }
+    final int? targetManualPortionIndex = vm.isManualSplit
+        ? (originPortion?.portionIndex ?? resolution.splitPortionIndex)
+        : null;
+    final displayTitle = originPortion?.title ?? vm.title;
+    final displayAmountCents =
+        originPortion?.principalCents ?? vm.amountCents;
+    final totalPortionsCount = vm.splitGroup?.portions.length ?? 1;
+    final displaySubtitle = originPortion != null
+        ? 'Split ${originPortion.portionIndex + 1}/$totalPortionsCount · ${originPortion.typeLabel} · ${vm.occurrenceDate}'
+        : '${vm.typeLabel} · ${vm.occurrenceDate}';
+
     final displayAmount = vm.isEtb
-        ? FinanceUiFormatters.formatEtbCents(vm.amountCents)
-        : PeopleBalancesUiHelpers.formatDebtAmount(item, vm.amountCents);
+        ? FinanceUiFormatters.formatEtbCents(displayAmountCents)
+        : PeopleBalancesUiHelpers.formatDebtAmount(item, displayAmountCents);
     final isVoided = vm.isVoided;
     final isSuperseded = vm.isSuperseded;
 
@@ -2334,10 +2370,13 @@ class PeopleBalancesSheets {
       padding: EdgeInsets.zero,
       child: Semantics(
         button: true,
-        label: 'Inspect $kindLabel: ${vm.title}',
+        label: 'Inspect $kindLabel: $displayTitle',
         child: InkWell(
           borderRadius: BorderRadius.circular(SharedDesignTokens.radiusMd),
-          onTap: () => onInspect(resolvedEntryId),
+          onTap: () => onInspect(
+            resolvedEntryId,
+            manualPortionIndex: targetManualPortionIndex,
+          ),
           child: ConstrainedBox(
             constraints: const BoxConstraints(minHeight: 48),
             child: Padding(
@@ -2376,13 +2415,13 @@ class PeopleBalancesSheets {
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          vm.title,
+                          displayTitle,
                           style: textTheme.bodyMedium?.copyWith(
                             fontWeight: FontWeight.w600,
                           ),
                         ),
                         Text(
-                          '${vm.typeLabel} · ${vm.occurrenceDate}',
+                          displaySubtitle,
                           style: textTheme.bodySmall?.copyWith(
                             color: semantic.textSecondary,
                           ),

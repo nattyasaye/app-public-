@@ -3686,6 +3686,7 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
   ) async {
     if (_isDraftDetailOpen || !mounted) return;
     _isDraftDetailOpen = true;
+    var activeDraftId = draftId;
     var showRawSmsContext = false;
     var confirmDuplicateInDetail = false;
     try {
@@ -3703,7 +3704,7 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                   final semantic = ctx.daywellColors;
                   final textTheme = Theme.of(ctx).textTheme;
                   final draft = liveState.smsDrafts
-                      .where((d) => d.id == draftId)
+                      .where((d) => d.id == activeDraftId)
                       .firstOrNull;
 
                   if (draft == null) {
@@ -4280,6 +4281,14 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                                     _inspectApprovedEntry(
                                       detailCtx,
                                       vm.resolvedEntryId!,
+                                      onInspectSmsDraft: (targetDraftId) {
+                                        if (!detailCtx.mounted) return;
+                                        setDetailState(() {
+                                          activeDraftId = targetDraftId;
+                                          showRawSmsContext = false;
+                                          confirmDuplicateInDetail = false;
+                                        });
+                                      },
                                     ),
                                   ),
                                 ),
@@ -4303,12 +4312,15 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
 
   Future<void> _inspectApprovedEntry(
     BuildContext context,
-    String entryId,
-  ) {
+    String entryId, {
+    void Function(String draftId)? onInspectSmsDraft,
+  }) {
     return FinanceTransactionDetailSheet.show(
       context,
       controller: widget.controller,
       initialEntryId: entryId,
+      onInspectSmsDraft: onInspectSmsDraft ??
+          (targetDraftId) => unawaited(_openDraftDetail(context, targetDraftId)),
       onOpenPeopleBalances: widget.onOpenPeopleBalances == null
           ? null
           : ({partyId, debtId}) {

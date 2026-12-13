@@ -28,9 +28,12 @@ import {
 import { inspectDailyRhythmFinanceDay } from '../../domain/dailyRhythmWorkflows';
 import { FinanceSmsDraft } from '../../domain/financeSms';
 import {
+  buildManualSplitPortionFeedItems,
   formatDraftSignedAmount,
+  matchesManualSplitPortionQuery,
   presentSmsDrafts,
   presentUnifiedTransactions,
+  UnifiedManualSplitPortionFeedItem,
   UnifiedSmsDraftViewModel,
   UnifiedTransactionViewModel,
 } from '../../domain/unifiedTransactionPresenter';
@@ -140,11 +143,43 @@ function matchesEverydayFilter(
   );
 }
 
+function matchesPortionEverydayFilter(
+  item: UnifiedManualSplitPortionFeedItem,
+  filter: EverydayFilter
+): boolean {
+  if (filter === 'all') return true;
+  if (filter === 'expense') {
+    return item.allocationKind === 'personal_expense';
+  }
+  return false;
+}
+
 function matchesTypeFilter(vm: UnifiedTransactionViewModel, typeFilter: string): boolean {
   if (typeFilter === 'all') return true;
   if (typeFilter === 'sms_split') return vm.isSplitPortion && vm.isSmsDerived;
+  if (typeFilter === 'all_splits') {
+    return (vm.isSplitPortion && vm.isSmsDerived) || vm.isManualSplit;
+  }
   return vm.rawEntryType === typeFilter;
 }
+
+function matchesPortionTypeFilter(
+  item: UnifiedManualSplitPortionFeedItem,
+  typeFilter: string
+): boolean {
+  if (typeFilter === 'all') return true;
+  if (typeFilter === 'split_expense' || typeFilter === 'all_splits') return true;
+  if (typeFilter === 'debt_issuance') return item.allocationKind === 'receivable';
+  return false;
+}
+
+type FeedRow =
+  | { kind: 'ledger'; vm: UnifiedTransactionViewModel }
+  | {
+      kind: 'manual_portion';
+      item: UnifiedManualSplitPortionFeedItem;
+      parentVm: UnifiedTransactionViewModel;
+    };
 
 function buildRowFeeHint(vm: UnifiedTransactionViewModel): string | undefined {
   if (vm.feeCents <= 0 || vm.isMixedCurrency) return undefined;
@@ -165,6 +200,16 @@ function buildRowFeeHint(vm: UnifiedTransactionViewModel): string | undefined {
     return `Principal ${principalFmt} · Personal bank fee ${feeFmt}`;
   }
   return `Includes ${feeFmt} fee (Principal ${principalFmt})`;
+}
+
+function buildPortionFeeHint(
+  item: UnifiedManualSplitPortionFeedItem,
+  parentVm: UnifiedTransactionViewModel
+): string | undefined {
+  if (item.parentFeeCents <= 0 || parentVm.isMixedCurrency) return undefined;
+  const feeFmt = formatVmCents(parentVm, item.parentFeeCents);
+  const totalFmt = formatVmCents(parentVm, item.parentTotalOutflowCents);
+  return `Parent fee ${feeFmt} · Parent total ${totalFmt}`;
 }
 
 export function FinanceTransactionsTab({
@@ -220,16 +265,19 @@ export function FinanceTransactionsTab({
   const [inspectEntryId, setInspectEntryId] = useState<string | null>(
     requestedInspectEntry?.entryId ?? initialInspectEntryId ?? null
   );
+  const [inspectPortionIndex, setInspectPortionIndex] = useState<number | null>(null);
 
   useEffect(() => {
     if (initialInspectEntryId) {
       setInspectEntryId(initialInspectEntryId);
+      setInspectPortionIndex(null);
     }
   }, [initialInspectEntryId]);
 
   useEffect(() => {
     if (requestedInspectEntry?.entryId) {
       setInspectEntryId(requestedInspectEntry.entryId);
+      setInspectPortionIndex(null);
     }
   }, [requestedInspectEntry?.nonce, requestedInspectEntry?.entryId]);
 
@@ -314,7 +362,24 @@ export function FinanceTransactionsTab({
     [entries]
   );
 
-  const filteredViewModels = useMemo(() => {
+  const feedRows = useMemo<FeedRow[]>(() => {
+    const rows: FeedRow[] = [];
+    for (const vm of viewModels) {
+      if (vm.transactionType === 'manual_split_expense') {
+        const portionItems = buildManualSplitPortionFeedItems(vm);
+        if (portionItems.length > 0) {
+          for (const item of portionItems) {
+            rows.push({ kind: 'manual_portion', item, parentVm: vm });
+          }
+          continue;
+        }
+      }
+      rows.push({ kind: 'ledger', vm });
+    }
+    return rows;
+  }, [viewModels]);
+
+  const filteredFeedRows = useMemo(() => {
     const today = CalendarDate.today();
     const todayIso = today.toIsoString();
     const weekStartIso = today.subtractDays(today.weekday - 1).toIsoString();
@@ -323,43 +388,82 @@ export function FinanceTransactionsTab({
     const monthEndIso = today.endOfGregorianMonth.toIsoString();
     const q = query.trim().toLowerCase();
 
-    return [...viewModels]
+    const matchesDate = (occurrenceDate: string) => {
+      if (datePreset === 'today' && occurrenceDate !== todayIso) return false;
+      if (
+        datePreset === 'week' &&
+        (occurrenceDate < weekStartIso || occurrenceDate > weekEndIso)
+      ) {
+        return false;
+      }
+      if (
+        datePreset === 'month' &&
+        (occurrenceDate < monthStartIso || occurrenceDate > monthEndIso)
+      ) {
+        return false;
+      }
+      if (datePreset === 'custom') {
+        if (customStart && occurrenceDate < customStart) return false;
+        if (customEnd && occurrenceDate > customEnd) return false;
+      }
+      return true;
+    };
+
+    const matchesAccount = (
+      entryId: string,
+      involvedAccounts: UnifiedTransactionViewModel['involvedAccounts'],
+      primaryAccountId?: string
+    ) => {
+      if (accountFilter === 'all') return true;
+      if (primaryAccountId === accountFilter) return true;
+      const entryPostings = postingsByEntry.get(entryId) || [];
+      return (
+        involvedAccounts.some((a) => a.id === accountFilter) ||
+        entryPostings.some((p) => p.accountId === accountFilter)
+      );
+    };
+
+    return [...feedRows]
       .sort((a, b) => {
-        if (a.occurrenceDate !== b.occurrenceDate) {
-          return b.occurrenceDate.localeCompare(a.occurrenceDate);
+        const aOcc = a.kind === 'ledger' ? a.vm.occurrenceDate : a.item.occurrenceDate;
+        const bOcc = b.kind === 'ledger' ? b.vm.occurrenceDate : b.item.occurrenceDate;
+        if (aOcc !== bOcc) {
+          return bOcc.localeCompare(aOcc);
         }
-        return (b.createdAt || '').localeCompare(a.createdAt || '');
+        const aCreated = (a.kind === 'ledger' ? a.vm.createdAt : a.item.createdAt) || '';
+        const bCreated = (b.kind === 'ledger' ? b.vm.createdAt : b.item.createdAt) || '';
+        if (aCreated !== bCreated) {
+          return bCreated.localeCompare(aCreated);
+        }
+        const aPortion = a.kind === 'manual_portion' ? a.item.portionIndex : -1;
+        const bPortion = b.kind === 'manual_portion' ? b.item.portionIndex : -1;
+        return aPortion - bPortion;
       })
-      .filter((vm) => {
+      .filter((row) => {
+        if (row.kind === 'manual_portion') {
+          const { item, parentVm } = row;
+          if (!showVoided && item.isVoided) return false;
+          if (!matchesPortionTypeFilter(item, typeFilter)) return false;
+          if (!matchesPortionEverydayFilter(item, everydayFilter)) return false;
+          if (!matchesDate(item.occurrenceDate)) return false;
+          if (!matchesAccount(item.parentEntryId, parentVm.involvedAccounts, item.primaryAccountId)) {
+            return false;
+          }
+          if (q && !matchesManualSplitPortionQuery(item, q)) {
+            const parentAccountMatch = parentVm.involvedAccounts
+              .filter((a) => !a.isSystem)
+              .some((a) => a.name.toLowerCase().includes(q));
+            if (!parentAccountMatch) return false;
+          }
+          return true;
+        }
+
+        const { vm } = row;
         if (!showVoided && vm.isVoided) return false;
         if (!matchesTypeFilter(vm, typeFilter)) return false;
         if (!matchesEverydayFilter(vm, everydayFilter)) return false;
-
-        if (datePreset === 'today' && vm.occurrenceDate !== todayIso) return false;
-        if (
-          datePreset === 'week' &&
-          (vm.occurrenceDate < weekStartIso || vm.occurrenceDate > weekEndIso)
-        ) {
-          return false;
-        }
-        if (
-          datePreset === 'month' &&
-          (vm.occurrenceDate < monthStartIso || vm.occurrenceDate > monthEndIso)
-        ) {
-          return false;
-        }
-        if (datePreset === 'custom') {
-          if (customStart && vm.occurrenceDate < customStart) return false;
-          if (customEnd && vm.occurrenceDate > customEnd) return false;
-        }
-
-        if (accountFilter !== 'all') {
-          const entryPostings = postingsByEntry.get(vm.entryId) || [];
-          const hasAcc =
-            vm.involvedAccounts.some((a) => a.id === accountFilter) ||
-            entryPostings.some((p) => p.accountId === accountFilter);
-          if (!hasAcc) return false;
-        }
+        if (!matchesDate(vm.occurrenceDate)) return false;
+        if (!matchesAccount(vm.entryId, vm.involvedAccounts)) return false;
 
         if (q) {
           const haystack = [
@@ -383,7 +487,7 @@ export function FinanceTransactionsTab({
         return true;
       });
   }, [
-    viewModels,
+    feedRows,
     showVoided,
     typeFilter,
     everydayFilter,
@@ -395,14 +499,20 @@ export function FinanceTransactionsTab({
     postingsByEntry,
   ]);
 
-  const etbFilteredVms = useMemo(
-    () => filteredViewModels.filter((vm) => vm.isEtb),
-    [filteredViewModels]
+  const etbFilteredRows = useMemo(
+    () =>
+      filteredFeedRows.filter((row) =>
+        row.kind === 'ledger' ? row.vm.isEtb : row.item.isEtb
+      ),
+    [filteredFeedRows]
   );
 
-  const legacyFilteredVms = useMemo(
-    () => filteredViewModels.filter((vm) => !vm.isEtb),
-    [filteredViewModels]
+  const legacyFilteredRows = useMemo(
+    () =>
+      filteredFeedRows.filter((row) =>
+        row.kind === 'ledger' ? !row.vm.isEtb : !row.item.isEtb
+      ),
+    [filteredFeedRows]
   );
 
   const activeAdvancedFilterCount =
@@ -411,8 +521,9 @@ export function FinanceTransactionsTab({
     (datePreset !== 'all' ? 1 : 0) +
     (showVoided ? 1 : 0);
 
-  const openInspectModal = (entryId: string) => {
+  const openInspectModal = (entryId: string, portionIndex?: number) => {
     setInspectEntryId(entryId);
+    setInspectPortionIndex(portionIndex ?? null);
   };
 
   return (
@@ -514,7 +625,8 @@ export function FinanceTransactionsTab({
                 <option value="all">All Entry Types</option>
                 <option value="standard">Standard</option>
                 <option value="transfer">Transfer</option>
-                <option value="split_expense">Split Expense</option>
+                <option value="all_splits">All Split Portions</option>
+                <option value="split_expense">Manual Split Portions</option>
                 <option value="sms_split">SMS Split Portions</option>
                 <option value="debt_issuance">Loan / Debt</option>
                 <option value="settlement">Repayment / Settlement</option>
@@ -709,14 +821,104 @@ export function FinanceTransactionsTab({
         radius="lg"
         className="divide-y divide-[var(--dw-divider)] overflow-hidden"
       >
-        {etbFilteredVms.length === 0 ? (
+        {etbFilteredRows.length === 0 ? (
           <DaywellEmptyState
             icon={<ReceiptText className="w-8 h-8" />}
             message="No matching transactions"
             subtitle="Record an expense, income, or transfer to see it here."
           />
         ) : (
-          etbFilteredVms.map((vm) => {
+          etbFilteredRows.map((row) => {
+            if (row.kind === 'manual_portion') {
+              const { item, parentVm } = row;
+              const feeHint = buildPortionFeeHint(item, parentVm);
+              const signedAmount = `-${formatVmCents(parentVm, item.amountCents)}`;
+              const portionAmtTone =
+                item.isVoided || item.isSuperseded
+                  ? 'text-[var(--dw-text-disabled)] line-through'
+                  : 'text-[var(--dw-on-expense-container)]';
+
+              return (
+                <div
+                  key={item.key}
+                  onClick={() => openInspectModal(item.parentEntryId, item.portionIndex)}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      openInspectModal(item.parentEntryId, item.portionIndex);
+                    }
+                  }}
+                  className={`min-h-[44px] p-3.5 flex items-center justify-between gap-3 cursor-pointer hover:bg-[var(--dw-surface-subtle)] transition-colors ${
+                    item.isVoided || item.isSuperseded ? 'opacity-60' : ''
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <div
+                      className={`text-sm font-semibold text-[var(--dw-text-primary)] truncate ${
+                        item.isVoided ? 'line-through' : ''
+                      }`}
+                    >
+                      {item.title}
+                    </div>
+                    <div className="text-xs text-[var(--dw-text-muted)] flex flex-wrap items-center gap-1.5 mt-0.5">
+                      <span>{formatDualDateLabel(item.occurrenceDate)}</span>
+                      {item.primaryAccountName && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span>{item.primaryAccountName}</span>
+                        </>
+                      )}
+                      {item.categoryName && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span>{item.categoryName}</span>
+                        </>
+                      )}
+                      {item.counterpartyName && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span>{item.counterpartyName}</span>
+                        </>
+                      )}
+                      {feeHint && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span>{feeHint}</span>
+                        </>
+                      )}
+                      <span aria-hidden="true">·</span>
+                      <span className="text-[var(--dw-text-secondary)]">
+                        {item.splitBadgeLabel} · From &ldquo;{item.parentTitle}&rdquo;
+                      </span>
+                      {item.isSuperseded && (
+                        <DaywellStatusBadge tone="neutral" showIcon={false} label="Superseded" />
+                      )}
+                      {!item.isSuperseded && item.isVoided && (
+                        <DaywellStatusBadge tone="error" showIcon={false} label="Voided" />
+                      )}
+                      {item.isCorrected && !item.isSuperseded && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span>Edited</span>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                  <div className="shrink-0 text-right">
+                    <div className={`text-sm font-bold font-mono tabular-nums ${portionAmtTone}`}>
+                      {signedAmount}
+                    </div>
+                    <div className="text-[11px] text-[var(--dw-text-muted)]">
+                      {item.typeLabel} · {item.splitBadgeLabel}
+                    </div>
+                  </div>
+                </div>
+              );
+            }
+
+            const { vm } = row;
             const feeHint = buildRowFeeHint(vm);
             const originTag = vm.splitGroup
               ? `${vm.splitGroup.kind === 'sms_split' ? 'SMS Split' : 'Manual Split'} (${vm.splitGroup.portionIndex + 1}/${vm.splitGroup.totalPortions})`
@@ -833,7 +1035,7 @@ export function FinanceTransactionsTab({
       </DaywellCard>
 
       {/* Legacy / Read-Only Entries (Non-ETB or Mixed/Unclassified) */}
-      {legacyFilteredVms.length > 0 && (
+      {legacyFilteredRows.length > 0 && (
         <DaywellCard padding="lg" radius="lg" className="space-y-3">
           <button
             type="button"
@@ -843,7 +1045,7 @@ export function FinanceTransactionsTab({
           >
             <div>
               <h3 className="text-sm font-semibold text-[var(--dw-text-primary)]">
-                Legacy Non-ETB Entries ({legacyFilteredVms.length}) · Read-Only
+                Legacy Non-ETB Entries ({legacyFilteredRows.length}) · Read-Only
               </h3>
               <p className="text-xs text-[var(--dw-text-muted)]">
                 Historical non-ETB or unclassified entries preserved separately and excluded from ETB totals
@@ -860,7 +1062,70 @@ export function FinanceTransactionsTab({
 
           {showLegacyEntries && (
             <div className="divide-y divide-[var(--dw-divider)] border-t border-[var(--dw-divider)]">
-              {legacyFilteredVms.map((vm) => {
+              {legacyFilteredRows.map((row) => {
+                if (row.kind === 'manual_portion') {
+                  const { item, parentVm } = row;
+                  const legacyCode =
+                    parentVm.currencyCode &&
+                    parentVm.currencyCode !== 'ETB' &&
+                    parentVm.currencyCode !== 'UNVERIFIED'
+                      ? parentVm.currencyCode
+                      : parentVm.touchedCurrencies.find(
+                          (c) => c !== 'UNVERIFIED' && c !== 'ETB'
+                        ) ?? '';
+                  const badgeLabel =
+                    parentVm.status === 'needs_currency_review'
+                      ? 'Legacy · Mixed Currency'
+                      : legacyCode
+                        ? `Legacy (${legacyCode})`
+                        : 'Legacy · Unclassified';
+                  return (
+                    <div
+                      key={item.key}
+                      onClick={() => openInspectModal(item.parentEntryId, item.portionIndex)}
+                      role="button"
+                      tabIndex={0}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          openInspectModal(item.parentEntryId, item.portionIndex);
+                        }
+                      }}
+                      className={`min-h-[44px] py-3 flex items-center justify-between gap-3 cursor-pointer hover:bg-[var(--dw-surface-subtle)] px-2 rounded-[var(--dw-radius-sm)] transition-colors ${
+                        item.isVoided ? 'opacity-55' : ''
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div
+                          className={`text-sm font-semibold text-[var(--dw-text-primary)] truncate ${
+                            item.isVoided ? 'line-through' : ''
+                          }`}
+                        >
+                          {item.title}
+                        </div>
+                        <div className="text-xs text-[var(--dw-text-muted)] flex flex-wrap items-center gap-1.5 mt-0.5">
+                          <span>{formatDualDateLabel(item.occurrenceDate)}</span>
+                          {item.primaryAccountName && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span>{item.primaryAccountName}</span>
+                            </>
+                          )}
+                          <span>· {item.splitBadgeLabel}</span>
+                          <DaywellStatusBadge tone="warning" showIcon={false} label={badgeLabel} />
+                          {item.isVoided && (
+                            <DaywellStatusBadge tone="error" showIcon={false} label="Voided" />
+                          )}
+                        </div>
+                      </div>
+                      <div className="shrink-0 text-right font-mono tabular-nums text-sm font-semibold text-[var(--dw-text-secondary)]">
+                        -{formatVmCents(parentVm, item.amountCents)}
+                      </div>
+                    </div>
+                  );
+                }
+
+                const { vm } = row;
                 const legacyCode =
                   vm.currencyCode && vm.currencyCode !== 'ETB' && vm.currencyCode !== 'UNVERIFIED'
                     ? vm.currencyCode
@@ -925,7 +1190,11 @@ export function FinanceTransactionsTab({
       <FinanceTransactionDetailModal
         isOpen={Boolean(inspectEntryId)}
         entryId={inspectEntryId}
-        onClose={() => setInspectEntryId(null)}
+        initialInspectManualPortionIndex={inspectPortionIndex ?? undefined}
+        onClose={() => {
+          setInspectEntryId(null);
+          setInspectPortionIndex(null);
+        }}
         accounts={accounts}
         entries={entries}
         postings={postings}
@@ -942,6 +1211,7 @@ export function FinanceTransactionsTab({
         onRestoreEntry={onRestoreEntry}
         onRefundExpense={onRefundExpense}
         onOpenSmsDrafts={onOpenSmsDrafts}
+        onInspectSmsDraft={onInspectSmsDraft}
         onOpenPeopleBalances={onOpenPeopleBalances}
         onAssignDebtParty={onAssignDebtParty}
         onCreateParty={onCreateParty}

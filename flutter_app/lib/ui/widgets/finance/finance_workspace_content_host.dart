@@ -137,6 +137,7 @@ class FinanceWorkspaceContentHost extends StatelessWidget {
               onSelectDestination(FinanceDestination.balanceCheck),
           onOpenSmsDrafts: () =>
               onSelectDestination(FinanceDestination.smsDrafts),
+          onInspectSmsDraft: onInspectSmsDraft,
           onOpenLegacyArchive: () =>
               onSelectDestination(FinanceDestination.legacyArchive),
           onOpenPeopleBalances: _handleOpenPeopleBalances,
@@ -183,6 +184,7 @@ class FinanceWorkspaceContentHost extends StatelessWidget {
           requestedFocus: requestedPeopleFocus,
           onOpenSmsDrafts: () =>
               onSelectDestination(FinanceDestination.smsDrafts),
+          onInspectSmsDraft: onInspectSmsDraft,
         ),
       FinanceDestination.balanceCheck => FinanceMoreTab(
           key: key,
@@ -205,6 +207,7 @@ class FinanceWorkspaceContentHost extends StatelessWidget {
           isolateFilterState: true,
           onOpenSmsDrafts: () =>
               onSelectDestination(FinanceDestination.smsDrafts),
+          onInspectSmsDraft: onInspectSmsDraft,
           onOpenPeopleBalances: _handleOpenPeopleBalances,
         ),
       FinanceDestination.legacyArchive => FinanceTransactionsTab(
@@ -215,6 +218,7 @@ class FinanceWorkspaceContentHost extends StatelessWidget {
           isolateFilterState: true,
           onOpenSmsDrafts: () =>
               onSelectDestination(FinanceDestination.smsDrafts),
+          onInspectSmsDraft: onInspectSmsDraft,
           onOpenPeopleBalances: _handleOpenPeopleBalances,
         ),
       FinanceDestination.reportsStatements => FinanceReportsTab(

@@ -209,6 +209,7 @@ export interface FinancePlanTabProps {
   onUnarchiveParty?: (partyId: string) => { ok: boolean; error?: string };
   onUpdateDebtMetadata?: (payload: UpdateDebtMetadataPayload) => { ok: boolean; error?: string };
   onOpenSmsDrafts?: () => void;
+  onInspectSmsDraft?: (draftId: string) => void;
   onAddSavingsGoal: (
     g: Omit<SharedSavingsGoal, 'id' | 'currentAllocatedCents' | 'status'>
   ) => { ok: boolean; error?: string } | void;
@@ -282,6 +283,7 @@ export function FinancePlanTab({
   onUnarchiveParty,
   onUpdateDebtMetadata,
   onOpenSmsDrafts,
+  onInspectSmsDraft,
   onAddSavingsGoal,
   onFundSavingsGoal,
   onReleaseAndArchiveGoal,
@@ -304,9 +306,13 @@ export function FinancePlanTab({
   const [inspectEntryId, setInspectEntryId] = useState<string | null>(
     initialInspectEntryId ?? null
   );
+  const [inspectPortionIndex, setInspectPortionIndex] = useState<number | undefined>(
+    undefined
+  );
 
   useEffect(() => {
     setInspectEntryId(initialInspectEntryId ?? null);
+    setInspectPortionIndex(undefined);
   }, [initialInspectEntryId]);
 
   useEffect(() => {
@@ -315,6 +321,7 @@ export function FinancePlanTab({
       if (event.key === 'Escape') {
         event.stopPropagation();
         setInspectEntryId(null);
+        setInspectPortionIndex(undefined);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
@@ -884,7 +891,10 @@ export function FinancePlanTab({
         debtsSectionRef={debtsSectionRef}
         unassignedSectionRef={unassignedSectionRef}
         debtRowRefs={debtRowRefs}
-        onInspectEntry={(entryId) => setInspectEntryId(entryId)}
+        onInspectEntry={(entryId, portionIndex) => {
+          setInspectEntryId(entryId);
+          setInspectPortionIndex(portionIndex);
+        }}
         onOpenComposer={onOpenComposer}
         onSettleDebt={onSettleDebt}
         onNonCashSettleDebt={onNonCashSettleDebt}
@@ -1767,7 +1777,11 @@ export function FinancePlanTab({
         <FinanceTransactionDetailModal
           isOpen={true}
           entryId={inspectEntryId}
-          onClose={() => setInspectEntryId(null)}
+          initialInspectManualPortionIndex={inspectPortionIndex}
+          onClose={() => {
+            setInspectEntryId(null);
+            setInspectPortionIndex(undefined);
+          }}
           accounts={accounts}
           entries={entries}
           postings={postings}
@@ -1793,7 +1807,17 @@ export function FinancePlanTab({
             onOpenSmsDrafts
               ? () => {
                   setInspectEntryId(null);
+                  setInspectPortionIndex(undefined);
                   onOpenSmsDrafts();
+                }
+              : undefined
+          }
+          onInspectSmsDraft={
+            onInspectSmsDraft
+              ? (draftId) => {
+                  setInspectEntryId(null);
+                  setInspectPortionIndex(undefined);
+                  onInspectSmsDraft(draftId);
                 }
               : undefined
           }

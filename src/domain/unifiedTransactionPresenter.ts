@@ -48,11 +48,14 @@ import {
   canApproveSmsDraft,
   effectiveDraftFeeCents,
   effectiveDraftPrincipalCents,
+  effectiveSmsDraftClassification,
   FinanceSmsDraft,
   getApprovedSmsEntryIds,
+  isSmsDebtClassification,
   resolveDefaultDraftOccurrenceDate,
   resolveDraftDateSource,
   SMS_FEE_DEFAULT_CATEGORY_ID,
+  SmsApprovalClassification,
   SmsDateSource,
   SmsDraftStatus,
   SmsParseConfidence,
@@ -253,10 +256,13 @@ export interface UnifiedManualSplitPortionFeedItem {
   debtOutstandingCents?: number;
   debtDueDate?: string;
   parentTitle: string;
+  parentFeeCents: number;
   parentTotalOutflowCents: number;
   status: UnifiedTransactionStatus;
+  isCorrected: boolean;
   isVoided: boolean;
   isSuperseded: boolean;
+  canOpenInPeopleBalances: boolean;
 }
 
 export interface UnifiedSplitGroupInfo {
@@ -466,6 +472,11 @@ export interface UnifiedSmsDraftViewModel {
   isPending: boolean;
   isPostedToLedger: boolean;
   suggestedType: SmsSuggestedTransactionType;
+  effectiveClassification: SmsApprovalClassification;
+  reviewedPartyId?: string;
+  reviewedPartyName?: string;
+  reviewedDebtId?: string;
+  reviewedDebtLabel?: string;
   typeLabel: string;
   title: string;
   description: string;
@@ -2733,10 +2744,14 @@ export function buildManualSplitPortionFeedItems(
           : {}),
         ...(portion.debtDueDate ? { debtDueDate: portion.debtDueDate } : {}),
         parentTitle: vm.title,
+        parentFeeCents: vm.feeCents,
         parentTotalOutflowCents: vm.totalOutflowCents,
         status: vm.status,
+        isCorrected: vm.isCorrected,
         isVoided: vm.isVoided,
         isSuperseded: vm.isSuperseded,
+        canOpenInPeopleBalances:
+          isReceivable && Boolean(portion.debtId || portion.partyId || vm.canOpenInPeopleBalances),
       };
     });
 }
@@ -2768,7 +2783,15 @@ function resolveSmsDraftTypeLabel(
   if (lifecycleStatus === 'notice' || draft.isNonLedgerNotice) {
     return 'Notice';
   }
-  switch (draft.suggestedType) {
+  switch (effectiveSmsDraftClassification(draft)) {
+    case 'lend':
+      return TYPE_LABELS.lend;
+    case 'borrow':
+      return TYPE_LABELS.borrow;
+    case 'repay_debt':
+      return 'Debt Repayment';
+    case 'collect_repayment':
+      return 'Repayment Collection';
     case 'expense':
       return 'Expense';
     case 'income':
@@ -2789,13 +2812,22 @@ function resolveSmsDraftDirection(
   if (lifecycleStatus === 'notice' || draft.isNonLedgerNotice) {
     return 'non_cash';
   }
-  if (draft.suggestedType === 'transfer') {
+  const effectiveClass = effectiveSmsDraftClassification(draft);
+  if (effectiveClass === 'transfer') {
     return 'internal_transfer';
   }
-  if (draft.suggestedType === 'income') {
+  if (
+    effectiveClass === 'income' ||
+    effectiveClass === 'borrow' ||
+    effectiveClass === 'collect_repayment'
+  ) {
     return 'inflow';
   }
-  if (draft.suggestedType === 'expense') {
+  if (
+    effectiveClass === 'expense' ||
+    effectiveClass === 'lend' ||
+    effectiveClass === 'repay_debt'
+  ) {
     return 'outflow';
   }
   if (principalCents <= 0) {
@@ -2832,10 +2864,33 @@ function presentSmsDraftWithIndexes(
   const isPending = lifecycleStatus === 'pending' || lifecycleStatus === 'notice';
   const currencyCode = normalizeCurrencyCode(draft.currencyCode || 'ETB');
   const isEtb = isEtbCurrency(currencyCode);
+  const effectiveClassification = effectiveSmsDraftClassification(draft);
+
+  const reviewedPartyId = draft.reviewedPartyId?.trim() || undefined;
+  const reviewedParty = reviewedPartyId ? idx.partyById.get(reviewedPartyId) : undefined;
+  const reviewedDebtId = draft.reviewedDebtId?.trim() || undefined;
+  const reviewedDebt = reviewedDebtId ? idx.debtById.get(reviewedDebtId) : undefined;
+  const reviewedDebtParty =
+    reviewedDebt?.partyId ? idx.partyById.get(reviewedDebt.partyId) : undefined;
+  const reviewedPartyName = reviewedParty?.name ?? reviewedDebtParty?.name;
+  const reviewedDebtLabel = reviewedDebt
+    ? [
+        reviewedDebtParty?.name,
+        reviewedDebt.description?.trim(),
+        `Remaining ${formatBirr(reviewedDebt.outstandingCents)}`,
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    : undefined;
 
   let principalCents = Math.max(0, Math.trunc(effectiveDraftPrincipalCents(draft)));
   let feeCents = Math.max(0, Math.trunc(effectiveDraftFeeCents(draft)));
-  let totalOutflowCents = principalCents + feeCents;
+  let totalOutflowCents =
+    effectiveClassification === 'income' ||
+    effectiveClassification === 'borrow' ||
+    effectiveClassification === 'collect_repayment'
+      ? feeCents
+      : principalCents + feeCents;
   let direction = resolveSmsDraftDirection(draft, lifecycleStatus, principalCents);
   let typeLabel = resolveSmsDraftTypeLabel(draft, lifecycleStatus);
 
@@ -2845,7 +2900,11 @@ function presentSmsDraftWithIndexes(
   }
   const reviewedDesc = draft.reviewedDescription?.trim();
   let description = reviewedDesc || buildDefaultDraftDescription(draft);
-  let counterpartyName = draft.reviewedPayee?.trim() || draft.counterpartyName?.trim() || undefined;
+  let counterpartyName =
+    reviewedPartyName ||
+    draft.reviewedPayee?.trim() ||
+    draft.counterpartyName?.trim() ||
+    undefined;
   let occurrenceDate =
     draft.reviewedOccurrenceDate?.trim() || resolveDefaultDraftOccurrenceDate(draft);
   const dateSource = resolveDraftDateSource(draft);
@@ -2858,7 +2917,7 @@ function presentSmsDraftWithIndexes(
 
   let destinationAccountId: string | undefined;
   let destinationAccountName: string | undefined;
-  if (draft.suggestedType === 'transfer') {
+  if (effectiveClassification === 'transfer') {
     const destIdCandidate =
       draft.reviewedDestinationAccountId?.trim() ||
       suggestTransferDestinationAccount(draft, idx.accounts);
@@ -2871,14 +2930,16 @@ function presentSmsDraftWithIndexes(
   }
 
   let accountsDisplayLabel: string | undefined =
-    draft.suggestedType === 'transfer'
+    effectiveClassification === 'transfer'
       ? primaryAccountName || destinationAccountName
         ? `${primaryAccountName || draft.accountHint?.trim() || 'Select source'} → ${destinationAccountName || 'Select destination'}`
         : draft.accountHint?.trim() || undefined
       : primaryAccountName || draft.accountHint?.trim() || undefined;
 
   let categoryId =
-    draft.suggestedType !== 'transfer' ? draft.suggestedCategoryId?.trim() || undefined : undefined;
+    effectiveClassification !== 'transfer' && !isSmsDebtClassification(effectiveClassification)
+      ? draft.suggestedCategoryId?.trim() || undefined
+      : undefined;
   let categoryName = categoryId
     ? resolveCategoryDisplayName(idx.categories, categoryId)
     : undefined;
@@ -2942,7 +3003,7 @@ function presentSmsDraftWithIndexes(
         : principalCents;
 
   const reviewedSplitCount =
-    draft.suggestedType === 'expense' && draft.reviewedSplitAllocations
+    effectiveClassification === 'expense' && draft.reviewedSplitAllocations
       ? draft.reviewedSplitAllocations.length
       : 0;
 
@@ -2957,6 +3018,11 @@ function presentSmsDraftWithIndexes(
     isPostedToLedger:
       draft.status === 'approved' && Boolean(approvedResolution && approvedResolution.availableCount > 0),
     suggestedType: draft.suggestedType,
+    effectiveClassification,
+    ...(reviewedPartyId ? { reviewedPartyId } : {}),
+    ...(reviewedPartyName ? { reviewedPartyName } : {}),
+    ...(reviewedDebtId ? { reviewedDebtId } : {}),
+    ...(reviewedDebtLabel ? { reviewedDebtLabel } : {}),
     typeLabel,
     title,
     description,

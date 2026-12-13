@@ -113,6 +113,7 @@ export interface FinanceTransactionDetailModalProps {
     refundDateIso: string;
   }) => { ok: boolean; error?: string };
   onOpenSmsDrafts?: () => void;
+  onInspectSmsDraft?: (draftId: string) => void;
   onOpenPeopleBalances?: (focus?: { partyId?: string; debtId?: string }) => void;
   onAssignDebtParty?: (debtId: string, partyId: string) => { ok: boolean; error?: string };
   onCreateParty?: (name: string) => Party;
@@ -159,6 +160,7 @@ export function FinanceTransactionDetailModal({
   onRestoreEntry,
   onRefundExpense,
   onOpenSmsDrafts,
+  onInspectSmsDraft,
   onOpenPeopleBalances,
   onAssignDebtParty,
   onCreateParty,
@@ -173,6 +175,7 @@ export function FinanceTransactionDetailModal({
   const [inspectedManualPortionIndex, setInspectedManualPortionIndex] = useState<number | null>(
     initialInspectManualPortionIndex ?? null
   );
+  const [enteredPortionFromParent, setEnteredPortionFromParent] = useState(false);
 
   // Refund Expense modal state
   const [refundTargetEntry, setRefundTargetEntry] = useState<JournalEntry | null>(null);
@@ -207,6 +210,7 @@ export function FinanceTransactionDetailModal({
     setActiveEntryId(entryId);
     setInspectError(null);
     setInspectedManualPortionIndex(initialInspectManualPortionIndex ?? null);
+    setEnteredPortionFromParent(false);
     setRefundTargetEntry(null);
     setRefundError(null);
     setAssignDebtTarget(null);
@@ -223,12 +227,22 @@ export function FinanceTransactionDetailModal({
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.stopPropagation();
-        setInspectedManualPortionIndex(null);
+        if (initialInspectManualPortionIndex !== undefined && !enteredPortionFromParent) {
+          onClose();
+        } else {
+          setInspectedManualPortionIndex(null);
+        }
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [effectiveOpen, inspectedManualPortionIndex]);
+  }, [
+    effectiveOpen,
+    inspectedManualPortionIndex,
+    initialInspectManualPortionIndex,
+    enteredPortionFromParent,
+    onClose,
+  ]);
 
   const accountById = useMemo(() => new Map(accounts.map((a) => [a.id, a])), [accounts]);
   const entryById = useMemo(() => new Map(entries.map((e) => [e.id, e])), [entries]);
@@ -919,7 +933,19 @@ export function FinanceTransactionDetailModal({
                             {formatDualDateLabel(inspectVm.smsContext.transactionDateIso)}
                           </span>
                         )}
-                        {onOpenSmsDrafts && (
+                        {onInspectSmsDraft && inspectVm.smsContext ? (
+                          <DaywellButton
+                            label="Open SMS Draft"
+                            variant="outlined"
+                            size="compact"
+                            leadingIcon={<MessageSquareText className="w-3.5 h-3.5" />}
+                            onClick={() => {
+                              const targetDraftId = inspectVm.smsContext!.draftId;
+                              onClose();
+                              onInspectSmsDraft(targetDraftId);
+                            }}
+                          />
+                        ) : onOpenSmsDrafts ? (
                           <DaywellButton
                             label="SMS Drafts"
                             variant="outlined"
@@ -930,7 +956,7 @@ export function FinanceTransactionDetailModal({
                               onOpenSmsDrafts();
                             }}
                           />
-                        )}
+                        ) : null}
                       </div>
                     </div>
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[var(--dw-text-secondary)]">
@@ -1016,57 +1042,84 @@ export function FinanceTransactionDetailModal({
                             <button
                               key={`${portion.portionIndex}-${portion.entryId || 'portion'}`}
                               type="button"
-                              onClick={() => {
-                                if (isManualInspectable) {
-                                  setInspectedManualPortionIndex(portion.portionIndex);
-                                } else if (portion.entryId) {
-                                  switchToSiblingEntry(portion.entryId);
-                                }
-                              }}
-                              className="min-h-[44px] w-full text-left p-2.5 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-card)] hover:bg-[var(--dw-surface-muted)] flex items-center justify-between gap-2 cursor-pointer transition-colors"
+                                onClick={() => {
+                                  if (isManualInspectable) {
+                                    setEnteredPortionFromParent(true);
+                                    setInspectedManualPortionIndex(portion.portionIndex);
+                                  } else if (portion.entryId) {
+                                    switchToSiblingEntry(portion.entryId);
+                                  }
+                                }}
+                                className="min-h-[44px] w-full text-left p-2.5 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-card)] hover:bg-[var(--dw-surface-muted)] flex items-center justify-between gap-2 cursor-pointer transition-colors"
+                              >
+                                <div className="min-w-0">
+                                  <div className="font-semibold text-[var(--dw-text-primary)] truncate">
+                                    {portion.title}
+                                  </div>
+                                  <div className="text-[11px] text-[var(--dw-text-muted)] truncate">
+                                    {portionSubtitle}
+                                  </div>
+                                </div>
+                                <div className="flex items-center gap-1.5 shrink-0 font-mono tabular-nums font-semibold text-[var(--dw-text-primary)]">
+                                  {!isManualSplit && portion.status === 'voided' && (
+                                    <DaywellStatusBadge tone="error" showIcon={false} label="Voided" />
+                                  )}
+                                  {!isManualSplit && portion.status === 'superseded' && (
+                                    <DaywellStatusBadge tone="neutral" showIcon={false} label="Superseded" />
+                                  )}
+                                  <span
+                                    className={
+                                      portion.status === 'voided' || portion.status === 'superseded'
+                                        ? 'line-through text-[var(--dw-text-disabled)]'
+                                        : undefined
+                                    }
+                                  >
+                                    {labelAmount}
+                                  </span>
+                                  <ChevronRight className="w-3.5 h-3.5 text-[var(--dw-text-muted)]" />
+                                </div>
+                              </button>
+                            );
+                          }
+
+                          return (
+                            <div
+                              key={`${portion.portionIndex}-${portion.entryId || 'unavail'}`}
+                              className={`min-h-[44px] p-2.5 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] flex items-center justify-between gap-2 ${
+                                !isManualSplit && portion.isCurrentEntry
+                                  ? 'bg-[var(--dw-surface-muted)] border-[var(--dw-primary)]/40'
+                                  : 'bg-[var(--dw-card)] opacity-75'
+                              }`}
                             >
                               <div className="min-w-0">
                                 <div className="font-semibold text-[var(--dw-text-primary)] truncate">
                                   {portion.title}
                                 </div>
                                 <div className="text-[11px] text-[var(--dw-text-muted)] truncate">
-                                  {portionSubtitle}
+                                  {portion.available
+                                    ? portionSubtitle
+                                    : 'Unavailable — original sibling entry could not be resolved'}
                                 </div>
                               </div>
-                              <div className="flex items-center gap-1.5 shrink-0 font-mono tabular-nums font-semibold text-[var(--dw-text-primary)]">
-                                <span>{labelAmount}</span>
-                                <ChevronRight className="w-3.5 h-3.5 text-[var(--dw-text-muted)]" />
-                              </div>
-                            </button>
-                          );
-                        }
-
-                        return (
-                          <div
-                            key={`${portion.portionIndex}-${portion.entryId || 'unavail'}`}
-                            className={`min-h-[44px] p-2.5 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] flex items-center justify-between gap-2 ${
-                              !isManualSplit && portion.isCurrentEntry
-                                ? 'bg-[var(--dw-surface-muted)] border-[var(--dw-primary)]/40'
-                                : 'bg-[var(--dw-card)] opacity-75'
-                            }`}
-                          >
-                            <div className="min-w-0">
-                              <div className="font-semibold text-[var(--dw-text-primary)] truncate">
-                                {portion.title}
-                              </div>
-                              <div className="text-[11px] text-[var(--dw-text-muted)] truncate">
-                                {portion.available
-                                  ? portionSubtitle
-                                  : 'Unavailable — original sibling entry could not be resolved'}
-                              </div>
-                            </div>
-                            <div className="flex items-center gap-1.5 shrink-0">
-                              <span className="font-mono tabular-nums font-semibold text-[var(--dw-text-primary)]">
-                                {labelAmount}
-                              </span>
-                              {!isManualSplit && portion.isCurrentEntry && (
-                                <DaywellStatusBadge tone="info" showIcon={false} label="Current" />
-                              )}
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                <span
+                                  className={`font-mono tabular-nums font-semibold ${
+                                    portion.status === 'voided' || portion.status === 'superseded'
+                                      ? 'line-through text-[var(--dw-text-disabled)]'
+                                      : 'text-[var(--dw-text-primary)]'
+                                  }`}
+                                >
+                                  {labelAmount}
+                                </span>
+                                {!isManualSplit && portion.status === 'voided' && (
+                                  <DaywellStatusBadge tone="error" showIcon={false} label="Voided" />
+                                )}
+                                {!isManualSplit && portion.status === 'superseded' && (
+                                  <DaywellStatusBadge tone="neutral" showIcon={false} label="Superseded" />
+                                )}
+                                {!isManualSplit && portion.isCurrentEntry && (
+                                  <DaywellStatusBadge tone="info" showIcon={false} label="Current" />
+                                )}
                               {!portion.available && (
                                 <DaywellStatusBadge
                                   tone="neutral"
@@ -1699,7 +1752,13 @@ export function FinanceTransactionDetailModal({
                 label="Close portion detail"
                 size="compact"
                 tone="muted"
-                onClick={() => setInspectedManualPortionIndex(null)}
+                onClick={() => {
+                  if (initialInspectManualPortionIndex !== undefined && !enteredPortionFromParent) {
+                    onClose();
+                  } else {
+                    setInspectedManualPortionIndex(null);
+                  }
+                }}
                 icon={<X className="w-4 h-4" />}
               />
             </div>
@@ -1864,13 +1923,92 @@ export function FinanceTransactionDetailModal({
               )}
             </div>
 
-            <div className="flex justify-end pt-2 border-t border-[var(--dw-divider)]">
+            {inspectedPortionModel.siblingPortions.length > 1 && (
+              <div className="p-3.5 rounded-[var(--dw-radius-md)] bg-[var(--dw-surface-subtle)] border border-[var(--dw-border)] space-y-2 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] uppercase tracking-wider font-semibold text-[var(--dw-text-muted)]">
+                    Other portions in this split ({inspectedPortionModel.siblingPortions.length})
+                  </span>
+                  <span className="font-mono tabular-nums text-[var(--dw-text-muted)]">
+                    Total {formatVmCents(inspectVm, inspectedPortionModel.parentTotalOutflowCents)}
+                  </span>
+                </div>
+                <div className="space-y-1.5">
+                  {inspectedPortionModel.siblingPortions.map((sib) => {
+                    const isViewing = sib.portionIndex === inspectedPortionModel.portionIndex;
+                    const sibAmount = formatVmCents(inspectVm, sib.principalCents);
+                    const sibMeta = [
+                      sib.typeLabel,
+                      sib.categoryName,
+                      sib.partyName,
+                      sib.isUnassignedReceivable ? 'Unassigned' : undefined,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ');
+                    return (
+                      <button
+                        key={`sib-${sib.portionIndex}`}
+                        type="button"
+                        disabled={isViewing || !sib.available}
+                        onClick={() => setInspectedManualPortionIndex(sib.portionIndex)}
+                        className={`min-h-[44px] w-full text-left p-2.5 rounded-[var(--dw-radius-sm)] border flex items-center justify-between gap-2 transition-colors ${
+                          isViewing
+                            ? 'bg-[var(--dw-surface-muted)] border-[var(--dw-primary)]/40 cursor-default'
+                            : 'bg-[var(--dw-card)] border-[var(--dw-border)] hover:bg-[var(--dw-surface-muted)] cursor-pointer'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <div className="font-semibold text-[var(--dw-text-primary)] truncate">
+                            {sib.title}
+                          </div>
+                          <div className="text-[11px] text-[var(--dw-text-muted)] truncate">
+                            {sibMeta}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <span className="font-mono tabular-nums font-semibold text-[var(--dw-text-primary)]">
+                            {sibAmount}
+                          </span>
+                          {isViewing ? (
+                            <DaywellStatusBadge tone="info" showIcon={false} label="Viewing" />
+                          ) : (
+                            <ChevronRight className="w-3.5 h-3.5 text-[var(--dw-text-muted)]" />
+                          )}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--dw-divider)]">
+              {inspectedPortionModel.canOpenInPeopleBalances && onOpenPeopleBalances ? (
+                <DaywellButton
+                  label="Open in People & Balances"
+                  variant="outlined"
+                  size="compact"
+                  leadingIcon={<Users className="w-3.5 h-3.5" />}
+                  onClick={() => {
+                    onClose();
+                    onOpenPeopleBalances({
+                      partyId: inspectedPortionModel.partyId,
+                      debtId: inspectedPortionModel.debtId,
+                    });
+                  }}
+                />
+              ) : (
+                <span />
+              )}
               <DaywellButton
                 label="Back to Parent Transaction"
                 variant="outlined"
                 size="compact"
                 leadingIcon={<ArrowLeft className="w-3.5 h-3.5" />}
-                onClick={() => setInspectedManualPortionIndex(null)}
+                onClick={() => {
+                  setEnteredPortionFromParent(false);
+                  setInspectedManualPortionIndex(null);
+                }}
               />
             </div>
           </div>

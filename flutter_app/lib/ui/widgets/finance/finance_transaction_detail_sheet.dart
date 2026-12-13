@@ -96,10 +96,13 @@ class FinanceTransactionDetailSheet {
     BuildContext context, {
     required FinanceController controller,
     required String initialEntryId,
+    int? initialInspectManualPortionIndex,
     VoidCallback? onOpenSmsDrafts,
+    void Function(String draftId)? onInspectSmsDraft,
     void Function({String? partyId, String? debtId})? onOpenPeopleBalances,
   }) async {
     var activeEntryId = initialEntryId;
+    var activeManualPortionIndex = initialInspectManualPortionIndex;
 
     await showModalBottomSheet<void>(
       context: context,
@@ -142,6 +145,43 @@ class FinanceTransactionDetailSheet {
                         ),
                       ],
                     ),
+                  );
+                }
+
+                final directPortionModel = activeManualPortionIndex != null
+                    ? UnifiedTransactionPresenter
+                        .buildManualSplitPortionInspection(
+                        vm,
+                        activeManualPortionIndex,
+                      )
+                    : null;
+                if (directPortionModel != null) {
+                  return _buildManualSplitPortionContent(
+                    ctx,
+                    vm: vm,
+                    model: directPortionModel,
+                    onClose: () => Navigator.of(sheetCtx).pop(),
+                    onBackToParent: () {
+                      setSheetState(() {
+                        activeManualPortionIndex = null;
+                      });
+                    },
+                    onSelectSiblingPortion: (siblingIdx) {
+                      setSheetState(() {
+                        activeManualPortionIndex = siblingIdx;
+                      });
+                    },
+                    onOpenPeopleBalances:
+                        directPortionModel.canOpenInPeopleBalances &&
+                                onOpenPeopleBalances != null
+                            ? () {
+                                Navigator.of(sheetCtx).pop();
+                                onOpenPeopleBalances(
+                                  partyId: directPortionModel.partyId,
+                                  debtId: directPortionModel.debtId,
+                                );
+                              }
+                            : null,
                   );
                 }
 
@@ -519,14 +559,22 @@ class FinanceTransactionDetailSheet {
                             onInspectManualPortion: (portionIndex) {
                               _showManualSplitPortionSheet(
                                 ctx,
+                                parentSheetCtx: sheetCtx,
                                 vm: vm,
                                 portionIndex: portionIndex,
+                                onOpenPeopleBalances: onOpenPeopleBalances,
                               );
                             },
                             onOpenSmsDrafts: onOpenSmsDrafts != null
                                 ? () {
                                     Navigator.of(sheetCtx).pop();
                                     onOpenSmsDrafts();
+                                  }
+                                : null,
+                            onInspectSmsDraft: onInspectSmsDraft != null
+                                ? (draftId) {
+                                    Navigator.of(sheetCtx).pop();
+                                    onInspectSmsDraft(draftId);
                                   }
                                 : null,
                           ),
@@ -912,6 +960,7 @@ class FinanceTransactionDetailSheet {
     required ValueChanged<String> onSelectSibling,
     ValueChanged<int>? onInspectManualPortion,
     VoidCallback? onOpenSmsDrafts,
+    void Function(String draftId)? onInspectSmsDraft,
   }) {
     final semantic = context.daywellColors;
     final textTheme = Theme.of(context).textTheme;
@@ -934,7 +983,14 @@ class FinanceTransactionDetailSheet {
                   ),
                 ),
               ),
-              if (sms != null && onOpenSmsDrafts != null)
+              if (sms != null && onInspectSmsDraft != null)
+                DaywellButton(
+                  label: 'Open SMS Draft',
+                  variant: DaywellButtonVariant.text,
+                  size: DaywellButtonSize.compact,
+                  onPressed: () => onInspectSmsDraft(sms.draftId),
+                )
+              else if (sms != null && onOpenSmsDrafts != null)
                 DaywellButton(
                   label: 'SMS Drafts',
                   variant: DaywellButtonVariant.text,
@@ -1138,8 +1194,30 @@ class FinanceTransactionDetailSheet {
                     ),
                   ),
                   const SizedBox(width: SharedDesignTokens.spacingSm),
+                  if (!isManualSplit &&
+                      portion.status == UnifiedTransactionStatus.voided) ...[
+                    const DaywellStatusBadge(
+                      label: 'Voided',
+                      tone: DaywellStatusTone.error,
+                      showIcon: false,
+                    ),
+                    const SizedBox(width: SharedDesignTokens.spacingXs),
+                  ] else if (!isManualSplit &&
+                      portion.status ==
+                          UnifiedTransactionStatus.superseded) ...[
+                    const DaywellStatusBadge(
+                      label: 'Superseded',
+                      tone: DaywellStatusTone.info,
+                      showIcon: false,
+                    ),
+                    const SizedBox(width: SharedDesignTokens.spacingXs),
+                  ],
                   FinanceAmountText(
                     text: amountText,
+                    strikethrough:
+                        portion.status == UnifiedTransactionStatus.voided ||
+                            portion.status ==
+                                UnifiedTransactionStatus.superseded,
                   ),
                   if (!isManualSplit && portion.isCurrentEntry) ...[
                     const SizedBox(width: SharedDesignTokens.spacingXs),
@@ -1183,15 +1261,87 @@ class FinanceTransactionDetailSheet {
 
   static Future<void> _showManualSplitPortionSheet(
     BuildContext context, {
+    required BuildContext parentSheetCtx,
     required UnifiedTransactionViewModel vm,
     required int portionIndex,
+    void Function({String? partyId, String? debtId})? onOpenPeopleBalances,
   }) async {
-    final model = UnifiedTransactionPresenter.buildManualSplitPortionInspection(
-      vm,
-      portionIndex,
-    );
-    if (model == null) return;
+    var activePortionIndex = portionIndex;
 
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (portionCtx) {
+        return StatefulBuilder(
+          builder: (portionCtx, setPortionState) {
+            final model =
+                UnifiedTransactionPresenter.buildManualSplitPortionInspection(
+              vm,
+              activePortionIndex,
+            );
+            if (model == null) {
+              return Padding(
+                padding: const EdgeInsets.all(SharedDesignTokens.spacingMd),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const DaywellStatusBanner(
+                      message: 'This split portion is no longer available.',
+                      tone: DaywellStatusTone.warning,
+                    ),
+                    const SizedBox(height: SharedDesignTokens.spacingSm),
+                    DaywellButton(
+                      label: 'Back to Parent Transaction',
+                      onPressed: () => Navigator.of(portionCtx).pop(),
+                    ),
+                  ],
+                ),
+              );
+            }
+
+            return _buildManualSplitPortionContent(
+              portionCtx,
+              vm: vm,
+              model: model,
+              onClose: () => Navigator.of(portionCtx).pop(),
+              onBackToParent: () => Navigator.of(portionCtx).pop(),
+              onSelectSiblingPortion: (siblingIdx) {
+                setPortionState(() {
+                  activePortionIndex = siblingIdx;
+                });
+              },
+              onOpenPeopleBalances:
+                  model.canOpenInPeopleBalances && onOpenPeopleBalances != null
+                      ? () {
+                          Navigator.of(portionCtx).pop();
+                          if (parentSheetCtx.mounted) {
+                            Navigator.of(parentSheetCtx).pop();
+                          }
+                          onOpenPeopleBalances(
+                            partyId: model.partyId,
+                            debtId: model.debtId,
+                          );
+                        }
+                      : null,
+            );
+          },
+        );
+      },
+    );
+  }
+
+  static Widget _buildManualSplitPortionContent(
+    BuildContext context, {
+    required UnifiedTransactionViewModel vm,
+    required UnifiedManualSplitPortionInspection model,
+    required VoidCallback onClose,
+    required VoidCallback onBackToParent,
+    required ValueChanged<int> onSelectSiblingPortion,
+    VoidCallback? onOpenPeopleBalances,
+  }) {
+    final semantic = context.daywellColors;
+    final textTheme = Theme.of(context).textTheme;
     final dateObj = SharedDateFormatter.tryParseFlexibleToCalendarDate(
       model.parentOccurrenceDate,
     );
@@ -1208,250 +1358,381 @@ class FinanceTransactionDetailSheet {
         : null;
     final portionAmountText = formatVmCents(vm, model.portionAmountCents);
     final parentTotalText = formatVmCents(vm, model.parentTotalOutflowCents);
+    final heroAmountColor = (model.isVoided || model.isSuperseded)
+        ? semantic.textMuted
+        : semantic.expense;
 
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      builder: (portionCtx) {
-        final semantic = portionCtx.daywellColors;
-        final textTheme = Theme.of(portionCtx).textTheme;
-        final heroAmountColor = (model.isVoided || model.isSuperseded)
-            ? semantic.textMuted
-            : semantic.expense;
-
-        return Padding(
-          padding: const EdgeInsets.all(SharedDesignTokens.spacingMd),
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
+    return Padding(
+      padding: const EdgeInsets.all(SharedDesignTokens.spacingMd),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Wrap(
+              spacing: SharedDesignTokens.spacingSm,
+              runSpacing: SharedDesignTokens.spacingXs,
               children: [
-                Wrap(
-                  spacing: SharedDesignTokens.spacingSm,
-                  runSpacing: SharedDesignTokens.spacingXs,
-                  children: [
-                    const DaywellStatusBadge(
-                      label: 'Manual Split Allocation',
-                      tone: DaywellStatusTone.info,
-                      showIcon: false,
-                    ),
-                    DaywellStatusBadge(
-                      label: model.allocationTypeLabel,
-                      tone: DaywellStatusTone.info,
-                      showIcon: false,
-                    ),
-                    if (model.isSuperseded)
-                      const DaywellStatusBadge(
-                        label: 'Superseded',
-                        tone: DaywellStatusTone.info,
-                        showIcon: false,
-                      )
-                    else if (model.isVoided)
-                      const DaywellStatusBadge(
-                        label: 'Voided',
-                        tone: DaywellStatusTone.error,
-                        showIcon: false,
-                      ),
-                  ],
-                ),
-                const SizedBox(height: SharedDesignTokens.spacingXs),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            model.title,
-                            style: textTheme.titleLarge?.copyWith(
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            'Portion ${model.portionNumber} of ${model.totalPortions} · Allocation within manual split',
-                            style: textTheme.bodySmall?.copyWith(
-                              color: semantic.textSecondary,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    DaywellIconButton(
-                      icon: Icons.close,
-                      tooltip: 'Close portion detail',
-                      onPressed: () => Navigator.of(portionCtx).pop(),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: SharedDesignTokens.spacingSm),
-                DaywellCard(
-                  color: semantic.surfaceSubtle,
-                  borderColor: semantic.border,
-                  padding: const EdgeInsets.all(
-                    SharedDesignTokens.spacingCompact,
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Allocated amount',
-                              style: textTheme.labelSmall?.copyWith(
-                                color: semantic.textMuted,
-                              ),
-                            ),
-                            Text(
-                              'Portion of $parentTotalText parent transaction',
-                              style: textTheme.bodySmall?.copyWith(
-                                color: semantic.textSecondary,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: SharedDesignTokens.spacingSm),
-                      FinanceAmountText(
-                        text: portionAmountText,
-                        color: heroAmountColor,
-                        isHero: true,
-                        strikethrough: model.isVoided || model.isSuperseded,
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: SharedDesignTokens.spacingSm),
-                DaywellStatusBanner(
-                  title: 'Allocation Within Parent Transaction',
-                  message:
-                      'This $portionAmountText portion is an allocation inside "${model.parentTitle}" ($parentTotalText total), not a separate ledger entry. Edits, refunds, settlements, and voids apply on the parent transaction.',
+                const DaywellStatusBadge(
+                  label: 'Manual Split Allocation',
                   tone: DaywellStatusTone.info,
+                  showIcon: false,
                 ),
-                const SizedBox(height: SharedDesignTokens.spacingMd),
-                DaywellCard(
-                  borderColor: semantic.divider,
-                  padding: const EdgeInsets.all(
-                    SharedDesignTokens.spacingCompact,
+                DaywellStatusBadge(
+                  label: model.allocationTypeLabel,
+                  tone: DaywellStatusTone.info,
+                  showIcon: false,
+                ),
+                if (model.isSuperseded)
+                  const DaywellStatusBadge(
+                    label: 'Superseded',
+                    tone: DaywellStatusTone.info,
+                    showIcon: false,
+                  )
+                else if (model.isVoided)
+                  const DaywellStatusBadge(
+                    label: 'Voided',
+                    tone: DaywellStatusTone.error,
+                    showIcon: false,
                   ),
+              ],
+            ),
+            const SizedBox(height: SharedDesignTokens.spacingXs),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Allocation details',
-                        style: textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w700,
+                        model.title,
+                        style: textTheme.titleLarge?.copyWith(
+                          fontWeight: FontWeight.bold,
                         ),
                       ),
-                      const SizedBox(height: SharedDesignTokens.spacingXs),
-                      FinanceMetricRow(
-                        label: 'Allocation type',
-                        value: model.allocationTypeLabel,
-                      ),
-                      if (model.allocationKind ==
-                          UnifiedManualSplitAllocationKind.personalExpense)
-                        FinanceMetricRow(
-                          label: 'Category',
-                          value: model.categoryName ?? 'Not specified',
-                        )
-                      else ...[
-                        FinanceMetricRow(
-                          label: 'Person',
-                          value: model.personDisplayLabel ??
-                              'Unassigned (To Identify)',
-                        ),
-                        if (model.debtStatus != null)
-                          FinanceMetricRow(
-                            label: 'Debt status',
-                            value: _debtStatusLabel(model.debtStatus!),
-                          ),
-                        if (model.debtOutstandingCents != null)
-                          FinanceMetricRow(
-                            label: 'Outstanding balance',
-                            value: formatVmCents(
-                              vm,
-                              model.debtOutstandingCents!,
-                            ),
-                          ),
-                        if (dueDateText != null)
-                          FinanceMetricRow(
-                            label: 'Due date',
-                            value: dueDateText,
-                          ),
-                      ],
-                      if (model.description != null)
-                        FinanceMetricRow(
-                          label: 'Description',
-                          value: model.description!,
-                        ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: SharedDesignTokens.spacingSm),
-                DaywellCard(
-                  borderColor: semantic.divider,
-                  padding: const EdgeInsets.all(
-                    SharedDesignTokens.spacingCompact,
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
+                      const SizedBox(height: 2),
                       Text(
-                        'Parent manual split transaction',
-                        style: textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w700,
+                        'Portion ${model.portionNumber} of ${model.totalPortions} · Allocation within manual split',
+                        style: textTheme.bodySmall?.copyWith(
+                          color: semantic.textSecondary,
                         ),
                       ),
-                      const SizedBox(height: SharedDesignTokens.spacingXs),
-                      FinanceMetricRow(
-                        label: 'Parent transaction',
-                        value: model.parentTitle,
-                      ),
-                      FinanceMetricRow(
-                        label: 'Date',
-                        value: dateText,
-                      ),
-                      FinanceMetricRow(
-                        label: 'Parent total',
-                        value: parentTotalText,
-                        emphasize: true,
-                      ),
-                      if (model.parentFeeCents > 0 && !model.isMixedCurrency)
-                        FinanceMetricRow(
-                          label: 'Parent transaction fee',
-                          value:
-                              '${formatVmCents(vm, model.parentFeeCents)}${model.parentFeeCategoryName != null ? ' (${model.parentFeeCategoryName})' : ''} · Applied on parent',
-                        ),
-                      if (model.parentAccountLabel != null)
-                        FinanceMetricRow(
-                          label: 'Paid from',
-                          value: model.parentAccountLabel!,
-                        ),
-                      if (model.parentDescription != null)
-                        FinanceMetricRow(
-                          label: 'Parent description',
-                          value: model.parentDescription!,
-                        ),
                     ],
                   ),
                 ),
-                const SizedBox(height: SharedDesignTokens.spacingMd),
-                DaywellButton(
-                  label: 'Back to Parent Transaction',
-                  variant: DaywellButtonVariant.outlined,
-                  leadingIcon: Icons.arrow_back,
-                  fullWidth: true,
-                  onPressed: () => Navigator.of(portionCtx).pop(),
+                DaywellIconButton(
+                  icon: Icons.close,
+                  tooltip: 'Close portion detail',
+                  onPressed: onClose,
                 ),
               ],
             ),
+            const SizedBox(height: SharedDesignTokens.spacingSm),
+            DaywellCard(
+              color: semantic.surfaceSubtle,
+              borderColor: semantic.border,
+              padding: const EdgeInsets.all(
+                SharedDesignTokens.spacingCompact,
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Allocated amount',
+                          style: textTheme.labelSmall?.copyWith(
+                            color: semantic.textMuted,
+                          ),
+                        ),
+                        Text(
+                          'Portion of $parentTotalText parent transaction',
+                          style: textTheme.bodySmall?.copyWith(
+                            color: semantic.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: SharedDesignTokens.spacingSm),
+                  FinanceAmountText(
+                    text: portionAmountText,
+                    color: heroAmountColor,
+                    isHero: true,
+                    strikethrough: model.isVoided || model.isSuperseded,
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: SharedDesignTokens.spacingSm),
+            DaywellStatusBanner(
+              title: 'Allocation Within Parent Transaction',
+              message:
+                  'This $portionAmountText portion is an allocation inside "${model.parentTitle}" ($parentTotalText total), not a separate ledger entry. Edits, refunds, settlements, and voids apply on the parent transaction.',
+              tone: DaywellStatusTone.info,
+            ),
+            const SizedBox(height: SharedDesignTokens.spacingMd),
+            DaywellCard(
+              borderColor: semantic.divider,
+              padding: const EdgeInsets.all(
+                SharedDesignTokens.spacingCompact,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Allocation details',
+                    style: textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: SharedDesignTokens.spacingXs),
+                  FinanceMetricRow(
+                    label: 'Allocation type',
+                    value: model.allocationTypeLabel,
+                  ),
+                  if (model.allocationKind ==
+                      UnifiedManualSplitAllocationKind.personalExpense)
+                    FinanceMetricRow(
+                      label: 'Category',
+                      value: model.categoryName ?? 'Not specified',
+                    )
+                  else ...[
+                    FinanceMetricRow(
+                      label: 'Person',
+                      value: model.personDisplayLabel ??
+                          'Unassigned (To Identify)',
+                    ),
+                    if (model.debtStatus != null)
+                      FinanceMetricRow(
+                        label: 'Debt status',
+                        value: _debtStatusLabel(model.debtStatus!),
+                      ),
+                    if (model.debtOutstandingCents != null)
+                      FinanceMetricRow(
+                        label: 'Outstanding balance',
+                        value: formatVmCents(
+                          vm,
+                          model.debtOutstandingCents!,
+                        ),
+                      ),
+                    if (dueDateText != null)
+                      FinanceMetricRow(
+                        label: 'Due date',
+                        value: dueDateText,
+                      ),
+                  ],
+                  if (model.description != null)
+                    FinanceMetricRow(
+                      label: 'Description',
+                      value: model.description!,
+                    ),
+                ],
+              ),
+            ),
+            const SizedBox(height: SharedDesignTokens.spacingSm),
+            DaywellCard(
+              borderColor: semantic.divider,
+              padding: const EdgeInsets.all(
+                SharedDesignTokens.spacingCompact,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Parent manual split transaction',
+                    style: textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: SharedDesignTokens.spacingXs),
+                  FinanceMetricRow(
+                    label: 'Parent transaction',
+                    value: model.parentTitle,
+                  ),
+                  FinanceMetricRow(
+                    label: 'Date',
+                    value: dateText,
+                  ),
+                  FinanceMetricRow(
+                    label: 'Parent total',
+                    value: parentTotalText,
+                    emphasize: true,
+                  ),
+                  if (model.parentFeeCents > 0 && !model.isMixedCurrency)
+                    FinanceMetricRow(
+                      label: 'Parent transaction fee',
+                      value:
+                          '${formatVmCents(vm, model.parentFeeCents)}${model.parentFeeCategoryName != null ? ' (${model.parentFeeCategoryName})' : ''} · Applied on parent',
+                    ),
+                  if (model.parentAccountLabel != null)
+                    FinanceMetricRow(
+                      label: 'Paid from',
+                      value: model.parentAccountLabel!,
+                    ),
+                  if (model.parentDescription != null)
+                    FinanceMetricRow(
+                      label: 'Parent description',
+                      value: model.parentDescription!,
+                    ),
+                ],
+              ),
+            ),
+            if (model.siblingPortions.length > 1) ...[
+              const SizedBox(height: SharedDesignTokens.spacingSm),
+              DaywellCard(
+                borderColor: semantic.border,
+                padding: const EdgeInsets.all(
+                  SharedDesignTokens.spacingCompact,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'Other portions in this split (${model.siblingPortions.length})',
+                            style: textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                        Text(
+                          'Total $parentTotalText',
+                          style: textTheme.bodySmall?.copyWith(
+                            color: semantic.textMuted,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: SharedDesignTokens.spacingXs),
+                    for (final sib in model.siblingPortions) ...[
+                      _buildManualSiblingSwitcherTile(
+                        context,
+                        vm: vm,
+                        portion: sib,
+                        isViewing: sib.portionIndex == model.portionIndex,
+                        onSelect: () => onSelectSiblingPortion(sib.portionIndex),
+                      ),
+                      const SizedBox(height: SharedDesignTokens.spacingXs),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+            if (onOpenPeopleBalances != null) ...[
+              const SizedBox(height: SharedDesignTokens.spacingMd),
+              DaywellButton(
+                label: 'Open in People & Balances',
+                variant: DaywellButtonVariant.outlined,
+                leadingIcon: Icons.people_outline,
+                fullWidth: true,
+                onPressed: onOpenPeopleBalances,
+              ),
+            ],
+            const SizedBox(height: SharedDesignTokens.spacingSm),
+            DaywellButton(
+              label: 'Back to Parent Transaction',
+              variant: DaywellButtonVariant.outlined,
+              leadingIcon: Icons.arrow_back,
+              fullWidth: true,
+              onPressed: onBackToParent,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  static Widget _buildManualSiblingSwitcherTile(
+    BuildContext context, {
+    required UnifiedTransactionViewModel vm,
+    required UnifiedSplitPortionSummary portion,
+    required bool isViewing,
+    required VoidCallback onSelect,
+  }) {
+    final semantic = context.daywellColors;
+    final textTheme = Theme.of(context).textTheme;
+    final isInteractive = !isViewing && portion.available;
+    final amountText = formatVmCents(vm, portion.principalCents);
+    final subtitle = <String>[
+      portion.typeLabel,
+      if (portion.categoryName != null) portion.categoryName!,
+      if (portion.partyName != null) portion.partyName!,
+      if (portion.isUnassignedReceivable) 'Unassigned',
+    ].join(' · ');
+
+    return Semantics(
+      button: isInteractive,
+      label: isInteractive ? '${portion.title}, $amountText' : null,
+      child: Material(
+        color: isViewing ? semantic.surfaceSubtle : semantic.card,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(SharedDesignTokens.radiusSm),
+          side: BorderSide(
+            color: isViewing ? semantic.primary : semantic.border,
           ),
-        );
-      },
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: isInteractive ? onSelect : null,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 48),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: SharedDesignTokens.spacingSm,
+                vertical: SharedDesignTokens.spacingXs,
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          portion.title,
+                          style: textTheme.bodyMedium?.copyWith(
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        Text(
+                          subtitle,
+                          style: textTheme.labelSmall?.copyWith(
+                            color: semantic.textMuted,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: SharedDesignTokens.spacingSm),
+                  FinanceAmountText(text: amountText),
+                  if (isViewing) ...[
+                    const SizedBox(width: SharedDesignTokens.spacingXs),
+                    const DaywellStatusBadge(
+                      label: 'Viewing',
+                      tone: DaywellStatusTone.info,
+                      showIcon: false,
+                    ),
+                  ] else if (isInteractive) ...[
+                    const SizedBox(width: SharedDesignTokens.spacingXs),
+                    Icon(
+                      Icons.chevron_right,
+                      size: 18,
+                      color: semantic.textMuted,
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 

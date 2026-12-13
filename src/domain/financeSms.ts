@@ -9,10 +9,14 @@
 import { CalendarDate, EthiopiaClock } from './date';
 import {
   Account,
+  assertEtbDebtEligible,
   assertEtbPostingAccounts,
+  buildBorrowMoney,
+  buildDebtSettlement,
   buildDirectExpense,
   buildDirectIncome,
   buildDirectReceivableWithFee,
+  buildLendMoney,
   buildTransfer,
   Debt,
   DEFAULT_EXPENSE_CATEGORIES,
@@ -21,6 +25,7 @@ import {
   JournalEntry,
   Party,
   Posting,
+  SettlementAllocation,
   SimpleTransaction,
   TransactionCategory,
 } from './doubleEntryFinance';
@@ -30,9 +35,103 @@ import { SHARED_DESIGN_TOKENS, SYSTEM_CONTROL_ACCOUNT_IDS } from './sharedFounda
 export type SmsProvider = 'cbe' | 'telebirr' | 'boa' | 'unknown';
 export type SmsDirection = 'incoming' | 'outgoing' | 'uncertain';
 export type SmsSuggestedTransactionType = 'expense' | 'income' | 'transfer' | 'unknown';
+export type SmsApprovalClassification =
+  | 'expense'
+  | 'income'
+  | 'transfer'
+  | 'lend'
+  | 'borrow'
+  | 'repay_debt'
+  | 'collect_repayment'
+  | 'unknown';
+export type SmsApprovedClassification = Exclude<SmsApprovalClassification, 'unknown'>;
 export type SmsDraftStatus = 'needs_review' | 'approved' | 'dismissed' | 'unrecognized';
 export type SmsParseConfidence = 'high' | 'medium' | 'low' | 'unrecognized';
 export type SmsDateSource = 'sms_body' | 'sms_timestamp' | 'import_fallback';
+
+export const SMS_APPROVAL_CLASSIFICATION_LABELS: Record<SmsApprovalClassification, string> = {
+  expense: 'Expense',
+  transfer: 'Transfer',
+  lend: 'Lend money',
+  repay_debt: 'Pay back debt',
+  income: 'Income',
+  borrow: 'Borrow money',
+  collect_repayment: 'Collect repayment',
+  unknown: 'Needs Classification',
+};
+
+export function isSmsDebtClassification(
+  classification?: SmsApprovalClassification | null
+): boolean {
+  return (
+    classification === 'lend' ||
+    classification === 'borrow' ||
+    classification === 'repay_debt' ||
+    classification === 'collect_repayment'
+  );
+}
+
+export function baseSuggestedTypeForClassification(
+  classification: SmsApprovalClassification
+): SmsSuggestedTransactionType {
+  switch (classification) {
+    case 'expense':
+    case 'lend':
+    case 'repay_debt':
+      return 'expense';
+    case 'income':
+    case 'borrow':
+    case 'collect_repayment':
+      return 'income';
+    case 'transfer':
+      return 'transfer';
+    case 'unknown':
+    default:
+      return 'unknown';
+  }
+}
+
+export function getAllowedSmsClassificationsForDirection(
+  direction: SmsDirection
+): SmsApprovedClassification[] {
+  if (direction === 'outgoing') {
+    return ['expense', 'transfer', 'lend', 'repay_debt'];
+  }
+  if (direction === 'incoming') {
+    return ['income', 'transfer', 'borrow', 'collect_repayment'];
+  }
+  return [
+    'expense',
+    'income',
+    'transfer',
+    'lend',
+    'borrow',
+    'repay_debt',
+    'collect_repayment',
+  ];
+}
+
+export function isClassificationAllowedForDirection(
+  classification: SmsApprovalClassification,
+  direction: SmsDirection
+): boolean {
+  if (classification === 'unknown') return false;
+  return getAllowedSmsClassificationsForDirection(direction).includes(classification);
+}
+
+export function effectiveSmsDraftClassification(
+  draft: Pick<FinanceSmsDraft, 'suggestedType' | 'direction' | 'reviewedClassification'>
+): SmsApprovalClassification {
+  const reviewed = draft.reviewedClassification;
+  if (
+    reviewed &&
+    reviewed !== 'unknown' &&
+    isClassificationAllowedForDirection(reviewed, draft.direction)
+  ) {
+    return reviewed;
+  }
+  return draft.suggestedType;
+}
 
 export interface FinanceSmsDraft {
   id: string;
@@ -64,6 +163,10 @@ export interface FinanceSmsDraft {
   suggestedAccountId?: string;
   suggestedCategoryId?: string;
   /** Local-only saved review corrections prior to explicit approval (never posted until Approve). */
+  reviewedClassification?: SmsApprovalClassification;
+  reviewedPartyId?: string;
+  reviewedDebtId?: string;
+  reviewedDueDate?: string;
   reviewedPrincipalCents?: number;
   reviewedFeeCents?: number;
   reviewedDestinationAccountId?: string;
@@ -2687,7 +2790,8 @@ export function canApproveSmsDraft(draft: FinanceSmsDraft): { ok: boolean; error
   if (draft.status === 'dismissed') {
     return { ok: false, error: 'Dismissed SMS drafts cannot be approved directly.' };
   }
-  if (draft.status === 'unrecognized' || draft.isNonLedgerNotice || draft.suggestedType === 'unknown') {
+  const effectiveClass = effectiveSmsDraftClassification(draft);
+  if (draft.status === 'unrecognized' || draft.isNonLedgerNotice || effectiveClass === 'unknown') {
     return {
       ok: false,
       error:
@@ -2980,15 +3084,22 @@ export function repairExistingSmsDraft(
 
 export interface SmsDraftApprovalInput {
   draft: FinanceSmsDraft;
-  finalType: 'expense' | 'income' | 'transfer';
+  finalType?: 'expense' | 'income' | 'transfer';
+  finalClassification?: SmsApprovedClassification;
   accountId: string;
   destinationAccountId?: string;
   categoryId?: string;
   feeCategoryId?: string;
+  /** Explicit non-archived person ID required for `lend` and `borrow` classifications. */
+  partyId?: string;
+  /** Explicit active debt ID required for `repay_debt` and `collect_repayment` classifications. */
+  debtId?: string;
+  /** Optional canonical YYYY-MM-DD due date for `lend` or `borrow`. */
+  dueDate?: string;
   /** Optional reviewed overrides before posting (preserves raw parsed draft values separately). */
   principalCentsOverride?: number;
   feeCentsOverride?: number;
-  /** Optional flexible split allocations (valid only when `finalType === 'expense'`). */
+  /** Optional flexible split allocations (valid only when effective classification is `expense`). */
   splitAllocations?: SmsSplitAllocation[];
   occurrenceDate: string;
   movementDate?: string;
@@ -2998,6 +3109,10 @@ export interface SmsDraftApprovalInput {
   accounts: Account[];
   categories: TransactionCategory[];
   parties?: Party[];
+  debts?: Debt[];
+  allocations?: SettlementAllocation[];
+  entries?: JournalEntry[];
+  postings?: Posting[];
   nowIso?: string;
 }
 
@@ -3006,7 +3121,12 @@ export interface SmsDraftApprovalBuildResult {
   entry: JournalEntry;
   entries: JournalEntry[];
   postings: Posting[];
+  /** Newly created Debt records (e.g., from SMS split receivables, `lend`, or `borrow`). */
   debts: Debt[];
+  /** Existing Debt records mutated by settlement (`repay_debt` / `collect_repayment`). */
+  updatedDebts: Debt[];
+  /** Newly created SettlementAllocation records (`repay_debt` / `collect_repayment`). */
+  allocations: SettlementAllocation[];
   simpleTx?: SimpleTransaction;
   simpleTxs: SimpleTransaction[];
   feeCategoryToAdd?: TransactionCategory;
@@ -3074,15 +3194,48 @@ export function buildApprovedSmsLedgerEntry(
     );
   }
 
+  const candidateClassification: SmsApprovalClassification =
+    input.finalClassification ??
+    input.finalType ??
+    (draft.reviewedClassification && draft.reviewedClassification !== 'unknown'
+      ? draft.reviewedClassification
+      : draft.suggestedType);
+
+  if (candidateClassification === 'unknown') {
+    throw new DoubleEntryValidationError(
+      'Select a valid transaction classification before approving this SMS draft.'
+    );
+  }
+
+  const resolvedClassification: SmsApprovedClassification = candidateClassification;
+  if (!isClassificationAllowedForDirection(resolvedClassification, draft.direction)) {
+    if (draft.direction === 'outgoing') {
+      throw new DoubleEntryValidationError(
+        'Outgoing SMS messages can only be approved as Expense, Transfer, Lend money, or Pay back debt.'
+      );
+    }
+    throw new DoubleEntryValidationError(
+      'Incoming SMS messages can only be approved as Income, Transfer, Borrow money, or Collect repayment.'
+    );
+  }
+
+  const resolvedBaseType = baseSuggestedTypeForClassification(resolvedClassification);
+  if (resolvedBaseType === 'unknown') {
+    throw new DoubleEntryValidationError(
+      'Select a valid transaction classification before approving this SMS draft.'
+    );
+  }
+
   const effectiveDraftForNote: FinanceSmsDraft = {
     ...draft,
     reviewedPrincipalCents: effectivePrincipalCents,
     reviewedFeeCents: feesCents,
+    reviewedClassification: resolvedClassification,
   };
 
   const check = canApproveSmsDraft({
     ...effectiveDraftForNote,
-    suggestedType: input.finalType,
+    suggestedType: resolvedBaseType,
   });
   if (!check.ok) {
     throw new DoubleEntryValidationError(check.error || 'SMS draft cannot be approved.');
@@ -3100,6 +3253,14 @@ export function buildApprovedSmsLedgerEntry(
   if (!movCal) {
     throw new DoubleEntryValidationError('Movement date must be a valid YYYY-MM-DD date.');
   }
+  let cleanDueDate: string | undefined;
+  if (input.dueDate !== undefined && input.dueDate.trim().length > 0) {
+    const dueCal = CalendarDate.tryParse(input.dueDate.trim());
+    if (!dueCal) {
+      throw new DoubleEntryValidationError('Due date must be a valid YYYY-MM-DD date.');
+    }
+    cleanDueDate = dueCal.toIsoString();
+  }
   const occurrenceIso = occCal.toIsoString();
   const movementIso = movCal.toIsoString();
   const nowIso = input.nowIso ?? EthiopiaClock.nowUtc().toISOString();
@@ -3109,7 +3270,9 @@ export function buildApprovedSmsLedgerEntry(
   const cleanDesc = input.description.trim() || buildDefaultDraftDescription(draft);
   const cleanPayee =
     input.payee?.trim() ||
-    (input.finalType !== 'transfer' ? draft.counterpartyName?.trim() : undefined) ||
+    (resolvedClassification !== 'transfer' && !isSmsDebtClassification(resolvedClassification)
+      ? draft.counterpartyName?.trim()
+      : undefined) ||
     undefined;
   const formattedDesc =
     cleanPayee && cleanDesc !== cleanPayee && !cleanDesc.startsWith(`${cleanPayee} — `)
@@ -3140,16 +3303,217 @@ export function buildApprovedSmsLedgerEntry(
   const entries: JournalEntry[] = [];
   const postings: Posting[] = [];
   const debts: Debt[] = [];
+  const updatedDebts: Debt[] = [];
+  const allocations: SettlementAllocation[] = [];
   const simpleTxs: SimpleTransaction[] = [];
   let updatedCategoryId: string | undefined = input.categoryId;
+  let approvedPartyId: string | undefined;
+  let approvedDebtId: string | undefined;
   const hasSplit = Boolean(input.splitAllocations && input.splitAllocations.length > 0);
-  if (hasSplit && input.finalType !== 'expense') {
+  if (hasSplit && resolvedClassification !== 'expense') {
     throw new DoubleEntryValidationError(
-      'Transaction splitting is only supported for expense SMS drafts.'
+      'Transaction splitting is only supported for ordinary expense SMS drafts.'
     );
   }
 
-  if (input.finalType === 'transfer') {
+  const feeNoteText =
+    feesCents > 0
+      ? formatSmsFeeBreakdownNote(effectiveDraftForNote, 'Bank / transaction fee')
+      : undefined;
+
+  if (resolvedClassification === 'lend') {
+    assertEtbPostingAccounts({
+      accounts: input.accounts,
+      accountIds: [input.accountId],
+      roleLabels: ['Paid account'],
+    });
+    assertSpendableEtbAccount(primaryAcc, 'Paid account');
+
+    const cleanPartyId = input.partyId?.trim() || '';
+    const party = (input.parties ?? []).find((p) => p.id === cleanPartyId);
+    if (!cleanPartyId || !party || party.isArchived) {
+      throw new DoubleEntryValidationError(
+        'Select an existing active person before approving a lending SMS.'
+      );
+    }
+
+    const confirmedEtb =
+      Boolean(primaryAcc && isEtbCurrency(primaryAcc.currencyCode)) &&
+      isEtbCurrency(draft.currencyCode);
+    const lendDesc = input.description.trim() || `Lent to ${party.name}`;
+    const refPart = draft.transactionReference?.trim()
+      ? `SMS Ref: ${draft.transactionReference.trim()}`
+      : undefined;
+    const built = buildLendMoney({
+      entryId: input.entryId,
+      debtId: `debt-${input.entryId}`,
+      partyId: party.id,
+      receivableAccountId: SYSTEM_CONTROL_ACCOUNT_IDS.receivable,
+      sourceAssetAccountId: input.accountId,
+      amountCents: effectivePrincipalCents,
+      feeCents: feesCents,
+      feeExpenseAccountId: feesCents > 0 ? SYSTEM_CONTROL_ACCOUNT_IDS.expense : undefined,
+      feeCategoryId: effectiveFeeCategoryId,
+      feeNote: feeNoteText,
+      date: occurrenceIso,
+      movementDate: movementIso,
+      dueDate: cleanDueDate,
+      description: lendDesc,
+      note: refPart,
+      notes: refPart,
+      sourceType: 'sms_lend',
+      sourceRef: draft.id,
+      ...(confirmedEtb ? { currencyCode: 'ETB' } : {}),
+      nowIso,
+    });
+    entries.push(built.entry);
+    postings.push(...built.postings);
+    debts.push(built.debt);
+    approvedPartyId = party.id;
+    approvedDebtId = built.debt.id;
+    updatedCategoryId = undefined;
+  } else if (resolvedClassification === 'borrow') {
+    assertEtbPostingAccounts({
+      accounts: input.accounts,
+      accountIds: [input.accountId],
+      roleLabels: ['Deposit account'],
+    });
+    assertSpendableEtbAccount(primaryAcc, 'Deposit account');
+
+    const cleanPartyId = input.partyId?.trim() || '';
+    const party = (input.parties ?? []).find((p) => p.id === cleanPartyId);
+    if (!cleanPartyId || !party || party.isArchived) {
+      throw new DoubleEntryValidationError(
+        'Select an existing active lender before approving a borrowing SMS.'
+      );
+    }
+
+    const confirmedEtb =
+      Boolean(primaryAcc && isEtbCurrency(primaryAcc.currencyCode)) &&
+      isEtbCurrency(draft.currencyCode);
+    const borrowDesc = input.description.trim() || `Borrowed from ${party.name}`;
+    const refPart = draft.transactionReference?.trim()
+      ? `SMS Ref: ${draft.transactionReference.trim()}`
+      : undefined;
+    const built = buildBorrowMoney({
+      entryId: input.entryId,
+      debtId: `debt-${input.entryId}`,
+      partyId: party.id,
+      destAssetAccountId: input.accountId,
+      payableAccountId: SYSTEM_CONTROL_ACCOUNT_IDS.payable,
+      amountCents: effectivePrincipalCents,
+      feeCents: feesCents,
+      feeExpenseAccountId: feesCents > 0 ? SYSTEM_CONTROL_ACCOUNT_IDS.expense : undefined,
+      feeCategoryId: effectiveFeeCategoryId,
+      feeNote: feeNoteText,
+      date: occurrenceIso,
+      movementDate: movementIso,
+      dueDate: cleanDueDate,
+      description: borrowDesc,
+      note: refPart,
+      notes: refPart,
+      sourceType: 'sms_borrow',
+      sourceRef: draft.id,
+      ...(confirmedEtb ? { currencyCode: 'ETB' } : {}),
+      nowIso,
+    });
+    entries.push(built.entry);
+    postings.push(...built.postings);
+    debts.push(built.debt);
+    approvedPartyId = party.id;
+    approvedDebtId = built.debt.id;
+    updatedCategoryId = undefined;
+  } else if (
+    resolvedClassification === 'repay_debt' ||
+    resolvedClassification === 'collect_repayment'
+  ) {
+    const isRepay = resolvedClassification === 'repay_debt';
+    assertEtbPostingAccounts({
+      accounts: input.accounts,
+      accountIds: [input.accountId],
+      roleLabels: [isRepay ? 'Paid account' : 'Deposit account'],
+    });
+    assertSpendableEtbAccount(primaryAcc, isRepay ? 'Paid account' : 'Deposit account');
+
+    const cleanDebtId = input.debtId?.trim() || '';
+    const targetDebt = (input.debts ?? []).find((d) => d.id === cleanDebtId);
+    if (!cleanDebtId || !targetDebt) {
+      throw new DoubleEntryValidationError(
+        isRepay
+          ? 'Select an existing payable debt to repay before approving.'
+          : 'Select an existing receivable debt to collect before approving.'
+      );
+    }
+    if (targetDebt.status !== 'active') {
+      throw new DoubleEntryValidationError(
+        `Selected debt is "${targetDebt.status}" and cannot be settled.`
+      );
+    }
+    if (isRepay && targetDebt.debtType !== 'payable') {
+      throw new DoubleEntryValidationError(
+        'Outgoing repayment can only settle a payable debt (money you owe).'
+      );
+    }
+    if (!isRepay && targetDebt.debtType !== 'receivable') {
+      throw new DoubleEntryValidationError(
+        'Incoming collection can only settle a receivable debt (money owed to you).'
+      );
+    }
+    if (input.entries && input.postings) {
+      assertEtbDebtEligible({
+        debt: targetDebt,
+        accounts: input.accounts,
+        entries: input.entries,
+        postings: input.postings,
+        allocations: input.allocations,
+      });
+    } else if (targetDebt.currencyCode && !isEtbCurrency(targetDebt.currencyCode)) {
+      throw new DoubleEntryValidationError(
+        'Legacy non-ETB debts are preserved read-only and cannot be settled.'
+      );
+    }
+
+    if (effectivePrincipalCents > targetDebt.outstandingCents) {
+      throw new DoubleEntryValidationError(
+        `Repayment amount (${formatCentsFixed(effectivePrincipalCents)} ETB) exceeds remaining debt balance (${formatCentsFixed(targetDebt.outstandingCents)} ETB). Reconcile fees or review the amount before approving.`
+      );
+    }
+
+    const debtParty = targetDebt.partyId
+      ? (input.parties ?? []).find((p) => p.id === targetDebt.partyId)
+      : undefined;
+    const defaultSettlementDesc = isRepay
+      ? debtParty
+        ? `Repaid ${debtParty.name}`
+        : 'Debt repayment'
+      : debtParty
+        ? `Collected from ${debtParty.name}`
+        : 'Repayment collection';
+    const settlementDesc = input.description.trim() || defaultSettlementDesc;
+    const built = buildDebtSettlement({
+      settlementEntryId: input.entryId,
+      debt: targetDebt,
+      settlementAccountId: input.accountId,
+      debtAccountId: isRepay
+        ? SYSTEM_CONTROL_ACCOUNT_IDS.payable
+        : SYSTEM_CONTROL_ACCOUNT_IDS.receivable,
+      allocatedPrincipalCents: effectivePrincipalCents,
+      interestCents: 0,
+      feeCents: feesCents,
+      feeAccountId: feesCents > 0 ? SYSTEM_CONTROL_ACCOUNT_IDS.expense : undefined,
+      feeCategoryId: effectiveFeeCategoryId,
+      feeNote: feeNoteText,
+      settlementDate: occurrenceIso,
+      description: settlementDesc,
+    });
+    entries.push(built.entry);
+    postings.push(...built.postings);
+    allocations.push(built.allocation);
+    updatedDebts.push(built.updatedDebt);
+    approvedPartyId = targetDebt.partyId;
+    approvedDebtId = targetDebt.id;
+    updatedCategoryId = undefined;
+  } else if (resolvedClassification === 'transfer') {
     if (!input.destinationAccountId) {
       throw new DoubleEntryValidationError('Destination account is required for a transfer.');
     }
@@ -3215,7 +3579,7 @@ export function buildApprovedSmsLedgerEntry(
       journalEntryId: input.entryId,
     });
     updatedCategoryId = undefined;
-  } else if (input.finalType === 'income') {
+  } else if (resolvedClassification === 'income') {
     assertEtbPostingAccounts({
       accounts: input.accounts,
       accountIds: [input.accountId],
@@ -3278,10 +3642,6 @@ export function buildApprovedSmsLedgerEntry(
     }
 
     const portions = input.splitAllocations!;
-    const feeNoteText =
-      feesCents > 0
-        ? formatSmsFeeBreakdownNote(effectiveDraftForNote, 'Bank / transaction fee')
-        : undefined;
 
     for (let i = 0; i < portions.length; i += 1) {
       const portion = portions[i];
@@ -3485,9 +3845,15 @@ export function buildApprovedSmsLedgerEntry(
   const entryIds = entries.map((e) => e.id);
   const updatedDraft: FinanceSmsDraft = {
     ...draft,
-    suggestedType: input.finalType,
+    suggestedType: resolvedBaseType,
+    reviewedClassification: resolvedClassification,
     suggestedAccountId: input.accountId,
     ...(updatedCategoryId ? { suggestedCategoryId: updatedCategoryId } : {}),
+    ...(approvedPartyId ? { reviewedPartyId: approvedPartyId } : {}),
+    ...(approvedDebtId ? { reviewedDebtId: approvedDebtId } : {}),
+    ...(cleanDueDate && (resolvedClassification === 'lend' || resolvedClassification === 'borrow')
+      ? { reviewedDueDate: cleanDueDate }
+      : {}),
     ...(effectivePrincipalCents !== draft.principalCents
       ? { reviewedPrincipalCents: effectivePrincipalCents }
       : {}),
@@ -3508,6 +3874,8 @@ export function buildApprovedSmsLedgerEntry(
     entries,
     postings,
     debts,
+    updatedDebts,
+    allocations,
     ...(simpleTxs[0] ? { simpleTx: simpleTxs[0] } : {}),
     simpleTxs,
     ...(feeCategoryToAdd ? { feeCategoryToAdd } : {}),

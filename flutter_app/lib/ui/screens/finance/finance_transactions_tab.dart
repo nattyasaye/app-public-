@@ -225,7 +225,10 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
     });
   }
 
-  Future<void> _openEntryDetail(String entryId) async {
+  Future<void> _openEntryDetail(
+    String entryId, {
+    int? manualPortionIndex,
+  }) async {
     if (_isDetailSheetOpen || !mounted) return;
     _isDetailSheetOpen = true;
     try {
@@ -233,7 +236,9 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
         context,
         controller: widget.controller,
         initialEntryId: entryId,
+        initialInspectManualPortionIndex: manualPortionIndex,
         onOpenSmsDrafts: widget.onOpenSmsDrafts,
+        onInspectSmsDraft: widget.onInspectSmsDraft,
         onOpenPeopleBalances: widget.onOpenPeopleBalances,
       );
     } finally {
@@ -323,14 +328,34 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
       postingsByEntry.putIfAbsent(p.entryId, () => []).add(p);
     }
 
-    final filtered = _filterViewModels(
-      viewModels: viewModels,
+    final rawFeedEntries = <_TransactionFeedEntry>[];
+    for (final vm in viewModels) {
+      if (vm.transactionType == UnifiedTransactionType.manualSplitExpense) {
+        final portionItems =
+            UnifiedTransactionPresenter.buildManualSplitPortionFeedItems(vm);
+        if (portionItems.isNotEmpty) {
+          for (final item in portionItems) {
+            rawFeedEntries.add(
+              _TransactionFeedEntry.manualPortion(
+                item: item,
+                parentVm: vm,
+              ),
+            );
+          }
+          continue;
+        }
+      }
+      rawFeedEntries.add(_TransactionFeedEntry.ledger(vm));
+    }
+
+    final filtered = _filterFeedEntries(
+      feedEntries: rawFeedEntries,
       postingsByEntry: postingsByEntry,
     );
     final etbFiltered =
-        filtered.where((vm) => vm.isEtb).toList(growable: false);
+        filtered.where((entry) => entry.isEtb).toList(growable: false);
     final legacyFiltered =
-        filtered.where((vm) => !vm.isEtb).toList(growable: false);
+        filtered.where((entry) => !entry.isEtb).toList(growable: false);
 
     final isAllMode = widget.viewMode == FinanceTransactionsViewMode.all;
     final isLegacyMode =
@@ -364,7 +389,7 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
     final visibleCount = activeLimit < primaryFiltered.length
         ? activeLimit
         : primaryFiltered.length;
-    final visibleVms =
+    final visibleEntries =
         primaryFiltered.take(visibleCount).toList(growable: false);
     final hasActiveFilters = _isAnyActiveFilter || (isAllMode && _showVoided);
     final activeSummary = switch (widget.viewMode) {
@@ -446,7 +471,7 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
             pendingSmsDraftVms: pendingSmsDraftVms,
             filtered: primaryFiltered,
             legacyFiltered: legacyFiltered,
-            visibleVms: visibleVms,
+            visibleEntries: visibleEntries,
             visibleCount: visibleCount,
           ),
         ),
@@ -502,9 +527,9 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
     BuildContext context, {
     required int pendingSmsDraftCount,
     required List<UnifiedSmsDraftViewModel> pendingSmsDraftVms,
-    required List<UnifiedTransactionViewModel> filtered,
-    required List<UnifiedTransactionViewModel> legacyFiltered,
-    required List<UnifiedTransactionViewModel> visibleVms,
+    required List<_TransactionFeedEntry> filtered,
+    required List<_TransactionFeedEntry> legacyFiltered,
+    required List<_TransactionFeedEntry> visibleEntries,
     required int visibleCount,
   }) {
     final isAllMode = widget.viewMode == FinanceTransactionsViewMode.all;
@@ -515,7 +540,7 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
     final hasLegacySection = !isLegacyMode && legacyFiltered.isNotEmpty;
     final hasPendingSmsReview = isAllMode && pendingSmsDraftVms.isNotEmpty;
 
-    if (visibleVms.isEmpty && !hasLegacySection) {
+    if (visibleEntries.isEmpty && !hasLegacySection) {
       final emptyState = switch (widget.viewMode) {
         FinanceTransactionsViewMode.all => DaywellEmptyState(
             icon: Icons.receipt_long_outlined,
@@ -611,7 +636,7 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
           _buildFinanceCloseCard(context),
           const SizedBox(height: SharedDesignTokens.spacingSm),
         ],
-        if (visibleVms.isEmpty)
+        if (visibleEntries.isEmpty)
           DaywellCard(
             padding: const EdgeInsets.all(SharedDesignTokens.spacingMd),
             child: Center(
@@ -630,8 +655,15 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
             ),
           )
         else ...[
-          for (final vm in visibleVms) ...[
-            _buildTransactionRowCard(context, vm: vm),
+          for (final entry in visibleEntries) ...[
+            if (entry.isManualPortion)
+              _buildManualSplitPortionRowCard(
+                context,
+                item: entry.portion!,
+                parentVm: entry.parentVm!,
+              )
+            else
+              _buildTransactionRowCard(context, vm: entry.vm!),
             const SizedBox(height: SharedDesignTokens.spacingSm),
           ],
           if (hasMoreButton)
@@ -648,7 +680,7 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
           const SizedBox(height: SharedDesignTokens.spacingSm),
           _buildLegacyEntriesCard(
             context,
-            legacyVms: legacyFiltered,
+            legacyEntries: legacyFiltered,
           ),
         ],
       ],
@@ -802,18 +834,25 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
 
   Widget _buildLegacyEntriesCard(
     BuildContext context, {
-    required List<UnifiedTransactionViewModel> legacyVms,
+    required List<_TransactionFeedEntry> legacyEntries,
   }) {
     return FinanceCollapsibleCard(
-      title: 'Legacy Non-ETB Entries (${legacyVms.length}) · Read-Only',
+      title: 'Legacy Non-ETB Entries (${legacyEntries.length}) · Read-Only',
       subtitle: 'Excluded from ETB totals',
       isExpanded: _showLegacyEntries,
       onToggle: () => setState(() => _showLegacyEntries = !_showLegacyEntries),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          for (final vm in legacyVms) ...[
-            _buildTransactionRowCard(context, vm: vm),
+          for (final entry in legacyEntries) ...[
+            if (entry.isManualPortion)
+              _buildManualSplitPortionRowCard(
+                context,
+                item: entry.portion!,
+                parentVm: entry.parentVm!,
+              )
+            else
+              _buildTransactionRowCard(context, vm: entry.vm!),
             const SizedBox(height: SharedDesignTokens.spacingSm),
           ],
         ],
@@ -890,8 +929,8 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
     );
   }
 
-  List<UnifiedTransactionViewModel> _filterViewModels({
-    required List<UnifiedTransactionViewModel> viewModels,
+  List<_TransactionFeedEntry> _filterFeedEntries({
+    required List<_TransactionFeedEntry> feedEntries,
     required Map<String, List<PostingModel>> postingsByEntry,
   }) {
     final today = CalendarDate.today();
@@ -899,16 +938,55 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
     final activeAccFilter = _activeAccountFilter;
     final activeType = _activeTypeFilter;
 
-    final list = viewModels.where((vm) {
+    final list = feedEntries.where((entry) {
       switch (widget.viewMode) {
         case FinanceTransactionsViewMode.all:
-          if (!_showVoided && vm.isVoided) return false;
+          if (!_showVoided && entry.isVoided) return false;
         case FinanceTransactionsViewMode.voidedOnly:
-          if (!vm.isVoided) return false;
+          if (!entry.isVoided) return false;
         case FinanceTransactionsViewMode.legacyOnly:
           break;
       }
 
+      if (entry.isManualPortion) {
+        final item = entry.portion!;
+        final parentVm = entry.parentVm!;
+
+        if (activeAccFilter != 'all') {
+          final ps =
+              postingsByEntry[item.parentEntryId] ?? const <PostingModel>[];
+          final hasAccount = item.primaryAccountId == activeAccFilter ||
+              parentVm.involvedAccounts.any((a) => a.id == activeAccFilter) ||
+              ps.any((p) => p.accountId == activeAccFilter);
+          if (!hasAccount) return false;
+        }
+
+        if (!_matchesPortionTypeFilter(item, activeType)) {
+          return false;
+        }
+
+        final entryDate = SharedDateFormatter.tryParseFlexibleToCalendarDate(
+          item.occurrenceDate,
+        );
+        if (entryDate != null && !_matchesDateFilter(entryDate, today)) {
+          return false;
+        }
+
+        if (query.isNotEmpty) {
+          final matchesQuery =
+              UnifiedTransactionPresenter.matchesManualSplitPortionQuery(
+            item,
+            query,
+          );
+          final matchesParentAccount = parentVm.involvedAccounts.any(
+            (a) => !a.isSystem && a.name.toLowerCase().contains(query),
+          );
+          if (!matchesQuery && !matchesParentAccount) return false;
+        }
+        return true;
+      }
+
+      final vm = entry.vm!;
       if (activeAccFilter != 'all') {
         final ps = postingsByEntry[vm.entryId] ?? const <PostingModel>[];
         final hasAccount =
@@ -953,9 +1031,29 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
 
     list.sort((a, b) {
       final dateCmp = b.occurrenceDate.compareTo(a.occurrenceDate);
-      return dateCmp != 0 ? dateCmp : b.createdAt.compareTo(a.createdAt);
+      if (dateCmp != 0) return dateCmp;
+      final createdCmp = b.createdAt.compareTo(a.createdAt);
+      if (createdCmp != 0) return createdCmp;
+      return a.portionOrder.compareTo(b.portionOrder);
     });
     return list;
+  }
+
+  bool _matchesPortionTypeFilter(
+    UnifiedManualSplitPortionFeedItem item,
+    String filter,
+  ) {
+    if (filter == 'all') return true;
+    if (filter == 'split') return true;
+    if (filter == 'expense') {
+      return item.allocationKind ==
+          UnifiedManualSplitAllocationKind.personalExpense;
+    }
+    if (filter == 'debt') {
+      return item.allocationKind ==
+          UnifiedManualSplitAllocationKind.receivable;
+    }
+    return false;
   }
 
   bool _matchesTypeFilter(
@@ -1229,4 +1327,187 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
     );
   }
 
+  Widget _buildManualSplitPortionRowCard(
+    BuildContext context, {
+    required UnifiedManualSplitPortionFeedItem item,
+    required UnifiedTransactionViewModel parentVm,
+  }) {
+    final semantic = context.daywellColors;
+    final textTheme = Theme.of(context).textTheme;
+    final amountDisplay = '-${_formatVmCents(parentVm, item.amountCents)}';
+    final amountColor =
+        (item.isVoided || item.isSuperseded) ? semantic.textMuted : semantic.expense;
+    final feeHint = (item.parentFeeCents > 0 && !parentVm.isMixedCurrency)
+        ? 'Parent fee ${_formatVmCents(parentVm, item.parentFeeCents)} · Parent total ${_formatVmCents(parentVm, item.parentTotalOutflowCents)}'
+        : null;
+
+    final subtitleParts = <String>[
+      if (item.categoryName != null) item.categoryName!,
+      if (item.primaryAccountName != null) item.primaryAccountName!,
+      if (item.counterpartyName != null) item.counterpartyName!,
+    ];
+    final subtitleText =
+        subtitleParts.isEmpty ? item.typeLabel : subtitleParts.join(' · ');
+
+    final dateObj = SharedDateFormatter.tryParseFlexibleToCalendarDate(
+      item.occurrenceDate,
+    );
+    final dateText = dateObj != null
+        ? SharedDateFormatter.formatDual(dateObj, useAmharic: false)
+        : item.occurrenceDate;
+
+    return Semantics(
+      button: true,
+      label: '${item.title}, $amountDisplay, $dateText',
+      child: DaywellCard(
+        borderColor: semantic.divider,
+        onTap: () => unawaited(
+          _openEntryDetail(
+            item.parentEntryId,
+            manualPortionIndex: item.portionIndex,
+          ),
+        ),
+        padding: const EdgeInsets.all(SharedDesignTokens.spacingCompact),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          item.title,
+                          style: textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.bold,
+                            color: item.isVoided ? semantic.textMuted : null,
+                            decoration: item.isVoided
+                                ? TextDecoration.lineThrough
+                                : null,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          subtitleText,
+                          style: textTheme.bodySmall?.copyWith(
+                            color: semantic.textSecondary,
+                          ),
+                        ),
+                        if (feeHint != null) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            feeHint,
+                            style: textTheme.labelSmall?.copyWith(
+                              color: semantic.textMuted,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: SharedDesignTokens.spacingSm),
+                  FinanceAmountText(
+                    text: amountDisplay,
+                    color: amountColor,
+                    isProminent: true,
+                    strikethrough: item.isVoided || item.isSuperseded,
+                    textAlign: TextAlign.end,
+                  ),
+                ],
+              ),
+              const SizedBox(height: SharedDesignTokens.spacingXs),
+              Wrap(
+                spacing: SharedDesignTokens.spacingSm,
+                runSpacing: SharedDesignTokens.spacingXs,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text(
+                    dateText,
+                    style:
+                        textTheme.labelSmall?.copyWith(color: semantic.textMuted),
+                  ),
+                  DaywellStatusBadge(
+                    label: item.typeLabel,
+                    tone: DaywellStatusTone.info,
+                    showIcon: false,
+                  ),
+                  Text(
+                    '${item.splitBadgeLabel} · From "${item.parentTitle}"',
+                    style: textTheme.labelSmall?.copyWith(
+                      color: semantic.textSecondary,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                  if (item.isSuperseded)
+                    const DaywellStatusBadge(
+                      label: 'Superseded',
+                      tone: DaywellStatusTone.info,
+                      showIcon: false,
+                    )
+                  else if (item.isVoided)
+                    const DaywellStatusBadge(
+                      label: 'Voided',
+                      tone: DaywellStatusTone.error,
+                      showIcon: false,
+                    )
+                  else if (parentVm.status == UnifiedTransactionStatus.legacyNonEtb)
+                    DaywellStatusBadge(
+                      label: 'Legacy (${parentVm.currencyCode ?? 'Non-ETB'})',
+                      tone: DaywellStatusTone.warning,
+                      showIcon: false,
+                    )
+                  else if (parentVm.status ==
+                      UnifiedTransactionStatus.needsCurrencyReview)
+                    const DaywellStatusBadge(
+                      label: 'Legacy · Unclassified',
+                      tone: DaywellStatusTone.warning,
+                      showIcon: false,
+                    ),
+                  if (item.isCorrected && !item.isSuperseded)
+                    const DaywellStatusBadge(
+                      label: 'Edited',
+                      tone: DaywellStatusTone.success,
+                      showIcon: false,
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _TransactionFeedEntry {
+  final UnifiedTransactionViewModel? vm;
+  final UnifiedManualSplitPortionFeedItem? portion;
+  final UnifiedTransactionViewModel? parentVm;
+
+  const _TransactionFeedEntry._({
+    this.vm,
+    this.portion,
+    this.parentVm,
+  });
+
+  factory _TransactionFeedEntry.ledger(UnifiedTransactionViewModel vm) =>
+      _TransactionFeedEntry._(vm: vm);
+
+  factory _TransactionFeedEntry.manualPortion({
+    required UnifiedManualSplitPortionFeedItem item,
+    required UnifiedTransactionViewModel parentVm,
+  }) =>
+      _TransactionFeedEntry._(portion: item, parentVm: parentVm);
+
+  bool get isManualPortion => portion != null && parentVm != null;
+  bool get isEtb => isManualPortion ? portion!.isEtb : vm!.isEtb;
+  bool get isVoided => isManualPortion ? portion!.isVoided : vm!.isVoided;
+  String get occurrenceDate =>
+      isManualPortion ? portion!.occurrenceDate : vm!.occurrenceDate;
+  DateTime get createdAt => isManualPortion ? portion!.createdAt : vm!.createdAt;
+  int get portionOrder => isManualPortion ? portion!.portionIndex : -1;
 }
