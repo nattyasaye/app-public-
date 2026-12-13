@@ -81,6 +81,8 @@ class _FinanceViewState extends State<FinanceView> {
   int? _lastHandledSmsDraftsNonce;
   ({String entryId, int nonce})? _pendingTransactionInspect;
   int? _lastHandledTransactionInspectNonce;
+  ({String draftId, int nonce})? _pendingSmsDraftInspect;
+  int _smsDraftInspectNonce = 0;
   PeopleBalancesBackHandler? _peopleBackHandler;
   PeopleBalancesFocusRequest? _pendingPeopleFocus;
   int _peopleFocusNonce = 0;
@@ -155,12 +157,30 @@ class _FinanceViewState extends State<FinanceView> {
     });
   }
 
+  void _openSmsDraftDetail(String draftId) {
+    if (_scaffoldKey.currentState?.isDrawerOpen ?? false) {
+      _scaffoldKey.currentState?.closeDrawer();
+    }
+    setState(() {
+      _smsDraftInspectNonce += 1;
+      _pendingSmsDraftInspect = (
+        draftId: draftId,
+        nonce: _smsDraftInspectNonce,
+      );
+      _pendingShowVoidedNonce = null;
+      _pendingPeopleFocus = null;
+      _pendingTransactionInspect = null;
+      _destinationHistory.record(FinanceDestination.smsDrafts);
+    });
+  }
+
   void _selectDestination(
     FinanceDestination destination, {
     bool closeDrawer = false,
     bool preserveShowVoidedNonce = false,
     bool preservePeopleFocus = false,
     bool preserveTransactionInspect = false,
+    bool preserveSmsDraftInspect = false,
   }) {
     if (closeDrawer && (_scaffoldKey.currentState?.isDrawerOpen ?? false)) {
       _scaffoldKey.currentState?.closeDrawer();
@@ -168,7 +188,8 @@ class _FinanceViewState extends State<FinanceView> {
     final shouldUpdate = _destinationHistory.current != destination ||
         (!preserveShowVoidedNonce && _pendingShowVoidedNonce != null) ||
         (!preservePeopleFocus && _pendingPeopleFocus != null) ||
-        (!preserveTransactionInspect && _pendingTransactionInspect != null);
+        (!preserveTransactionInspect && _pendingTransactionInspect != null) ||
+        (!preserveSmsDraftInspect && _pendingSmsDraftInspect != null);
     if (!shouldUpdate) return;
     setState(() {
       if (!preserveShowVoidedNonce) {
@@ -179,6 +200,9 @@ class _FinanceViewState extends State<FinanceView> {
       }
       if (!preserveTransactionInspect) {
         _pendingTransactionInspect = null;
+      }
+      if (!preserveSmsDraftInspect) {
+        _pendingSmsDraftInspect = null;
       }
       _destinationHistory.record(destination);
     });
@@ -202,6 +226,7 @@ class _FinanceViewState extends State<FinanceView> {
         _pendingShowVoidedNonce = null;
         _pendingPeopleFocus = null;
         _pendingTransactionInspect = null;
+        _pendingSmsDraftInspect = null;
         _destinationHistory.pop();
       });
       return true;
@@ -493,6 +518,11 @@ class _FinanceViewState extends State<FinanceView> {
                           activeDestination == FinanceDestination.allTransactions
                               ? _pendingTransactionInspect
                               : null,
+                      requestedSmsDraftInspect:
+                          activeDestination == FinanceDestination.smsDrafts
+                              ? _pendingSmsDraftInspect
+                              : null,
+                      onInspectSmsDraft: _openSmsDraftDetail,
                       showPeopleErrorBanner: false,
                       onRegisterPeopleBackHandler: _registerPeopleBackHandler,
                       onPeopleBackNavigationStateChanged:

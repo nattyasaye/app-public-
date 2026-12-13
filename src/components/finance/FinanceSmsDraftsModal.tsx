@@ -34,9 +34,12 @@ import {
   Posting,
 } from '../../domain/doubleEntryFinance';
 import {
+  formatDraftSignedAmount,
+  presentSmsDrafts,
   resolveApprovedSmsDrafts,
   UnifiedApprovedSmsPortionResolution,
   UnifiedApprovedSmsResolution,
+  UnifiedSmsDraftViewModel,
 } from '../../domain/unifiedTransactionPresenter';
 import {
   amountToneClass,
@@ -44,7 +47,7 @@ import {
   formatVmCents,
   formatVmSignedAmount,
 } from './FinanceTransactionDetailModal';
-import { ComposerKind, FinanceComposerPrefill } from './financeV7Types';
+import { ComposerKind, FinanceComposerPrefill, formatDualDateLabel } from './financeV7Types';
 import {
   addSmsSplitPortion,
   buildConciseDraftHeadline,
@@ -234,19 +237,49 @@ export interface FinanceSmsDraftsModalProps {
   initialSplitEnabled?: boolean;
   initialFilterTab?: DraftFilterTab;
   initialInspectEntryId?: string | null;
+  initialInspectDraftId?: string | null;
 }
 
 function statusBadgeMeta(status: SmsDraftStatus): { label: string; tone: DaywellStatusTone } {
   switch (status) {
     case 'needs_review':
-      return { label: 'Needs review', tone: 'warning' };
+      return { label: 'Pending · Not in balances', tone: 'warning' };
     case 'approved':
       return { label: 'Approved', tone: 'success' };
     case 'dismissed':
-      return { label: 'Ignored', tone: 'neutral' };
+      return { label: 'Ignored · Not in balances', tone: 'neutral' };
     case 'unrecognized':
     default:
-      return { label: 'Notice', tone: 'info' };
+      return { label: 'Notice · Not in balances', tone: 'info' };
+  }
+}
+
+function draftAmountToneClass(vm: UnifiedSmsDraftViewModel): string {
+  if (vm.direction === 'inflow') return 'text-[var(--dw-on-income-container)]';
+  if (vm.direction === 'outflow') return 'text-[var(--dw-on-expense-container)]';
+  if (vm.direction === 'internal_transfer') return 'text-[var(--dw-on-transfer-container)]';
+  return 'text-[var(--dw-text-secondary)]';
+}
+
+function draftDirectionHeadline(vm: UnifiedSmsDraftViewModel): string {
+  if (vm.lifecycleStatus === 'notice' || vm.isNonLedgerNotice) return 'Non-ledger notice';
+  if (vm.direction === 'inflow') return 'Money In';
+  if (vm.direction === 'outflow') return 'Money Out';
+  if (vm.direction === 'internal_transfer') return 'Account Transfer';
+  return 'Pending Review';
+}
+
+function draftAccentBorderClass(status: SmsDraftStatus): string {
+  switch (status) {
+    case 'needs_review':
+      return 'border-l-4 border-l-[var(--dw-warning)]';
+    case 'unrecognized':
+      return 'border-l-4 border-l-[var(--dw-info)]';
+    case 'dismissed':
+      return 'border-l-4 border-l-[var(--dw-border)] opacity-85';
+    case 'approved':
+    default:
+      return '';
   }
 }
 
@@ -302,6 +335,7 @@ export function FinanceSmsDraftsModal({
   initialSplitEnabled = false,
   initialFilterTab,
   initialInspectEntryId = null,
+  initialInspectDraftId = null,
 }: FinanceSmsDraftsModalProps) {
   const [filterTab, setFilterTab] = useState<DraftFilterTab>(
     initialFilterTab ?? 'needs_review'
@@ -318,6 +352,7 @@ export function FinanceSmsDraftsModal({
   const [confirmDuplicateDraftId, setConfirmDuplicateDraftId] = useState<string | null>(null);
   const [newPersonByRowId, setNewPersonByRowId] = useState<Record<string, string>>({});
   const [inspectEntryId, setInspectEntryId] = useState<string | null>(initialInspectEntryId);
+  const [inspectDraftId, setInspectDraftId] = useState<string | null>(initialInspectDraftId);
 
   const activeParties = useMemo(
     () => parties.filter((p) => !p.isArchived),
@@ -454,10 +489,16 @@ export function FinanceSmsDraftsModal({
     }
     setConfirmDuplicateDraftId(null);
     setInspectEntryId(initialInspectEntryId ?? null);
+    setInspectDraftId(initialInspectDraftId ?? null);
+    const initialInspectDraft = initialInspectDraftId
+      ? drafts.find((d) => d.id === initialInspectDraftId)
+      : undefined;
     const hasPending = drafts.some((d) => d.status === 'needs_review');
-    setImportOpen(!hasPending && !initialFilterTab);
+    setImportOpen(!hasPending && !initialFilterTab && !initialInspectDraftId);
     if (initialFilterTab) {
       setFilterTab(initialFilterTab);
+    } else if (initialInspectDraft) {
+      setFilterTab(initialInspectDraft.status);
     } else if (!hasPending && drafts.some((d) => d.status === 'unrecognized')) {
       setFilterTab('unrecognized');
     } else {
@@ -465,7 +506,7 @@ export function FinanceSmsDraftsModal({
     }
     // Initialize once per modal open so scanning/editing doesn't jump tabs unexpectedly.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen]);
+  }, [isOpen, initialInspectDraftId]);
 
   useEffect(() => {
     if (!isOpen || typeof window === 'undefined') return;
@@ -475,12 +516,16 @@ export function FinanceSmsDraftsModal({
           setInspectEntryId(null);
           return;
         }
+        if (inspectDraftId !== null) {
+          setInspectDraftId(null);
+          return;
+        }
         onClose();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, inspectEntryId, onClose]);
+  }, [isOpen, inspectEntryId, inspectDraftId, onClose]);
 
   const buildEffectiveDraftValues = (draft: FinanceSmsDraft): DraftEditState => {
     const finalType: DraftEditState['finalType'] =
@@ -799,6 +844,34 @@ export function FinanceSmsDraftsModal({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [drafts, accounts, categories, entries, postings, filterTab, editingDraftId, workingEdit]);
+
+  const draftVmById = useMemo(() => {
+    const presented = presentSmsDrafts({
+      drafts,
+      accounts,
+      categories,
+      entries: entries ?? [],
+      postings: postings ?? [],
+      parties,
+      debts,
+      allocations,
+      commitments,
+      commitmentSettlements,
+      smsDrafts: drafts,
+    });
+    return new Map(presented.map((vm) => [vm.draftId, vm]));
+  }, [
+    drafts,
+    accounts,
+    categories,
+    entries,
+    postings,
+    parties,
+    debts,
+    allocations,
+    commitments,
+    commitmentSettlements,
+  ]);
 
   const approvedResolutions = useMemo(() => {
     if (filterTab !== 'approved' || otherTabDrafts.length === 0) {
@@ -2282,19 +2355,33 @@ export function FinanceSmsDraftsModal({
     const isEditing = editingDraftId === primary.id;
     const dateIso = effective.occurrenceDate || resolveDefaultDraftOccurrenceDate(primary);
 
+    const primaryVm = draftVmById.get(primary.id);
+    const primaryHeadline =
+      effective.description.trim() || primaryVm?.title || `${srcName} → ${dstName}`;
+
     return (
       <DaywellCard
         key={`pair-${primary.id}-${counterpart.id}`}
         padding="md"
         radius="lg"
-        className="space-y-3"
+        className="space-y-3 border-l-4 border-l-[var(--dw-transfer)]"
       >
-        <div className="flex items-start justify-between gap-3">
+        <button
+          type="button"
+          onClick={() => setInspectDraftId(primary.id)}
+          aria-label={`Inspect ${primaryHeadline}`}
+          className="w-full text-left flex items-start justify-between gap-3 rounded-[var(--dw-radius-sm)] hover:bg-[var(--dw-surface-subtle)]/70 p-1 -m-1 transition-colors cursor-pointer"
+        >
           <div className="min-w-0 space-y-1.5">
             <div className="flex flex-wrap items-center gap-1.5">
               <DaywellStatusBadge
                 label={`${SMS_PROVIDER_LABELS[primary.provider]} → ${SMS_PROVIDER_LABELS[counterpart.provider]}`}
                 tone="transfer"
+                showIcon={false}
+              />
+              <DaywellStatusBadge
+                label="Pending · Not in balances"
+                tone="warning"
                 showIcon={false}
               />
               <DaywellStatusBadge
@@ -2314,12 +2401,12 @@ export function FinanceSmsDraftsModal({
                 Matched from 2 alerts within 48h
               </span>
               <span aria-hidden="true">·</span>
-              <span>{dateIso}</span>
+              <span>{formatDualDateLabel(dateIso)}</span>
             </div>
           </div>
 
           <div className="text-right shrink-0">
-            <div className="text-base font-bold font-mono tabular-nums text-[var(--dw-text-primary)]">
+            <div className="text-base font-bold font-mono tabular-nums text-[var(--dw-on-transfer-container)]">
               {formatBirr(effectivePrincipal)}
             </div>
             {feesCents > 0 && (
@@ -2328,7 +2415,7 @@ export function FinanceSmsDraftsModal({
               </div>
             )}
           </div>
-        </div>
+        </button>
 
         <div className="text-xs text-[var(--dw-text-secondary)]">
           Approving records <span className="font-semibold text-[var(--dw-text-primary)]">1 transfer</span> on your ledger. The matching incoming alert stays in Inbox until you confirm or ignore it.
@@ -2489,11 +2576,37 @@ export function FinanceSmsDraftsModal({
             : 'warning';
 
     const showConfirmDuplicate = confirmDuplicateDraftId === draft.id;
+    const draftVm = draftVmById.get(draft.id);
+    const rowTitle = draftVm?.title || values.description || buildConciseDraftHeadline(draft);
+    const rowCategoryLabel =
+      values.finalType !== 'transfer'
+        ? categories.find((c) => c.id === values.categoryId)?.name || draftVm?.categoryName
+        : undefined;
+    const rowCounterparty =
+      values.payee.trim() || draftVm?.counterpartyName || undefined;
+    const signedAmountLabel = draftVm
+      ? formatDraftSignedAmount(draftVm)
+      : effectivePrincipal > 0
+        ? formatBirr(effectivePrincipal)
+        : 'Notice';
+    const amountColorClass = draftVm
+      ? draftAmountToneClass(draftVm)
+      : 'text-[var(--dw-text-primary)]';
 
     return (
-      <DaywellCard key={draft.id} padding="md" radius="lg" className="space-y-3">
-        {/* Zone 1: Scannable Amount, Provider/Type, Severity, Headline & Account */}
-        <div className="flex items-start justify-between gap-3">
+      <DaywellCard
+        key={draft.id}
+        padding="md"
+        radius="lg"
+        className={`space-y-3 ${draftAccentBorderClass(draft.status)}`}
+      >
+        {/* Zone 1: Transaction-style Summary (clickable to open Draft Detail) */}
+        <button
+          type="button"
+          onClick={() => setInspectDraftId(draft.id)}
+          aria-label={`Inspect ${rowTitle}`}
+          className="w-full text-left flex items-start justify-between gap-3 rounded-[var(--dw-radius-sm)] hover:bg-[var(--dw-surface-subtle)]/70 p-1 -m-1 transition-colors cursor-pointer"
+        >
           <div className="min-w-0 space-y-1">
             <div className="flex flex-wrap items-center gap-1.5">
               <DaywellStatusBadge
@@ -2501,18 +2614,21 @@ export function FinanceSmsDraftsModal({
                 tone={typeTone}
                 showIcon={false}
               />
-              {draft.status === 'needs_review' ? (
+              <DaywellStatusBadge
+                label={draftVm?.lifecycleLabel ?? statusMeta.label}
+                tone={statusMeta.tone}
+                showIcon={draft.status === 'approved'}
+              />
+              {draft.status === 'needs_review' && (
                 <DaywellStatusBadge
                   label={sevMeta.label}
                   tone={sevMeta.tone}
                   showIcon={false}
                 />
-              ) : (
-                <DaywellStatusBadge label={statusMeta.label} tone={statusMeta.tone} />
               )}
             </div>
             <div className="text-sm font-semibold text-[var(--dw-text-primary)] truncate">
-              {values.description || buildConciseDraftHeadline(draft)}
+              {rowTitle}
             </div>
             <div className="text-xs text-[var(--dw-text-muted)] flex flex-wrap items-center gap-1.5">
               <span>
@@ -2520,8 +2636,20 @@ export function FinanceSmsDraftsModal({
                   ? `${resolvedAccountName} → ${resolvedDestName}`
                   : resolvedAccountName}
               </span>
+              {rowCategoryLabel && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span>{rowCategoryLabel}</span>
+                </>
+              )}
+              {rowCounterparty && rowCounterparty !== rowTitle && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span>{rowCounterparty}</span>
+                </>
+              )}
               <span aria-hidden="true">·</span>
-              <span>{values.occurrenceDate}</span>
+              <span>{formatDualDateLabel(values.occurrenceDate)}</span>
               {dateSource === 'import_fallback' && (
                 <span className="text-[var(--dw-text-secondary)]">(Estimated)</span>
               )}
@@ -2529,8 +2657,8 @@ export function FinanceSmsDraftsModal({
           </div>
 
           <div className="text-right shrink-0">
-            <div className="text-base font-bold font-mono tabular-nums text-[var(--dw-text-primary)]">
-              {effectivePrincipal > 0 ? formatBirr(effectivePrincipal) : 'Notice'}
+            <div className={`text-base font-bold font-mono tabular-nums ${amountColorClass}`}>
+              {signedAmountLabel}
             </div>
             {feesCents > 0 && (
               <div className="text-[11px] font-mono tabular-nums text-[var(--dw-text-muted)]">
@@ -2538,7 +2666,7 @@ export function FinanceSmsDraftsModal({
               </div>
             )}
           </div>
-        </div>
+        </button>
 
         {/* Zone 2: Clear Severity Guidance & Collapsed Technical Details */}
         {issueSummary.warnings.length > 0 &&
@@ -2806,6 +2934,375 @@ export function FinanceSmsDraftsModal({
           );
         })()}
       </DaywellCard>
+    );
+  };
+
+  const renderDraftDetailModal = () => {
+    if (inspectDraftId === null) return null;
+    const draft = drafts.find((d) => d.id === inspectDraftId);
+    const vm = draftVmById.get(inspectDraftId);
+
+    if (!draft || !vm) {
+      return (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="sms-draft-detail-title"
+          className="fixed inset-0 z-[55] bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
+        >
+          <div className="bg-[var(--dw-elevated)] border border-[var(--dw-border)] rounded-[var(--dw-radius-xl)] max-w-lg w-full p-5 space-y-4 shadow-2xl">
+            <div className="flex items-center justify-between gap-2">
+              <h3 id="sms-draft-detail-title" className="dw-type-title text-[var(--dw-text-primary)]">
+                SMS Draft Detail
+              </h3>
+              <DaywellIconButton
+                label="Back to SMS Drafts"
+                icon={<X className="w-4 h-4" />}
+                onClick={() => setInspectDraftId(null)}
+              />
+            </div>
+            <DaywellStatusBanner
+              tone="warning"
+              message="Draft unavailable — This SMS draft is no longer available."
+            />
+            <div className="flex justify-end">
+              <DaywellButton
+                label="Back to SMS Drafts"
+                variant="primary"
+                size="compact"
+                onClick={() => setInspectDraftId(null)}
+              />
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    const values = getEffectiveValuesForDraft(draft);
+    const issueSummary = classifySmsDraftReviewIssues({
+      draft,
+      allDrafts: drafts,
+      selectedType: values.finalType || 'unknown',
+      selectedAccountId: values.accountId,
+      selectedDestinationAccountId: values.destinationAccountId,
+      accounts,
+      entries,
+      postings,
+    });
+    const hasBlockingIssue =
+      !issueSummary.canQuickApprove ||
+      issueSummary.isMatchedApprovedTransferCounterpart ||
+      !values.finalType ||
+      !values.accountId ||
+      (values.finalType === 'transfer' &&
+        (!values.destinationAccountId || values.destinationAccountId === values.accountId));
+    const isEditing = editingDraftId === draft.id;
+    const draftErr = errorByDraftId[draft.id];
+    const statusMeta = statusBadgeMeta(draft.status);
+    const signedAmount = formatDraftSignedAmount(vm);
+    const approvedPortions = vm.approvedResolution?.portions ?? [];
+
+    return (
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="sms-draft-detail-title"
+        className="fixed inset-0 z-[55] bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
+      >
+        <div className="bg-[var(--dw-elevated)] border border-[var(--dw-border)] rounded-[var(--dw-radius-xl)] max-w-xl w-full max-h-[90vh] flex flex-col shadow-2xl overflow-hidden">
+          <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-[var(--dw-divider)] bg-[var(--dw-card)]">
+            <div className="min-w-0">
+              <h3 id="sms-draft-detail-title" className="dw-type-title text-[var(--dw-text-primary)] truncate">
+                SMS Draft Detail
+              </h3>
+              <p className="text-[11px] text-[var(--dw-text-muted)] truncate">
+                {vm.providerDisplayName} · {vm.typeLabel}
+              </p>
+            </div>
+            <DaywellIconButton
+              label="Back to SMS Drafts"
+              icon={<X className="w-4 h-4" />}
+              onClick={() => setInspectDraftId(null)}
+            />
+          </div>
+
+          <div className="flex-1 overflow-y-auto p-4 space-y-4">
+            {draft.status !== 'approved' && (
+              <DaywellStatusBanner
+                tone={draft.status === 'dismissed' ? 'info' : 'warning'}
+                message={`${vm.lifecycleLabel} — Balances update only after approval.`}
+              />
+            )}
+
+            <DaywellCard padding="md" radius="lg" className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <DaywellStatusBadge
+                    label={vm.lifecycleLabel}
+                    tone={statusMeta.tone}
+                    showIcon={draft.status === 'approved'}
+                  />
+                  <DaywellStatusBadge
+                    label={`${vm.providerDisplayName} · ${vm.typeLabel}`}
+                    tone="info"
+                    showIcon={false}
+                  />
+                </div>
+                <span className="text-[11px] text-[var(--dw-text-muted)]">
+                  {draftDirectionHeadline(vm)}
+                </span>
+              </div>
+
+              <div className="flex items-start justify-between gap-3 pt-1">
+                <div className="min-w-0">
+                  <div className="text-base font-bold text-[var(--dw-text-primary)]">
+                    {vm.title}
+                  </div>
+                  <div className="text-xs text-[var(--dw-text-muted)] mt-0.5">
+                    {formatDualDateLabel(vm.occurrenceDate)}
+                    {vm.isDateEstimated ? ' · Estimated' : ''}
+                  </div>
+                </div>
+                <div className="text-right shrink-0">
+                  <div className={`text-lg font-bold font-mono tabular-nums ${draftAmountToneClass(vm)}`}>
+                    {signedAmount}
+                  </div>
+                  {vm.feeCents > 0 && (
+                    <div className="text-[11px] font-mono tabular-nums text-[var(--dw-text-muted)]">
+                      + {formatBirr(vm.feeCents)} fee · Total {formatBirr(vm.totalOutflowCents)}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </DaywellCard>
+
+            {issueSummary.warnings.length > 0 &&
+              (draft.status === 'needs_review' || draft.status === 'unrecognized') && (
+                <DaywellStatusBanner
+                  tone={issueSummary.severity === 'info' ? 'info' : 'warning'}
+                  message={issueSummary.warnings.join(' ')}
+                />
+              )}
+
+            {draftErr && (
+              <DaywellStatusBanner
+                tone="error"
+                message={draftErr}
+                onDismiss={() =>
+                  setErrorByDraftId((prev) => {
+                    const next = { ...prev };
+                    delete next[draft.id];
+                    return next;
+                  })
+                }
+              />
+            )}
+
+            <DaywellCard padding="md" radius="lg" className="space-y-2 text-xs">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--dw-text-muted)]">
+                Transaction information
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div>
+                  <div className="text-[var(--dw-text-muted)]">Date</div>
+                  <div className="font-medium text-[var(--dw-text-primary)]">
+                    {formatDualDateLabel(vm.occurrenceDate)}
+                    {vm.isDateEstimated ? ' (Estimated)' : ''}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[var(--dw-text-muted)]">Account</div>
+                  <div className="font-medium text-[var(--dw-text-primary)]">
+                    {vm.accountsDisplayLabel || 'Select account'}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[var(--dw-text-muted)]">Category</div>
+                  <div className="font-medium text-[var(--dw-text-primary)]">
+                    {vm.categoryName ||
+                      (vm.suggestedType === 'transfer' ? 'Internal transfer' : 'Not categorized')}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[var(--dw-text-muted)]">Counterparty / Payee</div>
+                  <div className="font-medium text-[var(--dw-text-primary)]">
+                    {vm.counterpartyName || 'Not specified'}
+                  </div>
+                </div>
+                <div className="sm:col-span-2">
+                  <div className="text-[var(--dw-text-muted)]">Description</div>
+                  <div className="font-medium text-[var(--dw-text-primary)]">
+                    {vm.description}
+                  </div>
+                </div>
+                {vm.feeCents > 0 && (
+                  <div>
+                    <div className="text-[var(--dw-text-muted)]">Fee</div>
+                    <div className="font-mono font-medium text-[var(--dw-text-primary)]">
+                      {formatBirr(vm.feeCents)}
+                      {vm.feeCategoryName ? ` (${vm.feeCategoryName})` : ''}
+                    </div>
+                  </div>
+                )}
+                {vm.reportedBalanceCents !== undefined && (
+                  <div>
+                    <div className="text-[var(--dw-text-muted)]">Reported SMS balance</div>
+                    <div className="font-mono font-medium text-[var(--dw-text-primary)]">
+                      {formatBirr(vm.reportedBalanceCents)}
+                    </div>
+                  </div>
+                )}
+                <div>
+                  <div className="text-[var(--dw-text-muted)]">Status</div>
+                  <div className="font-medium text-[var(--dw-text-primary)]">
+                    {vm.lifecycleLabel}
+                  </div>
+                </div>
+              </div>
+            </DaywellCard>
+
+            <details className="rounded-[var(--dw-radius-md)] border border-[var(--dw-border)] bg-[var(--dw-surface-subtle)] p-3 text-xs">
+              <summary className="cursor-pointer font-semibold text-[var(--dw-text-secondary)] hover:text-[var(--dw-text-primary)] select-none">
+                Original SMS context
+              </summary>
+              <div className="pt-2.5 space-y-2 text-[11px] text-[var(--dw-text-secondary)]">
+                {vm.transactionReference && (
+                  <div>Reference: {vm.transactionReference}</div>
+                )}
+                {vm.receiptUrl && (
+                  <div className="truncate">Receipt URL: {vm.receiptUrl}</div>
+                )}
+                {vm.parseNotes && <div>Notes: {vm.parseNotes}</div>}
+                <pre className="p-2.5 rounded-[var(--dw-radius-sm)] bg-[var(--dw-card)] border border-[var(--dw-border)] whitespace-pre-wrap break-words font-mono text-[var(--dw-text-primary)]">
+                  {vm.rawSmsText}
+                </pre>
+              </div>
+            </details>
+
+            {draft.status === 'approved' && (
+              <DaywellCard padding="md" radius="lg" className="space-y-2">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--dw-text-muted)]">
+                  Posted Ledger Transaction{approvedPortions.length > 1 ? 's' : ''}
+                </div>
+                {approvedPortions.length === 0 ? (
+                  <div className="text-xs text-[var(--dw-text-muted)]">
+                    Transaction unavailable — Linked ledger entry is no longer available.
+                  </div>
+                ) : (
+                  <div className="space-y-1.5">
+                    {approvedPortions.map((portion) =>
+                      !portion.available || !portion.vm || !portion.resolvedEntryId ? (
+                        <div
+                          key={`detail-portion-unavail-${portion.portionIndex}`}
+                          className="p-2.5 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-surface-subtle)] text-xs text-[var(--dw-text-muted)]"
+                        >
+                          Transaction unavailable — Linked entry was removed or unavailable.
+                        </div>
+                      ) : (
+                        <div
+                          key={`detail-portion-${portion.portionIndex}-${portion.resolvedEntryId}`}
+                          className="p-2.5 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-surface-subtle)] flex items-center justify-between gap-2"
+                        >
+                          <div className="min-w-0">
+                            <div className="text-xs font-semibold text-[var(--dw-text-primary)] truncate">
+                              {portion.vm.title}
+                            </div>
+                            <div className="text-[11px] text-[var(--dw-text-muted)] truncate">
+                              {formatDualDateLabel(portion.vm.occurrenceDate)}
+                              {portion.wasCorrected ? ' · Edited' : ''}
+                            </div>
+                          </div>
+                          <DaywellButton
+                            label="Open Transaction"
+                            variant="primary"
+                            size="compact"
+                            onClick={() => setInspectEntryId(portion.resolvedEntryId)}
+                          />
+                        </div>
+                      )
+                    )}
+                  </div>
+                )}
+              </DaywellCard>
+            )}
+
+            {isEditing && renderInlineEditor(draft)}
+          </div>
+
+          {!isEditing && (
+            <div className="px-4 py-3 border-t border-[var(--dw-divider)] bg-[var(--dw-card)] flex flex-wrap items-center justify-between gap-2">
+              <DaywellButton
+                label="Back to SMS Drafts"
+                variant="text"
+                size="compact"
+                onClick={() => setInspectDraftId(null)}
+              />
+
+              <div className="flex flex-wrap items-center gap-2">
+                {draft.status === 'needs_review' && !draft.isNonLedgerNotice && (
+                  <>
+                    <DaywellButton
+                      label="Edit"
+                      variant="outlined"
+                      size="compact"
+                      leadingIcon={<Edit3 className="w-3.5 h-3.5" />}
+                      onClick={() => openEditorForDraft(draft)}
+                    />
+                    <DaywellButton
+                      label="Ignore"
+                      variant="outlined"
+                      size="compact"
+                      onClick={() => {
+                        handleIgnoreDraft(draft);
+                        setInspectDraftId(null);
+                      }}
+                    />
+                    <DaywellButton
+                      label="Approve"
+                      variant="primary"
+                      size="compact"
+                      disabled={hasBlockingIssue}
+                      leadingIcon={<Check className="w-3.5 h-3.5" />}
+                      onClick={() => executeApprove(draft, values)}
+                    />
+                  </>
+                )}
+
+                {draft.status === 'unrecognized' && (
+                  <DaywellButton
+                    label="Ignore Notice"
+                    variant="outlined"
+                    size="compact"
+                    onClick={() => {
+                      handleIgnoreDraft(draft);
+                      setInspectDraftId(null);
+                    }}
+                  />
+                )}
+
+                {draft.status === 'dismissed' && onRestoreDraft && (
+                  <DaywellButton
+                    label="Restore to Inbox"
+                    variant="primary"
+                    size="compact"
+                    leadingIcon={<RotateCcw className="w-3.5 h-3.5" />}
+                    onClick={() => handleRestoreDraft(draft.id)}
+                  />
+                )}
+
+                {draft.status === 'approved' && vm.resolvedEntryId && (
+                  <DaywellButton
+                    label="Open Transaction"
+                    variant="primary"
+                    size="compact"
+                    onClick={() => setInspectEntryId(vm.resolvedEntryId ?? null)}
+                  />
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
     );
   };
 
@@ -3079,6 +3576,8 @@ export function FinanceSmsDraftsModal({
           )}
         </div>
       </div>
+
+      {inspectDraftId !== null && renderDraftDetailModal()}
 
       {inspectEntryId !== null && (
         <FinanceTransactionDetailModal

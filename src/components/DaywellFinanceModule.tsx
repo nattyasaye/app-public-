@@ -304,6 +304,7 @@ export function DaywellFinanceModule({
     FinanceSmsService.loadDrafts({ accounts, categories })
   );
   const [smsDraftsOpen, setSmsDraftsOpen] = useState(false);
+  const [inspectSmsDraftId, setInspectSmsDraftId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!smsDraftsOpen) return;
@@ -2930,7 +2931,14 @@ export function DaywellFinanceModule({
           onRequestConfirm={requestConfirm}
           dailyRhythmRecord={dailyRhythmTodayRecord}
           pendingSmsDraftCount={pendingSmsDraftCount}
-          onOpenSmsDrafts={() => setSmsDraftsOpen(true)}
+          onOpenSmsDrafts={() => {
+            setInspectSmsDraftId(null);
+            setSmsDraftsOpen(true);
+          }}
+          onInspectSmsDraft={(draftId) => {
+            setInspectSmsDraftId(draftId);
+            setSmsDraftsOpen(true);
+          }}
           requestedShowVoidedNonce={requestedTab?.showVoidedNonce}
           onConfirmFinanceClose={() => {
             const res = dailyRhythmWorkflowService.confirmFinanceClose({
@@ -3107,7 +3115,11 @@ export function DaywellFinanceModule({
         commitments={commitments}
         commitmentSettlements={commitmentSettlements}
         simpleTransactions={simpleTransactions}
-        onClose={() => setSmsDraftsOpen(false)}
+        initialInspectDraftId={inspectSmsDraftId}
+        onClose={() => {
+          setSmsDraftsOpen(false);
+          setInspectSmsDraftId(null);
+        }}
         onCreateParty={handleCreateParty}
         onOpenComposer={openComposer}
         onVoidEntry={handleVoidEntry}

@@ -31,6 +31,8 @@ class FinanceWorkspaceContentHost extends StatelessWidget {
   final DailyRhythmController? dailyRhythmController;
   final int? requestedShowVoidedNonce;
   final ({String entryId, int nonce})? requestedTransactionInspect;
+  final ({String draftId, int nonce})? requestedSmsDraftInspect;
+  final void Function(String draftId)? onInspectSmsDraft;
 
   /// Optional legacy callback invoked by [FinanceOverviewTab.onOpenPlan] when
   /// the caller needs to preserve the existing pushed Planning route during
@@ -68,6 +70,8 @@ class FinanceWorkspaceContentHost extends StatelessWidget {
     this.dailyRhythmController,
     this.requestedShowVoidedNonce,
     this.requestedTransactionInspect,
+    this.requestedSmsDraftInspect,
+    this.onInspectSmsDraft,
     this.onOpenLegacyPlan,
     this.showPeopleErrorBanner = true,
     this.onRegisterPeopleBackHandler,
@@ -114,12 +118,14 @@ class FinanceWorkspaceContentHost extends StatelessWidget {
           viewMode: FinanceTransactionsViewMode.all,
           onOpenSmsDrafts: () =>
               onSelectDestination(FinanceDestination.smsDrafts),
+          onInspectSmsDraft: onInspectSmsDraft,
           onOpenPeopleBalances: _handleOpenPeopleBalances,
         ),
       FinanceDestination.smsDrafts => FinanceSmsDraftsSheet(
           key: key,
           controller: controller,
           presentationMode: FinanceSmsDraftsPresentationMode.embedded,
+          initialInspectDraftId: requestedSmsDraftInspect?.draftId,
           onOpenPeopleBalances: _handleOpenPeopleBalances,
         ),
       FinanceDestination.accounts => FinanceAccountsTab(

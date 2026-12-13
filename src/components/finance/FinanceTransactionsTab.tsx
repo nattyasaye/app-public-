@@ -28,7 +28,10 @@ import {
 import { inspectDailyRhythmFinanceDay } from '../../domain/dailyRhythmWorkflows';
 import { FinanceSmsDraft } from '../../domain/financeSms';
 import {
+  formatDraftSignedAmount,
+  presentSmsDrafts,
   presentUnifiedTransactions,
+  UnifiedSmsDraftViewModel,
   UnifiedTransactionViewModel,
 } from '../../domain/unifiedTransactionPresenter';
 import {
@@ -103,6 +106,7 @@ export interface FinanceTransactionsTabProps {
   onConfirmFinanceClose?: () => void;
   pendingSmsDraftCount?: number;
   onOpenSmsDrafts?: () => void;
+  onInspectSmsDraft?: (draftId: string) => void;
   requestedShowVoidedNonce?: number;
   initialInspectEntryId?: string;
   requestedInspectEntry?: { entryId: string; nonce: number } | null;
@@ -189,6 +193,7 @@ export function FinanceTransactionsTab({
   onConfirmFinanceClose,
   pendingSmsDraftCount = 0,
   onOpenSmsDrafts,
+  onInspectSmsDraft,
   requestedShowVoidedNonce,
   initialInspectEntryId,
   requestedInspectEntry,
@@ -211,6 +216,7 @@ export function FinanceTransactionsTab({
   }, [requestedShowVoidedNonce]);
 
   const [showLegacyEntries, setShowLegacyEntries] = useState(false);
+  const [showPendingSmsReview, setShowPendingSmsReview] = useState(false);
   const [inspectEntryId, setInspectEntryId] = useState<string | null>(
     requestedInspectEntry?.entryId ?? initialInspectEntryId ?? null
   );
@@ -271,6 +277,37 @@ export function FinanceTransactionsTab({
   );
 
 
+
+  const pendingSmsDraftVms = useMemo(() => {
+    const pending = smsDrafts.filter(
+      (d) => d.status === 'needs_review' && !d.isNonLedgerNotice
+    );
+    if (pending.length === 0) return [];
+    return presentSmsDrafts({
+      drafts: pending,
+      accounts,
+      categories,
+      entries,
+      postings,
+      parties,
+      debts,
+      allocations,
+      commitments,
+      commitmentSettlements,
+      smsDrafts,
+    });
+  }, [
+    smsDrafts,
+    accounts,
+    categories,
+    entries,
+    postings,
+    parties,
+    debts,
+    allocations,
+    commitments,
+    commitmentSettlements,
+  ]);
 
   const financeDaySummary = useMemo(
     () => inspectDailyRhythmFinanceDay({ entries }),
@@ -547,6 +584,124 @@ export function FinanceTransactionsTab({
           </div>
         )}
       </DaywellCard>
+
+      {/* Collapsible Pending SMS Review (Separate from Posted ETB Ledger) */}
+      {pendingSmsDraftVms.length > 0 && (
+        <DaywellCard
+          padding="md"
+          radius="lg"
+          className="space-y-3 border-l-4 border-l-[var(--dw-info)]"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => setShowPendingSmsReview((v) => !v)}
+              aria-expanded={showPendingSmsReview}
+              className="min-h-[44px] flex-1 flex items-center justify-between gap-2 text-left cursor-pointer"
+            >
+              <div>
+                <h3 className="text-sm font-semibold text-[var(--dw-text-primary)]">
+                  Pending SMS Review ({pendingSmsDraftVms.length})
+                </h3>
+                <p className="text-xs text-[var(--dw-text-muted)]">
+                  Not in ledger balances · Review before posting
+                </p>
+              </div>
+              <span className="shrink-0 text-[var(--dw-text-muted)]">
+                {showPendingSmsReview ? (
+                  <ChevronDown className="w-4 h-4" />
+                ) : (
+                  <ChevronRight className="w-4 h-4" />
+                )}
+              </span>
+            </button>
+          </div>
+
+          {showPendingSmsReview && (
+            <div className="divide-y divide-[var(--dw-divider)] border-t border-[var(--dw-divider)]">
+              {pendingSmsDraftVms.map((vm: UnifiedSmsDraftViewModel) => {
+                const amtTone =
+                  vm.direction === 'inflow'
+                    ? 'text-[var(--dw-on-income-container)]'
+                    : vm.direction === 'outflow'
+                      ? 'text-[var(--dw-on-expense-container)]'
+                      : vm.direction === 'internal_transfer'
+                        ? 'text-[var(--dw-on-transfer-container)]'
+                        : 'text-[var(--dw-text-secondary)]';
+                const openDraft = () => {
+                  if (onInspectSmsDraft) {
+                    onInspectSmsDraft(vm.draftId);
+                  } else {
+                    onOpenSmsDrafts?.();
+                  }
+                };
+                return (
+                  <div
+                    key={vm.draftId}
+                    onClick={openDraft}
+                    role="button"
+                    tabIndex={0}
+                    aria-label={`Inspect pending draft ${vm.title}`}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        openDraft();
+                      }
+                    }}
+                    className="min-h-[44px] py-3 px-2 flex items-center justify-between gap-3 cursor-pointer hover:bg-[var(--dw-surface-subtle)] rounded-[var(--dw-radius-sm)] transition-colors"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-sm font-semibold text-[var(--dw-text-primary)] truncate">
+                        {vm.title}
+                      </div>
+                      <div className="text-xs text-[var(--dw-text-muted)] flex flex-wrap items-center gap-1.5 mt-0.5">
+                        <span>{formatDualDateLabel(vm.occurrenceDate)}</span>
+                        {vm.accountsDisplayLabel && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span>{vm.accountsDisplayLabel}</span>
+                          </>
+                        )}
+                        {vm.categoryName && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span>{vm.categoryName}</span>
+                          </>
+                        )}
+                        <DaywellStatusBadge
+                          tone="warning"
+                          showIcon={false}
+                          label={vm.lifecycleLabel}
+                        />
+                      </div>
+                    </div>
+                    <div className="shrink-0 text-right">
+                      <div className={`text-sm font-bold font-mono tabular-nums ${amtTone}`}>
+                        {formatDraftSignedAmount(vm)}
+                      </div>
+                      <div className="text-[11px] text-[var(--dw-text-muted)]">
+                        {vm.providerDisplayName} · {vm.typeLabel}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+
+              {onOpenSmsDrafts && (
+                <div className="pt-2.5 flex justify-end">
+                  <DaywellButton
+                    label="Open SMS Drafts"
+                    variant="outlined"
+                    size="compact"
+                    leadingIcon={<MessageSquareText className="w-3.5 h-3.5" />}
+                    onClick={onOpenSmsDrafts}
+                  />
+                </div>
+              )}
+            </div>
+          )}
+        </DaywellCard>
+      )}
 
       {/* Transactions List (ETB) */}
       <DaywellCard

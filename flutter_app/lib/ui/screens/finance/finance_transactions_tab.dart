@@ -9,6 +9,7 @@ import '../../../core/shared_foundation.dart';
 import '../../../core/theme/daywell_theme.dart';
 import '../../../domain/daily_rhythm/daily_rhythm_workflows.dart';
 import '../../../domain/finance/finance_models.dart';
+import '../../../domain/finance/finance_sms_models.dart';
 import '../../../domain/finance/unified_transaction_presenter.dart';
 import '../../widgets/daily_rhythm_workflow_widgets.dart';
 import '../../widgets/finance/finance_shared_widgets.dart';
@@ -42,6 +43,7 @@ class FinanceTransactionsTab extends StatefulWidget {
   final FinanceTransactionsViewMode viewMode;
   final bool isolateFilterState;
   final VoidCallback? onOpenSmsDrafts;
+  final void Function(String draftId)? onInspectSmsDraft;
   final void Function({String? partyId, String? debtId})? onOpenPeopleBalances;
 
   const FinanceTransactionsTab({
@@ -53,6 +55,7 @@ class FinanceTransactionsTab extends StatefulWidget {
     this.viewMode = FinanceTransactionsViewMode.all,
     this.isolateFilterState = false,
     this.onOpenSmsDrafts,
+    this.onInspectSmsDraft,
     this.onOpenPeopleBalances,
   });
 
@@ -64,6 +67,7 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
   final TextEditingController _searchCtrl = TextEditingController();
   bool _showVoided = false;
   bool _showLegacyEntries = false;
+  bool _showPendingSmsReview = false;
   bool _showMoreFilters = false;
   int? _lastHandledInspectNonce;
   bool _isDetailSheetOpen = false;
@@ -116,6 +120,20 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
       FinanceSmsDraftsSheet.show(
         context,
         controller: widget.controller,
+        onOpenPeopleBalances: widget.onOpenPeopleBalances,
+      );
+    }
+  }
+
+  void _inspectSmsDraft(BuildContext context, String draftId) {
+    if (widget.onInspectSmsDraft != null) {
+      widget.onInspectSmsDraft!(draftId);
+    } else {
+      FinanceSmsDraftsSheet.show(
+        context,
+        controller: widget.controller,
+        initialInspectDraftId: draftId,
+        onOpenPeopleBalances: widget.onOpenPeopleBalances,
       );
     }
   }
@@ -317,6 +335,30 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
     final isAllMode = widget.viewMode == FinanceTransactionsViewMode.all;
     final isLegacyMode =
         widget.viewMode == FinanceTransactionsViewMode.legacyOnly;
+    final pendingSmsDrafts = isAllMode
+        ? state.smsDrafts
+            .where(
+              (d) =>
+                  d.status == SmsDraftStatus.needsReview &&
+                  !d.isNonLedgerNotice,
+            )
+            .toList(growable: false)
+        : const <FinanceSmsDraftModel>[];
+    final pendingSmsDraftVms = pendingSmsDrafts.isEmpty
+        ? const <UnifiedSmsDraftViewModel>[]
+        : UnifiedTransactionPresenter.presentSmsDrafts(
+            drafts: pendingSmsDrafts,
+            accounts: state.accounts,
+            entries: state.journalEntries,
+            postings: state.postings,
+            categories: state.categories,
+            parties: state.parties,
+            debts: state.debts,
+            allocations: state.settlementAllocations,
+            commitments: state.commitments,
+            commitmentSettlements: state.commitmentSettlements,
+            smsDrafts: state.smsDrafts,
+          );
     final primaryFiltered = isLegacyMode ? legacyFiltered : etbFiltered;
     final activeLimit = _activeTxDisplayLimit;
     final visibleCount = activeLimit < primaryFiltered.length
@@ -401,6 +443,7 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
           child: _buildTransactionsBody(
             context,
             pendingSmsDraftCount: state.pendingSmsDraftCount,
+            pendingSmsDraftVms: pendingSmsDraftVms,
             filtered: primaryFiltered,
             legacyFiltered: legacyFiltered,
             visibleVms: visibleVms,
@@ -458,6 +501,7 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
   Widget _buildTransactionsBody(
     BuildContext context, {
     required int pendingSmsDraftCount,
+    required List<UnifiedSmsDraftViewModel> pendingSmsDraftVms,
     required List<UnifiedTransactionViewModel> filtered,
     required List<UnifiedTransactionViewModel> legacyFiltered,
     required List<UnifiedTransactionViewModel> visibleVms,
@@ -469,6 +513,7 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
     final hasCloseCard = isAllMode && widget.dailyRhythmController != null;
     final hasActiveFilters = _isAnyActiveFilter || (isAllMode && _showVoided);
     final hasLegacySection = !isLegacyMode && legacyFiltered.isNotEmpty;
+    final hasPendingSmsReview = isAllMode && pendingSmsDraftVms.isNotEmpty;
 
     if (visibleVms.isEmpty && !hasLegacySection) {
       final emptyState = switch (widget.viewMode) {
@@ -508,13 +553,21 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
             onActionPressed: hasActiveFilters ? _clearFilters : null,
           ),
       };
-      if (!hasCloseCard && pendingSmsDraftCount == 0) return emptyState;
+      if (!hasCloseCard && !hasPendingSmsReview && pendingSmsDraftCount == 0) {
+        return emptyState;
+      }
       return SingleChildScrollView(
         padding: const EdgeInsets.all(SharedDesignTokens.spacingMd),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (pendingSmsDraftCount > 0) ...[
+            if (hasPendingSmsReview) ...[
+              _buildPendingSmsReviewCard(
+                context,
+                pendingSmsDraftVms: pendingSmsDraftVms,
+              ),
+              const SizedBox(height: SharedDesignTokens.spacingSm),
+            ] else if (pendingSmsDraftCount > 0) ...[
               DaywellStatusBanner(
                 tone: DaywellStatusTone.info,
                 title: '$pendingSmsDraftCount SMS draft(s) awaiting review',
@@ -538,7 +591,13 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
     return ListView(
       padding: const EdgeInsets.all(SharedDesignTokens.spacingMd),
       children: [
-        if (pendingSmsDraftCount > 0) ...[
+        if (hasPendingSmsReview) ...[
+          _buildPendingSmsReviewCard(
+            context,
+            pendingSmsDraftVms: pendingSmsDraftVms,
+          ),
+          const SizedBox(height: SharedDesignTokens.spacingSm),
+        ] else if (pendingSmsDraftCount > 0) ...[
           DaywellStatusBanner(
             tone: DaywellStatusTone.info,
             title: '$pendingSmsDraftCount SMS draft(s) awaiting review',
@@ -593,6 +652,151 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
           ),
         ],
       ],
+    );
+  }
+
+  Color _pendingSmsAmountColor(
+    DaywellSemanticColors semantic,
+    UnifiedSmsDraftViewModel vm,
+  ) {
+    return switch (vm.direction) {
+      UnifiedFinancialDirection.inflow => semantic.income,
+      UnifiedFinancialDirection.outflow => semantic.expense,
+      UnifiedFinancialDirection.internalTransfer => semantic.transfer,
+      UnifiedFinancialDirection.nonCash => semantic.textPrimary,
+    };
+  }
+
+  Widget _buildPendingSmsReviewCard(
+    BuildContext context, {
+    required List<UnifiedSmsDraftViewModel> pendingSmsDraftVms,
+  }) {
+    final semantic = context.daywellColors;
+    final textTheme = Theme.of(context).textTheme;
+    return FinanceCollapsibleCard(
+      title: 'Pending SMS Review (${pendingSmsDraftVms.length})',
+      subtitle: 'Not in ledger balances · Review before posting',
+      badge: const DaywellStatusBadge(
+        label: 'Pending',
+        tone: DaywellStatusTone.warning,
+        showIcon: false,
+      ),
+      isExpanded: _showPendingSmsReview,
+      onToggle: () =>
+          setState(() => _showPendingSmsReview = !_showPendingSmsReview),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final vm in pendingSmsDraftVms) ...[
+            Builder(
+              builder: (context) {
+                final amountText =
+                    UnifiedTransactionPresenter.formatDraftSignedAmount(vm);
+                final amountColor = _pendingSmsAmountColor(semantic, vm);
+                final dateObj =
+                    SharedDateFormatter.tryParseFlexibleToCalendarDate(
+                  vm.occurrenceDate,
+                );
+                final dateText = dateObj != null
+                    ? SharedDateFormatter.formatDual(dateObj, useAmharic: false)
+                    : vm.occurrenceDate;
+                final subtitleParts = <String>[
+                  if (vm.categoryName != null) vm.categoryName!,
+                  if (vm.accountsDisplayLabel != null) vm.accountsDisplayLabel!,
+                  if (vm.counterpartyName != null &&
+                      vm.counterpartyName != vm.title)
+                    vm.counterpartyName!,
+                ];
+                return Semantics(
+                  button: true,
+                  label: '${vm.title}, $amountText, ${vm.lifecycleLabel}',
+                  child: DaywellCard(
+                    borderColor: semantic.warning.withValues(alpha: 0.45),
+                    onTap: () => _inspectSmsDraft(context, vm.draftId),
+                    padding: const EdgeInsets.all(
+                      SharedDesignTokens.spacingCompact,
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    vm.title,
+                                    style: textTheme.titleSmall?.copyWith(
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                  if (subtitleParts.isNotEmpty) ...[
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      subtitleParts.join(' · '),
+                                      style: textTheme.bodySmall?.copyWith(
+                                        color: semantic.textSecondary,
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: SharedDesignTokens.spacingSm),
+                            FinanceAmountText(
+                              text: amountText,
+                              color: amountColor,
+                              isProminent: true,
+                              textAlign: TextAlign.end,
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: SharedDesignTokens.spacingXs),
+                        Wrap(
+                          spacing: SharedDesignTokens.spacingSm,
+                          runSpacing: SharedDesignTokens.spacingXs,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            Text(
+                              dateText,
+                              style: textTheme.labelSmall?.copyWith(
+                                color: semantic.textMuted,
+                              ),
+                            ),
+                            DaywellStatusBadge(
+                              label:
+                                  '${vm.providerDisplayName} · ${vm.typeLabel}',
+                              tone: DaywellStatusTone.info,
+                              showIcon: false,
+                            ),
+                            DaywellStatusBadge(
+                              label: vm.lifecycleLabel,
+                              tone: DaywellStatusTone.warning,
+                              showIcon: false,
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+            const SizedBox(height: SharedDesignTokens.spacingSm),
+          ],
+          Align(
+            alignment: Alignment.centerRight,
+            child: DaywellButton(
+              label: 'Open SMS Drafts',
+              variant: DaywellButtonVariant.outlined,
+              size: DaywellButtonSize.compact,
+              onPressed: () => _openSmsDrafts(context),
+            ),
+          ),
+        ],
+      ),
     );
   }
 

@@ -1,6 +1,7 @@
 import 'double_entry_engine.dart';
 import 'finance_models.dart';
 import 'finance_sms_models.dart';
+import 'finance_sms_parsers.dart';
 
 /// Daywell Finance — Stage 2B: Unified Transaction Presenter (Flutter Domain)
 ///
@@ -220,6 +221,7 @@ class UnifiedSplitPortionSummary {
 enum UnifiedManualSplitAllocationKind { personalExpense, receivable }
 
 class UnifiedManualSplitPortionInspection {
+  final String parentEntryId;
   final int portionIndex;
   final int portionNumber;
   final int totalPortions;
@@ -227,13 +229,17 @@ class UnifiedManualSplitPortionInspection {
   final String allocationTypeLabel;
   final String title;
   final int portionAmountCents;
+  final String? categoryId;
   final String? categoryName;
+  final String? partyId;
   final String? personDisplayLabel;
   final bool isUnassignedReceivable;
+  final String? debtId;
   final DebtStatus? debtStatus;
   final int? debtPrincipalCents;
   final int? debtOutstandingCents;
   final String? debtDueDate;
+  final bool canOpenInPeopleBalances;
   final String? description;
   final String parentTitle;
   final String? parentDescription;
@@ -252,8 +258,10 @@ class UnifiedManualSplitPortionInspection {
   final bool isLegacyReadOnly;
   final bool isReadOnly;
   final bool hasSeparateLedgerEntry;
+  final List<UnifiedSplitPortionSummary> siblingPortions;
 
   const UnifiedManualSplitPortionInspection({
+    required this.parentEntryId,
     required this.portionIndex,
     required this.portionNumber,
     required this.totalPortions,
@@ -261,13 +269,17 @@ class UnifiedManualSplitPortionInspection {
     required this.allocationTypeLabel,
     required this.title,
     required this.portionAmountCents,
+    this.categoryId,
     this.categoryName,
+    this.partyId,
     this.personDisplayLabel,
     required this.isUnassignedReceivable,
+    this.debtId,
     this.debtStatus,
     this.debtPrincipalCents,
     this.debtOutstandingCents,
     this.debtDueDate,
+    this.canOpenInPeopleBalances = false,
     this.description,
     required this.parentTitle,
     this.parentDescription,
@@ -286,6 +298,81 @@ class UnifiedManualSplitPortionInspection {
     required this.isLegacyReadOnly,
     this.isReadOnly = true,
     this.hasSeparateLedgerEntry = false,
+    this.siblingPortions = const <UnifiedSplitPortionSummary>[],
+  });
+}
+
+class UnifiedManualSplitPortionFeedItem {
+  final String key;
+  final String parentEntryId;
+  final int portionIndex;
+  final int portionNumber;
+  final int totalPortions;
+  final UnifiedManualSplitAllocationKind allocationKind;
+  final UnifiedTransactionType transactionType;
+  final String typeLabel;
+  final String splitBadgeLabel;
+  final String title;
+  final String? description;
+  final String occurrenceDate;
+  final DateTime createdAt;
+  final int amountCents;
+  final UnifiedFinancialDirection direction;
+  final String? currencyCode;
+  final bool isEtb;
+  final bool isLegacyReadOnly;
+  final String? primaryAccountId;
+  final String? primaryAccountName;
+  final String? categoryId;
+  final String? categoryName;
+  final String? partyId;
+  final String? counterpartyName;
+  final bool isUnassignedReceivable;
+  final String? debtId;
+  final DebtStatus? debtStatus;
+  final int? debtOutstandingCents;
+  final String? debtDueDate;
+  final String parentTitle;
+  final int parentTotalOutflowCents;
+  final UnifiedTransactionStatus status;
+  final bool isVoided;
+  final bool isSuperseded;
+
+  const UnifiedManualSplitPortionFeedItem({
+    required this.key,
+    required this.parentEntryId,
+    required this.portionIndex,
+    required this.portionNumber,
+    required this.totalPortions,
+    required this.allocationKind,
+    required this.transactionType,
+    required this.typeLabel,
+    required this.splitBadgeLabel,
+    required this.title,
+    this.description,
+    required this.occurrenceDate,
+    required this.createdAt,
+    required this.amountCents,
+    required this.direction,
+    this.currencyCode,
+    required this.isEtb,
+    required this.isLegacyReadOnly,
+    this.primaryAccountId,
+    this.primaryAccountName,
+    this.categoryId,
+    this.categoryName,
+    this.partyId,
+    this.counterpartyName,
+    required this.isUnassignedReceivable,
+    this.debtId,
+    this.debtStatus,
+    this.debtOutstandingCents,
+    this.debtDueDate,
+    required this.parentTitle,
+    required this.parentTotalOutflowCents,
+    required this.status,
+    required this.isVoided,
+    required this.isSuperseded,
   });
 }
 
@@ -375,6 +462,7 @@ class UnifiedDebtHistoryEntryResolution {
   final String? allocationId;
   final int? allocatedCents;
   final String? settlementDate;
+  final int? splitPortionIndex;
   final bool isNonCash;
   final bool isVoided;
   final String? originalEntryId;
@@ -388,6 +476,7 @@ class UnifiedDebtHistoryEntryResolution {
     this.allocationId,
     this.allocatedCents,
     this.settlementDate,
+    this.splitPortionIndex,
     required this.isNonCash,
     required this.isVoided,
     required this.originalEntryId,
@@ -395,6 +484,119 @@ class UnifiedDebtHistoryEntryResolution {
     required this.available,
     required this.wasCorrected,
     required this.vm,
+  });
+}
+
+enum UnifiedSmsDraftLifecycleStatus {
+  pending('pending', 'Pending · Not in balances'),
+  notice('notice', 'Notice · Not in balances'),
+  approved('approved', 'Approved'),
+  dismissed('dismissed', 'Ignored · Not in balances');
+
+  final String wireValue;
+  final String label;
+  const UnifiedSmsDraftLifecycleStatus(this.wireValue, this.label);
+}
+
+class UnifiedSmsDraftViewModel {
+  final String draftId;
+  final SmsProvider provider;
+  final String providerDisplayName;
+  final SmsDraftStatus draftStatus;
+  final UnifiedSmsDraftLifecycleStatus lifecycleStatus;
+  final String lifecycleLabel;
+  final bool isPending;
+  final bool isPostedToLedger;
+  final SmsSuggestedTransactionType suggestedType;
+  final String typeLabel;
+  final String title;
+  final String description;
+  final String? counterpartyName;
+  final String occurrenceDate;
+  final SmsDateSource dateSource;
+  final bool isDateEstimated;
+  final String? transactionReference;
+  final String? receiptUrl;
+  final String rawSmsText;
+  final UnifiedFinancialDirection direction;
+  final int principalCents;
+  final int feeCents;
+  final int totalOutflowCents;
+  final int displayAmountCents;
+  final String currencyCode;
+  final bool isEtb;
+  final String? primaryAccountId;
+  final String? primaryAccountName;
+  final String? destinationAccountId;
+  final String? destinationAccountName;
+  final String? accountsDisplayLabel;
+  final String? categoryId;
+  final String? categoryName;
+  final String? feeCategoryId;
+  final String? feeCategoryName;
+  final bool hasAmountMismatch;
+  final bool hasReviewedSplits;
+  final int reviewedSplitCount;
+  final SmsParseConfidence confidence;
+  final bool isNonLedgerNotice;
+  final String? parseNotes;
+  final int? reportedBalanceCents;
+  final bool canApprove;
+  final UnifiedApprovedSmsResolution? approvedResolution;
+  final String? resolvedEntryId;
+  final UnifiedTransactionViewModel? resolvedTransaction;
+  final bool hasMissingLinkedEntry;
+  final bool hasCorrectedLinkedEntry;
+
+  const UnifiedSmsDraftViewModel({
+    required this.draftId,
+    required this.provider,
+    required this.providerDisplayName,
+    required this.draftStatus,
+    required this.lifecycleStatus,
+    required this.lifecycleLabel,
+    required this.isPending,
+    required this.isPostedToLedger,
+    required this.suggestedType,
+    required this.typeLabel,
+    required this.title,
+    required this.description,
+    this.counterpartyName,
+    required this.occurrenceDate,
+    required this.dateSource,
+    required this.isDateEstimated,
+    this.transactionReference,
+    this.receiptUrl,
+    required this.rawSmsText,
+    required this.direction,
+    required this.principalCents,
+    required this.feeCents,
+    required this.totalOutflowCents,
+    required this.displayAmountCents,
+    required this.currencyCode,
+    required this.isEtb,
+    this.primaryAccountId,
+    this.primaryAccountName,
+    this.destinationAccountId,
+    this.destinationAccountName,
+    this.accountsDisplayLabel,
+    this.categoryId,
+    this.categoryName,
+    this.feeCategoryId,
+    this.feeCategoryName,
+    required this.hasAmountMismatch,
+    required this.hasReviewedSplits,
+    required this.reviewedSplitCount,
+    required this.confidence,
+    required this.isNonLedgerNotice,
+    this.parseNotes,
+    this.reportedBalanceCents,
+    required this.canApprove,
+    this.approvedResolution,
+    this.resolvedEntryId,
+    this.resolvedTransaction,
+    required this.hasMissingLinkedEntry,
+    required this.hasCorrectedLinkedEntry,
   });
 }
 
@@ -1059,6 +1261,7 @@ class UnifiedTransactionPresenter {
     String? allocationId,
     int? allocatedCents,
     String? settlementDate,
+    String? debtId,
   }) {
     final trimmed = rawEntryId?.trim();
     final cleanId = (trimmed != null && trimmed.isNotEmpty) ? trimmed : null;
@@ -1106,12 +1309,25 @@ class UnifiedTransactionPresenter {
             ? UnifiedDebtHistoryEntryKind.nonCashSettlement
             : UnifiedDebtHistoryEntryKind.repayment);
     final wasCorrected = targetEntry.id != cleanId || vm.isCorrected;
+    int? splitPortionIndex;
+    if (kind == UnifiedDebtHistoryEntryKind.origin &&
+        debtId != null &&
+        vm.transactionType == UnifiedTransactionType.manualSplitExpense &&
+        vm.splitGroup?.kind == UnifiedSplitGroupKind.manualSplit) {
+      for (final p in vm.splitGroup!.portions) {
+        if (p.available && p.debtId == debtId) {
+          splitPortionIndex = p.portionIndex;
+          break;
+        }
+      }
+    }
 
     return UnifiedDebtHistoryEntryResolution(
       kind: effectiveKind,
       allocationId: allocationId,
       allocatedCents: allocatedCents,
       settlementDate: settlementDate,
+      splitPortionIndex: splitPortionIndex,
       isNonCash: isNonCash,
       isVoided: vm.isVoided,
       originalEntryId: cleanId,
@@ -1130,6 +1346,7 @@ class UnifiedTransactionPresenter {
       UnifiedDebtHistoryEntryKind.origin,
       debt.originEntryId,
       idx,
+      debtId: debt.id,
     );
 
     final debtAllocations = List<SettlementAllocationModel>.of(
@@ -3075,8 +3292,41 @@ class UnifiedTransactionPresenter {
         ? portion.title.trim()
         : (isReceivable ? 'Receivable' : 'Personal Expense');
     final cleanParentDesc = vm.description.trim();
+    final activePortionIndex = portion.portionIndex;
+    final siblingPortions = List<UnifiedSplitPortionSummary>.unmodifiable(
+      split.portions.map(
+        (candidate) => UnifiedSplitPortionSummary(
+          portionIndex: candidate.portionIndex,
+          entryId: candidate.entryId,
+          available: candidate.available,
+          type: candidate.type,
+          typeLabel: candidate.typeLabel,
+          title: candidate.title,
+          principalCents: candidate.principalCents,
+          feeCents: candidate.feeCents,
+          totalCents: candidate.totalCents,
+          direction: candidate.direction,
+          categoryId: candidate.categoryId,
+          categoryName: candidate.categoryName,
+          partyId: candidate.partyId,
+          partyName: candidate.partyName,
+          isUnassignedReceivable: candidate.isUnassignedReceivable,
+          destinationAccountId: candidate.destinationAccountId,
+          destinationAccountName: candidate.destinationAccountName,
+          debtId: candidate.debtId,
+          debtStatus: candidate.debtStatus,
+          debtPrincipalCents: candidate.debtPrincipalCents,
+          debtOutstandingCents: candidate.debtOutstandingCents,
+          debtDueDate: candidate.debtDueDate,
+          description: candidate.description,
+          status: candidate.status,
+          isCurrentEntry: candidate.portionIndex == activePortionIndex,
+        ),
+      ),
+    );
 
     return UnifiedManualSplitPortionInspection(
+      parentEntryId: vm.entryId,
       portionIndex: portion.portionIndex,
       portionNumber: portion.portionIndex + 1,
       totalPortions: split.totalPortions,
@@ -3088,7 +3338,9 @@ class UnifiedTransactionPresenter {
           : 'Personal expense allocation',
       title: cleanTitle,
       portionAmountCents: portion.principalCents,
+      categoryId: portion.categoryId,
       categoryName: cleanCategoryName,
+      partyId: portion.partyId,
       personDisplayLabel: isReceivable
           ? (cleanPartyName ??
               (portion.isUnassignedReceivable
@@ -3096,6 +3348,7 @@ class UnifiedTransactionPresenter {
                   : 'Not specified'))
           : null,
       isUnassignedReceivable: portion.isUnassignedReceivable,
+      debtId: portion.debtId,
       debtStatus: portion.debtStatus,
       debtPrincipalCents: portion.debtPrincipalCents,
       debtOutstandingCents: portion.debtOutstandingCents,
@@ -3103,6 +3356,10 @@ class UnifiedTransactionPresenter {
           (portion.debtDueDate != null && portion.debtDueDate!.trim().isNotEmpty)
               ? portion.debtDueDate!.trim()
               : null,
+      canOpenInPeopleBalances: isReceivable &&
+          (portion.debtId != null ||
+              portion.partyId != null ||
+              vm.canOpenInPeopleBalances),
       description: (cleanPortionDesc != null &&
               cleanPortionDesc != cleanCategoryName &&
               cleanPortionDesc != cleanPartyName)
@@ -3127,6 +3384,487 @@ class UnifiedTransactionPresenter {
       isVoided: vm.isVoided,
       isSuperseded: vm.isSuperseded,
       isLegacyReadOnly: vm.isLegacyReadOnly,
+      siblingPortions: siblingPortions,
     );
   }
+
+  /// Extracts first-class transaction feed items from a manual split transaction
+  /// without fabricating separate journal entries or inflating ledger totals.
+  static List<UnifiedManualSplitPortionFeedItem>
+      buildManualSplitPortionFeedItems(UnifiedTransactionViewModel? vm) {
+    if (vm == null ||
+        vm.transactionType != UnifiedTransactionType.manualSplitExpense) {
+      return const <UnifiedManualSplitPortionFeedItem>[];
+    }
+    final split = vm.splitGroup;
+    if (split == null || split.kind != UnifiedSplitGroupKind.manualSplit) {
+      return const <UnifiedManualSplitPortionFeedItem>[];
+    }
+
+    final accountId = vm.sourceAccountId ?? vm.primaryAccountId;
+    final accountName =
+        vm.sourceAccountName ?? vm.primaryAccountName ?? vm.accountsDisplayLabel;
+
+    final items = <UnifiedManualSplitPortionFeedItem>[];
+    for (final portion in split.portions) {
+      if (!portion.available) continue;
+      final isReceivable = portion.type == UnifiedTransactionType.lend;
+      final portionNumber = portion.portionIndex + 1;
+      final cleanTitle = portion.title.trim().isNotEmpty
+          ? portion.title.trim()
+          : (isReceivable ? 'Receivable' : 'Personal Expense');
+      final cleanDesc = _trimOrNull(portion.description);
+      final counterpartyName = _trimOrNull(portion.partyName) ??
+          (portion.isUnassignedReceivable ? 'Unassigned person' : null);
+
+      items.add(
+        UnifiedManualSplitPortionFeedItem(
+          key: '${vm.entryId}#portion-${portion.portionIndex}',
+          parentEntryId: vm.entryId,
+          portionIndex: portion.portionIndex,
+          portionNumber: portionNumber,
+          totalPortions: split.totalPortions,
+          allocationKind: isReceivable
+              ? UnifiedManualSplitAllocationKind.receivable
+              : UnifiedManualSplitAllocationKind.personalExpense,
+          transactionType: portion.type,
+          typeLabel: isReceivable ? 'Receivable' : 'Expense',
+          splitBadgeLabel: 'Split $portionNumber/${split.totalPortions}',
+          title: cleanTitle,
+          description: cleanDesc,
+          occurrenceDate: vm.occurrenceDate,
+          createdAt: vm.createdAt,
+          amountCents: portion.principalCents,
+          direction: UnifiedFinancialDirection.outflow,
+          currencyCode: vm.currencyCode,
+          isEtb: vm.isEtb,
+          isLegacyReadOnly: vm.isLegacyReadOnly,
+          primaryAccountId: accountId,
+          primaryAccountName: accountName,
+          categoryId: portion.categoryId,
+          categoryName: portion.categoryName,
+          partyId: portion.partyId,
+          counterpartyName: counterpartyName,
+          isUnassignedReceivable: portion.isUnassignedReceivable,
+          debtId: portion.debtId,
+          debtStatus: portion.debtStatus,
+          debtOutstandingCents: portion.debtOutstandingCents,
+          debtDueDate: portion.debtDueDate,
+          parentTitle: vm.title,
+          parentTotalOutflowCents: vm.totalOutflowCents,
+          status: vm.status,
+          isVoided: vm.isVoided,
+          isSuperseded: vm.isSuperseded,
+        ),
+      );
+    }
+    return List<UnifiedManualSplitPortionFeedItem>.unmodifiable(items);
+  }
+
+  static bool matchesManualSplitPortionQuery(
+    UnifiedManualSplitPortionFeedItem item,
+    String query,
+  ) {
+    final q = query.trim().toLowerCase();
+    if (q.isEmpty) return true;
+    final fields = <String?>[
+      item.title,
+      item.description,
+      item.typeLabel,
+      item.splitBadgeLabel,
+      item.parentTitle,
+      item.categoryName,
+      item.counterpartyName,
+      item.primaryAccountName,
+      item.isUnassignedReceivable ? 'unassigned' : null,
+    ];
+    for (final f in fields) {
+      if (f != null && f.toLowerCase().contains(q)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  static String _resolveSmsDraftTypeLabel(
+    FinanceSmsDraftModel draft,
+    UnifiedSmsDraftLifecycleStatus lifecycleStatus,
+  ) {
+    if (lifecycleStatus == UnifiedSmsDraftLifecycleStatus.notice ||
+        draft.isNonLedgerNotice) {
+      return 'Notice';
+    }
+    switch (draft.suggestedType) {
+      case SmsSuggestedTransactionType.expense:
+        return 'Expense';
+      case SmsSuggestedTransactionType.income:
+        return 'Income';
+      case SmsSuggestedTransactionType.transfer:
+        return 'Transfer';
+      case SmsSuggestedTransactionType.unknown:
+        return 'Needs Classification';
+    }
+  }
+
+  static UnifiedFinancialDirection _resolveSmsDraftDirection(
+    FinanceSmsDraftModel draft,
+    UnifiedSmsDraftLifecycleStatus lifecycleStatus,
+    int principalCents,
+  ) {
+    if (lifecycleStatus == UnifiedSmsDraftLifecycleStatus.notice ||
+        draft.isNonLedgerNotice) {
+      return UnifiedFinancialDirection.nonCash;
+    }
+    if (draft.suggestedType == SmsSuggestedTransactionType.transfer) {
+      return UnifiedFinancialDirection.internalTransfer;
+    }
+    if (draft.suggestedType == SmsSuggestedTransactionType.income) {
+      return UnifiedFinancialDirection.inflow;
+    }
+    if (draft.suggestedType == SmsSuggestedTransactionType.expense) {
+      return UnifiedFinancialDirection.outflow;
+    }
+    if (principalCents <= 0) {
+      return UnifiedFinancialDirection.nonCash;
+    }
+    if (draft.direction == SmsDirection.incoming) {
+      return UnifiedFinancialDirection.inflow;
+    }
+    if (draft.direction == SmsDirection.outgoing) {
+      return UnifiedFinancialDirection.outflow;
+    }
+    return UnifiedFinancialDirection.nonCash;
+  }
+
+  static String _formatDraftCurrencyCents(
+    int cents,
+    String currencyCode,
+    bool isEtb,
+  ) {
+    final absCents = cents.abs();
+    final whole = absCents ~/ 100;
+    final frac = (absCents % 100).toString().padLeft(2, '0');
+    final rawWhole = whole.toString();
+    final wholeBuf = StringBuffer();
+    for (var i = 0; i < rawWhole.length; i++) {
+      final posFromEnd = rawWhole.length - i;
+      if (i > 0 && posFromEnd % 3 == 0) {
+        wholeBuf.write(',');
+      }
+      wholeBuf.write(rawWhole[i]);
+    }
+    final signPrefix = cents < 0 ? '-' : '';
+    final base = '$signPrefix$wholeBuf.$frac';
+    if (isEtb) return '$base ETB';
+    final norm = DoubleEntryEngine.normalizeCurrencyCode(currencyCode);
+    final tier = DoubleEntryEngine.classifyCurrencyCode(norm);
+    if (tier == CurrencyValidationTier.verifiedNonEtb) {
+      return '$base $norm';
+    }
+    return '$base (Unverified)';
+  }
+
+  /// Formats a draft amount with consistent direction sign matching
+  /// transaction rows (`+X.XX ETB`, `-X.XX ETB`, `X.XX ETB`, or `Notice`).
+  static String formatDraftSignedAmount(UnifiedSmsDraftViewModel vm) {
+    if ((vm.isNonLedgerNotice ||
+            vm.lifecycleStatus == UnifiedSmsDraftLifecycleStatus.notice) &&
+        vm.displayAmountCents <= 0) {
+      return 'Notice';
+    }
+    final base = _formatDraftCurrencyCents(
+      vm.displayAmountCents,
+      vm.currencyCode,
+      vm.isEtb,
+    );
+    if (vm.direction == UnifiedFinancialDirection.inflow) return '+$base';
+    if (vm.direction == UnifiedFinancialDirection.outflow) return '-$base';
+    return base;
+  }
+
+  static String? _trimOrNull(String? value) {
+    final t = value?.trim();
+    return (t != null && t.isNotEmpty) ? t : null;
+  }
+
+  static UnifiedSmsDraftViewModel _presentSmsDraftWithIndexes(
+    FinanceSmsDraftModel draft,
+    _PresenterIndexes idx,
+  ) {
+    final providerDisplayName = draft.provider.displayName;
+    final UnifiedSmsDraftLifecycleStatus lifecycleStatus;
+    if (draft.status == SmsDraftStatus.approved) {
+      lifecycleStatus = UnifiedSmsDraftLifecycleStatus.approved;
+    } else if (draft.status == SmsDraftStatus.dismissed) {
+      lifecycleStatus = UnifiedSmsDraftLifecycleStatus.dismissed;
+    } else if (draft.status == SmsDraftStatus.unrecognized ||
+        draft.isNonLedgerNotice) {
+      lifecycleStatus = UnifiedSmsDraftLifecycleStatus.notice;
+    } else {
+      lifecycleStatus = UnifiedSmsDraftLifecycleStatus.pending;
+    }
+
+    final lifecycleLabel = lifecycleStatus.label;
+    final isPending = lifecycleStatus == UnifiedSmsDraftLifecycleStatus.pending ||
+        lifecycleStatus == UnifiedSmsDraftLifecycleStatus.notice;
+    final normCurrency =
+        DoubleEntryEngine.normalizeCurrencyCode(draft.currencyCode);
+    final currencyCode = normCurrency.isNotEmpty ? normCurrency : 'ETB';
+    final isEtb = DoubleEntryEngine.isEtb(currencyCode);
+
+    var principalCents =
+        draft.effectivePrincipalCents < 0 ? 0 : draft.effectivePrincipalCents;
+    var feeCents = draft.effectiveFeeCents < 0 ? 0 : draft.effectiveFeeCents;
+    var totalOutflowCents = principalCents + feeCents;
+    var direction =
+        _resolveSmsDraftDirection(draft, lifecycleStatus, principalCents);
+    var typeLabel = _resolveSmsDraftTypeLabel(draft, lifecycleStatus);
+
+    var title = FinanceSmsParsers.buildConciseDraftHeadline(draft).trim();
+    if (title.isEmpty) {
+      title = '$providerDisplayName message';
+    }
+    var description = _trimOrNull(draft.reviewedDescription) ??
+        FinanceSmsParsers.buildDefaultDraftDescription(draft);
+    var counterpartyName = _trimOrNull(draft.reviewedPayee) ??
+        _trimOrNull(draft.counterpartyName);
+    var occurrenceDate = _trimOrNull(draft.reviewedOccurrenceDateIso) ??
+        FinanceSmsParsers.resolveDefaultDraftOccurrenceDate(draft).toIsoString();
+    final dateSource = draft.dateSource;
+
+    final primaryAccount = draft.suggestedAccountId != null
+        ? idx.accountById[draft.suggestedAccountId!]
+        : null;
+    var primaryAccountId = primaryAccount?.id;
+    var primaryAccountName = primaryAccount?.name;
+
+    String? destinationAccountId;
+    String? destinationAccountName;
+    if (draft.suggestedType == SmsSuggestedTransactionType.transfer) {
+      final destIdCandidate = _trimOrNull(draft.reviewedDestinationAccountId) ??
+          FinanceSmsParsers.suggestTransferDestinationAccount(
+            draft,
+            idx.accounts,
+          );
+      final destAcc = (destIdCandidate != null &&
+              destIdCandidate != primaryAccountId)
+          ? idx.accountById[destIdCandidate]
+          : null;
+      destinationAccountId = destAcc?.id;
+      destinationAccountName = destAcc?.name;
+    }
+
+    final cleanHint = _trimOrNull(draft.accountHint);
+    var accountsDisplayLabel =
+        draft.suggestedType == SmsSuggestedTransactionType.transfer
+            ? ((primaryAccountName != null || destinationAccountName != null)
+                ? '${primaryAccountName ?? cleanHint ?? 'Select source'} → ${destinationAccountName ?? 'Select destination'}'
+                : cleanHint)
+            : (primaryAccountName ?? cleanHint);
+
+    String? categoryId =
+        draft.suggestedType != SmsSuggestedTransactionType.transfer
+            ? _trimOrNull(draft.suggestedCategoryId)
+            : null;
+    String? categoryName = categoryId != null
+        ? _resolveEffectiveCategoryName(idx.categories, categoryId)
+        : null;
+    String? feeCategoryId = feeCents > 0
+        ? (_trimOrNull(draft.reviewedFeeCategoryId) ??
+            SystemControlAccounts.feeCategoryId)
+        : null;
+    String? feeCategoryName = feeCategoryId != null
+        ? _resolveEffectiveCategoryName(idx.categories, feeCategoryId)
+        : null;
+
+    UnifiedApprovedSmsResolution? approvedResolution;
+    String? resolvedEntryId;
+    UnifiedTransactionViewModel? resolvedTransaction;
+    var hasMissingLinkedEntry = false;
+    var hasCorrectedLinkedEntry = false;
+
+    if (draft.status == SmsDraftStatus.approved) {
+      approvedResolution = _resolveApprovedSmsDraftWithIndexes(draft, idx);
+      UnifiedApprovedSmsPortionResolution? firstAvailable;
+      for (final p in approvedResolution.portions) {
+        if (p.available && p.resolvedEntryId != null && p.vm != null) {
+          firstAvailable = p;
+          break;
+        }
+      }
+      resolvedEntryId = firstAvailable?.resolvedEntryId;
+      resolvedTransaction = firstAvailable?.vm;
+      hasMissingLinkedEntry = !approvedResolution.hasAnyEntryReference ||
+          approvedResolution.hasMissingEntries ||
+          approvedResolution.availableCount == 0;
+      hasCorrectedLinkedEntry = approvedResolution.hasCorrectedEntries;
+
+      if (!approvedResolution.isSplit && resolvedTransaction != null) {
+        title = resolvedTransaction.title;
+        if (resolvedTransaction.description.trim().isNotEmpty) {
+          description = resolvedTransaction.description;
+        }
+        occurrenceDate = resolvedTransaction.occurrenceDate;
+        direction = resolvedTransaction.direction;
+        typeLabel = resolvedTransaction.typeLabel;
+        principalCents = resolvedTransaction.principalCents;
+        feeCents = resolvedTransaction.feeCents;
+        totalOutflowCents = resolvedTransaction.totalOutflowCents;
+        primaryAccountId =
+            resolvedTransaction.primaryAccountId ?? primaryAccountId;
+        primaryAccountName =
+            resolvedTransaction.primaryAccountName ?? primaryAccountName;
+        destinationAccountId =
+            resolvedTransaction.destinationAccountId ?? destinationAccountId;
+        destinationAccountName =
+            resolvedTransaction.destinationAccountName ?? destinationAccountName;
+        accountsDisplayLabel =
+            resolvedTransaction.accountsDisplayLabel ?? accountsDisplayLabel;
+        categoryId = resolvedTransaction.categoryId;
+        categoryName = resolvedTransaction.categoryName;
+        feeCategoryId = resolvedTransaction.feeCategoryId;
+        feeCategoryName = resolvedTransaction.feeCategoryName;
+        counterpartyName =
+            resolvedTransaction.counterpartyName ?? counterpartyName;
+      }
+    }
+
+    final displayAmountCents = ((draft.isNonLedgerNotice ||
+                lifecycleStatus == UnifiedSmsDraftLifecycleStatus.notice) &&
+            principalCents <= 0)
+        ? 0
+        : (draft.status == SmsDraftStatus.approved &&
+                !(approvedResolution?.isSplit ?? false) &&
+                resolvedTransaction != null
+            ? resolvedTransaction.amountCents
+            : principalCents);
+
+    final reviewedSplitCount =
+        (draft.suggestedType == SmsSuggestedTransactionType.expense &&
+                draft.reviewedSplitAllocations != null)
+            ? draft.reviewedSplitAllocations!.length
+            : 0;
+
+    return UnifiedSmsDraftViewModel(
+      draftId: draft.id,
+      provider: draft.provider,
+      providerDisplayName: providerDisplayName,
+      draftStatus: draft.status,
+      lifecycleStatus: lifecycleStatus,
+      lifecycleLabel: lifecycleLabel,
+      isPending: isPending,
+      isPostedToLedger: draft.status == SmsDraftStatus.approved &&
+          approvedResolution != null &&
+          approvedResolution.availableCount > 0,
+      suggestedType: draft.suggestedType,
+      typeLabel: typeLabel,
+      title: title,
+      description: description,
+      counterpartyName: counterpartyName,
+      occurrenceDate: occurrenceDate,
+      dateSource: dateSource,
+      isDateEstimated: dateSource == SmsDateSource.importFallback,
+      transactionReference: _trimOrNull(draft.transactionReference),
+      receiptUrl: _trimOrNull(draft.receiptUrl),
+      rawSmsText: draft.rawSmsText,
+      direction: direction,
+      principalCents: principalCents,
+      feeCents: feeCents,
+      totalOutflowCents: totalOutflowCents,
+      displayAmountCents: displayAmountCents,
+      currencyCode: currencyCode,
+      isEtb: isEtb,
+      primaryAccountId: primaryAccountId,
+      primaryAccountName: primaryAccountName,
+      destinationAccountId: destinationAccountId,
+      destinationAccountName: destinationAccountName,
+      accountsDisplayLabel: accountsDisplayLabel,
+      categoryId: categoryId,
+      categoryName: categoryName,
+      feeCategoryId: feeCategoryId,
+      feeCategoryName: feeCategoryName,
+      hasAmountMismatch: draft.hasAmountMismatch,
+      hasReviewedSplits: reviewedSplitCount > 0,
+      reviewedSplitCount: reviewedSplitCount,
+      confidence: draft.confidence,
+      isNonLedgerNotice: draft.isNonLedgerNotice,
+      parseNotes: _trimOrNull(draft.parseNotes),
+      reportedBalanceCents: draft.reportedBalanceCents,
+      canApprove: draft.canApprove,
+      approvedResolution: approvedResolution,
+      resolvedEntryId: resolvedEntryId,
+      resolvedTransaction: resolvedTransaction,
+      hasMissingLinkedEntry: hasMissingLinkedEntry,
+      hasCorrectedLinkedEntry: hasCorrectedLinkedEntry,
+    );
+  }
+
+  /// Presents a single [FinanceSmsDraftModel] as a first-class transaction
+  /// view model without mutating ledger records or creating synthetic entries.
+  static UnifiedSmsDraftViewModel presentSmsDraft({
+    required FinanceSmsDraftModel draft,
+    required List<AccountModel> accounts,
+    List<JournalEntryModel> entries = const [],
+    List<PostingModel> postings = const [],
+    List<TransactionCategoryModel> categories = const [],
+    List<PartyModel> parties = const [],
+    List<DebtModel> debts = const [],
+    List<SettlementAllocationModel> allocations = const [],
+    List<CommitmentModel> commitments = const [],
+    List<CommitmentSettlementModel> commitmentSettlements = const [],
+    List<FinanceSmsDraftModel> smsDrafts = const [],
+  }) {
+    final effectiveDrafts = smsDrafts.any((d) => d.id == draft.id)
+        ? smsDrafts
+        : <FinanceSmsDraftModel>[...smsDrafts, draft];
+    final idx = _PresenterIndexes.build(
+      accounts: accounts,
+      entries: entries,
+      postings: postings,
+      categories: categories,
+      parties: parties,
+      debts: debts,
+      allocations: allocations,
+      commitments: commitments,
+      commitmentSettlements: commitmentSettlements,
+      smsDrafts: effectiveDrafts,
+    );
+    return _presentSmsDraftWithIndexes(draft, idx);
+  }
+
+  /// Batch-presents [drafts] using shared pre-built presenter indexes.
+  static List<UnifiedSmsDraftViewModel> presentSmsDrafts({
+    required List<FinanceSmsDraftModel> drafts,
+    required List<AccountModel> accounts,
+    List<JournalEntryModel> entries = const [],
+    List<PostingModel> postings = const [],
+    List<TransactionCategoryModel> categories = const [],
+    List<PartyModel> parties = const [],
+    List<DebtModel> debts = const [],
+    List<SettlementAllocationModel> allocations = const [],
+    List<CommitmentModel> commitments = const [],
+    List<CommitmentSettlementModel> commitmentSettlements = const [],
+    List<FinanceSmsDraftModel> smsDrafts = const [],
+  }) {
+    final mergedById = <String, FinanceSmsDraftModel>{
+      for (final d in smsDrafts) d.id: d,
+      for (final d in drafts) d.id: d,
+    };
+    final idx = _PresenterIndexes.build(
+      accounts: accounts,
+      entries: entries,
+      postings: postings,
+      categories: categories,
+      parties: parties,
+      debts: debts,
+      allocations: allocations,
+      commitments: commitments,
+      commitmentSettlements: commitmentSettlements,
+      smsDrafts: mergedById.values.toList(growable: false),
+    );
+    return drafts
+        .map((draft) => _presentSmsDraftWithIndexes(draft, idx))
+        .toList(growable: false);
+  }
 }
+

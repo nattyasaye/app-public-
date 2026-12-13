@@ -43,10 +43,29 @@ import {
   isRefundEntry,
 } from './financeV7Engine';
 import {
+  buildConciseDraftHeadline,
+  buildDefaultDraftDescription,
+  canApproveSmsDraft,
+  effectiveDraftFeeCents,
+  effectiveDraftPrincipalCents,
   FinanceSmsDraft,
   getApprovedSmsEntryIds,
+  resolveDefaultDraftOccurrenceDate,
+  resolveDraftDateSource,
+  SMS_FEE_DEFAULT_CATEGORY_ID,
+  SmsDateSource,
+  SmsDraftStatus,
+  SmsParseConfidence,
   SmsProvider,
+  SmsSuggestedTransactionType,
+  suggestTransferDestinationAccount,
 } from './financeSms';
+import {
+  formatBirr,
+  formatCurrencyCents,
+  isEtbCurrency,
+  normalizeCurrencyCode,
+} from './financialEngine';
 import {
   SharedCommitment,
   SharedCommitmentSettlement,
@@ -163,6 +182,7 @@ export interface UnifiedSplitPortionSummary {
 }
 
 export interface UnifiedManualSplitPortionInspection {
+  parentEntryId: string;
   portionIndex: number;
   portionNumber: number;
   totalPortions: number;
@@ -170,13 +190,17 @@ export interface UnifiedManualSplitPortionInspection {
   allocationTypeLabel: string;
   title: string;
   portionAmountCents: number;
+  categoryId?: string;
   categoryName?: string;
+  partyId?: string;
   personDisplayLabel?: string;
   isUnassignedReceivable: boolean;
+  debtId?: string;
   debtStatus?: DebtStatus;
   debtPrincipalCents?: number;
   debtOutstandingCents?: number;
   debtDueDate?: string;
+  canOpenInPeopleBalances: boolean;
   description?: string;
   parentTitle: string;
   parentDescription?: string;
@@ -195,6 +219,44 @@ export interface UnifiedManualSplitPortionInspection {
   isLegacyReadOnly: boolean;
   isReadOnly: true;
   hasSeparateLedgerEntry: false;
+  siblingPortions: UnifiedSplitPortionSummary[];
+}
+
+export interface UnifiedManualSplitPortionFeedItem {
+  key: string;
+  parentEntryId: string;
+  portionIndex: number;
+  portionNumber: number;
+  totalPortions: number;
+  allocationKind: 'personal_expense' | 'receivable';
+  transactionType: UnifiedTransactionType;
+  typeLabel: string;
+  splitBadgeLabel: string;
+  title: string;
+  description?: string;
+  occurrenceDate: string;
+  createdAt: string;
+  amountCents: number;
+  direction: UnifiedFinancialDirection;
+  currencyCode?: string;
+  isEtb: boolean;
+  isLegacyReadOnly: boolean;
+  primaryAccountId?: string;
+  primaryAccountName?: string;
+  categoryId?: string;
+  categoryName?: string;
+  partyId?: string;
+  counterpartyName?: string;
+  isUnassignedReceivable: boolean;
+  debtId?: string;
+  debtStatus?: DebtStatus;
+  debtOutstandingCents?: number;
+  debtDueDate?: string;
+  parentTitle: string;
+  parentTotalOutflowCents: number;
+  status: UnifiedTransactionStatus;
+  isVoided: boolean;
+  isSuperseded: boolean;
 }
 
 export interface UnifiedSplitGroupInfo {
@@ -370,6 +432,7 @@ export interface UnifiedDebtHistoryEntryResolution {
   allocationId?: string;
   allocatedCents?: number;
   settlementDate?: string;
+  splitPortionIndex?: number;
   isNonCash: boolean;
   isVoided: boolean;
   originalEntryId: string | null;
@@ -385,6 +448,63 @@ export interface UnifiedDebtHistoryResolution {
   settlements: UnifiedDebtHistoryEntryResolution[];
   writeOff: UnifiedDebtHistoryEntryResolution | null;
   hasAnyInspectableEntry: boolean;
+}
+
+export type UnifiedSmsDraftLifecycleStatus =
+  | 'pending'
+  | 'notice'
+  | 'approved'
+  | 'dismissed';
+
+export interface UnifiedSmsDraftViewModel {
+  draftId: string;
+  provider: SmsProvider;
+  providerDisplayName: string;
+  draftStatus: SmsDraftStatus;
+  lifecycleStatus: UnifiedSmsDraftLifecycleStatus;
+  lifecycleLabel: string;
+  isPending: boolean;
+  isPostedToLedger: boolean;
+  suggestedType: SmsSuggestedTransactionType;
+  typeLabel: string;
+  title: string;
+  description: string;
+  counterpartyName?: string;
+  occurrenceDate: string;
+  dateSource: SmsDateSource;
+  isDateEstimated: boolean;
+  transactionReference?: string;
+  receiptUrl?: string;
+  rawSmsText: string;
+  direction: UnifiedFinancialDirection;
+  principalCents: number;
+  feeCents: number;
+  totalOutflowCents: number;
+  displayAmountCents: number;
+  currencyCode: string;
+  isEtb: boolean;
+  primaryAccountId?: string;
+  primaryAccountName?: string;
+  destinationAccountId?: string;
+  destinationAccountName?: string;
+  accountsDisplayLabel?: string;
+  categoryId?: string;
+  categoryName?: string;
+  feeCategoryId?: string;
+  feeCategoryName?: string;
+  hasAmountMismatch: boolean;
+  hasReviewedSplits: boolean;
+  reviewedSplitCount: number;
+  confidence: SmsParseConfidence;
+  isNonLedgerNotice: boolean;
+  parseNotes?: string;
+  reportedBalanceCents?: number;
+  canApprove: boolean;
+  approvedResolution?: UnifiedApprovedSmsResolution;
+  resolvedEntryId?: string;
+  resolvedTransaction?: UnifiedTransactionViewModel;
+  hasMissingLinkedEntry: boolean;
+  hasCorrectedLinkedEntry: boolean;
 }
 
 const SYSTEM_CONTROL_ID_SET = new Set<string>(Object.values(SYSTEM_CONTROL_ACCOUNT_IDS));
@@ -2318,6 +2438,7 @@ function resolveSingleDebtHistoryEntryRef(
     allocationId?: string;
     allocatedCents?: number;
     settlementDate?: string;
+    debtId?: string;
   }
 ): UnifiedDebtHistoryEntryResolution {
   const cleanId = rawEntryId?.trim() || null;
@@ -2366,12 +2487,27 @@ function resolveSingleDebtHistoryEntryRef(
       ? 'non_cash_settlement'
       : 'repayment';
   const wasCorrected = targetEntry.id !== cleanId || vm.isCorrected;
+  let splitPortionIndex: number | undefined;
+  if (
+    kind === 'origin' &&
+    meta?.debtId &&
+    vm.transactionType === 'manual_split_expense' &&
+    vm.splitGroup?.kind === 'manual_split'
+  ) {
+    const matchedPortion = vm.splitGroup.portions.find(
+      (p) => p.available && p.debtId === meta.debtId
+    );
+    if (matchedPortion) {
+      splitPortionIndex = matchedPortion.portionIndex;
+    }
+  }
 
   return {
     kind: effectiveKind,
     ...(meta?.allocationId ? { allocationId: meta.allocationId } : {}),
     ...(meta?.allocatedCents !== undefined ? { allocatedCents: meta.allocatedCents } : {}),
     ...(meta?.settlementDate ? { settlementDate: meta.settlementDate } : {}),
+    ...(splitPortionIndex !== undefined ? { splitPortionIndex } : {}),
     isNonCash,
     isVoided: vm.isVoided,
     originalEntryId: cleanId,
@@ -2386,7 +2522,9 @@ function resolveDebtHistoryWithIndexes(
   debt: Debt,
   idx: PresenterIndexes
 ): UnifiedDebtHistoryResolution {
-  const origin = resolveSingleDebtHistoryEntryRef('origin', debt.originEntryId, idx);
+  const origin = resolveSingleDebtHistoryEntryRef('origin', debt.originEntryId, idx, {
+    debtId: debt.id,
+  });
 
   const debtAllocations = [...(idx.allocationsByDebtId.get(debt.id) ?? [])].sort((a, b) => {
     if (a.settlementDate !== b.settlementDate) {
@@ -2478,8 +2616,13 @@ export function buildManualSplitPortionInspection(
   const cleanPortionDesc = portion.description?.trim() || undefined;
   const cleanTitle = portion.title.trim() || (isReceivable ? 'Receivable' : 'Personal Expense');
   const cleanParentDesc = vm.description.trim();
+  const siblingPortions = split.portions.map((candidate) => ({
+    ...candidate,
+    isCurrentEntry: candidate.portionIndex === portion.portionIndex,
+  }));
 
   return {
+    parentEntryId: vm.entryId,
     portionIndex: portion.portionIndex,
     portionNumber: portion.portionIndex + 1,
     totalPortions: split.totalPortions,
@@ -2487,16 +2630,21 @@ export function buildManualSplitPortionInspection(
     allocationTypeLabel: isReceivable ? 'Receivable allocation' : 'Personal expense allocation',
     title: cleanTitle,
     portionAmountCents: portion.principalCents,
+    categoryId: portion.categoryId,
     categoryName: portion.categoryName?.trim() || undefined,
+    partyId: portion.partyId,
     personDisplayLabel: isReceivable
       ? portion.partyName?.trim() ||
         (portion.isUnassignedReceivable ? 'Unassigned (To Identify)' : 'Not specified')
       : undefined,
     isUnassignedReceivable: portion.isUnassignedReceivable,
+    debtId: portion.debtId,
     debtStatus: portion.debtStatus,
     debtPrincipalCents: portion.debtPrincipalCents,
     debtOutstandingCents: portion.debtOutstandingCents,
     debtDueDate: portion.debtDueDate?.trim() || undefined,
+    canOpenInPeopleBalances:
+      isReceivable && Boolean(portion.debtId || portion.partyId || vm.canOpenInPeopleBalances),
     description:
       cleanPortionDesc &&
       cleanPortionDesc !== portion.categoryName?.trim() &&
@@ -2522,5 +2670,394 @@ export function buildManualSplitPortionInspection(
     isLegacyReadOnly: vm.isLegacyReadOnly,
     isReadOnly: true,
     hasSeparateLedgerEntry: false,
+    siblingPortions,
   };
+}
+
+/**
+ * Extracts first-class transaction feed items from a manual split transaction
+ * without fabricating separate journal entries or inflating ledger totals.
+ */
+export function buildManualSplitPortionFeedItems(
+  vm: UnifiedTransactionViewModel | null | undefined
+): UnifiedManualSplitPortionFeedItem[] {
+  if (!vm || vm.transactionType !== 'manual_split_expense') return [];
+  const split = vm.splitGroup;
+  if (!split || split.kind !== 'manual_split') return [];
+
+  const accountId = vm.sourceAccountId ?? vm.primaryAccountId;
+  const accountName =
+    vm.sourceAccountName ?? vm.primaryAccountName ?? vm.accountsDisplayLabel;
+
+  return split.portions
+    .filter((portion) => portion.available)
+    .map((portion) => {
+      const isReceivable = portion.type === 'lend';
+      const portionNumber = portion.portionIndex + 1;
+      const cleanTitle =
+        portion.title.trim() || (isReceivable ? 'Receivable' : 'Personal Expense');
+      return {
+        key: `${vm.entryId}#portion-${portion.portionIndex}`,
+        parentEntryId: vm.entryId,
+        portionIndex: portion.portionIndex,
+        portionNumber,
+        totalPortions: split.totalPortions,
+        allocationKind: isReceivable ? 'receivable' : 'personal_expense',
+        transactionType: portion.type,
+        typeLabel: isReceivable ? 'Receivable' : 'Expense',
+        splitBadgeLabel: `Split ${portionNumber}/${split.totalPortions}`,
+        title: cleanTitle,
+        ...(portion.description?.trim() ? { description: portion.description.trim() } : {}),
+        occurrenceDate: vm.occurrenceDate,
+        createdAt: vm.createdAt,
+        amountCents: portion.principalCents,
+        direction: 'outflow' as UnifiedFinancialDirection,
+        ...(vm.currencyCode ? { currencyCode: vm.currencyCode } : {}),
+        isEtb: vm.isEtb,
+        isLegacyReadOnly: vm.isLegacyReadOnly,
+        ...(accountId ? { primaryAccountId: accountId } : {}),
+        ...(accountName ? { primaryAccountName: accountName } : {}),
+        ...(portion.categoryId ? { categoryId: portion.categoryId } : {}),
+        ...(portion.categoryName ? { categoryName: portion.categoryName } : {}),
+        ...(portion.partyId ? { partyId: portion.partyId } : {}),
+        ...(portion.partyName
+          ? { counterpartyName: portion.partyName }
+          : portion.isUnassignedReceivable
+            ? { counterpartyName: 'Unassigned person' }
+            : {}),
+        isUnassignedReceivable: portion.isUnassignedReceivable,
+        ...(portion.debtId ? { debtId: portion.debtId } : {}),
+        ...(portion.debtStatus ? { debtStatus: portion.debtStatus } : {}),
+        ...(portion.debtOutstandingCents !== undefined
+          ? { debtOutstandingCents: portion.debtOutstandingCents }
+          : {}),
+        ...(portion.debtDueDate ? { debtDueDate: portion.debtDueDate } : {}),
+        parentTitle: vm.title,
+        parentTotalOutflowCents: vm.totalOutflowCents,
+        status: vm.status,
+        isVoided: vm.isVoided,
+        isSuperseded: vm.isSuperseded,
+      };
+    });
+}
+
+export function matchesManualSplitPortionQuery(
+  item: UnifiedManualSplitPortionFeedItem,
+  query: string
+): boolean {
+  const q = query.trim().toLowerCase();
+  if (!q) return true;
+  const fields = [
+    item.title,
+    item.description,
+    item.typeLabel,
+    item.splitBadgeLabel,
+    item.parentTitle,
+    item.categoryName,
+    item.counterpartyName,
+    item.primaryAccountName,
+    item.isUnassignedReceivable ? 'unassigned' : undefined,
+  ];
+  return fields.some((f) => Boolean(f && f.toLowerCase().includes(q)));
+}
+
+function resolveSmsDraftTypeLabel(
+  draft: FinanceSmsDraft,
+  lifecycleStatus: UnifiedSmsDraftLifecycleStatus
+): string {
+  if (lifecycleStatus === 'notice' || draft.isNonLedgerNotice) {
+    return 'Notice';
+  }
+  switch (draft.suggestedType) {
+    case 'expense':
+      return 'Expense';
+    case 'income':
+      return 'Income';
+    case 'transfer':
+      return 'Transfer';
+    case 'unknown':
+    default:
+      return 'Needs Classification';
+  }
+}
+
+function resolveSmsDraftDirection(
+  draft: FinanceSmsDraft,
+  lifecycleStatus: UnifiedSmsDraftLifecycleStatus,
+  principalCents: number
+): UnifiedFinancialDirection {
+  if (lifecycleStatus === 'notice' || draft.isNonLedgerNotice) {
+    return 'non_cash';
+  }
+  if (draft.suggestedType === 'transfer') {
+    return 'internal_transfer';
+  }
+  if (draft.suggestedType === 'income') {
+    return 'inflow';
+  }
+  if (draft.suggestedType === 'expense') {
+    return 'outflow';
+  }
+  if (principalCents <= 0) {
+    return 'non_cash';
+  }
+  if (draft.direction === 'incoming') return 'inflow';
+  if (draft.direction === 'outgoing') return 'outflow';
+  return 'non_cash';
+}
+
+function presentSmsDraftWithIndexes(
+  draft: FinanceSmsDraft,
+  idx: PresenterIndexes
+): UnifiedSmsDraftViewModel {
+  const providerDisplayName = SMS_PROVIDER_DISPLAY_NAMES[draft.provider] ?? 'Unknown';
+  const lifecycleStatus: UnifiedSmsDraftLifecycleStatus =
+    draft.status === 'approved'
+      ? 'approved'
+      : draft.status === 'dismissed'
+        ? 'dismissed'
+        : draft.status === 'unrecognized' || draft.isNonLedgerNotice
+          ? 'notice'
+          : 'pending';
+
+  const lifecycleLabel =
+    lifecycleStatus === 'approved'
+      ? 'Approved'
+      : lifecycleStatus === 'dismissed'
+        ? 'Ignored · Not in balances'
+        : lifecycleStatus === 'notice'
+          ? 'Notice · Not in balances'
+          : 'Pending · Not in balances';
+
+  const isPending = lifecycleStatus === 'pending' || lifecycleStatus === 'notice';
+  const currencyCode = normalizeCurrencyCode(draft.currencyCode || 'ETB');
+  const isEtb = isEtbCurrency(currencyCode);
+
+  let principalCents = Math.max(0, Math.trunc(effectiveDraftPrincipalCents(draft)));
+  let feeCents = Math.max(0, Math.trunc(effectiveDraftFeeCents(draft)));
+  let totalOutflowCents = principalCents + feeCents;
+  let direction = resolveSmsDraftDirection(draft, lifecycleStatus, principalCents);
+  let typeLabel = resolveSmsDraftTypeLabel(draft, lifecycleStatus);
+
+  let title = buildConciseDraftHeadline(draft).trim();
+  if (!title) {
+    title = `${providerDisplayName} message`;
+  }
+  const reviewedDesc = draft.reviewedDescription?.trim();
+  let description = reviewedDesc || buildDefaultDraftDescription(draft);
+  let counterpartyName = draft.reviewedPayee?.trim() || draft.counterpartyName?.trim() || undefined;
+  let occurrenceDate =
+    draft.reviewedOccurrenceDate?.trim() || resolveDefaultDraftOccurrenceDate(draft);
+  const dateSource = resolveDraftDateSource(draft);
+
+  const primaryAccount = draft.suggestedAccountId
+    ? idx.accountById.get(draft.suggestedAccountId)
+    : undefined;
+  let primaryAccountId = primaryAccount?.id;
+  let primaryAccountName = primaryAccount?.name;
+
+  let destinationAccountId: string | undefined;
+  let destinationAccountName: string | undefined;
+  if (draft.suggestedType === 'transfer') {
+    const destIdCandidate =
+      draft.reviewedDestinationAccountId?.trim() ||
+      suggestTransferDestinationAccount(draft, idx.accounts);
+    const destAcc =
+      destIdCandidate && destIdCandidate !== primaryAccountId
+        ? idx.accountById.get(destIdCandidate)
+        : undefined;
+    destinationAccountId = destAcc?.id;
+    destinationAccountName = destAcc?.name;
+  }
+
+  let accountsDisplayLabel: string | undefined =
+    draft.suggestedType === 'transfer'
+      ? primaryAccountName || destinationAccountName
+        ? `${primaryAccountName || draft.accountHint?.trim() || 'Select source'} → ${destinationAccountName || 'Select destination'}`
+        : draft.accountHint?.trim() || undefined
+      : primaryAccountName || draft.accountHint?.trim() || undefined;
+
+  let categoryId =
+    draft.suggestedType !== 'transfer' ? draft.suggestedCategoryId?.trim() || undefined : undefined;
+  let categoryName = categoryId
+    ? resolveCategoryDisplayName(idx.categories, categoryId)
+    : undefined;
+  let feeCategoryId =
+    feeCents > 0
+      ? draft.reviewedFeeCategoryId?.trim() || SMS_FEE_DEFAULT_CATEGORY_ID
+      : undefined;
+  let feeCategoryName = feeCategoryId
+    ? resolveCategoryDisplayName(idx.categories, feeCategoryId)
+    : undefined;
+
+  let approvedResolution: UnifiedApprovedSmsResolution | undefined;
+  let resolvedEntryId: string | undefined;
+  let resolvedTransaction: UnifiedTransactionViewModel | undefined;
+  let hasMissingLinkedEntry = false;
+  let hasCorrectedLinkedEntry = false;
+
+  if (draft.status === 'approved') {
+    approvedResolution = resolveApprovedSmsDraftWithIndexes(draft, idx);
+    const firstAvailable = approvedResolution.portions.find(
+      (p) => p.available && p.resolvedEntryId && p.vm
+    );
+    resolvedEntryId = firstAvailable?.resolvedEntryId ?? undefined;
+    resolvedTransaction = firstAvailable?.vm ?? undefined;
+    hasMissingLinkedEntry =
+      !approvedResolution.hasAnyEntryReference ||
+      approvedResolution.hasMissingEntries ||
+      approvedResolution.availableCount === 0;
+    hasCorrectedLinkedEntry = approvedResolution.hasCorrectedEntries;
+
+    if (!approvedResolution.isSplit && resolvedTransaction) {
+      title = resolvedTransaction.title;
+      description = resolvedTransaction.description || description;
+      occurrenceDate = resolvedTransaction.occurrenceDate;
+      direction = resolvedTransaction.direction;
+      typeLabel = resolvedTransaction.typeLabel;
+      principalCents = resolvedTransaction.principalCents;
+      feeCents = resolvedTransaction.feeCents;
+      totalOutflowCents = resolvedTransaction.totalOutflowCents;
+      primaryAccountId = resolvedTransaction.primaryAccountId ?? primaryAccountId;
+      primaryAccountName = resolvedTransaction.primaryAccountName ?? primaryAccountName;
+      destinationAccountId =
+        resolvedTransaction.destinationAccountId ?? destinationAccountId;
+      destinationAccountName =
+        resolvedTransaction.destinationAccountName ?? destinationAccountName;
+      accountsDisplayLabel =
+        resolvedTransaction.accountsDisplayLabel ?? accountsDisplayLabel;
+      categoryId = resolvedTransaction.categoryId;
+      categoryName = resolvedTransaction.categoryName;
+      feeCategoryId = resolvedTransaction.feeCategoryId;
+      feeCategoryName = resolvedTransaction.feeCategoryName;
+      counterpartyName = resolvedTransaction.counterpartyName ?? counterpartyName;
+    }
+  }
+
+  const displayAmountCents =
+    (draft.isNonLedgerNotice || lifecycleStatus === 'notice') && principalCents <= 0
+      ? 0
+      : draft.status === 'approved' && !approvedResolution?.isSplit && resolvedTransaction
+        ? resolvedTransaction.amountCents
+        : principalCents;
+
+  const reviewedSplitCount =
+    draft.suggestedType === 'expense' && draft.reviewedSplitAllocations
+      ? draft.reviewedSplitAllocations.length
+      : 0;
+
+  return {
+    draftId: draft.id,
+    provider: draft.provider,
+    providerDisplayName,
+    draftStatus: draft.status,
+    lifecycleStatus,
+    lifecycleLabel,
+    isPending,
+    isPostedToLedger:
+      draft.status === 'approved' && Boolean(approvedResolution && approvedResolution.availableCount > 0),
+    suggestedType: draft.suggestedType,
+    typeLabel,
+    title,
+    description,
+    ...(counterpartyName ? { counterpartyName } : {}),
+    occurrenceDate,
+    dateSource,
+    isDateEstimated: dateSource === 'import_fallback',
+    ...(draft.transactionReference?.trim()
+      ? { transactionReference: draft.transactionReference.trim() }
+      : {}),
+    ...(draft.receiptUrl?.trim() ? { receiptUrl: draft.receiptUrl.trim() } : {}),
+    rawSmsText: draft.rawSmsText,
+    direction,
+    principalCents,
+    feeCents,
+    totalOutflowCents,
+    displayAmountCents,
+    currencyCode,
+    isEtb,
+    ...(primaryAccountId ? { primaryAccountId } : {}),
+    ...(primaryAccountName ? { primaryAccountName } : {}),
+    ...(destinationAccountId ? { destinationAccountId } : {}),
+    ...(destinationAccountName ? { destinationAccountName } : {}),
+    ...(accountsDisplayLabel ? { accountsDisplayLabel } : {}),
+    ...(categoryId ? { categoryId } : {}),
+    ...(categoryName ? { categoryName } : {}),
+    ...(feeCategoryId ? { feeCategoryId } : {}),
+    ...(feeCategoryName ? { feeCategoryName } : {}),
+    hasAmountMismatch: draft.hasAmountMismatch,
+    hasReviewedSplits: reviewedSplitCount > 0,
+    reviewedSplitCount,
+    confidence: draft.confidence,
+    isNonLedgerNotice: draft.isNonLedgerNotice,
+    ...(draft.parseNotes?.trim() ? { parseNotes: draft.parseNotes.trim() } : {}),
+    ...(draft.reportedBalanceCents !== undefined
+      ? { reportedBalanceCents: draft.reportedBalanceCents }
+      : {}),
+    canApprove: canApproveSmsDraft(draft).ok,
+    ...(approvedResolution ? { approvedResolution } : {}),
+    ...(resolvedEntryId ? { resolvedEntryId } : {}),
+    ...(resolvedTransaction ? { resolvedTransaction } : {}),
+    hasMissingLinkedEntry,
+    hasCorrectedLinkedEntry,
+  };
+}
+
+/**
+ * Formats a draft amount with consistent direction sign matching
+ * `formatVmSignedAmount` (`+X.XX ETB`, `-X.XX ETB`, `X.XX ETB`, or `Notice`).
+ */
+export function formatDraftSignedAmount(
+  vm: Pick<
+    UnifiedSmsDraftViewModel,
+    'displayAmountCents' | 'direction' | 'isNonLedgerNotice' | 'lifecycleStatus' | 'currencyCode' | 'isEtb'
+  >
+): string {
+  if ((vm.isNonLedgerNotice || vm.lifecycleStatus === 'notice') && vm.displayAmountCents <= 0) {
+    return 'Notice';
+  }
+  const base = vm.isEtb
+    ? formatBirr(vm.displayAmountCents)
+    : formatCurrencyCents(vm.displayAmountCents, vm.currencyCode || 'ETB');
+  if (vm.direction === 'inflow') return `+${base}`;
+  if (vm.direction === 'outflow') return `-${base}`;
+  return base;
+}
+
+/**
+ * Presents a single SMS draft as a first-class transaction view model without
+ * mutating ledger records or creating synthetic journal entries.
+ */
+export function presentSmsDraft(
+  params: UnifiedTransactionPresenterInput & { draft: FinanceSmsDraft }
+): UnifiedSmsDraftViewModel {
+  const existingDrafts = params.smsDrafts ?? [];
+  const effectiveDrafts = existingDrafts.some((d) => d.id === params.draft.id)
+    ? existingDrafts
+    : [...existingDrafts, params.draft];
+  const idx = buildIndexes({
+    ...params,
+    smsDrafts: effectiveDrafts,
+  });
+  return presentSmsDraftWithIndexes(params.draft, idx);
+}
+
+/**
+ * Batch-presents SMS drafts using shared pre-built presenter indexes.
+ */
+export function presentSmsDrafts(
+  params: UnifiedTransactionPresenterInput & { drafts: FinanceSmsDraft[] }
+): UnifiedSmsDraftViewModel[] {
+  const mergedById = new Map<string, FinanceSmsDraft>();
+  for (const d of params.smsDrafts ?? []) {
+    mergedById.set(d.id, d);
+  }
+  for (const d of params.drafts) {
+    mergedById.set(d.id, d);
+  }
+  const idx = buildIndexes({
+    ...params,
+    smsDrafts: Array.from(mergedById.values()),
+  });
+  return params.drafts.map((draft) => presentSmsDraftWithIndexes(draft, idx));
 }
