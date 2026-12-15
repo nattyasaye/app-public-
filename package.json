@@ -5,27 +5,16 @@
   "description": "Daywell Shared Foundation, architecture, migration, and UI governance tooling for Flutter Android.",
   "type": "module",
   "scripts": {
-    "dev": "vite --host 0.0.0.0 --port 3000",
-    "build": "vite build",
-    "preview": "vite preview --host 0.0.0.0 --port 3000",
-    "lint": "tsc --noEmit",
+    "dev": "node scripts/dev_server.mjs",
+    "build": "npm run lint",
     "sync-foundation": "node scripts/sync_foundation.mjs",
     "check-foundation": "node scripts/sync_foundation.mjs --check",
     "check-architecture": "node scripts/check_architecture_boundaries.mjs",
     "check-migrations": "node scripts/check_migration_compatibility.mjs",
-    "check-ui": "node scripts/check_ui_consistency.mjs"
+    "check-ui": "node scripts/check_ui_consistency.mjs",
+    "test": "node --test scripts/tests/*.test.mjs",
+    "lint": "npm run check-foundation && npm run check-architecture && npm run check-migrations && npm run check-ui && npm test"
   },
-  "dependencies": {
-    "@tailwindcss/vite": "^4.3.5",
-    "@types/react": "^19.3.4",
-    "@types/react-dom": "^19.3.0",
-    "@vitejs/plugin-react": "^6.3.1",
-    "lucide-react": "^1.92.0",
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1",
-    "tailwindcss": "^4.3.5",
-    "typescript": "^7.0.2",
-    "vite": "^8.4.4"
-  },
+  "dependencies": {},
   "devDependencies": {}
 }
