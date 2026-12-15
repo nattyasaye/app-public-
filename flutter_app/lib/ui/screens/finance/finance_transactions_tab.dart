@@ -404,8 +404,7 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
       children: [
         DaywellSearchFilterBar(
           searchController: _searchCtrl,
-          searchHintText:
-              'Search description, person, category, or account...',
+          searchHintText: 'Search description, person, category, or account...',
           onSearchChanged: _setSearchQuery,
           onSearchCleared: () {
             _searchCtrl.clear();
@@ -1050,8 +1049,7 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
           UnifiedManualSplitAllocationKind.personalExpense;
     }
     if (filter == 'debt') {
-      return item.allocationKind ==
-          UnifiedManualSplitAllocationKind.receivable;
+      return item.allocationKind == UnifiedManualSplitAllocationKind.receivable;
     }
     return false;
   }

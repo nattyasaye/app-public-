@@ -1168,8 +1168,8 @@ class _FinanceReportsTabState extends State<FinanceReportsTab> {
               Expanded(
                 child: Text(
                   'Reports Export & Finance-Only Portability Hub',
-                  style:
-                      textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
+                  style: textTheme.titleMedium
+                      ?.copyWith(fontWeight: FontWeight.bold),
                 ),
               ),
               const FinanceInfoButton(

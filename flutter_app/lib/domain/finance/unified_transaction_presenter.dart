@@ -3370,10 +3370,10 @@ class UnifiedTransactionPresenter {
       debtStatus: portion.debtStatus,
       debtPrincipalCents: portion.debtPrincipalCents,
       debtOutstandingCents: portion.debtOutstandingCents,
-      debtDueDate:
-          (portion.debtDueDate != null && portion.debtDueDate!.trim().isNotEmpty)
-              ? portion.debtDueDate!.trim()
-              : null,
+      debtDueDate: (portion.debtDueDate != null &&
+              portion.debtDueDate!.trim().isNotEmpty)
+          ? portion.debtDueDate!.trim()
+          : null,
       canOpenInPeopleBalances: isReceivable &&
           (portion.debtId != null ||
               portion.partyId != null ||
@@ -3389,8 +3389,9 @@ class UnifiedTransactionPresenter {
               ? cleanParentDesc
               : null,
       parentOccurrenceDate: vm.occurrenceDate,
-      parentAccountLabel:
-          vm.sourceAccountName ?? vm.primaryAccountName ?? vm.accountsDisplayLabel,
+      parentAccountLabel: vm.sourceAccountName ??
+          vm.primaryAccountName ??
+          vm.accountsDisplayLabel,
       parentPrincipalCents: vm.principalCents,
       parentFeeCents: vm.feeCents,
       parentFeeCategoryName: vm.feeCategoryName,
@@ -3420,8 +3421,9 @@ class UnifiedTransactionPresenter {
     }
 
     final accountId = vm.sourceAccountId ?? vm.primaryAccountId;
-    final accountName =
-        vm.sourceAccountName ?? vm.primaryAccountName ?? vm.accountsDisplayLabel;
+    final accountName = vm.sourceAccountName ??
+        vm.primaryAccountName ??
+        vm.accountsDisplayLabel;
 
     final items = <UnifiedManualSplitPortionFeedItem>[];
     for (final portion in split.portions) {
@@ -3634,8 +3636,9 @@ class UnifiedTransactionPresenter {
     }
 
     final lifecycleLabel = lifecycleStatus.label;
-    final isPending = lifecycleStatus == UnifiedSmsDraftLifecycleStatus.pending ||
-        lifecycleStatus == UnifiedSmsDraftLifecycleStatus.notice;
+    final isPending =
+        lifecycleStatus == UnifiedSmsDraftLifecycleStatus.pending ||
+            lifecycleStatus == UnifiedSmsDraftLifecycleStatus.notice;
     final normCurrency =
         DoubleEntryEngine.normalizeCurrencyCode(draft.currencyCode);
     final currencyCode = normCurrency.isNotEmpty ? normCurrency : 'ETB';

@@ -512,9 +512,7 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
             padding: const EdgeInsets.all(SharedDesignTokens.spacingCompact),
             child: Column(
               children: [
-                for (var i = 0;
-                    i < activeUserAccounts.take(6).length;
-                    i++) ...[
+                for (var i = 0; i < activeUserAccounts.take(6).length; i++) ...[
                   if (i > 0) Divider(height: 1, color: semantic.divider),
                   Builder(
                     builder: (_) {
