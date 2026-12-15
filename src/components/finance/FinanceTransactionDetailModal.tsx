@@ -852,6 +852,7 @@ export function FinanceTransactionDetailModal({
                   <span className="text-[var(--dw-text-muted)]">
                     {inspectVm.transactionType === 'lend' ||
                     inspectVm.transactionType === 'borrow' ||
+                    inspectVm.transactionType === 'cash_settlement' ||
                     inspectVm.transactionType === 'sms_split_receivable'
                       ? 'Your bank fee'
                       : 'Transaction fee'}
@@ -905,6 +906,20 @@ export function FinanceTransactionDetailModal({
                     title="Payable & Bank Fee Breakdown"
                     message={`Borrowed principal ${formatVmCents(inspectVm, inspectVm.principalCents)} (fee excluded from debt) · Your bank fee ${formatVmCents(inspectVm, inspectVm.feeCents)}.`}
                   />
+                ) : inspectVm.transactionType === 'cash_settlement' ? (
+                  inspectVm.direction === 'outflow' ? (
+                    <DaywellStatusBanner
+                      tone="info"
+                      title="Debt Repayment & Bank Fee Breakdown"
+                      message={`Principal repaid ${formatVmCents(inspectVm, inspectVm.principalCents)} (fee never reduces debt) + Your bank fee ${formatVmCents(inspectVm, inspectVm.feeCents)} = Source debited ${formatVmCents(inspectVm, inspectVm.totalOutflowCents)}.`}
+                    />
+                  ) : (
+                    <DaywellStatusBanner
+                      tone="info"
+                      title="Repayment Collection & Bank Fee Breakdown"
+                      message={`Principal collected ${formatVmCents(inspectVm, inspectVm.principalCents)} (fee excluded from debt) · Your personal bank fee ${formatVmCents(inspectVm, inspectVm.feeCents)}.`}
+                    />
+                  )
                 ) : inspectVm.direction === 'outflow' ? (
                   <DaywellStatusBanner
                     tone="info"

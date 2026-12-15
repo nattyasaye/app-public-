@@ -522,6 +522,8 @@ class UnifiedSmsDraftViewModel {
   final String? reviewedPartyId;
   final String? reviewedPartyName;
   final String? reviewedDueDate;
+  final String? reviewedDebtId;
+  final String? reviewedDebtLabel;
   final String occurrenceDate;
   final SmsDateSource dateSource;
   final bool isDateEstimated;
@@ -576,6 +578,8 @@ class UnifiedSmsDraftViewModel {
     this.reviewedPartyId,
     this.reviewedPartyName,
     this.reviewedDueDate,
+    this.reviewedDebtId,
+    this.reviewedDebtLabel,
     required this.occurrenceDate,
     required this.dateSource,
     required this.isDateEstimated,
@@ -3523,6 +3527,8 @@ class UnifiedTransactionPresenter {
       SmsApprovalClassification.transfer => 'Transfer',
       SmsApprovalClassification.lend => 'Lend money',
       SmsApprovalClassification.borrow => 'Borrow money',
+      SmsApprovalClassification.repayDebt => 'Debt Repayment',
+      SmsApprovalClassification.collectRepayment => 'Repayment Collection',
       SmsApprovalClassification.unknown => 'Needs Classification',
     };
   }
@@ -3541,11 +3547,13 @@ class UnifiedTransactionPresenter {
       return UnifiedFinancialDirection.internalTransfer;
     }
     if (classification == SmsApprovalClassification.income ||
-        classification == SmsApprovalClassification.borrow) {
+        classification == SmsApprovalClassification.borrow ||
+        classification == SmsApprovalClassification.collectRepayment) {
       return UnifiedFinancialDirection.inflow;
     }
     if (classification == SmsApprovalClassification.expense ||
-        classification == SmsApprovalClassification.lend) {
+        classification == SmsApprovalClassification.lend ||
+        classification == SmsApprovalClassification.repayDebt) {
       return UnifiedFinancialDirection.outflow;
     }
     if (principalCents <= 0) {
@@ -3641,7 +3649,9 @@ class UnifiedTransactionPresenter {
         draft.effectivePrincipalCents < 0 ? 0 : draft.effectivePrincipalCents;
     var feeCents = draft.effectiveFeeCents < 0 ? 0 : draft.effectiveFeeCents;
     var totalOutflowCents =
-        effectiveClassification == SmsApprovalClassification.borrow
+        (effectiveClassification == SmsApprovalClassification.borrow ||
+                effectiveClassification ==
+                    SmsApprovalClassification.collectRepayment)
             ? feeCents
             : principalCents + feeCents;
     var direction =
@@ -3651,11 +3661,35 @@ class UnifiedTransactionPresenter {
     final reviewedPartyId = _trimOrNull(draft.reviewedPartyId);
     final reviewedPartyObj =
         reviewedPartyId != null ? idx.partyById[reviewedPartyId] : null;
-    final reviewedPartyName =
-        (reviewedPartyObj != null && !reviewedPartyObj.isArchived)
+    final reviewedDebtId = _trimOrNull(draft.reviewedDebtId);
+    final reviewedDebtObj =
+        reviewedDebtId != null ? idx.debtById[reviewedDebtId] : null;
+    final reviewedDebtPartyId = _trimOrNull(reviewedDebtObj?.partyId);
+    final reviewedDebtPartyObj =
+        reviewedDebtPartyId != null ? idx.partyById[reviewedDebtPartyId] : null;
+    final reviewedPartyName = ((reviewedPartyObj != null &&
+                !reviewedPartyObj.isArchived)
             ? _trimOrNull(reviewedPartyObj.name)
-            : null;
+            : null) ??
+        _trimOrNull(reviewedDebtPartyObj?.name) ??
+        ((reviewedDebtObj != null &&
+                reviewedDebtObj.debtType == DebtType.receivable &&
+                reviewedDebtPartyId == null)
+            ? 'Unassigned'
+            : null);
     final reviewedDueDate = _trimOrNull(draft.reviewedDueDate);
+    final reviewedDebtLabel = reviewedDebtObj != null
+        ? <String>[
+            if (_trimOrNull(reviewedDebtPartyObj?.name) != null)
+              _trimOrNull(reviewedDebtPartyObj?.name)!
+            else if (reviewedDebtObj.debtType == DebtType.receivable &&
+                reviewedDebtPartyId == null)
+              'Unassigned receivable',
+            if (_trimOrNull(reviewedDebtObj.description) != null)
+              _trimOrNull(reviewedDebtObj.description)!,
+            'Remaining ${_formatDraftCurrencyCents(reviewedDebtObj.outstandingCents, currencyCode, isEtb)}',
+          ].join(' · ')
+        : null;
 
     var title = FinanceSmsParsers.buildConciseDraftHeadline(draft).trim();
     if (title.isEmpty) {
@@ -3806,6 +3840,8 @@ class UnifiedTransactionPresenter {
       reviewedPartyId: reviewedPartyId,
       reviewedPartyName: reviewedPartyName,
       reviewedDueDate: reviewedDueDate,
+      reviewedDebtId: reviewedDebtId,
+      reviewedDebtLabel: reviewedDebtLabel,
       occurrenceDate: occurrenceDate,
       dateSource: dateSource,
       isDateEstimated: dateSource == SmsDateSource.importFallback,

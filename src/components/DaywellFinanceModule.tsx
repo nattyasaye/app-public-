@@ -1459,6 +1459,8 @@ export function DaywellFinanceModule({
     clearReviewedClassification?: boolean;
     reviewedPartyId?: string;
     clearReviewedPartyId?: boolean;
+    reviewedDebtId?: string;
+    clearReviewedDebtId?: boolean;
     reviewedDueDate?: string;
     clearReviewedDueDate?: boolean;
     suggestedAccountId?: string;
@@ -1490,6 +1492,8 @@ export function DaywellFinanceModule({
         clearReviewedClassification: payload.clearReviewedClassification,
         reviewedPartyId: payload.reviewedPartyId,
         clearReviewedPartyId: payload.clearReviewedPartyId,
+        reviewedDebtId: payload.reviewedDebtId,
+        clearReviewedDebtId: payload.clearReviewedDebtId,
         reviewedDueDate: payload.reviewedDueDate,
         clearReviewedDueDate: payload.clearReviewedDueDate,
         suggestedAccountId: payload.suggestedAccountId,
@@ -1560,6 +1564,7 @@ export function DaywellFinanceModule({
     categoryId?: string;
     feeCategoryId?: string;
     partyId?: string;
+    debtId?: string;
     dueDate?: string;
     principalCentsOverride?: number;
     feeCentsOverride?: number;
@@ -1578,6 +1583,7 @@ export function DaywellFinanceModule({
         categoryId: payload.categoryId,
         feeCategoryId: payload.feeCategoryId,
         partyId: payload.partyId,
+        debtId: payload.debtId,
         dueDate: payload.dueDate,
         principalCentsOverride: payload.principalCentsOverride,
         feeCentsOverride: payload.feeCentsOverride,
@@ -1599,8 +1605,18 @@ export function DaywellFinanceModule({
       setCategories(committed.categories);
       setEntries(committed.entries);
       setPostings(committed.postings);
-      if (committed.result.debts.length > 0 || committed.debts.length !== debts.length) {
+      if (
+        committed.result.debts.length > 0 ||
+        committed.result.updatedDebts.length > 0 ||
+        committed.debts.length !== debts.length
+      ) {
         setDebts(committed.debts);
+      }
+      if (
+        committed.result.allocations.length > 0 ||
+        committed.allocations.length !== allocations.length
+      ) {
+        setAllocations(committed.allocations);
       }
       setSimpleTransactions(committed.simpleTransactions);
       setSavingsGoals(committed.savingsGoals);

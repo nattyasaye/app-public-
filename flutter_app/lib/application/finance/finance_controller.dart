@@ -1972,6 +1972,8 @@ class FinanceController extends ChangeNotifier {
     bool clearReviewedPartyId = false,
     String? reviewedDueDate,
     bool clearReviewedDueDate = false,
+    String? reviewedDebtId,
+    bool clearReviewedDebtId = false,
     String? suggestedAccountId,
     bool clearSuggestedAccountId = false,
     String? suggestedCategoryId,
@@ -2005,6 +2007,8 @@ class FinanceController extends ChangeNotifier {
         clearReviewedPartyId: clearReviewedPartyId,
         reviewedDueDate: reviewedDueDate,
         clearReviewedDueDate: clearReviewedDueDate,
+        reviewedDebtId: reviewedDebtId,
+        clearReviewedDebtId: clearReviewedDebtId,
         suggestedAccountId: suggestedAccountId,
         clearSuggestedAccountId: clearSuggestedAccountId,
         suggestedCategoryId: suggestedCategoryId,
@@ -2070,6 +2074,7 @@ class FinanceController extends ChangeNotifier {
     String? destinationAccountId,
     String? partyId,
     String? dueDate,
+    String? debtId,
     String? categoryId,
     String? feeCategoryId,
     required CalendarDate occurrenceDate,
@@ -2099,7 +2104,9 @@ class FinanceController extends ChangeNotifier {
       } else {
         final roleLabel = switch (effectiveClassification) {
           SmsApprovalClassification.lend => 'Lend from account',
+          SmsApprovalClassification.repayDebt => 'Paid account',
           SmsApprovalClassification.borrow ||
+          SmsApprovalClassification.collectRepayment ||
           SmsApprovalClassification.income =>
             'Deposit account',
           _ => 'Paid account',
@@ -2130,6 +2137,7 @@ class FinanceController extends ChangeNotifier {
         destinationAccountId: destinationAccountId,
         partyId: partyId,
         dueDate: dueDate,
+        debtId: debtId,
         categoryId: categoryId,
         feeCategoryId: feeCategoryId,
         occurrenceDate: occurrenceDate,

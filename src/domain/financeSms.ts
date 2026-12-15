@@ -71,6 +71,18 @@ export function isSmsDebtClassification(
   );
 }
 
+export function isSmsNewDebtClassification(
+  classification?: SmsApprovalClassification | null
+): boolean {
+  return classification === 'lend' || classification === 'borrow';
+}
+
+export function isSmsSettlementClassification(
+  classification?: SmsApprovalClassification | null
+): boolean {
+  return classification === 'repay_debt' || classification === 'collect_repayment';
+}
+
 export function baseSuggestedTypeForClassification(
   classification: SmsApprovalClassification
 ): SmsSuggestedTransactionType {
@@ -95,12 +107,20 @@ export function getAllowedSmsClassificationsForDirection(
   direction: SmsDirection
 ): SmsApprovedClassification[] {
   if (direction === 'outgoing') {
-    return ['expense', 'transfer', 'lend'];
+    return ['expense', 'transfer', 'lend', 'repay_debt'];
   }
   if (direction === 'incoming') {
-    return ['income', 'transfer', 'borrow'];
+    return ['income', 'transfer', 'borrow', 'collect_repayment'];
   }
-  return ['expense', 'income', 'transfer', 'lend', 'borrow'];
+  return [
+    'expense',
+    'income',
+    'transfer',
+    'lend',
+    'borrow',
+    'repay_debt',
+    'collect_repayment',
+  ];
 }
 
 export function isClassificationAllowedForDirection(
@@ -3213,11 +3233,11 @@ export function buildApprovedSmsLedgerEntry(
   if (!isClassificationAllowedForDirection(resolvedClassification, draft.direction)) {
     if (draft.direction === 'outgoing') {
       throw new DoubleEntryValidationError(
-        'Outgoing SMS messages can only be approved as Expense, Transfer, or Lend money.'
+        'Outgoing SMS messages can only be approved as Expense, Transfer, Lend money, or Pay back debt.'
       );
     }
     throw new DoubleEntryValidationError(
-      'Incoming SMS messages can only be approved as Income, Transfer, or Borrow money.'
+      'Incoming SMS messages can only be approved as Income, Transfer, Borrow money, or Collect repayment.'
     );
   }
 
@@ -3446,9 +3466,9 @@ export function buildApprovedSmsLedgerEntry(
           : 'Select an existing receivable debt to collect before approving.'
       );
     }
-    if (targetDebt.status !== 'active') {
+    if (targetDebt.status !== 'active' || targetDebt.outstandingCents <= 0) {
       throw new DoubleEntryValidationError(
-        `Selected debt is "${targetDebt.status}" and cannot be settled.`
+        `Selected debt is "${targetDebt.status}" and has no remaining active balance to settle.`
       );
     }
     if (isRepay && targetDebt.debtType !== 'payable') {

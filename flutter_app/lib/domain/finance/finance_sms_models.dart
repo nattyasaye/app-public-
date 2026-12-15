@@ -83,23 +83,34 @@ enum SmsApprovalClassification {
   transfer('transfer', 'Transfer'),
   lend('lend', 'Lend money'),
   borrow('borrow', 'Borrow money'),
+  repayDebt('repay_debt', 'Pay back debt'),
+  collectRepayment('collect_repayment', 'Collect repayment'),
   unknown('unknown', 'Needs Classification');
 
   final String dbValue;
   final String label;
   const SmsApprovalClassification(this.dbValue, this.label);
 
-  bool get isDebtClassification =>
+  bool get isNewDebtClassification =>
       this == SmsApprovalClassification.lend ||
       this == SmsApprovalClassification.borrow;
+
+  bool get isSettlementClassification =>
+      this == SmsApprovalClassification.repayDebt ||
+      this == SmsApprovalClassification.collectRepayment;
+
+  bool get isDebtClassification =>
+      isNewDebtClassification || isSettlementClassification;
 
   SmsSuggestedTransactionType get baseSuggestedType {
     switch (this) {
       case SmsApprovalClassification.expense:
       case SmsApprovalClassification.lend:
+      case SmsApprovalClassification.repayDebt:
         return SmsSuggestedTransactionType.expense;
       case SmsApprovalClassification.income:
       case SmsApprovalClassification.borrow:
+      case SmsApprovalClassification.collectRepayment:
         return SmsSuggestedTransactionType.income;
       case SmsApprovalClassification.transfer:
         return SmsSuggestedTransactionType.transfer;
@@ -135,6 +146,10 @@ enum SmsApprovalClassification {
         return SmsApprovalClassification.lend;
       case 'borrow':
         return SmsApprovalClassification.borrow;
+      case 'repay_debt':
+        return SmsApprovalClassification.repayDebt;
+      case 'collect_repayment':
+        return SmsApprovalClassification.collectRepayment;
       default:
         return SmsApprovalClassification.unknown;
     }
@@ -149,12 +164,14 @@ enum SmsApprovalClassification {
           SmsApprovalClassification.expense,
           SmsApprovalClassification.transfer,
           SmsApprovalClassification.lend,
+          SmsApprovalClassification.repayDebt,
         ];
       case SmsDirection.incoming:
         return const [
           SmsApprovalClassification.income,
           SmsApprovalClassification.transfer,
           SmsApprovalClassification.borrow,
+          SmsApprovalClassification.collectRepayment,
         ];
       case SmsDirection.uncertain:
         return const [
@@ -163,6 +180,8 @@ enum SmsApprovalClassification {
           SmsApprovalClassification.transfer,
           SmsApprovalClassification.lend,
           SmsApprovalClassification.borrow,
+          SmsApprovalClassification.repayDebt,
+          SmsApprovalClassification.collectRepayment,
         ];
     }
   }
@@ -437,6 +456,7 @@ class FinanceSmsDraftModel {
   final SmsApprovalClassification? reviewedClassification;
   final String? reviewedPartyId;
   final String? reviewedDueDate;
+  final String? reviewedDebtId;
   final String? reviewedDestinationAccountId;
   final String? reviewedFeeCategoryId;
   final String? reviewedOccurrenceDateIso;
@@ -483,6 +503,7 @@ class FinanceSmsDraftModel {
     this.reviewedClassification,
     this.reviewedPartyId,
     this.reviewedDueDate,
+    this.reviewedDebtId,
     this.reviewedDestinationAccountId,
     this.reviewedFeeCategoryId,
     this.reviewedOccurrenceDateIso,
@@ -601,6 +622,8 @@ class FinanceSmsDraftModel {
     bool clearReviewedPartyId = false,
     String? reviewedDueDate,
     bool clearReviewedDueDate = false,
+    String? reviewedDebtId,
+    bool clearReviewedDebtId = false,
     String? reviewedDestinationAccountId,
     bool clearReviewedDestinationAccountId = false,
     String? reviewedFeeCategoryId,
@@ -669,6 +692,8 @@ class FinanceSmsDraftModel {
       reviewedDueDate: clearReviewedDueDate
           ? null
           : (reviewedDueDate ?? this.reviewedDueDate),
+      reviewedDebtId:
+          clearReviewedDebtId ? null : (reviewedDebtId ?? this.reviewedDebtId),
       reviewedDestinationAccountId: clearReviewedDestinationAccountId
           ? null
           : (reviewedDestinationAccountId ?? this.reviewedDestinationAccountId),

@@ -1966,6 +1966,11 @@ class FinanceSmsParsers {
     String? partyId,
     List<PartyModel>? parties,
     String? dueDate,
+    String? debtId,
+    List<DebtModel>? debts,
+    List<AccountModel>? accounts,
+    List<JournalEntryModel>? entries,
+    List<PostingModel>? postings,
     bool hasSplitAllocations = false,
     int? principalCentsOverride,
     int? feeCentsOverride,
@@ -1987,10 +1992,10 @@ class FinanceSmsParsers {
     }
     if (!resolvedClass.isAllowedForDirection(draft.direction)) {
       if (draft.direction == SmsDirection.outgoing) {
-        return 'Outgoing SMS messages can only be approved as Ordinary expense, Transfer, or Lend money.';
+        return 'Outgoing SMS messages can only be approved as Ordinary expense, Transfer, Lend money, or Pay back debt.';
       }
       if (draft.direction == SmsDirection.incoming) {
-        return 'Incoming SMS messages can only be approved as Ordinary income, Transfer, or Borrow money.';
+        return 'Incoming SMS messages can only be approved as Ordinary income, Transfer, Borrow money, or Collect repayment.';
       }
       return 'Choose a valid classification before approving.';
     }
@@ -2017,7 +2022,7 @@ class FinanceSmsParsers {
         resolvedClass != SmsApprovalClassification.expense) {
       return 'Split allocations are only supported for expense SMS drafts.';
     }
-    if (resolvedClass.isDebtClassification) {
+    if (resolvedClass.isNewDebtClassification) {
       final cleanPartyId = partyId?.trim() ?? '';
       if (cleanPartyId.isEmpty) {
         return resolvedClass == SmsApprovalClassification.lend
@@ -2043,6 +2048,55 @@ class FinanceSmsParsers {
       if (cleanDueDate.isNotEmpty &&
           CalendarDate.tryParse(cleanDueDate) == null) {
         return 'Due date must be YYYY-MM-DD.';
+      }
+    } else if (resolvedClass.isSettlementClassification) {
+      final cleanDebtId = debtId?.trim() ?? '';
+      if (cleanDebtId.isEmpty) {
+        return resolvedClass == SmsApprovalClassification.repayDebt
+            ? 'Select the outstanding payable debt you are repaying before approving.'
+            : 'Select the outstanding receivable debt you are collecting before approving.';
+      }
+      if (debts != null) {
+        DebtModel? matchedDebt;
+        for (final d in debts) {
+          if (d.id == cleanDebtId) {
+            matchedDebt = d;
+            break;
+          }
+        }
+        if (matchedDebt == null) {
+          return 'Selected debt record was not found.';
+        }
+        final expectedType =
+            resolvedClass == SmsApprovalClassification.repayDebt
+                ? DebtType.payable
+                : DebtType.receivable;
+        if (matchedDebt.debtType != expectedType) {
+          return resolvedClass == SmsApprovalClassification.repayDebt
+              ? 'Pay back debt can only settle an active payable (money you owe).'
+              : 'Collect repayment can only settle an active receivable (money owed to you).';
+        }
+        if (matchedDebt.status != DebtStatus.active ||
+            matchedDebt.outstandingCents <= 0) {
+          return 'Selected debt is already ${matchedDebt.status.dbValue} and cannot be settled.';
+        }
+        if (!DoubleEntryEngine.isEtb(matchedDebt.currencyCode)) {
+          return 'Legacy non-ETB debts are read-only and cannot be settled.';
+        }
+        if (accounts != null && entries != null && postings != null) {
+          final classifications = DoubleEntryEngine.classifyAllJournalEntries(
+            entries: entries,
+            postings: postings,
+            accounts: accounts,
+          );
+          final originClass = classifications[matchedDebt.originEntryId];
+          if (originClass == null || !originClass.isEligibleEtb) {
+            return 'Legacy non-ETB debts are read-only and cannot be settled.';
+          }
+        }
+        if (effectivePrincipal > matchedDebt.outstandingCents) {
+          return 'Settlement principal (${_formatCentsFixed(effectivePrincipal)} ETB) exceeds remaining debt balance (${_formatCentsFixed(matchedDebt.outstandingCents)} ETB).';
+        }
       }
     }
     return null;
@@ -2331,6 +2385,7 @@ class FinanceSmsParsers {
       reviewedClassification: resolvedReviewedClassification,
       reviewedPartyId: existing.reviewedPartyId,
       reviewedDueDate: existing.reviewedDueDate,
+      reviewedDebtId: existing.reviewedDebtId,
       reviewedDestinationAccountId: existing.reviewedDestinationAccountId,
       reviewedFeeCategoryId: existing.reviewedFeeCategoryId,
       reviewedOccurrenceDateIso: existing.reviewedOccurrenceDateIso,

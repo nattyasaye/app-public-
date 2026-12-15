@@ -5521,6 +5521,8 @@ class DriftFinanceRepository implements IFinanceRepository {
     bool clearReviewedPartyId = false,
     String? reviewedDueDate,
     bool clearReviewedDueDate = false,
+    String? reviewedDebtId,
+    bool clearReviewedDebtId = false,
     String? suggestedAccountId,
     bool clearSuggestedAccountId = false,
     String? suggestedCategoryId,
@@ -5639,6 +5641,11 @@ class DriftFinanceRepository implements IFinanceRepository {
         'reviewedDueDate',
         reviewedDueDate,
         clearReviewedDueDate,
+      );
+      applyField(
+        'reviewedDebtId',
+        reviewedDebtId,
+        clearReviewedDebtId,
       );
       applyField(
         'destinationAccountId',
@@ -5815,6 +5822,7 @@ class DriftFinanceRepository implements IFinanceRepository {
     String? destinationAccountId,
     String? partyId,
     String? dueDate,
+    String? debtId,
     String? categoryId,
     String? feeCategoryId,
     required CalendarDate occurrenceDate,
@@ -5866,9 +5874,17 @@ class DriftFinanceRepository implements IFinanceRepository {
       final hasSplitAllocations =
           splitAllocations != null && splitAllocations.isNotEmpty;
       final allPartiesForValidation =
-          effectiveClassification.isDebtClassification
+          effectiveClassification.isNewDebtClassification
               ? await getParties(includeArchived: true)
               : null;
+      final isSettlement = effectiveClassification.isSettlementClassification;
+      final allDebtsForValidation = isSettlement ? await getDebts() : null;
+      final allAccountsForValidation = isSettlement
+          ? await getAccounts(includeArchived: true, includeSystem: true)
+          : null;
+      final allEntriesForValidation =
+          isSettlement ? await getJournalEntries() : null;
+      final allPostingsForValidation = isSettlement ? await getPostings() : null;
 
       final validationError = FinanceSmsParsers.validateDraftApproval(
         draft: draft,
@@ -5879,6 +5895,11 @@ class DriftFinanceRepository implements IFinanceRepository {
         partyId: partyId,
         parties: allPartiesForValidation,
         dueDate: dueDate,
+        debtId: debtId,
+        debts: allDebtsForValidation,
+        accounts: allAccountsForValidation,
+        entries: allEntriesForValidation,
+        postings: allPostingsForValidation,
         hasSplitAllocations: hasSplitAllocations,
         principalCentsOverride: principalCentsOverride,
         feeCentsOverride: feeCentsOverride,
@@ -6210,6 +6231,112 @@ class DriftFinanceRepository implements IFinanceRepository {
                 updatedAt: Value(debt.updatedAt ?? debt.createdAt),
               ),
             );
+        createdEntries.add(entry);
+      } else if (effectiveClassification == SmsApprovalClassification.repayDebt ||
+          effectiveClassification ==
+              SmsApprovalClassification.collectRepayment) {
+        final isRepay =
+            effectiveClassification == SmsApprovalClassification.repayDebt;
+        await _assertSpendableEtbAccountsInTx(
+          [accountId],
+          roleLabel: isRepay ? 'Paid account' : 'Deposit account',
+        );
+        if (!DoubleEntryEngine.isEtb(draft.currencyCode)) {
+          throw DoubleEntryValidationError(
+            'First-release Daywell Finance only approves ETB SMS drafts.',
+          );
+        }
+        final cleanDebtId = debtId?.trim() ?? '';
+        final debtRow = await (_db.select(_db.debtsTable)
+              ..where((tbl) => tbl.id.equals(cleanDebtId)))
+            .getSingleOrNull();
+        if (debtRow == null) {
+          throw DoubleEntryValidationError('Selected debt record was not found.');
+        }
+        final liveDebt = _mapDebtRow(debtRow);
+        await _assertEtbDebtInTx(debtRow.id, debtOverride: liveDebt);
+        await V7LedgerHardener.reconcileAllDebtsV7(_db);
+        final reconciledRow = await (_db.select(_db.debtsTable)
+              ..where((tbl) => tbl.id.equals(cleanDebtId)))
+            .getSingle();
+        final reconciledDebt = _mapDebtRow(reconciledRow);
+        final expectedType = isRepay ? DebtType.payable : DebtType.receivable;
+        if (reconciledDebt.debtType != expectedType) {
+          throw DoubleEntryValidationError(
+            isRepay
+                ? 'Pay back debt can only settle an active payable (money you owe).'
+                : 'Collect repayment can only settle an active receivable (money owed to you).',
+          );
+        }
+        if (reconciledDebt.status != DebtStatus.active ||
+            reconciledDebt.outstandingCents <= 0) {
+          throw DoubleEntryValidationError(
+            'Cannot settle debt in status "${reconciledDebt.status.name}".',
+          );
+        }
+        if (effectivePrincipalCents > reconciledDebt.outstandingCents) {
+          throw DoubleEntryValidationError(
+            'Over-allocation rejected: $effectivePrincipalCents exceeds '
+            'outstanding ${reconciledDebt.outstandingCents}.',
+          );
+        }
+        if (effectiveFeeCategoryId != null) {
+          await _ensureCategoryExists(
+            effectiveFeeCategoryId,
+            DoubleEntryEngine.canonicalCategoryNameForSeed(
+              effectiveFeeCategoryId,
+            ),
+            'expense',
+          );
+        }
+        final feeNoteText = feesCents > 0
+            ? FinanceSmsParsers.formatFeeBreakdownNote(
+                noteDraft,
+                'Bank / transaction fee',
+              )
+            : null;
+        final built = DoubleEntryEngine.buildDebtSettlement(
+          settlementEntryId: entryId,
+          debt: reconciledDebt,
+          settlementAssetAccountId: accountId,
+          debtAccountId: isRepay
+              ? SystemControlAccounts.payable
+              : SystemControlAccounts.receivable,
+          allocatedPrincipalCents: effectivePrincipalCents,
+          feeCents: feesCents,
+          feeAccountId: feesCents > 0 ? SystemControlAccounts.expense : null,
+          feeCategoryId: effectiveFeeCategoryId,
+          feeNote: feeNoteText,
+          settlementDate: occurrenceDate.toIsoString(),
+          description: cleanDesc,
+        );
+        entry = built['entry'] as JournalEntryModel;
+        final rawPostings = built['postings'] as List<PostingModel>;
+        final postings = movementDate != null
+            ? rawPostings
+                .map(
+                  (p) => (!SystemControlAccounts.isSystemControlId(p.accountId) ||
+                          DoubleEntryEngine.isExpenseFeePosting(p))
+                      ? p.copyWith(
+                          accountMovementDate: movementDate.toIsoString(),
+                        )
+                      : p,
+                )
+                .toList(growable: false)
+            : rawPostings;
+        final allocation = built['allocation'] as SettlementAllocationModel;
+        DoubleEntryEngine.validateBalancedEntry(postings);
+        await _insertEntryAndPostingsInTx(entry, postings);
+        await _db.into(_db.settlementAllocationsTable).insert(
+              SettlementAllocationsTableCompanion.insert(
+                id: allocation.id,
+                settlementEntryId: allocation.settlementEntryId,
+                debtId: allocation.debtId,
+                allocatedCents: allocation.allocatedCents,
+                settlementDate: allocation.settlementDate,
+              ),
+            );
+        await V7LedgerHardener.reconcileAllDebtsV7(_db);
         createdEntries.add(entry);
       } else if (effectiveClassification == SmsApprovalClassification.income) {
         await _assertSpendableEtbAccountsInTx(
@@ -6586,7 +6713,7 @@ class DriftFinanceRepository implements IFinanceRepository {
             editsChanged = true;
           }
         }
-        if (effectiveClassification.isDebtClassification) {
+        if (effectiveClassification.isNewDebtClassification) {
           final cleanParty = partyId?.trim() ?? '';
           if (cleanParty.isNotEmpty &&
               nextEdit['reviewedPartyId'] != cleanParty) {
@@ -6601,6 +6728,22 @@ class DriftFinanceRepository implements IFinanceRepository {
               editsChanged = true;
             }
           } else if (nextEdit.remove('reviewedDueDate') != null) {
+            editsChanged = true;
+          }
+          if (nextEdit.remove('reviewedDebtId') != null) {
+            editsChanged = true;
+          }
+        } else if (effectiveClassification.isSettlementClassification) {
+          final cleanDebt = debtId?.trim() ?? '';
+          if (cleanDebt.isNotEmpty &&
+              nextEdit['reviewedDebtId'] != cleanDebt) {
+            nextEdit['reviewedDebtId'] = cleanDebt;
+            editsChanged = true;
+          }
+          if (nextEdit.remove('reviewedPartyId') != null) {
+            editsChanged = true;
+          }
+          if (nextEdit.remove('reviewedDueDate') != null) {
             editsChanged = true;
           }
         }
@@ -7312,6 +7455,7 @@ class DriftFinanceRepository implements IFinanceRepository {
           : null,
       reviewedPartyId: reviewEdit?['reviewedPartyId'],
       reviewedDueDate: reviewEdit?['reviewedDueDate'],
+      reviewedDebtId: reviewEdit?['reviewedDebtId'],
       reviewedDestinationAccountId: reviewEdit?['destinationAccountId'],
       reviewedFeeCategoryId: reviewEdit?['feeCategoryId'],
       reviewedOccurrenceDateIso: reviewEdit?['occurrenceDateIso'],

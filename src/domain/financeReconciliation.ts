@@ -592,6 +592,7 @@ export function classifySmsDraftReviewIssues(params: {
   selectedDestinationAccountId?: string;
   selectedPartyId?: string;
   selectedDebtId?: string;
+  selectedPrincipalCentsOverride?: number;
   accounts?: Account[];
   entries?: JournalEntry[];
   postings?: Posting[];
@@ -645,7 +646,11 @@ export function classifySmsDraftReviewIssues(params: {
     }
   }
 
-  const effectivePrincipal = effectiveDraftPrincipalCents(draft);
+  const effectivePrincipal =
+    params.selectedPrincipalCentsOverride !== undefined &&
+    params.selectedPrincipalCentsOverride > 0
+      ? params.selectedPrincipalCentsOverride
+      : effectiveDraftPrincipalCents(draft);
   const isSettlementClass =
     effectiveClassification === 'repay_debt' ||
     effectiveClassification === 'collect_repayment';
@@ -665,6 +670,7 @@ export function classifySmsDraftReviewIssues(params: {
       if (
         !targetDebt ||
         targetDebt.status !== 'active' ||
+        targetDebt.outstandingCents <= 0 ||
         targetDebt.debtType !== expectedDebtType
       ) {
         missingDebt = true;

@@ -49,6 +49,8 @@ class SmsDraftReviewIssueSummary {
   final bool missingAccount;
   final bool missingDestination;
   final bool missingPerson;
+  final bool missingDebt;
+  final bool debtOverpayment;
   final bool uncertainTypeOrDirection;
   final bool amountMismatch;
   final bool estimatedDate;
@@ -67,6 +69,8 @@ class SmsDraftReviewIssueSummary {
     required this.missingAccount,
     required this.missingDestination,
     this.missingPerson = false,
+    this.missingDebt = false,
+    this.debtOverpayment = false,
     required this.uncertainTypeOrDirection,
     required this.amountMismatch,
     required this.estimatedDate,
@@ -660,6 +664,12 @@ class FinanceReconciliationHelper {
     return null;
   }
 
+  static String _formatCents(int cents) {
+    final whole = cents ~/ 100;
+    final frac = (cents % 100).toString().padLeft(2, '0');
+    return '$whole.$frac';
+  }
+
   static SmsDraftReviewIssueSummary classifyDraftIssues({
     required FinanceSmsDraftModel draft,
     required List<FinanceSmsDraftModel> allDrafts,
@@ -668,8 +678,11 @@ class FinanceReconciliationHelper {
     String? selectedAccountId,
     String? selectedDestinationAccountId,
     String? selectedPartyId,
+    String? selectedDebtId,
+    int? selectedPrincipalCentsOverride,
     List<AccountModel> accounts = const [],
     List<PartyModel> parties = const [],
+    List<DebtModel> debts = const [],
     List<JournalEntryModel>? entries,
     List<PostingModel>? postings,
   }) {
@@ -683,6 +696,9 @@ class FinanceReconciliationHelper {
     final effectiveDestId = selectedDestinationAccountId;
     final effectivePartyId =
         (selectedPartyId ?? draft.reviewedPartyId)?.trim();
+    final effectiveDebtId = (selectedDebtId ?? draft.reviewedDebtId)?.trim();
+    final effectivePrincipal =
+        selectedPrincipalCentsOverride ?? draft.effectivePrincipalCents;
 
     final warnings = <String>[];
     final nonLedgerNotice = draft.isNonLedgerNotice;
@@ -698,7 +714,7 @@ class FinanceReconciliationHelper {
             effectiveDestId.trim().isEmpty ||
             effectiveDestId == effectiveAccountId);
     var missingPerson = false;
-    if (!nonLedgerNotice && effectiveClassification.isDebtClassification) {
+    if (!nonLedgerNotice && effectiveClassification.isNewDebtClassification) {
       if (effectivePartyId == null || effectivePartyId.isEmpty) {
         missingPerson = true;
       } else if (parties.isNotEmpty) {
@@ -707,6 +723,46 @@ class FinanceReconciliationHelper {
         );
         if (!hasActiveParty) {
           missingPerson = true;
+        }
+      }
+    }
+    var missingDebt = false;
+    var debtOverpayment = false;
+    DebtModel? selectedDebtObj;
+    if (!nonLedgerNotice &&
+        effectiveClassification.isSettlementClassification) {
+      if (effectiveDebtId == null || effectiveDebtId.isEmpty) {
+        missingDebt = true;
+      } else if (debts.isNotEmpty) {
+        for (final d in debts) {
+          if (d.id == effectiveDebtId) {
+            selectedDebtObj = d;
+            break;
+          }
+        }
+        final expectedType =
+            effectiveClassification == SmsApprovalClassification.repayDebt
+                ? DebtType.payable
+                : DebtType.receivable;
+        final isEtbEligible = selectedDebtObj != null &&
+            DoubleEntryEngine.isEtb(selectedDebtObj.currencyCode) &&
+            (entries == null ||
+                postings == null ||
+                accounts.isEmpty ||
+                (DoubleEntryEngine.classifyAllJournalEntries(
+                      entries: entries,
+                      postings: postings,
+                      accounts: accounts,
+                    )[selectedDebtObj.originEntryId]?.isEligibleEtb ??
+                    false));
+        if (selectedDebtObj == null ||
+            selectedDebtObj.status != DebtStatus.active ||
+            selectedDebtObj.outstandingCents <= 0 ||
+            selectedDebtObj.debtType != expectedType ||
+            !isEtbEligible) {
+          missingDebt = true;
+        } else if (effectivePrincipal > selectedDebtObj.outstandingCents) {
+          debtOverpayment = true;
         }
       }
     }
@@ -746,6 +802,18 @@ class FinanceReconciliationHelper {
         effectiveClassification == SmsApprovalClassification.lend
             ? 'Select or create the person receiving the money before approving.'
             : 'Select or create the person or organization you borrowed from before approving.',
+      );
+    }
+    if (missingDebt) {
+      warnings.add(
+        effectiveClassification == SmsApprovalClassification.repayDebt
+            ? 'Select the existing payable debt you are repaying before approving.'
+            : 'Select the existing receivable debt you are collecting before approving.',
+      );
+    }
+    if (debtOverpayment && selectedDebtObj != null) {
+      warnings.add(
+        'Settlement amount (${_formatCents(effectivePrincipal)} ETB) exceeds the remaining debt balance (${_formatCents(selectedDebtObj.outstandingCents)} ETB). Resolve the excess before approving.',
       );
     }
     if (amountMismatch) {
@@ -864,6 +932,8 @@ class FinanceReconciliationHelper {
         missingAccount ||
         missingDestination ||
         missingPerson ||
+        missingDebt ||
+        debtOverpayment ||
         amountMismatch ||
         estimatedDate ||
         draft.confidence == SmsParseConfidence.low ||
@@ -877,16 +947,20 @@ class FinanceReconciliationHelper {
         !amountMismatch &&
         effectiveClassification != SmsApprovalClassification.unknown &&
         effectiveClassification.isAllowedForDirection(draft.direction) &&
-        draft.effectivePrincipalCents > 0 &&
+        effectivePrincipal > 0 &&
         !missingAccount &&
         !missingDestination &&
-        !missingPerson;
+        !missingPerson &&
+        !missingDebt &&
+        !debtOverpayment;
 
     final SmsDraftReviewSeverity severity = possiblePair != null
         ? SmsDraftReviewSeverity.duplicateOrPair
         : (missingAccount ||
                 missingDestination ||
                 missingPerson ||
+                missingDebt ||
+                debtOverpayment ||
                 uncertainTypeOrDirection)
             ? SmsDraftReviewSeverity.actionRequired
             : (amountMismatch || draft.confidence == SmsParseConfidence.low)
@@ -901,6 +975,8 @@ class FinanceReconciliationHelper {
       missingAccount: missingAccount,
       missingDestination: missingDestination,
       missingPerson: missingPerson,
+      missingDebt: missingDebt,
+      debtOverpayment: debtOverpayment,
       uncertainTypeOrDirection: uncertainTypeOrDirection,
       amountMismatch: amountMismatch,
       estimatedDate: estimatedDate,

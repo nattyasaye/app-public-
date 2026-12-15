@@ -153,6 +153,7 @@ void main() {
             SmsApprovalClassification.expense,
             SmsApprovalClassification.transfer,
             SmsApprovalClassification.lend,
+            SmsApprovalClassification.repayDebt,
           ],
         );
         expect(
@@ -161,6 +162,7 @@ void main() {
             SmsApprovalClassification.income,
             SmsApprovalClassification.transfer,
             SmsApprovalClassification.borrow,
+            SmsApprovalClassification.collectRepayment,
           ],
         );
         expect(
@@ -171,6 +173,8 @@ void main() {
             SmsApprovalClassification.transfer,
             SmsApprovalClassification.lend,
             SmsApprovalClassification.borrow,
+            SmsApprovalClassification.repayDebt,
+            SmsApprovalClassification.collectRepayment,
           ],
         );
 
@@ -181,7 +185,19 @@ void main() {
           isFalse,
         );
         expect(
+          SmsApprovalClassification.repayDebt.isAllowedForDirection(
+            SmsDirection.incoming,
+          ),
+          isFalse,
+        );
+        expect(
           SmsApprovalClassification.borrow.isAllowedForDirection(
+            SmsDirection.outgoing,
+          ),
+          isFalse,
+        );
+        expect(
+          SmsApprovalClassification.collectRepayment.isAllowedForDirection(
             SmsDirection.outgoing,
           ),
           isFalse,

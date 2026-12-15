@@ -511,6 +511,9 @@ class FinanceTransactionDetailSheet {
                                               UnifiedTransactionType.borrow ||
                                           vm.transactionType ==
                                               UnifiedTransactionType
+                                                  .cashSettlement ||
+                                          vm.transactionType ==
+                                              UnifiedTransactionType
                                                   .smsSplitReceivable)
                                       ? 'Your bank fee'
                                       : 'Transaction fee',
@@ -946,6 +949,47 @@ class FinanceTransactionDetailSheet {
             FinanceMetricRow(
               label: 'Net cash impact',
               value: formatVmCents(vm, vm.principalCents - vm.feeCents),
+              emphasize: true,
+            ),
+          ],
+        ),
+      );
+    }
+
+    if (vm.transactionType == UnifiedTransactionType.cashSettlement) {
+      final isOutflow = vm.direction == UnifiedFinancialDirection.outflow;
+      return DaywellCard(
+        borderColor: semantic.divider,
+        padding: const EdgeInsets.all(SharedDesignTokens.spacingCompact),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              isOutflow
+                  ? 'Debt Repayment & Bank Fee Breakdown'
+                  : 'Repayment Collection & Bank Fee Breakdown',
+              style: textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: SharedDesignTokens.spacingXs),
+            FinanceMetricRow(
+              label: isOutflow
+                  ? 'Debt principal repaid'
+                  : 'Receivable principal collected',
+              value: formatVmCents(vm, vm.principalCents),
+            ),
+            FinanceMetricRow(
+              label: 'Your personal bank fee',
+              value: formatVmCents(vm, vm.feeCents),
+            ),
+            Divider(color: semantic.divider),
+            FinanceMetricRow(
+              label: isOutflow ? 'Bank debited' : 'Net cash impact',
+              value: formatVmCents(
+                vm,
+                isOutflow
+                    ? vm.totalOutflowCents
+                    : vm.principalCents + vm.interestCents - vm.feeCents,
+              ),
               emphasize: true,
             ),
           ],

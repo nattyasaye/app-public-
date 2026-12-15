@@ -785,6 +785,14 @@ class _FakeFinanceRepository implements IFinanceRepository {
   Future<FinanceSmsDraftModel> updateSmsDraftReview({
     required String draftId,
     SmsSuggestedTransactionType? suggestedType,
+    SmsApprovalClassification? reviewedClassification,
+    bool clearReviewedClassification = false,
+    String? reviewedPartyId,
+    bool clearReviewedPartyId = false,
+    String? reviewedDueDate,
+    bool clearReviewedDueDate = false,
+    String? reviewedDebtId,
+    bool clearReviewedDebtId = false,
     String? suggestedAccountId,
     bool clearSuggestedAccountId = false,
     String? suggestedCategoryId,
@@ -811,6 +819,14 @@ class _FakeFinanceRepository implements IFinanceRepository {
     if (idx == -1) throw StateError('SMS draft not found: $draftId');
     final updated = smsDrafts[idx].copyWith(
       suggestedType: suggestedType,
+      reviewedClassification: reviewedClassification,
+      clearReviewedClassification: clearReviewedClassification,
+      reviewedPartyId: reviewedPartyId,
+      clearReviewedPartyId: clearReviewedPartyId,
+      reviewedDueDate: reviewedDueDate,
+      clearReviewedDueDate: clearReviewedDueDate,
+      reviewedDebtId: reviewedDebtId,
+      clearReviewedDebtId: clearReviewedDebtId,
       suggestedAccountId: suggestedAccountId,
       clearSuggestedAccountId: clearSuggestedAccountId,
       suggestedCategoryId: suggestedCategoryId,
@@ -874,8 +890,12 @@ class _FakeFinanceRepository implements IFinanceRepository {
       approveSmsDraft({
     required String draftId,
     required SmsSuggestedTransactionType finalType,
+    SmsApprovalClassification? finalClassification,
     required String accountId,
     String? destinationAccountId,
+    String? partyId,
+    String? dueDate,
+    String? debtId,
     String? categoryId,
     String? feeCategoryId,
     required CalendarDate occurrenceDate,
@@ -892,25 +912,38 @@ class _FakeFinanceRepository implements IFinanceRepository {
     final err = FinanceSmsParsers.validateDraftApproval(
       draft: draft,
       finalType: finalType,
+      finalClassification: finalClassification,
       accountId: accountId,
       destinationAccountId: destinationAccountId,
+      partyId: partyId,
+      dueDate: dueDate,
+      debtId: debtId,
+      debts: debts,
       principalCentsOverride: principalCentsOverride,
       feeCentsOverride: feeCentsOverride,
     );
     if (err != null) {
       throw DoubleEntryValidationError(err);
     }
+    final resolvedClass = finalClassification ??
+        SmsApprovalClassification.fromSuggestedType(finalType);
     final entry = JournalEntryModel(
       id: 'entry-sms-${journalEntries.length + 1}',
-      entryType: finalType == SmsSuggestedTransactionType.transfer
-          ? EntryType.transfer
-          : EntryType.standard,
+      entryType: resolvedClass.isSettlementClassification
+          ? EntryType.settlement
+          : (finalType == SmsSuggestedTransactionType.transfer
+              ? EntryType.transfer
+              : EntryType.standard),
       description: description,
       occurrenceDate: occurrenceDate.toIsoString(),
     );
     final updated = draft.copyWith(
       status: SmsDraftStatus.approved,
       suggestedType: finalType,
+      reviewedClassification: finalClassification,
+      reviewedPartyId: partyId,
+      reviewedDueDate: dueDate,
+      reviewedDebtId: debtId,
       suggestedAccountId: accountId,
       suggestedCategoryId: categoryId,
       reviewedPrincipalCents: principalCentsOverride,

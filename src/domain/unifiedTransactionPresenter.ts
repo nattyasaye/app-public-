@@ -2877,10 +2877,18 @@ function presentSmsDraftWithIndexes(
   const reviewedDebt = reviewedDebtId ? idx.debtById.get(reviewedDebtId) : undefined;
   const reviewedDebtParty =
     reviewedDebt?.partyId ? idx.partyById.get(reviewedDebt.partyId) : undefined;
-  const reviewedPartyName = reviewedParty?.name ?? reviewedDebtParty?.name;
+  const reviewedPartyName =
+    reviewedParty?.name ??
+    reviewedDebtParty?.name ??
+    (reviewedDebt && reviewedDebt.debtType === 'receivable' && !reviewedDebt.partyId
+      ? 'Unassigned'
+      : undefined);
   const reviewedDebtLabel = reviewedDebt
     ? [
-        reviewedDebtParty?.name,
+        reviewedDebtParty?.name ??
+          (reviewedDebt.debtType === 'receivable' && !reviewedDebt.partyId
+            ? 'Unassigned receivable'
+            : undefined),
         reviewedDebt.description?.trim(),
         `Remaining ${formatBirr(reviewedDebt.outstandingCents)}`,
       ]

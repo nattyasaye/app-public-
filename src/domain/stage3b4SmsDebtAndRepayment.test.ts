@@ -292,16 +292,18 @@ describe('Stage 3B.4A — SMS Lending and Borrowing (Web TypeScript)', () => {
     (globalThis as { localStorage?: unknown }).localStorage = originalLocalStorage;
   });
 
-  it('1. Direction-scoped classifications expose only applicable Stage 3B.4A choices and reject cross-direction or Stage 3B.4B types', () => {
+  it('1. Direction-scoped classifications expose only applicable choices and reject cross-direction or unknown types', () => {
     assert.deepEqual(getAllowedSmsClassificationsForDirection('outgoing'), [
       'expense',
       'transfer',
       'lend',
+      'repay_debt',
     ]);
     assert.deepEqual(getAllowedSmsClassificationsForDirection('incoming'), [
       'income',
       'transfer',
       'borrow',
+      'collect_repayment',
     ]);
     assert.deepEqual(getAllowedSmsClassificationsForDirection('uncertain'), [
       'expense',
@@ -309,19 +311,21 @@ describe('Stage 3B.4A — SMS Lending and Borrowing (Web TypeScript)', () => {
       'transfer',
       'lend',
       'borrow',
+      'repay_debt',
+      'collect_repayment',
     ]);
 
     assert.equal(isClassificationAllowedForDirection('lend', 'outgoing'), true);
+    assert.equal(isClassificationAllowedForDirection('repay_debt', 'outgoing'), true);
     assert.equal(isClassificationAllowedForDirection('borrow', 'outgoing'), false);
+    assert.equal(isClassificationAllowedForDirection('collect_repayment', 'outgoing'), false);
     assert.equal(isClassificationAllowedForDirection('income', 'outgoing'), false);
 
     assert.equal(isClassificationAllowedForDirection('borrow', 'incoming'), true);
+    assert.equal(isClassificationAllowedForDirection('collect_repayment', 'incoming'), true);
     assert.equal(isClassificationAllowedForDirection('lend', 'incoming'), false);
+    assert.equal(isClassificationAllowedForDirection('repay_debt', 'incoming'), false);
     assert.equal(isClassificationAllowedForDirection('expense', 'incoming'), false);
-
-    // Stage 3B.4B repayment/collection remain excluded from Stage 3B.4A choices
-    assert.equal(isClassificationAllowedForDirection('repay_debt', 'outgoing'), false);
-    assert.equal(isClassificationAllowedForDirection('collect_repayment', 'incoming'), false);
     assert.equal(isClassificationAllowedForDirection('unknown', 'uncertain'), false);
 
     // Effective classification ignores mismatched reviewedClassification
@@ -1112,10 +1116,11 @@ describe('Stage 3B.4A — SMS Lending and Borrowing (Web TypeScript)', () => {
     assert.ok(outEditHtml.includes('Ordinary expense'));
     assert.ok(outEditHtml.includes('Transfer'));
     assert.ok(outEditHtml.includes('Lend money'));
+    assert.ok(outEditHtml.includes('Pay back debt'));
     assert.ok(outEditHtml.includes('+ New person'));
     assert.ok(outEditHtml.includes('Explicit selection required — SMS names are never auto-assigned.'));
     assert.ok(!outEditHtml.includes('Borrow money'));
-    assert.ok(!outEditHtml.includes('Pay back debt'));
+    assert.ok(!outEditHtml.includes('Collect repayment'));
 
     const inEditHtml = renderToStaticMarkup(
       React.createElement(FinanceSmsDraftsModal, {
@@ -1127,10 +1132,11 @@ describe('Stage 3B.4A — SMS Lending and Borrowing (Web TypeScript)', () => {
     assert.ok(inEditHtml.includes('Ordinary income'));
     assert.ok(inEditHtml.includes('Transfer'));
     assert.ok(inEditHtml.includes('Borrow money'));
+    assert.ok(inEditHtml.includes('Collect repayment'));
     assert.ok(inEditHtml.includes('+ New person'));
     assert.ok(inEditHtml.includes('Your bank fee (ETB · optional, never added to debt)'));
     assert.ok(!inEditHtml.includes('Lend money'));
-    assert.ok(!inEditHtml.includes('Collect repayment'));
+    assert.ok(!inEditHtml.includes('Pay back debt'));
   });
 
   it('7. Preserves ordinary expense, income, transfer, matched pending transfer exclusion, and Stage 3B.3 split approval', () => {
