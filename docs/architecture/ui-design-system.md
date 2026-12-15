@@ -1,30 +1,30 @@
 # Daywell — UI & Design System
 
 > **Status Legend:** `Implemented` | `Partially implemented` | `Planned` | `Deprecated` | `Unverified`  
-> Every UI specification, token discrepancy, asset status, and platform rule in this document is verified against live repository source as of the Permanent UI Consistency & Cross-Platform Design Governance stage.
+> Governed by [PROJECT_CONSTITUTION.md](../../PROJECT_CONSTITUTION.md) §2.4, [ADR-005](./decisions/ADR-005-canonical-ui-authority-and-parity.md), and [ADR-020](./decisions/ADR-020-retire-web-preview-flutter-sole-app.md).
 
 ---
 
 ## 1. Mandatory 5-Level UI Source-of-Truth Hierarchy
 
-Per Rule 2.4 of [the Project Constitution](../../PROJECT_CONSTITUTION.md) and [ADR-005](./decisions/ADR-005-canonical-ui-authority-and-parity.md), whenever visual specifications, design mockups, component behaviors, or platform implementations conflict across Flutter Android and Google AI Studio Web Preview, resolution follows this strict top-down authority order:
+Per Rule 2.4 of [the Project Constitution](../../PROJECT_CONSTITUTION.md), [ADR-005](./decisions/ADR-005-canonical-ui-authority-and-parity.md), and [ADR-020](./decisions/ADR-020-retire-web-preview-flutter-sole-app.md) (retiring the legacy Google AI Studio Web Preview), visual specifications, design mockups, component behaviors, and Flutter UI implementations resolve in this strict top-down authority order:
 
 | Priority | Source Layer | Repository Artifacts |
 | :---: | :--- | :--- |
 | **1** | **Approved Daywell Product & Visual Design Decisions** | [PROJECT_CONSTITUTION.md](../../PROJECT_CONSTITUTION.md), accepted UI ADRs in `/docs/architecture/decisions/` |
-| **2** | **Canonical Shared Design Tokens & Design-System Contracts** | [`shared_foundation/design_tokens.json`](../../shared_foundation/design_tokens.json), generated [`SharedDesignTokens`](../../flutter_app/lib/core/shared_foundation.dart), [`SHARED_DESIGN_TOKENS`](../../src/domain/sharedFoundation.ts), and [`daywellTokens.css`](../../src/styles/daywellTokens.css) |
-| **3** | **Approved Screen Specifications & Visual Design Assets / Mockups** | `/design_assets/` screen folders (`01`–`05`, `07`–`09`, `14`), `/design_assets/Daywell · Exact SVG icon assets.svg`, `/design_assets/asset_*.svg` |
-| **4** | **Shared UI Component Specifications & Interaction Contracts** | This document (`ui-design-system.md`), `flutter_app/lib/ui/widgets/shared_ui_widgets.dart`, `src/components/ui/index.ts`, and validation/state contracts |
-| **5** | **Platform-Specific Implementations** | Flutter Android UI (`flutter_app/lib/ui/` & `core/theme/`), Google AI Studio Web Preview (`src/App.tsx`, `src/index.css`, `src/components/`) |
+| **2** | **Canonical Shared Design Tokens & Design-System Contracts** | [`shared_foundation/design_tokens.json`](../../shared_foundation/design_tokens.json), generated [`SharedDesignTokens`](../../flutter_app/lib/core/shared_foundation.dart) |
+| **3** | **Approved Screen Specifications & Historical Visual Design Assets** | `/design_assets/` screen folders (`01`–`05`, `07`–`09`, `14`), `/design_assets/Daywell · Exact SVG icon assets.svg`, `/design_assets/asset_*.svg` |
+| **4** | **Shared UI Component Specifications & Interaction Contracts** | This document (`ui-design-system.md`), `flutter_app/lib/ui/widgets/shared_ui_widgets.dart`, and validation/state contracts |
+| **5** | **Flutter Android Implementation** | Flutter Android UI (`flutter_app/lib/ui/` & `core/theme/`) *(Web Preview `src/` retired per `ADR-020`)* |
 
 ### Conflict Transparency Rule
-If an artifact at a lower or parallel level contradicts a higher canonical level (for example, legacy Flutter `Colors.*` in untouched screens or a static asset mockup vs. Finance v7 double-entry workflows), contributors MUST document the conflict explicitly and enforce the higher canonical authority rather than silently choosing one or drifting further.
+If an artifact at a lower or parallel level contradicts a higher canonical level (for example, a historical mockup vs. Finance v7 double-entry workflows), contributors MUST document the conflict explicitly and enforce the higher canonical authority rather than silently choosing one or drifting further.
 
 ---
 
 ## 2. Canonical Design Tokens (`design_tokens.json` v1.1.0)
 
-**Status:** **Implemented** canonically in JSON & generated Dart / TypeScript / CSS (`src/styles/daywellTokens.css`); **Implemented** across `DaywellTheme` (Flutter) and Web Preview (`src/index.css`, `src/App.tsx`, `src/components/` — `0` unallowlisted hex literals). In Flutter UI, all migrated screens (`MoreView`, `NotificationsSettingsScreen`, `DashboardView`, `BackupView` `maxCount: 0`, `NotesView`, `TasksView`, `DailyRhythmDashboardCard`, `QuickCaptureDialog`, and all **Finance** modules including `finance_overview_tab.dart` `maxCount: 0`) now have `0` `Colors.*` / `Color(0x...)` literals (`backup_view.dart` and `finance_overview_tab.dart` stay listed at `maxCount: 0` in [`scripts/ui_consistency_allowlist.json`](../../scripts/ui_consistency_allowlist.json)).
+**Status:** **Implemented** canonically in JSON & generated Dart (`flutter_app/lib/core/shared_foundation.dart`); **Implemented** across `DaywellTheme` (Flutter). All migrated Flutter UI modules (`MoreView`, `NotificationsSettingsScreen`, `DashboardView`, `BackupView` `maxCount: 0`, `NotesView`, `TasksView`, `DailyRhythmDashboardCard`, `QuickCaptureDialog`, `CalendarView`, `ProjectsWorkspaceScreen`, `PeopleBalancesWorkspace`, and all **Finance** modules including `finance_overview_tab.dart` `maxCount: 0`) have **`0` `Colors.*` / `Color(0x...)` literals** (`backup_view.dart` and `finance_overview_tab.dart` stay listed at `maxCount: 0` in [`scripts/ui_consistency_allowlist.json`](../../scripts/ui_consistency_allowlist.json)). *(Legacy Web CSS `--dw-*` tokens and `SHARED_DESIGN_TOKENS` TS exports were retired in Stage 3B.7 per `ADR-020`.)*
 
 ### 2.1 Color System (`colors`)
 
@@ -116,31 +116,22 @@ If an artifact at a lower or parallel level contradicts a higher canonical level
 - **`DaywellAdaptiveScaffold`** (`daywell_app_shell.dart`): Switches cleanly between a 5-destination bottom `NavigationBar` (`width < 600dp`) and a left `NavigationRail` (`width >= 600dp`, scrolling safely below `520dp` height) with a leading global `Quick Capture` action and trailing `Projects` and `More & Settings` workspace actions; all 5 primary screens (`DashboardView`, `TasksView`, `CalendarView`, `NotesView`, `FinanceView`) also expose global AppBar `Quick Capture` and `More & Settings` actions. Preserves visited tab state inside an `IndexedStack` at identical widget tree depth across layout transitions, scopes `HeroMode` to the active tab, and coordinates Android system back via root `PopScope` + `DaywellShellController` in strict priority order (open Navigator overlays/nested routes -> stacked secondary routes such as `NotificationsSettingsScreen -> MoreView` or `BackupView -> MoreView` -> registered module internal back handlers -> deduplicated main-tab history returning toward `Today` -> 2-second double-back-to-exit prompt at the `Today` root).
 - **`ProjectsWorkspaceScreen`, `MoreView` (`more_view.dart`), `NotificationsSettingsScreen` (`notifications_settings_screen.dart`), & `BackupView` (`backup_view.dart`):** `Projects` is hosted both as a dedicated standalone workspace (`DaywellSecondaryRoute.projects` -> `ProjectsWorkspaceScreen`) and via convenient shortcut inside `Tasks`. In **Stage 6A**, `MoreView` organizes secondary destinations cleanly into **Workspaces** (`Projects` with live active count, `Inbox triage` with live waiting count), **Daily rhythm** (`DailyFaithCheckInCard`), **Backup & data** (dedicated `Backup & Restore` destination), **Recovery & archive** (4 direct per-module deep-links with live counts: `Notes Trash`, `Archived Tasks`, `Archived Projects` opening `ProjectsWorkspaceScreen` with `Archived` selected, and `Voided Finance Entries` opening `FinanceView > Transactions` with `Show Voided` ON, plus clear explanation that each module keeps its own recovery model), and **Settings** (`Appearance`, **Stage N1** `Notifications & reminders` opening `NotificationsSettingsScreen` with 5-state Android permission banner, rationale, direct OS settings redirect, 5 category switches, Ethiopia `UTC+3` quiet hours, `20:00` Finance reminder time, channel list, & `'Open Task Reminders'` link, `Finance & SMS settings` opening `FinanceView > More`, and `About Daywell`), omitting obsolete prototype tiles and redundant primary-tab duplicates. `BackupView` explains offline device storage, collapses detailed record counts & `Cross-device JSON exchange & technical details` by default, requires 2-step `.daywell` header inspection & explicit confirmation before overwriting device data, and renders 100% via `DaywellTheme` / `context.daywellColors` (`0` `Colors.*` literals). `NotificationsSettingsScreen` also renders 100% via `DaywellTheme` / `context.daywellColors` (`0` `Colors.*` literals).
 
-### 4.3 Web Shared UI Primitives & CSS Token Layer (`src/styles/daywellTokens.css` & `src/components/ui/`)
+### 4.3 Web Shared UI Primitives & CSS Token Layer *(Retired by ADR-020)*
 
-**Status:** **Implemented**
+**Status:** **Deprecated** *(Removed in Stage 3B.7 per [ADR-020](./decisions/ADR-020-retire-web-preview-flutter-sole-app.md))*
 
-- **CSS Custom Properties (`src/styles/daywellTokens.css`, generated by `npm run sync-foundation`):** Emits `:root` (Light) and `.dark` (Dark) `--dw-*` custom properties for primary, secondary, surface, border, divider, text hierarchy, and all 7 semantic roles + container/foreground pairs, spacing (`--dw-space-*`), corner radii (`--dw-radius-*`), breakpoints (`--dw-breakpoint-*`, `--dw-max-content-width`), and `.dw-type-*` typography utility classes. Imported by `src/index.css` (`@import "./styles/daywellTokens.css";`).
-- **Web Shared Primitives & Patterns (`src/components/ui/index.ts`):** Symmetric React/TypeScript counterparts to `flutter_app/lib/ui/widgets/shared_ui_widgets.dart`, wired exclusively to `--dw-*` tokens and `SHARED_DESIGN_TOKENS`:
-  - `DaywellButton`, `DaywellIconButton` (`DaywellButton.tsx`)
-  - `DaywellCard` (`DaywellCard.tsx`)
-  - `DaywellSectionHeader`, `DaywellEmptyState` (`DaywellSectionHeader.tsx`)
-  - `DaywellStatusTone`, `DaywellStatusBadge`, `DaywellStatusBanner`, `DaywellLoadingIndicator`, `DaywellProgressBar` (`DaywellStatus.tsx`)
-  - `DaywellTextField`, `DaywellSearchField`, `DaywellSelectField` (`DaywellInputs.tsx`)
-  - `DaywellSectionContainer`, `DaywellContentState`, `DaywellConfirmationDialog`, `DeprecatedPrototypeBanner` (`DaywellPatterns.tsx`)
-- **Stage 1 & Stage 6A Responsive App Shell, Navigation Rail, More Hub & Backup (`src/App.tsx`, `src/components/DaywellNotesModule.tsx`, & `src/components/projects/`):** `App.tsx` enforces a single navigation source of truth (`activeScreen`, removing the competing `currentTab` state and fixing `popstate` listeners via refs) around the 5 primary destinations (`Today`, `Tasks`, `Calendar`, `Notes`, `Finance`). In `Desktop` mode (default on viewports `>= 840px` / `breakpoints.expanded`, `max-w-[1120px]` matching `breakpoints.maxWideWidth` without phone chrome), a persistent Left Workspace Navigation Rail provides global `Quick Capture`, the 5 primary destinations, and dedicated secondary access to `Projects` (`'projects_workspace'`) and `More & Settings` (`'more'`); in compact/`Phone` (`390px`) and `Design Match` modes, a compact shell bar (`Projects`, `Capture`, `More & Settings`) pairs with a 5-destination `grid-cols-5` bottom bar. `ProjectsWorkspaceView` runs both in standalone `'projects_workspace'` and as a shortcut-linked `Tasks` tab. Under **Stage 6A**, `More & Settings` surfaces **Workspaces** (`Projects`, `Inbox triage`), **Daily rhythm** (`DailyFaithCheckInCard`), **Backup & data** (`Backup & Restore`), **Recovery & archive** (4 direct per-module deep-links with live counts: `Notes Trash`, `Archived Tasks`, `Archived Projects` via `requestedFilter: 'archived'`, and `Voided Finance Entries` via `requestedShowVoidedNonce`, plus per-module recovery explanation), and **Settings** (inline `System`/`Light`/`Dark` Appearance switcher, `Notifications & reminders`, `Finance & SMS settings`, and collapsible `About Daywell & setup` gating `Run Starter Setup` behind a `DaywellConfirmationDialog`); the Web Backup screen pairs plain-language local-storage explanation with 2-step pre-restore inspection (`SharedStateBridge.inspectSnapshotPreview`) and collapsed-by-default technical details & JSON copy/paste tools. Starting in **Stage N3.3**, Notes (`DaywellNotesModule` on Web and `NotesView` on Flutter) uses `breakpoints.expanded` (`840px` / `840dp`) to render a two-column master-detail workspace on wide screens (`720px` max editor pane) while keeping single-pane navigation in narrow viewports and compact preview frames (`layoutMode="compact"`).
-- **Static Mockup Deprecation Discipline:** Non-live prototype routes (`goals`, `relationships`, `priorities`, `tools`, `history`) are removed from normal Stage 1 navigation menus/selectors in `src/App.tsx`; when rendered directly, they and the `Sync & backup` Sync/Telegram preview cards remain rendered in canonical `--dw-*` tokens and explicitly tagged via `<DeprecatedPrototypeBanner />` / `<DaywellStatusBadge tone="warning" label="Deprecated Prototype" />`. Legacy `projects`/`project_detail` routes redirect cleanly into standalone `'projects_workspace'`, and legacy `Today` sample cards remain replaced by live `DailyRhythmDashboardCard`.
+The legacy React Web Preview UI layer (`src/styles/daywellTokens.css`, `src/components/ui/`, `src/App.tsx`, `src/index.css`) was retired and deleted in Stage 3B.7. All canonical Daywell design tokens and 16 `Daywell*` UI primitive families continue solely in Flutter (`flutter_app/lib/core/shared_foundation.dart` and `flutter_app/lib/ui/widgets/`).
 
 ---
 
 ## 5. Visual Design Assets & Iconography (`/design_assets/`)
 
-**Status:** **Implemented as reference assets only**; **Not bundled** in Flutter runtime (`flutter_app/pubspec.yaml` declares only `uses-material-design: true`).
+**Status:** **Implemented as historical reference assets only**; **Not bundled** in Flutter runtime (`flutter_app/pubspec.yaml` declares only `uses-material-design: true`).
 
 | Asset Type | Verified Inventory | Notes |
 | :--- | :--- | :--- |
 | **Screen Reference PNGs** | **9 screen folders** (`01 · Today `, `02 · Tasks `, `03 · Projects `, `04 · Project detail `, `05 · Goals `, `07 · Finance `, `08 · Relationships `, `09 · Priorities `, `14 · Quick capture `) — Light & Dark mode pairs | Notice numeric gaps (`06`, `10`, `11`, `12`, `13` folders do not exist in `/design_assets/`). |
-| **SVG Icon Library** | `Daywell · Exact SVG icon assets.svg` + `193` extracted Lucide-style SVG files (`asset_001__signal.svg` through `asset_193__hard-drive.svg`) | Used conceptually alongside `lucide-react` in Web Preview and Material rounded/outlined `Icons.*` in Flutter. |
+| **SVG Icon Library** | `Daywell · Exact SVG icon assets.svg` + `193` extracted Lucide-style SVG files (`asset_001__signal.svg` through `asset_193__hard-drive.svg`) | Historical visual reference; Flutter runtime uses Material rounded/outlined `Icons.*`. |
 
 ---
 
@@ -166,17 +157,16 @@ Per the **Conflict Transparency Rule**, all historical and remaining UI discrepa
 ## 7. Automated Enforcement & Future Module Inheritance
 
 ### 7.1 Automated UI Gate (`npm run check-ui`)
-- **Script:** `scripts/check_ui_consistency.mjs` (chained into `npm run lint` and `.github/workflows/android.yml`), paired with [`scripts/ui_consistency_allowlist.json`](../../scripts/ui_consistency_allowlist.json) and unit tests in `src/domain/uiConsistencyGovernance.test.ts`.
+- **Script:** `scripts/check_ui_consistency.mjs` (chained into `npm run lint` and `.github/workflows/android.yml`), paired with [`scripts/ui_consistency_allowlist.json`](../../scripts/ui_consistency_allowlist.json) and pure-Node tests in [`scripts/tests/ui_consistency_governance.test.mjs`](../../scripts/tests/ui_consistency_governance.test.mjs).
 - **Blocks CI on:**
-  1. Token drift between `/shared_foundation/design_tokens.json`, `src/styles/daywellTokens.css`, `src/domain/sharedFoundation.ts`, and `flutter_app/lib/core/shared_foundation.dart` (or missing `@import "./styles/daywellTokens.css"` in `src/index.css`).
-  2. Any unallowlisted `#RGB`/`#RRGGBB` hex literal in `src/App.tsx`, `src/index.css`, or `src/components/**/*.{ts,tsx}` (comment-aware scan; `web.files` allowlist is `[]`).
-  3. Any raw `Color(0x...)` literal or unallowlisted/exceeding Material `Colors.*` usage in `flutter_app/lib/ui/**/*.dart`.
-  4. Missing export/class parity across the 16 shared primitive families between `flutter_app/lib/ui/widgets/` and `src/components/ui/`.
+  1. Token drift between `/shared_foundation/design_tokens.json` and `flutter_app/lib/core/shared_foundation.dart`.
+  2. Any raw `Color(0x...)` literal or unallowlisted/exceeding Material `Colors.*` usage across `flutter_app/lib/ui/**/*.dart` (all 89 tracked UI Dart files currently at `0`).
+  3. Missing class declarations across the 16 canonical `Daywell*` primitive families in `flutter_app/lib/ui/widgets/`.
 
 ### 7.2 New Module & UI Change Checklist
-Every future module or UI modification MUST:
-1. Read `PROJECT_CONSTITUTION.md` §2.4, `ADR-005`, `ui-design-system.md`, and `cross-platform-parity.md`, and inspect both `flutter_app/lib/ui/` and `src/` before editing.
-2. Edit `/shared_foundation/design_tokens.json` first (and run `npm run sync-foundation`) if a shared token is missing—never add raw hexes or `Color(0x...)` in UI files.
-3. Consume `DaywellTheme` / `DaywellTypography` / `context.daywellColors` / `shared_ui_widgets.dart` on Flutter and `--dw-*` / `.dw-type-*` / `src/components/ui/` on Web.
-4. Keep loading, empty, error, confirmation, and validation patterns symmetric (`DaywellContentState`, `DaywellStatusBanner`, `DaywellConfirmationDialog`, `DaywellEmptyState`), preserve accessibility (`48dp`/`44px` touch targets, contrast >= 4.5:1, text scaling), and mark any unbacked mockup views `Deprecated Prototype`.
-5. Evaluate impact on **both** Flutter Android and Web Preview, run `npm run check-ui`, `npm run lint`, and `npm test`, and update `ui-design-system.md` and `cross-platform-parity.md` **within the same stage**.
+Every future Flutter UI module or UI modification MUST:
+1. Read `PROJECT_CONSTITUTION.md` §2.4, `ADR-005`, `ADR-020`, and `ui-design-system.md`, and inspect `flutter_app/lib/ui/` before editing.
+2. Edit `/shared_foundation/design_tokens.json` first (and run `npm run sync-foundation`) if a shared token is missing—never add raw `Color(0x...)` or `Colors.*` literals in Flutter UI files.
+3. Consume `DaywellTheme`, `DaywellTypography`, `context.daywellColors`, and `shared_ui_widgets.dart` / `finance_shared_widgets.dart` primitives.
+4. Keep loading, empty, error, confirmation, and validation patterns standardized (`DaywellContentState`, `DaywellStatusBanner`, `DaywellConfirmationDialog`, `DaywellUnsavedChangesDialog`, `DaywellEmptyState`), and preserve accessibility (`48dp` touch targets, contrast >= 4.5:1, text scaling).
+5. Run `npm run check-ui`, `npm run lint`, and `npm test` locally, plus Flutter `flutter analyze` and `flutter test` in CI/Flutter environments, and update `ui-design-system.md` **within the same stage**.

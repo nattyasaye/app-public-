@@ -18,12 +18,12 @@ This directory holds Daywell's permanent record of significant architectural, da
 
 | ID | Title | Status | Date / Stage | Scope |
 | :--- | :--- | :---: | :--- | :--- |
-| [ADR-001](./ADR-001-offline-first-dual-persistence.md) | Offline-First Architecture with Dual Local Persistence (Drift SQLite + Browser `localStorage`) | **accepted** | Governance Stage 1 | Core Architecture, Data, Privacy |
-| [ADR-002](./ADR-002-shared-foundation-single-source-of-truth.md) | Canonical Shared Foundation & Deterministic Generation Pipeline | **accepted** | Governance Stage 1 | Tokens, Schemas, Rules, Vectors |
+| [ADR-001](./ADR-001-offline-first-dual-persistence.md) | Offline-First Architecture with Dual Local Persistence *(Browser `localStorage` / Web Preview aspects superseded by [ADR-020](./ADR-020-retire-web-preview-flutter-sole-app.md))* | **accepted** | Governance Stage 1 | Core Architecture, Data, Privacy |
+| [ADR-002](./ADR-002-shared-foundation-single-source-of-truth.md) | Canonical Shared Foundation & Deterministic Generation Pipeline *(TS / CSS targets retired by [ADR-020](./ADR-020-retire-web-preview-flutter-sole-app.md))* | **accepted** | Governance Stage 1 | Tokens, Schemas, Rules, Vectors |
 | [ADR-003](./ADR-003-finance-v7-double-entry-and-etb-isolation.md) | Finance v7 Double-Entry Ledger, Integer Cents & Stage 2.2 ETB Isolation | **accepted** | Governance Stage 1 | Finance Domain, Migrations |
 | [ADR-004](./ADR-004-backward-compatibility-deferred.md) | Pre-Release Backward Compatibility Deferral Policy *(Superseded by [ADR-007](./ADR-007-mandatory-backward-compatibility.md))* | **superseded** | Governance Stage 1 | Constitution, Schemas, Prototypes |
-| [ADR-005](./ADR-005-canonical-ui-authority-and-parity.md) | Canonical 5-Level UI Source-of-Truth Hierarchy & Equivalent Cross-Platform Parity | **accepted** | Governance Stage 1 | Flutter UI, Web Preview, Assets |
-| [ADR-006](./ADR-006-unresolved-cross-platform-parity-and-sync.md) | Unresolved Cross-Platform Parity Gaps, Backup Alignment, Calendar UI & R8 Shrinking | **proposed** | Governance Stage 1 | Pending Future Stages |
+| [ADR-005](./ADR-005-canonical-ui-authority-and-parity.md) | Canonical 5-Level UI Source-of-Truth Hierarchy & Equivalent Cross-Platform Parity *(Web Preview parity superseded by [ADR-020](./ADR-020-retire-web-preview-flutter-sole-app.md))* | **accepted** | Governance Stage 1 | Flutter UI, Assets |
+| [ADR-006](./ADR-006-unresolved-cross-platform-parity-and-sync.md) | Unresolved Cross-Platform Parity Gaps, Backup Alignment, Calendar UI & R8 Shrinking *(Web parity gaps closed by [ADR-020](./ADR-020-retire-web-preview-flutter-sole-app.md))* | **proposed** | Governance Stage 1 | Pending Future Stages |
 | [ADR-007](./ADR-007-mandatory-backward-compatibility.md) | Mandatory Forward-Going Backward Compatibility Policy *(Supersedes [ADR-004](./ADR-004-backward-compatibility-deferred.md))* | **accepted** | Governance Amendment (2026-11-15) | Schemas, Backups, Snapshots, Contracts |
 | [ADR-008](./ADR-008-retire-account-isactive-and-schema-v8.md) | Retire `Account.isActive` in Favor of `isArchived` and Advance Schema to Version 8 | **accepted** | Governance Stage 3.4.4.1 (2026-11-16) | Schemas, Accounts, Reminders, Migrations |
 | [ADR-009](./ADR-009-projects-stage1-tracking-foundation-and-schema-v9.md) | Projects Stage 1 Composable Tracking Foundation and Schema v9 | **accepted** | Projects Stage 1 (2026-11-17) | Projects, Schemas, Persistence, Parity |
@@ -37,6 +37,7 @@ This directory holds Daywell's permanent record of significant architectural, da
 | [ADR-017](./ADR-017-notes-nested-folders-and-schema-v17.md) | Notes Nested Folder Data Model and Schema Version 17 | **accepted** *(CI pending)* | Notes Stage 3B (2026-12-08) | Notes Folders, Schema v17, Migrations |
 | [ADR-018](./ADR-018-unencrypted-daywell-backup-and-sha256-validation.md) | Removal of Backup Encryption and Unencrypted `.daywell` (`format_version: 2`) with Canonical SHA-256 Validation | **accepted** *(CI pending)* | Backup Simplification (2026-12-11) | Backups, Integrity, Parity, Constitution |
 | [ADR-019](./ADR-019-people-balances-schema-v18.md) | People & Balances Schema v18, Backup/Restore, and Portability Foundation | **accepted** *(CI pending)* | Stage P3 (`schemaVersion = 18`, 2026-12-11) | Parties, Debts, Migrations, Portability |
+| [ADR-020](./ADR-020-retire-web-preview-flutter-sole-app.md) | Complete Retirement of Google AI Studio Web Preview and Consolidation on Flutter Android | **accepted** *(Flutter CI pending)* | Stage 3B.7 (`schemaVersion = 18`, 2026-12-15) | Repository Architecture, Tooling, Flutter Android |
 
 ---
 

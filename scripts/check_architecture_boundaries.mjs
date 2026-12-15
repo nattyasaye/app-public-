@@ -8,19 +8,11 @@ const __dirname = path.dirname(__filename);
 const defaultRootDir = path.resolve(__dirname, '..');
 
 const GENERATED_FILES = new Set([
-  'src/domain/sharedFoundation.ts',
-  'src/styles/daywellTokens.css',
   'flutter_app/lib/core/shared_foundation.dart',
   'flutter_app/lib/core/shared_foundation_core.dart',
 ]);
 
 const DART_PACKAGE_NAME = 'personal_management_app';
-const FORBIDDEN_BROWSER_GLOBALS = new Set([
-  'localStorage',
-  'sessionStorage',
-  'window',
-  'document',
-]);
 
 function normalizeRelPath(relPath) {
   return relPath.replace(/\\/g, '/').replace(/^\/+/, '');
@@ -244,238 +236,40 @@ export function tokenizeSource(source, { language }) {
   return tokens;
 }
 
-/**
- * Extracts static imports, re-exports, dynamic import('...'), and require('...') from TypeScript.
- */
-export function extractTypeScriptImports(source) {
-  const tokens = tokenizeSource(source, { language: 'ts' });
-  const imports = [];
-  const STATEMENT_BOUNDARIES = new Set([';', '{', '}']);
-
-  const isStatementStart = (idx) => {
-    if (idx === 0) return true;
-    const prev = tokens[idx - 1];
-    return prev.type === 'punct' && STATEMENT_BOUNDARIES.has(prev.value);
-  };
-
-  const canStartStatementAfterNewline = (idx) => {
-    if (isStatementStart(idx)) return true;
-    const prev = tokens[idx - 1];
-    // ASI-tolerant in TS: newline before import/export at top-level or block start
-    return prev.line < tokens[idx].line && !(prev.type === 'punct' && (prev.value === '.' || prev.value === '(' || prev.value === ','));
-  };
-
-  for (let i = 0; i < tokens.length; i += 1) {
-    const tok = tokens[i];
-    if (tok.type !== 'ident') continue;
-
-    // 1. Dynamic import('...')
-    if (
-      tok.value === 'import' &&
-      tokens[i + 1]?.type === 'punct' &&
-      tokens[i + 1].value === '('
-    ) {
-      // Skip `import.meta` etc. because tokens[i + 1] wouldn't be '('
-      if (tokens[i + 2]?.type === 'string') {
-        imports.push({ specifier: tokens[i + 2].value, kind: 'dynamic-import', line: tok.line });
-      }
-      continue;
-    }
-
-    // 2. CommonJS require('...')
-    if (
-      tok.value === 'require' &&
-      !(tokens[i - 1]?.type === 'punct' && tokens[i - 1].value === '.') &&
-      tokens[i + 1]?.type === 'punct' &&
-      tokens[i + 1].value === '(' &&
-      tokens[i + 2]?.type === 'string' &&
-      tokens[i + 3]?.type === 'punct' &&
-      tokens[i + 3].value === ')'
-    ) {
-      imports.push({ specifier: tokens[i + 2].value, kind: 'require', line: tok.line });
-      continue;
-    }
-
-    // 3. Static import directive (`import ... from '...'` or `import '...'`)
-    if (tok.value === 'import' && canStartStatementAfterNewline(i)) {
-      const next = tokens[i + 1];
-      if (!next) continue;
-      if (next.type === 'punct' && next.value === '.') continue; // import.meta
-      if (next.type === 'string') {
-        imports.push({ specifier: next.value, kind: 'side-effect-import', line: tok.line });
-        continue;
-      }
-
-      let braceLevel = 0;
-      let foundFrom = null;
-      for (let j = i + 1; j < tokens.length; j += 1) {
-        const cur = tokens[j];
-        if (cur.type === 'punct') {
-          if (cur.value === '{') braceLevel += 1;
-          else if (cur.value === '}') braceLevel = Math.max(0, braceLevel - 1);
-          else if (cur.value === ';' && braceLevel === 0) break;
-        } else if (
-          braceLevel === 0 &&
-          cur.type === 'ident' &&
-          cur.value === 'from' &&
-          tokens[j + 1]?.type === 'string'
-        ) {
-          foundFrom = tokens[j + 1].value;
-          break;
-        }
-        // Stop cleanly if malformed statement hits a top-level declaration
-        if (
-          braceLevel === 0 &&
-          cur.type === 'ident' &&
-          (cur.value === 'import' || cur.value === 'export' || cur.value === 'function' || cur.value === 'class') &&
-          j > i + 1
-        ) {
-          break;
-        }
-      }
-      if (foundFrom !== null) {
-        imports.push({ specifier: foundFrom, kind: 'static-import', line: tok.line });
-      }
-      continue;
-    }
-
-    // 4. Re-export directive (`export ... from '...'`)
-    if (tok.value === 'export' && canStartStatementAfterNewline(i)) {
-      let nextIdx = i + 1;
-      if (tokens[nextIdx]?.type === 'ident' && tokens[nextIdx].value === 'type') {
-        nextIdx += 1;
-      }
-      const next = tokens[nextIdx];
-      if (!next || next.type !== 'punct' || (next.value !== '{' && next.value !== '*')) {
-        continue;
-      }
-      let braceLevel = 0;
-      for (let j = nextIdx; j < tokens.length; j += 1) {
-        const cur = tokens[j];
-        if (cur.type === 'punct') {
-          if (cur.value === '{') braceLevel += 1;
-          else if (cur.value === '}') braceLevel = Math.max(0, braceLevel - 1);
-          else if (cur.value === ';' && braceLevel === 0) break;
-        } else if (
-          braceLevel === 0 &&
-          cur.type === 'ident' &&
-          cur.value === 'from' &&
-          tokens[j + 1]?.type === 'string'
-        ) {
-          imports.push({ specifier: tokens[j + 1].value, kind: 're-export', line: tok.line });
-          break;
-        }
-      }
-    }
-  }
-
-  return { imports, tokens };
-}
-
-/**
- * Extracts Dart import, export, and part directives (including multiline & conditional URI imports).
- */
 export function extractDartDirectives(source) {
   const tokens = tokenizeSource(source, { language: 'dart' });
   const directives = [];
 
   for (let i = 0; i < tokens.length; i += 1) {
     const tok = tokens[i];
-    if (tok.type !== 'ident') continue;
-    const isAtDirectiveBoundary =
-      i === 0 || (tokens[i - 1]?.type === 'punct' && tokens[i - 1].value === ';');
-    if (!isAtDirectiveBoundary) continue;
-
-    if (tok.value !== 'import' && tok.value !== 'export' && tok.value !== 'part') {
-      continue;
-    }
-
-    // Skip `part of ...;` library-name directives unless URI string is used
-    if (tok.value === 'part' && tokens[i + 1]?.type === 'ident' && tokens[i + 1].value === 'of') {
-      if (tokens[i + 2]?.type === 'string') {
-        directives.push({ specifier: tokens[i + 2].value, kind: 'part-of', line: tok.line });
-      }
-      continue;
-    }
-
-    if (tokens[i + 1]?.type !== 'string') {
-      continue;
-    }
-
-    // Scan until terminating ';' so conditional imports (`if (dart.library.io) '...'`) are also captured
-    for (let j = i + 1; j < tokens.length; j += 1) {
-      const cur = tokens[j];
-      if (cur.type === 'punct' && cur.value === ';') {
-        break;
-      }
-      if (cur.type === 'string') {
-        directives.push({ specifier: cur.value, kind: tok.value, line: tok.line });
-      }
-    }
-  }
-
-  return { directives, tokens };
-}
-
-/**
- * Detects direct browser-global usage (localStorage, sessionStorage, window, document)
- * inside non-test Web domain files using tokenized identifiers (no comments/strings).
- */
-export function detectForbiddenBrowserGlobals(tokens) {
-  const hits = [];
-  for (let i = 0; i < tokens.length; i += 1) {
-    const tok = tokens[i];
-    if (tok.type !== 'ident' || !FORBIDDEN_BROWSER_GLOBALS.has(tok.value)) {
-      continue;
-    }
     const prev = tokens[i - 1];
     const next = tokens[i + 1];
+    if (
+      tok.type === 'ident' &&
+      (tok.value === 'import' || tok.value === 'export' || tok.value === 'part') &&
+      !(prev?.type === 'punct' && prev.value === '.') &&
+      next?.type === 'string'
+    ) {
+      const kind = tok.value;
+      let j = i + 1;
+      for (; j < tokens.length; j += 1) {
+        const inner = tokens[j];
+        if (inner.type === 'punct' && inner.value === ';') {
+          break;
+        }
+        if (inner.type === 'string') {
+          directives.push({
+            kind,
+            specifier: inner.value,
+            line: inner.line,
+          });
+        }
+      }
+      i = j;
+    }
+  }
 
-    // Skip property member reads (`obj.window`)
-    if (prev?.type === 'punct' && prev.value === '.') {
-      continue;
-    }
-    // Skip type/object-literal property definitions (`{ window: ... }` or `interface Foo { window?: ... }`)
-    const isPropertyKey =
-      (next?.type === 'punct' && next.value === ':') ||
-      (next?.type === 'punct' &&
-        next.value === '?' &&
-        tokens[i + 2]?.type === 'punct' &&
-        tokens[i + 2].value === ':');
-    if (isPropertyKey) {
-      continue;
-    }
-    // Skip local declarations (`const window = ...`? Actually avoid aliasing/shadowing in domain too,
-    // wait - allow parameter or interface property, flag actual expression/member use).
-    hits.push({ identifier: tok.value, line: tok.line });
-  }
-  return hits;
-}
-
-function resolveTypeScriptImport(sourceRelPath, specifier, rootDir) {
-  if (!specifier.startsWith('.')) {
-    return { type: 'package', name: specifier };
-  }
-  const baseDir = path.posix.dirname(sourceRelPath);
-  const rawJoined = path.posix.normalize(path.posix.join(baseDir, specifier));
-  const candidates = [
-    rawJoined,
-    `${rawJoined}.ts`,
-    `${rawJoined}.tsx`,
-    `${rawJoined}.mts`,
-    `${rawJoined}.mjs`,
-    `${rawJoined}.js`,
-    `${rawJoined}/index.ts`,
-    `${rawJoined}/index.tsx`,
-    `${rawJoined}/index.js`,
-  ];
-  for (const candidate of candidates) {
-    const abs = path.join(rootDir, candidate);
-    if (fs.existsSync(abs) && fs.statSync(abs).isFile()) {
-      return { type: 'repo-file', path: normalizeRelPath(candidate) };
-    }
-  }
-  return { type: 'repo-file', path: normalizeRelPath(rawJoined) };
+  return { tokens, directives };
 }
 
 function resolveDartImport(sourceRelPath, specifier) {
@@ -590,22 +384,6 @@ function getFlutterLayer(relPath) {
   return 'other';
 }
 
-function getWebLayer(relPath) {
-  if (relPath === 'src/App.tsx' || relPath === 'src/main.tsx') return 'app-shell';
-  if (relPath.startsWith('src/domain/')) return 'domain';
-  if (relPath.startsWith('src/data/')) return 'data';
-  if (relPath.startsWith('src/services/')) return 'services';
-  if (relPath.startsWith('src/components/')) return 'presentation';
-  return 'other';
-}
-
-function isExcludedWebFile(relPath) {
-  if (GENERATED_FILES.has(relPath)) return true;
-  if (relPath.endsWith('.test.ts') || relPath.endsWith('.test.tsx')) return true;
-  if (relPath.includes('/__tests__/')) return true;
-  return false;
-}
-
 function isExcludedDartFile(relPath) {
   if (GENERATED_FILES.has(relPath)) return true;
   if (relPath.endsWith('_test.dart') || relPath.endsWith('.g.dart')) return true;
@@ -620,7 +398,6 @@ export function checkArchitectureBoundaries({
   const allowlist = loadAndValidateAllowlist(rootDir, { requireAllowlist });
   const violations = [];
   let checkedDartFiles = 0;
-  let checkedTsFiles = 0;
 
   const recordViolation = ({ rule, source, target, line, message }) => {
     const key = `${rule}::${normalizeRelPath(source)}::${normalizeRelPath(target)}`;
@@ -793,130 +570,12 @@ export function checkArchitectureBoundaries({
     }
   }
 
-  // 2. Web Preview boundary analysis
-  const webSrcDir = path.join(rootDir, 'src');
-  const tsFiles = listFilesRecursively(webSrcDir, (name) => name.endsWith('.ts') || name.endsWith('.tsx'));
-  for (const absPath of tsFiles) {
-    const relPath = normalizeRelPath(path.relative(rootDir, absPath));
-    if (isExcludedWebFile(relPath)) continue;
-    checkedTsFiles += 1;
-
-    const layer = getWebLayer(relPath);
-    const source = fs.readFileSync(absPath, 'utf8');
-    const { imports, tokens } = extractTypeScriptImports(source);
-
-    for (const imp of imports) {
-      const resolved = resolveTypeScriptImport(relPath, imp.specifier, rootDir);
-      const targetStr = resolved.type === 'repo-file' ? resolved.path : imp.specifier;
-
-      // Ensure Web src never imports flutter_app/
-      if (
-        (resolved.type === 'repo-file' && resolved.path.startsWith('flutter_app/')) ||
-        imp.specifier.includes('flutter_app/')
-      ) {
-        recordViolation({
-          rule: 'web-no-flutter-import',
-          source: relPath,
-          target: targetStr,
-          line: imp.line,
-          message: 'Web source must not import flutter_app runtime files directly.',
-        });
-        continue;
-      }
-
-      if (layer === 'domain') {
-        const isForbiddenPkg =
-          imp.specifier === 'react' ||
-          imp.specifier.startsWith('react/') ||
-          imp.specifier === 'react-dom' ||
-          imp.specifier.startsWith('react-dom/') ||
-          imp.specifier === 'lucide-react' ||
-          imp.specifier === 'motion' ||
-          imp.specifier.startsWith('motion/');
-        const isForbiddenRepo =
-          resolved.type === 'repo-file' &&
-          (resolved.path.startsWith('src/data/') ||
-            resolved.path.startsWith('src/services/') ||
-            resolved.path.startsWith('src/components/') ||
-            resolved.path === 'src/App.tsx' ||
-            resolved.path === 'src/main.tsx');
-        if (isForbiddenPkg || isForbiddenRepo) {
-          recordViolation({
-            rule: 'web-domain-purity',
-            source: relPath,
-            target: targetStr,
-            line: imp.line,
-            message:
-              'Web domain code must remain pure and must not import src/data/, src/services/, UI components, or React.',
-          });
-        }
-      } else if (layer === 'services') {
-        const isForbiddenPkg =
-          imp.specifier === 'react' ||
-          imp.specifier.startsWith('react/') ||
-          imp.specifier === 'react-dom' ||
-          imp.specifier.startsWith('react-dom/');
-        const isForbiddenRepo =
-          resolved.type === 'repo-file' &&
-          (resolved.path.startsWith('src/components/') ||
-            resolved.path === 'src/App.tsx' ||
-            resolved.path === 'src/main.tsx');
-        if (isForbiddenPkg || isForbiddenRepo) {
-          recordViolation({
-            rule: 'web-services-boundary',
-            source: relPath,
-            target: targetStr,
-            line: imp.line,
-            message: 'Web services must not import React or presentation components.',
-          });
-        }
-      } else if (layer === 'presentation' || layer === 'app-shell') {
-        const isForbiddenData =
-          resolved.type === 'repo-file' && resolved.path.startsWith('src/data/');
-        if (isForbiddenData) {
-          recordViolation({
-            rule: 'web-ui-no-data',
-            source: relPath,
-            target: targetStr,
-            line: imp.line,
-            message:
-              'Web presentation components and App shell must consume domain contracts and services rather than importing src/data/ directly.',
-          });
-        }
-      } else if (layer === 'data') {
-        const isForbiddenPkg =
-          imp.specifier === 'react' ||
-          imp.specifier.startsWith('react/') ||
-          imp.specifier === 'react-dom' ||
-          imp.specifier.startsWith('react-dom/');
-        const isForbiddenUi =
-          resolved.type === 'repo-file' &&
-          (resolved.path.startsWith('src/components/') ||
-            resolved.path === 'src/App.tsx' ||
-            resolved.path === 'src/main.tsx');
-        if (isForbiddenPkg || isForbiddenUi) {
-          recordViolation({
-            rule: 'web-data-boundary',
-            source: relPath,
-            target: targetStr,
-            line: imp.line,
-            message: 'Web data layer must not depend on React or UI components.',
-          });
-        }
-      }
-    }
-
-    if (layer === 'domain') {
-      const browserHits = detectForbiddenBrowserGlobals(tokens);
-      for (const hit of browserHits) {
-        recordViolation({
-          rule: 'web-domain-no-browser-globals',
-          source: relPath,
-          target: hit.identifier,
-          line: hit.line,
-          message: `Web domain code must not reference browser global "${hit.identifier}".`,
-        });
-      }
+  // 2. Guard against reintroducing retired Web Preview artifacts (ADR-020)
+  for (const retiredRel of ['src', 'public', 'index.html', 'vite.config.ts', 'tsconfig.json']) {
+    if (fs.existsSync(path.join(rootDir, retiredRel))) {
+      violations.push(
+        `[retired-web-preview] ${retiredRel}:1 -> ADR-020: Web Preview has been retired; Flutter Android is the sole Daywell application.`
+      );
     }
   }
 
@@ -928,14 +587,13 @@ export function checkArchitectureBoundaries({
 
   if (!silent) {
     console.log(
-      `[check_architecture_boundaries] Passed (${checkedDartFiles} Dart files, ${checkedTsFiles} TS/TSX files checked, ${allowlist.size} documented allowlist edges).`
+      `[check_architecture_boundaries] Passed (${checkedDartFiles} Dart files checked, ${allowlist.size} documented allowlist edges).`
     );
   }
 
   return {
     passed: true,
     checkedDartFiles,
-    checkedTsFiles,
     allowlistCount: allowlist.size,
   };
 }

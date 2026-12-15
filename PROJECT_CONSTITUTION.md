@@ -1,23 +1,23 @@
 # Daywell — Permanent Project Constitution
 
-> **Governance Stage:** 1 (Permanent Engineering Constitution & Architecture Documentation)  
-> **Scope:** Authoritative across the entire Daywell repository—including the production **Flutter Android application**, the **Google AI Studio Web Preview**, the **Shared Foundation**, persistence layers, UI/design systems, testing, and documentation.  
+> **Governance Stage:** 1 (Amended by [ADR-020](./docs/architecture/decisions/ADR-020-retire-web-preview-flutter-sole-app.md) — Stage 3B.7)  
+> **Scope:** Authoritative across the entire Daywell repository—covering the **Flutter Android application** (`flutter_app/`, the sole supported Daywell app per `ADR-020`), the **Shared Foundation** (`/shared_foundation/`), persistence layers (`Drift SQLite v18`), UI/design system, governance tooling (`scripts/`), testing, and documentation.  
 > **Audience:** All human engineers and all AI coding agents, regardless of IDE, model, or tooling.
 
 ---
 
 ## 1. Purpose and Authority Hierarchy
 
-Daywell is a private, offline-first personal life management application built around Finance, Tasks, Notes, Calendar, and Inbox/Quick Capture, designed for Ethiopian civil calendar (`UTC+3`) and Ethiopian Birr (`ETB`) precision alongside dual-platform consistency.
+Daywell is a private, offline-first personal life management Android application built around Finance, Tasks & Projects, Notes, Calendar, Daily Rhythm, and Inbox/Quick Capture, designed for Ethiopian civil calendar (`UTC+3`) and Ethiopian Birr (`ETB`) precision.
 
-When documents, prototypes, or platform code disagree, contributors and AI agents MUST resolve authority in the following strict top-down order:
+When documents, prototypes, or code disagree, contributors and AI agents MUST resolve authority in the following strict top-down order:
 
 1. **This Constitution (`PROJECT_CONSTITUTION.md`)** — Permanent, tool-agnostic engineering laws.
-2. **Authoritative Architecture & UI Documentation (`/docs/architecture/*.md`)** — Verified current system truth, contracts, and parity specifications.
+2. **Authoritative Architecture & UI Documentation (`/docs/architecture/*.md`)** — Verified current system truth, contracts, and capability specifications.
 3. **Architectural Decision Records (`/docs/architecture/decisions/ADR-*.md`)** — Recorded, rationale-backed technical commitments.
-4. **Canonical Shared Foundation Specs (`/shared_foundation/*.json`)** — Single source of truth for generated tokens, schemas, business rules, clean seed state, and calendar vectors.
-5. **Visual Design Assets (`/design_assets/`)** — Approved screen references and iconography, interpreted through the UI Source-of-Truth Hierarchy (Section 2.4).
-6. **Generated Foundations & Platform Implementations** — `src/domain/sharedFoundation.ts`, `flutter_app/lib/core/shared_foundation*.dart`, Flutter Android app (`flutter_app/`), and Google AI Studio Web Preview (`src/`).
+4. **Canonical Shared Foundation Specs (`/shared_foundation/*.json`)** — Single source of truth for generated Dart tokens, schemas, business rules, clean seed state, and calendar vectors.
+5. **Visual Design Assets (`/design_assets/`)** — Non-bundled visual references and iconography, interpreted through the UI Source-of-Truth Hierarchy (Section 2.4).
+6. **Generated Foundation & Flutter Android Implementation** — `flutter_app/lib/core/shared_foundation*.dart` and the Flutter Android app (`flutter_app/`). *(The legacy Google AI Studio Web Preview `src/` is permanently retired per [ADR-020](./docs/architecture/decisions/ADR-020-retire-web-preview-flutter-sole-app.md).)*
 
 Pre-constitution root audit, checklist, investigation, and roadmap Markdown files are preserved untouched as **historical records** (indexed in [Architecture Overview](./docs/architecture/overview.md)) and MUST NOT override this Constitution or `/docs/architecture/`.
 
@@ -45,11 +45,9 @@ Never present planned or partial functionality as complete or verified.
 - Every implementation stage MUST verify its alignment with [Architecture Overview](./docs/architecture/overview.md) and active ADRs before editing runtime code.
 
 ### 2.2 Modular Architecture
-- **Strict Layer Separation**:
-  - **Flutter Android (`flutter_app/lib/`)**: `core/` (tokens, date, platform interfaces, generated foundation) → `domain/` (pure models, engines, abstract repository contracts) → `application/` (state + controllers) → `data/` (Drift SQLite, migrations, recovery, repository implementations) & `services/` (crypto backup, export, notifications) → `ui/` (theme, shared widgets, shell, module screens).
-  - **Google AI Studio Web Preview (`src/`)**: `domain/` (pure TS engines, date math, crypto, generated foundation) → `data/` & `services/` (local stores, portability, canonical bridge) → `components/` & `App.tsx`.
-- **Module Isolation**: Modules (`Finance`, `Tasks`, `Notes`, `Calendar`, `Inbox`) own their domain models, controllers, and repositories. Cross-module communication MUST flow through public domain contracts, application controllers, or thin composition-root coordination—never via direct cross-module database table mutations.
-- **No Unbounded Cross-Platform Leaks**: Flutter production packages (`flutter_app/lib/`) MUST never import or bundle `src/`, `design_assets/`, or Web Preview mockups.
+- **Strict Layer Separation (`flutter_app/lib/`)**: `core/` (tokens, date, platform interfaces, generated foundation) → `domain/` (pure models, engines, abstract repository contracts) → `application/` (state + controllers) → `data/` (Drift SQLite, migrations, recovery, repository implementations) & `services/` (backup, export, notifications, Android bridges) → `ui/` (theme, shared widgets, shell, module screens).
+- **Module Isolation**: Modules (`Finance`, `Tasks`, `Projects`, `Notes`, `Calendar`, `Daily Rhythm`, `Inbox`) own their domain models, controllers, and repositories. Cross-module communication MUST flow through public domain contracts, application controllers, or thin composition-root coordination—never via direct cross-module database table mutations.
+- **Asset & Web Retirement Guard**: Flutter production packages (`flutter_app/lib/` and `flutter_app/pubspec.yaml`) MUST never bundle `/design_assets/` or depend on browser/Web Preview directories (`src/`, `public/`, `index.html`, `vite.config.ts`, `tsconfig.json` remain permanently removed per `ADR-020`).
 - Detailed rules live in [Module Boundaries](./docs/architecture/module-boundaries.md).
 
 ### 2.3 Single Source of Truth — Data & Business Logic
@@ -59,35 +57,33 @@ Never present planned or partial functionality as complete or verified.
   - `schema_contracts.json`
   - `canonical_seed_database.json`
   - `calendar_test_vectors.json`
-- Generated foundation files (`src/domain/sharedFoundation.ts`, `flutter_app/lib/core/shared_foundation_core.dart`, `flutter_app/lib/core/shared_foundation.dart`) MUST ONLY be updated via `npm run sync-foundation` (`scripts/sync_foundation.mjs`), never edited by hand.
-- Parallel hand-authored domain engines (such as Calendar date math, Double-Entry / Safe Harbor Finance math, and Encrypted Backup envelope format) MUST obey the same canonical math invariants and pass cross-platform vector/parity tests.
+- Generated foundation files (`flutter_app/lib/core/shared_foundation_core.dart`, `flutter_app/lib/core/shared_foundation.dart`) MUST ONLY be updated via `npm run sync-foundation` (`scripts/sync_foundation.mjs`), never edited by hand.
+- Pure Dart domain engines (Calendar date math, Double-Entry / Safe Harbor Finance math, `.daywell` v2 / `.daywellproject` codecs) MUST obey the canonical invariants and pass vector/compatibility tests.
 - Detailed rules live in [Shared Foundation](./docs/architecture/shared-foundation.md).
 
-### 2.4 Single Source of Truth — UI & Design (Flutter Android + Google AI Studio Web Preview)
-Both the Flutter Android application and the Google AI Studio Web Preview represent **Daywell** and MUST share one canonical UI and design specification rather than drifting into separate products.
+### 2.4 Single Source of Truth — UI & Design (Flutter Android)
+Per [ADR-020](./docs/architecture/decisions/ADR-020-retire-web-preview-flutter-sole-app.md), Flutter Android (`flutter_app/`) is the sole Daywell UI runtime and MUST consume one canonical UI and design specification sourced from `/shared_foundation/design_tokens.json`.
 
 #### Explicit UI Source-of-Truth Hierarchy
 Conflicting visual or interaction sources MUST be resolved strictly in this order:
-1. **Approved Daywell product and visual design decisions** (Constitution + accepted UI ADRs, including [ADR-005](./docs/architecture/decisions/ADR-005-canonical-ui-authority-and-parity.md)).
-2. **Canonical shared design tokens and design-system contracts** (`/shared_foundation/design_tokens.json` and generated Dart, TypeScript, and CSS token modules).
-3. **Approved screen specifications and visual design assets/mockups** (`/design_assets/` screens and SVG icons).
-4. **Shared UI component specifications and interaction contracts** (`/docs/architecture/ui-design-system.md`, `flutter_app/lib/ui/widgets/shared_ui_widgets.dart`, `src/components/ui/`, and validation/state rules).
-5. **Platform-specific Flutter and Web Preview implementations** (`flutter_app/lib/ui/` and `src/`).
+1. **Approved Daywell product and visual design decisions** (Constitution + accepted UI ADRs, including [ADR-005](./docs/architecture/decisions/ADR-005-canonical-ui-authority-and-parity.md) and [ADR-020](./docs/architecture/decisions/ADR-020-retire-web-preview-flutter-sole-app.md)).
+2. **Canonical shared design tokens and design-system contracts** (`/shared_foundation/design_tokens.json` and generated Dart `SharedDesignTokens` module).
+3. **Approved screen specifications and visual design assets/mockups** (`/design_assets/` historical reference screens and SVG icons).
+4. **Shared UI component specifications and interaction contracts** (`/docs/architecture/ui-design-system.md`, `flutter_app/lib/ui/widgets/shared_ui_widgets.dart`, and validation/state rules).
+5. **Flutter Android implementation** (`flutter_app/lib/ui/`).
 
 #### Mandatory UI Governance Rules
-- **Canonical Tokens Only**: Generated design tokens MUST originate exclusively from `/shared_foundation/design_tokens.json` via `npm run sync-foundation`, producing `SharedDesignTokens` (Dart), `SHARED_DESIGN_TOKENS` (TypeScript), and `--dw-*` CSS custom properties (`src/styles/daywellTokens.css`). Flutter (`DaywellTheme`, `DaywellTypography`, `context.daywellColors`) and Web Preview (`src/index.css`, `src/App.tsx`, `src/components/`) MUST NOT independently invent competing color palettes, spacing scales, typography tokens, or semantic roles. Unallowlisted hardcoded hex literals (`#RGB`/`#RRGGBB`) in Web UI and raw `Color(0x...)` or unallowlisted `Colors.*` literals in Flutter UI are forbidden and enforced by `npm run check-ui`.
-- **Shared UI Primitives & Patterns**: Equivalent cross-platform UI building blocks (`DaywellButton`, `DaywellIconButton`, `DaywellCard`, `DaywellSectionHeader`, `DaywellEmptyState`, `DaywellStatusBadge`, `DaywellStatusBanner`, `DaywellLoadingIndicator`, `DaywellProgressBar`, `DaywellTextField`, `DaywellSearchField`, `DaywellSelectField` / `DaywellDropdownField`, `DaywellSectionContainer`, `DaywellContentState`, `DaywellConfirmationDialog`) MUST be maintained symmetrically in `flutter_app/lib/ui/widgets/shared_ui_widgets.dart` and `src/components/ui/index.ts`. Existing reusable components MUST NOT be bypassed or deleted to simplify one screen.
-- **Deprecated Mockup Discipline**: Non-live static mockup screens or sample cards retained for preview visibility MUST be explicitly marked as `Deprecated Prototype` (`DeprecatedPrototypeBanner` / `DaywellStatusBadge`) so they are never mistaken for live canonical product features, and MUST still render using canonical `--dw-*` design tokens.
-- **Conflict Transparency**: If an approved mockup conflicts with a canonical design token, or a screen spec conflicts with an existing shared component contract, contributors MUST NOT silently pick one; document the conflict explicitly and preserve the established canonical contract until an approved design decision resolves it.
-- **Permitted Platform Adaptations**: Platform-specific differences are permitted when justified by native usability, accessibility, responsive layout, or technical runtime constraints (for example: Material 3 bottom bar / tablet navigation rail on Flutter vs. responsive Web Preview layout and file input/download mechanics, or omitted bundled fonts on Android for compact APK size). Intentional platform adaptations MUST be documented in [Cross-Platform Parity](./docs/architecture/cross-platform-parity.md).
-- **Coordinated Change Evaluation & Future Module Inheritance**: Every relevant UI change or newly introduced module MUST be evaluated against both Flutter Android and Web Preview, preserve prior responsive/accessibility improvements, inherit `design_tokens.json` + shared primitives automatically, and update `/docs/architecture/ui-design-system.md` and `/docs/architecture/cross-platform-parity.md` in the same stage. We do NOT require identical source code or rigid pixel cloning across platforms, but we DO require equivalent product identity, visual language, information hierarchy, terminology, interaction meaning, validation semantics, and core workflow behavior.
+- **Canonical Tokens Only**: Generated design tokens MUST originate exclusively from `/shared_foundation/design_tokens.json` via `npm run sync-foundation`, producing `SharedDesignTokens` (Dart). Flutter (`DaywellTheme`, `DaywellTypography`, `context.daywellColors`, `flutter_app/lib/ui/`) MUST NOT independently invent competing color palettes, spacing scales, typography tokens, or semantic roles. Raw `Color(0x...)` and unallowlisted `Colors.*` literals in Flutter UI are forbidden and enforced by `npm run check-ui`.
+- **Shared UI Primitives & Patterns**: Canonical UI building blocks (`DaywellButton`, `DaywellIconButton`, `DaywellCard`, `DaywellSectionHeader`, `DaywellEmptyState`, `DaywellStatusBadge`, `DaywellStatusBanner`, `DaywellLoadingIndicator`, `DaywellProgressBar`, `DaywellTextField`, `DaywellSearchField`, `DaywellDropdownField`, `DaywellSectionContainer`, `DaywellContentState`, `DaywellConfirmationDialog`, `DaywellUnsavedChangesDialog`) MUST be maintained centrally in `flutter_app/lib/ui/widgets/` (`shared_ui_widgets.dart`). Existing reusable components MUST NOT be bypassed or deleted to simplify one screen.
+- **Conflict Transparency**: If an approved historical mockup conflicts with a canonical design token, or a screen spec conflicts with an existing shared component contract, contributors MUST NOT silently pick one; document the conflict explicitly and preserve the established canonical contract until an approved design decision resolves it.
+- **Native Android Decisions**: Native Android usability, accessibility (`48dp` targets, text scaling), adaptive `NavigationBar`/`NavigationRail`, and compact APK choices (omitted bundled font files) MUST be documented in [UI Design System](./docs/architecture/ui-design-system.md) and [Capability & Retirement Record](./docs/architecture/cross-platform-parity.md).
+- **Future Module Inheritance**: Every UI change or newly introduced module MUST preserve prior responsive/accessibility improvements, inherit `design_tokens.json` + shared primitives automatically, and update `/docs/architecture/ui-design-system.md` in the same stage.
 
 ### 2.5 Offline-First Architecture
-- Daywell MUST operate 100% offline for all core workflows across Finance, Tasks, Notes, Calendar, and Inbox.
+- Daywell MUST operate 100% offline for all core workflows across Finance, Tasks & Projects, Notes, Calendar, Daily Rhythm, and Inbox.
 - **Zero Mandatory Cloud Dependency**: No cloud database, login wall, telemetry beacon, analytics tracker, or remote API call may be required for core app startup, data persistence, search, or reporting.
 - **Sovereign Local Persistence**:
-  - Flutter Android uses on-device Drift SQLite (`personal_management.sqlite`) plus local atomic recovery/quarantine and unencrypted SHA-256-verified `.daywell` (`format_version: 2`) export/restore ([ADR-018](./docs/architecture/decisions/ADR-018-unencrypted-daywell-backup-and-sha256-validation.md)).
-  - Web Preview uses browser `localStorage` (`daywell_canonical_database_v3` and module stores) plus canonical JSON exchange (`SharedStateBridge`).
+  - Flutter Android uses on-device Drift SQLite (`personal_management.sqlite`, `schemaVersion => 18`) plus local atomic recovery/quarantine and unencrypted SHA-256-verified `.daywell` (`format_version: 2`) export/restore ([ADR-018](./docs/architecture/decisions/ADR-018-unencrypted-daywell-backup-and-sha256-validation.md)), as well as portable `.daywellproject` packages ([ADR-010](./docs/architecture/decisions/ADR-010-projects-stage3-portable-project-package.md)) and canonical JSON exchange snapshots (`SharedFoundationBridge`).
 - Any future optional sync/export transport MUST preserve offline-first primacy and explicit user initiation.
 
 ### 2.6 Data Integrity
@@ -109,8 +105,8 @@ Conflicting visual or interaction sources MUST be resolved strictly in this orde
 ### 2.8 Testing & Verification
 - Every change MUST be verified proportionate to its blast radius using concrete, actually executed checks.
 - **No Fabricated Verification**: Never claim tests, builds, linters, or on-device behaviors passed unless they were executed in the current environment or verified CI run. Explicitly distinguish:
-  - Verified TypeScript / Web Preview checks (`npm test`, `tsc --noEmit`, Vite build, `sync-foundation` parity).
-  - Verified CI Flutter checks (`flutter pub get`, `build_runner`, `dart format`, `flutter analyze`, `flutter test`, APK build & signature verification).
+  - Verified Node.js governance & foundation checks (`npm run check-foundation`, `npm run check-architecture`, `npm run check-migrations`, `npm run check-ui`, `npm test`, `npm run lint`).
+  - Verified CI Flutter checks (`flutter pub get`, `dart run build_runner`, `dart format`, `flutter analyze`, `flutter test`, APK build & signature verification).
   - **Unverified** runtime behaviors when Flutter SDK, emulator, or physical Android hardware is unavailable in the local container.
 - Detailed commands, test inventories, and gates live in [Testing Standards](./docs/architecture/testing-standards.md).
 
@@ -131,10 +127,10 @@ Conflicting visual or interaction sources MUST be resolved strictly in this orde
 - Long-term ideas, rejected concepts, and deferred enhancements belong in `MAYBE_LATER.md`, not uninvited inside feature PRs.
 
 ### 2.11 Backward Compatibility — Mandatory Going Forward
-- **Explicit Policy ([ADR-007](./docs/architecture/decisions/ADR-007-mandatory-backward-compatibility.md))**: Backward compatibility is **mandatory** for all new development and modifications from the Governance Amendment adopting ADR-007 onward across database schemas, persisted models, backups, restores, snapshots, imports/exports, Shared Foundation contracts, internal interfaces, and Flutter/Web interoperability.
+- **Explicit Policy ([ADR-007](./docs/architecture/decisions/ADR-007-mandatory-backward-compatibility.md))**: Backward compatibility is **mandatory** for all new development and modifications from the Governance Amendment adopting ADR-007 onward across database schemas, persisted models, backups, restores, snapshots, imports/exports, Shared Foundation contracts, and internal interfaces.
 - **Preservation & Fail-Closed Rules**:
   - Previously released Drift SQLite migration paths (`AppDatabase.onUpgrade`) and non-destructive upgrade safety MUST remain available so existing installations can upgrade without silent data loss.
-  - Previously released unencrypted/canonical backup formats MUST remain supported until an explicit, approved deprecation decision retires them (encrypted `.daywell` `format_version: 1` is explicitly retired and rejected fail-closed per [ADR-018](./docs/architecture/decisions/ADR-018-unencrypted-daywell-backup-and-sha256-validation.md)); documented previously released snapshot/import formats MUST be handled via deterministic upcasters.
+  - Previously released unencrypted/canonical backup formats MUST remain supported until an explicit, approved deprecation decision retires them (encrypted `.daywell` `format_version: 1` is explicitly retired and rejected fail-closed per [ADR-018](./docs/architecture/decisions/ADR-018-unencrypted-daywell-backup-and-sha256-validation.md)); documented previously released snapshot/import formats (including legacy canonical JSON exchange snapshots) MUST remain handled via deterministic upcasters.
   - Unsupported future versions MUST fail safely (fail-closed) without destructive fallback or silent truncation; no arbitrary rolling version limit is imposed.
   - Shared Foundation changes MUST preserve existing consumers or provide coordinated migrations and parity tests; breaking internal interface changes are permitted only when all affected in-repository consumers, implementations, and tests are updated together with appropriate verification.
   - Any intentional breaking change to persisted contracts or interoperability requires documented justification, migration strategy, testing, and explicit approval.

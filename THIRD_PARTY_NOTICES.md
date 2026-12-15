@@ -1,10 +1,10 @@
-# Third-Party Notices & Licensing (Notes Editor Toolchain — Stage N6B.1)
+# Third-Party Notices & Licensing (Notes Editor Toolchain)
 
-This document records the licensing selections and required notices for the Notes rich-text editor dependencies prepared for Daywell across Flutter Android (`flutter_app/pubspec.yaml`) and React Web (`package.json`). No third-party library source code is copied or modified in this repository.
+This document records the licensing selections and required notices for Daywell's Notes rich-text editor dependencies in **Flutter Android** (`flutter_app/pubspec.yaml`). Historical React Web TipTap packages listed in Section 2 were **retired in Stage 3B.7** ([ADR-020](./docs/architecture/decisions/ADR-020-retire-web-preview-flutter-sole-app.md)) when the Web Preview was removed. No third-party library source code is copied or modified in this repository.
 
 ---
 
-## 1. Flutter Android Dependencies (`flutter_app/pubspec.yaml`)
+## 1. Active Flutter Android Dependencies (`flutter_app/pubspec.yaml`)
 
 ### `appflowy_editor` (`^6.2.0`)
 - **Upstream Repository:** `https://github.com/AppFlowy-IO/appflowy-editor`
@@ -23,17 +23,7 @@ This document records the licensing selections and required notices for the Note
 
 ---
 
-## 2. React Web Dependencies (`package.json`)
+## 2. Retired React Web Dependencies (Removed in Stage 3B.7 — `ADR-020`)
 
-### TipTap v3 (`^3.35.1`)
-- **Packages:**
-  - `@tiptap/core` (`^3.35.1`)
-  - `@tiptap/react` (`^3.35.1`)
-  - `@tiptap/starter-kit` (`^3.35.1`)
-  - `@tiptap/markdown` (`^3.35.1`)
-  - `@tiptap/extension-list` (`^3.35.1` — `TaskList`, `TaskItem` for checklist parity)
-  - `@tiptap/extension-table` (`^3.35.1` — `TableKit` for GFM table parity)
-  - `@tiptap/pm` (`^3.35.1` — shared ProseMirror peer dependency)
-- **Upstream Repository:** `https://github.com/ueberdosis/tiptap`
-- **License:** **MIT License** (`https://github.com/ueberdosis/tiptap/blob/main/LICENSE.md`).
-- **Notice:** Consumed unmodified via npm; MIT copyright and permission notice are preserved.
+### TipTap v3 (`^3.35.1`) — **Deprecated / Removed**
+- The `@tiptap/*` packages (`@tiptap/core`, `@tiptap/react`, `@tiptap/starter-kit`, `@tiptap/markdown`, `@tiptap/extension-list`, `@tiptap/extension-table`, `@tiptap/pm`, MIT License) previously listed in `package.json` for the retired Web Preview were removed in Stage 3B.7 ([ADR-020](./docs/architecture/decisions/ADR-020-retire-web-preview-flutter-sole-app.md)) and are no longer distributed by Daywell.

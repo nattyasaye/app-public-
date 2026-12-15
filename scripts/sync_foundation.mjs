@@ -1221,811 +1221,6 @@ const DEFAULT_CANONICAL_CALENDAR_RECURRENCES = [
   'yearly',
 ];
 
-export function buildTypeScriptFoundation({ tokens, rules, seedDb, contracts = null }) {
-  const entryTypeEnum =
-    contracts?.entities?.JournalEntry?.fields?.entryType?.enum ?? DEFAULT_CANONICAL_ENTRY_TYPES;
-  const debtStatusEnum =
-    contracts?.entities?.Debt?.fields?.status?.enum ?? DEFAULT_CANONICAL_DEBT_STATUSES;
-  const taskStatusEnum =
-    contracts?.entities?.Task?.fields?.status?.enum ?? DEFAULT_CANONICAL_TASK_STATUSES;
-  const taskPriorityEnum =
-    contracts?.entities?.Task?.fields?.priority?.enum ?? DEFAULT_CANONICAL_TASK_PRIORITIES;
-  const taskRecurrenceFreqEnum =
-    contracts?.entities?.Task?.fields?.recurrenceConfig?.properties?.frequency?.enum ??
-    rules?.tasks?.recurrenceFrequencies ??
-    DEFAULT_CANONICAL_TASK_RECURRENCE_FREQUENCIES;
-  const taskRepeatFromEnum =
-    contracts?.entities?.Task?.fields?.recurrenceConfig?.properties?.repeatFrom?.enum ??
-    rules?.tasks?.recurrenceRepeatFromModes ??
-    DEFAULT_CANONICAL_TASK_RECURRENCE_REPEAT_FROM;
-  const dailyPlanningActionEnum =
-    contracts?.entities?.DailyPlanningEntry?.fields?.action?.enum ??
-    DEFAULT_CANONICAL_DAILY_PLANNING_ACTIONS;
-  const dailyRhythmDayStatusEnum =
-    rules?.dailyRhythm?.dayStatuses ?? DEFAULT_CANONICAL_DAILY_RHYTHM_DAY_STATUSES;
-  const dailyRhythmFinanceCloseStatusEnum =
-    contracts?.entities?.DailyRhythmDay?.fields?.financeCloseStatus?.enum ??
-    rules?.dailyRhythm?.financeCloseStatuses ??
-    DEFAULT_CANONICAL_DAILY_RHYTHM_FINANCE_CLOSE_STATUSES;
-  const noteLinkedModuleEnum =
-    contracts?.entities?.Note?.fields?.linkedModule?.enum ??
-    rules?.notes?.linkedModules ??
-    DEFAULT_CANONICAL_NOTE_LINKED_MODULES;
-  const calendarDefaultCategory =
-    contracts?.entities?.CalendarEvent?.fields?.category?.default ?? 'personal';
-  const calendarRecurrenceEnum =
-    contracts?.entities?.CalendarEvent?.fields?.recurrence?.enum ??
-    DEFAULT_CANONICAL_CALENDAR_RECURRENCES;
-  const plannedV10TaskFields = Object.entries(contracts?.entities?.Task?.fields ?? {})
-    .filter(([, def]) => def?.plannedDatabaseSchemaVersion === 10)
-    .map(([fieldName]) => fieldName);
-  return `/**
- * SHARED FOUNDATION CORE (Single Source of Truth)
- * Generated automatically from /shared_foundation/*.json
- * DO NOT EDIT DIRECTLY. Run "npm run sync-foundation" to regenerate.
- */
-
-export const SHARED_DESIGN_TOKENS = ${JSON.stringify(tokens, null, 2)} as const;
-
-export type DaywellDesignTokens = typeof SHARED_DESIGN_TOKENS;
-
-export const SHARED_BUSINESS_RULES = ${JSON.stringify(rules, null, 2)} as const;
-
-export const SHARED_PROJECT_PACKAGE_SPEC = SHARED_BUSINESS_RULES.projectPackage;
-
-export const CANONICAL_SEED_DATABASE = ${JSON.stringify(seedDb, null, 2)} as const;
-
-export const CANONICAL_TASK_STATUSES = ${JSON.stringify(taskStatusEnum)} as const;
-export type SharedTaskStatus = (typeof CANONICAL_TASK_STATUSES)[number];
-
-export const CANONICAL_TASK_PRIORITIES = ${JSON.stringify(taskPriorityEnum)} as const;
-export type SharedTaskPriority = (typeof CANONICAL_TASK_PRIORITIES)[number];
-
-export const CANONICAL_TASK_RECURRENCE_FREQUENCIES = ${JSON.stringify(taskRecurrenceFreqEnum)} as const;
-export type SharedTaskRecurrenceFrequency =
-  (typeof CANONICAL_TASK_RECURRENCE_FREQUENCIES)[number];
-
-export const CANONICAL_TASK_RECURRENCE_REPEAT_FROM = ${JSON.stringify(taskRepeatFromEnum)} as const;
-export type SharedTaskRecurrenceRepeatFrom =
-  (typeof CANONICAL_TASK_RECURRENCE_REPEAT_FROM)[number];
-
-export const CANONICAL_DAILY_PLANNING_ACTIONS = ${JSON.stringify(dailyPlanningActionEnum)} as const;
-export type SharedDailyPlanningAction = (typeof CANONICAL_DAILY_PLANNING_ACTIONS)[number];
-
-export const CANONICAL_DAILY_RHYTHM_DAY_STATUSES = ${JSON.stringify(dailyRhythmDayStatusEnum)} as const;
-export type SharedDailyRhythmDayStatus =
-  (typeof CANONICAL_DAILY_RHYTHM_DAY_STATUSES)[number];
-
-export const CANONICAL_DAILY_RHYTHM_FINANCE_CLOSE_STATUSES = ${JSON.stringify(
-    dailyRhythmFinanceCloseStatusEnum
-  )} as const;
-export type SharedDailyRhythmFinanceCloseStatus =
-  (typeof CANONICAL_DAILY_RHYTHM_FINANCE_CLOSE_STATUSES)[number];
-
-export const PLANNED_TASK_V10_FIELDS = ${JSON.stringify(plannedV10TaskFields)} as const;
-
-export interface SharedCanonicalTaskSubtask {
-  id: string;
-  title: string;
-  done: boolean;
-}
-
-export interface SharedTaskSubtask {
-  id?: string;
-  title: string;
-  done: boolean;
-}
-
-export interface SharedLegacyTaskSubtask {
-  id?: string;
-  title: string;
-  done?: boolean;
-  completed?: boolean;
-}
-
-export interface SharedTaskRecurrenceConfig {
-  frequency: SharedTaskRecurrenceFrequency;
-  interval?: number;
-  weekdays?: number[];
-  startDate?: string;
-  endDate?: string;
-  repeatFrom?: SharedTaskRecurrenceRepeatFrom;
-}
-
-export interface SharedTask {
-  id: string;
-  title: string;
-  description?: string;
-  status: SharedTaskStatus;
-  priority: SharedTaskPriority;
-  completedAt?: string;
-  dueDate?: string;
-  scheduledDate?: string;
-  scheduledTime?: string;
-  projectId?: string;
-  milestoneId?: string;
-  estimatedDurationMinutes?: number;
-  subtasks?: SharedTaskSubtask[];
-  labels?: string[];
-  isPinned?: boolean;
-  isMyDay?: boolean;
-  myDayDate?: string;
-  recurrenceRule?: string;
-  recurrenceConfig?: SharedTaskRecurrenceConfig;
-  isArchived?: boolean;
-  sortOrder?: number;
-  createdAt: string;
-  updatedAt?: string;
-}
-
-export interface SharedMilestone {
-  id: string;
-  projectId: string;
-  title: string;
-  dueDate?: string;
-  isCompleted: boolean;
-  createdAt: string;
-}
-
-export interface SharedDailyPlanningEntry {
-  id: string;
-  planDate: string;
-  taskId: string;
-  action: SharedDailyPlanningAction;
-  createdAt: string;
-  updatedAt?: string;
-}
-
-export interface SharedDailyRhythmTaskReviewEvidence {
-  overdueCount: number;
-  todayCount: number;
-  plannedCount: number;
-  completedTodayCount: number;
-}
-
-export interface SharedDailyRhythmDay {
-  dateIso: string;
-  bibleStudyDone: boolean;
-  bibleStudyCompletedAt?: string;
-  prayerDone: boolean;
-  prayerCompletedAt?: string;
-  taskReviewConfirmed: boolean;
-  taskReviewedAt?: string;
-  taskReviewEvidence?: SharedDailyRhythmTaskReviewEvidence;
-  financeCloseStatus: SharedDailyRhythmFinanceCloseStatus;
-  financeClosedAt?: string;
-  updatedAt: string;
-}
-
-export const CANONICAL_NOTE_LINKED_MODULES = ${JSON.stringify(noteLinkedModuleEnum)} as const;
-export type SharedNoteLinkedModule = (typeof CANONICAL_NOTE_LINKED_MODULES)[number];
-
-export interface SharedNote {
-  id: string;
-  title: string;
-  body: string;
-  folder?: string;
-  tags: string[];
-  isPinned: boolean;
-  isFavorite?: boolean;
-  isArchived: boolean;
-  isTrashed?: boolean;
-  projectId?: string;
-  goalId?: string;
-  linkedModule?: 'tasks' | 'finance' | 'calendar';
-  linkedId?: string;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export const CANONICAL_CALENDAR_DEFAULT_CATEGORY = ${JSON.stringify(calendarDefaultCategory)} as const;
-export const CANONICAL_CALENDAR_RECURRENCES = ${JSON.stringify(calendarRecurrenceEnum)} as const;
-export type SharedCalendarRecurrence = (typeof CANONICAL_CALENDAR_RECURRENCES)[number];
-
-export interface SharedCalendarEvent {
-  id: string;
-  title: string;
-  date: string;
-  endDate?: string;
-  startTime?: string;
-  endTime?: string;
-  isAllDay: boolean;
-  category: string;
-  colorHex: string;
-  hasReminder: boolean;
-  notes?: string;
-  location?: string;
-  recurrence?: SharedCalendarRecurrence;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export type SharedAccountSubType =
-  | 'cash'
-  | 'bank'
-  | 'mobile_money'
-  | 'savings_vault'
-  | 'credit_card'
-  | 'receivable'
-  | 'payable'
-  | 'opening_equity'
-  | 'nominal_income'
-  | 'nominal_expense'
-  | 'legacy_clearing';
-
-export const SYSTEM_CONTROL_ACCOUNT_IDS = {
-  equity: 'acc-sys-equity',
-  income: 'acc-sys-income',
-  expense: 'acc-sys-expense',
-  receivable: 'acc-sys-receivable',
-  payable: 'acc-sys-payable',
-  legacyOffset: 'acc-sys-legacy-offset',
-} as const;
-
-export interface SharedAccount {
-  id: string;
-  name: string;
-  type: 'asset' | 'liability' | 'equity' | 'revenue' | 'income' | 'expense';
-  subType?: SharedAccountSubType;
-  isSystem?: boolean;
-  currencyCode: string;
-  openingBalanceCents: number;
-  openingBalanceDate?: string;
-  isArchived: boolean;
-}
-
-export interface SharedCategory {
-  id: string;
-  name: string;
-  type: 'income' | 'expense';
-  colorHex: string;
-  parentId?: string;
-  sortOrder?: number;
-  isDefault: boolean;
-  isArchived: boolean;
-}
-
-export interface SharedTransaction {
-  id: string;
-  amountCents: number;
-  type: 'income' | 'expense' | 'transfer';
-  categoryId?: string;
-  categoryName?: string;
-  accountId: string;
-  accountName?: string;
-  destinationAccountId?: string;
-  destinationAccountName?: string;
-  transactionDate: string;
-  note?: string;
-  payee?: string;
-  isSuperseded?: boolean;
-}
-
-export const CANONICAL_ENTRY_TYPES = ${JSON.stringify(entryTypeEnum)} as const;
-export type SharedEntryType = (typeof CANONICAL_ENTRY_TYPES)[number];
-
-export const CANONICAL_DEBT_STATUSES = ${JSON.stringify(debtStatusEnum)} as const;
-export type SharedDebtStatus = (typeof CANONICAL_DEBT_STATUSES)[number];
-
-export interface SharedCommitment {
-  id: string;
-  title: string;
-  amountCents: number;
-  dueDate: string;
-  isPaid: boolean;
-  recurringRule?: string;
-  linkedAccountId?: string;
-  categoryId?: string;
-  linkedDebtId?: string;
-  settlementEntryId?: string;
-  recurringRuleId?: string;
-  direction?: 'outflow' | 'inflow';
-  legacyPaidUnverified?: boolean;
-}
-
-export interface SharedCommitmentSettlement {
-  id: string;
-  commitmentId: string;
-  entryId: string;
-  amountCents: number;
-  settledDate: string;
-  createdAt: string;
-}
-
-export interface SharedSavingsGoal {
-  id: string;
-  title: string;
-  targetCents: number;
-  currentAllocatedCents: number;
-  targetDate?: string;
-  linkedAccountId?: string;
-  status?: 'active' | 'completed' | 'archived';
-}
-
-export interface SharedBudget {
-  id: string;
-  categoryId: string;
-  monthIso: string;
-  limitCents: number;
-  rolloverEnabled: boolean;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface SharedRecurringRule {
-  id: string;
-  title: string;
-  ruleType: 'expense' | 'income' | 'transfer' | 'commitment';
-  amountCents: number;
-  frequency: 'weekly' | 'biweekly' | 'monthly' | 'quarterly' | 'yearly';
-  interval: number;
-  startDate: string;
-  nextOccurrenceDate: string;
-  endDate?: string;
-  accountId?: string;
-  destinationAccountId?: string;
-  categoryId?: string;
-  linkedDebtId?: string;
-  isActive: boolean;
-  autoPost: boolean;
-  createdAt: string;
-}
-
-export type SharedProjectBlockType = 'counter' | 'grouped_list' | 'checklist' | 'schedule';
-
-export type SharedProjectRecordType =
-  | 'group'
-  | 'grouped_item'
-  | 'checklist_item'
-  | 'schedule_item'
-  | 'progress_log';
-
-export type SharedProjectCustomFieldType = 'text' | 'number' | 'date' | 'boolean' | 'select';
-
-export type SharedProjectCustomFieldValue = string | number | boolean | null;
-
-export interface SharedProjectCustomFieldDefinition {
-  id: string;
-  label: string;
-  type: SharedProjectCustomFieldType;
-  required?: boolean;
-  options?: string[];
-}
-
-export interface SharedProjectCustomFieldsPayload {
-  definitions?: SharedProjectCustomFieldDefinition[];
-  values?: Record<string, SharedProjectCustomFieldValue>;
-  primaryBlockId?: string;
-}
-
-export interface SharedProject {
-  id: string;
-  title: string;
-  description?: string;
-  status: 'active' | 'completed' | 'on_hold';
-  targetDate?: string;
-  goalId?: string;
-  isArchived?: boolean;
-  startDate?: string;
-  customFields?: SharedProjectCustomFieldsPayload | Record<string, unknown>;
-  createdAt?: string;
-  updatedAt?: string;
-}
-
-export interface SharedProjectTrackingBlock {
-  id: string;
-  projectId: string;
-  blockType: SharedProjectBlockType;
-  title: string;
-  sortOrder: number;
-  unitLabel?: string;
-  targetValue?: number;
-  dailyTargetValue?: number;
-  config?: Record<string, unknown>;
-  isArchived: boolean;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface SharedProjectTrackingRecord {
-  id: string;
-  projectId: string;
-  blockId: string;
-  parentRecordId?: string;
-  recordType: SharedProjectRecordType;
-  title?: string;
-  sortOrder: number;
-  targetValue?: number;
-  deltaValue?: number;
-  durationMinutes?: number;
-  isCompleted: boolean;
-  completedAt?: string;
-  recordedDate?: string;
-  scheduledDate?: string;
-  linkedTaskId?: string;
-  metadata?: Record<string, unknown>;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface SharedGoal {
-  id: string;
-  title: string;
-  description?: string;
-  status: 'active' | 'achieved' | 'archived';
-  targetDate?: string;
-}
-
-export interface SharedInboxItem {
-  id: string;
-  rawText: string;
-  category: 'task' | 'idea' | 'expense' | 'note' | 'problem' | 'decision' | 'general';
-  isProcessed: boolean;
-  createdAt: string;
-}
-
-export interface SharedReminder {
-  id: string;
-  targetId: string;
-  targetType: 'task' | 'commitment' | 'calendar_event' | 'note' | 'custom';
-  triggerTimeUtc: string;
-  isActive: boolean;
-  createdAt: string;
-  title?: string;
-  channelId?: string;
-}
-
-export interface SharedAppSetting {
-  key: string;
-  value: string;
-  updatedAt?: string;
-}
-
-export interface SharedDatabaseState {
-  schemaVersion: number;
-  snapshotFormatVersion?: number;
-  databaseSchemaVersion?: number;
-  appVersion: string;
-  exportedAt: string;
-  isFinanceSetupCompleted: boolean;
-  openingBalanceCents: number;
-  accounts: SharedAccount[];
-  categories: SharedCategory[];
-  transactions: SharedTransaction[];
-  commitments?: SharedCommitment[];
-  commitmentSettlements?: SharedCommitmentSettlement[];
-  savingsGoals?: SharedSavingsGoal[];
-  budgets?: SharedBudget[];
-  recurringRules?: SharedRecurringRule[];
-  tasks: SharedTask[];
-  notes: SharedNote[];
-  projects: SharedProject[];
-  milestones?: SharedMilestone[];
-  projectTrackingBlocks?: SharedProjectTrackingBlock[];
-  projectTrackingRecords?: SharedProjectTrackingRecord[];
-  dailyPlanningEntries?: SharedDailyPlanningEntry[];
-  dailyRhythmDays?: SharedDailyRhythmDay[];
-  goals: SharedGoal[];
-  inboxItems: SharedInboxItem[];
-  calendarEvents?: SharedCalendarEvent[];
-  reminders?: SharedReminder[];
-  appSettings?: SharedAppSetting[];
-}
-
-/**
- * Shared Business Rule: Account Balance Calculation
- * Balance = Opening Balance + Income - Expenses + Incoming Transfers - Outgoing Transfers
- */
-export function calculateSharedAccountBalance(
-  account: SharedAccount,
-  transactions: SharedTransaction[]
-): number {
-  let balance = account.openingBalanceCents || 0;
-  for (const tx of transactions) {
-    if (tx.isSuperseded) continue;
-    if (tx.type === 'income' && tx.accountId === account.id) {
-      balance += tx.amountCents;
-    } else if (tx.type === 'expense' && tx.accountId === account.id) {
-      balance -= tx.amountCents;
-    } else if (tx.type === 'transfer') {
-      if (tx.accountId === account.id) {
-        balance -= tx.amountCents;
-      }
-      if (tx.destinationAccountId === account.id) {
-        balance += tx.amountCents;
-      }
-    }
-  }
-  return balance;
-}
-
-/**
- * Shared Business Rule: Combined Active Asset Balance
- */
-export function calculateSharedCombinedBalance(
-  accounts: SharedAccount[],
-  transactions: SharedTransaction[]
-): number {
-  return accounts
-    .filter(
-      (a) =>
-        !a.isArchived &&
-        !((a as unknown as { isSystem?: boolean }).isSystem === true) &&
-        a.type === 'asset' &&
-        (a.currencyCode ?? '').trim().toUpperCase() === 'ETB'
-    )
-    .reduce((sum, a) => sum + calculateSharedAccountBalance(a, transactions), 0);
-}
-
-/**
- * Shared Business Rule: Safe Account Deletion Guard
- */
-export function canDeleteSharedAccount(
-  accountId: string,
-  transactions: SharedTransaction[]
-): boolean {
-  return !transactions.some(
-    (t) => !t.isSuperseded && (t.accountId === accountId || t.destinationAccountId === accountId)
-  );
-}
-
-/**
- * Shared Business Rule: Safe Category Deletion Guard
- */
-export function canDeleteSharedCategory(
-  categoryId: string,
-  categoryName: string,
-  transactions: SharedTransaction[]
-): boolean {
-  return !transactions.some(
-    (t) =>
-      !t.isSuperseded && (t.categoryId === categoryId || t.categoryName === categoryName)
-  );
-}
-
-/**
- * Shared Business Rule: Validate Transfer
- */
-export function validateSharedTransfer(
-  fromAccountId: string,
-  toAccountId: string,
-  amountCents: number
-): { valid: boolean; error?: string } {
-  if (!fromAccountId || !toAccountId) {
-    return { valid: false, error: 'Source and destination accounts are required.' };
-  }
-  if (fromAccountId === toAccountId) {
-    return { valid: false, error: 'Source and destination accounts cannot be identical.' };
-  }
-  if (!Number.isInteger(amountCents) || amountCents <= 0) {
-    return { valid: false, error: 'Transfer amount must be a positive integer in cents.' };
-  }
-  return { valid: true };
-}
-/**
- * Shared Business Rule: Total Income Calculation
- */
-export function calculateSharedTotalIncome(
-  transactions: SharedTransaction[],
-  accountId?: string
-): number {
-  return transactions
-    .filter((t) => !t.isSuperseded && t.type === 'income' && (!accountId || t.accountId === accountId))
-    .reduce((sum, t) => sum + t.amountCents, 0);
-}
-
-/**
- * Shared Business Rule: Total Expense Calculation
- */
-export function calculateSharedTotalExpense(
-  transactions: SharedTransaction[],
-  accountId?: string
-): number {
-  return transactions
-    .filter((t) => !t.isSuperseded && t.type === 'expense' && (!accountId || t.accountId === accountId))
-    .reduce((sum, t) => sum + t.amountCents, 0);
-}
-
-/**
- * Known demonstration seed record identifiers to safely purge from legacy storage
- */
-export const KNOWN_SEED_IDS = {
-  accounts: ['acc-cbe', 'acc-boa', 'acc-dashen', 'acc-telebirr', 'acc-cash'],
-  transactions: ['tx-seed-1', 'tx-seed-2', 'tx-seed-3'],
-  tasks: ['task-seed-1', 'task-seed-2', 't-1', 't-2', 't-3', 't-4', 't-5', 't-6', 't-7'],
-  notes: ['note-seed-1', 'note-1', 'note-2', 'note-3'],
-  projects: ['proj-seed-1', 'proj-1', 'proj-2', 'proj-3'],
-  goals: ['goal-seed-1', 'goal-1', 'goal-2'],
-  events: ['evt-1', 'evt-2', 'evt-3', 'evt-4'],
-  commitments: ['com-1', 'com-2'],
-  savingsGoals: ['sav-1', 'sav-2'],
-  inboxItems: ['inbox-1'],
-  parties: ['party-abebe', 'party-landlord', 'party-boss'],
-} as const;
-
-export function isKnownSeedId(id: string): boolean {
-  return Object.values(KNOWN_SEED_IDS).some((ids) => (ids as readonly string[]).includes(id));
-}
-`;
-}
-
-export function buildCssTokensFoundation({ tokens }) {
-  const c = tokens.colors;
-  const t = tokens.typography;
-  const s = tokens.spacing;
-  const r = tokens.radii;
-  const b = tokens.breakpoints;
-
-  const fontForRole = (role) => {
-    if (role === 'serif') return 'var(--dw-font-serif)';
-    if (role === 'mono') return 'var(--dw-font-mono)';
-    return 'var(--dw-font-sans)';
-  };
-
-  const typeClass = (className, spec) => `.${className} {
-  font-family: ${fontForRole(spec.fontFamily)};
-  font-size: ${spec.fontSize}px;
-  line-height: ${spec.lineHeight}px;
-  font-weight: ${spec.fontWeight};
-  letter-spacing: ${spec.letterSpacing}px;${spec.tabularFigures ? '\n  font-variant-numeric: tabular-nums;' : ''}
-}`;
-
-  return `/**
- * DAYWELL CANONICAL CSS DESIGN TOKENS (Single Source of Truth)
- * Generated automatically from /shared_foundation/design_tokens.json (v${tokens.version})
- * DO NOT EDIT DIRECTLY. Run "npm run sync-foundation" to regenerate.
- */
-
-:root {
-  /* Primary & Secondary */
-  --dw-primary: ${c.primary.emerald};
-  --dw-primary-hover: ${c.primary.emeraldDark};
-  --dw-primary-deep: ${c.primary.emeraldDark};
-  --dw-primary-brand: ${c.primary.emerald};
-  --dw-on-primary: ${c.primary.onLight};
-  --dw-primary-container: ${c.secondary.mint};
-  --dw-primary-container-subtle: ${c.secondary.mintLight};
-  --dw-on-primary-container: ${c.secondary.onLight};
-
-  /* Surfaces & Borders */
-  --dw-canvas: ${c.surface.canvasLight};
-  --dw-surface-subtle: ${c.surface.subtleLight};
-  --dw-card: ${c.surface.cardLight};
-  --dw-elevated: ${c.surface.elevatedLight};
-  --dw-border: ${c.surface.borderLight};
-  --dw-divider: ${c.surface.dividerLight};
-
-  /* Text Hierarchy */
-  --dw-text-primary: ${c.text.primaryLight};
-  --dw-text-secondary: ${c.text.secondaryLight};
-  --dw-text-muted: ${c.text.mutedLight};
-  --dw-text-disabled: ${c.text.disabledLight};
-
-  /* Semantic Finance & Status */
-  --dw-income: ${c.semantic.income};
-  --dw-on-income: ${c.semantic.onIncome};
-  --dw-income-container: ${c.semantic.incomeContainerLight};
-  --dw-on-income-container: ${c.semantic.onIncomeContainerLight};
-
-  --dw-expense: ${c.semantic.expense};
-  --dw-on-expense: ${c.semantic.onExpense};
-  --dw-expense-container: ${c.semantic.expenseContainerLight};
-  --dw-on-expense-container: ${c.semantic.onExpenseContainerLight};
-
-  --dw-transfer: ${c.semantic.transfer};
-  --dw-on-transfer: ${c.semantic.onTransfer};
-  --dw-transfer-container: ${c.semantic.transferContainerLight};
-  --dw-on-transfer-container: ${c.semantic.onTransferContainerLight};
-
-  --dw-success: ${c.semantic.success};
-  --dw-on-success: ${c.semantic.onSuccess};
-  --dw-success-container: ${c.semantic.successContainerLight};
-  --dw-on-success-container: ${c.semantic.onSuccessContainerLight};
-
-  --dw-error: ${c.semantic.error};
-  --dw-on-error: ${c.semantic.onError};
-  --dw-error-container: ${c.semantic.errorContainerLight};
-  --dw-on-error-container: ${c.semantic.onErrorContainerLight};
-
-  --dw-warning: ${c.semantic.warning};
-  --dw-on-warning: ${c.semantic.onWarning};
-  --dw-warning-container: ${c.semantic.warningContainerLight};
-  --dw-on-warning-container: ${c.semantic.onWarningContainerLight};
-
-  --dw-info: ${c.semantic.info};
-  --dw-on-info: ${c.semantic.onInfo};
-  --dw-info-container: ${c.semantic.infoContainerLight};
-  --dw-on-info-container: ${c.semantic.onInfoContainerLight};
-
-  /* Typography Families */
-  --dw-font-serif: ${t.fontFamilySerif};
-  --dw-font-sans: ${t.fontFamilySans};
-  --dw-font-mono: ${t.fontFamilyMono};
-
-  /* Spacing Scale */
-  --dw-space-xs: ${s.xs}px;
-  --dw-space-sm: ${s.sm}px;
-  --dw-space-compact: ${s.compact}px;
-  --dw-space-md: ${s.md}px;
-  --dw-space-lg: ${s.lg}px;
-  --dw-space-xl: ${s.xl}px;
-
-  /* Corner Radii */
-  --dw-radius-sm: ${r.sm}px;
-  --dw-radius-md: ${r.md}px;
-  --dw-radius-lg: ${r.lg}px;
-  --dw-radius-xl: ${r.xl}px;
-  --dw-radius-sheet: ${r.sheet}px;
-  --dw-radius-full: ${r.full}px;
-
-  /* Layout Breakpoints */
-  --dw-breakpoint-medium: ${b.medium}px;
-  --dw-breakpoint-expanded: ${b.expanded}px;
-  --dw-max-content-width: ${b.maxContentWidth}px;
-  --dw-max-wide-width: ${b.maxWideWidth}px;
-}
-
-.dark {
-  /* Primary & Secondary (Dark Mode) */
-  --dw-primary: ${c.primary.darkMode};
-  --dw-primary-hover: ${c.secondary.mint};
-  --dw-primary-deep: ${c.primary.emeraldLight};
-  --dw-primary-brand: ${c.primary.emeraldLight};
-  --dw-on-primary: ${c.primary.onDark};
-  --dw-primary-container: ${c.secondary.mintDark};
-  --dw-primary-container-subtle: ${c.secondary.mintDark};
-  --dw-on-primary-container: ${c.secondary.onDark};
-
-  /* Surfaces & Borders (Dark Mode) */
-  --dw-canvas: ${c.surface.canvasDark};
-  --dw-surface-subtle: ${c.surface.subtleDark};
-  --dw-card: ${c.surface.cardDark};
-  --dw-elevated: ${c.surface.elevatedDark};
-  --dw-border: ${c.surface.borderDark};
-  --dw-divider: ${c.surface.dividerDark};
-
-  /* Text Hierarchy (Dark Mode) */
-  --dw-text-primary: ${c.text.primaryDark};
-  --dw-text-secondary: ${c.text.secondaryDark};
-  --dw-text-muted: ${c.text.mutedDark};
-  --dw-text-disabled: ${c.text.disabledDark};
-
-  /* Semantic Containers (Dark Mode) */
-  --dw-income-container: ${c.semantic.incomeContainerDark};
-  --dw-on-income-container: ${c.semantic.onIncomeContainerDark};
-
-  --dw-expense-container: ${c.semantic.expenseContainerDark};
-  --dw-on-expense-container: ${c.semantic.onExpenseContainerDark};
-
-  --dw-transfer-container: ${c.semantic.transferContainerDark};
-  --dw-on-transfer-container: ${c.semantic.onTransferContainerDark};
-
-  --dw-success-container: ${c.semantic.successContainerDark};
-  --dw-on-success-container: ${c.semantic.onSuccessContainerDark};
-
-  --dw-error-container: ${c.semantic.errorContainerDark};
-  --dw-on-error-container: ${c.semantic.onErrorContainerDark};
-
-  --dw-warning-container: ${c.semantic.warningContainerDark};
-  --dw-on-warning-container: ${c.semantic.onWarningContainerDark};
-
-  --dw-info-container: ${c.semantic.infoContainerDark};
-  --dw-on-info-container: ${c.semantic.onInfoContainerDark};
-}
-
-${typeClass('dw-type-display', t.scale.display)}
-${typeClass('dw-type-heading', t.scale.heading)}
-${typeClass('dw-type-title', t.scale.title)}
-${typeClass('dw-type-body', t.scale.body)}
-${typeClass('dw-type-body-compact', t.scale.bodyCompact)}
-${typeClass('dw-type-label', t.scale.label)}
-${typeClass('dw-type-caption', t.scale.caption)}
-${typeClass('dw-type-numeric-hero', t.scale.numericHero)}
-${typeClass('dw-type-numeric-body', t.scale.numericBody)}
-${typeClass('dw-type-mono', t.scale.mono)}
-`;
-}
-
 export function buildDartFoundationCore({ seedDb, rules, contracts = null }) {
   const entryTypeEnum =
     contracts?.entities?.JournalEntry?.fields?.entryType?.enum ?? DEFAULT_CANONICAL_ENTRY_TYPES;
@@ -2659,8 +1854,6 @@ function normalizeRelPath(relPath) {
 }
 
 const GENERATED_FOUNDATION_OUTPUTS = new Set([
-  'src/domain/sharedFoundation.ts',
-  'src/styles/daywellTokens.css',
   'flutter_app/lib/core/shared_foundation_core.dart',
   'flutter_app/lib/core/shared_foundation.dart',
 ]);
@@ -3108,20 +2301,6 @@ export function resolveBaselineGitComparison({
   return { status: 'compared', baseCommitSha, baseBaseline };
 }
 
-function parseTsKnownSeedIds(tsSource) {
-  const blockMatch = tsSource.match(/export const KNOWN_SEED_IDS = \{([\s\S]*?)\} as const;/);
-  if (!blockMatch) {
-    throw new Error('Generated TS foundation is missing KNOWN_SEED_IDS block.');
-  }
-  const result = {};
-  for (const lineMatch of blockMatch[1].matchAll(/([A-Za-z0-9_]+)\s*:\s*\[([^\]]*)\]/g)) {
-    const group = lineMatch[1];
-    const ids = Array.from(lineMatch[2].matchAll(/'([^']+)'/g), (m) => m[1]);
-    result[group] = new Set(ids);
-  }
-  return result;
-}
-
 function parseDartKnownSeedIds(dartCoreSource) {
   const classMatch = dartCoreSource.match(/class KnownSeedIds \{([\s\S]*?)static bool isKnownSeedId/);
   if (!classMatch) {
@@ -3132,20 +2311,6 @@ function parseDartKnownSeedIds(dartCoreSource) {
     const group = fieldMatch[1];
     const ids = Array.from(fieldMatch[2].matchAll(/'([^']+)'/g), (m) => m[1]);
     result[group] = new Set(ids);
-  }
-  return result;
-}
-
-function parseTsSystemControlAccountIds(tsSource) {
-  const blockMatch = tsSource.match(
-    /export const SYSTEM_CONTROL_ACCOUNT_IDS = \{([\s\S]*?)\} as const;/
-  );
-  if (!blockMatch) {
-    throw new Error('Generated TS foundation is missing SYSTEM_CONTROL_ACCOUNT_IDS block.');
-  }
-  const result = {};
-  for (const propMatch of blockMatch[1].matchAll(/([A-Za-z0-9_]+)\s*:\s*'([^']+)'/g)) {
-    result[propMatch[1]] = propMatch[2];
   }
   return result;
 }
@@ -3202,7 +2367,6 @@ export function validateContractNonRegression({
   rules,
   contracts,
   baseline,
-  tsSource,
   dartCoreSource,
   requireDartEngine = false,
 }) {
@@ -3250,23 +2414,20 @@ export function validateContractNonRegression({
     }
   }
 
-  // 2. Protected KnownSeedIds across TypeScript & Dart
-  const tsSeedIds = parseTsKnownSeedIds(tsSource);
+  // 2. Protected KnownSeedIds in Dart Shared Foundation
   const dartSeedIds = parseDartKnownSeedIds(dartCoreSource);
   for (const [group, ids] of Object.entries(baseline.protectedKnownSeedIds ?? {})) {
     for (const id of ids) {
-      const inTs = Boolean(tsSeedIds[group]?.has(id));
       const inDart = Boolean(dartSeedIds[group]?.has(id));
       checkProtected(
         `known_seed_ids.${group}.${id}`,
-        inTs && inDart,
-        `missing from ${!inTs ? 'TS KNOWN_SEED_IDS' : ''}${!inTs && !inDart ? ' and ' : ''}${!inDart ? 'Dart KnownSeedIds' : ''}`
+        inDart,
+        'missing from Dart KnownSeedIds'
       );
     }
   }
 
-  // 3. Protected SYSTEM_CONTROL_ACCOUNT_IDS across TypeScript & Dart
-  const tsControlIds = parseTsSystemControlAccountIds(tsSource);
+  // 3. Protected SystemControlAccounts in Dart DoubleEntryEngine
   const dartEnginePath = path.join(
     rootDir,
     'flutter_app',
@@ -3285,14 +2446,11 @@ export function validateContractNonRegression({
   }
 
   for (const [key, expectedId] of Object.entries(baseline.protectedSystemControlAccountIds ?? {})) {
-    const tsMatches = tsControlIds[key] === expectedId;
     const dartMatches = dartControlIds === null || dartControlIds[key] === expectedId;
     checkProtected(
       `system_control_account_ids.${key}`,
-      tsMatches && dartMatches,
-      `expected "${expectedId}" in TS (got ${JSON.stringify(tsControlIds[key])})${
-        dartControlIds ? ` and Dart (got ${JSON.stringify(dartControlIds[key])})` : ''
-      }`
+      dartMatches,
+      `expected "${expectedId}" in Dart (got ${JSON.stringify(dartControlIds?.[key])})`
     );
   }
 
@@ -3421,8 +2579,6 @@ function prepareAndValidateFoundation({
 
   validateSchemaVersionGuard({ rootDir, contracts, requireAppDatabase: mustHaveAppDb });
 
-  const tsContent = buildTypeScriptFoundation({ tokens, rules, seedDb, contracts });
-  const cssContent = buildCssTokensFoundation({ tokens });
   const dartCoreContent = buildDartFoundationCore({ seedDb, rules, contracts });
   const dartContent = buildDartFoundation({ tokens });
 
@@ -3433,14 +2589,11 @@ function prepareAndValidateFoundation({
       rules,
       contracts,
       baseline,
-      tsSource: tsContent,
       dartCoreSource: dartCoreContent,
       requireDartEngine: mustHaveDartEngine,
     });
   }
 
-  const tsPath = path.join(rootDir, 'src', 'domain', 'sharedFoundation.ts');
-  const cssPath = path.join(rootDir, 'src', 'styles', 'daywellTokens.css');
   const dartCorePath = path.join(
     rootDir,
     'flutter_app',
@@ -3458,8 +2611,6 @@ function prepareAndValidateFoundation({
     vectors,
     baselineDiffStatus,
     outputs: [
-      { label: 'src/domain/sharedFoundation.ts', filePath: tsPath, content: tsContent },
-      { label: 'src/styles/daywellTokens.css', filePath: cssPath, content: cssContent },
       {
         label: 'flutter_app/lib/core/shared_foundation_core.dart',
         filePath: dartCorePath,
@@ -3521,10 +2672,8 @@ export function checkFoundation({
   return {
     fresh: true,
     baselineDiffStatus,
-    tsPath: outputs[0].filePath,
-    cssPath: outputs[1].filePath,
-    dartCorePath: outputs[2].filePath,
-    dartPath: outputs[3].filePath,
+    dartCorePath: outputs[0].filePath,
+    dartPath: outputs[1].filePath,
     tokens,
   };
 }
@@ -3571,10 +2720,8 @@ export function syncFoundation({
   }
 
   return {
-    tsPath: outputs[0].filePath,
-    cssPath: outputs[1].filePath,
-    dartCorePath: outputs[2].filePath,
-    dartPath: outputs[3].filePath,
+    dartCorePath: outputs[0].filePath,
+    dartPath: outputs[1].filePath,
     baselineDiffStatus,
     tokens,
   };

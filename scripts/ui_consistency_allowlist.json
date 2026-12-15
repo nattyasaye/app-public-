@@ -1,9 +1,6 @@
 {
   "version": "1.0.0",
-  "description": "Strict finite allowlist for pre-existing legacy Flutter Colors.* usages slated for incremental migration to DaywellTheme/context.daywellColors. Web UI and migrated Flutter screens allow zero hardcoded hexes or raw Colors.* literals.",
-  "web": {
-    "files": []
-  },
+  "description": "Strict finite allowlist for pre-existing legacy Flutter Colors.* usages slated for incremental migration to DaywellTheme/context.daywellColors. Migrated Flutter screens allow zero raw Color(0x...) or Colors.* literals.",
   "flutter": {
     "exemptColorsTransparent": true,
     "forbiddenAllowlistFiles": [

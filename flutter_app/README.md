@@ -83,15 +83,15 @@ flutter_app/
 
 ---
 
-## 4. Stage 7 Master Verification Results
+## 4. Core Verification Coverage
 
-The automated master test suite (`src/data/runStage7Tests.ts`) verifies offline-first scenarios including:
+The Flutter test suite (`flutter_app/test/`) and CI workflow (`.github/workflows/android.yml`) verify offline-first scenarios including *(note: the earlier prototype Web script `src/data/runStage7Tests.ts` was retired with the Web Preview under `ADR-020`)*:
 
-1. **Financial Engine**: Exact Birr-to-cents parsing, standard comma formatting, and strict available-to-spend formula (`available = recordedBalance - unpaidCommitments - savingsReserved`) with future income correctly excluded.
+1. **Financial Engine**: Exact Birr-to-cents parsing, standard comma formatting, strict available-to-spend / Safe Harbor formulas with future income excluded, and balanced double-entry postings.
 2. **Dual Calendar Engine**: Enkutatash (Meskerem 1) transitions across leap/non-leap years, Pagumē 6 leap day validation (`year % 4 == 3`), 13-month bidirectional round-trip fidelity, and dual Ge'ez string formatting.
-3. **Backup & Restore**: Unencrypted `.daywell` envelope creation, SHA-256 integrity validation, tampered payload detection, explicit legacy encrypted backup rejection, and zero-state secondary instance equivalence.
-4. **Local Search & Typography**: Multi-entity search indexing across tasks, transactions, and UTF-8 Amharic notes (e.g., "ደመወዝ", "ምርመራ").
-5. **Usability SLA**: Quick capture execution completed in &lt;1ms (well within the &lt;5s SLA).
+3. **Backup & Restore**: Unencrypted `.daywell` (`format_version: 2`) envelope creation, canonical SHA-256 integrity validation, tampered payload detection, explicit legacy encrypted backup rejection, and SQLite v18 snapshot round-trips.
+4. **Local Search & Typography**: Multi-entity SQLite search across tasks, transactions, debts, events, and UTF-8 Amharic notes (`DriftSearchRepository`).
+5. **Repository Governance (`scripts/tests/*.test.mjs`)**: Pure Node.js governance tests enforcing `/shared_foundation/` parity, Dart layer boundaries, SQLite migration monotonicity, and design-token compliance.
 
 ---
 

@@ -131,15 +131,8 @@ function loadAllowlist(rootDir) {
     throw new Error(`Missing UI consistency allowlist: ${allowlistPath}`);
   }
   const parsed = JSON.parse(fs.readFileSync(allowlistPath, 'utf8'));
-  if (!isPlainObject(parsed) || !isPlainObject(parsed.web) || !isPlainObject(parsed.flutter)) {
-    throw new Error('scripts/ui_consistency_allowlist.json must contain "web" and "flutter" objects.');
-  }
-  const webFiles = new Set();
-  for (const rel of parsed.web.files || []) {
-    if (typeof rel !== 'string' || /[*?[\]{}!]/.test(rel)) {
-      throw new Error(`Invalid wildcard/entry in ui_consistency_allowlist.json web.files: ${rel}`);
-    }
-    webFiles.add(normalizeRelPath(rel));
+  if (!isPlainObject(parsed) || !isPlainObject(parsed.flutter)) {
+    throw new Error('scripts/ui_consistency_allowlist.json must contain a "flutter" object.');
   }
   const forbiddenAllowlist = new Set(
     (parsed.flutter.forbiddenAllowlistFiles || []).map((f) => normalizeRelPath(f))
@@ -161,39 +154,21 @@ function loadAllowlist(rootDir) {
     rawColorsAllowlist.set(norm, meta);
   }
   return {
-    webFiles,
     exemptColorsTransparent: Boolean(parsed.flutter.exemptColorsTransparent),
     rawColorsAllowlist,
   };
 }
 
-function parseCssScopes(cssText) {
-  const rootMatch = cssText.match(/:root\s*\{([\s\S]*?)\}/);
-  const darkMatch = cssText.match(/\.dark\s*\{([\s\S]*?)\}/);
-  const extractVars = (block) => {
-    const map = new Map();
-    if (!block) return map;
-    const re = /(--dw-[a-z0-9-]+)\s*:\s*([^;]+);/gi;
-    let m;
-    while ((m = re.exec(block)) !== null) {
-      map.set(m[1], m[2].trim());
-    }
-    return map;
-  };
-  return {
-    rootVars: extractVars(rootMatch ? rootMatch[1] : ''),
-    darkVars: extractVars(darkMatch ? darkMatch[1] : ''),
-  };
+function toDartDoubleLiteral(value) {
+  const num = Number(value);
+  return Number.isInteger(num) ? `${num}.0` : String(num);
 }
 
 function verifyDesignTokenParity(rootDir, errors) {
   const tokensJsonPath = path.join(rootDir, 'shared_foundation', 'design_tokens.json');
-  const cssPath = path.join(rootDir, 'src', 'styles', 'daywellTokens.css');
-  const indexCssPath = path.join(rootDir, 'src', 'index.css');
-  const tsTokensPath = path.join(rootDir, 'src', 'domain', 'sharedFoundation.ts');
   const dartTokensPath = path.join(rootDir, 'flutter_app', 'lib', 'core', 'shared_foundation.dart');
 
-  for (const p of [tokensJsonPath, cssPath, indexCssPath, tsTokensPath, dartTokensPath]) {
+  for (const p of [tokensJsonPath, dartTokensPath]) {
     if (!fs.existsSync(p)) {
       errors.push(`[token-drift] Missing required design token file: ${normalizeRelPath(path.relative(rootDir, p))}`);
       return;
@@ -201,154 +176,90 @@ function verifyDesignTokenParity(rootDir, errors) {
   }
 
   const tokens = JSON.parse(fs.readFileSync(tokensJsonPath, 'utf8'));
-  const cssText = fs.readFileSync(cssPath, 'utf8');
-  const indexCssText = fs.readFileSync(indexCssPath, 'utf8');
-  const tsText = fs.readFileSync(tsTokensPath, 'utf8');
   const dartText = fs.readFileSync(dartTokensPath, 'utf8');
 
-  if (!/@import\s+["']\.\/styles\/daywellTokens\.css["']\s*;/.test(indexCssText)) {
-    errors.push('[token-drift] src/index.css must @import "./styles/daywellTokens.css".');
+  if (!dartText.includes(`tokenVersion = '${tokens.version}';`)) {
+    errors.push(`[token-drift] flutter_app/lib/core/shared_foundation.dart tokenVersion does not match design_tokens.json (${tokens.version}).`);
   }
 
-  const { rootVars, darkVars } = parseCssScopes(cssText);
-  const expectedRoot = {
-    '--dw-primary': tokens.colors.primary.emerald,
-    '--dw-primary-hover': tokens.colors.primary.emeraldDark,
-    '--dw-primary-brand': tokens.colors.primary.emerald,
-    '--dw-on-primary': tokens.colors.primary.onLight,
-    '--dw-primary-container': tokens.colors.secondary.mint,
-    '--dw-on-primary-container': tokens.colors.secondary.onLight,
-    '--dw-canvas': tokens.colors.surface.canvasLight,
-    '--dw-surface-subtle': tokens.colors.surface.subtleLight,
-    '--dw-card': tokens.colors.surface.cardLight,
-    '--dw-elevated': tokens.colors.surface.elevatedLight,
-    '--dw-border': tokens.colors.surface.borderLight,
-    '--dw-divider': tokens.colors.surface.dividerLight,
-    '--dw-text-primary': tokens.colors.text.primaryLight,
-    '--dw-text-secondary': tokens.colors.text.secondaryLight,
-    '--dw-text-muted': tokens.colors.text.mutedLight,
-    '--dw-text-disabled': tokens.colors.text.disabledLight,
-    '--dw-income': tokens.colors.semantic.income,
-    '--dw-income-container': tokens.colors.semantic.incomeContainerLight,
-    '--dw-on-income-container': tokens.colors.semantic.onIncomeContainerLight,
-    '--dw-expense': tokens.colors.semantic.expense,
-    '--dw-expense-container': tokens.colors.semantic.expenseContainerLight,
-    '--dw-on-expense-container': tokens.colors.semantic.onExpenseContainerLight,
-    '--dw-transfer': tokens.colors.semantic.transfer,
-    '--dw-transfer-container': tokens.colors.semantic.transferContainerLight,
-    '--dw-on-transfer-container': tokens.colors.semantic.onTransferContainerLight,
-    '--dw-success': tokens.colors.semantic.success,
-    '--dw-success-container': tokens.colors.semantic.successContainerLight,
-    '--dw-on-success-container': tokens.colors.semantic.onSuccessContainerLight,
-    '--dw-error': tokens.colors.semantic.error,
-    '--dw-error-container': tokens.colors.semantic.errorContainerLight,
-    '--dw-on-error-container': tokens.colors.semantic.onErrorContainerLight,
-    '--dw-warning': tokens.colors.semantic.warning,
-    '--dw-warning-container': tokens.colors.semantic.warningContainerLight,
-    '--dw-on-warning-container': tokens.colors.semantic.onWarningContainerLight,
-    '--dw-info': tokens.colors.semantic.info,
-    '--dw-info-container': tokens.colors.semantic.infoContainerLight,
-    '--dw-on-info-container': tokens.colors.semantic.onInfoContainerLight,
-    '--dw-space-xs': `${tokens.spacing.xs}px`,
-    '--dw-space-sm': `${tokens.spacing.sm}px`,
-    '--dw-space-compact': `${tokens.spacing.compact}px`,
-    '--dw-space-md': `${tokens.spacing.md}px`,
-    '--dw-space-lg': `${tokens.spacing.lg}px`,
-    '--dw-space-xl': `${tokens.spacing.xl}px`,
-    '--dw-radius-sm': `${tokens.radii.sm}px`,
-    '--dw-radius-md': `${tokens.radii.md}px`,
-    '--dw-radius-lg': `${tokens.radii.lg}px`,
-    '--dw-radius-xl': `${tokens.radii.xl}px`,
-    '--dw-radius-sheet': `${tokens.radii.sheet}px`,
-    '--dw-radius-full': `${tokens.radii.full}px`,
-    '--dw-breakpoint-medium': `${tokens.breakpoints.medium}px`,
-    '--dw-breakpoint-expanded': `${tokens.breakpoints.expanded}px`,
+  const expectedDartColors = {
+    primaryEmerald: tokens.colors.primary.emerald,
+    primaryEmeraldDark: tokens.colors.primary.emeraldDark,
+    primaryEmeraldLight: tokens.colors.primary.emeraldLight,
+    primaryDarkMode: tokens.colors.primary.darkMode,
+    onPrimaryLight: tokens.colors.primary.onLight,
+    onPrimaryDark: tokens.colors.primary.onDark,
+    secondaryMint: tokens.colors.secondary.mint,
+    secondaryMintDark: tokens.colors.secondary.mintDark,
+    secondaryMintLight: tokens.colors.secondary.mintLight,
+    onSecondaryLight: tokens.colors.secondary.onLight,
+    onSecondaryDark: tokens.colors.secondary.onDark,
+    canvasLight: tokens.colors.surface.canvasLight,
+    canvasDark: tokens.colors.surface.canvasDark,
+    surfaceSubtleLight: tokens.colors.surface.subtleLight,
+    surfaceSubtleDark: tokens.colors.surface.subtleDark,
+    cardLight: tokens.colors.surface.cardLight,
+    cardDark: tokens.colors.surface.cardDark,
+    elevatedLight: tokens.colors.surface.elevatedLight,
+    elevatedDark: tokens.colors.surface.elevatedDark,
+    borderLight: tokens.colors.surface.borderLight,
+    borderDark: tokens.colors.surface.borderDark,
+    dividerLight: tokens.colors.surface.dividerLight,
+    dividerDark: tokens.colors.surface.dividerDark,
+    textPrimaryLight: tokens.colors.text.primaryLight,
+    textPrimaryDark: tokens.colors.text.primaryDark,
+    textSecondaryLight: tokens.colors.text.secondaryLight,
+    textSecondaryDark: tokens.colors.text.secondaryDark,
+    textMutedLight: tokens.colors.text.mutedLight,
+    textMutedDark: tokens.colors.text.mutedDark,
+    textDisabledLight: tokens.colors.text.disabledLight,
+    textDisabledDark: tokens.colors.text.disabledDark,
+    semanticIncome: tokens.colors.semantic.income,
+    semanticExpense: tokens.colors.semantic.expense,
+    semanticTransfer: tokens.colors.semantic.transfer,
+    semanticSuccess: tokens.colors.semantic.success,
+    semanticError: tokens.colors.semantic.error,
+    semanticWarning: tokens.colors.semantic.warning,
+    semanticInfo: tokens.colors.semantic.info,
   };
 
-  const expectedDark = {
-    '--dw-primary': tokens.colors.primary.darkMode,
-    '--dw-primary-brand': tokens.colors.primary.emeraldLight,
-    '--dw-on-primary': tokens.colors.primary.onDark,
-    '--dw-primary-container': tokens.colors.secondary.mintDark,
-    '--dw-on-primary-container': tokens.colors.secondary.onDark,
-    '--dw-canvas': tokens.colors.surface.canvasDark,
-    '--dw-surface-subtle': tokens.colors.surface.subtleDark,
-    '--dw-card': tokens.colors.surface.cardDark,
-    '--dw-elevated': tokens.colors.surface.elevatedDark,
-    '--dw-border': tokens.colors.surface.borderDark,
-    '--dw-divider': tokens.colors.surface.dividerDark,
-    '--dw-text-primary': tokens.colors.text.primaryDark,
-    '--dw-text-secondary': tokens.colors.text.secondaryDark,
-    '--dw-text-muted': tokens.colors.text.mutedDark,
-    '--dw-text-disabled': tokens.colors.text.disabledDark,
-  };
-
-  for (const [k, expectedVal] of Object.entries(expectedRoot)) {
-    const actual = rootVars.get(k);
-    if (!actual || actual.toUpperCase() !== String(expectedVal).toUpperCase()) {
+  for (const [dartConst, hex] of Object.entries(expectedDartColors)) {
+    const dartHex = `Color(0xFF${String(hex).slice(1).toUpperCase()})`;
+    const re = new RegExp(`${dartConst}\\s*=\\s*\\n?\\s*${dartHex.replace(/[()]/g, '\\$&')}`);
+    if (!re.test(dartText)) {
       errors.push(
-        `[token-drift] src/styles/daywellTokens.css :root ${k} expected "${expectedVal}", found "${actual ?? 'MISSING'}".`
-      );
-    }
-  }
-  for (const [k, expectedVal] of Object.entries(expectedDark)) {
-    const actual = darkVars.get(k);
-    if (!actual || actual.toUpperCase() !== String(expectedVal).toUpperCase()) {
-      errors.push(
-        `[token-drift] src/styles/daywellTokens.css .dark ${k} expected "${expectedVal}", found "${actual ?? 'MISSING'}".`
+        `[token-drift] flutter_app/lib/core/shared_foundation.dart ${dartConst} expected ${dartHex}.`
       );
     }
   }
 
-  // Spot-check Dart & TS generated outputs remain aligned to design_tokens.json
-  const primaryHexNoHash = tokens.colors.primary.emerald.slice(1).toUpperCase();
-  if (!dartText.toUpperCase().includes(`0XFF${primaryHexNoHash}`)) {
-    errors.push(`[token-drift] flutter_app/lib/core/shared_foundation.dart is missing primary emerald 0xFF${primaryHexNoHash}.`);
-  }
-  if (!tsText.toUpperCase().includes(tokens.colors.primary.emerald.toUpperCase())) {
-    errors.push(`[token-drift] src/domain/sharedFoundation.ts is missing primary emerald ${tokens.colors.primary.emerald}.`);
-  }
-}
+  const expectedNumericConstants = {
+    spacingXs: tokens.spacing.xs,
+    spacingSm: tokens.spacing.sm,
+    spacingCompact: tokens.spacing.compact,
+    spacingMd: tokens.spacing.md,
+    spacingLg: tokens.spacing.lg,
+    spacingXl: tokens.spacing.xl,
+    radiusSm: tokens.radii.sm,
+    radiusMd: tokens.radii.md,
+    radiusLg: tokens.radii.lg,
+    radiusXl: tokens.radii.xl,
+    radiusSheet: tokens.radii.sheet,
+    radiusFull: tokens.radii.full,
+    breakpointMedium: tokens.breakpoints.medium,
+    breakpointExpanded: tokens.breakpoints.expanded,
+    breakpointMaxContentWidth: tokens.breakpoints.maxContentWidth,
+    breakpointMaxWideWidth: tokens.breakpoints.maxWideWidth,
+  };
 
-function verifyWebUiHexCompliance(rootDir, allowlist, errors) {
-  const candidates = [];
-  const appTsx = path.join(rootDir, 'src', 'App.tsx');
-  const indexCss = path.join(rootDir, 'src', 'index.css');
-  if (fs.existsSync(appTsx)) candidates.push(appTsx);
-  if (fs.existsSync(indexCss)) candidates.push(indexCss);
-
-  const compDir = path.join(rootDir, 'src', 'components');
-  candidates.push(
-    ...listFilesRecursively(compDir, (name) => name.endsWith('.ts') || name.endsWith('.tsx'))
-  );
-
-  let checkedCount = 0;
-  const hexRegex = /#[0-9a-fA-F]{3,8}\b/g;
-
-  for (const absPath of candidates) {
-    const relPath = normalizeRelPath(path.relative(rootDir, absPath));
-    if (relPath.endsWith('.test.ts') || relPath.endsWith('.test.tsx') || relPath === 'src/styles/daywellTokens.css') {
-      continue;
-    }
-    checkedCount += 1;
-    if (allowlist.webFiles.has(relPath)) continue;
-
-    const raw = fs.readFileSync(absPath, 'utf8');
-    const stripped = stripCommentsPreservingStringsAndLines(raw, {
-      language: relPath.endsWith('.css') ? 'css' : 'ts',
-    });
-    const lines = stripped.split('\n');
-    for (let idx = 0; idx < lines.length; idx += 1) {
-      const matches = lines[idx].match(hexRegex);
-      if (matches && matches.length > 0) {
-        errors.push(
-          `[web-hardcoded-hex] ${relPath}:${idx + 1} contains unallowlisted hex color literal(s): ${matches.join(', ')}. Use --dw-* CSS variables or SHARED_DESIGN_TOKENS.`
-        );
-      }
+  for (const [dartConst, numVal] of Object.entries(expectedNumericConstants)) {
+    const expectedLiteral = toDartDoubleLiteral(numVal);
+    if (!dartText.includes(`${dartConst} = ${expectedLiteral};`)) {
+      errors.push(
+        `[token-drift] flutter_app/lib/core/shared_foundation.dart ${dartConst} expected ${expectedLiteral}.`
+      );
     }
   }
-
-  return checkedCount;
 }
 
 function verifyFlutterUiColorCompliance(rootDir, allowlist, errors) {
@@ -403,54 +314,41 @@ function verifyFlutterUiColorCompliance(rootDir, allowlist, errors) {
   return checkedCount;
 }
 
-function verifyCrossPlatformPrimitiveParity(rootDir, errors) {
+function verifyFlutterUiPrimitives(rootDir, errors) {
   const flutterWidgetsDir = path.join(rootDir, 'flutter_app', 'lib', 'ui', 'widgets');
-  const webUiDir = path.join(rootDir, 'src', 'components', 'ui');
   const flutterBarrelPath = path.join(flutterWidgetsDir, 'shared_ui_widgets.dart');
-  const webBarrelPath = path.join(webUiDir, 'index.ts');
 
   if (!fs.existsSync(flutterBarrelPath)) {
-    errors.push('[primitive-parity] Missing Flutter barrel flutter_app/lib/ui/widgets/shared_ui_widgets.dart.');
-    return;
-  }
-  if (!fs.existsSync(webBarrelPath)) {
-    errors.push('[primitive-parity] Missing Web UI barrel src/components/ui/index.ts.');
+    errors.push('[ui-primitives] Missing Flutter barrel flutter_app/lib/ui/widgets/shared_ui_widgets.dart.');
     return;
   }
 
-  const readCombined = (dir) =>
-    listFilesRecursively(dir, (n) => n.endsWith('.dart') || n.endsWith('.ts') || n.endsWith('.tsx'))
-      .map((f) => fs.readFileSync(f, 'utf8'))
-      .join('\n');
-
-  const flutterCombined = readCombined(flutterWidgetsDir);
-  const webCombined = readCombined(webUiDir);
+  const flutterCombined = listFilesRecursively(flutterWidgetsDir, (n) => n.endsWith('.dart'))
+    .map((f) => fs.readFileSync(f, 'utf8'))
+    .join('\n');
 
   const requiredSharedFamilies = [
-    { name: 'Button', flutterSymbol: 'class DaywellButton', webSymbol: 'export function DaywellButton' },
-    { name: 'IconButton', flutterSymbol: 'class DaywellIconButton', webSymbol: 'export function DaywellIconButton' },
-    { name: 'Card', flutterSymbol: 'class DaywellCard', webSymbol: 'export function DaywellCard' },
-    { name: 'SectionHeader', flutterSymbol: 'class DaywellSectionHeader', webSymbol: 'export function DaywellSectionHeader' },
-    { name: 'EmptyState', flutterSymbol: 'class DaywellEmptyState', webSymbol: 'export function DaywellEmptyState' },
-    { name: 'StatusTone', flutterSymbol: 'enum DaywellStatusTone', webSymbol: 'export type DaywellStatusTone' },
-    { name: 'StatusBadge', flutterSymbol: 'class DaywellStatusBadge', webSymbol: 'export function DaywellStatusBadge' },
-    { name: 'StatusBanner', flutterSymbol: 'class DaywellStatusBanner', webSymbol: 'export function DaywellStatusBanner' },
-    { name: 'LoadingIndicator', flutterSymbol: 'class DaywellLoadingIndicator', webSymbol: 'export function DaywellLoadingIndicator' },
-    { name: 'ProgressBar', flutterSymbol: 'class DaywellProgressBar', webSymbol: 'export function DaywellProgressBar' },
-    { name: 'TextField', flutterSymbol: 'class DaywellTextField', webSymbol: 'export function DaywellTextField' },
-    { name: 'SearchField', flutterSymbol: 'class DaywellSearchField', webSymbol: 'export function DaywellSearchField' },
-    { name: 'SelectOrDropdown', flutterSymbol: 'class DaywellDropdownField', webSymbol: 'export function DaywellSelectField' },
-    { name: 'SectionContainer', flutterSymbol: 'class DaywellSectionContainer', webSymbol: 'export function DaywellSectionContainer' },
-    { name: 'ContentState', flutterSymbol: 'class DaywellContentState', webSymbol: 'export function DaywellContentState' },
-    { name: 'ConfirmationDialog', flutterSymbol: 'class DaywellConfirmationDialog', webSymbol: 'export function DaywellConfirmationDialog' },
+    { name: 'Button', flutterSymbol: 'class DaywellButton' },
+    { name: 'IconButton', flutterSymbol: 'class DaywellIconButton' },
+    { name: 'Card', flutterSymbol: 'class DaywellCard' },
+    { name: 'SectionHeader', flutterSymbol: 'class DaywellSectionHeader' },
+    { name: 'EmptyState', flutterSymbol: 'class DaywellEmptyState' },
+    { name: 'StatusTone', flutterSymbol: 'enum DaywellStatusTone' },
+    { name: 'StatusBadge', flutterSymbol: 'class DaywellStatusBadge' },
+    { name: 'StatusBanner', flutterSymbol: 'class DaywellStatusBanner' },
+    { name: 'LoadingIndicator', flutterSymbol: 'class DaywellLoadingIndicator' },
+    { name: 'ProgressBar', flutterSymbol: 'class DaywellProgressBar' },
+    { name: 'TextField', flutterSymbol: 'class DaywellTextField' },
+    { name: 'SearchField', flutterSymbol: 'class DaywellSearchField' },
+    { name: 'SelectOrDropdown', flutterSymbol: 'class DaywellDropdownField' },
+    { name: 'SectionContainer', flutterSymbol: 'class DaywellSectionContainer' },
+    { name: 'ContentState', flutterSymbol: 'class DaywellContentState' },
+    { name: 'ConfirmationDialog', flutterSymbol: 'class DaywellConfirmationDialog' },
   ];
 
   for (const fam of requiredSharedFamilies) {
     if (!flutterCombined.includes(fam.flutterSymbol)) {
-      errors.push(`[primitive-parity] Missing Flutter shared UI primitive "${fam.flutterSymbol}" for family ${fam.name}.`);
-    }
-    if (!webCombined.includes(fam.webSymbol)) {
-      errors.push(`[primitive-parity] Missing Web shared UI primitive "${fam.webSymbol}" for family ${fam.name}.`);
+      errors.push(`[ui-primitives] Missing Flutter shared UI primitive "${fam.flutterSymbol}" for family ${fam.name}.`);
     }
   }
 }
@@ -460,9 +358,8 @@ export function checkUiConsistency({ rootDir = defaultRootDir, silent = false } 
   const errors = [];
 
   verifyDesignTokenParity(rootDir, errors);
-  const checkedWebFiles = verifyWebUiHexCompliance(rootDir, allowlist, errors);
   const checkedFlutterFiles = verifyFlutterUiColorCompliance(rootDir, allowlist, errors);
-  verifyCrossPlatformPrimitiveParity(rootDir, errors);
+  verifyFlutterUiPrimitives(rootDir, errors);
 
   if (errors.length > 0) {
     throw new Error(
@@ -472,13 +369,12 @@ export function checkUiConsistency({ rootDir = defaultRootDir, silent = false } 
 
   if (!silent) {
     console.log(
-      `[check_ui_consistency] Passed (${checkedWebFiles} Web UI files [0 hardcoded hexes], ${checkedFlutterFiles} Flutter UI files [0 Color(0x...)], ${allowlist.rawColorsAllowlist.size} bounded legacy Flutter Colors.* allowlist entries, full primitive parity).`
+      `[check_ui_consistency] Passed (${checkedFlutterFiles} Flutter UI files [0 Color(0x...)], ${allowlist.rawColorsAllowlist.size} bounded legacy Flutter Colors.* allowlist entries, full primitive parity).`
     );
   }
 
   return {
     passed: true,
-    checkedWebFiles,
     checkedFlutterFiles,
     flutterAllowlistCount: allowlist.rawColorsAllowlist.size,
   };
