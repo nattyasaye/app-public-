@@ -5515,6 +5515,12 @@ class DriftFinanceRepository implements IFinanceRepository {
   Future<FinanceSmsDraftModel> updateSmsDraftReview({
     required String draftId,
     SmsSuggestedTransactionType? suggestedType,
+    SmsApprovalClassification? reviewedClassification,
+    bool clearReviewedClassification = false,
+    String? reviewedPartyId,
+    bool clearReviewedPartyId = false,
+    String? reviewedDueDate,
+    bool clearReviewedDueDate = false,
     String? suggestedAccountId,
     bool clearSuggestedAccountId = false,
     String? suggestedCategoryId,
@@ -5547,6 +5553,12 @@ class DriftFinanceRepository implements IFinanceRepository {
         'Transfer fee cannot be negative.',
       );
     }
+    if (!clearReviewedDueDate &&
+        reviewedDueDate != null &&
+        reviewedDueDate.trim().isNotEmpty &&
+        CalendarDate.tryParse(reviewedDueDate.trim()) == null) {
+      throw DoubleEntryValidationError('Due date must be YYYY-MM-DD.');
+    }
     final nowUtc = EthiopiaClock.nowUtc();
     return _db.transaction(() async {
       final existing = await (_db.select(_db.smsDraftsTable)
@@ -5561,12 +5573,19 @@ class DriftFinanceRepository implements IFinanceRepository {
         );
       }
 
+      final resolvedTableSuggestedType = suggestedType ??
+          (!clearReviewedClassification &&
+                  reviewedClassification != null &&
+                  reviewedClassification != SmsApprovalClassification.unknown
+              ? reviewedClassification.baseSuggestedType
+              : null);
+
       await (_db.update(_db.smsDraftsTable)
             ..where((tbl) => tbl.id.equals(draftId)))
           .write(
         SmsDraftsTableCompanion(
-          suggestedType: suggestedType != null
-              ? Value(suggestedType.dbValue)
+          suggestedType: resolvedTableSuggestedType != null
+              ? Value(resolvedTableSuggestedType.dbValue)
               : const Value.absent(),
           suggestedAccountId: clearSuggestedAccountId
               ? const Value(null)
@@ -5603,6 +5622,24 @@ class DriftFinanceRepository implements IFinanceRepository {
         }
       }
 
+      applyField(
+        'reviewedClassification',
+        reviewedClassification == SmsApprovalClassification.unknown
+            ? null
+            : reviewedClassification?.dbValue,
+        clearReviewedClassification ||
+            reviewedClassification == SmsApprovalClassification.unknown,
+      );
+      applyField(
+        'reviewedPartyId',
+        reviewedPartyId,
+        clearReviewedPartyId,
+      );
+      applyField(
+        'reviewedDueDate',
+        reviewedDueDate,
+        clearReviewedDueDate,
+      );
       applyField(
         'destinationAccountId',
         reviewedDestinationAccountId,
@@ -5773,8 +5810,11 @@ class DriftFinanceRepository implements IFinanceRepository {
       approveSmsDraft({
     required String draftId,
     required SmsSuggestedTransactionType finalType,
+    SmsApprovalClassification? finalClassification,
     required String accountId,
     String? destinationAccountId,
+    String? partyId,
+    String? dueDate,
     String? categoryId,
     String? feeCategoryId,
     required CalendarDate occurrenceDate,
@@ -5801,6 +5841,14 @@ class DriftFinanceRepository implements IFinanceRepository {
         reviewEdit: reviewEdits[existingRow.id],
       );
 
+      final effectiveClassification = finalClassification ??
+          SmsApprovalClassification.fromSuggestedType(finalType);
+      final effectiveBaseType =
+          effectiveClassification.baseSuggestedType !=
+                  SmsSuggestedTransactionType.unknown
+              ? effectiveClassification.baseSuggestedType
+              : finalType;
+
       final effectivePrincipalCents =
           principalCentsOverride ?? draft.effectivePrincipalCents;
       final feesCents = feeCentsOverride ?? draft.effectiveFeeCents;
@@ -5815,11 +5863,23 @@ class DriftFinanceRepository implements IFinanceRepository {
         );
       }
 
+      final hasSplitAllocations =
+          splitAllocations != null && splitAllocations.isNotEmpty;
+      final allPartiesForValidation =
+          effectiveClassification.isDebtClassification
+              ? await getParties(includeArchived: true)
+              : null;
+
       final validationError = FinanceSmsParsers.validateDraftApproval(
         draft: draft,
-        finalType: finalType,
+        finalType: effectiveBaseType,
+        finalClassification: effectiveClassification,
         accountId: accountId,
         destinationAccountId: destinationAccountId,
+        partyId: partyId,
+        parties: allPartiesForValidation,
+        dueDate: dueDate,
+        hasSplitAllocations: hasSplitAllocations,
         principalCentsOverride: principalCentsOverride,
         feeCentsOverride: feeCentsOverride,
       );
@@ -5837,13 +5897,15 @@ class DriftFinanceRepository implements IFinanceRepository {
             ),
           )
           .toList(growable: false);
-      final hasApprovedTransferCandidate = allDrafts.any(
-        (other) =>
-            other.id != draft.id &&
-            other.status == SmsDraftStatus.approved &&
-            other.suggestedType == SmsSuggestedTransactionType.transfer &&
-            other.allApprovedEntryIds.isNotEmpty,
-      );
+      final hasApprovedTransferCandidate =
+          !effectiveClassification.isDebtClassification &&
+              allDrafts.any(
+                (other) =>
+                    other.id != draft.id &&
+                    other.status == SmsDraftStatus.approved &&
+                    other.suggestedType == SmsSuggestedTransactionType.transfer &&
+                    other.allApprovedEntryIds.isNotEmpty,
+              );
       if (hasApprovedTransferCandidate) {
         final allAccounts =
             await getAccounts(includeArchived: true, includeSystem: true);
@@ -5852,6 +5914,7 @@ class DriftFinanceRepository implements IFinanceRepository {
         final matchedApproved =
             FinanceReconciliationHelper.findMatchedApprovedTransferCounterpart(
           draft: draft.copyWith(
+            reviewedClassification: effectiveClassification,
             reviewedPrincipalCents: effectivePrincipalCents,
             reviewedFeeCents: feesCents,
           ),
@@ -5887,7 +5950,8 @@ class DriftFinanceRepository implements IFinanceRepository {
           : description.trim();
       final rawPayee = (payee != null && payee.trim().isNotEmpty)
           ? payee.trim()
-          : (finalType != SmsSuggestedTransactionType.transfer
+          : (effectiveBaseType != SmsSuggestedTransactionType.transfer &&
+                  !effectiveClassification.isDebtClassification
               ? draft.counterpartyName?.trim()
               : null);
       final cleanPayee =
@@ -5898,16 +5962,14 @@ class DriftFinanceRepository implements IFinanceRepository {
       final createdEntries = <JournalEntryModel>[];
       String? persistedCategoryId;
 
-      final hasSplitAllocations =
-          splitAllocations != null && splitAllocations.isNotEmpty;
       if (hasSplitAllocations &&
-          finalType != SmsSuggestedTransactionType.expense) {
+          effectiveClassification != SmsApprovalClassification.expense) {
         throw DoubleEntryValidationError(
           'Split allocations are only supported for expense SMS drafts.',
         );
       }
 
-      if (finalType == SmsSuggestedTransactionType.transfer) {
+      if (effectiveClassification == SmsApprovalClassification.transfer) {
         final destId = destinationAccountId!.trim();
         await _assertTransferEtbAccountsInTx([accountId, destId]);
         final mirrorCategoryId = await _resolveTransferMirrorCategoryIdInTx(
@@ -5959,7 +6021,197 @@ class DriftFinanceRepository implements IFinanceRepository {
                 createdAt: entry.createdAt,
               ),
             );
-      } else if (finalType == SmsSuggestedTransactionType.income) {
+      } else if (effectiveClassification == SmsApprovalClassification.lend) {
+        await _assertSpendableEtbAccountsInTx(
+          [accountId],
+          roleLabel: 'Lend from account',
+        );
+        if (!DoubleEntryEngine.isEtb(draft.currencyCode)) {
+          throw DoubleEntryValidationError(
+            'First-release Daywell Finance only approves ETB SMS drafts.',
+          );
+        }
+        final cleanPartyId = partyId!.trim();
+        final partyRow = await (_db.select(_db.partiesTable)
+              ..where((tbl) => tbl.id.equals(cleanPartyId)))
+            .getSingleOrNull();
+        if (partyRow == null) {
+          throw DoubleEntryValidationError('Selected person was not found.');
+        }
+        if (partyRow.isArchived) {
+          throw DoubleEntryValidationError(
+            'Cannot lend to archived person "${partyRow.name}".',
+          );
+        }
+        if (effectiveFeeCategoryId != null) {
+          await _ensureCategoryExists(
+            effectiveFeeCategoryId,
+            DoubleEntryEngine.canonicalCategoryNameForSeed(
+              effectiveFeeCategoryId,
+            ),
+            'expense',
+          );
+        }
+        final cleanDueDate = dueDate?.trim();
+        final validDueDate = (cleanDueDate != null && cleanDueDate.isNotEmpty)
+            ? CalendarDate.parse(cleanDueDate).toIsoString()
+            : null;
+        final feeNoteText = feesCents > 0
+            ? FinanceSmsParsers.formatFeeBreakdownNote(
+                noteDraft,
+                'Bank / transaction fee',
+              )
+            : null;
+        final cleanSmsRef = draft.transactionReference?.trim();
+        final smsProvenanceNote =
+            (cleanSmsRef != null && cleanSmsRef.isNotEmpty)
+                ? 'SMS Ref: $cleanSmsRef'
+                : null;
+        final debtId = 'debt-sms-${_uuid.v4()}';
+        final built = DoubleEntryEngine.buildLendMoney(
+          entryId: entryId,
+          debtId: debtId,
+          partyId: cleanPartyId,
+          receivableAccountId: SystemControlAccounts.receivable,
+          sourceAssetAccountId: accountId,
+          amountCents: effectivePrincipalCents,
+          feeCents: feesCents,
+          feeExpenseAccountId:
+              feesCents > 0 ? SystemControlAccounts.expense : null,
+          feeCategoryId: effectiveFeeCategoryId,
+          feeNote: feeNoteText,
+          date: occurrenceDate.toIsoString(),
+          movementDate: movementDate?.toIsoString(),
+          dueDate: validDueDate,
+          description: cleanDesc,
+          note: smsProvenanceNote,
+          notes: smsProvenanceNote,
+          sourceType: 'sms_lend',
+          sourceRef: draft.id,
+          currencyCode: 'ETB',
+        );
+        entry = built['entry'] as JournalEntryModel;
+        final postings = built['postings'] as List<PostingModel>;
+        final debt = built['debt'] as DebtModel;
+        DoubleEntryEngine.validateBalancedEntry(postings);
+        await _insertEntryAndPostingsInTx(entry, postings);
+        await _db.into(_db.debtsTable).insert(
+              DebtsTableCompanion.insert(
+                id: debt.id,
+                originEntryId: debt.originEntryId,
+                partyId: Value(debt.partyId),
+                debtType: debt.debtType.name,
+                principalCents: debt.principalCents,
+                outstandingCents: debt.outstandingCents,
+                dueDate: Value(debt.dueDate),
+                description: Value(debt.description),
+                sourceType: Value(debt.sourceType),
+                sourceRef: Value(debt.sourceRef),
+                notes: Value(debt.notes),
+                currencyCode: Value(debt.currencyCode),
+                status: Value(debt.status.dbValue),
+                writeOffEntryId: Value(debt.writeOffEntryId),
+                createdAt: debt.createdAt,
+                updatedAt: Value(debt.updatedAt ?? debt.createdAt),
+              ),
+            );
+        createdEntries.add(entry);
+      } else if (effectiveClassification == SmsApprovalClassification.borrow) {
+        await _assertSpendableEtbAccountsInTx(
+          [accountId],
+          roleLabel: 'Deposit account',
+        );
+        if (!DoubleEntryEngine.isEtb(draft.currencyCode)) {
+          throw DoubleEntryValidationError(
+            'First-release Daywell Finance only approves ETB SMS drafts.',
+          );
+        }
+        final cleanPartyId = partyId!.trim();
+        final partyRow = await (_db.select(_db.partiesTable)
+              ..where((tbl) => tbl.id.equals(cleanPartyId)))
+            .getSingleOrNull();
+        if (partyRow == null) {
+          throw DoubleEntryValidationError('Selected person was not found.');
+        }
+        if (partyRow.isArchived) {
+          throw DoubleEntryValidationError(
+            'Cannot borrow from archived person "${partyRow.name}".',
+          );
+        }
+        if (effectiveFeeCategoryId != null) {
+          await _ensureCategoryExists(
+            effectiveFeeCategoryId,
+            DoubleEntryEngine.canonicalCategoryNameForSeed(
+              effectiveFeeCategoryId,
+            ),
+            'expense',
+          );
+        }
+        final cleanDueDate = dueDate?.trim();
+        final validDueDate = (cleanDueDate != null && cleanDueDate.isNotEmpty)
+            ? CalendarDate.parse(cleanDueDate).toIsoString()
+            : null;
+        final feeNoteText = feesCents > 0
+            ? FinanceSmsParsers.formatFeeBreakdownNote(
+                noteDraft,
+                'Bank / transaction fee',
+              )
+            : null;
+        final cleanSmsRef = draft.transactionReference?.trim();
+        final smsProvenanceNote =
+            (cleanSmsRef != null && cleanSmsRef.isNotEmpty)
+                ? 'SMS Ref: $cleanSmsRef'
+                : null;
+        final debtId = 'debt-sms-${_uuid.v4()}';
+        final built = DoubleEntryEngine.buildBorrowMoney(
+          entryId: entryId,
+          debtId: debtId,
+          partyId: cleanPartyId,
+          destAssetAccountId: accountId,
+          payableAccountId: SystemControlAccounts.payable,
+          amountCents: effectivePrincipalCents,
+          feeCents: feesCents,
+          feeExpenseAccountId:
+              feesCents > 0 ? SystemControlAccounts.expense : null,
+          feeCategoryId: effectiveFeeCategoryId,
+          feeNote: feeNoteText,
+          date: occurrenceDate.toIsoString(),
+          movementDate: movementDate?.toIsoString(),
+          dueDate: validDueDate,
+          description: cleanDesc,
+          note: smsProvenanceNote,
+          notes: smsProvenanceNote,
+          sourceType: 'sms_borrow',
+          sourceRef: draft.id,
+          currencyCode: 'ETB',
+        );
+        entry = built['entry'] as JournalEntryModel;
+        final postings = built['postings'] as List<PostingModel>;
+        final debt = built['debt'] as DebtModel;
+        DoubleEntryEngine.validateBalancedEntry(postings);
+        await _insertEntryAndPostingsInTx(entry, postings);
+        await _db.into(_db.debtsTable).insert(
+              DebtsTableCompanion.insert(
+                id: debt.id,
+                originEntryId: debt.originEntryId,
+                partyId: Value(debt.partyId),
+                debtType: debt.debtType.name,
+                principalCents: debt.principalCents,
+                outstandingCents: debt.outstandingCents,
+                dueDate: Value(debt.dueDate),
+                description: Value(debt.description),
+                sourceType: Value(debt.sourceType),
+                sourceRef: Value(debt.sourceRef),
+                notes: Value(debt.notes),
+                currencyCode: Value(debt.currencyCode),
+                status: Value(debt.status.dbValue),
+                writeOffEntryId: Value(debt.writeOffEntryId),
+                createdAt: debt.createdAt,
+                updatedAt: Value(debt.updatedAt ?? debt.createdAt),
+              ),
+            );
+        createdEntries.add(entry);
+      } else if (effectiveClassification == SmsApprovalClassification.income) {
         await _assertSpendableEtbAccountsInTx(
           [accountId],
           roleLabel: 'Deposit account',
@@ -6303,7 +6555,7 @@ class DriftFinanceRepository implements IFinanceRepository {
             ..where((tbl) => tbl.id.equals(draftId)))
           .write(
         SmsDraftsTableCompanion(
-          suggestedType: Value(finalType.dbValue),
+          suggestedType: Value(effectiveBaseType.dbValue),
           suggestedAccountId: Value(accountId),
           suggestedCategoryId: Value(persistedCategoryId),
           status: Value(SmsDraftStatus.approved.dbValue),
@@ -6320,11 +6572,38 @@ class DriftFinanceRepository implements IFinanceRepository {
           feeCentsOverride != null ||
           effectiveFeeCategoryId != null ||
           hasSplitAllocations ||
-          createdEntries.length > 1) {
+          createdEntries.length > 1 ||
+          finalClassification != null ||
+          effectiveClassification.isDebtClassification) {
         final nextEdit = Map<String, String>.from(
           reviewEdits[draftId] ?? const <String, String>{},
         );
         var editsChanged = false;
+        if (finalClassification != null) {
+          final nextClassVal = effectiveClassification.dbValue;
+          if (nextEdit['reviewedClassification'] != nextClassVal) {
+            nextEdit['reviewedClassification'] = nextClassVal;
+            editsChanged = true;
+          }
+        }
+        if (effectiveClassification.isDebtClassification) {
+          final cleanParty = partyId?.trim() ?? '';
+          if (cleanParty.isNotEmpty &&
+              nextEdit['reviewedPartyId'] != cleanParty) {
+            nextEdit['reviewedPartyId'] = cleanParty;
+            editsChanged = true;
+          }
+          final cleanDue = dueDate?.trim() ?? '';
+          if (cleanDue.isNotEmpty) {
+            final normalizedDue = CalendarDate.parse(cleanDue).toIsoString();
+            if (nextEdit['reviewedDueDate'] != normalizedDue) {
+              nextEdit['reviewedDueDate'] = normalizedDue;
+              editsChanged = true;
+            }
+          } else if (nextEdit.remove('reviewedDueDate') != null) {
+            editsChanged = true;
+          }
+        }
         if (effectivePrincipalCents != draft.principalCents) {
           final nextValue = effectivePrincipalCents.toString();
           if (nextEdit['reviewedPrincipalCents'] != nextValue) {
@@ -7025,6 +7304,14 @@ class DriftFinanceRepository implements IFinanceRepository {
       parseNotes: row.parseNotes,
       suggestedAccountId: row.suggestedAccountId,
       suggestedCategoryId: row.suggestedCategoryId,
+      reviewedClassification: (reviewEdit?['reviewedClassification'] != null &&
+              reviewEdit!['reviewedClassification']!.trim().isNotEmpty)
+          ? SmsApprovalClassification.fromDbValue(
+              reviewEdit['reviewedClassification'],
+            )
+          : null,
+      reviewedPartyId: reviewEdit?['reviewedPartyId'],
+      reviewedDueDate: reviewEdit?['reviewedDueDate'],
       reviewedDestinationAccountId: reviewEdit?['destinationAccountId'],
       reviewedFeeCategoryId: reviewEdit?['feeCategoryId'],
       reviewedOccurrenceDateIso: reviewEdit?['occurrenceDateIso'],

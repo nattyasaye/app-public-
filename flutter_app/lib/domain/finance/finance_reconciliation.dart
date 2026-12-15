@@ -1,4 +1,5 @@
 import 'double_entry_engine.dart';
+import 'finance_models.dart';
 import 'finance_sms_models.dart';
 import 'finance_sms_parsers.dart';
 
@@ -47,6 +48,7 @@ class SmsDraftReviewIssueSummary {
   final bool canQuickApprove;
   final bool missingAccount;
   final bool missingDestination;
+  final bool missingPerson;
   final bool uncertainTypeOrDirection;
   final bool amountMismatch;
   final bool estimatedDate;
@@ -64,6 +66,7 @@ class SmsDraftReviewIssueSummary {
     required this.canQuickApprove,
     required this.missingAccount,
     required this.missingDestination,
+    this.missingPerson = false,
     required this.uncertainTypeOrDirection,
     required this.amountMismatch,
     required this.estimatedDate,
@@ -303,13 +306,27 @@ class FinanceReconciliationHelper {
     required List<FinanceSmsDraftModel> drafts,
     required List<AccountModel> accounts,
     Map<String, SmsDraftEditOverride> editOverrides = const {},
+    Map<String, SmsApprovalClassification> classificationOverrides = const {},
   }) {
+    SmsApprovalClassification effectiveClassOf(FinanceSmsDraftModel d) {
+      final clsOv = classificationOverrides[d.id];
+      if (clsOv != null && clsOv != SmsApprovalClassification.unknown) {
+        return clsOv;
+      }
+      final typeOv = editOverrides[d.id]?.finalType;
+      if (typeOv != null && typeOv != SmsSuggestedTransactionType.unknown) {
+        return SmsApprovalClassification.fromSuggestedType(typeOv);
+      }
+      return d.effectiveClassification;
+    }
+
     final pendingEligible = drafts
         .where(
           (d) =>
               d.status == SmsDraftStatus.needsReview &&
               !d.isNonLedgerNotice &&
-              d.effectivePrincipalCents > 0,
+              d.effectivePrincipalCents > 0 &&
+              !effectiveClassOf(d).isDebtClassification,
         )
         .toList(growable: false);
     final outgoing = pendingEligible
@@ -320,7 +337,7 @@ class FinanceReconciliationHelper {
         .toList(growable: false);
 
     SmsSuggestedTransactionType effectiveTypeOf(FinanceSmsDraftModel d) =>
-        editOverrides[d.id]?.finalType ?? d.suggestedType;
+        editOverrides[d.id]?.finalType ?? d.effectiveClassification.baseSuggestedType;
 
     String? effectiveAccountOf(FinanceSmsDraftModel d) {
       final ov = editOverrides[d.id];
@@ -520,6 +537,7 @@ class FinanceReconciliationHelper {
   }) {
     if (draft.status != SmsDraftStatus.needsReview ||
         draft.isNonLedgerNotice ||
+        draft.isDebtClassification ||
         draft.effectivePrincipalCents <= 0 ||
         (draft.direction != SmsDirection.incoming &&
             draft.direction != SmsDirection.outgoing)) {
@@ -646,28 +664,52 @@ class FinanceReconciliationHelper {
     required FinanceSmsDraftModel draft,
     required List<FinanceSmsDraftModel> allDrafts,
     SmsSuggestedTransactionType? selectedType,
+    SmsApprovalClassification? selectedClassification,
     String? selectedAccountId,
     String? selectedDestinationAccountId,
+    String? selectedPartyId,
     List<AccountModel> accounts = const [],
+    List<PartyModel> parties = const [],
     List<JournalEntryModel>? entries,
     List<PostingModel>? postings,
   }) {
-    final effectiveType = selectedType ?? draft.suggestedType;
+    final effectiveClassification = selectedClassification ??
+        (selectedType != null
+            ? SmsApprovalClassification.fromSuggestedType(selectedType)
+            : draft.effectiveClassification);
+    final effectiveType =
+        selectedType ?? effectiveClassification.baseSuggestedType;
     final effectiveAccountId = selectedAccountId ?? draft.suggestedAccountId;
     final effectiveDestId = selectedDestinationAccountId;
+    final effectivePartyId =
+        (selectedPartyId ?? draft.reviewedPartyId)?.trim();
 
     final warnings = <String>[];
     final nonLedgerNotice = draft.isNonLedgerNotice;
     final uncertainTypeOrDirection =
-        effectiveType == SmsSuggestedTransactionType.unknown ||
-            draft.direction == SmsDirection.uncertain;
+        effectiveClassification == SmsApprovalClassification.unknown ||
+            draft.direction == SmsDirection.uncertain ||
+            !effectiveClassification.isAllowedForDirection(draft.direction);
     final missingAccount = !nonLedgerNotice &&
         (effectiveAccountId == null || effectiveAccountId.trim().isEmpty);
     final missingDestination = !nonLedgerNotice &&
-        effectiveType == SmsSuggestedTransactionType.transfer &&
+        effectiveClassification == SmsApprovalClassification.transfer &&
         (effectiveDestId == null ||
             effectiveDestId.trim().isEmpty ||
             effectiveDestId == effectiveAccountId);
+    var missingPerson = false;
+    if (!nonLedgerNotice && effectiveClassification.isDebtClassification) {
+      if (effectivePartyId == null || effectivePartyId.isEmpty) {
+        missingPerson = true;
+      } else if (parties.isNotEmpty) {
+        final hasActiveParty = parties.any(
+          (p) => p.id == effectivePartyId && !p.isArchived,
+        );
+        if (!hasActiveParty) {
+          missingPerson = true;
+        }
+      }
+    }
     final hasReviewedFeeOrPrincipal =
         draft.reviewedFeeCents != null || draft.reviewedPrincipalCents != null;
     final amountMismatchResolvedByReview = hasReviewedFeeOrPrincipal &&
@@ -686,7 +728,7 @@ class FinanceReconciliationHelper {
     }
     if (uncertainTypeOrDirection) {
       warnings.add(
-        'Transaction type or direction is unclear. Choose Expense, Income, or Transfer.',
+        'Transaction type or direction is unclear. Choose an allowed classification before approving.',
       );
     }
     if (missingAccount) {
@@ -697,6 +739,13 @@ class FinanceReconciliationHelper {
     if (missingDestination) {
       warnings.add(
         'Select a different destination account for this transfer.',
+      );
+    }
+    if (missingPerson) {
+      warnings.add(
+        effectiveClassification == SmsApprovalClassification.lend
+            ? 'Select or create the person receiving the money before approving.'
+            : 'Select or create the person or organization you borrowed from before approving.',
       );
     }
     if (amountMismatch) {
@@ -710,14 +759,17 @@ class FinanceReconciliationHelper {
       );
     }
 
-    final matchedApprovedTransfer = findMatchedApprovedTransferCounterpart(
-      draft: draft,
-      allDrafts: allDrafts,
-      accounts: accounts,
-      entries: entries,
-      postings: postings,
-      selectedAccountId: effectiveAccountId,
-    );
+    final matchedApprovedTransfer =
+        effectiveClassification.isDebtClassification
+            ? null
+            : findMatchedApprovedTransferCounterpart(
+                draft: draft,
+                allDrafts: allDrafts,
+                accounts: accounts,
+                entries: entries,
+                postings: postings,
+                selectedAccountId: effectiveAccountId,
+              );
 
     final isMatchedCompleteTransfer = !nonLedgerNotice &&
         effectiveType == SmsSuggestedTransactionType.transfer &&
@@ -811,6 +863,7 @@ class FinanceReconciliationHelper {
         uncertainTypeOrDirection ||
         missingAccount ||
         missingDestination ||
+        missingPerson ||
         amountMismatch ||
         estimatedDate ||
         draft.confidence == SmsParseConfidence.low ||
@@ -822,14 +875,19 @@ class FinanceReconciliationHelper {
         !nonLedgerNotice &&
         !isMatchedApprovedTransferCounterpart &&
         !amountMismatch &&
-        effectiveType != SmsSuggestedTransactionType.unknown &&
+        effectiveClassification != SmsApprovalClassification.unknown &&
+        effectiveClassification.isAllowedForDirection(draft.direction) &&
         draft.effectivePrincipalCents > 0 &&
         !missingAccount &&
-        !missingDestination;
+        !missingDestination &&
+        !missingPerson;
 
     final SmsDraftReviewSeverity severity = possiblePair != null
         ? SmsDraftReviewSeverity.duplicateOrPair
-        : (missingAccount || missingDestination || uncertainTypeOrDirection)
+        : (missingAccount ||
+                missingDestination ||
+                missingPerson ||
+                uncertainTypeOrDirection)
             ? SmsDraftReviewSeverity.actionRequired
             : (amountMismatch || draft.confidence == SmsParseConfidence.low)
                 ? SmsDraftReviewSeverity.warning
@@ -842,6 +900,7 @@ class FinanceReconciliationHelper {
       canQuickApprove: canQuickApprove,
       missingAccount: missingAccount,
       missingDestination: missingDestination,
+      missingPerson: missingPerson,
       uncertainTypeOrDirection: uncertainTypeOrDirection,
       amountMismatch: amountMismatch,
       estimatedDate: estimatedDate,

@@ -851,6 +851,7 @@ export function FinanceTransactionDetailModal({
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[var(--dw-text-muted)]">
                     {inspectVm.transactionType === 'lend' ||
+                    inspectVm.transactionType === 'borrow' ||
                     inspectVm.transactionType === 'sms_split_receivable'
                       ? 'Your bank fee'
                       : 'Transaction fee'}
@@ -897,6 +898,12 @@ export function FinanceTransactionDetailModal({
                     tone="info"
                     title="Receivable & Bank Fee Breakdown"
                     message={`Friend owes ${formatVmCents(inspectVm, inspectVm.principalCents)} (fee excluded) + Your bank fee ${formatVmCents(inspectVm, inspectVm.feeCents)} = Bank debited ${formatVmCents(inspectVm, inspectVm.totalOutflowCents)}.`}
+                  />
+                ) : inspectVm.transactionType === 'borrow' ? (
+                  <DaywellStatusBanner
+                    tone="info"
+                    title="Payable & Bank Fee Breakdown"
+                    message={`Borrowed principal ${formatVmCents(inspectVm, inspectVm.principalCents)} (fee excluded from debt) · Your bank fee ${formatVmCents(inspectVm, inspectVm.feeCents)}.`}
                   />
                 ) : inspectVm.direction === 'outflow' ? (
                   <DaywellStatusBanner

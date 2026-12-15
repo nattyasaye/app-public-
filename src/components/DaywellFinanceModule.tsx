@@ -79,7 +79,13 @@ import { formatBirr, parseDecimalToCentsStrict } from '../domain/financialEngine
 import { dailyRhythmWorkflowService } from '../services/dailyRhythmWorkflowService';
 import { FinanceSmsService } from '../services/financeSmsService';
 import { SharedStateBridge } from '../services/sharedStateBridge';
-import { FinanceSmsDraft, SmsImportBatchSummary, SmsProvider } from '../domain/financeSms';
+import {
+  FinanceSmsDraft,
+  SmsApprovalClassification,
+  SmsApprovedClassification,
+  SmsImportBatchSummary,
+  SmsProvider,
+} from '../domain/financeSms';
 import { FinanceOverviewTab } from './finance/FinanceOverviewTab';
 import { FinanceTransactionsTab } from './finance/FinanceTransactionsTab';
 import { FinanceAccountsTab } from './finance/FinanceAccountsTab';
@@ -1449,6 +1455,12 @@ export function DaywellFinanceModule({
   const handleUpdateSmsDraftReview = (payload: {
     draftId: string;
     suggestedType?: 'expense' | 'income' | 'transfer' | 'unknown';
+    reviewedClassification?: SmsApprovalClassification;
+    clearReviewedClassification?: boolean;
+    reviewedPartyId?: string;
+    clearReviewedPartyId?: boolean;
+    reviewedDueDate?: string;
+    clearReviewedDueDate?: boolean;
     suggestedAccountId?: string;
     clearSuggestedAccountId?: boolean;
     suggestedCategoryId?: string;
@@ -1474,6 +1486,12 @@ export function DaywellFinanceModule({
       const res = FinanceSmsService.updateDraftReview({
         draftId: payload.draftId,
         suggestedType: payload.suggestedType,
+        reviewedClassification: payload.reviewedClassification,
+        clearReviewedClassification: payload.clearReviewedClassification,
+        reviewedPartyId: payload.reviewedPartyId,
+        clearReviewedPartyId: payload.clearReviewedPartyId,
+        reviewedDueDate: payload.reviewedDueDate,
+        clearReviewedDueDate: payload.clearReviewedDueDate,
         suggestedAccountId: payload.suggestedAccountId,
         clearSuggestedAccountId: payload.clearSuggestedAccountId,
         suggestedCategoryId: payload.suggestedCategoryId,
@@ -1535,11 +1553,14 @@ export function DaywellFinanceModule({
 
   const handleApproveSmsDraft = (payload: {
     draftId: string;
-    finalType: 'expense' | 'income' | 'transfer';
+    finalType?: 'expense' | 'income' | 'transfer';
+    finalClassification?: SmsApprovedClassification;
     accountId: string;
     destinationAccountId?: string;
     categoryId?: string;
     feeCategoryId?: string;
+    partyId?: string;
+    dueDate?: string;
     principalCentsOverride?: number;
     feeCentsOverride?: number;
     splitAllocations?: import('../domain/financeSms').SmsSplitAllocation[];
@@ -1551,10 +1572,13 @@ export function DaywellFinanceModule({
       const committed = FinanceSmsService.approveDraftAtomically({
         draftId: payload.draftId,
         finalType: payload.finalType,
+        finalClassification: payload.finalClassification,
         accountId: payload.accountId,
         destinationAccountId: payload.destinationAccountId,
         categoryId: payload.categoryId,
         feeCategoryId: payload.feeCategoryId,
+        partyId: payload.partyId,
+        dueDate: payload.dueDate,
         principalCentsOverride: payload.principalCentsOverride,
         feeCentsOverride: payload.feeCentsOverride,
         splitAllocations: payload.splitAllocations,
@@ -1565,6 +1589,7 @@ export function DaywellFinanceModule({
         categories,
         parties,
         debts,
+        allocations,
         entries,
         postings,
         simpleTransactions,
@@ -1574,7 +1599,7 @@ export function DaywellFinanceModule({
       setCategories(committed.categories);
       setEntries(committed.entries);
       setPostings(committed.postings);
-      if (committed.result.debts.length > 0) {
+      if (committed.result.debts.length > 0 || committed.debts.length !== debts.length) {
         setDebts(committed.debts);
       }
       setSimpleTransactions(committed.simpleTransactions);

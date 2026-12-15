@@ -95,20 +95,12 @@ export function getAllowedSmsClassificationsForDirection(
   direction: SmsDirection
 ): SmsApprovedClassification[] {
   if (direction === 'outgoing') {
-    return ['expense', 'transfer', 'lend', 'repay_debt'];
+    return ['expense', 'transfer', 'lend'];
   }
   if (direction === 'incoming') {
-    return ['income', 'transfer', 'borrow', 'collect_repayment'];
+    return ['income', 'transfer', 'borrow'];
   }
-  return [
-    'expense',
-    'income',
-    'transfer',
-    'lend',
-    'borrow',
-    'repay_debt',
-    'collect_repayment',
-  ];
+  return ['expense', 'income', 'transfer', 'lend', 'borrow'];
 }
 
 export function isClassificationAllowedForDirection(
@@ -3007,6 +2999,13 @@ export function repairExistingSmsDraft(
         ? existing.suggestedCategoryId
         : reparsed.suggestedCategoryId;
 
+  const resolvedReviewedClassification =
+    existing.reviewedClassification &&
+    existing.reviewedClassification !== 'unknown' &&
+    isClassificationAllowedForDirection(existing.reviewedClassification, reparsed.direction)
+      ? existing.reviewedClassification
+      : undefined;
+
   const nextDraftBase: FinanceSmsDraft = {
     ...existing,
     provider: reparsed.provider,
@@ -3014,6 +3013,7 @@ export function repairExistingSmsDraft(
     receiptUrl: resolvedReceiptUrl,
     suggestedType: resolvedSuggestedType,
     direction: reparsed.direction,
+    reviewedClassification: resolvedReviewedClassification,
     principalCents: reparsed.principalCents,
     serviceFeeCents: reparsed.serviceFeeCents,
     vatCents: reparsed.vatCents,
@@ -3045,6 +3045,8 @@ export function repairExistingSmsDraft(
     (existing.transactionReference ?? undefined) !== (nextDraftBase.transactionReference ?? undefined) ||
     (existing.receiptUrl ?? undefined) !== (nextDraftBase.receiptUrl ?? undefined) ||
     existing.suggestedType !== nextDraftBase.suggestedType ||
+    (existing.reviewedClassification ?? undefined) !==
+      (nextDraftBase.reviewedClassification ?? undefined) ||
     existing.direction !== nextDraftBase.direction ||
     existing.principalCents !== nextDraftBase.principalCents ||
     existing.serviceFeeCents !== nextDraftBase.serviceFeeCents ||
@@ -3211,11 +3213,11 @@ export function buildApprovedSmsLedgerEntry(
   if (!isClassificationAllowedForDirection(resolvedClassification, draft.direction)) {
     if (draft.direction === 'outgoing') {
       throw new DoubleEntryValidationError(
-        'Outgoing SMS messages can only be approved as Expense, Transfer, Lend money, or Pay back debt.'
+        'Outgoing SMS messages can only be approved as Expense, Transfer, or Lend money.'
       );
     }
     throw new DoubleEntryValidationError(
-      'Incoming SMS messages can only be approved as Income, Transfer, Borrow money, or Collect repayment.'
+      'Incoming SMS messages can only be approved as Income, Transfer, or Borrow money.'
     );
   }
 

@@ -848,7 +848,12 @@ function resolveLineageSmsDraft(
     if (draft) return draft;
   }
   for (const d of linkedDebts) {
-    if (d.sourceType === 'sms_split' && d.sourceRef) {
+    if (
+      (d.sourceType === 'sms_split' ||
+        d.sourceType === 'sms_lend' ||
+        d.sourceType === 'sms_borrow') &&
+      d.sourceRef
+    ) {
       const draft = idx.smsDraftById.get(d.sourceRef);
       if (draft) return draft;
     }

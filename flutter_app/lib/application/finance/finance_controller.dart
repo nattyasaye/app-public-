@@ -1966,6 +1966,12 @@ class FinanceController extends ChangeNotifier {
   Future<FinanceSmsDraftModel?> updateSmsDraftReview({
     required String draftId,
     SmsSuggestedTransactionType? suggestedType,
+    SmsApprovalClassification? reviewedClassification,
+    bool clearReviewedClassification = false,
+    String? reviewedPartyId,
+    bool clearReviewedPartyId = false,
+    String? reviewedDueDate,
+    bool clearReviewedDueDate = false,
     String? suggestedAccountId,
     bool clearSuggestedAccountId = false,
     String? suggestedCategoryId,
@@ -1993,6 +1999,12 @@ class FinanceController extends ChangeNotifier {
       final updated = await _repository.updateSmsDraftReview(
         draftId: draftId,
         suggestedType: suggestedType,
+        reviewedClassification: reviewedClassification,
+        clearReviewedClassification: clearReviewedClassification,
+        reviewedPartyId: reviewedPartyId,
+        clearReviewedPartyId: clearReviewedPartyId,
+        reviewedDueDate: reviewedDueDate,
+        clearReviewedDueDate: clearReviewedDueDate,
         suggestedAccountId: suggestedAccountId,
         clearSuggestedAccountId: clearSuggestedAccountId,
         suggestedCategoryId: suggestedCategoryId,
@@ -2053,8 +2065,11 @@ class FinanceController extends ChangeNotifier {
   Future<JournalEntryModel?> approveSmsDraft({
     required String draftId,
     required SmsSuggestedTransactionType finalType,
+    SmsApprovalClassification? finalClassification,
     required String accountId,
     String? destinationAccountId,
+    String? partyId,
+    String? dueDate,
     String? categoryId,
     String? feeCategoryId,
     required CalendarDate occurrenceDate,
@@ -2067,7 +2082,9 @@ class FinanceController extends ChangeNotifier {
   }) async {
     _state = _state.copyWith(clearError: true);
     try {
-      if (finalType == SmsSuggestedTransactionType.transfer) {
+      final effectiveClassification = finalClassification ??
+          SmsApprovalClassification.fromSuggestedType(finalType);
+      if (effectiveClassification == SmsApprovalClassification.transfer) {
         _preflightAssertTransferEtbAccountIfLoaded(
           accountId,
           roleLabel: 'Source account',
@@ -2080,11 +2097,16 @@ class FinanceController extends ChangeNotifier {
           );
         }
       } else {
+        final roleLabel = switch (effectiveClassification) {
+          SmsApprovalClassification.lend => 'Lend from account',
+          SmsApprovalClassification.borrow ||
+          SmsApprovalClassification.income =>
+            'Deposit account',
+          _ => 'Paid account',
+        };
         _preflightAssertSpendableEtbAccountIfLoaded(
           accountId,
-          roleLabel: finalType == SmsSuggestedTransactionType.income
-              ? 'Deposit account'
-              : 'Paid account',
+          roleLabel: roleLabel,
         );
         if (splitAllocations != null) {
           for (final item in splitAllocations) {
@@ -2103,8 +2125,11 @@ class FinanceController extends ChangeNotifier {
       final res = await _repository.approveSmsDraft(
         draftId: draftId,
         finalType: finalType,
+        finalClassification: finalClassification,
         accountId: accountId,
         destinationAccountId: destinationAccountId,
+        partyId: partyId,
+        dueDate: dueDate,
         categoryId: categoryId,
         feeCategoryId: feeCategoryId,
         occurrenceDate: occurrenceDate,

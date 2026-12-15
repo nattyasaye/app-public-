@@ -77,6 +77,102 @@ enum SmsSuggestedTransactionType {
   }
 }
 
+enum SmsApprovalClassification {
+  expense('expense', 'Expense'),
+  income('income', 'Income'),
+  transfer('transfer', 'Transfer'),
+  lend('lend', 'Lend money'),
+  borrow('borrow', 'Borrow money'),
+  unknown('unknown', 'Needs Classification');
+
+  final String dbValue;
+  final String label;
+  const SmsApprovalClassification(this.dbValue, this.label);
+
+  bool get isDebtClassification =>
+      this == SmsApprovalClassification.lend ||
+      this == SmsApprovalClassification.borrow;
+
+  SmsSuggestedTransactionType get baseSuggestedType {
+    switch (this) {
+      case SmsApprovalClassification.expense:
+      case SmsApprovalClassification.lend:
+        return SmsSuggestedTransactionType.expense;
+      case SmsApprovalClassification.income:
+      case SmsApprovalClassification.borrow:
+        return SmsSuggestedTransactionType.income;
+      case SmsApprovalClassification.transfer:
+        return SmsSuggestedTransactionType.transfer;
+      case SmsApprovalClassification.unknown:
+        return SmsSuggestedTransactionType.unknown;
+    }
+  }
+
+  static SmsApprovalClassification fromSuggestedType(
+    SmsSuggestedTransactionType type,
+  ) {
+    switch (type) {
+      case SmsSuggestedTransactionType.expense:
+        return SmsApprovalClassification.expense;
+      case SmsSuggestedTransactionType.income:
+        return SmsApprovalClassification.income;
+      case SmsSuggestedTransactionType.transfer:
+        return SmsApprovalClassification.transfer;
+      case SmsSuggestedTransactionType.unknown:
+        return SmsApprovalClassification.unknown;
+    }
+  }
+
+  static SmsApprovalClassification fromDbValue(String? value) {
+    switch (value?.trim().toLowerCase()) {
+      case 'expense':
+        return SmsApprovalClassification.expense;
+      case 'income':
+        return SmsApprovalClassification.income;
+      case 'transfer':
+        return SmsApprovalClassification.transfer;
+      case 'lend':
+        return SmsApprovalClassification.lend;
+      case 'borrow':
+        return SmsApprovalClassification.borrow;
+      default:
+        return SmsApprovalClassification.unknown;
+    }
+  }
+
+  static List<SmsApprovalClassification> allowedForDirection(
+    SmsDirection direction,
+  ) {
+    switch (direction) {
+      case SmsDirection.outgoing:
+        return const [
+          SmsApprovalClassification.expense,
+          SmsApprovalClassification.transfer,
+          SmsApprovalClassification.lend,
+        ];
+      case SmsDirection.incoming:
+        return const [
+          SmsApprovalClassification.income,
+          SmsApprovalClassification.transfer,
+          SmsApprovalClassification.borrow,
+        ];
+      case SmsDirection.uncertain:
+        return const [
+          SmsApprovalClassification.expense,
+          SmsApprovalClassification.income,
+          SmsApprovalClassification.transfer,
+          SmsApprovalClassification.lend,
+          SmsApprovalClassification.borrow,
+        ];
+    }
+  }
+
+  bool isAllowedForDirection(SmsDirection direction) {
+    if (this == SmsApprovalClassification.unknown) return false;
+    return allowedForDirection(direction).contains(this);
+  }
+}
+
 enum SmsDraftStatus {
   needsReview('needs_review'),
   approved('approved'),
@@ -338,6 +434,9 @@ class FinanceSmsDraftModel {
   final String? parseNotes;
   final String? suggestedAccountId;
   final String? suggestedCategoryId;
+  final SmsApprovalClassification? reviewedClassification;
+  final String? reviewedPartyId;
+  final String? reviewedDueDate;
   final String? reviewedDestinationAccountId;
   final String? reviewedFeeCategoryId;
   final String? reviewedOccurrenceDateIso;
@@ -381,6 +480,9 @@ class FinanceSmsDraftModel {
     this.parseNotes,
     this.suggestedAccountId,
     this.suggestedCategoryId,
+    this.reviewedClassification,
+    this.reviewedPartyId,
+    this.reviewedDueDate,
     this.reviewedDestinationAccountId,
     this.reviewedFeeCategoryId,
     this.reviewedOccurrenceDateIso,
@@ -418,6 +520,21 @@ class FinanceSmsDraftModel {
       (totalAmountCents != null && totalAmountCents! > 0)
           ? totalAmountCents!
           : (principalCents + totalFeesCents);
+
+  SmsApprovalClassification get effectiveClassification {
+    final reviewed = reviewedClassification;
+    if (reviewed != null &&
+        reviewed != SmsApprovalClassification.unknown &&
+        reviewed.isAllowedForDirection(direction)) {
+      return reviewed;
+    }
+    return SmsApprovalClassification.fromSuggestedType(suggestedType);
+  }
+
+  bool get isDebtClassification => effectiveClassification.isDebtClassification;
+
+  bool get isClassificationValidForDirection =>
+      effectiveClassification.isAllowedForDirection(direction);
 
   SmsDateSource get dateSource {
     if (transactionDateIso != null &&
@@ -478,6 +595,12 @@ class FinanceSmsDraftModel {
     bool clearSuggestedAccountId = false,
     String? suggestedCategoryId,
     bool clearSuggestedCategoryId = false,
+    SmsApprovalClassification? reviewedClassification,
+    bool clearReviewedClassification = false,
+    String? reviewedPartyId,
+    bool clearReviewedPartyId = false,
+    String? reviewedDueDate,
+    bool clearReviewedDueDate = false,
     String? reviewedDestinationAccountId,
     bool clearReviewedDestinationAccountId = false,
     String? reviewedFeeCategoryId,
@@ -537,6 +660,15 @@ class FinanceSmsDraftModel {
       suggestedCategoryId: clearSuggestedCategoryId
           ? null
           : (suggestedCategoryId ?? this.suggestedCategoryId),
+      reviewedClassification: clearReviewedClassification
+          ? null
+          : (reviewedClassification ?? this.reviewedClassification),
+      reviewedPartyId: clearReviewedPartyId
+          ? null
+          : (reviewedPartyId ?? this.reviewedPartyId),
+      reviewedDueDate: clearReviewedDueDate
+          ? null
+          : (reviewedDueDate ?? this.reviewedDueDate),
       reviewedDestinationAccountId: clearReviewedDestinationAccountId
           ? null
           : (reviewedDestinationAccountId ?? this.reviewedDestinationAccountId),

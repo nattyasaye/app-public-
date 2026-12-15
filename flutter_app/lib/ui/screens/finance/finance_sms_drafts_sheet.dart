@@ -15,6 +15,7 @@ import '../../widgets/finance/finance_shared_widgets.dart';
 import '../../widgets/finance/finance_transaction_detail_sheet.dart';
 import '../../widgets/shared_ui_widgets.dart';
 import 'finance_formatters.dart';
+import 'people_balances_sheets.dart';
 
 enum _SmsDraftFilter {
   needsReview('Inbox'),
@@ -26,11 +27,25 @@ enum _SmsDraftFilter {
   const _SmsDraftFilter(this.label);
 }
 
+String _stage3b4aChoiceLabel(SmsApprovalClassification classification) {
+  return switch (classification) {
+    SmsApprovalClassification.expense => 'Ordinary expense',
+    SmsApprovalClassification.income => 'Ordinary income',
+    SmsApprovalClassification.transfer => 'Transfer',
+    SmsApprovalClassification.lend => 'Lend money',
+    SmsApprovalClassification.borrow => 'Borrow money',
+    SmsApprovalClassification.unknown => 'Needs Classification',
+  };
+}
+
 class _DraftEditState {
+  SmsApprovalClassification? finalClassification;
   SmsSuggestedTransactionType? finalType;
   String? accountId;
   String? destinationAccountId;
   String? categoryId;
+  String? partyId;
+  String? dueDate;
   String feeInput;
   bool feeIncludedInSmsAmount;
   String feeCategoryId;
@@ -41,10 +56,13 @@ class _DraftEditState {
   bool finalPortionManualOverride;
 
   _DraftEditState({
+    this.finalClassification,
     required this.finalType,
     required this.accountId,
     required this.destinationAccountId,
     required this.categoryId,
+    this.partyId,
+    this.dueDate,
     required this.feeInput,
     required this.feeIncludedInSmsAmount,
     required this.feeCategoryId,
@@ -55,17 +73,34 @@ class _DraftEditState {
     this.finalPortionManualOverride = false,
   });
 
+  SmsApprovalClassification get effectiveClassification {
+    if (finalClassification != null &&
+        finalClassification != SmsApprovalClassification.unknown) {
+      return finalClassification!;
+    }
+    if (finalType != null && finalType != SmsSuggestedTransactionType.unknown) {
+      return SmsApprovalClassification.fromSuggestedType(finalType!);
+    }
+    return SmsApprovalClassification.unknown;
+  }
+
   bool get isSplitActive =>
-      finalType == SmsSuggestedTransactionType.expense &&
+      effectiveClassification == SmsApprovalClassification.expense &&
       splitAllocations != null;
 
   _DraftEditState copyWith({
+    SmsApprovalClassification? finalClassification,
+    bool clearFinalClassification = false,
     SmsSuggestedTransactionType? finalType,
     String? accountId,
     bool clearAccountId = false,
     String? destinationAccountId,
     bool clearDestinationAccountId = false,
     String? categoryId,
+    String? partyId,
+    bool clearPartyId = false,
+    String? dueDate,
+    bool clearDueDate = false,
     String? feeInput,
     bool? feeIncludedInSmsAmount,
     String? feeCategoryId,
@@ -76,13 +111,25 @@ class _DraftEditState {
     bool clearSplitAllocations = false,
     bool? finalPortionManualOverride,
   }) {
+    final nextClassification = clearFinalClassification
+        ? null
+        : (finalClassification ??
+            (finalType != null
+                ? SmsApprovalClassification.fromSuggestedType(finalType)
+                : this.finalClassification));
+    final nextFinalType = clearFinalClassification
+        ? null
+        : (finalType ?? nextClassification?.baseSuggestedType ?? this.finalType);
     return _DraftEditState(
-      finalType: finalType ?? this.finalType,
+      finalClassification: nextClassification,
+      finalType: nextFinalType,
       accountId: clearAccountId ? null : (accountId ?? this.accountId),
       destinationAccountId: clearDestinationAccountId
           ? null
           : (destinationAccountId ?? this.destinationAccountId),
       categoryId: categoryId ?? this.categoryId,
+      partyId: clearPartyId ? null : (partyId ?? this.partyId),
+      dueDate: clearDueDate ? null : (dueDate ?? this.dueDate),
       feeInput: feeInput ?? this.feeInput,
       feeIncludedInSmsAmount:
           feeIncludedInSmsAmount ?? this.feeIncludedInSmsAmount,
@@ -276,15 +323,26 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
     required List<AccountModel> spendableAccounts,
     required List<AccountModel> transferableAccounts,
     required List<TransactionCategoryModel> categories,
+    List<PartyModel>? parties,
   }) {
+    final activeParties = (parties ?? widget.controller.state.parties)
+        .where((p) => !p.isArchived)
+        .toList(growable: false);
+    final rawClassification = draft.effectiveClassification;
+    final SmsApprovalClassification? finalClassification =
+        rawClassification != SmsApprovalClassification.unknown &&
+                rawClassification.isAllowedForDirection(draft.direction)
+            ? rawClassification
+            : (draft.suggestedType == SmsSuggestedTransactionType.expense ||
+                    draft.suggestedType ==
+                        SmsSuggestedTransactionType.income ||
+                    draft.suggestedType == SmsSuggestedTransactionType.transfer)
+                ? SmsApprovalClassification.fromSuggestedType(draft.suggestedType)
+                : null;
     final SmsSuggestedTransactionType? finalType =
-        (draft.suggestedType == SmsSuggestedTransactionType.expense ||
-                draft.suggestedType == SmsSuggestedTransactionType.income ||
-                draft.suggestedType == SmsSuggestedTransactionType.transfer)
-            ? draft.suggestedType
-            : null;
+        finalClassification?.baseSuggestedType;
 
-    final pool = finalType == SmsSuggestedTransactionType.transfer
+    final pool = finalClassification == SmsApprovalClassification.transfer
         ? transferableAccounts
         : spendableAccounts;
     final safeAcc =
@@ -294,7 +352,7 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
     );
 
     final String? safeDest;
-    if (finalType == SmsSuggestedTransactionType.transfer) {
+    if (finalClassification == SmsApprovalClassification.transfer) {
       safeDest =
           FinanceReconciliationHelper.resolveSafeTransferDestinationSelection(
         draft: draft,
@@ -331,6 +389,16 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
         ? draft.reviewedFeeCategoryId!
         : SystemControlAccounts.feeCategoryId;
 
+    // Never silently auto-assign a party from SMS counterparty text.
+    final safePartyId = draft.reviewedPartyId != null &&
+            activeParties.any((p) => p.id == draft.reviewedPartyId)
+        ? draft.reviewedPartyId
+        : null;
+    final parsedDueDate = draft.reviewedDueDate != null &&
+            draft.reviewedDueDate!.trim().isNotEmpty
+        ? CalendarDate.tryParse(draft.reviewedDueDate!.trim())?.toIsoString()
+        : null;
+
     final parsedSavedDate = draft.reviewedOccurrenceDateIso != null
         ? SharedDateFormatter.tryParseFlexibleToCalendarDate(
             draft.reviewedOccurrenceDateIso!,
@@ -339,24 +407,30 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
 
     final effectiveFeeCents = draft.effectiveFeeCents;
     final feeIncludedInSmsAmount =
-        FinanceSmsParsers.shouldInitialFeeIncludedInSmsAmount(draft);
-    final savedSplits = finalType == SmsSuggestedTransactionType.expense &&
-            draft.reviewedSplitAllocations != null &&
-            draft.reviewedSplitAllocations!.isNotEmpty
-        ? FinanceSmsParsers.ensureDefaultSplitFeeAssignment(
-            draft.reviewedSplitAllocations!,
-            effectiveFeeCents,
-          )
-        : null;
+        finalClassification == SmsApprovalClassification.borrow
+            ? false
+            : FinanceSmsParsers.shouldInitialFeeIncludedInSmsAmount(draft);
+    final savedSplits =
+        finalClassification == SmsApprovalClassification.expense &&
+                draft.reviewedSplitAllocations != null &&
+                draft.reviewedSplitAllocations!.isNotEmpty
+            ? FinanceSmsParsers.ensureDefaultSplitFeeAssignment(
+                draft.reviewedSplitAllocations!,
+                effectiveFeeCents,
+              )
+            : null;
     final targetTotalOnLoad = draft.effectivePrincipalCents + effectiveFeeCents;
     final savedTotal =
         savedSplits?.fold<int>(0, (sum, s) => sum + s.amountCents) ?? 0;
 
     return _DraftEditState(
+      finalClassification: finalClassification,
       finalType: finalType,
       accountId: safeAcc,
       destinationAccountId: safeDest,
       categoryId: safeCat,
+      partyId: safePartyId,
+      dueDate: parsedDueDate,
       feeInput: effectiveFeeCents > 0
           ? (effectiveFeeCents / 100).toStringAsFixed(2)
           : '',
@@ -420,7 +494,8 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
     FinanceSmsDraftModel draft,
     _DraftEditState state,
   ) {
-    if (state.finalType == SmsSuggestedTransactionType.income) {
+    final classification = state.effectiveClassification;
+    if (classification == SmsApprovalClassification.income) {
       final p = draft.effectivePrincipalCents;
       return (
         valid: p > 0,
@@ -440,6 +515,16 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
         principalCents: draft.principalCents,
         feeCents: 0,
         totalOutflowCents: draft.principalCents,
+      );
+    }
+    if (classification == SmsApprovalClassification.borrow) {
+      final p = draft.effectivePrincipalCents;
+      return (
+        valid: p > 0,
+        error: p <= 0 ? 'Draft amount must be greater than zero ETB.' : null,
+        principalCents: p,
+        feeCents: parsedFee,
+        totalOutflowCents: parsedFee,
       );
     }
     final resolved = FinanceSmsParsers.resolveReviewedFeeAndPrincipal(
@@ -635,6 +720,31 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
     FinanceSmsDraftModel draft,
     _DraftEditState values,
   ) async {
+    final selectedClass = values.effectiveClassification;
+    if (selectedClass != SmsApprovalClassification.unknown &&
+        !selectedClass.isAllowedForDirection(draft.direction)) {
+      setState(() {
+        _draftErrors[draft.id] =
+            'Classification "${_stage3b4aChoiceLabel(selectedClass)}" is not valid for a ${draft.direction.dbValue} SMS.';
+      });
+      return false;
+    }
+    final isTransfer = selectedClass == SmsApprovalClassification.transfer;
+    final isDebt = selectedClass.isDebtClassification;
+    final cleanDue = values.dueDate?.trim() ?? '';
+    String? parsedDueIso;
+    if (isDebt && cleanDue.isNotEmpty) {
+      final parsedDue = CalendarDate.tryParse(cleanDue);
+      if (parsedDue == null) {
+        setState(() {
+          _draftErrors[draft.id] =
+              'Enter a valid due date in YYYY-MM-DD format.';
+        });
+        return false;
+      }
+      parsedDueIso = parsedDue.toIsoString();
+    }
+
     final resolvedAmounts = _resolveEditFeeAndPrincipal(draft, values);
     if (!resolvedAmounts.valid) {
       setState(() {
@@ -648,28 +758,33 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
         ? FinanceSmsParsers.buildDefaultDraftDescription(draft)
         : values.description.trim();
     final cleanPayee = values.payee.trim();
-    final includePayee =
-        values.finalType != SmsSuggestedTransactionType.transfer &&
-            cleanPayee.isNotEmpty;
+    final includePayee = !isTransfer && !isDebt && cleanPayee.isNotEmpty;
     final clearDest = values.destinationAccountId == null ||
         values.destinationAccountId!.trim().isEmpty;
-    final clearPayee =
-        values.finalType != SmsSuggestedTransactionType.transfer &&
-            cleanPayee.isEmpty;
-    final clearCategory =
-        values.finalType != SmsSuggestedTransactionType.transfer &&
-            (values.categoryId == null || values.categoryId!.trim().isEmpty);
+    final clearPayee = isTransfer || isDebt || cleanPayee.isEmpty;
+    final clearCategory = isTransfer ||
+        isDebt ||
+        values.categoryId == null ||
+        values.categoryId!.trim().isEmpty;
+    final cleanPartyId = values.partyId?.trim();
+    final keepParty = isDebt && cleanPartyId != null && cleanPartyId.isNotEmpty;
 
     final updated = await widget.controller.updateSmsDraftReview(
       draftId: draft.id,
-      suggestedType: values.finalType ?? SmsSuggestedTransactionType.unknown,
+      suggestedType: selectedClass.baseSuggestedType,
+      reviewedClassification: selectedClass != SmsApprovalClassification.unknown
+          ? selectedClass
+          : null,
+      clearReviewedClassification:
+          selectedClass == SmsApprovalClassification.unknown,
+      reviewedPartyId: keepParty ? cleanPartyId : null,
+      clearReviewedPartyId: !keepParty,
+      reviewedDueDate: isDebt ? parsedDueIso : null,
+      clearReviewedDueDate: !isDebt || parsedDueIso == null,
       suggestedAccountId: values.accountId,
       clearSuggestedAccountId:
           values.accountId == null || values.accountId!.trim().isEmpty,
-      suggestedCategoryId:
-          values.finalType == SmsSuggestedTransactionType.transfer
-              ? null
-              : values.categoryId,
+      suggestedCategoryId: (isTransfer || isDebt) ? null : values.categoryId,
       clearSuggestedCategoryId: clearCategory,
       reviewedDestinationAccountId: values.destinationAccountId,
       clearReviewedDestinationAccountId: clearDest,
@@ -692,9 +807,14 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
       reviewedPayee: includePayee ? cleanPayee : null,
       clearReviewedPayee: clearPayee,
       reviewedSplitAllocations:
-          values.isSplitActive ? values.splitAllocations : null,
+          selectedClass == SmsApprovalClassification.expense &&
+                  values.isSplitActive
+              ? values.splitAllocations
+              : null,
       clearReviewedSplitAllocations:
-          !values.isSplitActive || (values.splitAllocations?.isEmpty ?? true),
+          selectedClass != SmsApprovalClassification.expense ||
+              !values.isSplitActive ||
+              (values.splitAllocations?.isEmpty ?? true),
     );
     if (!mounted) return false;
     if (updated == null) {
@@ -713,22 +833,32 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
     FinanceSmsDraftModel? counterpart,
     bool saveEditsFirst = false,
   }) async {
-    final selectedType = values.finalType;
-    if (selectedType == null ||
-        selectedType == SmsSuggestedTransactionType.unknown) {
+    final selectedClass = values.effectiveClassification;
+    if (selectedClass == SmsApprovalClassification.unknown ||
+        !selectedClass.isAllowedForDirection(draft.direction)) {
       setState(() {
-        _draftErrors[draft.id] =
-            'Choose Expense, Income, or Transfer before approving.';
+        _draftErrors[draft.id] = switch (draft.direction) {
+          SmsDirection.outgoing =>
+            'Choose Ordinary expense, Transfer, or Lend money before approving.',
+          SmsDirection.incoming =>
+            'Choose Ordinary income, Transfer, or Borrow money before approving.',
+          SmsDirection.uncertain =>
+            'Choose an allowed classification before approving.',
+        };
       });
       return;
     }
+    final selectedType = selectedClass.baseSuggestedType;
+    final isTransfer = selectedClass == SmsApprovalClassification.transfer;
+    final isDebt = selectedClass.isDebtClassification;
+
     if (values.accountId == null || values.accountId!.trim().isEmpty) {
       setState(() {
         _draftErrors[draft.id] = 'Select an account before approving.';
       });
       return;
     }
-    if (selectedType == SmsSuggestedTransactionType.transfer &&
+    if (isTransfer &&
         (values.destinationAccountId == null ||
             values.destinationAccountId!.trim().isEmpty ||
             values.destinationAccountId == values.accountId)) {
@@ -737,6 +867,42 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
             'Select a different destination account for this transfer.';
       });
       return;
+    }
+
+    final liveState = widget.controller.state;
+    String? cleanPartyId;
+    String? partyDisplayName;
+    String? parsedDueIso;
+    if (isDebt) {
+      final candidatePartyId = values.partyId?.trim() ?? '';
+      final matchedParty = candidatePartyId.isEmpty
+          ? null
+          : liveState.parties
+              .where((p) => p.id == candidatePartyId && !p.isArchived)
+              .firstOrNull;
+      if (matchedParty == null) {
+        setState(() {
+          _draftErrors[draft.id] =
+              selectedClass == SmsApprovalClassification.lend
+                  ? 'Select or create the person receiving the money before approving.'
+                  : 'Select or create the person or organization you borrowed from before approving.';
+        });
+        return;
+      }
+      cleanPartyId = matchedParty.id;
+      partyDisplayName = matchedParty.name;
+      final cleanDue = values.dueDate?.trim() ?? '';
+      if (cleanDue.isNotEmpty) {
+        final parsedDue = CalendarDate.tryParse(cleanDue);
+        if (parsedDue == null) {
+          setState(() {
+            _draftErrors[draft.id] =
+                'Enter a valid due date in YYYY-MM-DD format.';
+          });
+          return;
+        }
+        parsedDueIso = parsedDue.toIsoString();
+      }
     }
 
     final resolvedAmounts = _resolveEditFeeAndPrincipal(draft, values);
@@ -748,8 +914,7 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
       return;
     }
 
-    final liveState = widget.controller.state;
-    final activeSplit = selectedType == SmsSuggestedTransactionType.expense &&
+    final activeSplit = selectedClass == SmsApprovalClassification.expense &&
             values.splitAllocations != null &&
             values.splitAllocations!.isNotEmpty
         ? FinanceSmsParsers.ensureDefaultSplitFeeAssignment(
@@ -775,18 +940,20 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
       }
     }
 
-    final matchedApproved =
-        FinanceReconciliationHelper.findMatchedApprovedTransferCounterpart(
-      draft: draft.copyWith(
-        reviewedPrincipalCents: resolvedAmounts.principalCents,
-        reviewedFeeCents: resolvedAmounts.feeCents,
-      ),
-      allDrafts: liveState.smsDrafts,
-      accounts: liveState.accounts,
-      entries: liveState.journalEntries,
-      postings: liveState.postings,
-      selectedAccountId: values.accountId,
-    );
+    final matchedApproved = isDebt
+        ? null
+        : FinanceReconciliationHelper.findMatchedApprovedTransferCounterpart(
+            draft: draft.copyWith(
+              reviewedClassification: selectedClass,
+              reviewedPrincipalCents: resolvedAmounts.principalCents,
+              reviewedFeeCents: resolvedAmounts.feeCents,
+            ),
+            allDrafts: liveState.smsDrafts,
+            accounts: liveState.accounts,
+            entries: liveState.journalEntries,
+            postings: liveState.postings,
+            selectedAccountId: values.accountId,
+          );
     if (matchedApproved != null) {
       setState(() {
         _draftErrors[draft.id] =
@@ -815,18 +982,16 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
     final entry = await widget.controller.approveSmsDraft(
       draftId: draft.id,
       finalType: selectedType,
+      finalClassification: selectedClass,
       accountId: values.accountId!,
-      destinationAccountId: selectedType == SmsSuggestedTransactionType.transfer
-          ? values.destinationAccountId
-          : null,
-      categoryId: selectedType == SmsSuggestedTransactionType.transfer
-          ? null
-          : values.categoryId,
+      destinationAccountId: isTransfer ? values.destinationAccountId : null,
+      partyId: isDebt ? cleanPartyId : null,
+      dueDate: isDebt ? parsedDueIso : null,
+      categoryId: (isTransfer || isDebt) ? null : values.categoryId,
       feeCategoryId: feesCents > 0 ? values.feeCategoryId : null,
       occurrenceDate: values.occurrenceDate,
       description: cleanDesc,
-      payee: selectedType != SmsSuggestedTransactionType.transfer &&
-              values.payee.trim().isNotEmpty
+      payee: !isTransfer && !isDebt && values.payee.trim().isNotEmpty
           ? values.payee.trim()
           : null,
       principalCentsOverride: resolvedAmounts.principalCents,
@@ -862,13 +1027,20 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
           message:
               'Saved ${activeSplit.length} ${draft.provider.displayName} transactions (${FinanceUiFormatters.formatEtbCents(resolvedAmounts.totalOutflowCents)}).',
         );
+      } else if (selectedClass == SmsApprovalClassification.lend) {
+        _actionBanner = _InSheetActionBanner(
+          tone: DaywellStatusTone.success,
+          message:
+              'Saved ${draft.provider.displayName} loan to ${partyDisplayName ?? 'person'} (${FinanceUiFormatters.formatEtbCents(resolvedAmounts.principalCents)}) in People & Balances.',
+        );
+      } else if (selectedClass == SmsApprovalClassification.borrow) {
+        _actionBanner = _InSheetActionBanner(
+          tone: DaywellStatusTone.success,
+          message:
+              'Saved ${draft.provider.displayName} borrowing from ${partyDisplayName ?? 'person'} (${FinanceUiFormatters.formatEtbCents(resolvedAmounts.principalCents)}) in People & Balances.',
+        );
       } else {
-        final typeLabel = switch (selectedType) {
-          SmsSuggestedTransactionType.expense => 'Expense',
-          SmsSuggestedTransactionType.income => 'Income',
-          SmsSuggestedTransactionType.transfer => 'Transfer',
-          SmsSuggestedTransactionType.unknown => 'Transaction',
-        };
+        final typeLabel = _stage3b4aChoiceLabel(selectedClass);
         _actionBanner = _InSheetActionBanner(
           tone: DaywellStatusTone.success,
           message:
@@ -967,13 +1139,15 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
             drafts.where((d) => d.status == SmsDraftStatus.dismissed).length;
 
         final editOverrides = <String, SmsDraftEditOverride>{};
+        final classificationOverrides = <String, SmsApprovalClassification>{};
         if (_editingDraftId != null && _workingEdit != null) {
           editOverrides[_editingDraftId!] = (
-            finalType:
-                _workingEdit!.finalType ?? SmsSuggestedTransactionType.unknown,
+            finalType: _workingEdit!.effectiveClassification.baseSuggestedType,
             accountId: _workingEdit!.accountId,
             destinationAccountId: _workingEdit!.destinationAccountId,
           );
+          classificationOverrides[_editingDraftId!] =
+              _workingEdit!.effectiveClassification;
         }
 
         final matchedRes =
@@ -981,6 +1155,7 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
           drafts: drafts,
           accounts: state.accounts,
           editOverrides: editOverrides,
+          classificationOverrides: classificationOverrides,
         );
 
         final pendingSingles = drafts
@@ -1006,9 +1181,12 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
             draft: d,
             allDrafts: drafts,
             selectedType: vals.finalType,
+            selectedClassification: vals.effectiveClassification,
             selectedAccountId: vals.accountId,
             selectedDestinationAccountId: vals.destinationAccountId,
+            selectedPartyId: vals.partyId,
             accounts: state.accounts,
+            parties: state.parties,
             entries: state.journalEntries,
             postings: state.postings,
           );
@@ -1713,12 +1891,18 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
     final smsOriginalTotalCents =
         FinanceSmsParsers.resolveFeeIncludedBaseCents(draft);
 
-    final pool = working.finalType == SmsSuggestedTransactionType.transfer
-        ? transferableAccounts
-        : spendableAccounts;
-    final catType = working.finalType == SmsSuggestedTransactionType.income
-        ? 'income'
-        : 'expense';
+    final effectiveClass = working.effectiveClassification;
+    final isTransferEdit =
+        effectiveClass == SmsApprovalClassification.transfer;
+    final isIncomeEdit = effectiveClass == SmsApprovalClassification.income;
+    final isLendEdit = effectiveClass == SmsApprovalClassification.lend;
+    final isBorrowEdit = effectiveClass == SmsApprovalClassification.borrow;
+    final isDebtEdit = effectiveClass.isDebtClassification;
+    final allowedChoices =
+        SmsApprovalClassification.allowedForDirection(draft.direction);
+
+    final pool = isTransferEdit ? transferableAccounts : spendableAccounts;
+    final catType = isIncomeEdit ? 'income' : 'expense';
     final categoryItems =
         FinanceUiFormatters.buildCategoryDropdownItemsWithPreserved(
       categories,
@@ -1746,23 +1930,34 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
     final hasValidDest =
         destAccounts.any((a) => a.id == working.destinationAccountId);
     final liveState = widget.controller.state;
-    final matchedApprovedInEdit =
-        FinanceReconciliationHelper.findMatchedApprovedTransferCounterpart(
-      draft: draft.copyWith(
-        reviewedPrincipalCents: effPrincipalCents,
-        reviewedFeeCents: feesCents,
-      ),
-      allDrafts: liveState.smsDrafts,
-      accounts: allAccounts,
-      entries: liveState.journalEntries,
-      postings: liveState.postings,
-      selectedAccountId: working.accountId,
-    );
+    final activeParties = liveState.parties
+        .where((p) => !p.isArchived)
+        .toList(growable: false);
+    final hasValidSelectedParty = working.partyId != null &&
+        activeParties.any((p) => p.id == working.partyId);
+    final matchedApprovedInEdit = isDebtEdit
+        ? null
+        : FinanceReconciliationHelper.findMatchedApprovedTransferCounterpart(
+            draft: draft.copyWith(
+              reviewedClassification: effectiveClass,
+              reviewedPrincipalCents: effPrincipalCents,
+              reviewedFeeCents: feesCents,
+            ),
+            allDrafts: liveState.smsDrafts,
+            accounts: allAccounts,
+            entries: liveState.journalEntries,
+            postings: liveState.postings,
+            selectedAccountId: working.accountId,
+          );
 
     final principalText = FinanceUiFormatters.formatEtbCents(effPrincipalCents);
     final feeSuffix = feesCents > 0
         ? ' + ${FinanceUiFormatters.formatEtbCents(feesCents)} fee'
         : '';
+    final parsedDueDate = working.dueDate != null &&
+            working.dueDate!.trim().isNotEmpty
+        ? CalendarDate.tryParse(working.dueDate!.trim())
+        : null;
 
     return Container(
       padding: const EdgeInsets.all(SharedDesignTokens.spacingCompact),
@@ -1789,7 +1984,9 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                       ),
                     ),
                     Text(
-                      'Original bank deduction (SMS): ${FinanceUiFormatters.formatEtbCents(smsOriginalTotalCents)}',
+                      isBorrowEdit
+                          ? 'Original SMS credit: ${FinanceUiFormatters.formatEtbCents(smsOriginalTotalCents)}'
+                          : 'Original bank deduction (SMS): ${FinanceUiFormatters.formatEtbCents(smsOriginalTotalCents)}',
                       style: textTheme.labelSmall?.copyWith(
                         color: semantic.textMuted,
                         fontFeatures: const [FontFeature.tabularFigures()],
@@ -1798,7 +1995,7 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                   ],
                 ),
               ),
-              if (feesCents > 0)
+              if (feesCents > 0 && !isBorrowEdit && !isIncomeEdit)
                 Text(
                   'Total ${FinanceUiFormatters.formatEtbCents(totalReportedCents)}',
                   style: textTheme.bodySmall?.copyWith(
@@ -1810,85 +2007,91 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
           ),
           const Divider(height: SharedDesignTokens.spacingMd),
           Text(
-            'Transaction Type',
+            'Classification',
             style: textTheme.labelMedium?.copyWith(
               color: semantic.textSecondary,
             ),
           ),
           const SizedBox(height: SharedDesignTokens.spacingXs),
-          SegmentedButton<SmsSuggestedTransactionType>(
-            emptySelectionAllowed: true,
-            selected: working.finalType == null ||
-                    working.finalType == SmsSuggestedTransactionType.unknown
-                ? <SmsSuggestedTransactionType>{}
-                : <SmsSuggestedTransactionType>{working.finalType!},
-            segments: const [
-              ButtonSegment<SmsSuggestedTransactionType>(
-                value: SmsSuggestedTransactionType.expense,
-                label: Text('Expense'),
-              ),
-              ButtonSegment<SmsSuggestedTransactionType>(
-                value: SmsSuggestedTransactionType.income,
-                label: Text('Income'),
-              ),
-              ButtonSegment<SmsSuggestedTransactionType>(
-                value: SmsSuggestedTransactionType.transfer,
-                label: Text('Transfer'),
-              ),
+          Wrap(
+            spacing: SharedDesignTokens.spacingXs,
+            runSpacing: SharedDesignTokens.spacingXs,
+            children: [
+              for (final choice in allowedChoices)
+                ChoiceChip(
+                  label: Text(_stage3b4aChoiceLabel(choice)),
+                  selected: effectiveClass == choice,
+                  onSelected: (selected) {
+                    if (!selected) return;
+                    final latest = _workingEdit ?? working;
+                    final nextIsTransfer =
+                        choice == SmsApprovalClassification.transfer;
+                    final nextIsIncome =
+                        choice == SmsApprovalClassification.income;
+                    final nextPool = nextIsTransfer
+                        ? transferableAccounts
+                        : spendableAccounts;
+                    final keptAcc =
+                        nextPool.any((a) => a.id == latest.accountId)
+                            ? latest.accountId
+                            : null;
+                    final nextCatType = nextIsIncome ? 'income' : 'expense';
+                    final nextCatPool = categories
+                        .where((c) => !c.isArchived && c.type == nextCatType)
+                        .toList(growable: false);
+                    final hasKeptCat =
+                        nextCatPool.any((c) => c.id == latest.categoryId);
+                    final fallbackCatId = nextCatPool.isNotEmpty
+                        ? nextCatPool.first.id
+                        : (nextIsIncome ? 'cat-other-inc' : 'cat-other-exp');
+                    final keptCat =
+                        hasKeptCat ? latest.categoryId : fallbackCatId;
+                    final String? nextDest;
+                    if (nextIsTransfer) {
+                      nextDest = _resolveNextTransferDestination(
+                        draft: draft,
+                        nextSourceAccountId: keptAcc,
+                        currentDestinationAccountId:
+                            latest.destinationAccountId,
+                        allAccounts: allAccounts,
+                        transferableAccounts: transferableAccounts,
+                      );
+                    } else {
+                      nextDest = latest.destinationAccountId;
+                    }
+                    setState(() {
+                      _workingEdit = latest.copyWith(
+                        finalClassification: choice,
+                        finalType: choice.baseSuggestedType,
+                        accountId: keptAcc,
+                        clearAccountId: keptAcc == null,
+                        destinationAccountId: nextDest,
+                        clearDestinationAccountId: nextDest == null,
+                        categoryId: keptCat,
+                        feeIncludedInSmsAmount:
+                            choice == SmsApprovalClassification.borrow
+                                ? false
+                                : latest.feeIncludedInSmsAmount,
+                        clearSplitAllocations:
+                            choice != SmsApprovalClassification.expense,
+                      );
+                      _draftErrors.remove(draft.id);
+                    });
+                  },
+                ),
             ],
-            onSelectionChanged: (selection) {
-              if (selection.isEmpty) return;
-              final latest = _workingEdit ?? working;
-              final nextType = selection.first;
-              final isTransfer =
-                  nextType == SmsSuggestedTransactionType.transfer;
-              final isIncome = nextType == SmsSuggestedTransactionType.income;
-              final nextPool =
-                  isTransfer ? transferableAccounts : spendableAccounts;
-              final keptAcc = nextPool.any((a) => a.id == latest.accountId)
-                  ? latest.accountId
-                  : null;
-              final nextCatType = isIncome ? 'income' : 'expense';
-              final nextCatPool = categories
-                  .where((c) => !c.isArchived && c.type == nextCatType)
-                  .toList(growable: false);
-              final hasKeptCat =
-                  nextCatPool.any((c) => c.id == latest.categoryId);
-              final fallbackCatId = nextCatPool.isNotEmpty
-                  ? nextCatPool.first.id
-                  : (isIncome ? 'cat-other-inc' : 'cat-other-exp');
-              final keptCat = hasKeptCat ? latest.categoryId : fallbackCatId;
-              final String? nextDest;
-              if (isTransfer) {
-                nextDest = _resolveNextTransferDestination(
-                  draft: draft,
-                  nextSourceAccountId: keptAcc,
-                  currentDestinationAccountId: latest.destinationAccountId,
-                  allAccounts: allAccounts,
-                  transferableAccounts: transferableAccounts,
-                );
-              } else {
-                nextDest = latest.destinationAccountId;
-              }
-              setState(() {
-                _workingEdit = latest.copyWith(
-                  finalType: nextType,
-                  accountId: keptAcc,
-                  clearAccountId: keptAcc == null,
-                  destinationAccountId: nextDest,
-                  clearDestinationAccountId: nextDest == null,
-                  categoryId: keptCat,
-                );
-              });
-            },
           ),
           const SizedBox(height: SharedDesignTokens.spacingSm),
           DaywellDropdownField<String>(
-            label: working.finalType == SmsSuggestedTransactionType.transfer
+            label: isTransferEdit
                 ? 'From account'
-                : (working.finalType == SmsSuggestedTransactionType.income
+                : isIncomeEdit
                     ? 'Deposit into account'
-                    : 'Paid from account'),
+                    : isBorrowEdit
+                        ? 'Receive borrowed money into'
+                        : isLendEdit
+                            ? 'Lend from account'
+                            : 'Paid from account',
             hintText:
                 pool.isEmpty ? 'No active ETB account' : 'Select account...',
             value: pool.any((a) => a.id == working.accountId)
@@ -1905,7 +2108,8 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
               setState(() {
                 final latest = _workingEdit ?? working;
                 final String? nextDest;
-                if (latest.finalType == SmsSuggestedTransactionType.transfer) {
+                if (latest.effectiveClassification ==
+                    SmsApprovalClassification.transfer) {
                   nextDest = _resolveNextTransferDestination(
                     draft: draft,
                     nextSourceAccountId: val,
@@ -1935,7 +2139,7 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
             },
           ),
           const SizedBox(height: SharedDesignTokens.spacingSm),
-          if (working.finalType == SmsSuggestedTransactionType.transfer) ...[
+          if (isTransferEdit) ...[
             DaywellDropdownField<String>(
               label: 'To account',
               hintText: 'Select destination...',
@@ -1963,6 +2167,114 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
               ),
             ),
             const SizedBox(height: SharedDesignTokens.spacingSm),
+          ] else if (isDebtEdit) ...[
+            DaywellDropdownField<String>(
+              label: isLendEdit
+                  ? 'Person receiving money'
+                  : 'Person or organization lending money',
+              hintText: activeParties.isEmpty
+                  ? 'No people yet — create one'
+                  : (isLendEdit
+                      ? 'Select person...'
+                      : 'Select person or organization...'),
+              value: hasValidSelectedParty ? working.partyId : null,
+              items: [
+                for (final party in activeParties)
+                  DropdownMenuItem(
+                    value: party.id,
+                    child: Text(party.name, overflow: TextOverflow.ellipsis),
+                  ),
+              ],
+              onChanged: (val) => setState(() {
+                final latest = _workingEdit ?? working;
+                _workingEdit = latest.copyWith(
+                  partyId: val,
+                  clearPartyId: val == null || val.trim().isEmpty,
+                );
+                _draftErrors.remove(draft.id);
+              }),
+            ),
+            const SizedBox(height: SharedDesignTokens.spacingXs),
+            Wrap(
+              spacing: SharedDesignTokens.spacingSm,
+              runSpacing: SharedDesignTokens.spacingXs,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                DaywellButton(
+                  label: '+ New person',
+                  variant: DaywellButtonVariant.outlined,
+                  size: DaywellButtonSize.compact,
+                  onPressed: _isBusy
+                      ? null
+                      : () async {
+                          final created =
+                              await PeopleBalancesSheets.showPartyFormSheet(
+                            context,
+                            controller: widget.controller,
+                          );
+                          if (created != null && mounted) {
+                            setState(() {
+                              final latest = _workingEdit ?? working;
+                              _workingEdit = latest.copyWith(
+                                partyId: created.id,
+                              );
+                              _draftErrors.remove(draft.id);
+                            });
+                          }
+                        },
+                ),
+                DaywellButton(
+                  label: parsedDueDate != null
+                      ? 'Due: ${SharedDateFormatter.formatDual(parsedDueDate, useAmharic: false)}'
+                      : 'Set due date',
+                  variant: DaywellButtonVariant.text,
+                  size: DaywellButtonSize.compact,
+                  onPressed: () async {
+                    final latest = _workingEdit ?? working;
+                    final currentDue = latest.dueDate != null
+                        ? CalendarDate.tryParse(latest.dueDate!)
+                        : null;
+                    final picked = await FinanceUiFormatters.pickCalendarDate(
+                      context,
+                      initialDate: currentDue ?? latest.occurrenceDate,
+                    );
+                    if (picked != null && mounted) {
+                      setState(() {
+                        final cur = _workingEdit ?? latest;
+                        _workingEdit = cur.copyWith(
+                          dueDate: picked.toIsoString(),
+                        );
+                      });
+                    }
+                  },
+                ),
+                if (parsedDueDate != null)
+                  DaywellButton(
+                    label: 'Clear due date',
+                    variant: DaywellButtonVariant.text,
+                    size: DaywellButtonSize.compact,
+                    onPressed: () => setState(() {
+                      final cur = _workingEdit ?? working;
+                      _workingEdit = cur.copyWith(clearDueDate: true);
+                    }),
+                  ),
+              ],
+            ),
+            if (!hasValidSelectedParty) ...[
+              const SizedBox(height: SharedDesignTokens.spacingXs),
+              Text(
+                'Explicit selection required — SMS names are never auto-assigned.',
+                style: textTheme.labelSmall?.copyWith(color: semantic.warning),
+              ),
+            ],
+            const SizedBox(height: SharedDesignTokens.spacingXs),
+            DaywellStatusBanner(
+              tone: DaywellStatusTone.info,
+              message: isLendEdit
+                  ? 'Creates a receivable in People & Balances (fees excluded).'
+                  : 'Creates a payable in People & Balances (fees excluded).',
+            ),
+            const SizedBox(height: SharedDesignTokens.spacingSm),
           ] else if (!working.isSplitActive) ...[
             DaywellDropdownField<String>(
               label: 'Category',
@@ -1977,11 +2289,13 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
             ),
             const SizedBox(height: SharedDesignTokens.spacingSm),
           ],
-          if (working.finalType != SmsSuggestedTransactionType.income) ...[
+          if (!isIncomeEdit) ...[
             DaywellTextField(
               key: ValueKey('${draft.id}-fee-$_editSessionNonce'),
               initialValue: working.feeInput,
-              label: 'Transfer / Bank Fee (ETB · your expense)',
+              label: isBorrowEdit
+                  ? 'Your bank fee (ETB · optional, never added to debt)'
+                  : 'Transfer / Bank Fee (ETB · your expense)',
               hintText: '0.00',
               keyboardType:
                   const TextInputType.numberWithOptions(decimal: true),
@@ -2005,37 +2319,50 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
               const SizedBox(height: SharedDesignTokens.spacingXs),
             ],
             if (feesCents > 0) ...[
-              CheckboxListTile(
-                dense: true,
-                contentPadding: EdgeInsets.zero,
-                controlAffinity: ListTileControlAffinity.leading,
-                activeColor: colorScheme.primary,
-                value: working.feeIncludedInSmsAmount,
-                title: Text(
-                  'Fee included in SMS amount (${FinanceUiFormatters.formatEtbCents(smsOriginalTotalCents)})',
-                  style: textTheme.bodySmall?.copyWith(
-                    color: semantic.textSecondary,
+              if (!isBorrowEdit)
+                CheckboxListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  activeColor: colorScheme.primary,
+                  value: working.feeIncludedInSmsAmount,
+                  title: Text(
+                    'Fee included in SMS amount (${FinanceUiFormatters.formatEtbCents(smsOriginalTotalCents)})',
+                    style: textTheme.bodySmall?.copyWith(
+                      color: semantic.textSecondary,
+                    ),
+                  ),
+                  subtitle: Text(
+                    'Always recorded as your personal expense, never added to receivables.',
+                    style: textTheme.labelSmall?.copyWith(
+                      color: semantic.textMuted,
+                    ),
+                  ),
+                  onChanged: (checked) {
+                    setState(() {
+                      final latest = _workingEdit ?? working;
+                      _workingEdit = _syncSplitWithDraftAmounts(
+                        draft,
+                        latest.copyWith(
+                          feeIncludedInSmsAmount: checked ?? false,
+                        ),
+                      );
+                      _draftErrors.remove(draft.id);
+                    });
+                  },
+                )
+              else
+                Padding(
+                  padding: const EdgeInsets.only(
+                    bottom: SharedDesignTokens.spacingXs,
+                  ),
+                  child: Text(
+                    'Recorded strictly as your personal fee ($feeCatName). Never included in borrowed principal.',
+                    style: textTheme.labelSmall?.copyWith(
+                      color: semantic.textSecondary,
+                    ),
                   ),
                 ),
-                subtitle: Text(
-                  'Always recorded as your personal expense, never added to receivables.',
-                  style: textTheme.labelSmall?.copyWith(
-                    color: semantic.textMuted,
-                  ),
-                ),
-                onChanged: (checked) {
-                  setState(() {
-                    final latest = _workingEdit ?? working;
-                    _workingEdit = _syncSplitWithDraftAmounts(
-                      draft,
-                      latest.copyWith(
-                        feeIncludedInSmsAmount: checked ?? false,
-                      ),
-                    );
-                    _draftErrors.remove(draft.id);
-                  });
-                },
-              ),
               const SizedBox(height: SharedDesignTokens.spacingXs),
               DaywellDropdownField<String>(
                 label: 'Fee category',
@@ -2097,7 +2424,7 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
               _workingEdit = latest.copyWith(description: val);
             },
           ),
-          if (working.finalType != SmsSuggestedTransactionType.transfer) ...[
+          if (!isTransferEdit && !isDebtEdit) ...[
             const SizedBox(height: SharedDesignTokens.spacingSm),
             DaywellTextField(
               key: ValueKey('${draft.id}-payee-$_editSessionNonce'),
@@ -2109,9 +2436,7 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
               },
             ),
           ],
-          if (working.finalType != SmsSuggestedTransactionType.income &&
-              feesCents > 0 &&
-              !working.isSplitActive) ...[
+          if (!isIncomeEdit && feesCents > 0 && !working.isSplitActive) ...[
             const SizedBox(height: SharedDesignTokens.spacingSm),
             Container(
               padding: const EdgeInsets.all(SharedDesignTokens.spacingSm),
@@ -2133,26 +2458,31 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                   const SizedBox(height: SharedDesignTokens.spacingXs),
                   _detailRow(
                     context,
-                    working.finalType == SmsSuggestedTransactionType.transfer
+                    isTransferEdit
                         ? 'Transfer amount'
-                        : 'Expense amount',
+                        : isLendEdit
+                            ? 'Debt principal lent (person owes)'
+                            : isBorrowEdit
+                                ? 'Debt principal borrowed (you owe)'
+                                : 'Expense amount',
                     FinanceUiFormatters.formatEtbCents(effPrincipalCents),
                   ),
                   _detailRow(
                     context,
-                    'Transfer fee ($feeCatName)',
+                    'Your bank fee ($feeCatName)',
                     FinanceUiFormatters.formatEtbCents(feesCents),
                   ),
-                  _detailRow(
-                    context,
-                    'Total bank deduction',
-                    FinanceUiFormatters.formatEtbCents(totalReportedCents),
-                  ),
+                  if (!isBorrowEdit)
+                    _detailRow(
+                      context,
+                      'Total bank deduction',
+                      FinanceUiFormatters.formatEtbCents(totalReportedCents),
+                    ),
                 ],
               ),
             ),
           ],
-          if (working.finalType == SmsSuggestedTransactionType.expense)
+          if (effectiveClass == SmsApprovalClassification.expense)
             ...() {
               final activeParties = widget.controller.state.parties
                   .where((p) => !p.isArchived)
@@ -2962,6 +3292,18 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                 onPressed: (_isBusy ||
                         !resolvedAmounts.valid ||
                         matchedApprovedInEdit != null ||
+                        effectiveClass == SmsApprovalClassification.unknown ||
+                        !effectiveClass.isAllowedForDirection(
+                          draft.direction,
+                        ) ||
+                        working.accountId == null ||
+                        working.accountId!.trim().isEmpty ||
+                        (isTransferEdit &&
+                            (working.destinationAccountId == null ||
+                                working.destinationAccountId!.trim().isEmpty ||
+                                working.destinationAccountId ==
+                                    working.accountId)) ||
+                        (isDebtEdit && !hasValidSelectedParty) ||
                         (working.isSplitActive &&
                             !FinanceSmsParsers.validateSmsSplitAllocations(
                               originalCents: totalReportedCents,
@@ -3328,23 +3670,28 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
           commitmentSettlements: liveState.commitmentSettlements,
           smsDrafts: allDrafts,
         );
+    final effectiveClass = values.effectiveClassification;
     final issues = FinanceReconciliationHelper.classifyDraftIssues(
       draft: draft,
       allDrafts: allDrafts,
       selectedType: values.finalType,
+      selectedClassification: effectiveClass,
       selectedAccountId: values.accountId,
       selectedDestinationAccountId: values.destinationAccountId,
+      selectedPartyId: values.partyId,
       accounts: allAccounts,
+      parties: liveState.parties,
       entries: liveState.journalEntries,
       postings: liveState.postings,
     );
     final hasBlockingIssue = !issues.canQuickApprove ||
         issues.isMatchedApprovedTransferCounterpart ||
-        values.finalType == null ||
-        values.finalType == SmsSuggestedTransactionType.unknown ||
+        issues.missingPerson ||
+        effectiveClass == SmsApprovalClassification.unknown ||
+        !effectiveClass.isAllowedForDirection(draft.direction) ||
         values.accountId == null ||
         values.accountId!.trim().isEmpty ||
-        (values.finalType == SmsSuggestedTransactionType.transfer &&
+        (effectiveClass == SmsApprovalClassification.transfer &&
             (values.destinationAccountId == null ||
                 values.destinationAccountId!.trim().isEmpty ||
                 values.destinationAccountId == values.accountId));
@@ -3355,12 +3702,9 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
         ? ('Already recorded', DaywellStatusTone.info)
         : _severityBadgeMeta(issues.severity);
 
-    final typeText = switch (values.finalType) {
-      SmsSuggestedTransactionType.expense => 'Expense',
-      SmsSuggestedTransactionType.income => 'Income',
-      SmsSuggestedTransactionType.transfer => 'Transfer',
-      _ => resolvedVm.typeLabel,
-    };
+    final typeText = effectiveClass != SmsApprovalClassification.unknown
+        ? effectiveClass.label
+        : resolvedVm.typeLabel;
     final accountName =
         _accountNameById(allAccounts, values.accountId, 'Select account');
     final destName = _accountNameById(
@@ -3369,7 +3713,7 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
       'Select destination',
     );
     final accountPathLabel =
-        values.finalType == SmsSuggestedTransactionType.transfer
+        effectiveClass == SmsApprovalClassification.transfer
             ? '$accountName → $destName'
             : accountName;
     final dateText = SharedDateFormatter.formatDual(
@@ -3388,15 +3732,33 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
     final signedAmountText =
         UnifiedTransactionPresenter.formatDraftSignedAmount(resolvedVm);
     final amountColor = _draftAmountColor(semantic, resolvedVm);
+    final isDebtCard = effectiveClass.isDebtClassification;
+    final selectedPartyName = isDebtCard && values.partyId != null
+        ? liveState.parties
+            .where((p) => p.id == values.partyId && !p.isArchived)
+            .firstOrNull
+            ?.name
+        : null;
     final categoryLabel = draft.status != SmsDraftStatus.approved &&
-            values.finalType != SmsSuggestedTransactionType.transfer
+            effectiveClass != SmsApprovalClassification.transfer &&
+            !isDebtCard
         ? _resolveCategoryName(categories, values.categoryId)
         : null;
     final counterpartyLabel = draft.status != SmsDraftStatus.approved &&
+            !isDebtCard &&
             values.payee.trim().isNotEmpty
         ? values.payee.trim()
         : null;
+    final debtContextLabel = isDebtCard
+        ? (selectedPartyName != null
+            ? '${effectiveClass == SmsApprovalClassification.lend ? 'To' : 'From'} $selectedPartyName'
+            : (resolvedVm.reviewedPartyName != null
+                ? '${effectiveClass == SmsApprovalClassification.lend ? 'To' : 'From'} ${resolvedVm.reviewedPartyName}'
+                : 'Select person before approving'))
+        : null;
     final contextParts = <String>[
+      if (debtContextLabel != null) debtContextLabel,
+      if (isDebtCard && values.dueDate != null) 'Due ${values.dueDate}',
       if (categoryLabel != null) categoryLabel,
       if (counterpartyLabel != null && counterpartyLabel != headlineText)
         counterpartyLabel,
@@ -3465,7 +3827,9 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
             ),
             if (feesCents > 0)
               Text(
-                '+ ${FinanceUiFormatters.formatEtbCents(feesCents)} fee · Total ${FinanceUiFormatters.formatEtbCents(totalReportedCents)}',
+                effectiveClass == SmsApprovalClassification.borrow
+                    ? '+ ${FinanceUiFormatters.formatEtbCents(feesCents)} your bank fee'
+                    : '+ ${FinanceUiFormatters.formatEtbCents(feesCents)} fee · Total ${FinanceUiFormatters.formatEtbCents(totalReportedCents)}',
                 style: textTheme.bodySmall?.copyWith(
                   color: semantic.textMuted,
                   fontFeatures: const [FontFeature.tabularFigures()],
@@ -3796,24 +4160,28 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                     commitmentSettlements: liveState.commitmentSettlements,
                     smsDrafts: liveState.smsDrafts,
                   );
+                  final effectiveClass = values.effectiveClassification;
                   final issues = FinanceReconciliationHelper.classifyDraftIssues(
                     draft: draft,
                     allDrafts: liveState.smsDrafts,
                     selectedType: values.finalType,
+                    selectedClassification: effectiveClass,
                     selectedAccountId: values.accountId,
                     selectedDestinationAccountId: values.destinationAccountId,
+                    selectedPartyId: values.partyId,
                     accounts: liveState.accounts,
+                    parties: liveState.parties,
                     entries: liveState.journalEntries,
                     postings: liveState.postings,
                   );
                   final hasBlockingIssue = !issues.canQuickApprove ||
                       issues.isMatchedApprovedTransferCounterpart ||
-                      values.finalType == null ||
-                      values.finalType == SmsSuggestedTransactionType.unknown ||
+                      issues.missingPerson ||
+                      effectiveClass == SmsApprovalClassification.unknown ||
+                      !effectiveClass.isAllowedForDirection(draft.direction) ||
                       values.accountId == null ||
                       values.accountId!.trim().isEmpty ||
-                      (values.finalType ==
-                              SmsSuggestedTransactionType.transfer &&
+                      (effectiveClass == SmsApprovalClassification.transfer &&
                           (values.destinationAccountId == null ||
                               values.destinationAccountId!.trim().isEmpty ||
                               values.destinationAccountId == values.accountId));
@@ -3830,12 +4198,22 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                       : vm.occurrenceDate;
                   final accountLabel = vm.accountsDisplayLabel ??
                       'Unmatched · Select account before approving';
-                  final categoryLabel = vm.categoryName ??
-                      (vm.suggestedType == SmsSuggestedTransactionType.transfer
-                          ? 'Internal transfer'
-                          : 'Not categorized');
-                  final counterpartyLabel =
-                      vm.counterpartyName ?? 'Not specified';
+                  final isDebtVm =
+                      vm.effectiveClassification.isDebtClassification;
+                  final categoryLabel = isDebtVm
+                      ? (vm.effectiveClassification ==
+                              SmsApprovalClassification.lend
+                          ? 'Lend money (Receivable)'
+                          : 'Borrow money (Payable)')
+                      : (vm.categoryName ??
+                          (vm.suggestedType ==
+                                  SmsSuggestedTransactionType.transfer
+                              ? 'Internal transfer'
+                              : 'Not categorized'));
+                  final counterpartyLabel = isDebtVm
+                      ? (vm.reviewedPartyName ??
+                          'Not selected (explicit selection required)')
+                      : (vm.counterpartyName ?? 'Not specified');
                   final draftError = _draftErrors[draft.id];
 
                   return Padding(
@@ -3938,7 +4316,10 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                                 if (vm.feeCents > 0) ...[
                                   const SizedBox(height: 2),
                                   Text(
-                                    '+ ${FinanceUiFormatters.formatEtbCents(vm.feeCents)} fee · Total ${FinanceUiFormatters.formatEtbCents(vm.totalOutflowCents)}',
+                                    vm.effectiveClassification ==
+                                            SmsApprovalClassification.borrow
+                                        ? '+ ${FinanceUiFormatters.formatEtbCents(vm.feeCents)} your bank fee'
+                                        : '+ ${FinanceUiFormatters.formatEtbCents(vm.feeCents)} fee · Total ${FinanceUiFormatters.formatEtbCents(vm.totalOutflowCents)}',
                                     style: textTheme.bodySmall?.copyWith(
                                       color: semantic.textMuted,
                                       fontFeatures: const [
@@ -4013,16 +4394,26 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                                   value: categoryLabel,
                                 ),
                                 FinanceMetricRow(
-                                  label: 'Counterparty / Payee',
+                                  label: isDebtVm
+                                      ? (vm.effectiveClassification ==
+                                              SmsApprovalClassification.lend
+                                          ? 'Person receiving money'
+                                          : 'Borrowed from')
+                                      : 'Counterparty / Payee',
                                   value: counterpartyLabel,
                                 ),
+                                if (vm.reviewedDueDate != null)
+                                  FinanceMetricRow(
+                                    label: 'Due date',
+                                    value: vm.reviewedDueDate!,
+                                  ),
                                 FinanceMetricRow(
                                   label: 'Description',
                                   value: vm.description,
                                 ),
                                 if (vm.feeCents > 0)
                                   FinanceMetricRow(
-                                    label: 'Fee',
+                                    label: isDebtVm ? 'Your bank fee' : 'Fee',
                                     value: vm.feeCategoryName != null
                                         ? '${FinanceUiFormatters.formatEtbCents(vm.feeCents)} (${vm.feeCategoryName})'
                                         : FinanceUiFormatters.formatEtbCents(

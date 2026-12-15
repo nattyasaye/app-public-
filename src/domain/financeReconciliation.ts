@@ -279,6 +279,7 @@ export function buildMatchedPendingTransferPairs(params: {
     string,
     {
       finalType?: FinanceSmsDraft['suggestedType'];
+      finalClassification?: SmsApprovalClassification;
       accountId?: string;
       destinationAccountId?: string;
     }
@@ -288,10 +289,13 @@ export function buildMatchedPendingTransferPairs(params: {
   pairedDraftIds: Set<string>;
 } {
   const { drafts, accounts, editOverrides } = params;
+  const effectiveClassOf = (d: FinanceSmsDraft): SmsApprovalClassification =>
+    editOverrides?.[d.id]?.finalClassification ?? effectiveSmsDraftClassification(d);
   const pendingEligible = drafts.filter(
     (d) =>
       d.status === 'needs_review' &&
       !d.isNonLedgerNotice &&
+      !isSmsDebtClassification(effectiveClassOf(d)) &&
       effectiveDraftPrincipalCents(d) > 0
   );
   const outgoing = pendingEligible.filter((d) => d.direction === 'outgoing');

@@ -48,17 +48,23 @@ import {
   formatVmSignedAmount,
 } from './FinanceTransactionDetailModal';
 import { ComposerKind, FinanceComposerPrefill, formatDualDateLabel } from './financeV7Types';
+import { CalendarDate } from '../../domain/date';
 import {
   addSmsSplitPortion,
+  baseSuggestedTypeForClassification,
   buildConciseDraftHeadline,
   buildDefaultDraftDescription,
   effectiveDraftFeeCents,
   effectiveDraftOutflowCents,
   effectiveDraftPrincipalCents,
+  effectiveSmsDraftClassification,
   ensureDefaultSplitFeeAssignment,
   FinanceSmsDraft,
+  getAllowedSmsClassificationsForDirection,
   getApprovedSmsEntryIds,
   initializeSmsSplitAllocations,
+  isClassificationAllowedForDirection,
+  isSmsDebtClassification,
   parseSmsAmountToCents,
   recalculateSplitPortionsOnAmountEdit,
   removeSmsSplitPortion,
@@ -67,8 +73,11 @@ import {
   resolveFeeIncludedBaseCents,
   resolveReviewedFeeAndPrincipal,
   shouldInitialFeeIncludedInSmsAmount,
+  SMS_APPROVAL_CLASSIFICATION_LABELS,
   SMS_FEE_DEFAULT_CATEGORY_ID,
   SMS_PROVIDER_LABELS,
+  SmsApprovalClassification,
+  SmsApprovedClassification,
   SmsDraftStatus,
   SmsImportBatchSummary,
   SmsProvider,
@@ -77,6 +86,8 @@ import {
   totalDraftFeesCents,
   validateSmsSplitAllocations,
 } from '../../domain/financeSms';
+import { CreatePartyOptions } from './financeV7Types';
+import { PersonFormModal } from './PeopleBalancesModals';
 import {
   buildMatchedPendingTransferPairs,
   classifySmsDraftReviewIssues,
@@ -101,6 +112,16 @@ import {
 
 type DraftFilterTab = 'needs_review' | 'unrecognized' | 'approved' | 'dismissed';
 
+const STAGE3B4A_CHOICE_LABELS: Record<SmsApprovedClassification, string> = {
+  expense: 'Ordinary expense',
+  income: 'Ordinary income',
+  transfer: 'Transfer',
+  lend: 'Lend money',
+  borrow: 'Borrow money',
+  repay_debt: 'Pay back debt',
+  collect_repayment: 'Collect repayment',
+};
+
 interface SplitRowDraft {
   id: string;
   type: SmsSplitAllocationType;
@@ -116,10 +137,13 @@ interface SplitRowDraft {
 
 interface DraftEditState {
   sourceUpdatedAt: string;
+  finalClassification: SmsApprovalClassification;
   finalType: 'expense' | 'income' | 'transfer' | '';
   accountId: string;
   destinationAccountId: string;
   categoryId: string;
+  partyId: string;
+  dueDate: string;
   feeInput: string;
   feeIncludedInSmsAmount: boolean;
   feeCategoryId: string;
@@ -153,7 +177,7 @@ export interface FinanceSmsDraftsModalProps {
   commitmentSettlements?: SharedCommitmentSettlement[];
   simpleTransactions?: SimpleTransaction[];
   onClose: () => void;
-  onCreateParty?: (name: string) => Party;
+  onCreateParty?: (name: string, options?: CreatePartyOptions) => Party;
   onOpenComposer?: (
     kind: ComposerKind,
     correctedFromEntryId?: string,
@@ -196,6 +220,12 @@ export interface FinanceSmsDraftsModalProps {
   onUpdateDraftReview: (payload: {
     draftId: string;
     suggestedType?: 'expense' | 'income' | 'transfer' | 'unknown';
+    reviewedClassification?: SmsApprovalClassification;
+    clearReviewedClassification?: boolean;
+    reviewedPartyId?: string;
+    clearReviewedPartyId?: boolean;
+    reviewedDueDate?: string;
+    clearReviewedDueDate?: boolean;
     suggestedAccountId?: string;
     clearSuggestedAccountId?: boolean;
     suggestedCategoryId?: string;
@@ -221,11 +251,14 @@ export interface FinanceSmsDraftsModalProps {
   onRestoreDraft?: (draftId: string) => { ok: boolean; error?: string };
   onApproveDraft: (payload: {
     draftId: string;
-    finalType: 'expense' | 'income' | 'transfer';
+    finalType?: 'expense' | 'income' | 'transfer';
+    finalClassification?: SmsApprovedClassification;
     accountId: string;
     destinationAccountId?: string;
     categoryId?: string;
     feeCategoryId?: string;
+    partyId?: string;
+    dueDate?: string;
     principalCentsOverride?: number;
     feeCentsOverride?: number;
     splitAllocations?: SmsSplitAllocation[];
@@ -351,6 +384,7 @@ export function FinanceSmsDraftsModal({
   const [workingEdit, setWorkingEdit] = useState<DraftEditState | null>(null);
   const [confirmDuplicateDraftId, setConfirmDuplicateDraftId] = useState<string | null>(null);
   const [newPersonByRowId, setNewPersonByRowId] = useState<Record<string, string>>({});
+  const [personModalOpen, setPersonModalOpen] = useState(false);
   const [inspectEntryId, setInspectEntryId] = useState<string | null>(initialInspectEntryId);
   const [inspectDraftId, setInspectDraftId] = useState<string | null>(initialInspectDraftId);
 
@@ -449,7 +483,11 @@ export function FinanceSmsDraftsModal({
     if (initialDraft) {
       const baseEdit = buildEffectiveDraftValues(initialDraft);
       setEditingDraftId(initialDraft.id);
-      if (initialSplitEnabled && !baseEdit.splitEnabled && baseEdit.finalType === 'expense') {
+      if (
+        initialSplitEnabled &&
+        !baseEdit.splitEnabled &&
+        baseEdit.finalClassification === 'expense'
+      ) {
         const feeRes = resolveEditFeeAndPrincipal(initialDraft, baseEdit);
         const defaultExpCat =
           expenseCategories.find((c) => c.id === baseEdit.categoryId)?.id ||
@@ -528,16 +566,25 @@ export function FinanceSmsDraftsModal({
   }, [isOpen, inspectEntryId, inspectDraftId, onClose]);
 
   const buildEffectiveDraftValues = (draft: FinanceSmsDraft): DraftEditState => {
+    const rawClassification = effectiveSmsDraftClassification(draft);
+    const finalClassification: SmsApprovalClassification =
+      rawClassification !== 'unknown' &&
+      isClassificationAllowedForDirection(rawClassification, draft.direction)
+        ? rawClassification
+        : draft.suggestedType === 'expense' ||
+            draft.suggestedType === 'income' ||
+            draft.suggestedType === 'transfer'
+          ? draft.suggestedType
+          : 'unknown';
+    const mappedType = baseSuggestedTypeForClassification(finalClassification);
     const finalType: DraftEditState['finalType'] =
-      draft.suggestedType === 'expense' ||
-      draft.suggestedType === 'income' ||
-      draft.suggestedType === 'transfer'
-        ? draft.suggestedType
-        : '';
-    const accountPool = finalType === 'transfer' ? transferableAccounts : spendableAccounts;
+      mappedType === 'unknown' ? '' : mappedType;
+
+    const accountPool =
+      finalClassification === 'transfer' ? transferableAccounts : spendableAccounts;
     const validAccountId = resolveSafeDraftAccountSelection(draft, accountPool);
     const validDestId =
-      finalType === 'transfer'
+      finalClassification === 'transfer'
         ? resolveSafeTransferDestinationSelection({
             draft,
             sourceAccountId: validAccountId,
@@ -559,13 +606,20 @@ export function FinanceSmsDraftsModal({
         ? draft.reviewedFeeCategoryId
         : SMS_FEE_DEFAULT_CATEGORY_ID;
 
+    const validPartyId =
+      draft.reviewedPartyId && activeParties.some((p) => p.id === draft.reviewedPartyId)
+        ? draft.reviewedPartyId
+        : '';
+    const validDueDate = draft.reviewedDueDate?.trim() || '';
+
     const effectiveFee = effectiveDraftFeeCents(draft);
-    const feeIncludedInSmsAmount = shouldInitialFeeIncludedInSmsAmount(draft);
+    const feeIncludedInSmsAmount =
+      finalClassification === 'borrow' ? false : shouldInitialFeeIncludedInSmsAmount(draft);
     const defaultOccDate =
       draft.reviewedOccurrenceDate?.trim() || resolveDefaultDraftOccurrenceDate(draft);
 
     const savedSplits =
-      finalType === 'expense' &&
+      finalClassification === 'expense' &&
       draft.reviewedSplitAllocations &&
       draft.reviewedSplitAllocations.length > 0
         ? ensureDefaultSplitFeeAssignment(draft.reviewedSplitAllocations, effectiveFee)
@@ -580,10 +634,13 @@ export function FinanceSmsDraftsModal({
 
     return {
       sourceUpdatedAt: draft.updatedAt,
+      finalClassification,
       finalType,
       accountId: validAccountId,
       destinationAccountId: validDestId,
       categoryId: validCatId,
+      partyId: validPartyId,
+      dueDate: validDueDate,
       feeInput: effectiveFee > 0 ? (effectiveFee / 100).toFixed(2) : '',
       feeIncludedInSmsAmount,
       feeCategoryId: validFeeCatId,
@@ -624,7 +681,7 @@ export function FinanceSmsDraftsModal({
     feeCents: number;
     totalOutflowCents: number;
   } => {
-    if (state.finalType === 'income') {
+    if (state.finalClassification === 'income') {
       const p = effectiveDraftPrincipalCents(draft);
       return {
         valid: p > 0,
@@ -642,6 +699,15 @@ export function FinanceSmsDraftsModal({
         principalCents: draft.principalCents,
         feeCents: 0,
         totalOutflowCents: draft.principalCents,
+      };
+    }
+    if (state.finalClassification === 'borrow') {
+      const p = effectiveDraftPrincipalCents(draft);
+      return {
+        valid: p > 0,
+        principalCents: p,
+        feeCents: parsedFee,
+        totalOutflowCents: p,
       };
     }
     return resolveReviewedFeeAndPrincipal({
@@ -721,7 +787,11 @@ export function FinanceSmsDraftsModal({
     if (editingDraftId === draft.id) {
       if (workingEdit) return workingEdit;
       const baseEdit = buildEffectiveDraftValues(draft);
-      if (initialSplitEnabled && !baseEdit.splitEnabled && baseEdit.finalType === 'expense') {
+      if (
+        initialSplitEnabled &&
+        !baseEdit.splitEnabled &&
+        baseEdit.finalClassification === 'expense'
+      ) {
         const feeRes = resolveEditFeeAndPrincipal(draft, baseEdit);
         const defaultExpCat =
           expenseCategories.find((c) => c.id === baseEdit.categoryId)?.id ||
@@ -779,6 +849,7 @@ export function FinanceSmsDraftsModal({
       string,
       {
         finalType?: FinanceSmsDraft['suggestedType'];
+        finalClassification?: SmsApprovalClassification;
         accountId?: string;
         destinationAccountId?: string;
       }
@@ -786,6 +857,7 @@ export function FinanceSmsDraftsModal({
     if (editingDraftId && workingEdit) {
       pairOverrides[editingDraftId] = {
         finalType: workingEdit.finalType || 'unknown',
+        finalClassification: workingEdit.finalClassification,
         accountId: workingEdit.accountId,
         destinationAccountId: workingEdit.destinationAccountId,
       };
@@ -815,11 +887,14 @@ export function FinanceSmsDraftsModal({
         draft: d,
         allDrafts: drafts,
         selectedType: vals.finalType || 'unknown',
+        selectedClassification: vals.finalClassification,
         selectedAccountId: vals.accountId,
         selectedDestinationAccountId: vals.destinationAccountId,
+        selectedPartyId: vals.partyId,
         accounts,
         entries,
         postings,
+        parties,
       });
       if (
         issue.severity === 'action_required' ||
@@ -843,7 +918,7 @@ export function FinanceSmsDraftsModal({
           : drafts.filter((d) => d.status === filterTab),
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [drafts, accounts, categories, entries, postings, filterTab, editingDraftId, workingEdit]);
+  }, [drafts, accounts, categories, parties, entries, postings, filterTab, editingDraftId, workingEdit]);
 
   const draftVmById = useMemo(() => {
     const presented = presentSmsDrafts({
@@ -934,23 +1009,36 @@ export function FinanceSmsDraftsModal({
     if (!feeRes.valid) {
       return { ok: false, error: feeRes.error || 'Enter a valid transfer fee.' };
     }
+    const isDebt = isSmsDebtClassification(state.finalClassification);
+    const baseType = baseSuggestedTypeForClassification(state.finalClassification);
     const parsedFees = totalDraftFeesCents(draft);
+    const allowFee = state.finalClassification !== 'income';
     const shouldSaveFeeOverride =
-      state.finalType !== 'income' &&
-      (feeRes.feeCents !== parsedFees || draft.hasAmountMismatch);
+      allowFee && (feeRes.feeCents !== parsedFees || draft.hasAmountMismatch);
     const shouldSavePrincipalOverride =
-      state.finalType !== 'income' && feeRes.principalCents !== draft.principalCents;
+      state.finalClassification !== 'income' &&
+      state.finalClassification !== 'borrow' &&
+      feeRes.principalCents !== draft.principalCents;
 
     return onUpdateDraftReview({
       draftId: draft.id,
-      suggestedType: state.finalType || 'unknown',
+      suggestedType: baseType,
+      ...(state.finalClassification !== 'unknown'
+        ? { reviewedClassification: state.finalClassification }
+        : { clearReviewedClassification: true }),
+      ...(isDebt && state.partyId.trim()
+        ? { reviewedPartyId: state.partyId.trim() }
+        : { clearReviewedPartyId: true }),
+      ...(isDebt && state.dueDate.trim()
+        ? { reviewedDueDate: state.dueDate.trim() }
+        : { clearReviewedDueDate: true }),
       ...(state.accountId
         ? { suggestedAccountId: state.accountId }
         : { clearSuggestedAccountId: true }),
-      ...(state.finalType !== 'transfer' && state.categoryId
+      ...(state.finalClassification !== 'transfer' && !isDebt && state.categoryId
         ? { suggestedCategoryId: state.categoryId }
-        : state.finalType === 'transfer'
-          ? {}
+        : state.finalClassification === 'transfer' || isDebt
+          ? { clearSuggestedCategoryId: true }
           : { clearSuggestedCategoryId: true }),
       ...(shouldSavePrincipalOverride
         ? { reviewedPrincipalCents: feeRes.principalCents }
@@ -958,20 +1046,22 @@ export function FinanceSmsDraftsModal({
       ...(shouldSaveFeeOverride
         ? { reviewedFeeCents: feeRes.feeCents }
         : { clearReviewedFeeCents: true }),
-      ...(state.destinationAccountId
+      ...(state.finalClassification === 'transfer' && state.destinationAccountId
         ? { reviewedDestinationAccountId: state.destinationAccountId }
         : { clearReviewedDestinationAccountId: true }),
-      ...(state.finalType !== 'income' && feeRes.feeCents > 0 && state.feeCategoryId
+      ...(allowFee && feeRes.feeCents > 0 && state.feeCategoryId
         ? { reviewedFeeCategoryId: state.feeCategoryId }
         : { clearReviewedFeeCategoryId: true }),
       reviewedOccurrenceDate: state.occurrenceDate.trim() || resolveDefaultDraftOccurrenceDate(draft),
       reviewedDescription: state.description.trim() || buildDefaultDraftDescription(draft),
-      ...(state.finalType !== 'transfer'
+      ...(state.finalClassification !== 'transfer' && !isDebt
         ? state.payee.trim()
           ? { reviewedPayee: state.payee.trim() }
           : { clearReviewedPayee: true }
-        : {}),
-      ...(state.finalType === 'expense' && state.splitEnabled && state.splitRows.length > 0
+        : { clearReviewedPayee: true }),
+      ...(state.finalClassification === 'expense' &&
+      state.splitEnabled &&
+      state.splitRows.length > 0
         ? { reviewedSplitAllocations: splitRowsToAllocations(state.splitRows) }
         : { clearReviewedSplitAllocations: true }),
     });
@@ -985,10 +1075,14 @@ export function FinanceSmsDraftsModal({
       saveEditsFirst?: boolean;
     }
   ) => {
-    if (!values.finalType) {
+    const classification = values.finalClassification;
+    if (
+      classification === 'unknown' ||
+      !isClassificationAllowedForDirection(classification, draft.direction)
+    ) {
       setErrorByDraftId((prev) => ({
         ...prev,
-        [draft.id]: 'Choose Expense, Income, or Transfer before approving.',
+        [draft.id]: 'Choose a valid classification for this SMS direction before approving.',
       }));
       return;
     }
@@ -1000,7 +1094,7 @@ export function FinanceSmsDraftsModal({
       return;
     }
     if (
-      values.finalType === 'transfer' &&
+      classification === 'transfer' &&
       (!values.destinationAccountId || values.destinationAccountId === values.accountId)
     ) {
       setErrorByDraftId((prev) => ({
@@ -1008,6 +1102,28 @@ export function FinanceSmsDraftsModal({
         [draft.id]: 'Select a different destination account for this transfer.',
       }));
       return;
+    }
+
+    const isDebt = classification === 'lend' || classification === 'borrow';
+    if (isDebt) {
+      const cleanPartyId = values.partyId.trim();
+      if (!cleanPartyId || !activeParties.some((p) => p.id === cleanPartyId)) {
+        setErrorByDraftId((prev) => ({
+          ...prev,
+          [draft.id]:
+            classification === 'lend'
+              ? 'Select an active person before approving this lending SMS.'
+              : 'Select an active person or organization before approving this borrowing SMS.',
+        }));
+        return;
+      }
+      if (values.dueDate.trim() && !CalendarDate.tryParse(values.dueDate.trim())) {
+        setErrorByDraftId((prev) => ({
+          ...prev,
+          [draft.id]: 'Enter a valid due date (YYYY-MM-DD).',
+        }));
+        return;
+      }
     }
 
     const feeRes = resolveEditFeeAndPrincipal(draft, values);
@@ -1019,27 +1135,30 @@ export function FinanceSmsDraftsModal({
       return;
     }
 
-    const effectiveDraftForMatch: FinanceSmsDraft = {
-      ...draft,
-      reviewedPrincipalCents: feeRes.principalCents,
-      reviewedFeeCents: feeRes.feeCents,
-    };
+    if (!isDebt) {
+      const effectiveDraftForMatch: FinanceSmsDraft = {
+        ...draft,
+        reviewedClassification: classification,
+        reviewedPrincipalCents: feeRes.principalCents,
+        reviewedFeeCents: feeRes.feeCents,
+      };
 
-    const matchedApproved = findMatchedApprovedTransferCounterpart({
-      draft: effectiveDraftForMatch,
-      allDrafts: drafts,
-      accounts,
-      entries,
-      postings,
-      selectedAccountId: values.accountId,
-    });
-    if (matchedApproved) {
-      const otherLabel = SMS_PROVIDER_LABELS[matchedApproved.approvedDraft.provider];
-      setErrorByDraftId((prev) => ({
-        ...prev,
-        [draft.id]: `Already recorded by approved ${otherLabel} transfer (${matchedApproved.approvedEntryId}). Ignore this alert instead of creating a duplicate.`,
-      }));
-      return;
+      const matchedApproved = findMatchedApprovedTransferCounterpart({
+        draft: effectiveDraftForMatch,
+        allDrafts: drafts,
+        accounts,
+        entries,
+        postings,
+        selectedAccountId: values.accountId,
+      });
+      if (matchedApproved) {
+        const otherLabel = SMS_PROVIDER_LABELS[matchedApproved.approvedDraft.provider];
+        setErrorByDraftId((prev) => ({
+          ...prev,
+          [draft.id]: `Already recorded by approved ${otherLabel} transfer (${matchedApproved.approvedEntryId}). Ignore this alert instead of creating a duplicate.`,
+        }));
+        return;
+      }
     }
 
     if (options?.saveEditsFirst) {
@@ -1054,7 +1173,7 @@ export function FinanceSmsDraftsModal({
     }
 
     const isSplitApproval =
-      values.finalType === 'expense' && values.splitEnabled && values.splitRows.length > 0;
+      classification === 'expense' && values.splitEnabled && values.splitRows.length > 0;
     const splitAllocations = isSplitApproval
       ? ensureDefaultSplitFeeAssignment(splitRowsToAllocations(values.splitRows), feeRes.feeCents)
       : undefined;
@@ -1077,20 +1196,29 @@ export function FinanceSmsDraftsModal({
       }
     }
 
+    const baseType = baseSuggestedTypeForClassification(classification);
+    const approvedClass = classification as SmsApprovedClassification;
     const res = onApproveDraft({
       draftId: draft.id,
-      finalType: values.finalType,
+      finalType: baseType === 'unknown' ? undefined : baseType,
+      finalClassification: approvedClass,
       accountId: values.accountId,
       destinationAccountId:
-        values.finalType === 'transfer' ? values.destinationAccountId : undefined,
-      categoryId: values.finalType === 'transfer' ? undefined : values.categoryId,
+        classification === 'transfer' ? values.destinationAccountId : undefined,
+      categoryId:
+        classification === 'transfer' || isDebt ? undefined : values.categoryId,
       feeCategoryId: feeRes.feeCents > 0 ? values.feeCategoryId : undefined,
+      partyId: isDebt ? values.partyId.trim() : undefined,
+      dueDate: isDebt && values.dueDate.trim() ? values.dueDate.trim() : undefined,
       principalCentsOverride: feeRes.principalCents,
       feeCentsOverride: feeRes.feeCents,
       splitAllocations,
       occurrenceDate: values.occurrenceDate.trim() || resolveDefaultDraftOccurrenceDate(draft),
       description: values.description.trim() || buildDefaultDraftDescription(draft),
-      payee: values.finalType !== 'transfer' ? values.payee.trim() || undefined : undefined,
+      payee:
+        classification !== 'transfer' && !isDebt
+          ? values.payee.trim() || undefined
+          : undefined,
     });
     if (!res.ok) {
       setErrorByDraftId((prev) => ({
@@ -1107,12 +1235,7 @@ export function FinanceSmsDraftsModal({
     }
 
     const providerLabel = SMS_PROVIDER_LABELS[draft.provider];
-    const typeText =
-      values.finalType === 'transfer'
-        ? 'Transfer'
-        : values.finalType === 'income'
-          ? 'Income'
-          : 'Expense';
+    const typeText = SMS_APPROVAL_CLASSIFICATION_LABELS[classification];
     if (options?.counterpart) {
       const otherLabel = SMS_PROVIDER_LABELS[options.counterpart.provider];
       setActionBanner({
@@ -1256,13 +1379,17 @@ export function FinanceSmsDraftsModal({
       feeCategoryOptions.find((c) => c.id === workingEdit.feeCategoryId)?.name ||
       'Financial Fees';
     const accountPool =
-      workingEdit.finalType === 'transfer' ? transferableAccounts : spendableAccounts;
-    const catPool = workingEdit.finalType === 'income' ? incomeCategories : expenseCategories;
-    const typeChoices: Array<{ id: 'expense' | 'income' | 'transfer'; label: string }> = [
-      { id: 'expense', label: 'Expense' },
-      { id: 'income', label: 'Income' },
-      { id: 'transfer', label: 'Transfer' },
-    ];
+      workingEdit.finalClassification === 'transfer' ? transferableAccounts : spendableAccounts;
+    const catPool =
+      workingEdit.finalClassification === 'income' ? incomeCategories : expenseCategories;
+    const isDebtEdit =
+      workingEdit.finalClassification === 'lend' ||
+      workingEdit.finalClassification === 'borrow';
+    const allowedClassifications = getAllowedSmsClassificationsForDirection(draft.direction);
+    const typeChoices = allowedClassifications.map((id) => ({
+      id,
+      label: STAGE3B4A_CHOICE_LABELS[id] || SMS_APPROVAL_CLASSIFICATION_LABELS[id],
+    }));
 
     const fromName = workingEdit.accountId
       ? accountNameById.get(workingEdit.accountId) || 'Source account'
@@ -1270,65 +1397,84 @@ export function FinanceSmsDraftsModal({
     const toName = workingEdit.destinationAccountId
       ? accountNameById.get(workingEdit.destinationAccountId) || 'Destination account'
       : 'Destination account';
-    const matchedApprovedInEdit = findMatchedApprovedTransferCounterpart({
-      draft: {
-        ...draft,
-        reviewedPrincipalCents: effectivePrincipal,
-        reviewedFeeCents: feesCents,
-      },
-      allDrafts: drafts,
-      accounts,
-      entries,
-      postings,
-      selectedAccountId: workingEdit.accountId,
-    });
+    const matchedApprovedInEdit = isDebtEdit
+      ? null
+      : findMatchedApprovedTransferCounterpart({
+          draft: {
+            ...draft,
+            reviewedClassification: workingEdit.finalClassification,
+            reviewedPrincipalCents: effectivePrincipal,
+            reviewedFeeCents: feesCents,
+          },
+          allDrafts: drafts,
+          accounts,
+          entries,
+          postings,
+          selectedAccountId: workingEdit.accountId,
+        });
+    const validSelectedParty = Boolean(
+      workingEdit.partyId && activeParties.some((p) => p.id === workingEdit.partyId)
+    );
 
     return (
       <div className="space-y-3 p-3.5 rounded-[var(--dw-radius-md)] bg-[var(--dw-surface-subtle)] border border-[var(--dw-border)]">
         {/* Summary Bar */}
         <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--dw-divider)] text-xs">
           <span className="font-semibold text-[var(--dw-text-primary)]">
-            {workingEdit.finalType === 'income' ? 'Amount ' : 'Principal '}
+            {workingEdit.finalClassification === 'income'
+              ? 'Amount '
+              : workingEdit.finalClassification === 'lend'
+                ? 'Principal lent '
+                : workingEdit.finalClassification === 'borrow'
+                  ? 'Principal borrowed '
+                  : 'Principal '}
             {formatBirr(effectivePrincipal)}
-            {workingEdit.finalType !== 'income' &&
+            {workingEdit.finalClassification !== 'income' &&
               feesCents > 0 &&
               ` + ${formatBirr(feesCents)} fee`}
           </span>
-          {workingEdit.finalType !== 'income' && (
+          {workingEdit.finalClassification === 'borrow' ? (
+            <span className="font-mono tabular-nums text-[var(--dw-text-secondary)]">
+              Debt excludes bank fee
+            </span>
+          ) : workingEdit.finalClassification !== 'income' ? (
             <span className="font-mono tabular-nums text-[var(--dw-text-secondary)]">
               Bank deduction {formatBirr(totalOutflowCents)}
             </span>
-          )}
+          ) : null}
         </div>
 
-        {/* 1-Tap Type Segmented Switcher */}
+        {/* Direction-Scoped Classification Switcher */}
         <div className="space-y-1.5">
           <span className="block text-[11px] font-semibold text-[var(--dw-text-muted)]">
-            Transaction Type
+            Classification
           </span>
-          <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="Transaction Type">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5" role="group" aria-label="Classification">
             {typeChoices.map((choice) => {
-              const selected = workingEdit.finalType === choice.id;
+              const selected = workingEdit.finalClassification === choice.id;
               return (
                 <button
                   key={choice.id}
                   type="button"
                   aria-pressed={selected}
                   onClick={() => {
-                    const nextType = choice.id;
+                    const nextClass = choice.id;
+                    const nextMappedType = baseSuggestedTypeForClassification(nextClass);
+                    const nextFinalType: DraftEditState['finalType'] =
+                      nextMappedType === 'unknown' ? '' : nextMappedType;
                     const nextPool =
-                      nextType === 'transfer' ? transferableAccounts : spendableAccounts;
+                      nextClass === 'transfer' ? transferableAccounts : spendableAccounts;
                     const keptAccountId = nextPool.some((a) => a.id === workingEdit.accountId)
                       ? workingEdit.accountId
                       : '';
                     const nextCats =
-                      nextType === 'income' ? incomeCategories : expenseCategories;
+                      nextClass === 'income' ? incomeCategories : expenseCategories;
                     const keptCategoryId = nextCats.some((c) => c.id === workingEdit.categoryId)
                       ? workingEdit.categoryId
                       : nextCats[0]?.id ||
-                        (nextType === 'income' ? 'cat-other-inc' : 'cat-other-exp');
+                        (nextClass === 'income' ? 'cat-other-inc' : 'cat-other-exp');
                     const nextDestId =
-                      nextType === 'transfer'
+                      nextClass === 'transfer'
                         ? resolveTransferDestinationOnSourceChange({
                             draft,
                             nextSourceAccountId: keptAccountId,
@@ -1339,10 +1485,15 @@ export function FinanceSmsDraftsModal({
                         : workingEdit.destinationAccountId;
                     setWorkingEdit({
                       ...workingEdit,
-                      finalType: nextType,
+                      finalClassification: nextClass,
+                      finalType: nextFinalType,
                       accountId: keptAccountId,
                       destinationAccountId: nextDestId,
                       categoryId: keptCategoryId,
+                      splitEnabled:
+                        nextClass === 'expense' ? workingEdit.splitEnabled : false,
+                      feeIncludedInSmsAmount:
+                        nextClass === 'borrow' ? false : workingEdit.feeIncludedInSmsAmount,
                     });
                   }}
                   className={`min-h-[44px] px-3 py-2 rounded-[var(--dw-radius-sm)] text-xs font-semibold border transition-colors cursor-pointer ${
@@ -1358,18 +1509,22 @@ export function FinanceSmsDraftsModal({
           </div>
         </div>
 
-        {/* Relevant Account / Category Fields */}
+        {/* Relevant Account / Category / Person Fields */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
           <div>
             <label
               htmlFor={`sms-acc-${draft.id}`}
               className="block text-[11px] font-medium text-[var(--dw-text-muted)] mb-1"
             >
-              {workingEdit.finalType === 'transfer'
+              {workingEdit.finalClassification === 'transfer'
                 ? 'From account'
-                : workingEdit.finalType === 'income'
+                : workingEdit.finalClassification === 'income'
                   ? 'Deposit into account'
-                  : 'Paid from account'}
+                  : workingEdit.finalClassification === 'borrow'
+                    ? 'Receive borrowed money into'
+                    : workingEdit.finalClassification === 'lend'
+                      ? 'Lend from account'
+                      : 'Paid from account'}
             </label>
             <select
               id={`sms-acc-${draft.id}`}
@@ -1377,7 +1532,7 @@ export function FinanceSmsDraftsModal({
               onChange={(e) => {
                 const nextAccId = e.target.value;
                 const nextDestId =
-                  workingEdit.finalType === 'transfer'
+                  workingEdit.finalClassification === 'transfer'
                     ? resolveTransferDestinationOnSourceChange({
                         draft,
                         nextSourceAccountId: nextAccId,
@@ -1411,7 +1566,7 @@ export function FinanceSmsDraftsModal({
             </select>
           </div>
 
-          {workingEdit.finalType === 'transfer' ? (
+          {workingEdit.finalClassification === 'transfer' ? (
             <div>
               <label
                 htmlFor={`sms-dest-${draft.id}`}
@@ -1440,7 +1595,58 @@ export function FinanceSmsDraftsModal({
                   ))}
               </select>
             </div>
-          ) : workingEdit.finalType === 'expense' && workingEdit.splitEnabled ? (
+          ) : isDebtEdit ? (
+            <div>
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <label
+                  htmlFor={`sms-party-${draft.id}`}
+                  className="block text-[11px] font-medium text-[var(--dw-text-muted)]"
+                >
+                  {workingEdit.finalClassification === 'lend'
+                    ? 'Person receiving money'
+                    : 'Person or organization lending money'}
+                </label>
+                {onCreateParty && (
+                  <button
+                    type="button"
+                    onClick={() => setPersonModalOpen(true)}
+                    className="text-[11px] font-semibold text-[var(--dw-primary)] hover:underline cursor-pointer"
+                  >
+                    + New person
+                  </button>
+                )}
+              </div>
+              <select
+                id={`sms-party-${draft.id}`}
+                value={workingEdit.partyId}
+                onChange={(e) =>
+                  setWorkingEdit({
+                    ...workingEdit,
+                    partyId: e.target.value,
+                  })
+                }
+                className="w-full min-h-[44px] px-2.5 py-2 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-card)] text-[var(--dw-text-primary)]"
+              >
+                <option value="">
+                  {activeParties.length === 0
+                    ? 'No people yet — create one'
+                    : workingEdit.finalClassification === 'lend'
+                      ? 'Select person...'
+                      : 'Select person or organization...'}
+                </option>
+                {activeParties.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+              {!validSelectedParty && (
+                <p className="mt-1 text-[11px] text-[var(--dw-warning)]">
+                  Explicit selection required — SMS names are never auto-assigned.
+                </p>
+              )}
+            </div>
+          ) : workingEdit.finalClassification === 'expense' && workingEdit.splitEnabled ? (
             <div className="flex items-end">
               <div className="w-full min-h-[44px] px-2.5 py-2 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-surface-muted)] text-[11px] text-[var(--dw-text-secondary)] flex items-center">
                 Categories set per portion below
@@ -1475,7 +1681,37 @@ export function FinanceSmsDraftsModal({
           )}
         </div>
 
-        {workingEdit.finalType === 'transfer' && (
+        {isDebtEdit && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs items-end">
+            <div>
+              <label
+                htmlFor={`sms-due-${draft.id}`}
+                className="block text-[11px] font-medium text-[var(--dw-text-muted)] mb-1"
+              >
+                Due date (optional)
+              </label>
+              <input
+                id={`sms-due-${draft.id}`}
+                type="date"
+                value={workingEdit.dueDate}
+                onChange={(e) =>
+                  setWorkingEdit({
+                    ...workingEdit,
+                    dueDate: e.target.value,
+                  })
+                }
+                className="w-full min-h-[44px] px-2.5 py-2 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-card)] text-[var(--dw-text-primary)]"
+              />
+            </div>
+            <div className="min-h-[44px] px-2.5 py-2 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-card)] text-[11px] text-[var(--dw-text-secondary)] flex items-center">
+              {workingEdit.finalClassification === 'lend'
+                ? 'Creates a receivable in People & Balances (fees excluded).'
+                : 'Creates a payable in People & Balances (fees excluded).'}
+            </div>
+          </div>
+        )}
+
+        {workingEdit.finalClassification === 'transfer' && (
           <div className="text-[11px] text-[var(--dw-text-secondary)]">
             Money moves out of <span className="font-semibold text-[var(--dw-text-primary)]">{fromName}</span> and into{' '}
             <span className="font-semibold text-[var(--dw-text-primary)]">{toName}</span>.
@@ -1504,13 +1740,15 @@ export function FinanceSmsDraftsModal({
             />
           </div>
 
-          {workingEdit.finalType !== 'income' && (
+          {workingEdit.finalClassification !== 'income' && (
             <div>
               <label
                 htmlFor={`sms-fee-${draft.id}`}
                 className="block text-[11px] font-medium text-[var(--dw-text-muted)] mb-1"
               >
-                Transfer / Bank Fee (ETB · your expense)
+                {workingEdit.finalClassification === 'borrow'
+                  ? 'Your bank fee (ETB · optional, never added to debt)'
+                  : 'Transfer / Bank Fee (ETB · your expense)'}
               </label>
               <input
                 id={`sms-fee-${draft.id}`}
@@ -1531,7 +1769,7 @@ export function FinanceSmsDraftsModal({
             </div>
           )}
 
-          {workingEdit.finalType !== 'income' && feesCents > 0 && (
+          {workingEdit.finalClassification !== 'income' && feesCents > 0 && (
             <div className="sm:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-center">
               <div>
                 <label
@@ -1559,24 +1797,30 @@ export function FinanceSmsDraftsModal({
                 </select>
               </div>
 
-              <label className="flex items-start gap-2 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-card)] px-2.5 py-2 cursor-pointer text-[11px] text-[var(--dw-text-secondary)]">
-                <input
-                  type="checkbox"
-                  checked={workingEdit.feeIncludedInSmsAmount}
-                  onChange={(e) =>
-                    setWorkingEdit(
-                      syncSplitRowsWithDraftAmounts(draft, {
-                        ...workingEdit,
-                        feeIncludedInSmsAmount: e.target.checked,
-                      })
-                    )
-                  }
-                  className="mt-0.5"
-                />
-                <span>
-                  Fee included in SMS amount ({formatBirr(smsOriginalTotalCents)})
-                </span>
-              </label>
+              {workingEdit.finalClassification !== 'borrow' ? (
+                <label className="flex items-start gap-2 rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-card)] px-2.5 py-2 cursor-pointer text-[11px] text-[var(--dw-text-secondary)]">
+                  <input
+                    type="checkbox"
+                    checked={workingEdit.feeIncludedInSmsAmount}
+                    onChange={(e) =>
+                      setWorkingEdit(
+                        syncSplitRowsWithDraftAmounts(draft, {
+                          ...workingEdit,
+                          feeIncludedInSmsAmount: e.target.checked,
+                        })
+                      )
+                    }
+                    className="mt-0.5"
+                  />
+                  <span>
+                    Fee included in SMS amount ({formatBirr(smsOriginalTotalCents)})
+                  </span>
+                </label>
+              ) : (
+                <div className="rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-card)] px-2.5 py-2 text-[11px] text-[var(--dw-text-secondary)]">
+                  Recorded strictly as your personal fee ({feeCatName}). Never included in borrowed principal.
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -1588,7 +1832,13 @@ export function FinanceSmsDraftsModal({
         )}
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
-          <div className={workingEdit.finalType === 'transfer' ? 'sm:col-span-2' : ''}>
+          <div
+            className={
+              workingEdit.finalClassification === 'transfer' || isDebtEdit
+                ? 'sm:col-span-2'
+                : ''
+            }
+          >
             <label
               htmlFor={`sms-desc-${draft.id}`}
               className="block text-[11px] font-medium text-[var(--dw-text-muted)] mb-1"
@@ -1609,7 +1859,7 @@ export function FinanceSmsDraftsModal({
             />
           </div>
 
-          {workingEdit.finalType !== 'transfer' && (
+          {workingEdit.finalClassification !== 'transfer' && !isDebtEdit && (
             <div>
               <label
                 htmlFor={`sms-payee-${draft.id}`}
@@ -1634,34 +1884,46 @@ export function FinanceSmsDraftsModal({
           )}
         </div>
 
-        {workingEdit.finalType !== 'income' && feesCents > 0 && !workingEdit.splitEnabled && (
-          <div className="rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-card)] p-2.5 space-y-1 text-[11px]">
-            <div className="font-semibold text-[var(--dw-text-primary)]">
-              Accounting preview
+        {workingEdit.finalClassification !== 'income' &&
+          feesCents > 0 &&
+          !workingEdit.splitEnabled && (
+            <div className="rounded-[var(--dw-radius-sm)] border border-[var(--dw-border)] bg-[var(--dw-card)] p-2.5 space-y-1 text-[11px]">
+              <div className="font-semibold text-[var(--dw-text-primary)]">
+                Accounting preview
+              </div>
+              <div className="flex justify-between text-[var(--dw-text-secondary)]">
+                <span>
+                  {workingEdit.finalClassification === 'transfer'
+                    ? 'Transfer amount'
+                    : workingEdit.finalClassification === 'lend'
+                      ? 'Debt principal lent (person owes)'
+                      : workingEdit.finalClassification === 'borrow'
+                        ? 'Debt principal borrowed (you owe)'
+                        : 'Expense amount'}
+                </span>
+                <span className="font-mono tabular-nums text-[var(--dw-text-primary)]">
+                  {formatBirr(effectivePrincipal)}
+                </span>
+              </div>
+              <div className="flex justify-between text-[var(--dw-text-secondary)]">
+                <span>Your bank fee ({feeCatName})</span>
+                <span className="font-mono tabular-nums text-[var(--dw-text-primary)]">
+                  {formatBirr(feesCents)}
+                </span>
+              </div>
+              {workingEdit.finalClassification !== 'borrow' && (
+                <div className="flex justify-between font-semibold border-t border-[var(--dw-divider)] pt-1 text-[var(--dw-text-primary)]">
+                  <span>Total bank deduction</span>
+                  <span className="font-mono tabular-nums">
+                    {formatBirr(totalOutflowCents)}
+                  </span>
+                </div>
+              )}
             </div>
-            <div className="flex justify-between text-[var(--dw-text-secondary)]">
-              <span>{workingEdit.finalType === 'transfer' ? 'Transfer amount' : 'Expense amount'}</span>
-              <span className="font-mono tabular-nums text-[var(--dw-text-primary)]">
-                {formatBirr(effectivePrincipal)}
-              </span>
-            </div>
-            <div className="flex justify-between text-[var(--dw-text-secondary)]">
-              <span>Transfer fee ({feeCatName})</span>
-              <span className="font-mono tabular-nums text-[var(--dw-text-primary)]">
-                {formatBirr(feesCents)}
-              </span>
-            </div>
-            <div className="flex justify-between font-semibold border-t border-[var(--dw-divider)] pt-1 text-[var(--dw-text-primary)]">
-              <span>Total bank deduction</span>
-              <span className="font-mono tabular-nums">
-                {formatBirr(totalOutflowCents)}
-              </span>
-            </div>
-          </div>
-        )}
+          )}
 
-        {/* Optional Flexible Split Transaction Section (Expense drafts only) */}
-        {workingEdit.finalType === 'expense' && draft.principalCents > 0 && (() => {
+        {/* Optional Flexible Split Transaction Section (Ordinary expense drafts only) */}
+        {workingEdit.finalClassification === 'expense' && draft.principalCents > 0 && (() => {
           const defaultExpCat =
             expenseCategories.find((c) => c.id === workingEdit.categoryId)?.id ||
             expenseCategories[0]?.id ||
@@ -2310,7 +2572,13 @@ export function FinanceSmsDraftsModal({
             disabled={
               !feeRes.valid ||
               Boolean(matchedApprovedInEdit) ||
-              (workingEdit.finalType === 'expense' &&
+              workingEdit.finalClassification === 'unknown' ||
+              !workingEdit.accountId ||
+              (workingEdit.finalClassification === 'transfer' &&
+                (!workingEdit.destinationAccountId ||
+                  workingEdit.destinationAccountId === workingEdit.accountId)) ||
+              (isDebtEdit && !validSelectedParty) ||
+              (workingEdit.finalClassification === 'expense' &&
                 workingEdit.splitEnabled &&
                 !validateSmsSplitAllocations({
                   originalCents: totalOutflowCents,
@@ -2506,6 +2774,7 @@ export function FinanceSmsDraftsModal({
                     primary,
                     {
                       ...effective,
+                      finalClassification: 'transfer',
                       finalType: 'transfer',
                       accountId: srcId,
                       destinationAccountId: dstId,
@@ -2528,23 +2797,31 @@ export function FinanceSmsDraftsModal({
     const totalReportedCents = effectiveDraftOutflowCents(draft);
     const dateSource = resolveDraftDateSource(draft);
     const values = getEffectiveValuesForDraft(draft);
+    const isDebtDraft =
+      values.finalClassification === 'lend' || values.finalClassification === 'borrow';
     const issueSummary = classifySmsDraftReviewIssues({
       draft,
       allDrafts: drafts,
       selectedType: values.finalType || 'unknown',
+      selectedClassification: values.finalClassification,
       selectedAccountId: values.accountId,
       selectedDestinationAccountId: values.destinationAccountId,
+      selectedPartyId: values.partyId,
       accounts,
       entries,
       postings,
+      parties,
     });
     const hasBlockingIssue =
       !issueSummary.canQuickApprove ||
       issueSummary.isMatchedApprovedTransferCounterpart ||
+      issueSummary.missingPerson ||
+      values.finalClassification === 'unknown' ||
       !values.finalType ||
       !values.accountId ||
-      (values.finalType === 'transfer' &&
-        (!values.destinationAccountId || values.destinationAccountId === values.accountId));
+      (values.finalClassification === 'transfer' &&
+        (!values.destinationAccountId || values.destinationAccountId === values.accountId)) ||
+      (isDebtDraft && (!values.partyId || !activeParties.some((p) => p.id === values.partyId)));
     const isEditing = editingDraftId === draft.id;
     const draftErr = errorByDraftId[draft.id];
     const sevMeta = issueSummary.isMatchedApprovedTransferCounterpart
@@ -2559,17 +2836,21 @@ export function FinanceSmsDraftsModal({
       : 'Select destination';
 
     const typeLabel =
-      values.finalType === 'income'
-        ? 'Income'
-        : values.finalType === 'transfer'
-          ? 'Transfer'
-          : values.finalType === 'expense'
-            ? 'Expense'
-            : 'Unclear';
+      values.finalClassification === 'lend'
+        ? 'Lend money'
+        : values.finalClassification === 'borrow'
+          ? 'Borrow money'
+          : values.finalType === 'income'
+            ? 'Income'
+            : values.finalType === 'transfer'
+              ? 'Transfer'
+              : values.finalType === 'expense'
+                ? 'Expense'
+                : 'Unclear';
     const typeTone: DaywellStatusTone =
-      values.finalType === 'income'
+      values.finalClassification === 'borrow' || values.finalType === 'income'
         ? 'income'
-        : values.finalType === 'expense'
+        : values.finalClassification === 'lend' || values.finalType === 'expense'
           ? 'expense'
           : values.finalType === 'transfer'
             ? 'transfer'
@@ -2579,11 +2860,16 @@ export function FinanceSmsDraftsModal({
     const draftVm = draftVmById.get(draft.id);
     const rowTitle = draftVm?.title || values.description || buildConciseDraftHeadline(draft);
     const rowCategoryLabel =
-      values.finalType !== 'transfer'
+      values.finalClassification !== 'transfer' && !isDebtDraft
         ? categories.find((c) => c.id === values.categoryId)?.name || draftVm?.categoryName
         : undefined;
+    const selectedPartyName = isDebtDraft
+      ? activeParties.find((p) => p.id === values.partyId)?.name
+      : undefined;
     const rowCounterparty =
-      values.payee.trim() || draftVm?.counterpartyName || undefined;
+      isDebtDraft
+        ? selectedPartyName
+        : values.payee.trim() || draftVm?.counterpartyName || undefined;
     const signedAmountLabel = draftVm
       ? formatDraftSignedAmount(draftVm)
       : effectivePrincipal > 0
@@ -2979,23 +3265,31 @@ export function FinanceSmsDraftsModal({
     }
 
     const values = getEffectiveValuesForDraft(draft);
+    const isDebtDraft =
+      values.finalClassification === 'lend' || values.finalClassification === 'borrow';
     const issueSummary = classifySmsDraftReviewIssues({
       draft,
       allDrafts: drafts,
       selectedType: values.finalType || 'unknown',
+      selectedClassification: values.finalClassification,
       selectedAccountId: values.accountId,
       selectedDestinationAccountId: values.destinationAccountId,
+      selectedPartyId: values.partyId,
       accounts,
       entries,
       postings,
+      parties,
     });
     const hasBlockingIssue =
       !issueSummary.canQuickApprove ||
       issueSummary.isMatchedApprovedTransferCounterpart ||
+      issueSummary.missingPerson ||
+      values.finalClassification === 'unknown' ||
       !values.finalType ||
       !values.accountId ||
-      (values.finalType === 'transfer' &&
-        (!values.destinationAccountId || values.destinationAccountId === values.accountId));
+      (values.finalClassification === 'transfer' &&
+        (!values.destinationAccountId || values.destinationAccountId === values.accountId)) ||
+      (isDebtDraft && (!values.partyId || !activeParties.some((p) => p.id === values.partyId)));
     const isEditing = editingDraftId === draft.id;
     const draftErr = errorByDraftId[draft.id];
     const statusMeta = statusBadgeMeta(draft.status);
@@ -3117,18 +3411,35 @@ export function FinanceSmsDraftsModal({
                   </div>
                 </div>
                 <div>
-                  <div className="text-[var(--dw-text-muted)]">Category</div>
+                  <div className="text-[var(--dw-text-muted)]">
+                    {isDebtDraft ? 'Classification' : 'Category'}
+                  </div>
                   <div className="font-medium text-[var(--dw-text-primary)]">
-                    {vm.categoryName ||
-                      (vm.suggestedType === 'transfer' ? 'Internal transfer' : 'Not categorized')}
+                    {isDebtDraft
+                      ? SMS_APPROVAL_CLASSIFICATION_LABELS[values.finalClassification]
+                      : vm.categoryName ||
+                        (vm.suggestedType === 'transfer' ? 'Internal transfer' : 'Not categorized')}
                   </div>
                 </div>
                 <div>
-                  <div className="text-[var(--dw-text-muted)]">Counterparty / Payee</div>
+                  <div className="text-[var(--dw-text-muted)]">
+                    {isDebtDraft ? 'Person / Organization' : 'Counterparty / Payee'}
+                  </div>
                   <div className="font-medium text-[var(--dw-text-primary)]">
-                    {vm.counterpartyName || 'Not specified'}
+                    {isDebtDraft
+                      ? activeParties.find((p) => p.id === values.partyId)?.name ||
+                        'Select person before approving'
+                      : vm.counterpartyName || 'Not specified'}
                   </div>
                 </div>
+                {isDebtDraft && values.dueDate.trim() && (
+                  <div>
+                    <div className="text-[var(--dw-text-muted)]">Due date</div>
+                    <div className="font-medium text-[var(--dw-text-primary)]">
+                      {formatDualDateLabel(values.dueDate.trim())}
+                    </div>
+                  </div>
+                )}
                 <div className="sm:col-span-2">
                   <div className="text-[var(--dw-text-muted)]">Description</div>
                   <div className="font-medium text-[var(--dw-text-primary)]">
@@ -3627,6 +3938,28 @@ export function FinanceSmsDraftsModal({
             })
           }
         />
+      )}
+
+      {onCreateParty && (
+        <div className="relative z-[60]">
+          <PersonFormModal
+            isOpen={personModalOpen}
+            parties={parties}
+            onClose={() => setPersonModalOpen(false)}
+            onCreateParty={onCreateParty}
+            onSaved={(createdParty) => {
+              setWorkingEdit((prev) =>
+                prev
+                  ? {
+                      ...prev,
+                      partyId: createdParty.id,
+                    }
+                  : prev
+              );
+              setPersonModalOpen(false);
+            }}
+          />
+        </div>
       )}
     </div>
   );

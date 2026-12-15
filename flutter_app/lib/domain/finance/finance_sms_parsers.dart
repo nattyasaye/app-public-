@@ -1960,8 +1960,13 @@ class FinanceSmsParsers {
   static String? validateDraftApproval({
     required FinanceSmsDraftModel draft,
     required SmsSuggestedTransactionType finalType,
+    SmsApprovalClassification? finalClassification,
     required String accountId,
     String? destinationAccountId,
+    String? partyId,
+    List<PartyModel>? parties,
+    String? dueDate,
+    bool hasSplitAllocations = false,
     int? principalCentsOverride,
     int? feeCentsOverride,
   }) {
@@ -1971,11 +1976,23 @@ class FinanceSmsParsers {
     if (draft.status == SmsDraftStatus.dismissed) {
       return 'Dismissed SMS drafts cannot be approved directly.';
     }
+    final resolvedClass = finalClassification ??
+        SmsApprovalClassification.fromSuggestedType(finalType);
     if (draft.status == SmsDraftStatus.unrecognized ||
         draft.isNonLedgerNotice ||
-        finalType == SmsSuggestedTransactionType.unknown) {
+        finalType == SmsSuggestedTransactionType.unknown ||
+        resolvedClass == SmsApprovalClassification.unknown) {
       return draft.parseNotes ??
           'Informational or unrecognized SMS notices cannot be posted automatically.';
+    }
+    if (!resolvedClass.isAllowedForDirection(draft.direction)) {
+      if (draft.direction == SmsDirection.outgoing) {
+        return 'Outgoing SMS messages can only be approved as Ordinary expense, Transfer, or Lend money.';
+      }
+      if (draft.direction == SmsDirection.incoming) {
+        return 'Incoming SMS messages can only be approved as Ordinary income, Transfer, or Borrow money.';
+      }
+      return 'Choose a valid classification before approving.';
     }
     if (feeCentsOverride != null && feeCentsOverride < 0) {
       return 'Transfer fee cannot be negative.';
@@ -1988,12 +2005,44 @@ class FinanceSmsParsers {
     if (accountId.trim().isEmpty) {
       return 'Select an active ETB account before approving.';
     }
-    if (finalType == SmsSuggestedTransactionType.transfer) {
+    if (resolvedClass == SmsApprovalClassification.transfer) {
       if (destinationAccountId == null || destinationAccountId.trim().isEmpty) {
         return 'Select a destination ETB account for the transfer.';
       }
       if (destinationAccountId.trim() == accountId.trim()) {
         return 'Source and destination accounts must be distinct.';
+      }
+    }
+    if (hasSplitAllocations &&
+        resolvedClass != SmsApprovalClassification.expense) {
+      return 'Split allocations are only supported for expense SMS drafts.';
+    }
+    if (resolvedClass.isDebtClassification) {
+      final cleanPartyId = partyId?.trim() ?? '';
+      if (cleanPartyId.isEmpty) {
+        return resolvedClass == SmsApprovalClassification.lend
+            ? 'Select the person receiving the money before approving.'
+            : 'Select the person or organization you borrowed from before approving.';
+      }
+      if (parties != null) {
+        PartyModel? matchedParty;
+        for (final p in parties) {
+          if (p.id == cleanPartyId) {
+            matchedParty = p;
+            break;
+          }
+        }
+        if (matchedParty == null) {
+          return 'Selected person was not found.';
+        }
+        if (matchedParty.isArchived) {
+          return 'Selected person "${matchedParty.name}" is archived.';
+        }
+      }
+      final cleanDueDate = dueDate?.trim() ?? '';
+      if (cleanDueDate.isNotEmpty &&
+          CalendarDate.tryParse(cleanDueDate) == null) {
+        return 'Due date must be YYYY-MM-DD.';
       }
     }
     return null;
@@ -2208,6 +2257,14 @@ class FinanceSmsParsers {
         resolvedSuggestedType == SmsSuggestedTransactionType.transfer
             ? null
             : fallbackCategoryId;
+    final resolvedReviewedClassification =
+        (existing.reviewedClassification != null &&
+                existing.reviewedClassification !=
+                    SmsApprovalClassification.unknown &&
+                existing.reviewedClassification!
+                    .isAllowedForDirection(reparsed.direction))
+            ? existing.reviewedClassification
+            : null;
 
     final changed = existing.provider != reparsed.provider ||
         existing.transactionReference != resolvedRef ||
@@ -2235,7 +2292,8 @@ class FinanceSmsParsers {
         existing.isNonLedgerNotice != reparsed.isNonLedgerNotice ||
         existing.parseNotes != reparsed.parseNotes ||
         existing.suggestedAccountId != resolvedSuggestedAccountId ||
-        existing.suggestedCategoryId != resolvedSuggestedCategoryId;
+        existing.suggestedCategoryId != resolvedSuggestedCategoryId ||
+        existing.reviewedClassification != resolvedReviewedClassification;
 
     if (!changed) {
       return (draft: existing, changed: false, unrecoverableReason: null);
@@ -2270,6 +2328,9 @@ class FinanceSmsParsers {
       parseNotes: reparsed.parseNotes,
       suggestedAccountId: resolvedSuggestedAccountId,
       suggestedCategoryId: resolvedSuggestedCategoryId,
+      reviewedClassification: resolvedReviewedClassification,
+      reviewedPartyId: existing.reviewedPartyId,
+      reviewedDueDate: existing.reviewedDueDate,
       reviewedDestinationAccountId: existing.reviewedDestinationAccountId,
       reviewedFeeCategoryId: existing.reviewedFeeCategoryId,
       reviewedOccurrenceDateIso: existing.reviewedOccurrenceDateIso,

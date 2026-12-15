@@ -514,10 +514,14 @@ class UnifiedSmsDraftViewModel {
   final bool isPending;
   final bool isPostedToLedger;
   final SmsSuggestedTransactionType suggestedType;
+  final SmsApprovalClassification effectiveClassification;
   final String typeLabel;
   final String title;
   final String description;
   final String? counterpartyName;
+  final String? reviewedPartyId;
+  final String? reviewedPartyName;
+  final String? reviewedDueDate;
   final String occurrenceDate;
   final SmsDateSource dateSource;
   final bool isDateEstimated;
@@ -564,10 +568,14 @@ class UnifiedSmsDraftViewModel {
     required this.isPending,
     required this.isPostedToLedger,
     required this.suggestedType,
+    this.effectiveClassification = SmsApprovalClassification.unknown,
     required this.typeLabel,
     required this.title,
     required this.description,
     this.counterpartyName,
+    this.reviewedPartyId,
+    this.reviewedPartyName,
+    this.reviewedDueDate,
     required this.occurrenceDate,
     required this.dateSource,
     required this.isDateEstimated,
@@ -1575,7 +1583,10 @@ class UnifiedTransactionPresenter {
       if (draft != null) return draft;
     }
     for (final d in linkedDebts) {
-      if (d.sourceType == 'sms_split' && d.sourceRef != null) {
+      if ((d.sourceType == 'sms_split' ||
+              d.sourceType == 'sms_lend' ||
+              d.sourceType == 'sms_borrow') &&
+          d.sourceRef != null) {
         final draft = idx.smsDraftById[d.sourceRef!];
         if (draft != null) return draft;
       }
@@ -3506,16 +3517,14 @@ class UnifiedTransactionPresenter {
         draft.isNonLedgerNotice) {
       return 'Notice';
     }
-    switch (draft.suggestedType) {
-      case SmsSuggestedTransactionType.expense:
-        return 'Expense';
-      case SmsSuggestedTransactionType.income:
-        return 'Income';
-      case SmsSuggestedTransactionType.transfer:
-        return 'Transfer';
-      case SmsSuggestedTransactionType.unknown:
-        return 'Needs Classification';
-    }
+    return switch (draft.effectiveClassification) {
+      SmsApprovalClassification.expense => 'Expense',
+      SmsApprovalClassification.income => 'Income',
+      SmsApprovalClassification.transfer => 'Transfer',
+      SmsApprovalClassification.lend => 'Lend money',
+      SmsApprovalClassification.borrow => 'Borrow money',
+      SmsApprovalClassification.unknown => 'Needs Classification',
+    };
   }
 
   static UnifiedFinancialDirection _resolveSmsDraftDirection(
@@ -3527,13 +3536,16 @@ class UnifiedTransactionPresenter {
         draft.isNonLedgerNotice) {
       return UnifiedFinancialDirection.nonCash;
     }
-    if (draft.suggestedType == SmsSuggestedTransactionType.transfer) {
+    final classification = draft.effectiveClassification;
+    if (classification == SmsApprovalClassification.transfer) {
       return UnifiedFinancialDirection.internalTransfer;
     }
-    if (draft.suggestedType == SmsSuggestedTransactionType.income) {
+    if (classification == SmsApprovalClassification.income ||
+        classification == SmsApprovalClassification.borrow) {
       return UnifiedFinancialDirection.inflow;
     }
-    if (draft.suggestedType == SmsSuggestedTransactionType.expense) {
+    if (classification == SmsApprovalClassification.expense ||
+        classification == SmsApprovalClassification.lend) {
       return UnifiedFinancialDirection.outflow;
     }
     if (principalCents <= 0) {
@@ -3624,13 +3636,26 @@ class UnifiedTransactionPresenter {
     final currencyCode = normCurrency.isNotEmpty ? normCurrency : 'ETB';
     final isEtb = DoubleEntryEngine.isEtb(currencyCode);
 
+    final effectiveClassification = draft.effectiveClassification;
     var principalCents =
         draft.effectivePrincipalCents < 0 ? 0 : draft.effectivePrincipalCents;
     var feeCents = draft.effectiveFeeCents < 0 ? 0 : draft.effectiveFeeCents;
-    var totalOutflowCents = principalCents + feeCents;
+    var totalOutflowCents =
+        effectiveClassification == SmsApprovalClassification.borrow
+            ? feeCents
+            : principalCents + feeCents;
     var direction =
         _resolveSmsDraftDirection(draft, lifecycleStatus, principalCents);
     var typeLabel = _resolveSmsDraftTypeLabel(draft, lifecycleStatus);
+
+    final reviewedPartyId = _trimOrNull(draft.reviewedPartyId);
+    final reviewedPartyObj =
+        reviewedPartyId != null ? idx.partyById[reviewedPartyId] : null;
+    final reviewedPartyName =
+        (reviewedPartyObj != null && !reviewedPartyObj.isArchived)
+            ? _trimOrNull(reviewedPartyObj.name)
+            : null;
+    final reviewedDueDate = _trimOrNull(draft.reviewedDueDate);
 
     var title = FinanceSmsParsers.buildConciseDraftHeadline(draft).trim();
     if (title.isEmpty) {
@@ -3638,7 +3663,10 @@ class UnifiedTransactionPresenter {
     }
     var description = _trimOrNull(draft.reviewedDescription) ??
         FinanceSmsParsers.buildDefaultDraftDescription(draft);
-    var counterpartyName = _trimOrNull(draft.reviewedPayee) ??
+    var counterpartyName = (effectiveClassification.isDebtClassification
+            ? reviewedPartyName
+            : null) ??
+        _trimOrNull(draft.reviewedPayee) ??
         _trimOrNull(draft.counterpartyName);
     var occurrenceDate = _trimOrNull(draft.reviewedOccurrenceDateIso) ??
         FinanceSmsParsers.resolveDefaultDraftOccurrenceDate(draft).toIsoString();
@@ -3652,7 +3680,7 @@ class UnifiedTransactionPresenter {
 
     String? destinationAccountId;
     String? destinationAccountName;
-    if (draft.suggestedType == SmsSuggestedTransactionType.transfer) {
+    if (effectiveClassification == SmsApprovalClassification.transfer) {
       final destIdCandidate = _trimOrNull(draft.reviewedDestinationAccountId) ??
           FinanceSmsParsers.suggestTransferDestinationAccount(
             draft,
@@ -3668,16 +3696,17 @@ class UnifiedTransactionPresenter {
 
     final cleanHint = _trimOrNull(draft.accountHint);
     var accountsDisplayLabel =
-        draft.suggestedType == SmsSuggestedTransactionType.transfer
+        effectiveClassification == SmsApprovalClassification.transfer
             ? ((primaryAccountName != null || destinationAccountName != null)
                 ? '${primaryAccountName ?? cleanHint ?? 'Select source'} → ${destinationAccountName ?? 'Select destination'}'
                 : cleanHint)
             : (primaryAccountName ?? cleanHint);
 
-    String? categoryId =
-        draft.suggestedType != SmsSuggestedTransactionType.transfer
-            ? _trimOrNull(draft.suggestedCategoryId)
-            : null;
+    String? categoryId = (effectiveClassification !=
+                SmsApprovalClassification.transfer &&
+            !effectiveClassification.isDebtClassification)
+        ? _trimOrNull(draft.suggestedCategoryId)
+        : null;
     String? categoryName = categoryId != null
         ? _resolveEffectiveCategoryName(idx.categories, categoryId)
         : null;
@@ -3752,7 +3781,7 @@ class UnifiedTransactionPresenter {
             : principalCents);
 
     final reviewedSplitCount =
-        (draft.suggestedType == SmsSuggestedTransactionType.expense &&
+        (effectiveClassification == SmsApprovalClassification.expense &&
                 draft.reviewedSplitAllocations != null)
             ? draft.reviewedSplitAllocations!.length
             : 0;
@@ -3769,10 +3798,14 @@ class UnifiedTransactionPresenter {
           approvedResolution != null &&
           approvedResolution.availableCount > 0,
       suggestedType: draft.suggestedType,
+      effectiveClassification: effectiveClassification,
       typeLabel: typeLabel,
       title: title,
       description: description,
       counterpartyName: counterpartyName,
+      reviewedPartyId: reviewedPartyId,
+      reviewedPartyName: reviewedPartyName,
+      reviewedDueDate: reviewedDueDate,
       occurrenceDate: occurrenceDate,
       dateSource: dateSource,
       isDateEstimated: dateSource == SmsDateSource.importFallback,

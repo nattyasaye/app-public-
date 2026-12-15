@@ -508,6 +508,8 @@ class FinanceTransactionDetailSheet {
                                   label: (vm.transactionType ==
                                               UnifiedTransactionType.lend ||
                                           vm.transactionType ==
+                                              UnifiedTransactionType.borrow ||
+                                          vm.transactionType ==
                                               UnifiedTransactionType
                                                   .smsSplitReceivable)
                                       ? 'Your bank fee'
@@ -913,6 +915,37 @@ class FinanceTransactionDetailSheet {
             FinanceMetricRow(
               label: 'Bank debited',
               value: formatVmCents(vm, vm.totalOutflowCents),
+              emphasize: true,
+            ),
+          ],
+        ),
+      );
+    }
+
+    if (vm.transactionType == UnifiedTransactionType.borrow) {
+      return DaywellCard(
+        borderColor: semantic.divider,
+        padding: const EdgeInsets.all(SharedDesignTokens.spacingCompact),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Payable & Bank Fee Breakdown',
+              style: textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: SharedDesignTokens.spacingXs),
+            FinanceMetricRow(
+              label: 'Borrowed principal (debt)',
+              value: formatVmCents(vm, vm.principalCents),
+            ),
+            FinanceMetricRow(
+              label: 'Your personal bank fee',
+              value: formatVmCents(vm, vm.feeCents),
+            ),
+            Divider(color: semantic.divider),
+            FinanceMetricRow(
+              label: 'Net cash impact',
+              value: formatVmCents(vm, vm.principalCents - vm.feeCents),
               emphasize: true,
             ),
           ],
