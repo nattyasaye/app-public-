@@ -341,7 +341,8 @@ class FinanceReconciliationHelper {
         .toList(growable: false);
 
     SmsSuggestedTransactionType effectiveTypeOf(FinanceSmsDraftModel d) =>
-        editOverrides[d.id]?.finalType ?? d.effectiveClassification.baseSuggestedType;
+        editOverrides[d.id]?.finalType ??
+        d.effectiveClassification.baseSuggestedType;
 
     String? effectiveAccountOf(FinanceSmsDraftModel d) {
       final ov = editOverrides[d.id];
@@ -694,8 +695,7 @@ class FinanceReconciliationHelper {
         selectedType ?? effectiveClassification.baseSuggestedType;
     final effectiveAccountId = selectedAccountId ?? draft.suggestedAccountId;
     final effectiveDestId = selectedDestinationAccountId;
-    final effectivePartyId =
-        (selectedPartyId ?? draft.reviewedPartyId)?.trim();
+    final effectivePartyId = (selectedPartyId ?? draft.reviewedPartyId)?.trim();
     final effectiveDebtId = (selectedDebtId ?? draft.reviewedDebtId)?.trim();
     final effectivePrincipal =
         selectedPrincipalCentsOverride ?? draft.effectivePrincipalCents;
@@ -753,7 +753,8 @@ class FinanceReconciliationHelper {
                       entries: entries,
                       postings: postings,
                       accounts: accounts,
-                    )[selectedDebtObj.originEntryId]?.isEligibleEtb ??
+                    )[selectedDebtObj.originEntryId]
+                        ?.isEligibleEtb ??
                     false));
         if (selectedDebtObj == null ||
             selectedDebtObj.status != DebtStatus.active ||
@@ -827,17 +828,16 @@ class FinanceReconciliationHelper {
       );
     }
 
-    final matchedApprovedTransfer =
-        effectiveClassification.isDebtClassification
-            ? null
-            : findMatchedApprovedTransferCounterpart(
-                draft: draft,
-                allDrafts: allDrafts,
-                accounts: accounts,
-                entries: entries,
-                postings: postings,
-                selectedAccountId: effectiveAccountId,
-              );
+    final matchedApprovedTransfer = effectiveClassification.isDebtClassification
+        ? null
+        : findMatchedApprovedTransferCounterpart(
+            draft: draft,
+            allDrafts: allDrafts,
+            accounts: accounts,
+            entries: entries,
+            postings: postings,
+            selectedAccountId: effectiveAccountId,
+          );
 
     final isMatchedCompleteTransfer = !nonLedgerNotice &&
         effectiveType == SmsSuggestedTransactionType.transfer &&

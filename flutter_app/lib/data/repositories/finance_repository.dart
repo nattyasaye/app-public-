@@ -5851,11 +5851,10 @@ class DriftFinanceRepository implements IFinanceRepository {
 
       final effectiveClassification = finalClassification ??
           SmsApprovalClassification.fromSuggestedType(finalType);
-      final effectiveBaseType =
-          effectiveClassification.baseSuggestedType !=
-                  SmsSuggestedTransactionType.unknown
-              ? effectiveClassification.baseSuggestedType
-              : finalType;
+      final effectiveBaseType = effectiveClassification.baseSuggestedType !=
+              SmsSuggestedTransactionType.unknown
+          ? effectiveClassification.baseSuggestedType
+          : finalType;
 
       final effectivePrincipalCents =
           principalCentsOverride ?? draft.effectivePrincipalCents;
@@ -5884,7 +5883,8 @@ class DriftFinanceRepository implements IFinanceRepository {
           : null;
       final allEntriesForValidation =
           isSettlement ? await getJournalEntries() : null;
-      final allPostingsForValidation = isSettlement ? await getPostings() : null;
+      final allPostingsForValidation =
+          isSettlement ? await getPostings() : null;
 
       final validationError = FinanceSmsParsers.validateDraftApproval(
         draft: draft,
@@ -5924,7 +5924,8 @@ class DriftFinanceRepository implements IFinanceRepository {
                 (other) =>
                     other.id != draft.id &&
                     other.status == SmsDraftStatus.approved &&
-                    other.suggestedType == SmsSuggestedTransactionType.transfer &&
+                    other.suggestedType ==
+                        SmsSuggestedTransactionType.transfer &&
                     other.allApprovedEntryIds.isNotEmpty,
               );
       if (hasApprovedTransferCandidate) {
@@ -6232,7 +6233,8 @@ class DriftFinanceRepository implements IFinanceRepository {
               ),
             );
         createdEntries.add(entry);
-      } else if (effectiveClassification == SmsApprovalClassification.repayDebt ||
+      } else if (effectiveClassification ==
+              SmsApprovalClassification.repayDebt ||
           effectiveClassification ==
               SmsApprovalClassification.collectRepayment) {
         final isRepay =
@@ -6251,7 +6253,8 @@ class DriftFinanceRepository implements IFinanceRepository {
               ..where((tbl) => tbl.id.equals(cleanDebtId)))
             .getSingleOrNull();
         if (debtRow == null) {
-          throw DoubleEntryValidationError('Selected debt record was not found.');
+          throw DoubleEntryValidationError(
+              'Selected debt record was not found.');
         }
         final liveDebt = _mapDebtRow(debtRow);
         await _assertEtbDebtInTx(debtRow.id, debtOverride: liveDebt);
@@ -6315,12 +6318,13 @@ class DriftFinanceRepository implements IFinanceRepository {
         final postings = movementDate != null
             ? rawPostings
                 .map(
-                  (p) => (!SystemControlAccounts.isSystemControlId(p.accountId) ||
-                          DoubleEntryEngine.isExpenseFeePosting(p))
-                      ? p.copyWith(
-                          accountMovementDate: movementDate.toIsoString(),
-                        )
-                      : p,
+                  (p) =>
+                      (!SystemControlAccounts.isSystemControlId(p.accountId) ||
+                              DoubleEntryEngine.isExpenseFeePosting(p))
+                          ? p.copyWith(
+                              accountMovementDate: movementDate.toIsoString(),
+                            )
+                          : p,
                 )
                 .toList(growable: false)
             : rawPostings;
@@ -6735,8 +6739,7 @@ class DriftFinanceRepository implements IFinanceRepository {
           }
         } else if (effectiveClassification.isSettlementClassification) {
           final cleanDebt = debtId?.trim() ?? '';
-          if (cleanDebt.isNotEmpty &&
-              nextEdit['reviewedDebtId'] != cleanDebt) {
+          if (cleanDebt.isNotEmpty && nextEdit['reviewedDebtId'] != cleanDebt) {
             nextEdit['reviewedDebtId'] = cleanDebt;
             editsChanged = true;
           }

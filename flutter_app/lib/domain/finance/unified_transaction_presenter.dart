@@ -1899,9 +1899,8 @@ class UnifiedTransactionPresenter {
             : null;
 
     return switch (transactionType) {
-      UnifiedTransactionType.lend => namedCounterparty != null
-          ? 'Lent to $namedCounterparty'
-          : 'Lent Money',
+      UnifiedTransactionType.lend =>
+        namedCounterparty != null ? 'Lent to $namedCounterparty' : 'Lent Money',
       UnifiedTransactionType.smsSplitReceivable => namedCounterparty != null
           ? 'Receivable from $namedCounterparty'
           : 'Shared payment receivable (Unassigned)',
@@ -1982,9 +1981,8 @@ class UnifiedTransactionPresenter {
           direction: p.direction,
           amountCents: p.amountCents,
           currencyCode: currencyCode,
-          categoryId: (trimmedCat != null && trimmedCat.isNotEmpty)
-              ? trimmedCat
-              : null,
+          categoryId:
+              (trimmedCat != null && trimmedCat.isNotEmpty) ? trimmedCat : null,
           categoryName: (trimmedCat != null && trimmedCat.isNotEmpty)
               ? _resolveEffectiveCategoryName(idx.categories, trimmedCat)
               : null,
@@ -2084,7 +2082,8 @@ class UnifiedTransactionPresenter {
 
     final resolvedSmsDraft =
         _resolveLineageSmsDraft(lineageNewestFirst, originDebts, idx);
-    final approvedSmsEntryIds = resolvedSmsDraft?.allApprovedEntryIds ?? const [];
+    final approvedSmsEntryIds =
+        resolvedSmsDraft?.allApprovedEntryIds ?? const [];
     final isSmsSplitDraft = resolvedSmsDraft != null &&
         (approvedSmsEntryIds.length > 1 ||
             (resolvedSmsDraft.reviewedSplitAllocations?.length ?? 0) > 1 ||
@@ -2243,12 +2242,9 @@ class UnifiedTransactionPresenter {
         amountCents = principalCents;
       } else {
         transactionType = UnifiedTransactionType.cashSettlement;
-        final inferredPayable =
-            (activeLinkedDebts.isNotEmpty &&
-                    activeLinkedDebts.first.debtType == DebtType.payable) ||
-                (activeLinkedDebts.isEmpty &&
-                    hasPayableLeg &&
-                    !hasReceivableLeg);
+        final inferredPayable = (activeLinkedDebts.isNotEmpty &&
+                activeLinkedDebts.first.debtType == DebtType.payable) ||
+            (activeLinkedDebts.isEmpty && hasPayableLeg && !hasReceivableLeg);
         final debtControlSum = entryPostings
             .where(
               (p) => inferredPayable
@@ -2344,8 +2340,9 @@ class UnifiedTransactionPresenter {
           idx.categories,
           p.categoryId,
         );
-        final cleanNote =
-            (p.note != null && p.note!.trim().isNotEmpty) ? p.note!.trim() : null;
+        final cleanNote = (p.note != null && p.note!.trim().isNotEmpty)
+            ? p.note!.trim()
+            : null;
         portions.add(
           UnifiedSplitPortionSummary(
             portionIndex: pIdx,

@@ -1555,8 +1555,7 @@ class _FinanceTransactionsPreview extends StatelessWidget {
                                 borderRadius: BorderRadius.circular(
                                   SharedDesignTokens.radiusSm,
                                 ),
-                                onTap: () =>
-                                    onOpenTransaction!(item.entryId!),
+                                onTap: () => onOpenTransaction!(item.entryId!),
                                 child: ConstrainedBox(
                                   constraints: const BoxConstraints(
                                     minHeight: 48,
