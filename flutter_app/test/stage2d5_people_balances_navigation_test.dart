@@ -329,10 +329,10 @@ void main() {
           await fixture.db.into(fixture.db.journalEntriesTable).insert(
                 JournalEntriesTableCompanion.insert(
                   id: 'je-usd-2d5',
-                  entryType: EntryType.lend.dbValue,
+                  entryType: EntryType.debtIssuance.dbValue,
                   description: 'Legacy USD loan',
                   occurrenceDate: '2026-01-10',
-                  createdAt: '2026-01-10T08:00:00.000Z',
+                  createdAt: DateTime.utc(2026, 1, 10, 8),
                 ),
               );
           await fixture.db.into(fixture.db.accountsTable).insert(
@@ -343,7 +343,7 @@ void main() {
                   subType: const Value('cash'),
                   currencyCode: const Value('USD'),
                   openingBalanceCents: const Value(50000),
-                  createdAt: '2026-01-01T08:00:00.000Z',
+                  createdAt: DateTime.utc(2026, 1, 1, 8),
                 ),
               );
           await fixture.db.into(fixture.db.postingsTable).insert(
@@ -377,7 +377,7 @@ void main() {
                   currencyCode: const Value('USD'),
                   description: const Value('Legacy USD balance'),
                   sourceType: const Value('manual'),
-                  createdAt: '2026-01-10T08:00:00.000Z',
+                  createdAt: DateTime.utc(2026, 1, 10, 8),
                 ),
               );
 
@@ -394,7 +394,7 @@ void main() {
                   description: const Value('Notebook debt-only'),
                   sourceType: const Value('opening_balance'),
                   status: Value(DebtStatus.writtenOff.name),
-                  createdAt: '2026-10-01T08:00:00.000Z',
+                  createdAt: DateTime.utc(2026, 10, 1, 8),
                 ),
               );
 
@@ -411,7 +411,7 @@ void main() {
                   sourceType: const Value('manual'),
                   status: Value(DebtStatus.writtenOff.name),
                   writeOffEntryId: const Value('je-missing-wo-2d5'),
-                  createdAt: '2026-10-02T08:00:00.000Z',
+                  createdAt: DateTime.utc(2026, 10, 2, 8),
                 ),
               );
           missingAllocId = 'alloc-missing-2d5';

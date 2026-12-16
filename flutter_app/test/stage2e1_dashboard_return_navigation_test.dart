@@ -9,7 +9,6 @@ import 'package:path/path.dart' as p;
 
 import 'package:personal_management_app/core/date/shared_date.dart';
 import 'package:personal_management_app/core/interfaces/platform_service_interfaces.dart';
-import 'package:personal_management_app/core/shared_foundation.dart';
 import 'package:personal_management_app/core/theme/daywell_theme.dart';
 import 'package:personal_management_app/data/database/app_database.dart';
 import 'package:personal_management_app/data/database/raw_database_recovery_exporter.dart';
@@ -410,7 +409,7 @@ void main() {
             await db.into(db.journalEntriesTable).insert(
                   JournalEntriesTableCompanion.insert(
                     id: 'je-legacy-verified',
-                    entryType: EntryType.adjustment.storageValue,
+                    entryType: EntryType.adjustment.dbValue,
                     description: 'Verified Legacy Shop Entry',
                     occurrenceDate: '2026-11-12',
                     legacySourceTxId: const Value('tx-legacy-matched'),
@@ -559,7 +558,7 @@ void main() {
             await db.into(db.journalEntriesTable).insert(
                   JournalEntriesTableCompanion.insert(
                     id: 'je-adj-hidden',
-                    entryType: EntryType.adjustment.storageValue,
+                    entryType: EntryType.adjustment.dbValue,
                     description: 'Adjustment hidden entry',
                     occurrenceDate: '2026-11-15',
                     createdAt: DateTime.utc(2026, 11, 15, 10),
