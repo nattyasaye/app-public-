@@ -16,12 +16,13 @@ import 'package:personal_management_app/ui/screens/finance/finance_transactions_
 
 import 'support/sqlite_test_helper.dart';
 
-Future<({
-  AppDatabase db,
-  DriftFinanceRepository repo,
-  FinanceController controller,
-  PartyModel sara,
-})> _createFixture(WidgetTester tester) async {
+Future<
+    ({
+      AppDatabase db,
+      DriftFinanceRepository repo,
+      FinanceController controller,
+      PartyModel sara,
+    })> _createFixture(WidgetTester tester) async {
   final result = await tester.runAsync(() async {
     final db = AppDatabase(NativeDatabase.memory());
     await db.ensureInitialized();
@@ -101,12 +102,11 @@ Future<void> _insertMultiAllocationSplit(
         ),
       );
   for (final p in built.postings) {
-    final effectiveCategoryId =
-        (stripCategoryForAmountCents != null &&
-                p.amountCents == stripCategoryForAmountCents &&
-                p.accountId == SystemControlAccounts.expense)
-            ? null
-            : p.categoryId;
+    final effectiveCategoryId = (stripCategoryForAmountCents != null &&
+            p.amountCents == stripCategoryForAmountCents &&
+            p.accountId == SystemControlAccounts.expense)
+        ? null
+        : p.categoryId;
     await db.into(db.postingsTable).insert(
           PostingsTableCompanion.insert(
             id: p.id,
@@ -184,7 +184,8 @@ void main() {
           await fixture.controller.loadAll();
         });
 
-        final initialEntryCount = fixture.controller.state.journalEntries.length;
+        final initialEntryCount =
+            fixture.controller.state.journalEntries.length;
         final initialPostingCount = fixture.controller.state.postings.length;
 
         await tester.pumpWidget(
@@ -284,7 +285,8 @@ void main() {
         expect(find.text('Void Entry'), findsOneWidget);
 
         // Zero ledger mutations occurred during inspection
-        expect(fixture.controller.state.journalEntries.length, initialEntryCount);
+        expect(
+            fixture.controller.state.journalEntries.length, initialEntryCount);
         expect(fixture.controller.state.postings.length, initialPostingCount);
       },
     );

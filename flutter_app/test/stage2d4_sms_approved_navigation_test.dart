@@ -20,12 +20,13 @@ import 'package:personal_management_app/ui/widgets/finance/finance_transaction_d
 
 import 'support/sqlite_test_helper.dart';
 
-Future<({
-  AppDatabase db,
-  DriftFinanceRepository repo,
-  FinanceController controller,
-  PartyModel sara,
-})> _createFixture(WidgetTester tester) async {
+Future<
+    ({
+      AppDatabase db,
+      DriftFinanceRepository repo,
+      FinanceController controller,
+      PartyModel sara,
+    })> _createFixture(WidgetTester tester) async {
   final result = await tester.runAsync(() async {
     final db = AppDatabase(NativeDatabase.memory());
     await db.ensureInitialized();
@@ -75,7 +76,9 @@ Future<({
 void main() {
   setUpAll(configureSqliteForHostTests);
 
-  group('Stage 2D.4 — Flutter SMS Approved Records & Split-Transaction Navigation', () {
+  group(
+      'Stage 2D.4 — Flutter SMS Approved Records & Split-Transaction Navigation',
+      () {
     testWidgets(
       '1, 2, 6 & 7. Approved single and multi-portion split SMS drafts resolve SmsDraftsTable.approvedEntryId + device_sms_draft_review_edits_json, open exact FinanceTransactionDetailSheet sequentially, and Close returns to SMS Approved',
       (WidgetTester tester) async {
@@ -211,7 +214,8 @@ void main() {
         expect(find.textContaining(singleEntryId), findsNothing);
         expect(find.textContaining(splitPortion1Id), findsNothing);
         expect(find.textContaining(splitPortion2Id), findsNothing);
-        expect(find.textContaining('device_sms_draft_review_edits_json'), findsNothing);
+        expect(find.textContaining('device_sms_draft_review_edits_json'),
+            findsNothing);
 
         // 1. Open single approved SMS -> verify detail + SMS context, then Close -> back on SMS Approved
         final singleTile = find.ancestor(
@@ -365,13 +369,15 @@ void main() {
           );
           await (fixture.db.update(fixture.db.smsDraftsTable)
                 ..where((t) => t.id.equals(draftEmpty.id)))
-              .write(const SmsDraftsTableCompanion(approvedEntryId: Value(null)));
+              .write(
+                  const SmsDraftsTableCompanion(approvedEntryId: Value(null)));
 
           await fixture.controller.loadAll();
         });
 
         // Verify domain lineage resolver directly
-        final resolvedList = UnifiedTransactionPresenter.resolveApprovedSmsDrafts(
+        final resolvedList =
+            UnifiedTransactionPresenter.resolveApprovedSmsDrafts(
           drafts: fixture.controller.state.smsDrafts,
           accounts: fixture.controller.state.accounts,
           entries: fixture.controller.state.journalEntries,
@@ -388,7 +394,8 @@ void main() {
               r.portions.isNotEmpty &&
               r.portions.first.originalEntryId == originalSingleId,
         );
-        expect(corrResolved.portions.first.resolvedEntryId, replacementSingleId);
+        expect(
+            corrResolved.portions.first.resolvedEntryId, replacementSingleId);
         expect(corrResolved.portions.first.wasCorrected, isTrue);
 
         // Render via modalSheet mode to verify modal close/back returns to SMS Approved
@@ -451,12 +458,14 @@ void main() {
 
         // 5. Empty approved references render calm non-navigable text
         await tester.scrollUntilVisible(
-          find.text('Saved to ledger — linked transaction reference unavailable.'),
+          find.text(
+              'Saved to ledger — linked transaction reference unavailable.'),
           150,
           scrollable: find.byType(Scrollable).last,
         );
         expect(
-          find.text('Saved to ledger — linked transaction reference unavailable.'),
+          find.text(
+              'Saved to ledger — linked transaction reference unavailable.'),
           findsOneWidget,
         );
 

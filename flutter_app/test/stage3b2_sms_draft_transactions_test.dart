@@ -18,12 +18,13 @@ import 'package:personal_management_app/ui/screens/finance_view.dart';
 
 import 'support/sqlite_test_helper.dart';
 
-Future<({
-  AppDatabase db,
-  DriftFinanceRepository repo,
-  FinanceController controller,
-  PartyModel sara,
-})> _createFixture(WidgetTester tester) async {
+Future<
+    ({
+      AppDatabase db,
+      DriftFinanceRepository repo,
+      FinanceController controller,
+      PartyModel sara,
+    })> _createFixture(WidgetTester tester) async {
   final result = await tester.runAsync(() async {
     final db = AppDatabase(NativeDatabase.memory());
     await db.ensureInitialized();
@@ -73,7 +74,8 @@ Future<({
 FinanceSmsDraftModel _makeDraft({
   String id = 'sms-base',
   SmsProvider provider = SmsProvider.telebirr,
-  SmsSuggestedTransactionType suggestedType = SmsSuggestedTransactionType.expense,
+  SmsSuggestedTransactionType suggestedType =
+      SmsSuggestedTransactionType.expense,
   SmsDirection direction = SmsDirection.outgoing,
   int principalCents = 25000,
   int serviceFeeCents = 500,
@@ -129,7 +131,8 @@ FinanceSmsDraftModel _makeDraft({
 void main() {
   setUpAll(configureSqliteForHostTests);
 
-  group('Stage 3B.2 — SMS Drafts as First-Class Transactions (Dart & Flutter)', () {
+  group('Stage 3B.2 — SMS Drafts as First-Class Transactions (Dart & Flutter)',
+      () {
     test(
       '1. Presenter: pending, incoming, transfer, notice, dismissed, sparse, approved, corrected, and missing-entry drafts',
       () {
@@ -331,7 +334,8 @@ void main() {
           '-95.00 ETB',
         );
 
-        expect(apprVms[1].lifecycleStatus, UnifiedSmsDraftLifecycleStatus.approved);
+        expect(apprVms[1].lifecycleStatus,
+            UnifiedSmsDraftLifecycleStatus.approved);
         expect(apprVms[1].isPostedToLedger, isFalse);
         expect(apprVms[1].hasMissingLinkedEntry, isTrue);
         expect(apprVms[1].resolvedEntryId, isNull);
@@ -363,9 +367,12 @@ void main() {
             receivedAtUtc: DateTime.utc(2026, 11, 12, 12, 0),
           );
           final drafts = imported!.importedDrafts;
-          pendingId = drafts.firstWhere((d) => d.rawSmsText.contains('TB3B2PEND')).id;
-          approvedId = drafts.firstWhere((d) => d.rawSmsText.contains('TB3B2APPR')).id;
-          dismissedId = drafts.firstWhere((d) => d.rawSmsText.contains('TB3B2IGN')).id;
+          pendingId =
+              drafts.firstWhere((d) => d.rawSmsText.contains('TB3B2PEND')).id;
+          approvedId =
+              drafts.firstWhere((d) => d.rawSmsText.contains('TB3B2APPR')).id;
+          dismissedId =
+              drafts.firstWhere((d) => d.rawSmsText.contains('TB3B2IGN')).id;
 
           await fixture.controller.approveSmsDraft(
             draftId: approvedId,

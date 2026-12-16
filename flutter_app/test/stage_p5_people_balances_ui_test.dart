@@ -946,7 +946,8 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(find.text('History & Details'));
         await tester.pumpAndSettle();
-        expect(find.textContaining('Historical secret note only'), findsNothing);
+        expect(
+            find.textContaining('Historical secret note only'), findsNothing);
         expect(find.text('Currency'), findsNothing);
         await tester.tap(find.byTooltip('Close details'));
         await tester.pumpAndSettle();

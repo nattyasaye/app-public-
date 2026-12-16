@@ -977,7 +977,8 @@ void main() {
 
         expect(find.text('Debt Settlement'), findsWidgets);
         expect(find.text('Your personal bank fee'), findsOneWidget);
-        expect(find.text('Debt Repayment & Bank Fee Breakdown'), findsOneWidget);
+        expect(
+            find.text('Debt Repayment & Bank Fee Breakdown'), findsOneWidget);
         expect(find.text('Original payment & split context'), findsOneWidget);
 
         await tester.scrollUntilVisible(

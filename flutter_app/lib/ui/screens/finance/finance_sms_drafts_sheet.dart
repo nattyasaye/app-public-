@@ -4104,10 +4104,9 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
       } else if (resolvedVm.reviewedDebtLabel != null) {
         debtContextLabel = resolvedVm.reviewedDebtLabel;
       } else {
-        debtContextLabel =
-            effectiveClass == SmsApprovalClassification.repayDebt
-                ? 'Select payable debt before approving'
-                : 'Select receivable debt before approving';
+        debtContextLabel = effectiveClass == SmsApprovalClassification.repayDebt
+            ? 'Select payable debt before approving'
+            : 'Select receivable debt before approving';
       }
     } else {
       debtContextLabel = null;

@@ -1332,8 +1332,9 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
     final semantic = context.daywellColors;
     final textTheme = Theme.of(context).textTheme;
     final amountDisplay = '-${_formatVmCents(parentVm, item.amountCents)}';
-    final amountColor =
-        (item.isVoided || item.isSuperseded) ? semantic.textMuted : semantic.expense;
+    final amountColor = (item.isVoided || item.isSuperseded)
+        ? semantic.textMuted
+        : semantic.expense;
     final feeHint = (item.parentFeeCents > 0 && !parentVm.isMixedCurrency)
         ? 'Parent fee ${_formatVmCents(parentVm, item.parentFeeCents)} · Parent total ${_formatVmCents(parentVm, item.parentTotalOutflowCents)}'
         : null;
@@ -1424,8 +1425,8 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
                 children: [
                   Text(
                     dateText,
-                    style:
-                        textTheme.labelSmall?.copyWith(color: semantic.textMuted),
+                    style: textTheme.labelSmall
+                        ?.copyWith(color: semantic.textMuted),
                   ),
                   DaywellStatusBadge(
                     label: item.typeLabel,

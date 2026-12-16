@@ -20,13 +20,14 @@ import 'package:personal_management_app/ui/screens/finance/people_balances_works
 
 import 'support/sqlite_test_helper.dart';
 
-Future<({
-  AppDatabase db,
-  DriftFinanceRepository repo,
-  FinanceController controller,
-  PartyModel sara,
-  PartyModel dawit,
-})> _createFixture(WidgetTester tester) async {
+Future<
+    ({
+      AppDatabase db,
+      DriftFinanceRepository repo,
+      FinanceController controller,
+      PartyModel sara,
+      PartyModel dawit,
+    })> _createFixture(WidgetTester tester) async {
   final result = await tester.runAsync(() async {
     final db = AppDatabase(NativeDatabase.memory());
     await db.ensureInitialized();
@@ -139,15 +140,12 @@ void main() {
           final allocs = fixture.controller.state.settlementAllocations
               .where((a) => a.debtId == multiDebt.id)
               .toList();
-          repay1AllocId = allocs
-              .firstWhere((a) => a.settlementDate == '2026-11-04')
-              .id;
-          nonCashAllocId = allocs
-              .firstWhere((a) => a.settlementDate == '2026-11-06')
-              .id;
-          repay2AllocId = allocs
-              .firstWhere((a) => a.settlementDate == '2026-11-08')
-              .id;
+          repay1AllocId =
+              allocs.firstWhere((a) => a.settlementDate == '2026-11-04').id;
+          nonCashAllocId =
+              allocs.firstWhere((a) => a.settlementDate == '2026-11-06').id;
+          repay2AllocId =
+              allocs.firstWhere((a) => a.settlementDate == '2026-11-08').id;
 
           // Also create an SMS split receivable for Dawit to test SMS/split preservation
           const splitSms =
@@ -595,7 +593,8 @@ void main() {
 
         expect(lineageRes.origin.resolvedEntryId, 'je-lin-orig-v2');
         expect(lineageRes.origin.wasCorrected, isTrue);
-        expect(lineageRes.settlements.first.resolvedEntryId, 'je-lin-settle-v2');
+        expect(
+            lineageRes.settlements.first.resolvedEntryId, 'je-lin-settle-v2');
         expect(lineageRes.settlements.first.wasCorrected, isTrue);
         expect(lineageRes.writeOff?.resolvedEntryId, 'je-lin-wo-v2');
         expect(lineageRes.writeOff?.wasCorrected, isTrue);
@@ -661,7 +660,8 @@ void main() {
           findsOneWidget,
         );
         expect(
-          find.byKey(ValueKey<String>('pb_settlement_unavailable_$missingAllocId')),
+          find.byKey(
+              ValueKey<String>('pb_settlement_unavailable_$missingAllocId')),
           findsOneWidget,
         );
         expect(find.text('Inspect transaction'), findsNothing);

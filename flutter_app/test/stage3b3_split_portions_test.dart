@@ -21,12 +21,13 @@ import 'package:personal_management_app/ui/widgets/finance/finance_transaction_d
 
 import 'support/sqlite_test_helper.dart';
 
-Future<({
-  AppDatabase db,
-  DriftFinanceRepository repo,
-  FinanceController controller,
-  PartyModel sara,
-})> _createFixture(WidgetTester tester) async {
+Future<
+    ({
+      AppDatabase db,
+      DriftFinanceRepository repo,
+      FinanceController controller,
+      PartyModel sara,
+    })> _createFixture(WidgetTester tester) async {
   final result = await tester.runAsync(() async {
     final db = AppDatabase(NativeDatabase.memory());
     await db.ensureInitialized();
@@ -157,7 +158,8 @@ Widget _wrapTab(Widget child) {
 void main() {
   setUpAll(configureSqliteForHostTests);
 
-  group('Stage 3B.3 — Split Portions as First-Class Transactions (Flutter)', () {
+  group('Stage 3B.3 — Split Portions as First-Class Transactions (Flutter)',
+      () {
     testWidgets(
       '1 & 2. FinanceTransactionsTab surfaces manual split portions directly, filters Expense vs Debt/Loans, opens portion detail directly with live sibling switching ("Viewing"), and returns cleanly without duplicate entries',
       (WidgetTester tester) async {
@@ -202,7 +204,8 @@ void main() {
           smsDrafts: state.smsDrafts,
         );
         expect(parentVm, isNotNull);
-        final portions = UnifiedTransactionPresenter.buildManualSplitPortionFeedItems(
+        final portions =
+            UnifiedTransactionPresenter.buildManualSplitPortionFeedItems(
           parentVm!,
         );
         expect(portions.length, 2);
@@ -298,7 +301,8 @@ void main() {
         expect(navigatedPartyId, fixture.sara.id);
         expect(navigatedDebtId, isNotNull);
 
-        expect(fixture.controller.state.journalEntries.length, initialEntryCount);
+        expect(
+            fixture.controller.state.journalEntries.length, initialEntryCount);
         expect(fixture.controller.state.postings.length, initialPostingCount);
       },
     );
@@ -407,7 +411,8 @@ void main() {
               body: Builder(
                 builder: (ctx) => Center(
                   child: ElevatedButton(
-                    onPressed: () => PeopleBalancesSheets.showDebtDetailHistorySheet(
+                    onPressed: () =>
+                        PeopleBalancesSheets.showDebtDetailHistorySheet(
                       ctx,
                       controller: fixture.controller,
                       debtId: smsReceivableDebtId!,
@@ -424,14 +429,17 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('Sara Lunch Split'), findsWidgets);
-        await tester.tap(find.byKey(ValueKey<String>('pb_origin_entry_${smsReceivableDebtId!}')));
+        await tester.tap(find.byKey(
+            ValueKey<String>('pb_origin_entry_${smsReceivableDebtId!}')));
         await tester.pumpAndSettle();
         expect(find.text('Manual Split Allocation'), findsOneWidget);
         expect(find.text('150.00 ETB'), findsWidgets);
       },
     );
 
-    test('4. Modified Flutter Finance UI files preserve zero Colors.* and Color(0x...) literals', () {
+    test(
+        '4. Modified Flutter Finance UI files preserve zero Colors.* and Color(0x...) literals',
+        () {
       const files = [
         'lib/ui/widgets/finance/finance_transaction_detail_sheet.dart',
         'lib/ui/screens/finance/finance_transactions_tab.dart',

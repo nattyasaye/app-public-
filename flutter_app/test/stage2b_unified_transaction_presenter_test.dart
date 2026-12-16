@@ -937,9 +937,12 @@ void main() {
       );
       final byIdB = {for (final v in vmsB) v.entryId: v};
 
-      expect(byIdB['je-sms-200b-p1']!.transactionType, UnifiedTransactionType.smsSplitExpense);
-      expect(byIdB['je-sms-200b-p2']!.transactionType, UnifiedTransactionType.smsSplitReceivable);
-      expect(byIdB['je-sms-200b-p3']!.transactionType, UnifiedTransactionType.smsSplitTransfer);
+      expect(byIdB['je-sms-200b-p1']!.transactionType,
+          UnifiedTransactionType.smsSplitExpense);
+      expect(byIdB['je-sms-200b-p2']!.transactionType,
+          UnifiedTransactionType.smsSplitReceivable);
+      expect(byIdB['je-sms-200b-p3']!.transactionType,
+          UnifiedTransactionType.smsSplitTransfer);
 
       final b2Vm = byIdB['je-sms-200b-p2']!;
       expect(b2Vm.principalCents, 8000);
@@ -958,7 +961,9 @@ void main() {
       expect(b3Vm.splitGroup?.totalPrincipalCents, 19900);
     });
 
-    test('8. classifies commitment payment/receipt and preserves correction lineage across SMS split siblings', () {
+    test(
+        '8. classifies commitment payment/receipt and preserves correction lineage across SMS split siblings',
+        () {
       final f = createBaseFixture();
 
       final cmOut = CommitmentModel(
@@ -1112,11 +1117,14 @@ void main() {
 
       final sibVm = byId['je-sms-c-p2']!;
       expect(sibVm.splitGroup?.portions[0].entryId, 'je-sms-c-p1-v2');
-      expect(sibVm.splitGroup?.portions[0].status, UnifiedTransactionStatus.active);
+      expect(sibVm.splitGroup?.portions[0].status,
+          UnifiedTransactionStatus.active);
       expect(sibVm.splitGroup?.portions[0].categoryId, 'cat-transport');
     });
 
-    test('9. handles voided, legacy non-ETB, currency-review, and missing SMS/sibling links safely', () {
+    test(
+        '9. handles voided, legacy non-ETB, currency-review, and missing SMS/sibling links safely',
+        () {
       final f = createBaseFixture();
 
       final usdExp = DoubleEntryEngine.buildDirectExpense(
@@ -1231,7 +1239,9 @@ void main() {
       expect(standaloneVm.splitGroup, isNull);
     });
 
-    test('10. synthesizes meaningful titles and exposes rawSmsText, canRestore, debt action flags, and accountingLines', () {
+    test(
+        '10. synthesizes meaningful titles and exposes rawSmsText, canRestore, debt action flags, and accountingLines',
+        () {
       final f = createBaseFixture();
 
       final genericLend = DoubleEntryEngine.buildLendMoney(
@@ -1370,4 +1380,3 @@ void main() {
     });
   });
 }
-

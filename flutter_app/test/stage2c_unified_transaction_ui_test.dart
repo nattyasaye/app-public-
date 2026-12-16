@@ -15,13 +15,14 @@ import 'package:personal_management_app/ui/screens/finance/finance_transactions_
 
 import 'support/sqlite_test_helper.dart';
 
-Future<({
-  AppDatabase db,
-  DriftFinanceRepository repo,
-  FinanceController controller,
-  PartyModel sara,
-  PartyModel dawit,
-})> _createFixture(WidgetTester tester) async {
+Future<
+    ({
+      AppDatabase db,
+      DriftFinanceRepository repo,
+      FinanceController controller,
+      PartyModel sara,
+      PartyModel dawit,
+    })> _createFixture(WidgetTester tester) async {
   final result = await tester.runAsync(() async {
     final db = AppDatabase(NativeDatabase.memory());
     await db.ensureInitialized();
@@ -162,7 +163,8 @@ void main() {
         expect(find.textContaining('+25,000.00 ETB'), findsOneWidget);
         expect(find.textContaining('CBE Main → Telebirr Wallet'), findsWidgets);
         expect(find.textContaining('Lent to Sara Tadesse'), findsOneWidget);
-        expect(find.textContaining('Repayment from Sara Tadesse'), findsOneWidget);
+        expect(
+            find.textContaining('Repayment from Sara Tadesse'), findsOneWidget);
         expect(find.textContaining('Partial Refund'), findsOneWidget);
 
         // Open expense detail sheet -> verify Sections A, B, D, E.
@@ -464,7 +466,8 @@ void main() {
         );
         expect(find.text('Unavailable'), findsOneWidget);
         expect(
-          find.text('Some sibling entries in this split could not be resolved.'),
+          find.text(
+              'Some sibling entries in this split could not be resolved.'),
           findsOneWidget,
         );
 

@@ -283,7 +283,8 @@ void main() {
           reviewedDescription: 'Lent lunch float to Abebe',
         );
         expect(reviewed, isNotNull);
-        expect(reviewed!.reviewedClassification, SmsApprovalClassification.lend);
+        expect(
+            reviewed!.reviewedClassification, SmsApprovalClassification.lend);
         expect(reviewed.reviewedPartyId, fixture.abebe.id);
         expect(reviewed.reviewedDueDate, '2026-12-20');
         expect(fixture.controller.state.journalEntries, isEmpty);
@@ -416,13 +417,16 @@ void main() {
           debts: state.debts,
           smsDrafts: state.smsDrafts,
         );
-        expect(resolvedDraft.effectiveClassification, SmsApprovalClassification.lend);
+        expect(resolvedDraft.effectiveClassification,
+            SmsApprovalClassification.lend);
         expect(resolvedDraft.typeLabel, 'Lent Money');
         expect(resolvedDraft.resolvedEntryId, entry.id);
 
         // Voiding & unvoiding preserves SMS provenance and updates People & Balances cleanly.
-        await fixture.controller.voidJournalEntry(entry.id, 'Entered on wrong date');
-        expect(fixture.controller.peopleBalancesSummary.grossReceivablesCents, 0);
+        await fixture.controller
+            .voidJournalEntry(entry.id, 'Entered on wrong date');
+        expect(
+            fixture.controller.peopleBalancesSummary.grossReceivablesCents, 0);
         final voidedVm = UnifiedTransactionPresenter.presentEntry(
           entryId: entry.id,
           accounts: fixture.controller.state.accounts,
@@ -441,7 +445,8 @@ void main() {
         expect(voidedVm?.debtStatus, DebtStatus.voided);
 
         await fixture.controller.unvoidJournalEntry(entry.id);
-        expect(fixture.controller.peopleBalancesSummary.grossReceivablesCents, 99500);
+        expect(fixture.controller.peopleBalancesSummary.grossReceivablesCents,
+            99500);
       },
     );
 
@@ -694,7 +699,8 @@ void main() {
           description: 'Duplicate retry',
         );
         expect(duplicateAttempt, isNull);
-        expect(fixture.controller.state.errorMessage, contains('already been approved'));
+        expect(fixture.controller.state.errorMessage,
+            contains('already been approved'));
         expect(fixture.controller.state.journalEntries.length, 1);
         expect(fixture.controller.state.debts.length, 1);
       },
@@ -723,14 +729,20 @@ void main() {
 
         final drafts = fixture.controller.state.smsDrafts;
         expect(drafts.length, 5);
-        final dExp = drafts.firstWhere((d) => d.transactionReference == 'TB3B4EXP01');
-        final dInc = drafts.firstWhere((d) => d.transactionReference == 'FT3B4INC01');
-        final dXferOut = drafts.firstWhere((d) => d.transactionReference == 'TB3B4XFER01');
-        final dXferIn = drafts.firstWhere((d) => d.transactionReference == 'FT3B4XFER02');
-        final dSplit = drafts.firstWhere((d) => d.transactionReference == 'TB3B4SPL01');
+        final dExp =
+            drafts.firstWhere((d) => d.transactionReference == 'TB3B4EXP01');
+        final dInc =
+            drafts.firstWhere((d) => d.transactionReference == 'FT3B4INC01');
+        final dXferOut =
+            drafts.firstWhere((d) => d.transactionReference == 'TB3B4XFER01');
+        final dXferIn =
+            drafts.firstWhere((d) => d.transactionReference == 'FT3B4XFER02');
+        final dSplit =
+            drafts.firstWhere((d) => d.transactionReference == 'TB3B4SPL01');
 
         // Reclassifying incoming leg as Borrow excludes it from pending transfer pairs.
-        final excludedPairs = FinanceReconciliationHelper.buildMatchedPendingTransferPairs(
+        final excludedPairs =
+            FinanceReconciliationHelper.buildMatchedPendingTransferPairs(
           drafts: [dXferOut, dXferIn],
           accounts: fixture.controller.state.accounts,
           classificationOverrides: {

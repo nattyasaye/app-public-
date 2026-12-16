@@ -477,7 +477,8 @@ void main() {
 
         // Focusing body opens keyboard, dismissing it keeps it closed on checkbox tap
         await tester.tap(
-          find.textContaining('Verify checkbox persistence', findRichText: true),
+          find.textContaining('Verify checkbox persistence',
+              findRichText: true),
         );
         await tester.pumpAndSettle();
         expect(tester.testTextInput.isVisible, isTrue);

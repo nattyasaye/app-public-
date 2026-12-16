@@ -20,12 +20,13 @@ import 'package:personal_management_app/ui/widgets/finance/finance_workspace_nav
 
 import 'support/sqlite_test_helper.dart';
 
-Future<({
-  AppDatabase db,
-  FinanceController controller,
-  PartyModel sara,
-  PartyModel dawit,
-})> _createFixture(WidgetTester tester) async {
+Future<
+    ({
+      AppDatabase db,
+      FinanceController controller,
+      PartyModel sara,
+      PartyModel dawit,
+    })> _createFixture(WidgetTester tester) async {
   final result = await tester.runAsync(() async {
     final db = AppDatabase(NativeDatabase.memory());
     await db.ensureInitialized();
@@ -76,7 +77,9 @@ Future<({
 void main() {
   setUpAll(configureSqliteForHostTests);
 
-  group('Stage 2D.2 — Reusable Transaction Detail & Bidirectional People Navigation', () {
+  group(
+      'Stage 2D.2 — Reusable Transaction Detail & Bidirectional People Navigation',
+      () {
     testWidgets(
       '1 & 2. FinanceTransactionDetailSheet.show renders directly outside FinanceTransactionsTab, supports live sibling switching, callbacks, and missing entry ID fallback',
       (WidgetTester tester) async {
@@ -178,10 +181,12 @@ void main() {
         // Open missing entry first -> safe fallback banner + Close.
         await tester.tap(find.text('Open Missing Detail'));
         await tester.pumpAndSettle();
-        expect(find.text('This transaction is no longer available.'), findsOneWidget);
+        expect(find.text('This transaction is no longer available.'),
+            findsOneWidget);
         await tester.tap(find.text('Close'));
         await tester.pumpAndSettle();
-        expect(find.text('This transaction is no longer available.'), findsNothing);
+        expect(find.text('This transaction is no longer available.'),
+            findsNothing);
 
         // Open valid receivable portion -> check 5 sections + SMS Drafts + sibling switch.
         await tester.tap(find.text('Open Valid Detail'));

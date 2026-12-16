@@ -448,7 +448,8 @@ void main() {
           );
           expect(
             mChild1.left,
-            greaterThanOrEqualTo(m10.right + SharedDesignTokens.spacingSm - 1.0),
+            greaterThanOrEqualTo(
+                m10.right + SharedDesignTokens.spacingSm - 1.0),
           );
           expect(tChild.left - t10.left, greaterThanOrEqualTo(20.0));
           expect(tGrand.left - tChild.left, greaterThanOrEqualTo(20.0));
