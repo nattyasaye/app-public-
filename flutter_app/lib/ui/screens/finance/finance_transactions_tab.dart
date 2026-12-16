@@ -1452,7 +1452,8 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
                       tone: DaywellStatusTone.error,
                       showIcon: false,
                     )
-                  else if (parentVm.status == UnifiedTransactionStatus.legacyNonEtb)
+                  else if (parentVm.status ==
+                      UnifiedTransactionStatus.legacyNonEtb)
                     DaywellStatusBadge(
                       label: 'Legacy (${parentVm.currencyCode ?? 'Non-ETB'})',
                       tone: DaywellStatusTone.warning,
@@ -1506,6 +1507,7 @@ class _TransactionFeedEntry {
   bool get isVoided => isManualPortion ? portion!.isVoided : vm!.isVoided;
   String get occurrenceDate =>
       isManualPortion ? portion!.occurrenceDate : vm!.occurrenceDate;
-  DateTime get createdAt => isManualPortion ? portion!.createdAt : vm!.createdAt;
+  DateTime get createdAt =>
+      isManualPortion ? portion!.createdAt : vm!.createdAt;
   int get portionOrder => isManualPortion ? portion!.portionIndex : -1;
 }

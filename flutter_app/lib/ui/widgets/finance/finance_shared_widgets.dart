@@ -91,8 +91,8 @@ class FinanceAmountText extends StatelessWidget {
         : (isProminent ? textTheme.titleMedium : textTheme.bodyMedium)
             ?.copyWith(
             fontWeight: isProminent ? FontWeight.w700 : FontWeight.w600,
-            color:
-                color ?? (isMuted ? semantic.textSecondary : semantic.textPrimary),
+            color: color ??
+                (isMuted ? semantic.textSecondary : semantic.textPrimary),
             fontFeatures: const [FontFeature.tabularFigures()],
             decoration: strikethrough ? TextDecoration.lineThrough : null,
           );
@@ -138,7 +138,8 @@ class FinanceMetricRow extends StatelessWidget {
               style: (emphasize ? textTheme.bodyMedium : textTheme.bodySmall)
                   ?.copyWith(
                 fontWeight: emphasize ? FontWeight.w600 : FontWeight.normal,
-                color: emphasize ? semantic.textPrimary : semantic.textSecondary,
+                color:
+                    emphasize ? semantic.textPrimary : semantic.textSecondary,
               ),
             ),
           ),
@@ -306,7 +307,8 @@ class FinanceCollapsibleCard extends StatelessWidget {
 
     return DaywellCard(
       borderColor: semantic.divider,
-      padding: padding ?? const EdgeInsets.all(SharedDesignTokens.spacingCompact),
+      padding:
+          padding ?? const EdgeInsets.all(SharedDesignTokens.spacingCompact),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

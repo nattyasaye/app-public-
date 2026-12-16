@@ -634,8 +634,8 @@ class FinanceTransactionDetailSheet {
                                 label: 'Settle',
                                 leadingIcon: Icons.payments_outlined,
                                 variant: DaywellButtonVariant.primary,
-                                onPressed: () =>
-                                    PeopleBalancesSheets.showCashSettlementSheet(
+                                onPressed: () => PeopleBalancesSheets
+                                    .showCashSettlementSheet(
                                   ctx,
                                   controller: controller,
                                   item: settleableItem,
@@ -792,8 +792,8 @@ class FinanceTransactionDetailSheet {
                                         children: [
                                           Text(
                                             line.accountName,
-                                            style: textTheme.bodyMedium
-                                                ?.copyWith(
+                                            style:
+                                                textTheme.bodyMedium?.copyWith(
                                               fontWeight: FontWeight.w600,
                                             ),
                                           ),
@@ -805,8 +805,8 @@ class FinanceTransactionDetailSheet {
                                                   line.categoryName!,
                                                 if (line.isFeePosting) 'Fee',
                                               ].join(' · '),
-                                              style: textTheme.bodySmall
-                                                  ?.copyWith(
+                                              style:
+                                                  textTheme.bodySmall?.copyWith(
                                                 color: semantic.textSecondary,
                                               ),
                                             ),
@@ -871,7 +871,8 @@ class FinanceTransactionDetailSheet {
           children: [
             Text(
               'Transfer Fee Breakdown',
-              style: textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+              style:
+                  textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
             ),
             const SizedBox(height: SharedDesignTokens.spacingXs),
             FinanceMetricRow(
@@ -903,7 +904,8 @@ class FinanceTransactionDetailSheet {
           children: [
             Text(
               'Receivable & Transfer Fee Breakdown',
-              style: textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+              style:
+                  textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
             ),
             const SizedBox(height: SharedDesignTokens.spacingXs),
             FinanceMetricRow(
@@ -934,7 +936,8 @@ class FinanceTransactionDetailSheet {
           children: [
             Text(
               'Payable & Bank Fee Breakdown',
-              style: textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+              style:
+                  textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
             ),
             const SizedBox(height: SharedDesignTokens.spacingXs),
             FinanceMetricRow(
@@ -968,7 +971,8 @@ class FinanceTransactionDetailSheet {
               isOutflow
                   ? 'Debt Repayment & Bank Fee Breakdown'
                   : 'Repayment Collection & Bank Fee Breakdown',
-              style: textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+              style:
+                  textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
             ),
             const SizedBox(height: SharedDesignTokens.spacingXs),
             FinanceMetricRow(
@@ -1006,7 +1010,8 @@ class FinanceTransactionDetailSheet {
           children: [
             Text(
               'Expense Fee Breakdown',
-              style: textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+              style:
+                  textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
             ),
             const SizedBox(height: SharedDesignTokens.spacingXs),
             FinanceMetricRow(
@@ -1185,7 +1190,8 @@ class FinanceTransactionDetailSheet {
             if (split.hasUnavailableSiblings)
               Text(
                 'Some sibling entries in this split could not be resolved.',
-                style: textTheme.labelSmall?.copyWith(color: semantic.textMuted),
+                style:
+                    textTheme.labelSmall?.copyWith(color: semantic.textMuted),
               ),
           ],
         ],
@@ -1202,7 +1208,8 @@ class FinanceTransactionDetailSheet {
   }) {
     final semantic = context.daywellColors;
     final textTheme = Theme.of(context).textTheme;
-    final isManualSplit = vm.splitGroup?.kind == UnifiedSplitGroupKind.manualSplit;
+    final isManualSplit =
+        vm.splitGroup?.kind == UnifiedSplitGroupKind.manualSplit;
     final isManualInspectable =
         isManualSplit && portion.available && onInspectManualPortion != null;
     final isSmsNavigable = !isManualSplit &&
@@ -1241,7 +1248,9 @@ class FinanceTransactionDetailSheet {
         child: InkWell(
           onTap: isManualInspectable
               ? () => onInspectManualPortion(portion.portionIndex)
-              : (isSmsNavigable ? () => onSelectSibling(portion.entryId!) : null),
+              : (isSmsNavigable
+                  ? () => onSelectSibling(portion.entryId!)
+                  : null),
           child: ConstrainedBox(
             constraints: const BoxConstraints(minHeight: 48),
             child: Padding(
@@ -1291,10 +1300,9 @@ class FinanceTransactionDetailSheet {
                   ],
                   FinanceAmountText(
                     text: amountText,
-                    strikethrough:
-                        portion.status == UnifiedTransactionStatus.voided ||
-                            portion.status ==
-                                UnifiedTransactionStatus.superseded,
+                    strikethrough: portion.status ==
+                            UnifiedTransactionStatus.voided ||
+                        portion.status == UnifiedTransactionStatus.superseded,
                   ),
                   if (!isManualSplit && portion.isCurrentEntry) ...[
                     const SizedBox(width: SharedDesignTokens.spacingXs),
@@ -1695,7 +1703,8 @@ class FinanceTransactionDetailSheet {
                         vm: vm,
                         portion: sib,
                         isViewing: sib.portionIndex == model.portionIndex,
-                        onSelect: () => onSelectSiblingPortion(sib.portionIndex),
+                        onSelect: () =>
+                            onSelectSiblingPortion(sib.portionIndex),
                       ),
                       const SizedBox(height: SharedDesignTokens.spacingXs),
                     ],

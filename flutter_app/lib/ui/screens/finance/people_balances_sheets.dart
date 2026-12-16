@@ -2030,8 +2030,7 @@ class PeopleBalancesSheets {
               onOpenSmsDrafts: onOpenSmsDrafts == null
                   ? null
                   : () {
-                      if (sheetCtx.mounted &&
-                          Navigator.of(sheetCtx).canPop()) {
+                      if (sheetCtx.mounted && Navigator.of(sheetCtx).canPop()) {
                         Navigator.of(sheetCtx).pop();
                       }
                       onOpenSmsDrafts();
@@ -2039,8 +2038,7 @@ class PeopleBalancesSheets {
               onInspectSmsDraft: onInspectSmsDraft == null
                   ? null
                   : (draftId) {
-                      if (sheetCtx.mounted &&
-                          Navigator.of(sheetCtx).canPop()) {
+                      if (sheetCtx.mounted && Navigator.of(sheetCtx).canPop()) {
                         Navigator.of(sheetCtx).pop();
                       }
                       onInspectSmsDraft(draftId);
@@ -2183,10 +2181,11 @@ class PeopleBalancesSheets {
                       kindLabel: 'Write-off',
                       resolution: historyResolution.writeOff!,
                       item: item,
-                      unavailableMessage:
-                          historyResolution.writeOff!.originalEntryId == null
-                              ? 'Write-off recorded without a linked ledger transaction.'
-                              : 'Write-off ledger transaction is unavailable.',
+                      unavailableMessage: historyResolution
+                                  .writeOff!.originalEntryId ==
+                              null
+                          ? 'Write-off recorded without a linked ledger transaction.'
+                          : 'Write-off ledger transaction is unavailable.',
                       onInspect: openTransactionDetail,
                     ),
                   ],
@@ -2351,8 +2350,7 @@ class PeopleBalancesSheets {
         ? (originPortion?.portionIndex ?? resolution.splitPortionIndex)
         : null;
     final displayTitle = originPortion?.title ?? vm.title;
-    final displayAmountCents =
-        originPortion?.principalCents ?? vm.amountCents;
+    final displayAmountCents = originPortion?.principalCents ?? vm.amountCents;
     final totalPortionsCount = vm.splitGroup?.portions.length ?? 1;
     final displaySubtitle = originPortion != null
         ? 'Split ${originPortion.portionIndex + 1}/$totalPortionsCount · ${originPortion.typeLabel} · ${vm.occurrenceDate}'

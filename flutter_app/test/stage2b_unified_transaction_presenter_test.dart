@@ -232,7 +232,9 @@ void main() {
       expect(incVm.canVoid, isTrue);
     });
 
-    test('2. presents transfers with internalTransfer direction, endpoints, and non-double-counted fee', () {
+    test(
+        '2. presents transfers with internalTransfer direction, endpoints, and non-double-counted fee',
+        () {
       final f = createBaseFixture();
       final trfBuilt = DoubleEntryEngine.buildTransfer(
         entryId: 'je-trf-1',
@@ -269,7 +271,9 @@ void main() {
       expect(vm.canVoid, isTrue);
     });
 
-    test('3. presents lend, borrow, and third-party paid expenses without inflating receivables by fees', () {
+    test(
+        '3. presents lend, borrow, and third-party paid expenses without inflating receivables by fees',
+        () {
       final f = createBaseFixture();
 
       final lendBuilt = DoubleEntryEngine.buildLendMoney(
@@ -377,7 +381,8 @@ void main() {
         postings: postings,
         debts: debts,
       )!;
-      expect(thirdVm.transactionType, UnifiedTransactionType.thirdPartyPaidExpense);
+      expect(thirdVm.transactionType,
+          UnifiedTransactionType.thirdPartyPaidExpense);
       expect(thirdVm.direction, UnifiedFinancialDirection.outflow);
       expect(thirdVm.principalCents, 12000);
       expect(thirdVm.categoryId, 'cat-transport');
@@ -385,7 +390,9 @@ void main() {
       expect(thirdVm.canOpenInPeopleBalances, isTrue);
     });
 
-    test('4. presents cash settlements, non-cash settlements, write-offs, opening balances, and opening debts', () {
+    test(
+        '4. presents cash settlements, non-cash settlements, write-offs, opening balances, and opening debts',
+        () {
       final f = createBaseFixture();
 
       final lendBuilt = DoubleEntryEngine.buildLendMoney(
@@ -552,7 +559,8 @@ void main() {
       expect(cashPayVm.canVoid, isTrue);
 
       final nonCashVm = byId['je-settle-noncash-rec']!;
-      expect(nonCashVm.transactionType, UnifiedTransactionType.nonCashSettlement);
+      expect(
+          nonCashVm.transactionType, UnifiedTransactionType.nonCashSettlement);
       expect(nonCashVm.direction, UnifiedFinancialDirection.nonCash);
       expect(nonCashVm.principalCents, 30000);
       expect(nonCashVm.feeCents, 0);
@@ -580,7 +588,9 @@ void main() {
       expect(openDebtVm.canOpenInPeopleBalances, isTrue);
     });
 
-    test('5. classifies expense refunds and tracks partial vs full refund eligibility', () {
+    test(
+        '5. classifies expense refunds and tracks partial vs full refund eligibility',
+        () {
       final f = createBaseFixture();
       final expBuilt = DoubleEntryEngine.buildDirectExpense(
         entryId: 'je-exp-ref-orig',
@@ -669,7 +679,9 @@ void main() {
       expect(origFullVm.canRefund, isFalse);
     });
 
-    test('6. classifies manual split expenses including multi-allocation, unassigned receivables, and fee', () {
+    test(
+        '6. classifies manual split expenses including multi-allocation, unassigned receivables, and fee',
+        () {
       final f = createBaseFixture();
 
       final simpleSplit = DoubleEntryEngine.buildSplitExpense(
@@ -738,7 +750,8 @@ void main() {
         postings: postings,
         debts: debts,
       )!;
-      expect(simpleVm.transactionType, UnifiedTransactionType.manualSplitExpense);
+      expect(
+          simpleVm.transactionType, UnifiedTransactionType.manualSplitExpense);
       expect(simpleVm.isManualSplit, isTrue);
       expect(simpleVm.personalExpenseCents, 40000);
       expect(simpleVm.receivableCents, 60000);
@@ -759,7 +772,8 @@ void main() {
         postings: postings,
         debts: debts,
       )!;
-      expect(multiVm.transactionType, UnifiedTransactionType.manualSplitExpense);
+      expect(
+          multiVm.transactionType, UnifiedTransactionType.manualSplitExpense);
       expect(multiVm.direction, UnifiedFinancialDirection.outflow);
       expect(multiVm.personalExpenseCents, 7000);
       expect(multiVm.receivableCents, 13000);
@@ -776,7 +790,9 @@ void main() {
       expect(multiVm.canOpenInPeopleBalances, isTrue);
     });
 
-    test('7. regression: 200 ETB SMS + 1 ETB fee split into 80 ETB friend + personal + transfer without double counting', () {
+    test(
+        '7. regression: 200 ETB SMS + 1 ETB fee split into 80 ETB friend + personal + transfer without double counting',
+        () {
       final f = createBaseFixture();
 
       // Case A: 200 ETB principal + 1 ETB fee => 120 personal (+ 1 fee = 121) + 80 friend = 201 outflow
@@ -915,7 +931,11 @@ void main() {
         serviceFeeCents: 100,
         totalAmountCents: 20000,
         approvedEntryId: 'je-sms-200b-p1',
-        approvedEntryIds: const ['je-sms-200b-p1', 'je-sms-200b-p2', 'je-sms-200b-p3'],
+        approvedEntryIds: const [
+          'je-sms-200b-p1',
+          'je-sms-200b-p2',
+          'je-sms-200b-p3'
+        ],
       );
 
       final vmsB = UnifiedTransactionPresenter.presentAll(

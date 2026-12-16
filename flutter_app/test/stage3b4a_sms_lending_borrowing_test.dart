@@ -813,9 +813,11 @@ void main() {
           ],
         );
         expect(eSplit, isNotNull);
-        final resolvedSplit = UnifiedTransactionPresenter.resolveApprovedSmsDrafts(
+        final resolvedSplit =
+            UnifiedTransactionPresenter.resolveApprovedSmsDrafts(
           drafts: [
-            fixture.controller.state.smsDrafts.firstWhere((d) => d.id == dSplit.id),
+            fixture.controller.state.smsDrafts
+                .firstWhere((d) => d.id == dSplit.id),
           ],
           accounts: fixture.controller.state.accounts,
           entries: fixture.controller.state.journalEntries,
@@ -881,7 +883,8 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(
-          find.textContaining('Select or create the person receiving the money'),
+          find.textContaining(
+              'Select or create the person receiving the money'),
           findsWidgets,
         );
 

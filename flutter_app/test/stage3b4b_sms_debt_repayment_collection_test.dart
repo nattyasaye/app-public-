@@ -201,9 +201,12 @@ void main() {
           ],
         );
 
-        expect(SmsApprovalClassification.repayDebt.isSettlementClassification, isTrue);
-        expect(SmsApprovalClassification.repayDebt.isNewDebtClassification, isFalse);
-        expect(SmsApprovalClassification.repayDebt.isDebtClassification, isTrue);
+        expect(SmsApprovalClassification.repayDebt.isSettlementClassification,
+            isTrue);
+        expect(SmsApprovalClassification.repayDebt.isNewDebtClassification,
+            isFalse);
+        expect(
+            SmsApprovalClassification.repayDebt.isDebtClassification, isTrue);
         expect(
           SmsApprovalClassification.collectRepayment.isSettlementClassification,
           isTrue,
@@ -536,7 +539,8 @@ void main() {
         expect(overpayIssues.canQuickApprove, isFalse);
 
         // Missing debt is blocked.
-        final missingDebtIssues = FinanceReconciliationHelper.classifyDraftIssues(
+        final missingDebtIssues =
+            FinanceReconciliationHelper.classifyDraftIssues(
           draft: outOverDraft,
           allDrafts: fixture.controller.state.smsDrafts,
           selectedClassification: SmsApprovalClassification.repayDebt,
@@ -765,7 +769,8 @@ void main() {
           commitmentSettlements: st.commitmentSettlements,
           smsDrafts: st.smsDrafts,
         )!;
-        expect(collectVm.transactionType, UnifiedTransactionType.cashSettlement);
+        expect(
+            collectVm.transactionType, UnifiedTransactionType.cashSettlement);
         expect(collectVm.direction, UnifiedFinancialDirection.inflow);
         expect(collectVm.principalCents, 75000);
         expect(collectVm.feeCents, 300);
@@ -792,7 +797,8 @@ void main() {
         expect(abebeHistory.settlements.length, 1);
         expect(abebeHistory.settlements.single.resolvedEntryId, repayEntry.id);
         expect(abebeHistory.settlements.single.allocatedCents, 100000);
-        expect(abebeHistory.settlements.single.vm?.smsContext?.draftId, dRepay.id);
+        expect(
+            abebeHistory.settlements.single.vm?.smsContext?.draftId, dRepay.id);
 
         // Voiding the SMS settlement safely restores Abebe's outstanding balance to 2,000.00 ETB.
         final voided = await fixture.controller.voidDebtSettlement(

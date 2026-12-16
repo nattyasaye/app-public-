@@ -514,10 +514,10 @@ class _FinanceViewState extends State<FinanceView> {
                       dailyRhythmController:
                           widget.effectiveDailyRhythmController,
                       requestedShowVoidedNonce: _pendingShowVoidedNonce,
-                      requestedTransactionInspect:
-                          activeDestination == FinanceDestination.allTransactions
-                              ? _pendingTransactionInspect
-                              : null,
+                      requestedTransactionInspect: activeDestination ==
+                              FinanceDestination.allTransactions
+                          ? _pendingTransactionInspect
+                          : null,
                       requestedSmsDraftInspect:
                           activeDestination == FinanceDestination.smsDrafts
                               ? _pendingSmsDraftInspect
