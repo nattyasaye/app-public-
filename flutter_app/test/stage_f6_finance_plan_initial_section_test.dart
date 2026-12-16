@@ -7,7 +7,6 @@ import 'package:personal_management_app/core/date/shared_date.dart';
 import 'package:personal_management_app/core/theme/daywell_theme.dart';
 import 'package:personal_management_app/data/database/app_database.dart';
 import 'package:personal_management_app/data/repositories/finance_repository.dart';
-import 'package:personal_management_app/domain/finance/finance_models.dart';
 import 'package:personal_management_app/ui/screens/finance/finance_plan_tab.dart';
 import 'package:personal_management_app/ui/widgets/shared_ui_widgets.dart';
 

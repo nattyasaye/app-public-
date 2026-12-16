@@ -1,5 +1,3 @@
-import 'dart:async' show unawaited;
-
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -8,15 +6,10 @@ import 'package:personal_management_app/core/date/shared_date.dart';
 import 'package:personal_management_app/core/theme/daywell_theme.dart';
 import 'package:personal_management_app/data/database/app_database.dart';
 import 'package:personal_management_app/data/repositories/finance_repository.dart';
-import 'package:personal_management_app/domain/finance/double_entry_engine.dart';
-import 'package:personal_management_app/domain/finance/finance_models.dart';
 import 'package:personal_management_app/domain/finance/finance_reconciliation.dart';
-import 'package:personal_management_app/domain/finance/finance_sms_models.dart';
-import 'package:personal_management_app/domain/finance/finance_sms_parsers.dart';
 import 'package:personal_management_app/domain/finance/unified_transaction_presenter.dart';
 import 'package:personal_management_app/ui/screens/finance/finance_sms_drafts_sheet.dart';
 import 'package:personal_management_app/ui/screens/finance/finance_transactions_tab.dart';
-import 'package:personal_management_app/ui/widgets/finance/finance_transaction_detail_sheet.dart';
 
 import 'support/sqlite_test_helper.dart';
 
@@ -230,13 +223,12 @@ void main() {
 
         // Repayment/collection wording NEVER auto-selects repayment or a debt ID.
         final parsedRepay = FinanceSmsParsers.parseFinancialSmsMessage(
-          rawSmsText:
-              'You have transferred ETB 800.00 to Abebe Kebede (0911000088) debt repayment on 12/11/2026 09:00:00. '
-              'Service fee ETB 5.00. Your transaction number is TB3B4BREPAY01.',
+          'You have transferred ETB 800.00 to Abebe Kebede (0911000088) debt repayment on 12/11/2026 09:00:00. '
+          'Service fee ETB 5.00. Your transaction number is TB3B4BREPAY01.',
           providerHint: SmsProvider.telebirr,
           receivedAtUtc: DateTime.utc(2026, 11, 12, 9, 0),
         );
-        expect(parsedRepay.isDraft, isTrue);
+        expect(parsedRepay.isIgnoredNonTransactional, isFalse);
         expect(
           parsedRepay.draft!.effectiveClassification,
           SmsApprovalClassification.expense,
@@ -246,13 +238,12 @@ void main() {
         expect(parsedRepay.draft!.status, SmsDraftStatus.needsReview);
 
         final parsedCollect = FinanceSmsParsers.parseFinancialSmsMessage(
-          rawSmsText:
-              'Dear Customer, your Account 1****4321 has been credited with ETB 750.00 '
-              'from Sara Tadesse loan repayment on 12/11/2026 10:30:00 Ref:FT3B4BCOL01.',
+          'Dear Customer, your Account 1****4321 has been credited with ETB 750.00 '
+          'from Sara Tadesse loan repayment on 12/11/2026 10:30:00 Ref:FT3B4BCOL01.',
           providerHint: SmsProvider.cbe,
           receivedAtUtc: DateTime.utc(2026, 11, 12, 10, 30),
         );
-        expect(parsedCollect.isDraft, isTrue);
+        expect(parsedCollect.isIgnoredNonTransactional, isFalse);
         expect(
           parsedCollect.draft!.effectiveClassification,
           SmsApprovalClassification.income,
@@ -309,7 +300,7 @@ void main() {
           description: 'Partial repayment to Abebe',
         );
         expect(partialEntry, isNotNull);
-        expect(partialEntry!.entryType, EntryType.debtSettlement);
+        expect(partialEntry!.entryType, EntryType.settlement);
         expect(fixture.controller.state.debts.length, initialDebtCount);
 
         final afterPartialDebt = fixture.controller.state.debts
@@ -421,7 +412,7 @@ void main() {
           feeCentsOverride: 500,
         );
         expect(saraEntry, isNotNull);
-        expect(saraEntry!.entryType, EntryType.debtSettlement);
+        expect(saraEntry!.entryType, EntryType.settlement);
         expect(fixture.controller.state.debts.length, initialDebtCount);
 
         final updatedSara = fixture.controller.state.debts
@@ -945,32 +936,21 @@ void main() {
           MaterialApp(
             theme: DaywellTheme.light,
             home: Scaffold(
-              body: Builder(
-                builder: (ctx) => Column(
-                  children: [
-                    Expanded(
-                      child: FinanceTransactionsTab(
-                        controller: fixture.controller,
-                        onOpenDetail: (id) {
-                          unawaited(
-                            FinanceTransactionDetailSheet.show(
-                              ctx,
-                              controller: fixture.controller,
-                              initialEntryId: id,
-                              onInspectSmsDraft: (dId) {
-                                inspectedDraftId = dId;
-                              },
-                              onOpenPeopleBalances: ({partyId, debtId}) {
-                                openedPeoplePartyId = partyId;
-                                openedPeopleDebtId = debtId;
-                              },
-                            ),
-                          );
-                        },
-                      ),
+              body: Column(
+                children: [
+                  Expanded(
+                    child: FinanceTransactionsTab(
+                      controller: fixture.controller,
+                      onInspectSmsDraft: (dId) {
+                        inspectedDraftId = dId;
+                      },
+                      onOpenPeopleBalances: ({partyId, debtId}) {
+                        openedPeoplePartyId = partyId;
+                        openedPeopleDebtId = debtId;
+                      },
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ),
           ),

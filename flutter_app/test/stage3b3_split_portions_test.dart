@@ -1,17 +1,14 @@
 import 'dart:io';
 
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:personal_management_app/application/finance/finance_controller.dart';
 import 'package:personal_management_app/core/date/shared_date.dart';
-import 'package:personal_management_app/core/shared_foundation.dart';
 import 'package:personal_management_app/core/theme/daywell_theme.dart';
 import 'package:personal_management_app/data/database/app_database.dart';
 import 'package:personal_management_app/data/repositories/finance_repository.dart';
-import 'package:personal_management_app/domain/finance/double_entry_engine.dart';
-import 'package:personal_management_app/domain/finance/finance_models.dart';
-import 'package:personal_management_app/domain/finance/finance_sms_models.dart';
 import 'package:personal_management_app/domain/finance/unified_transaction_presenter.dart';
 import 'package:personal_management_app/ui/screens/finance/finance_sms_drafts_sheet.dart';
 import 'package:personal_management_app/ui/screens/finance/finance_transactions_tab.dart';
@@ -84,29 +81,23 @@ Future<void> _insertMultiAllocationSplit(
   int feeCents = 0,
   String? feeCategoryId,
 }) async {
-  var nextDebt = 1;
   final built = DoubleEntryEngine.buildMultiAllocationSplitExpense(
     entryId: entryId,
     paidAssetAccountId: paidAssetAccountId,
-    expenseAccountId: SystemControlAccountIds.expense,
-    receivableAccountId: SystemControlAccountIds.receivable,
-    expectedTotalPrincipalCents:
-        allocations.fold<int>(0, (sum, a) => sum + a.amountCents),
+    expenseAccountId: SystemControlAccounts.expense,
+    receivableAccountId: SystemControlAccounts.receivable,
     occurrenceDate: occurrenceDate,
     description: description,
     allocations: allocations,
     feeCents: feeCents,
     feeCategoryId: feeCategoryId,
-    feeAccountId: feeCents > 0 ? SystemControlAccountIds.expense : null,
-    debtIdGenerator: () => '$entryId-debt-${nextDebt++}',
-    now: DateTime.utc(2026, 11, 12, 9, 0),
   );
 
   await db.into(db.journalEntriesTable).insert(
         JournalEntriesTableCompanion.insert(
           id: built.entry.id,
-          entryType: built.entry.entryType.name,
-          description: Value(built.entry.description),
+          entryType: built.entry.entryType.dbValue,
+          description: built.entry.description,
           occurrenceDate: built.entry.occurrenceDate,
           isVoided: Value(built.entry.isVoided),
           createdAt: built.entry.createdAt,
@@ -115,13 +106,14 @@ Future<void> _insertMultiAllocationSplit(
   for (final p in built.postings) {
     await db.into(db.postingsTable).insert(
           PostingsTableCompanion.insert(
+            id: p.id,
             entryId: p.entryId,
             accountId: p.accountId,
-            direction: p.direction.name,
             amountCents: p.amountCents,
+            direction: p.direction.name,
+            accountMovementDate: p.accountMovementDate,
             categoryId: Value(p.categoryId),
-            partyId: Value(p.partyId),
-            sortOrder: Value(p.sortOrder),
+            note: Value(p.note),
           ),
         );
   }

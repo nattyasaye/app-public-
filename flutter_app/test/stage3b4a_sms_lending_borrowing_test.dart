@@ -1,5 +1,3 @@
-import 'dart:async' show unawaited;
-
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -8,15 +6,10 @@ import 'package:personal_management_app/core/date/shared_date.dart';
 import 'package:personal_management_app/core/theme/daywell_theme.dart';
 import 'package:personal_management_app/data/database/app_database.dart';
 import 'package:personal_management_app/data/repositories/finance_repository.dart';
-import 'package:personal_management_app/domain/finance/double_entry_engine.dart';
-import 'package:personal_management_app/domain/finance/finance_models.dart';
 import 'package:personal_management_app/domain/finance/finance_reconciliation.dart';
-import 'package:personal_management_app/domain/finance/finance_sms_models.dart';
-import 'package:personal_management_app/domain/finance/finance_sms_parsers.dart';
 import 'package:personal_management_app/domain/finance/unified_transaction_presenter.dart';
 import 'package:personal_management_app/ui/screens/finance/finance_sms_drafts_sheet.dart';
 import 'package:personal_management_app/ui/screens/finance/finance_transactions_tab.dart';
-import 'package:personal_management_app/ui/widgets/finance/finance_transaction_detail_sheet.dart';
 
 import 'support/sqlite_test_helper.dart';
 
@@ -205,13 +198,12 @@ void main() {
 
         // Even explicit loan/borrow wording never auto-classifies or assigns a person.
         final parsedLoanOut = FinanceSmsParsers.parseFinancialSmsMessage(
-          rawSmsText:
-              'You have transferred ETB 1,000.00 to Abebe Kebede (0911000088) for personal loan on 12/11/2026 09:15:00. '
-              'Service fee ETB 5.00. Your transaction number is TB3B4LEND01.',
+          'You have transferred ETB 1,000.00 to Abebe Kebede (0911000088) for personal loan on 12/11/2026 09:15:00. '
+          'Service fee ETB 5.00. Your transaction number is TB3B4LEND01.',
           providerHint: SmsProvider.telebirr,
           receivedAtUtc: DateTime.utc(2026, 11, 12, 9, 15),
         );
-        expect(parsedLoanOut.isDraft, isTrue);
+        expect(parsedLoanOut.isIgnoredNonTransactional, isFalse);
         final outDraft = parsedLoanOut.draft!;
         expect(outDraft.direction, SmsDirection.outgoing);
         expect(outDraft.suggestedType, SmsSuggestedTransactionType.expense);
@@ -224,13 +216,12 @@ void main() {
         expect(outDraft.status, SmsDraftStatus.needsReview);
 
         final parsedLoanIn = FinanceSmsParsers.parseFinancialSmsMessage(
-          rawSmsText:
-              'Dear Customer, your Account 1****4321 has been credited with ETB 2,500.00 '
-              'from Abebe Kebede borrowed cash on 12/11/2026 10:00:00 Ref:FT3B4BORR01.',
+          'Dear Customer, your Account 1****4321 has been credited with ETB 2,500.00 '
+          'from Abebe Kebede borrowed cash on 12/11/2026 10:00:00 Ref:FT3B4BORR01.',
           providerHint: SmsProvider.cbe,
           receivedAtUtc: DateTime.utc(2026, 11, 12, 10, 0),
         );
-        expect(parsedLoanIn.isDraft, isTrue);
+        expect(parsedLoanIn.isIgnoredNonTransactional, isFalse);
         final inDraft = parsedLoanIn.draft!;
         expect(inDraft.direction, SmsDirection.incoming);
         expect(inDraft.suggestedType, SmsSuggestedTransactionType.income);
@@ -257,7 +248,7 @@ void main() {
           providerHint: SmsProvider.telebirr,
           receivedAtUtc: DateTime.utc(2026, 11, 12, 11, 0),
         );
-        expect(importRes.importedCount, 1);
+        expect(importRes!.importedCount, 1);
         final draft = fixture.controller.state.smsDrafts.single;
 
         // Fee-included breakdown: total 1,010.00 includes a 15.00 bank fee -> 995.00 principal.
@@ -313,7 +304,7 @@ void main() {
 
         expect(state.debts.length, 1);
         final debt = state.debts.single;
-        expect(debt.type, DebtType.receivable);
+        expect(debt.debtType, DebtType.receivable);
         expect(debt.partyId, fixture.abebe.id);
         expect(debt.principalCents, 99500);
         expect(debt.outstandingCents, 99500);
@@ -494,7 +485,7 @@ void main() {
         _assertBalancedEntries(state.journalEntries, state.postings);
 
         final debt = state.debts.single;
-        expect(debt.type, DebtType.payable);
+        expect(debt.debtType, DebtType.payable);
         expect(debt.partyId, lender.id);
         expect(debt.principalCents, 300000);
         expect(debt.outstandingCents, 300000);
@@ -796,7 +787,7 @@ void main() {
           occurrenceDate: CalendarDate(year: 2026, month: 11, day: 15),
           description: 'Split dinner',
           splitAllocations: [
-            SmsSplitAllocationModel(
+            const SmsSplitAllocationModel(
               id: 'sp-1',
               type: SmsSplitAllocationType.personalExpense,
               amountCents: 20000,
@@ -920,7 +911,7 @@ void main() {
 
         expect(fixture.controller.state.debts.length, 1);
         final createdDebt = fixture.controller.state.debts.single;
-        expect(createdDebt.type, DebtType.receivable);
+        expect(createdDebt.debtType, DebtType.receivable);
         expect(createdDebt.principalCents, 60000);
         expect(createdDebt.sourceType, 'sms_lend');
       },
@@ -964,32 +955,21 @@ void main() {
           MaterialApp(
             theme: DaywellTheme.light,
             home: Scaffold(
-              body: Builder(
-                builder: (ctx) => Column(
-                  children: [
-                    Expanded(
-                      child: FinanceTransactionsTab(
-                        controller: fixture.controller,
-                        onOpenDetail: (id) {
-                          unawaited(
-                            FinanceTransactionDetailSheet.show(
-                              ctx,
-                              controller: fixture.controller,
-                              initialEntryId: id,
-                              onInspectSmsDraft: (dId) {
-                                inspectedDraftId = dId;
-                              },
-                              onOpenPeopleBalances: ({partyId, debtId}) {
-                                openedPeoplePartyId = partyId;
-                                openedPeopleDebtId = debtId;
-                              },
-                            ),
-                          );
-                        },
-                      ),
+              body: Column(
+                children: [
+                  Expanded(
+                    child: FinanceTransactionsTab(
+                      controller: fixture.controller,
+                      onInspectSmsDraft: (dId) {
+                        inspectedDraftId = dId;
+                      },
+                      onOpenPeopleBalances: ({partyId, debtId}) {
+                        openedPeoplePartyId = partyId;
+                        openedPeopleDebtId = debtId;
+                      },
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ),
           ),
