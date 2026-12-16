@@ -397,8 +397,7 @@ void main() {
             .descendant(
               of: find.byType(BottomSheet).last,
               matching: find.byWidgetPredicate(
-                (w) =>
-                    w is Scrollable && w.axisDirection == AxisDirection.down,
+                (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
               ),
             )
             .last;
@@ -568,8 +567,7 @@ void main() {
             .descendant(
               of: find.byType(BottomSheet).last,
               matching: find.byWidgetPredicate(
-                (w) =>
-                    w is Scrollable && w.axisDirection == AxisDirection.down,
+                (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
               ),
             )
             .last;
