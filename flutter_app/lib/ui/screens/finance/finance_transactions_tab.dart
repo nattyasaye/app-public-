@@ -1195,9 +1195,8 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
                           style: textTheme.titleSmall?.copyWith(
                             fontWeight: FontWeight.bold,
                             color: vm.isVoided ? semantic.textMuted : null,
-                            decoration: vm.isVoided
-                                ? TextDecoration.lineThrough
-                                : null,
+                            decoration:
+                                vm.isVoided ? TextDecoration.lineThrough : null,
                           ),
                         ),
                         const SizedBox(height: 2),
@@ -1249,8 +1248,8 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
                 children: [
                   Text(
                     dateText,
-                    style:
-                        textTheme.labelSmall?.copyWith(color: semantic.textMuted),
+                    style: textTheme.labelSmall
+                        ?.copyWith(color: semantic.textMuted),
                   ),
                   DaywellStatusBadge(
                     label: vm.typeLabel,
