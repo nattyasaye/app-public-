@@ -561,10 +561,9 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
           listenable: widget.controller,
           builder: (sheetCtx, _) {
             final state = widget.controller.state;
-            final currentAccount = state.accounts
-                    .where((a) => a.id == account.id)
-                    .firstOrNull ??
-                account;
+            final currentAccount =
+                state.accounts.where((a) => a.id == account.id).firstOrNull ??
+                    account;
             final balanceCents = state.getAccountBalanceCents(currentAccount);
             final accountById = {for (final a in state.accounts) a.id: a};
             final summary = FinanceReconciliationHelper.buildAccountSummaries(
@@ -572,9 +571,7 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
                   entries: state.journalEntries,
                   postings: state.postings,
                   smsDrafts: state.smsDrafts,
-                )
-                    .where((s) => s.accountId == currentAccount.id)
-                    .firstOrNull ??
+                ).where((s) => s.accountId == currentAccount.id).firstOrNull ??
                 initialSummary;
 
             final relatedEntryIds = state.postings

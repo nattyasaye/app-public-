@@ -960,8 +960,7 @@ class _PresenterIndexes {
           .add(a);
     }
 
-    final commitmentSettlementByEntryId =
-        <String, CommitmentSettlementModel>{};
+    final commitmentSettlementByEntryId = <String, CommitmentSettlementModel>{};
     for (final s in commitmentSettlements) {
       commitmentSettlementByEntryId.putIfAbsent(s.entryId, () => s);
     }
@@ -1254,9 +1253,8 @@ class UnifiedTransactionPresenter {
     List<CommitmentSettlementModel> commitmentSettlements = const [],
     List<FinanceSmsDraftModel> smsDrafts = const [],
   }) {
-    final effectiveDebts = debts.any((d) => d.id == debt.id)
-        ? debts
-        : <DebtModel>[...debts, debt];
+    final effectiveDebts =
+        debts.any((d) => d.id == debt.id) ? debts : <DebtModel>[...debts, debt];
     final idx = _PresenterIndexes.build(
       accounts: accounts,
       entries: entries,
@@ -1512,8 +1510,7 @@ class UnifiedTransactionPresenter {
       backwardIds.add(parentId);
       cursor = idx.entryById[parentId];
     }
-    final correctionLineageIds =
-        backwardIds.reversed.toList(growable: false);
+    final correctionLineageIds = backwardIds.reversed.toList(growable: false);
     final rootOriginalEntryId =
         correctionLineageIds.isNotEmpty ? correctionLineageIds.first : entry.id;
     final isCorrected = entry.correctedFromEntryId != null &&
@@ -1524,8 +1521,7 @@ class UnifiedTransactionPresenter {
     final fwdVisited = <String>{entry.id};
     while (queue.isNotEmpty) {
       final currentId = queue.removeAt(0);
-      final children =
-          idx.replacementsByParentEntryId[currentId] ?? const [];
+      final children = idx.replacementsByParentEntryId[currentId] ?? const [];
       JournalEntryModel? activeChild;
       for (final c in children) {
         if (!c.isVoided) {
@@ -1767,7 +1763,9 @@ class UnifiedTransactionPresenter {
         );
       }
       final origin = idx.entryById[debt.originEntryId];
-      if (origin == null || origin.isVoided || debt.status == DebtStatus.voided) {
+      if (origin == null ||
+          origin.isVoided ||
+          debt.status == DebtStatus.voided) {
         return (
           canRestore: false,
           restoreDisabledReason:
@@ -2368,12 +2366,14 @@ class UnifiedTransactionPresenter {
       if (activeLinkedDebts.isNotEmpty) {
         for (final d in activeLinkedDebts) {
           final party = d.partyId != null ? idx.partyById[d.partyId!] : null;
-          final cleanDesc = (d.description != null && d.description!.trim().isNotEmpty)
-              ? d.description!.trim()
-              : null;
-          final cleanDueDate = (d.dueDate != null && d.dueDate!.trim().isNotEmpty)
-              ? d.dueDate!.trim()
-              : null;
+          final cleanDesc =
+              (d.description != null && d.description!.trim().isNotEmpty)
+                  ? d.description!.trim()
+                  : null;
+          final cleanDueDate =
+              (d.dueDate != null && d.dueDate!.trim().isNotEmpty)
+                  ? d.dueDate!.trim()
+                  : null;
           portions.add(
             UnifiedSplitPortionSummary(
               portionIndex: pIdx,
@@ -2403,8 +2403,9 @@ class UnifiedTransactionPresenter {
         }
       } else {
         for (final p in receivableDebits) {
-          final cleanNote =
-              (p.note != null && p.note!.trim().isNotEmpty) ? p.note!.trim() : null;
+          final cleanNote = (p.note != null && p.note!.trim().isNotEmpty)
+              ? p.note!.trim()
+              : null;
           portions.add(
             UnifiedSplitPortionSummary(
               portionIndex: pIdx,
@@ -2554,11 +2555,10 @@ class UnifiedTransactionPresenter {
         accountsDisplayLabel = endpoints.displayLabel;
       }
       if (feeCents > 0) {
-        feeCategoryId =
-            (summary.feeCategoryId != null &&
-                    summary.feeCategoryId!.trim().isNotEmpty)
-                ? summary.feeCategoryId!.trim()
-                : SystemControlAccounts.feeCategoryId;
+        feeCategoryId = (summary.feeCategoryId != null &&
+                summary.feeCategoryId!.trim().isNotEmpty)
+            ? summary.feeCategoryId!.trim()
+            : SystemControlAccounts.feeCategoryId;
       }
     } else if (entry.entryType == EntryType.adjustment) {
       if (entry.legacySourceTxId?.startsWith('open:') ?? false) {
@@ -2604,8 +2604,9 @@ class UnifiedTransactionPresenter {
           totalOutflowCents = principalCents + feeCents;
         } else {
           direction = UnifiedFinancialDirection.nonCash;
-          primaryAccountId =
-              nonSystemPostings.isNotEmpty ? nonSystemPostings.first.accountId : null;
+          primaryAccountId = nonSystemPostings.isNotEmpty
+              ? nonSystemPostings.first.accountId
+              : null;
           principalCents = entryPostings
               .where((p) => p.direction == PostingDirection.debit)
               .fold<int>(0, (s, p) => s + p.amountCents);
@@ -2705,11 +2706,10 @@ class UnifiedTransactionPresenter {
             categoryId =
                 directSummary.primaryCategoryId ?? commitment?.categoryId;
             if (feeCents > 0) {
-              feeCategoryId =
-                  (directSummary.feeCategoryId != null &&
-                          directSummary.feeCategoryId!.trim().isNotEmpty)
-                      ? directSummary.feeCategoryId!.trim()
-                      : SystemControlAccounts.feeCategoryId;
+              feeCategoryId = (directSummary.feeCategoryId != null &&
+                      directSummary.feeCategoryId!.trim().isNotEmpty)
+                  ? directSummary.feeCategoryId!.trim()
+                  : SystemControlAccounts.feeCategoryId;
             }
           } else {
             PostingModel? assetCredit;
@@ -2748,11 +2748,10 @@ class UnifiedTransactionPresenter {
           primaryAccountId = sourceAccountId;
           categoryId = directExp.primaryCategoryId;
           if (feeCents > 0) {
-            feeCategoryId =
-                (directExp.feeCategoryId != null &&
-                        directExp.feeCategoryId!.trim().isNotEmpty)
-                    ? directExp.feeCategoryId!.trim()
-                    : SystemControlAccounts.feeCategoryId;
+            feeCategoryId = (directExp.feeCategoryId != null &&
+                    directExp.feeCategoryId!.trim().isNotEmpty)
+                ? directExp.feeCategoryId!.trim()
+                : SystemControlAccounts.feeCategoryId;
           }
         } else {
           final incCredits = entryPostings
@@ -2821,8 +2820,9 @@ class UnifiedTransactionPresenter {
                 .where((p) => p.direction == PostingDirection.debit)
                 .fold<int>(0, (s, p) => s + p.amountCents);
             amountCents = principalCents;
-            primaryAccountId =
-                nonSystemPostings.isNotEmpty ? nonSystemPostings.first.accountId : null;
+            primaryAccountId = nonSystemPostings.isNotEmpty
+                ? nonSystemPostings.first.accountId
+                : null;
           }
         }
       }
@@ -2957,30 +2957,30 @@ class UnifiedTransactionPresenter {
 
     final isEtbFlag = currencyClass.isEligibleEtb;
     final canOpenInPeopleBalances = activeLinkedDebts.isNotEmpty;
-    final assignableDebtIds =
-        (isEtbFlag && !entry.isVoided && !lineage.isSuperseded)
-            ? List<String>.unmodifiable(
-                activeLinkedDebts
-                    .where(
-                      (d) =>
-                          d.isUnassignedReceivable &&
-                          d.status != DebtStatus.voided,
-                    )
-                    .map((d) => d.id),
-              )
-            : const <String>[];
-    final settleableDebtIds =
-        (isEtbFlag && !entry.isVoided && !lineage.isSuperseded)
-            ? List<String>.unmodifiable(
-                activeLinkedDebts
-                    .where(
-                      (d) =>
-                          d.status == DebtStatus.active &&
-                          d.outstandingCents > 0,
-                    )
-                    .map((d) => d.id),
-              )
-            : const <String>[];
+    final assignableDebtIds = (isEtbFlag &&
+            !entry.isVoided &&
+            !lineage.isSuperseded)
+        ? List<String>.unmodifiable(
+            activeLinkedDebts
+                .where(
+                  (d) =>
+                      d.isUnassignedReceivable && d.status != DebtStatus.voided,
+                )
+                .map((d) => d.id),
+          )
+        : const <String>[];
+    final settleableDebtIds = (isEtbFlag &&
+            !entry.isVoided &&
+            !lineage.isSuperseded)
+        ? List<String>.unmodifiable(
+            activeLinkedDebts
+                .where(
+                  (d) =>
+                      d.status == DebtStatus.active && d.outstandingCents > 0,
+                )
+                .map((d) => d.id),
+          )
+        : const <String>[];
     final editableDebtIds =
         (isEtbFlag && !entry.isVoided && !lineage.isSuperseded)
             ? List<String>.unmodifiable(
@@ -3092,7 +3092,8 @@ class UnifiedTransactionPresenter {
             sibVm?.destinationAccountName ?? destinationAccountName;
         final sibDebtId = sibVm?.debtId ?? singleDebt?.id;
         final sibDebtStatus = sibVm?.debtStatus ?? singleDebt?.status;
-        final sibDebtPrincipal = sibVm?.debtPrincipalCents ?? debtPrincipalCents;
+        final sibDebtPrincipal =
+            sibVm?.debtPrincipalCents ?? debtPrincipalCents;
         final sibDebtOutstanding =
             sibVm?.debtOutstandingCents ?? debtOutstandingCents;
         final sibStatus = sibVm?.status ?? status;
@@ -3182,7 +3183,8 @@ class UnifiedTransactionPresenter {
       typeLabel: typeLabel,
       title: title,
       description: entry.description,
-      legacyNote: (legacyNote != null && legacyNote != title) ? legacyNote : null,
+      legacyNote:
+          (legacyNote != null && legacyNote != title) ? legacyNote : null,
       occurrenceDate: entry.occurrenceDate,
       accountMovementDate: accountMovementDate,
       createdAt: entry.createdAt,
@@ -3218,8 +3220,9 @@ class UnifiedTransactionPresenter {
       counterpartyPhone: counterpartyPhone,
       debtId: singleDebt?.id,
       linkedDebtIds: linkedDebtIds,
-      debtType:
-          activeLinkedDebts.isNotEmpty ? activeLinkedDebts.first.debtType : null,
+      debtType: activeLinkedDebts.isNotEmpty
+          ? activeLinkedDebts.first.debtType
+          : null,
       debtStatus: singleDebt?.status,
       debtPrincipalCents: debtPrincipalCents,
       debtOutstandingCents: debtOutstandingCents,
@@ -3248,8 +3251,8 @@ class UnifiedTransactionPresenter {
       isFullyRefunded: isFullyRefunded,
       isLegacyReadOnly: !isEtb,
       isSmsDerived: smsContext != null,
-      isSplitPortion:
-          splitGroup != null && splitGroup.kind == UnifiedSplitGroupKind.smsSplit,
+      isSplitPortion: splitGroup != null &&
+          splitGroup.kind == UnifiedSplitGroupKind.smsSplit,
       isManualSplit:
           transactionType == UnifiedTransactionType.manualSplitExpense,
       smsContext: smsContext,
@@ -3298,10 +3301,10 @@ class UnifiedTransactionPresenter {
         (portion.description != null && portion.description!.trim().isNotEmpty)
             ? portion.description!.trim()
             : null;
-    final cleanCategoryName =
-        (portion.categoryName != null && portion.categoryName!.trim().isNotEmpty)
-            ? portion.categoryName!.trim()
-            : null;
+    final cleanCategoryName = (portion.categoryName != null &&
+            portion.categoryName!.trim().isNotEmpty)
+        ? portion.categoryName!.trim()
+        : null;
     final cleanPartyName =
         (portion.partyName != null && portion.partyName!.trim().isNotEmpty)
             ? portion.partyName!.trim()
@@ -3667,16 +3670,16 @@ class UnifiedTransactionPresenter {
     final reviewedDebtPartyId = _trimOrNull(reviewedDebtObj?.partyId);
     final reviewedDebtPartyObj =
         reviewedDebtPartyId != null ? idx.partyById[reviewedDebtPartyId] : null;
-    final reviewedPartyName = ((reviewedPartyObj != null &&
-                !reviewedPartyObj.isArchived)
-            ? _trimOrNull(reviewedPartyObj.name)
-            : null) ??
-        _trimOrNull(reviewedDebtPartyObj?.name) ??
-        ((reviewedDebtObj != null &&
-                reviewedDebtObj.debtType == DebtType.receivable &&
-                reviewedDebtPartyId == null)
-            ? 'Unassigned'
-            : null);
+    final reviewedPartyName =
+        ((reviewedPartyObj != null && !reviewedPartyObj.isArchived)
+                ? _trimOrNull(reviewedPartyObj.name)
+                : null) ??
+            _trimOrNull(reviewedDebtPartyObj?.name) ??
+            ((reviewedDebtObj != null &&
+                    reviewedDebtObj.debtType == DebtType.receivable &&
+                    reviewedDebtPartyId == null)
+                ? 'Unassigned'
+                : null);
     final reviewedDueDate = _trimOrNull(draft.reviewedDueDate);
     final reviewedDebtLabel = reviewedDebtObj != null
         ? <String>[
@@ -3703,7 +3706,8 @@ class UnifiedTransactionPresenter {
         _trimOrNull(draft.reviewedPayee) ??
         _trimOrNull(draft.counterpartyName);
     var occurrenceDate = _trimOrNull(draft.reviewedOccurrenceDateIso) ??
-        FinanceSmsParsers.resolveDefaultDraftOccurrenceDate(draft).toIsoString();
+        FinanceSmsParsers.resolveDefaultDraftOccurrenceDate(draft)
+            .toIsoString();
     final dateSource = draft.dateSource;
 
     final primaryAccount = draft.suggestedAccountId != null
@@ -3720,27 +3724,27 @@ class UnifiedTransactionPresenter {
             draft,
             idx.accounts,
           );
-      final destAcc = (destIdCandidate != null &&
-              destIdCandidate != primaryAccountId)
-          ? idx.accountById[destIdCandidate]
-          : null;
+      final destAcc =
+          (destIdCandidate != null && destIdCandidate != primaryAccountId)
+              ? idx.accountById[destIdCandidate]
+              : null;
       destinationAccountId = destAcc?.id;
       destinationAccountName = destAcc?.name;
     }
 
     final cleanHint = _trimOrNull(draft.accountHint);
-    var accountsDisplayLabel =
-        effectiveClassification == SmsApprovalClassification.transfer
-            ? ((primaryAccountName != null || destinationAccountName != null)
-                ? '${primaryAccountName ?? cleanHint ?? 'Select source'} → ${destinationAccountName ?? 'Select destination'}'
-                : cleanHint)
-            : (primaryAccountName ?? cleanHint);
+    var accountsDisplayLabel = effectiveClassification ==
+            SmsApprovalClassification.transfer
+        ? ((primaryAccountName != null || destinationAccountName != null)
+            ? '${primaryAccountName ?? cleanHint ?? 'Select source'} → ${destinationAccountName ?? 'Select destination'}'
+            : cleanHint)
+        : (primaryAccountName ?? cleanHint);
 
-    String? categoryId = (effectiveClassification !=
-                SmsApprovalClassification.transfer &&
-            !effectiveClassification.isDebtClassification)
-        ? _trimOrNull(draft.suggestedCategoryId)
-        : null;
+    String? categoryId =
+        (effectiveClassification != SmsApprovalClassification.transfer &&
+                !effectiveClassification.isDebtClassification)
+            ? _trimOrNull(draft.suggestedCategoryId)
+            : null;
     String? categoryName = categoryId != null
         ? _resolveEffectiveCategoryName(idx.categories, categoryId)
         : null;
@@ -3791,8 +3795,8 @@ class UnifiedTransactionPresenter {
             resolvedTransaction.primaryAccountName ?? primaryAccountName;
         destinationAccountId =
             resolvedTransaction.destinationAccountId ?? destinationAccountId;
-        destinationAccountName =
-            resolvedTransaction.destinationAccountName ?? destinationAccountName;
+        destinationAccountName = resolvedTransaction.destinationAccountName ??
+            destinationAccountName;
         accountsDisplayLabel =
             resolvedTransaction.accountsDisplayLabel ?? accountsDisplayLabel;
         categoryId = resolvedTransaction.categoryId;
@@ -3948,4 +3952,3 @@ class UnifiedTransactionPresenter {
         .toList(growable: false);
   }
 }
-
