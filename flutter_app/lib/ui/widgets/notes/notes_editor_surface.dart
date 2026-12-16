@@ -3379,8 +3379,7 @@ class NotesEditorSurfaceState extends State<NotesEditorSurface>
                   onToggleHeadingLevel: (int level) =>
                       unawaited(_handleToggleHeadingLevel(level)),
                   onConvertToBody: () => unawaited(_handleConvertToBody()),
-                  onToggleUnderline: () =>
-                      unawaited(_handleToggleUnderline()),
+                  onToggleUnderline: () => unawaited(_handleToggleUnderline()),
                   onInsertDivider: () => unawaited(_handleInsertDivider()),
                   onInsertTable: () => unawaited(_handleInsertTable()),
                   onIndentList: () => unawaited(_handleIndentList()),

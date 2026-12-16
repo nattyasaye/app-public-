@@ -93,16 +93,23 @@ void main() {
     ];
 
     final categories = <TransactionCategoryModel>[
-      TransactionCategoryModel(id: 'cat-food', name: 'Food & Dining', type: 'expense'),
-      TransactionCategoryModel(id: 'cat-transport', name: 'Transport', type: 'expense'),
-      TransactionCategoryModel(id: 'cat-fees', name: 'Financial Fees', type: 'expense'),
-      TransactionCategoryModel(id: 'cat-salary', name: 'Salary', type: 'income'),
-      TransactionCategoryModel(id: 'cat-rent', name: 'Housing & Rent', type: 'expense'),
+      TransactionCategoryModel(
+          id: 'cat-food', name: 'Food & Dining', type: 'expense'),
+      TransactionCategoryModel(
+          id: 'cat-transport', name: 'Transport', type: 'expense'),
+      TransactionCategoryModel(
+          id: 'cat-fees', name: 'Financial Fees', type: 'expense'),
+      TransactionCategoryModel(
+          id: 'cat-salary', name: 'Salary', type: 'income'),
+      TransactionCategoryModel(
+          id: 'cat-rent', name: 'Housing & Rent', type: 'expense'),
     ];
 
     final parties = <PartyModel>[
-      PartyModel(id: 'party-sara', name: 'Sara Tadesse', phone: '+251911223344'),
-      PartyModel(id: 'party-dawit', name: 'Dawit Bekele', phone: '+251922334455'),
+      PartyModel(
+          id: 'party-sara', name: 'Sara Tadesse', phone: '+251911223344'),
+      PartyModel(
+          id: 'party-dawit', name: 'Dawit Bekele', phone: '+251922334455'),
     ];
 
     return (accounts: accounts, categories: categories, parties: parties);
@@ -145,7 +152,9 @@ void main() {
   }
 
   group('Daywell Finance Stage 2B — UnifiedTransactionPresenter', () {
-    test('1. classifies ordinary expense and income with direction, amounts, fees, and categories', () {
+    test(
+        '1. classifies ordinary expense and income with direction, amounts, fees, and categories',
+        () {
       final f = createBaseFixture();
 
       final expBuilt = DoubleEntryEngine.buildDirectExpense(
