@@ -199,6 +199,8 @@ void main() {
         await tester.pumpAndSettle();
 
         // Switch to Approved tab
+        await tester.ensureVisible(find.text('Approved (2)'));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Approved (2)'));
         await tester.pumpAndSettle();
 
@@ -223,6 +225,8 @@ void main() {
           150,
           scrollable: find.byType(Scrollable).last,
         );
+        await tester.ensureVisible(singleTile);
+        await tester.pumpAndSettle();
         await tester.tap(singleTile);
         await tester.pumpAndSettle();
         expect(find.text('Transaction information'), findsOneWidget);
@@ -244,6 +248,8 @@ void main() {
           150,
           scrollable: find.byType(Scrollable).last,
         );
+        await tester.ensureVisible(p1Tile);
+        await tester.pumpAndSettle();
         await tester.tap(p1Tile);
         await tester.pumpAndSettle();
         expect(find.text('-121.00 ETB'), findsOneWidget);
@@ -262,6 +268,8 @@ void main() {
           150,
           scrollable: find.byType(Scrollable).last,
         );
+        await tester.ensureVisible(p2Tile);
+        await tester.pumpAndSettle();
         await tester.tap(p2Tile);
         await tester.pumpAndSettle();
         expect(find.text('-80.00 ETB'), findsOneWidget);
@@ -471,10 +479,18 @@ void main() {
           -150,
           scrollable: find.byType(Scrollable).last,
         );
+        await tester.ensureVisible(corrTile);
+        await tester.pumpAndSettle();
         await tester.tap(corrTile);
         await tester.pumpAndSettle();
         expect(find.text('Transaction information'), findsOneWidget);
-        expect(find.text('-95.00 ETB'), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byType(BottomSheet).last,
+            matching: find.text('-95.00 ETB'),
+          ),
+          findsOneWidget,
+        );
         expect(find.text('Original payment & split context'), findsOneWidget);
 
         await tester.tap(find.byTooltip('Close'));
@@ -495,6 +511,8 @@ void main() {
           150,
           scrollable: find.byType(Scrollable).last,
         );
+        await tester.ensureVisible(find.text('Approve'));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Approve'));
         await tester.pumpAndSettle();
         expect(find.text('Approved (4)'), findsOneWidget);

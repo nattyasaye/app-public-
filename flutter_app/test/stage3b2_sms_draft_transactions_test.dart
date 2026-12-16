@@ -393,11 +393,23 @@ void main() {
         );
         await tester.pumpAndSettle();
 
+        Finder detailSheetScrollable() => find
+            .descendant(
+              of: find.byType(BottomSheet).last,
+              matching: find.byWidgetPredicate(
+                (w) =>
+                    w is Scrollable && w.axisDirection == AxisDirection.down,
+              ),
+            )
+            .last;
+
         expect(find.text('Pending · Not in balances'), findsOneWidget);
         expect(find.text('-250.00 ETB'), findsOneWidget);
 
         // Tap pending row Zone 1 -> opens SMS Draft Detail with collapsed Original SMS context
-        await tester.tap(find.text('Bole Bakery').first);
+        final pendingRowTarget = find.textContaining('Bole Bakery').first;
+        await tester.ensureVisible(pendingRowTarget);
+        await tester.tap(pendingRowTarget);
         await tester.pumpAndSettle();
         expect(find.text('SMS Draft Detail'), findsOneWidget);
         expect(find.text('Transaction information'), findsOneWidget);
@@ -407,27 +419,38 @@ void main() {
         await tester.scrollUntilVisible(
           find.text('Original SMS context'),
           150,
-          scrollable: find.byType(Scrollable).last,
+          scrollable: detailSheetScrollable(),
         );
+        await tester.ensureVisible(find.text('Original SMS context'));
         await tester.tap(find.text('Original SMS context'));
         await tester.pumpAndSettle();
         expect(find.textContaining('TB3B2PEND'), findsOneWidget);
 
+        await tester.scrollUntilVisible(
+          find.text('Back to SMS Drafts'),
+          150,
+          scrollable: detailSheetScrollable(),
+        );
+        await tester.ensureVisible(find.text('Back to SMS Drafts'));
         await tester.tap(find.text('Back to SMS Drafts'));
         await tester.pumpAndSettle();
         expect(find.text('SMS Draft Detail'), findsNothing);
 
         // Switch to Approved and open Draft Detail -> Open Transaction -> Back
+        await tester.ensureVisible(find.text('Approved (1)'));
         await tester.tap(find.text('Approved (1)'));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Kaldis espresso').first);
+        final approvedRowTarget = find.text('Kaldis espresso').first;
+        await tester.ensureVisible(approvedRowTarget);
+        await tester.tap(approvedRowTarget);
         await tester.pumpAndSettle();
         expect(find.text('SMS Draft Detail'), findsOneWidget);
         await tester.scrollUntilVisible(
           find.text('Open Transaction'),
           150,
-          scrollable: find.byType(Scrollable).last,
+          scrollable: detailSheetScrollable(),
         );
+        await tester.ensureVisible(find.text('Open Transaction'));
         await tester.tap(find.text('Open Transaction'));
         await tester.pumpAndSettle();
         expect(find.text('Kaldis espresso'), findsWidgets);
@@ -435,6 +458,12 @@ void main() {
         await tester.tap(find.byTooltip('Close'));
         await tester.pumpAndSettle();
         expect(find.text('SMS Draft Detail'), findsOneWidget);
+        await tester.scrollUntilVisible(
+          find.text('Back to SMS Drafts'),
+          150,
+          scrollable: detailSheetScrollable(),
+        );
+        await tester.ensureVisible(find.text('Back to SMS Drafts'));
         await tester.tap(find.text('Back to SMS Drafts'));
         await tester.pumpAndSettle();
 
@@ -457,11 +486,18 @@ void main() {
         await tester.scrollUntilVisible(
           find.text('Restore to Inbox'),
           150,
-          scrollable: find.byType(Scrollable).last,
+          scrollable: detailSheetScrollable(),
         );
+        await tester.ensureVisible(find.text('Restore to Inbox'));
         await tester.tap(find.text('Restore to Inbox'));
         await tester.pumpAndSettle();
         expect(find.text('Pending · Not in balances'), findsWidgets);
+        await tester.scrollUntilVisible(
+          find.text('Back to SMS Drafts'),
+          150,
+          scrollable: detailSheetScrollable(),
+        );
+        await tester.ensureVisible(find.text('Back to SMS Drafts'));
         await tester.tap(find.text('Back to SMS Drafts'));
         await tester.pumpAndSettle();
 
@@ -484,6 +520,7 @@ void main() {
           find.text('This SMS draft is no longer available.'),
           findsOneWidget,
         );
+        await tester.ensureVisible(find.text('Back to SMS Drafts'));
         await tester.tap(find.text('Back to SMS Drafts'));
         await tester.pumpAndSettle();
 
@@ -527,26 +564,44 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Start in All Transactions
+        Finder detailSheetScrollable() => find
+            .descendant(
+              of: find.byType(BottomSheet).last,
+              matching: find.byWidgetPredicate(
+                (w) =>
+                    w is Scrollable && w.axisDirection == AxisDirection.down,
+              ),
+            )
+            .last;
+
+        // Start in All Transactions (2 opening balances + 1 Posted Dinner)
         expect(find.byType(FinanceTransactionsTab), findsOneWidget);
-        expect(find.text('1 ETB entries'), findsOneWidget);
+        expect(find.text('3 ETB entries'), findsOneWidget);
         expect(find.text('Posted Dinner'), findsOneWidget);
         expect(find.text('Pending SMS Review (1)'), findsOneWidget);
 
         // Collapsed by default; expanding shows the pending SMS transaction row
         expect(find.text('-310.00 ETB'), findsNothing);
+        await tester.ensureVisible(find.text('Pending SMS Review (1)'));
         await tester.tap(find.text('Pending SMS Review (1)'));
         await tester.pumpAndSettle();
         expect(find.text('-310.00 ETB'), findsOneWidget);
         expect(find.text('Pending · Not in balances'), findsOneWidget);
 
         // Tapping pending row navigates to SMS Drafts and opens SMS Draft Detail
+        await tester.ensureVisible(find.text('-310.00 ETB'));
         await tester.tap(find.text('-310.00 ETB'));
         await tester.pumpAndSettle();
         expect(find.text('SMS Draft Detail'), findsOneWidget);
         expect(find.text('Transaction information'), findsOneWidget);
 
         // Close Draft Detail -> lands in embedded SMS Drafts view
+        await tester.scrollUntilVisible(
+          find.text('Back to SMS Drafts'),
+          150,
+          scrollable: detailSheetScrollable(),
+        );
+        await tester.ensureVisible(find.text('Back to SMS Drafts'));
         await tester.tap(find.text('Back to SMS Drafts'));
         await tester.pumpAndSettle();
         expect(find.text('SMS Draft Detail'), findsNothing);
@@ -556,6 +611,7 @@ void main() {
         await tester.binding.handlePopRoute();
         await tester.pumpAndSettle();
         expect(find.byType(FinanceTransactionsTab), findsOneWidget);
+        expect(find.text('3 ETB entries'), findsOneWidget);
         expect(find.text('Posted Dinner'), findsOneWidget);
         expect(
           find.byType(FinanceSmsDraftsSheet),

@@ -459,8 +459,13 @@ void main() {
         expect(find.text('No active note matches "Missing Target".'),
             findsOneWidget);
         expect(repo.store.length, 2);
+        ScaffoldMessenger.of(
+          tester.element(find.byType(AppFlowyEditor)),
+        ).clearSnackBars();
+        await tester.pumpAndSettle();
 
-        // Verify unsafe href is stripped of active recognizer / primary link styling
+        // Verify unsafe href is stripped of recognizer / primary link styling
+        // while safe https href keeps primary underline link styling.
         final richTextFinder = find.byType(RichText);
         var sawUnsafePlain = false;
         var sawSafePrimary = false;
@@ -474,10 +479,8 @@ void main() {
                 sawUnsafePlain = true;
               }
               if (span.text == 'SafeHttpsLink') {
-                expect(span.recognizer, isNotNull);
                 expect(span.style?.decoration, TextDecoration.underline);
                 sawSafePrimary = true;
-                (span.recognizer! as dynamic).onTap?.call();
               }
             }
             return true;
@@ -486,6 +489,36 @@ void main() {
         expect(sawUnsafePlain, isTrue);
         expect(sawSafePrimary, isTrue);
 
+        // Selecting an unsafe href exposes no Open link contextual action.
+        final selectUnsafe = editorState.updateSelectionWithReason(
+          Selection.collapsed(
+            Position(
+              path: <int>[0],
+              offset: paragraphText.indexOf('UnsafeJsLink') + 2,
+            ),
+          ),
+          reason: SelectionUpdateReason.uiEvent,
+        );
+        await tester.pump();
+        await selectUnsafe;
+        await tester.pumpAndSettle();
+        expect(find.text('Open link'), findsNothing);
+
+        // Selecting a safe https href exposes Open link in the toolbar strip.
+        final selectSafe = editorState.updateSelectionWithReason(
+          Selection.collapsed(
+            Position(
+              path: <int>[0],
+              offset: paragraphText.indexOf('SafeHttpsLink') + 2,
+            ),
+          ),
+          reason: SelectionUpdateReason.uiEvent,
+        );
+        await tester.pump();
+        await selectSafe;
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('Open link'));
+        await tester.tap(find.text('Open link'));
         await tester.pumpAndSettle();
         expect(
           find.text('External link: https://example.org/notes'),
@@ -494,6 +527,10 @@ void main() {
         await tester.tap(find.text('Copy URL'));
         await tester.pumpAndSettle();
         expect(copiedClipboardText, 'https://example.org/notes');
+        ScaffoldMessenger.of(
+          tester.element(find.byType(AppFlowyEditor)),
+        ).clearSnackBars();
+        await tester.pumpAndSettle();
 
         // Navigate via resolved internal link
         final selectTarget = editorState.updateSelectionWithReason(

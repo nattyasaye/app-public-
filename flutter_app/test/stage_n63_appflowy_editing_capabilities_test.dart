@@ -773,6 +773,10 @@ void main() {
               'is archived. Open it from Archive or restore it first.'),
           findsOneWidget,
         );
+        ScaffoldMessenger.of(
+          tester.element(find.byType(AppFlowyEditor)),
+        ).clearSnackBars();
+        await tester.pumpAndSettle();
 
         // Selecting trashed link exposes Open chip with non-mutating Trash guidance
         final selectTrashed = editorState.updateSelectionWithReason(

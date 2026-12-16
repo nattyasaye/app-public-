@@ -318,7 +318,7 @@ void main() {
         expect(find.byType(FinanceTransactionsTab), findsOneWidget);
 
         // Tap Sara loan -> Open in People & Balances -> opens Sara + Debt detail sheet.
-        await tester.tap(find.textContaining('Lent to Sara Tadesse').first);
+        await tester.tap(find.textContaining('Sara camera loan').first);
         await tester.pumpAndSettle();
         await tester.scrollUntilVisible(
           find.text('Open in People & Balances'),
@@ -351,7 +351,7 @@ void main() {
         expect(find.byType(FinanceTransactionsTab), findsOneWidget);
 
         // Repeated identical navigation request for Sara re-opens Sara + debt detail sheet!
-        await tester.tap(find.textContaining('Lent to Sara Tadesse').first);
+        await tester.tap(find.textContaining('Sara camera loan').first);
         await tester.pumpAndSettle();
         await tester.scrollUntilVisible(
           find.text('Open in People & Balances'),

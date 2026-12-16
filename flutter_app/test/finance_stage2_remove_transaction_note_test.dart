@@ -131,9 +131,14 @@ void main() {
           );
         }
 
-        // Verify FinanceTransactionsTab and FinancePlanTab omit transaction Note UI while PeopleBalancesSheets retains Party/Debt Notes & voidReason
+        // Verify FinanceTransactionsTab, FinanceTransactionDetailSheet, and
+        // FinancePlanTab omit transaction Note UI while retaining voidReason
+        // and PeopleBalancesSheets Party/Debt Notes.
         final txTabSource = File(
           'lib/ui/screens/finance/finance_transactions_tab.dart',
+        ).readAsStringSync();
+        final detailSheetSource = File(
+          'lib/ui/widgets/finance/finance_transaction_detail_sheet.dart',
         ).readAsStringSync();
         final planTabSource = File(
           'lib/ui/screens/finance/finance_plan_tab.dart',
@@ -142,7 +147,8 @@ void main() {
           'lib/ui/screens/finance/people_balances_sheets.dart',
         ).readAsStringSync();
         expect(txTabSource.contains('Note (optional)'), isFalse);
-        expect(txTabSource.contains('entry.voidReason'), isTrue);
+        expect(detailSheetSource.contains('Note (optional)'), isFalse);
+        expect(detailSheetSource.contains('vm.voidReason'), isTrue);
         expect(planTabSource.contains('Payment Note (optional)'), isFalse);
         expect(
           peopleSheetsSource.contains("label: 'Notes (optional)'"),

@@ -131,26 +131,37 @@ class FinanceMetricRow extends StatelessWidget {
     return Padding(
       padding: padding,
       child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Expanded(
-            child: Text(
-              label,
-              style: (emphasize ? textTheme.bodyMedium : textTheme.bodySmall)
-                  ?.copyWith(
-                fontWeight: emphasize ? FontWeight.w600 : FontWeight.normal,
-                color:
-                    emphasize ? semantic.textPrimary : semantic.textSecondary,
+          Flexible(
+            flex: 2,
+            child: Padding(
+              padding: const EdgeInsets.only(
+                right: SharedDesignTokens.spacingSm,
+              ),
+              child: Text(
+                label,
+                style: (emphasize ? textTheme.bodyMedium : textTheme.bodySmall)
+                    ?.copyWith(
+                  fontWeight: emphasize ? FontWeight.w600 : FontWeight.normal,
+                  color:
+                      emphasize ? semantic.textPrimary : semantic.textSecondary,
+                ),
               ),
             ),
           ),
-          const SizedBox(width: SharedDesignTokens.spacingSm),
-          Text(
-            value,
-            style: (emphasize ? textTheme.bodyMedium : textTheme.bodySmall)
-                ?.copyWith(
-              fontWeight: emphasize ? FontWeight.w700 : FontWeight.w600,
-              fontFeatures: const [FontFeature.tabularFigures()],
-              color: valueColor ?? semantic.textPrimary,
+          Flexible(
+            flex: 3,
+            child: Text(
+              value,
+              textAlign: TextAlign.end,
+              style: (emphasize ? textTheme.bodyMedium : textTheme.bodySmall)
+                  ?.copyWith(
+                fontWeight: emphasize ? FontWeight.w700 : FontWeight.w600,
+                fontFeatures: const [FontFeature.tabularFigures()],
+                color: valueColor ?? semantic.textPrimary,
+              ),
             ),
           ),
         ],

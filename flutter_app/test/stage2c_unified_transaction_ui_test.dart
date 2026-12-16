@@ -153,19 +153,51 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Unified rows show meaningful titles and signed amounts.
-        expect(find.textContaining('Weekly groceries'), findsOneWidget);
-        expect(find.textContaining('-1,015.00 ETB'), findsOneWidget);
+        // Top unified rows show meaningful titles and signed amounts.
         expect(find.textContaining('Monthly Salary'), findsOneWidget);
         expect(find.textContaining('+25,000.00 ETB'), findsOneWidget);
-        expect(find.textContaining('CBE Main → Telebirr Wallet'), findsWidgets);
         expect(find.textContaining('Lent to Sara Tadesse'), findsOneWidget);
         expect(
-            find.textContaining('Repayment from Sara Tadesse'), findsOneWidget);
+          find.textContaining('Repayment from Sara Tadesse'),
+          findsOneWidget,
+        );
+
+        final txListScrollable = find
+            .descendant(
+              of: find.byType(ListView).first,
+              matching: find.byType(Scrollable),
+            )
+            .first;
+        Finder detailSheetScrollable() => find
+            .descendant(
+              of: find.byType(BottomSheet).last,
+              matching: find.byWidgetPredicate(
+                (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+              ),
+            )
+            .first;
+
+        await tester.scrollUntilVisible(
+          find.textContaining('CBE Main → Telebirr Wallet').first,
+          150,
+          scrollable: txListScrollable,
+        );
+        expect(find.textContaining('CBE Main → Telebirr Wallet'), findsWidgets);
+
+        final groceriesRow = find.text('Weekly groceries');
+        await tester.scrollUntilVisible(
+          groceriesRow,
+          150,
+          scrollable: txListScrollable,
+        );
+        await tester.ensureVisible(groceriesRow);
+        await tester.pumpAndSettle();
+        expect(groceriesRow, findsOneWidget);
+        expect(find.textContaining('-1,015.00 ETB'), findsOneWidget);
         expect(find.textContaining('Partial Refund'), findsOneWidget);
 
         // Open expense detail sheet -> verify Sections A, B, D, E.
-        await tester.tap(find.textContaining('Weekly groceries').first);
+        await tester.tap(groceriesRow);
         await tester.pumpAndSettle();
 
         expect(find.text('Money Out'), findsOneWidget);
@@ -174,13 +206,15 @@ void main() {
         expect(find.text('15.00 ETB (Financial Fees)'), findsOneWidget);
         expect(find.text('Refund Expense'), findsOneWidget);
         expect(find.text('Accounting details'), findsOneWidget);
-        // Accounting details collapsed by default: Entry ID is hidden until expanded.
+        // Accounting details collapsed by default: Entry ID is hidden until
+        // expanded.
         expect(find.textContaining('Entry ID:'), findsNothing);
         await tester.scrollUntilVisible(
           find.text('Accounting details'),
           150,
-          scrollable: find.byType(Scrollable).last,
+          scrollable: detailSheetScrollable(),
         );
+        await tester.ensureVisible(find.text('Accounting details'));
         await tester.tap(find.text('Accounting details'));
         await tester.pumpAndSettle();
         expect(find.textContaining('Entry ID:'), findsOneWidget);
@@ -189,13 +223,17 @@ void main() {
         await tester.tap(find.byTooltip('Close'));
         await tester.pumpAndSettle();
 
-        // Open Lent to Sara detail sheet -> verify debt metadata + People & Balances callback.
+        // Open Lent to Sara detail sheet -> verify debt metadata + People &
+        // Balances callback.
+        final lentRow = find.textContaining('Lent to Sara Tadesse').first;
         await tester.scrollUntilVisible(
-          find.textContaining('Lent to Sara Tadesse').first,
-          150,
-          scrollable: find.byType(Scrollable).first,
+          lentRow,
+          -150,
+          scrollable: txListScrollable,
         );
-        await tester.tap(find.textContaining('Lent to Sara Tadesse').first);
+        await tester.ensureVisible(lentRow);
+        await tester.pumpAndSettle();
+        await tester.tap(lentRow);
         await tester.pumpAndSettle();
 
         expect(find.text('Debt principal'), findsOneWidget);
@@ -205,7 +243,15 @@ void main() {
         expect(find.text('Your bank fee'), findsOneWidget);
         expect(find.text('Open in People & Balances'), findsOneWidget);
 
-        await tester.tap(find.text('Open in People & Balances'));
+        final openPeopleBtn = find.text('Open in People & Balances');
+        await tester.scrollUntilVisible(
+          openPeopleBtn,
+          150,
+          scrollable: detailSheetScrollable(),
+        );
+        await tester.ensureVisible(openPeopleBtn);
+        await tester.pumpAndSettle();
+        await tester.tap(openPeopleBtn);
         await tester.pumpAndSettle();
         expect(openedPartyId, fixture.sara.id);
         expect(openedDebtId, isNotNull);
@@ -271,7 +317,14 @@ void main() {
         await tester.tap(find.textContaining('Friend coffee (TBD)').first);
         await tester.pumpAndSettle();
 
-        expect(find.text('SMS Split Receivable'), findsOneWidget);
+        final detailSheet = find.byType(BottomSheet).last;
+        expect(
+          find.descendant(
+            of: detailSheet,
+            matching: find.text('SMS Split Receivable'),
+          ),
+          findsOneWidget,
+        );
         expect(find.text('Unassigned'), findsWidgets);
         expect(find.text('Assign Person'), findsOneWidget);
         expect(find.text('Original payment & split context'), findsOneWidget);
@@ -281,11 +334,21 @@ void main() {
         expect(find.text('Original SMS message'), findsOneWidget);
         expect(find.textContaining('TB26100SPLIT'), findsNothing);
 
+        final sheetScrollable = find
+            .descendant(
+              of: detailSheet,
+              matching: find.byWidgetPredicate(
+                (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+              ),
+            )
+            .first;
+
         await tester.scrollUntilVisible(
           find.text('Original SMS message'),
           150,
-          scrollable: find.byType(Scrollable).last,
+          scrollable: sheetScrollable,
         );
+        await tester.ensureVisible(find.text('Original SMS message'));
         await tester.tap(find.text('Original SMS message'));
         await tester.pumpAndSettle();
         expect(find.textContaining('TB26100SPLIT'), findsOneWidget);
@@ -294,12 +357,19 @@ void main() {
         await tester.scrollUntilVisible(
           find.text('My coffee & snack').last,
           150,
-          scrollable: find.byType(Scrollable).last,
+          scrollable: sheetScrollable,
         );
+        await tester.ensureVisible(find.text('My coffee & snack').last);
         await tester.tap(find.text('My coffee & snack').last);
         await tester.pumpAndSettle();
 
-        expect(find.text('SMS Split Expense'), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byType(BottomSheet).last,
+            matching: find.text('SMS Split Expense'),
+          ),
+          findsOneWidget,
+        );
         expect(find.text('-121.00 ETB'), findsWidgets);
         expect(find.text('1.00 ETB (Financial Fees)'), findsOneWidget);
       },
@@ -471,15 +541,40 @@ void main() {
         await tester.tap(find.byTooltip('Close'));
         await tester.pumpAndSettle();
 
-        // Open edited entry -> Edited badge & correction lineage in expanded Accounting details
-        await tester.tap(find.textContaining('Corrected taxi').first);
+        final txListScrollable = find
+            .descendant(
+              of: find.byType(ListView).first,
+              matching: find.byType(Scrollable),
+            )
+            .first;
+
+        // Open edited entry -> Edited badge & correction lineage in expanded
+        // Accounting details
+        final correctedTaxiRow = find.textContaining('Corrected taxi').first;
+        await tester.scrollUntilVisible(
+          correctedTaxiRow,
+          150,
+          scrollable: txListScrollable,
+        );
+        await tester.ensureVisible(correctedTaxiRow);
+        await tester.pumpAndSettle();
+        await tester.tap(correctedTaxiRow);
         await tester.pumpAndSettle();
         expect(find.text('Edited'), findsWidgets);
+        final sheetScrollable = find
+            .descendant(
+              of: find.byType(BottomSheet).last,
+              matching: find.byWidgetPredicate(
+                (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+              ),
+            )
+            .first;
         await tester.scrollUntilVisible(
           find.text('Accounting details'),
           150,
-          scrollable: find.byType(Scrollable).last,
+          scrollable: sheetScrollable,
         );
+        await tester.ensureVisible(find.text('Accounting details'));
         await tester.tap(find.text('Accounting details'));
         await tester.pumpAndSettle();
         expect(find.textContaining('Lineage:'), findsOneWidget);
@@ -487,16 +582,27 @@ void main() {
         await tester.tap(find.byTooltip('Close'));
         await tester.pumpAndSettle();
 
-        // Expand Legacy card -> tap USD Hotel Stay -> read-only banner & no Edit/Void/Refund buttons
+        // Expand Legacy card -> tap USD Hotel Stay -> read-only banner & no
+        // Edit/Void/Refund buttons
         final legacyHeader = find.textContaining('Legacy Non-ETB Entries (1)');
         await tester.scrollUntilVisible(
           legacyHeader,
           200,
-          scrollable: find.byType(Scrollable).first,
+          scrollable: txListScrollable,
         );
+        await tester.ensureVisible(legacyHeader);
+        await tester.pumpAndSettle();
         await tester.tap(legacyHeader);
         await tester.pumpAndSettle();
-        await tester.tap(find.textContaining('USD Hotel Stay').first);
+        final usdHotelRow = find.textContaining('USD Hotel Stay').first;
+        await tester.scrollUntilVisible(
+          usdHotelRow,
+          150,
+          scrollable: txListScrollable,
+        );
+        await tester.ensureVisible(usdHotelRow);
+        await tester.pumpAndSettle();
+        await tester.tap(usdHotelRow);
         await tester.pumpAndSettle();
 
         expect(find.textContaining('Legacy (USD) · Read-Only'), findsWidgets);

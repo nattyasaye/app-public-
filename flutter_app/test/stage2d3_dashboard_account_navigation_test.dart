@@ -549,11 +549,13 @@ void main() {
         // Open Telebirr Wallet Account Detail sheet.
         await tester.tap(find.text('Telebirr Wallet'));
         await _settle(tester);
-        expect(find.text('Recent Activity'), findsOneWidget);
+        expect(find.text('Recent Transactions'), findsOneWidget);
         expect(find.text('Account coffee split'), findsOneWidget);
         expect(find.text('Account friend coffee'), findsOneWidget);
 
         // Tap Account coffee split -> opens FinanceTransactionDetailSheet over Account Detail.
+        await tester.ensureVisible(find.text('Account coffee split'));
+        await _settle(tester);
         await tester.tap(find.text('Account coffee split'));
         await _settle(tester);
         expect(find.text('Transaction information'), findsOneWidget);
@@ -566,12 +568,19 @@ void main() {
         );
 
         // Dismiss detail sheet -> returns cleanly to Account Detail.
-        await tester.tap(find.byTooltip('Close'));
+        await tester.tap(
+          find.descendant(
+            of: find.byType(BottomSheet).last,
+            matching: find.byTooltip('Close'),
+          ),
+        );
         await _settle(tester);
         expect(find.text('Transaction information'), findsNothing);
-        expect(find.text('Recent Activity'), findsOneWidget);
+        expect(find.text('Recent Transactions'), findsOneWidget);
 
         // Tap Account friend coffee -> verify Open in People & Balances dismisses Account Detail and switches to People & Balances.
+        await tester.ensureVisible(find.text('Account friend coffee'));
+        await _settle(tester);
         await tester.tap(find.text('Account friend coffee'));
         await _settle(tester);
         await tester.scrollUntilVisible(
@@ -579,9 +588,11 @@ void main() {
           150,
           scrollable: find.byType(Scrollable).last,
         );
+        await tester.ensureVisible(find.text('Open in People & Balances'));
+        await _settle(tester);
         await tester.tap(find.text('Open in People & Balances'));
         await _settle(tester);
-        expect(find.text('Recent Activity'), findsNothing);
+        expect(find.text('Recent Transactions'), findsNothing);
         expect(find.byType(PeopleBalancesWorkspace), findsOneWidget);
       },
     );
@@ -641,7 +652,13 @@ void main() {
         await _settle(tester);
 
         expect(find.text('Transaction information'), findsOneWidget);
-        expect(find.text('-55.00 ETB'), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byType(BottomSheet).last,
+            matching: find.text('-55.00 ETB'),
+          ),
+          findsOneWidget,
+        );
 
         // Missing entry fallback verification when inspect is requested with unknown ID.
         await tester.tap(find.byTooltip('Close'));
