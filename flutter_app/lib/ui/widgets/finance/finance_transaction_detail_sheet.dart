@@ -7,7 +7,6 @@ import '../../../core/date/shared_date.dart';
 import '../../../core/shared_foundation.dart';
 import '../../../core/theme/daywell_theme.dart';
 import '../../../domain/finance/double_entry_engine.dart';
-import '../../../domain/finance/finance_models.dart';
 import '../../../domain/finance/unified_transaction_presenter.dart';
 import '../../screens/finance/finance_composer_sheet.dart';
 import '../../screens/finance/finance_formatters.dart';
@@ -1240,7 +1239,7 @@ class FinanceTransactionDetailSheet {
           borderRadius: BorderRadius.circular(SharedDesignTokens.radiusSm),
           side: BorderSide(
             color: (!isManualSplit && portion.isCurrentEntry)
-                ? semantic.primary
+                ? Theme.of(context).colorScheme.primary
                 : semantic.border,
           ),
         ),
@@ -1762,7 +1761,9 @@ class FinanceTransactionDetailSheet {
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(SharedDesignTokens.radiusSm),
           side: BorderSide(
-            color: isViewing ? semantic.primary : semantic.border,
+            color: isViewing
+                ? Theme.of(context).colorScheme.primary
+                : semantic.border,
           ),
         ),
         clipBehavior: Clip.antiAlias,

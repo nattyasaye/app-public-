@@ -1,5 +1,4 @@
 import 'double_entry_engine.dart';
-import 'finance_models.dart';
 import 'finance_sms_models.dart';
 import 'finance_sms_parsers.dart';
 
@@ -749,7 +748,7 @@ class FinanceReconciliationHelper {
             (entries == null ||
                 postings == null ||
                 accounts.isEmpty ||
-                (DoubleEntryEngine.classifyAllJournalEntries(
+                (DoubleEntryEngine.classifyAllEntries(
                       entries: entries,
                       postings: postings,
                       accounts: accounts,

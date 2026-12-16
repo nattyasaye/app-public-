@@ -2084,7 +2084,7 @@ class FinanceSmsParsers {
           return 'Legacy non-ETB debts are read-only and cannot be settled.';
         }
         if (accounts != null && entries != null && postings != null) {
-          final classifications = DoubleEntryEngine.classifyAllJournalEntries(
+          final classifications = DoubleEntryEngine.classifyAllEntries(
             entries: entries,
             postings: postings,
             accounts: accounts,

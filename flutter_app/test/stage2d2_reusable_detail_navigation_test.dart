@@ -123,8 +123,8 @@ void main() {
           );
           final approved = fixture.controller.state.smsDrafts
               .firstWhere((d) => d.id == draft.id);
-          personalEntryId = approved.approvedEntryIds.first;
-          receivableEntryId = approved.approvedEntryIds.last;
+          personalEntryId = approved.allApprovedEntryIds.first;
+          receivableEntryId = approved.allApprovedEntryIds.last;
         });
 
         var smsDraftsTapped = 0;

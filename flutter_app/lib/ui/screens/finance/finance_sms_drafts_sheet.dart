@@ -343,7 +343,7 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
     final hasLedgerIndex =
         state.journalEntries.isNotEmpty && state.postings.isNotEmpty;
     if (!hasLedgerIndex) return activeDebts;
-    final entryClassifications = DoubleEntryEngine.classifyAllJournalEntries(
+    final entryClassifications = DoubleEntryEngine.classifyAllEntries(
       entries: state.journalEntries,
       postings: state.postings,
       accounts: state.accounts,

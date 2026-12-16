@@ -3018,9 +3018,7 @@ class UnifiedTransactionPresenter {
           manualSplitPortions,
         ),
       );
-    } else if (includeSmsSiblings &&
-        isSmsSplitDraft &&
-        resolvedSmsDraft != null) {
+    } else if (includeSmsSiblings && isSmsSplitDraft) {
       final siblingIds = approvedSmsEntryIds.isNotEmpty
           ? approvedSmsEntryIds
           : <String>[lineage.rootOriginalEntryId];

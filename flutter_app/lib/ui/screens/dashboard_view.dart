@@ -1427,8 +1427,15 @@ List<_FinanceActivityPreviewItem> _buildRecentFinanceActivity(
     if (matches.length == 1) {
       return matches.first.id;
     }
+    final supersededEntryIds = {
+      for (final candidate in financeState.journalEntries)
+        if (!candidate.isVoided &&
+            candidate.correctedFromEntryId != null &&
+            candidate.correctedFromEntryId!.trim().isNotEmpty)
+          candidate.correctedFromEntryId!.trim(),
+    };
     final activeMatches = matches
-        .where((e) => !e.isVoided && e.supersededByEntryId == null)
+        .where((e) => !e.isVoided && !supersededEntryIds.contains(e.id))
         .toList(growable: false);
     if (activeMatches.length == 1) {
       return activeMatches.first.id;
