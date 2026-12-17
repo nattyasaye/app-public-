@@ -207,7 +207,12 @@ void main() {
         final initialPostingCount = fixture.controller.state.postings.length;
 
         await tester.pumpWidget(
-          _wrapTab(FinanceTransactionsTab(controller: fixture.controller)),
+          _wrapTab(
+            FinanceTransactionsTab(
+              controller: fixture.controller,
+              onOpenPeopleBalances: ({partyId, debtId}) {},
+            ),
+          ),
         );
         await tester.pumpAndSettle();
 
@@ -279,7 +284,10 @@ void main() {
         expect(find.text('Void Entry'), findsOneWidget);
 
         // 2) Tap 200 ETB receivable portion
-        await tester.tap(find.text('Sara share').last);
+        final saraShareTile = find.text('Sara share').last;
+        await tester.ensureVisible(saraShareTile);
+        await tester.pumpAndSettle();
+        await tester.tap(saraShareTile);
         await tester.pumpAndSettle();
 
         expect(_inTopSheet('Manual Split Allocation'), findsOneWidget);
@@ -469,7 +477,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(splitHeader, findsOneWidget);
         expect(find.text('Current'), findsOneWidget);
-        final saraCoffee = find.text('Sara Coffee').first;
+        final saraCoffee = _inTopSheet('Sara Coffee');
         await tester.ensureVisible(saraCoffee);
         await tester.pumpAndSettle();
         await tester.tap(saraCoffee);
