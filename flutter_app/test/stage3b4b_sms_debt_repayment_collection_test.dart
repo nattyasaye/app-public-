@@ -136,6 +136,23 @@ Future<_Stage3b4bFixture> _createFixture({WidgetTester? tester}) async {
   return fixture;
 }
 
+Future<void> _pumpUntilAsyncDone(
+  WidgetTester tester, {
+  required bool Function() isDone,
+}) async {
+  final watch = Stopwatch()..start();
+  while (!isDone()) {
+    if (watch.elapsed > const Duration(seconds: 10)) {
+      fail('Timed out waiting for async UI action to finish.');
+    }
+    await tester.pump(const Duration(milliseconds: 20));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 5)),
+    );
+  }
+  await tester.pumpAndSettle();
+}
+
 void _assertBalancedEntries(
   List<JournalEntryModel> entries,
   List<PostingModel> postings,
@@ -861,14 +878,18 @@ void main() {
 
         expect(find.text('Payable debt to repay'), findsOneWidget);
         // Select Abebe's payable from the dropdown
+        final payableDropdown = find.ancestor(
+          of: find.text('Select payable debt...'),
+          matching: find.byType(DropdownButtonFormField<String>),
+        );
         await tester.scrollUntilVisible(
-          find.text('Select payable debt...'),
+          payableDropdown,
           150,
           scrollable: find.byType(Scrollable).last,
         );
-        await tester.ensureVisible(find.text('Select payable debt...'));
+        await tester.ensureVisible(payableDropdown);
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Select payable debt...'));
+        await tester.tap(payableDropdown);
         await tester.pumpAndSettle();
         await tester.tap(find.textContaining('Abebe Kebede').last);
         await tester.pumpAndSettle();
@@ -907,14 +928,18 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('Receivable debt to collect'), findsOneWidget);
+        final receivableDropdown = find.ancestor(
+          of: find.text('Select receivable debt...'),
+          matching: find.byType(DropdownButtonFormField<String>),
+        );
         await tester.scrollUntilVisible(
-          find.text('Select receivable debt...'),
+          receivableDropdown,
           150,
           scrollable: find.byType(Scrollable).last,
         );
-        await tester.ensureVisible(find.text('Select receivable debt...'));
+        await tester.ensureVisible(receivableDropdown);
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Select receivable debt...'));
+        await tester.tap(receivableDropdown);
         await tester.pumpAndSettle();
         await tester.tap(find.textContaining('Sara Tadesse').last);
         await tester.pumpAndSettle();
@@ -929,7 +954,11 @@ void main() {
         await tester.ensureVisible(find.text('Save & Approve'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Save & Approve'));
-        await tester.pumpAndSettle();
+        await _pumpUntilAsyncDone(
+          tester,
+          isDone: () =>
+              fixture.controller.state.settlementAllocations.isNotEmpty,
+        );
 
         expect(fixture.controller.state.settlementAllocations.length, 1);
         final updatedSara = fixture.controller.state.debts
