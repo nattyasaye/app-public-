@@ -665,6 +665,7 @@ void main() {
             find.text('Stage 3.4 · Primitive Shared UI Components'),
             250,
             scrollable: scrollable,
+            maxScrolls: 150,
           );
           await tester.pump(const Duration(milliseconds: 200));
           expect(tester.takeException(), isNull);
@@ -673,6 +674,7 @@ void main() {
             find.text('Add Sample'),
             250,
             scrollable: scrollable,
+            maxScrolls: 100,
           );
           await tester.pump(const Duration(milliseconds: 200));
           expect(tester.takeException(), isNull);

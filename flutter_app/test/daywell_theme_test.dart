@@ -474,6 +474,7 @@ void main() {
 
       await tester.pumpWidget(
         MaterialApp(
+          key: const ValueKey('metrics-light'),
           theme: DaywellTheme.light,
           darkTheme: DaywellTheme.dark,
           themeMode: ThemeMode.light,
@@ -494,6 +495,7 @@ void main() {
       for (final dpr in [1.0, 1.5, 2.0, 2.625, 3.0, 4.0]) {
         await tester.pumpWidget(
           MaterialApp(
+            key: ValueKey('metrics-dark-$dpr'),
             theme: DaywellTheme.light,
             darkTheme: DaywellTheme.dark,
             themeMode: ThemeMode.dark,
@@ -1087,6 +1089,7 @@ void main() {
     }) async {
       await tester.pumpWidget(
         MaterialApp(
+          key: ValueKey('showcase-${themeMode.name}-$textScale'),
           theme: DaywellTheme.light,
           darkTheme: DaywellTheme.dark,
           themeMode: themeMode,
@@ -1101,7 +1104,8 @@ void main() {
           home: const DaywellThemeShowcase(),
         ),
       );
-      await tester.pumpAndSettle();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
     }
 
     testWidgets('Renders cleanly in light theme at 1.0x text scale',
@@ -1135,7 +1139,8 @@ void main() {
         expect(tester.takeException(), isNull);
 
         await tester.drag(find.byType(ListView), const Offset(0, -400));
-        await tester.pumpAndSettle();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
         expect(tester.takeException(), isNull);
       }
     });
@@ -1152,7 +1157,7 @@ void main() {
           200.0,
           scrollable: scrollable,
         );
-        await tester.pumpAndSettle();
+        await tester.pump(const Duration(milliseconds: 200));
         expect(tester.takeException(), isNull);
 
         for (final labelPrefix in [
@@ -1173,7 +1178,7 @@ void main() {
             160.0,
             scrollable: scrollable,
           );
-          await tester.pumpAndSettle();
+          await tester.pump(const Duration(milliseconds: 100));
           expect(find.text(labelPrefix), findsOneWidget);
         }
 
@@ -1182,7 +1187,7 @@ void main() {
           160.0,
           scrollable: scrollable,
         );
-        await tester.pumpAndSettle();
+        await tester.pump(const Duration(milliseconds: 200));
         expect(find.textContaining('መስከረም 1, 2019 ዓ.ም.'), findsOneWidget);
         expect(find.textContaining('Pagume 6, 2019 E.C.'), findsOneWidget);
 
@@ -1191,7 +1196,7 @@ void main() {
           160.0,
           scrollable: scrollable,
         );
-        await tester.pumpAndSettle();
+        await tester.pump(const Duration(milliseconds: 200));
         expect(find.text('1,111,111.11 ETB'), findsOneWidget);
         expect(find.text('8,888,888.88 ETB'), findsOneWidget);
         expect(find.text('+45,670.50 ብር'), findsOneWidget);

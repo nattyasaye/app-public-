@@ -7,8 +7,9 @@ import '../../../core/shared_foundation.dart';
 import '../../../core/theme/daywell_theme.dart';
 import '../../../domain/finance/double_entry_engine.dart';
 import '../../../domain/finance/finance_models.dart';
-import '../../widgets/shared_ui_widgets.dart';
+import '../../widgets/finance/finance_modal_theme.dart';
 import '../../widgets/finance/finance_shared_widgets.dart';
+import '../../widgets/shared_ui_widgets.dart';
 import 'finance_formatters.dart';
 
 enum _BudgetMenuAction { edit, delete }
@@ -355,7 +356,7 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
                                   );
                                 case _BudgetMenuAction.delete:
                                   final ok =
-                                      await DaywellConfirmationDialog.show(
+                                      await showFinanceConfirmationDialog(
                                     context,
                                     title: 'Delete Budget?',
                                     message:
@@ -584,7 +585,7 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
                                   );
                                 case _CommitmentMenuAction.delete:
                                   final ok =
-                                      await DaywellConfirmationDialog.show(
+                                      await showFinanceConfirmationDialog(
                                     context,
                                     title: 'Delete Commitment?',
                                     message: 'Remove "${item.title}"?',
@@ -657,15 +658,12 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
               final count = await widget.controller.processDueRecurringRules();
               if (!context.mounted) return;
               final err = widget.controller.state.errorMessage;
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text(
-                    err ??
-                        (count > 0
-                            ? 'Processed $count recurring schedule(s).'
-                            : 'No recurring schedules are currently due.'),
-                  ),
-                ),
+              showFinanceSnackBar(
+                context,
+                message: err ??
+                    (count > 0
+                        ? 'Processed $count recurring schedule(s).'
+                        : 'No recurring schedules are currently due.'),
               );
             },
           ),
@@ -822,9 +820,9 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
                                     final err =
                                         widget.controller.state.errorMessage;
                                     if (err != null && context.mounted) {
-                                      ScaffoldMessenger.of(context)
-                                          .showSnackBar(
-                                        SnackBar(content: Text(err)),
+                                      showFinanceSnackBar(
+                                        context,
+                                        message: err,
                                       );
                                     }
                                   },
@@ -841,7 +839,7 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
                                   );
                                 case _RecurringMenuAction.delete:
                                   final ok =
-                                      await DaywellConfirmationDialog.show(
+                                      await showFinanceConfirmationDialog(
                                     context,
                                     title: 'Delete Recurring Rule?',
                                     message: 'Remove schedule "${rule.title}"?',
@@ -1023,7 +1021,7 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
                                   );
                                 case _SavingsGoalMenuAction.delete:
                                   final ok =
-                                      await DaywellConfirmationDialog.show(
+                                      await showFinanceConfirmationDialog(
                                     context,
                                     title: 'Delete Savings Goal?',
                                     message: 'Delete "${goal.title}"?',
@@ -1143,7 +1141,7 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
               if (didPop || isPromptingDiscard) return;
               isPromptingDiscard = true;
               try {
-                final action = await DaywellUnsavedChangesDialog.show(
+                final action = await showFinanceUnsavedChangesDialog(
                   ctx,
                   title: existing == null
                       ? 'Discard Budget?'
@@ -1233,7 +1231,7 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
       );
     }
 
-    await showModalBottomSheet<void>(
+    await showFinanceModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
@@ -1373,7 +1371,7 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
               if (didPop || isPromptingDiscard) return;
               isPromptingDiscard = true;
               try {
-                final action = await DaywellUnsavedChangesDialog.show(
+                final action = await showFinanceUnsavedChangesDialog(
                   ctx,
                   title: existing == null
                       ? 'Discard Commitment?'
@@ -1533,7 +1531,7 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
       );
     }
 
-    await showModalBottomSheet<void>(
+    await showFinanceModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
@@ -1553,7 +1551,7 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
     String? selectedAccountId =
         etbAccounts.isNotEmpty ? etbAccounts.first.id : null;
     String? error;
-    await showDialog<void>(
+    await showFinanceDialog<void>(
       context: context,
       builder: (dialogCtx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
@@ -1648,7 +1646,7 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
     var isSaving = false;
     String? error;
 
-    await showModalBottomSheet<void>(
+    await showFinanceModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
@@ -2106,7 +2104,7 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
       );
     }
 
-    await showModalBottomSheet<void>(
+    await showFinanceModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
@@ -2271,7 +2269,7 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
       );
     }
 
-    await showModalBottomSheet<void>(
+    await showFinanceModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
@@ -2405,7 +2403,7 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
       );
     }
 
-    await showModalBottomSheet<void>(
+    await showFinanceModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,

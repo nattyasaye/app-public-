@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/date/shared_date.dart';
+import '../../../core/theme/daywell_theme.dart';
 import '../../../domain/finance/double_entry_engine.dart';
 import '../../../domain/finance/finance_models.dart';
 
@@ -164,12 +165,17 @@ class FinanceUiFormatters {
     required CalendarDate initialDate,
     CalendarDate? firstDate,
     CalendarDate? lastDate,
+    bool? scopeToFinance,
   }) async {
     final first = firstDate ?? CalendarDate(year: 2015, month: 1, day: 1);
     final last = lastDate ?? CalendarDate(year: 2040, month: 12, day: 31);
     final clampedInitial = initialDate.jdn < first.jdn
         ? first
         : (initialDate.jdn > last.jdn ? last : initialDate);
+    final effectiveScope =
+        scopeToFinance ?? DaywellFinanceTheme.isActive(context);
+    final financeTheme =
+        effectiveScope ? DaywellFinanceTheme.fromContext(context) : null;
 
     final picked = await showDatePicker(
       context: context,
@@ -180,6 +186,14 @@ class FinanceUiFormatters {
       ),
       firstDate: DateTime(first.year, first.month, first.day),
       lastDate: DateTime(last.year, last.month, last.day),
+      builder: financeTheme == null
+          ? null
+          : (BuildContext pickerContext, Widget? child) {
+              return Theme(
+                data: financeTheme,
+                child: child ?? const SizedBox.shrink(),
+              );
+            },
     );
     if (picked == null) return null;
     return CalendarDate.fromDateComponents(picked);

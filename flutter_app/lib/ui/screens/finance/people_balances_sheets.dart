@@ -6,6 +6,7 @@ import '../../../core/shared_foundation.dart';
 import '../../../core/theme/daywell_theme.dart';
 import '../../../domain/finance/double_entry_engine.dart';
 import '../../../domain/finance/unified_transaction_presenter.dart';
+import '../../widgets/finance/finance_modal_theme.dart';
 import '../../widgets/finance/finance_shared_widgets.dart';
 import '../../widgets/finance/finance_transaction_detail_sheet.dart';
 import '../../widgets/finance/people_balances_cards.dart';
@@ -69,7 +70,7 @@ class PeopleBalancesSheets {
         ),
     ];
 
-    return showModalBottomSheet<PartyModel?>(
+    return showFinanceModalBottomSheet<PartyModel?>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
@@ -273,7 +274,7 @@ class PeopleBalancesSheets {
       preserveCategoryId: feeCategoryId,
     );
 
-    return showModalBottomSheet<DebtModel?>(
+    return showFinanceModalBottomSheet<DebtModel?>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
@@ -871,7 +872,7 @@ class PeopleBalancesSheets {
       preserveCategoryId: feeCategoryId,
     );
 
-    final result = await showModalBottomSheet<bool>(
+    final result = await showFinanceModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
@@ -1236,7 +1237,7 @@ class PeopleBalancesSheets {
     var isSaving = false;
     String? error;
 
-    final result = await showModalBottomSheet<bool>(
+    final result = await showFinanceModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
@@ -1429,7 +1430,7 @@ class PeopleBalancesSheets {
     var isSaving = false;
     String? error;
 
-    return showModalBottomSheet<DebtModel?>(
+    return showFinanceModalBottomSheet<DebtModel?>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
@@ -1584,7 +1585,7 @@ class PeopleBalancesSheets {
     var isSaving = false;
     String? error;
 
-    return showModalBottomSheet<DebtModel?>(
+    return showFinanceModalBottomSheet<DebtModel?>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
@@ -1786,7 +1787,7 @@ class PeopleBalancesSheets {
     final reasonCtrl = TextEditingController();
     var isSaving = false;
 
-    final result = await showDialog<bool>(
+    final result = await showFinanceDialog<bool>(
       context: context,
       builder: (dialogCtx) => FinanceModalDisposeScope(
         disposables: [reasonCtrl],
@@ -1859,7 +1860,7 @@ class PeopleBalancesSheets {
     final reasonCtrl = TextEditingController();
     var isSaving = false;
 
-    final result = await showDialog<bool>(
+    final result = await showFinanceDialog<bool>(
       context: context,
       builder: (dialogCtx) => FinanceModalDisposeScope(
         disposables: [reasonCtrl],
@@ -1938,7 +1939,7 @@ class PeopleBalancesSheets {
     VoidCallback? onOpenSmsDrafts,
     void Function(String draftId)? onInspectSmsDraft,
   }) async {
-    await showModalBottomSheet<void>(
+    await showFinanceModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,

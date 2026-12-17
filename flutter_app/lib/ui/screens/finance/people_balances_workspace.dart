@@ -4,6 +4,7 @@ import '../../../application/finance/finance_controller.dart';
 import '../../../core/shared_foundation.dart';
 import '../../../core/theme/daywell_theme.dart';
 import '../../../domain/finance/double_entry_engine.dart';
+import '../../widgets/finance/finance_modal_theme.dart';
 import '../../widgets/finance/finance_shared_widgets.dart';
 import '../../widgets/finance/people_balances_cards.dart';
 import '../../widgets/shared_ui_widgets.dart';
@@ -421,7 +422,7 @@ class _PeopleBalancesWorkspaceState extends State<PeopleBalancesWorkspace> {
     }
 
     if (person.hasOpenEtbBalances) {
-      await showDialog<void>(
+      await showFinanceDialog<void>(
         context: context,
         builder: (dialogCtx) => AlertDialog(
           icon: Icon(
@@ -446,7 +447,7 @@ class _PeopleBalancesWorkspaceState extends State<PeopleBalancesWorkspace> {
       return;
     }
 
-    final confirmed = await DaywellConfirmationDialog.show(
+    final confirmed = await showFinanceConfirmationDialog(
       context,
       title: 'Archive ${person.party.name}?',
       message:

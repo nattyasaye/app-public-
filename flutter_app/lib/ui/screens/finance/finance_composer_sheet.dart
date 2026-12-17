@@ -9,6 +9,7 @@ import '../../../core/date/shared_date.dart';
 import '../../../core/shared_foundation.dart';
 import '../../../core/theme/daywell_theme.dart';
 import '../../../domain/finance/double_entry_engine.dart';
+import '../../widgets/finance/finance_modal_theme.dart';
 import '../../widgets/shared_ui_widgets.dart';
 import 'finance_formatters.dart';
 
@@ -41,7 +42,7 @@ class FinanceComposerSheet extends StatefulWidget {
     String? initialDescription,
     String? initialAmountText,
   }) {
-    return showModalBottomSheet<bool>(
+    return showFinanceModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
@@ -527,7 +528,7 @@ class _FinanceComposerSheetState extends State<FinanceComposerSheet> {
     if (_isSaving || _isPromptingDiscard || !mounted) return;
     _isPromptingDiscard = true;
     try {
-      final action = await DaywellUnsavedChangesDialog.show(
+      final action = await showFinanceUnsavedChangesDialog(
         context,
         title: _isEditing ? 'Discard Correction?' : 'Discard Entry?',
         message: _isEditing

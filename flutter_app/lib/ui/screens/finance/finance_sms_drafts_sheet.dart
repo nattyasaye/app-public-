@@ -11,6 +11,7 @@ import '../../../core/theme/daywell_theme.dart';
 import '../../../domain/finance/finance_contracts.dart';
 import '../../../domain/finance/finance_reconciliation.dart';
 import '../../../domain/finance/unified_transaction_presenter.dart';
+import '../../widgets/finance/finance_modal_theme.dart';
 import '../../widgets/finance/finance_shared_widgets.dart';
 import '../../widgets/finance/finance_transaction_detail_sheet.dart';
 import '../../widgets/shared_ui_widgets.dart';
@@ -201,7 +202,7 @@ class FinanceSmsDraftsSheet extends StatefulWidget {
     String? initialInspectDraftId,
     void Function({String? partyId, String? debtId})? onOpenPeopleBalances,
   }) {
-    return showModalBottomSheet<void>(
+    return showFinanceModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
@@ -2848,7 +2849,7 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
               }
 
               Future<void> promptInlineNewParty(int rowIndex) async {
-                final created = await showDialog<PartyModel?>(
+                final created = await showFinanceDialog<PartyModel?>(
                   context: context,
                   builder: (_) => _InlineNewPartyDialog(
                     onCreateParty: (name) =>
@@ -4411,7 +4412,7 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
     var showRawSmsContext = false;
     var confirmDuplicateInDetail = false;
     try {
-      await showModalBottomSheet<void>(
+      await showFinanceModalBottomSheet<void>(
         context: context,
         isScrollControlled: true,
         useSafeArea: true,

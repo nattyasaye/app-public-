@@ -9,6 +9,7 @@ import '../../../core/theme/daywell_theme.dart';
 import '../../../domain/finance/double_entry_engine.dart';
 import '../../../domain/finance/finance_models.dart';
 import '../../../domain/finance/finance_reconciliation.dart';
+import '../../widgets/finance/finance_modal_theme.dart';
 import '../../widgets/finance/finance_shared_widgets.dart';
 import '../../widgets/shared_ui_widgets.dart';
 import 'finance_composer_sheet.dart';
@@ -372,15 +373,14 @@ class _FinanceMoreTabState extends State<FinanceMoreTab> {
                   size: DaywellButtonSize.compact,
                   onPressed: widget.onOpenPlan ??
                       () {
-                        Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder: (_) => Scaffold(
-                              appBar: AppBar(
-                                title: const Text('Planning & Budgets'),
-                              ),
-                              body: FinancePlanTab(
-                                controller: widget.controller,
-                              ),
+                        pushFinanceRoute<void>(
+                          context: context,
+                          builder: (_) => Scaffold(
+                            appBar: AppBar(
+                              title: const Text('Planning & Budgets'),
+                            ),
+                            body: FinancePlanTab(
+                              controller: widget.controller,
                             ),
                           ),
                         );
@@ -510,7 +510,7 @@ class _FinanceMoreTabState extends State<FinanceMoreTab> {
                       variant: DaywellButtonVariant.text,
                       size: DaywellButtonSize.compact,
                       onPressed: () async {
-                        final confirmed = await DaywellConfirmationDialog.show(
+                        final confirmed = await showFinanceConfirmationDialog(
                           context,
                           title: 'Re-open Account Setup?',
                           message:
@@ -631,7 +631,7 @@ class _FinanceMoreTabState extends State<FinanceMoreTab> {
                 iconSize: DaywellIconSize.sm,
                 isDestructive: true,
                 onPressed: () async {
-                  final confirmed = await DaywellConfirmationDialog.show(
+                  final confirmed = await showFinanceConfirmationDialog(
                     context,
                     title: 'Delete Category?',
                     message:
@@ -752,7 +752,7 @@ class _FinanceMoreTabState extends State<FinanceMoreTab> {
               if (didPop || isPromptingDiscard) return;
               isPromptingDiscard = true;
               try {
-                final action = await DaywellUnsavedChangesDialog.show(
+                final action = await showFinanceUnsavedChangesDialog(
                   ctx,
                   title: existing == null
                       ? 'Discard Category?'
@@ -895,7 +895,7 @@ class _FinanceMoreTabState extends State<FinanceMoreTab> {
       );
     }
 
-    await showModalBottomSheet<void>(
+    await showFinanceModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,

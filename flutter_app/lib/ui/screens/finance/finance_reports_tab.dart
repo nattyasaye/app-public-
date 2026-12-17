@@ -10,8 +10,9 @@ import '../../../core/theme/daywell_theme.dart';
 import '../../../domain/finance/double_entry_engine.dart';
 import '../../../domain/finance/finance_models.dart';
 import '../../../services/export/finance_export_service.dart';
-import '../../widgets/shared_ui_widgets.dart';
+import '../../widgets/finance/finance_modal_theme.dart';
 import '../../widgets/finance/finance_shared_widgets.dart';
+import '../../widgets/shared_ui_widgets.dart';
 import 'finance_formatters.dart';
 
 /// Destination display mode for [FinanceReportsTab] (Stage F8B).
@@ -1457,7 +1458,7 @@ class _FinanceReportsTabState extends State<FinanceReportsTab> {
       );
     }
 
-    final submitted = await showDialog<String>(
+    final submitted = await showFinanceDialog<String>(
       context: context,
       builder: (dialogCtx) => FinanceModalDisposeScope(
         disposables: [textCtrl],
@@ -1598,7 +1599,7 @@ class _FinanceReportsTabState extends State<FinanceReportsTab> {
     required String filename,
     required String payload,
   }) async {
-    await showDialog<void>(
+    await showFinanceDialog<void>(
       context: context,
       builder: (dialogCtx) => AlertDialog(
         title: Text(filename),
@@ -1620,8 +1621,9 @@ class _FinanceReportsTabState extends State<FinanceReportsTab> {
             onPressed: () async {
               await Clipboard.setData(ClipboardData(text: payload));
               if (dialogCtx.mounted) {
-                ScaffoldMessenger.of(dialogCtx).showSnackBar(
-                  SnackBar(content: Text('Copied $filename to clipboard.')),
+                showFinanceSnackBar(
+                  dialogCtx,
+                  message: 'Copied $filename to clipboard.',
                 );
               }
             },

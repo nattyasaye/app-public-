@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../core/shared_foundation.dart';
 import '../../../core/theme/daywell_theme.dart';
 import '../shared_ui_widgets.dart';
+import 'finance_modal_theme.dart';
 
 /// Shared Finance UI visual primitives enforcing consistent hierarchy,
 /// tabular numeric formatting, restrained surfaces, and progressive disclosure
@@ -20,28 +21,32 @@ class FinanceInfoButton extends StatelessWidget {
   });
 
   Future<void> _showInfoDialog(BuildContext context) {
-    final semantic = context.daywellColors;
-    final textTheme = Theme.of(context).textTheme;
-    return showDialog<void>(
+    return showFinanceDialog<void>(
       context: context,
-      builder: (dialogCtx) => AlertDialog(
-        title: Text(
-          title,
-          style: textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
-        ),
-        content: Text(
-          message,
-          style: textTheme.bodyMedium?.copyWith(color: semantic.textSecondary),
-        ),
-        actions: [
-          DaywellButton(
-            label: 'Got it',
-            variant: DaywellButtonVariant.text,
-            size: DaywellButtonSize.compact,
-            onPressed: () => Navigator.of(dialogCtx).pop(),
+      builder: (dialogCtx) {
+        final semantic = dialogCtx.daywellColors;
+        final textTheme = Theme.of(dialogCtx).textTheme;
+        return AlertDialog(
+          title: Text(
+            title,
+            style: textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
           ),
-        ],
-      ),
+          content: Text(
+            message,
+            style: textTheme.bodyMedium?.copyWith(
+              color: semantic.textSecondary,
+            ),
+          ),
+          actions: [
+            DaywellButton(
+              label: 'Got it',
+              variant: DaywellButtonVariant.text,
+              size: DaywellButtonSize.compact,
+              onPressed: () => Navigator.of(dialogCtx).pop(),
+            ),
+          ],
+        );
+      },
     );
   }
 

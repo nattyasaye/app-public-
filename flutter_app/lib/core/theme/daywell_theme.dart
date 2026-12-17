@@ -5,6 +5,7 @@ import 'daywell_layout_metrics.dart';
 import 'daywell_theme_extensions.dart';
 import 'daywell_typography.dart';
 
+export 'daywell_finance_theme.dart';
 export 'daywell_layout_metrics.dart';
 export 'daywell_theme_extensions.dart';
 export 'daywell_typography.dart';

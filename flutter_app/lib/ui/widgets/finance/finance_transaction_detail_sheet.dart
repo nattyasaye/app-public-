@@ -12,6 +12,7 @@ import '../../screens/finance/finance_composer_sheet.dart';
 import '../../screens/finance/finance_formatters.dart';
 import '../../screens/finance/people_balances_sheets.dart';
 import '../shared_ui_widgets.dart';
+import 'finance_modal_theme.dart';
 import 'finance_shared_widgets.dart';
 
 /// Reusable Stage 2C unified transaction detail sheet for all Finance entry
@@ -103,7 +104,7 @@ class FinanceTransactionDetailSheet {
     var activeEntryId = initialEntryId;
     var activeManualPortionIndex = initialInspectManualPortionIndex;
 
-    await showModalBottomSheet<void>(
+    await showFinanceModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
@@ -709,9 +710,7 @@ class FinanceTransactionDetailSheet {
                                   await controller.unvoidJournalEntry(entry.id);
                                   final err = controller.state.errorMessage;
                                   if (err != null && context.mounted) {
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      SnackBar(content: Text(err)),
-                                    );
+                                    showFinanceSnackBar(context, message: err);
                                   }
                                 },
                               )
@@ -1352,7 +1351,7 @@ class FinanceTransactionDetailSheet {
   }) async {
     var activePortionIndex = portionIndex;
 
-    await showModalBottomSheet<void>(
+    await showFinanceModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
@@ -1867,9 +1866,7 @@ class FinanceTransactionDetailSheet {
               await controller.voidJournalEntry(entry.id, reason);
               final err = controller.state.errorMessage;
               if (err != null && context.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(content: Text(err)),
-                );
+                showFinanceSnackBar(context, message: err);
               }
             },
           ),
@@ -1877,7 +1874,7 @@ class FinanceTransactionDetailSheet {
       );
     }
 
-    await showDialog<void>(
+    await showFinanceDialog<void>(
       context: context,
       builder: (dialogCtx) => FinanceModalDisposeScope(
         disposables: [reasonCtrl],
@@ -1896,12 +1893,10 @@ class FinanceTransactionDetailSheet {
     final spendableAccounts = state.activeEtbSpendableAccounts;
     if (spendableAccounts.isEmpty) {
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
+        showFinanceSnackBar(
+          context,
+          message:
               'No active ETB liquid or credit card account available to receive the refund.',
-            ),
-          ),
         );
       }
       return;
@@ -1927,7 +1922,7 @@ class FinanceTransactionDetailSheet {
     String? validationError;
     var isSaving = false;
 
-    await showModalBottomSheet<void>(
+    await showFinanceModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,

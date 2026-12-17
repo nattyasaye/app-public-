@@ -6,6 +6,7 @@ export 'cards/daywell_card.dart';
 export 'cards/daywell_empty_state.dart';
 export 'cards/daywell_section_header.dart';
 export 'constants/daywell_icon_size.dart';
+export 'constants/daywell_icons.dart';
 export 'feedback/daywell_status_badge.dart';
 export 'feedback/daywell_status_banner.dart';
 export 'feedback/daywell_status_tone.dart';

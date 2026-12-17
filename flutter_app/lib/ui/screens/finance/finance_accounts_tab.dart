@@ -8,6 +8,7 @@ import '../../../core/shared_foundation.dart';
 import '../../../core/theme/daywell_theme.dart';
 import '../../../domain/finance/double_entry_engine.dart';
 import '../../../domain/finance/finance_reconciliation.dart';
+import '../../widgets/finance/finance_modal_theme.dart';
 import '../../widgets/finance/finance_shared_widgets.dart';
 import '../../widgets/finance/finance_transaction_detail_sheet.dart';
 import '../../widgets/shared_ui_widgets.dart';
@@ -375,20 +376,16 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
                     await widget.controller.archiveAccount(account.id);
                     final err = widget.controller.state.errorMessage;
                     if (err != null && context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text(err)),
-                      );
+                      showFinanceSnackBar(context, message: err);
                     }
                   } else if (value == 'unarchive') {
                     await widget.controller.unarchiveAccount(account.id);
                     final err = widget.controller.state.errorMessage;
                     if (err != null && context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text(err)),
-                      );
+                      showFinanceSnackBar(context, message: err);
                     }
                   } else if (value == 'delete') {
-                    final confirmed = await DaywellConfirmationDialog.show(
+                    final confirmed = await showFinanceConfirmationDialog(
                       context,
                       title: 'Delete Account?',
                       message:
@@ -401,9 +398,7 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
                       await widget.controller.deleteAccount(account.id);
                       final err = widget.controller.state.errorMessage;
                       if (err != null && context.mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(content: Text(err)),
-                        );
+                        showFinanceSnackBar(context, message: err);
                       }
                     }
                   }
@@ -552,7 +547,7 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
       }
     }
 
-    await showModalBottomSheet<void>(
+    await showFinanceModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
@@ -588,9 +583,7 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
             final displayEntries =
                 recentEntries.take(8).toList(growable: false);
 
-            final semantic = Theme.of(sheetCtx).brightness == Brightness.dark
-                ? const DaywellSemanticColors.dark()
-                : const DaywellSemanticColors.light();
+            final semantic = sheetCtx.daywellColors;
             final textTheme = Theme.of(sheetCtx).textTheme;
             final isLiability = currentAccount.type == AccountType.liability;
 
@@ -1023,9 +1016,7 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
     Widget buildSheet(BuildContext sheetCtx) {
       return StatefulBuilder(
         builder: (ctx, setModalState) {
-          final semantic = Theme.of(ctx).brightness == Brightness.dark
-              ? const DaywellSemanticColors.dark()
-              : const DaywellSemanticColors.light();
+          final semantic = ctx.daywellColors;
           final textTheme = Theme.of(ctx).textTheme;
           final parsedNewOpening =
               FinanceUiFormatters.parseEtbToCents(balCtrl.text);
@@ -1200,7 +1191,7 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
                       final smsInfo = summary?.reportedBalanceCents != null
                           ? 'Latest SMS balance: ${FinanceUiFormatters.formatEtbCents(summary!.reportedBalanceCents!)}. '
                           : '';
-                      final confirmed = await DaywellConfirmationDialog.show(
+                      final confirmed = await showFinanceConfirmationDialog(
                         ctx,
                         title: 'Confirm Starting Balance Adjustment',
                         message:
@@ -1257,7 +1248,7 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
       );
     }
 
-    await showModalBottomSheet<void>(
+    await showFinanceModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
@@ -1274,9 +1265,7 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
     String value, {
     bool emphasize = false,
   }) {
-    final semantic = Theme.of(context).brightness == Brightness.dark
-        ? const DaywellSemanticColors.dark()
-        : const DaywellSemanticColors.light();
+    final semantic = context.daywellColors;
     final textTheme = Theme.of(context).textTheme;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 2),
@@ -1415,7 +1404,7 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
                     widget.controller.state.getAccountBalanceCents(existing);
                 final delta = cents - existing.openingBalanceCents;
                 final nextRecorded = recordedNow + delta;
-                final confirmed = await DaywellConfirmationDialog.show(
+                final confirmed = await showFinanceConfirmationDialog(
                   ctx,
                   title: 'Confirm Starting Balance Adjustment',
                   message:
@@ -1455,7 +1444,7 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
               if (didPop || isPromptingDiscard) return;
               isPromptingDiscard = true;
               try {
-                final action = await DaywellUnsavedChangesDialog.show(
+                final action = await showFinanceUnsavedChangesDialog(
                   ctx,
                   title: existing == null
                       ? 'Discard Account?'
@@ -1602,7 +1591,7 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
       );
     }
 
-    await showModalBottomSheet<void>(
+    await showFinanceModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
