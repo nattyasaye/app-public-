@@ -1397,6 +1397,13 @@ class _DaywellAppFlowyNoteEditorState extends State<DaywellAppFlowyNoteEditor> {
           node: _editorFocusScopeNode,
           canRequestFocus: widget.editable,
           descendantsAreFocusable: widget.editable,
+          onFocusChange: (bool hasFocus) {
+            if (hasFocus &&
+                widget.editable &&
+                !widget.editorState.isDisposed) {
+              widget.editorState.service.keyboardService?.enable();
+            }
+          },
           child: editorWidget,
         );
       },

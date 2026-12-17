@@ -285,7 +285,13 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('Non-Cash Settlement'), findsWidgets);
         expect(find.text('Offset groceries receipt'), findsWidgets);
-        expect(find.text('200.00 ETB'), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byType(BottomSheet).last,
+            matching: find.text('200.00 ETB'),
+          ),
+          findsOneWidget,
+        );
         await tester.tap(find.byTooltip('Close'));
         await tester.pumpAndSettle();
 

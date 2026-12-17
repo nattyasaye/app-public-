@@ -310,10 +310,14 @@ class NotesEditorSurfaceState extends State<NotesEditorSurface>
         ? _editorScrollController.offset
         : null;
     if (!_editorState.isDisposed) {
-      try {
-        _editorState.service.keyboardService?.closeKeyboard();
-      } on UnimplementedError catch (_) {
-        // Ignore on desktop platforms where mobile IME close is stubbed.
+      final keyboardService = _editorState.service.keyboardService;
+      if (keyboardService != null) {
+        try {
+          keyboardService.closeKeyboard();
+        } on UnimplementedError catch (_) {
+          // Ignore on desktop platforms where mobile IME close is stubbed.
+        }
+        keyboardService.disable();
       }
     }
     unawaited(
@@ -322,21 +326,40 @@ class NotesEditorSurfaceState extends State<NotesEditorSurface>
           .catchError((Object _) {}),
     );
     final FocusScopeNode surfaceScope = FocusScope.of(context);
-    // Walk up nested FocusScopes inside this editor surface (such as
-    // DaywellAppFlowyNoteEditor's FocusScopeNode) so Escape exits editor
-    // focus completely rather than leaving focus on an enclosing FocusScope.
-    for (var step = 0; step < 8; step++) {
-      final FocusNode? currentFocus = FocusManager.instance.primaryFocus;
-      if (currentFocus == null ||
-          currentFocus == surfaceScope ||
-          !currentFocus.ancestors.contains(surfaceScope)) {
-        break;
+    final FocusNode? currentFocus = FocusManager.instance.primaryFocus;
+    if (currentFocus != null &&
+        currentFocus != surfaceScope &&
+        currentFocus.ancestors.contains(surfaceScope)) {
+      FocusScopeNode? outerScope;
+      for (final FocusNode ancestor in currentFocus.ancestors) {
+        if (ancestor == surfaceScope) {
+          break;
+        }
+        if (ancestor is FocusScopeNode) {
+          outerScope = ancestor;
+        }
       }
-      final FocusScopeNode? nextScope = currentFocus.enclosingScope;
-      currentFocus.unfocus();
-      if (FocusManager.instance.primaryFocus != nextScope) {
-        break;
+      if (outerScope != null && !identical(currentFocus, outerScope)) {
+        currentFocus.unfocus();
       }
+      if (outerScope != null) {
+        final FocusScopeNode scopeToRestore = outerScope;
+        final bool restoreCanRequestFocus = scopeToRestore.canRequestFocus;
+        scopeToRestore.canRequestFocus = false;
+        scopeToRestore.unfocus();
+        if (restoreCanRequestFocus) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted || _isDisposed || scopeToRestore.context == null) {
+              return;
+            }
+            scopeToRestore.canRequestFocus = true;
+          });
+        }
+      } else {
+        currentFocus.unfocus();
+      }
+    } else if (_titleFocusNode.hasFocus) {
+      _titleFocusNode.unfocus();
     }
     if (!_editorState.isDisposed && _editorState.selection != null) {
       _editorState.updateSelectionWithReason(

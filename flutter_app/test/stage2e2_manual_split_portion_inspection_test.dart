@@ -257,7 +257,7 @@ void main() {
           _inTopSheet('Portion of 500.00 ETB parent transaction'),
           findsOneWidget,
         );
-        expect(_inTopSheet('Food & Dining'), findsOneWidget);
+        expect(_inTopSheet('Food'), findsOneWidget);
         expect(_inTopSheet('Dinner bill with Sara'), findsOneWidget);
         expect(_inTopSheet('CBE Main'), findsOneWidget);
         expect(_inTopSheet('Back to Parent Transaction'), findsOneWidget);

@@ -309,6 +309,13 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
 
   @override
   Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: widget.controller,
+      builder: (context, _) => _buildContent(context),
+    );
+  }
+
+  Widget _buildContent(BuildContext context) {
     final state = widget.controller.state;
     final viewModels = UnifiedTransactionPresenter.presentAll(
       accounts: state.accounts,

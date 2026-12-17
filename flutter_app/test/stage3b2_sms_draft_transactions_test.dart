@@ -501,6 +501,19 @@ void main() {
         );
         await tester.ensureVisible(detailRestoreBtn);
         await tester.tap(detailRestoreBtn);
+        final restoreWatch = Stopwatch()..start();
+        while (!fixture.controller.state.smsDrafts.any(
+          (d) =>
+              d.id == dismissedId && d.status == SmsDraftStatus.needsReview,
+        )) {
+          if (restoreWatch.elapsed > const Duration(seconds: 10)) {
+            fail('Timed out waiting for SMS draft restore to complete.');
+          }
+          await tester.pump(const Duration(milliseconds: 20));
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 5)),
+          );
+        }
         await tester.pumpAndSettle();
         expect(find.text('Pending · Not in balances'), findsWidgets);
         await tester.scrollUntilVisible(
