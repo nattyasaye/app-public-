@@ -69,6 +69,28 @@ describe('PERMANENT FLUTTER UI CONSISTENCY & DESIGN SYSTEM GOVERNANCE', () => {
         () => checkUiConsistency({ rootDir: tmpRoot, silent: true }),
         /\[token-drift\] flutter_app\/lib\/core\/shared_foundation\.dart spacingMd expected 16\.0/
       );
+
+      fs.writeFileSync(
+        dartTokensPath,
+        originalDart.replace('separatorLight = Color(0xFFE2E3E5)', 'separatorLight = Color(0xFF000000)'),
+        'utf8'
+      );
+
+      assert.throws(
+        () => checkUiConsistency({ rootDir: tmpRoot, silent: true }),
+        /\[token-drift\] flutter_app\/lib\/core\/shared_foundation\.dart separatorLight expected Color\(0xFFE2E3E5\)/
+      );
+
+      fs.writeFileSync(
+        dartTokensPath,
+        originalDart.replace('typeLargeTitle = SharedTextStyleToken(\n    fontSize: 34.0,', 'typeLargeTitle = SharedTextStyleToken(\n    fontSize: 30.0,'),
+        'utf8'
+      );
+
+      assert.throws(
+        () => checkUiConsistency({ rootDir: tmpRoot, silent: true }),
+        /\[token-drift\] flutter_app\/lib\/core\/shared_foundation\.dart typeLargeTitle does not match design_tokens\.json typography\.scale\.largeTitle/
+      );
     } finally {
       fs.rmSync(tmpRoot, { recursive: true, force: true });
     }
@@ -235,5 +257,68 @@ describe('PERMANENT FLUTTER UI CONSISTENCY & DESIGN SYSTEM GOVERNANCE', () => {
     assert.ok(
       dartSource.includes(`breakpointMaxContentWidth = ${tokens.breakpoints.maxContentWidth}.0;`)
     );
+
+    const semanticColorPairs = [
+      ['tintLight', tokens.colors.primary.tintLight],
+      ['tintDark', tokens.colors.primary.tintDark],
+      ['groupedBackgroundLight', tokens.colors.surface.groupedBackgroundLight],
+      ['groupedBackgroundDark', tokens.colors.surface.groupedBackgroundDark],
+      ['groupedSecondaryBackgroundLight', tokens.colors.surface.groupedSecondaryBackgroundLight],
+      ['groupedSecondaryBackgroundDark', tokens.colors.surface.groupedSecondaryBackgroundDark],
+      ['groupedElevatedBackgroundLight', tokens.colors.surface.groupedElevatedBackgroundLight],
+      ['groupedElevatedBackgroundDark', tokens.colors.surface.groupedElevatedBackgroundDark],
+      ['separatorLight', tokens.colors.surface.separatorLight],
+      ['separatorDark', tokens.colors.surface.separatorDark],
+      ['opaqueSeparatorLight', tokens.colors.surface.opaqueSeparatorLight],
+      ['opaqueSeparatorDark', tokens.colors.surface.opaqueSeparatorDark],
+      ['fillPrimaryLight', tokens.colors.surface.fillPrimaryLight],
+      ['fillPrimaryDark', tokens.colors.surface.fillPrimaryDark],
+      ['fillSecondaryLight', tokens.colors.surface.fillSecondaryLight],
+      ['fillSecondaryDark', tokens.colors.surface.fillSecondaryDark],
+      ['fillTertiaryLight', tokens.colors.surface.fillTertiaryLight],
+      ['fillTertiaryDark', tokens.colors.surface.fillTertiaryDark],
+      ['labelPrimaryLight', tokens.colors.text.labelPrimaryLight],
+      ['labelPrimaryDark', tokens.colors.text.labelPrimaryDark],
+      ['labelSecondaryLight', tokens.colors.text.labelSecondaryLight],
+      ['labelSecondaryDark', tokens.colors.text.labelSecondaryDark],
+      ['labelTertiaryLight', tokens.colors.text.labelTertiaryLight],
+      ['labelTertiaryDark', tokens.colors.text.labelTertiaryDark],
+      ['labelQuaternaryLight', tokens.colors.text.labelQuaternaryLight],
+      ['labelQuaternaryDark', tokens.colors.text.labelQuaternaryDark],
+      ['destructiveLight', tokens.colors.semantic.destructiveLight],
+      ['destructiveDark', tokens.colors.semantic.destructiveDark],
+    ];
+    for (const [dartName, hex] of semanticColorPairs) {
+      assert.ok(
+        dartSource.includes(`${dartName} = ${toDartColor(hex)};`),
+        `Expected ${dartName} = ${toDartColor(hex)} in shared_foundation.dart`
+      );
+    }
+
+    const stage12TypographyRoles = [
+      'largeTitle',
+      'title1',
+      'title2',
+      'title3',
+      'headline',
+      'semanticBody',
+      'callout',
+      'subhead',
+      'footnote',
+      'caption1',
+      'caption2',
+      'amountTabular',
+    ];
+    for (const role of stage12TypographyRoles) {
+      const dartConst = `type${role.charAt(0).toUpperCase()}${role.slice(1)}`;
+      assert.ok(
+        dartSource.includes(`static const SharedTextStyleToken ${dartConst} =`),
+        `Expected ${dartConst} in shared_foundation.dart`
+      );
+      assert.ok(
+        tokens.typography.scale[role],
+        `Expected typography.scale.${role} in design_tokens.json`
+      );
+    }
   });
 });

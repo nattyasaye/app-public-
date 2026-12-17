@@ -35,20 +35,25 @@ If an artifact at a lower or parallel level contradicts a higher canonical level
 | | `emeraldLight` | `#245E4D` | Lighter emerald accent (used for dark brand CSS `--dw-primary-brand`) |
 | | `darkMode` | `#81C784` | Primary interactive accent on Dark surfaces (`--dw-primary` in `.dark`) |
 | | `onLight` / `onDark` | `#FFFFFF` / `#0E241C` | Foreground on primary surfaces |
+| | `tintLight` / `tintDark` | `#1B4D3E` / `#81C784` | Stage 1.1 interactive Finance tint (`emerald` / `darkMode`) |
 | **Secondary** | `mint` / `mintDark` / `mintLight` | `#E0EFE8` / `#1D382E` / `#F0F7F4` | Tinted primary containers & active nav indicator fills |
 | | `onLight` / `onDark` | `#1B4D3E` / `#81C784` | Foreground on secondary containers |
 | **Surface (Light)** | `canvasLight` / `subtleLight` / `cardLight` / `elevatedLight` | `#FAF9F5` / `#F2F0E8` / `#FFFFFF` / `#FFFFFF` | Warm cream canvas & crisp elevated card layering |
 | **Surface (Dark)** | `canvasDark` / `subtleDark` / `cardDark` / `elevatedDark` | `#121816` / `#161E1B` / `#1A2320` / `#212C28` | Deep forest-charcoal surfaces |
-| **Borders & Dividers** | `borderLight` / `borderDark` | `#E5E7EB` / `#2B3A34` | Hairline `1dp`/`1px` structural borders |
+| **Surface (Stage 1.1 Grouped & Fills)** | `groupedBackground*` / `groupedSecondaryBackground*` / `groupedElevatedBackground*` | `#F2F0E8`,`#FFFFFF`,`#FFFFFF` / `#121816`,`#1A2320`,`#212C28` | Additive grouped surface hierarchy for Finance pilot (`docs/ui-migration/stage-1-1-semantic-colors-report.md`) |
+| | `fillPrimary*` / `fillSecondary*` / `fillTertiary*` | `#E4E6E8`,`#EDEEF0`,`#F3F4F5` / `#394242`,`#2F3737`,`#27302E` | Pre-composited neutral fill levels 1–3 |
+| **Borders & Dividers** | `borderLight` / `borderDark` | `#E5E7EB` / `#2B3A34` | Hairline `1dp`/`1px` structural borders (aliased by `opaqueSeparatorLight/Dark`) |
 | | `dividerLight` / `dividerDark` | `#ECEAE3` / `#222E29` | Subtle horizontal/vertical separators |
-| **Text** | `primaryLight` / `primaryDark` | `#111827` / `#F9FAFB` | High-contrast body & heading copy |
-| | `secondaryLight` / `secondaryDark` | `#4B5563` / `#CBD5E1` | Secondary subtitles & captions |
-| | `mutedLight` / `mutedDark` | `#6B7280` / `#9CA3AF` | Hints, uppercase eyebrows, inactive metadata |
-| | `disabledLight` / `disabledDark` | `#9CA3AF` / `#5C6B64` | Disabled control labels & icons |
+| | `separatorLight` / `separatorDark` | `#E2E3E5` / `#39413F` | Pre-composited hairline inset list separators |
+| **Text** | `primaryLight` / `primaryDark` | `#111827` / `#F9FAFB` | High-contrast body & heading copy (aliased by `labelPrimaryLight/Dark`) |
+| | `secondaryLight` / `secondaryDark` | `#4B5563` / `#CBD5E1` | Secondary subtitles & captions (aliased by `labelSecondaryLight/Dark`) |
+| | `mutedLight` / `mutedDark` | `#6B7280` / `#9CA3AF` | Hints, uppercase eyebrows, inactive metadata (aliased by `labelTertiaryLight/Dark`) |
+| | `disabledLight` / `disabledDark` | `#9CA3AF` / `#5C6B64` | Disabled control labels & icons (aliased by `labelQuaternaryLight/Dark`) |
 | **Semantic Finance & Status** | `income` | `#10B981` | Positive cashflow / income highlights (with Light & Dark containers) |
 | | `expense` | `#EF4444` | Expense outflow highlights (with Light & Dark containers) |
 | | `transfer` | `#0D9488` | Account transfers & tertiary accents (with Light & Dark containers) |
 | | `success` / `error` / `warning` / `info` | `#15803D` / `#DC2626` / `#F59E0B` / `#3B82F6` | Feedback badges, banners, validation errors, Safe Harbor indicators |
+| | `destructiveLight` / `destructiveDark` | `#DC2626` / `#FECACA` | Stage 1.1 semantic destructive action text/icon role (`error` / `onErrorContainerDark`) |
 
 ### 2.2 Typography Scale (`typography`)
 
@@ -64,6 +69,18 @@ If an artifact at a lower or parallel level contradicts a higher canonical level
 | `numericHero` | `32 / 38` | `700` | `-0.5` | `sans` | `true` (`tnum`) |
 | `numericBody` | `15 / 20` | `600` | `0` | `sans` | `true` (`tnum`) |
 | `mono` | `12 / 16` | `500` | `0` | `mono` (`JetBrains Mono, monospace`) | `true` (`tnum`) |
+| `largeTitle` *(Stage 1.2)* | `34 / 42` | `400` | `-0.2` | `sans` *(Android system sans + Ethiopic fallback)* | `false` |
+| `title1` *(Stage 1.2)* | `28 / 35` | `400` | `-0.1` | `sans` | `false` |
+| `title2` *(Stage 1.2)* | `22 / 28` | `400` | `0` | `sans` | `false` |
+| `title3` *(Stage 1.2)* | `20 / 26` | `400` | `0` | `sans` | `false` |
+| `headline` *(Stage 1.2)* | `17 / 24` | `600` | `-0.1` | `sans` | `false` |
+| `semanticBody` *(Stage 1.2)* | `17 / 24` | `400` | `0` | `sans` | `false` |
+| `callout` *(Stage 1.2)* | `16 / 22` | `400` | `0` | `sans` | `false` |
+| `subhead` *(Stage 1.2)* | `15 / 21` | `400` | `0` | `sans` | `false` |
+| `footnote` *(Stage 1.2)* | `13 / 18` | `400` | `0` | `sans` | `false` |
+| `caption1` *(Stage 1.2)* | `12 / 16` | `400` | `0.1` | `sans` | `false` |
+| `caption2` *(Stage 1.2)* | `11 / 15` | `400` | `0.1` | `sans` | `false` |
+| `amountTabular` *(Stage 1.2)* | `17 / 24` | `400` | `0` | `sans` | `true` (`tnum`) |
 
 ### 2.3 Spacing, Radii, Elevation & Breakpoints
 
@@ -76,13 +93,13 @@ If an artifact at a lower or parallel level contradicts a higher canonical level
 
 ## 3. Flutter Android Theme Implementation
 
-**Location:** `flutter_app/lib/core/theme/` (**Implemented**; `ADR-021` Finance-scoped theme wiring in Stage 1.4 is **`Planned`** — Stage 1.1+ not yet started, and global `DaywellTheme` / `DaywellComponentThemes` remain unchanged for all non-Finance screens)
+**Location:** `flutter_app/lib/core/theme/` (**Implemented** in source for core theme, Stage 1.1 semantic colors, and Stage 1.2 system-font semantic type scale [`Unverified` locally on Flutter CI]; `ADR-021` Stage `1.3` and Stage `1.4` Finance-scoped theme wiring remain **`Planned`**, and global `DaywellTheme` / `DaywellComponentThemes` remain unchanged for all non-Finance screens)
 
 | Component | Symbol | Implementation Behavior |
 | :--- | :--- | :--- |
 | **Theme Entry Point** | `DaywellTheme` (`daywell_theme.dart`) | Material 3 (`useMaterial3: true`) `ThemeData.light` & `ThemeData.dark` driven 100% by `SharedDesignTokens`. Supports `ThemeMode.system` / `light` / `dark` via `DaywellThemeController`. |
-| **Semantic Extension** | `DaywellSemanticColors` (`daywell_theme_extensions.dart`) | `ThemeExtension` carrying `income`, `expense`, `transfer`, `success`, `error`, `warning`, `info` (plus containers/foregrounds), `canvas`, `surfaceSubtle`, `card`, `elevated`, `border`, `divider`, and text hierarchy; accessed via `context.daywellColors`. |
-| **Typography & Ethiopic Support** | `DaywellTypography` (`daywell_typography.dart`) | Maps `SharedTextStyleToken` with **zero bundled font files** to minimize APK footprint. Supplies fallback lists (`Roboto`, `Noto Sans`, `Noto Sans Ethiopic`, `Abyssinica SIL`, `Noto Serif Ethiopic`, `JetBrains Mono`) so Amharic/Ge'ez script renders cleanly on Android. Enforces `FontFeature.tabularFigures()` on numeric tokens. |
+| **Semantic Extension** | `DaywellSemanticColors` (`daywell_theme_extensions.dart`) | `ThemeExtension` carrying 38 core fields (`income`, `expense`, `transfer`, `success`, `error`, `warning`, `info` + containers, `canvas`, `surfaceSubtle`, `card`, `elevated`, `border`, `divider`, text hierarchy) plus 14 backward-compatible Stage 1.1 roles (`groupedBackground`, `groupedSecondaryBackground`, `groupedElevatedBackground`, `separator`, `opaqueSeparator`, `fillPrimary`, `fillSecondary`, `fillTertiary`, `labelPrimary`, `labelSecondary`, `labelTertiary`, `labelQuaternary`, `tint`, `destructive`); accessed via `context.daywellColors`. |
+| **Typography & Ethiopic Support** | `DaywellTypography` (`daywell_typography.dart`) | Maps `SharedTextStyleToken` with **zero bundled font files** to minimize APK footprint (owner-confirmed Stage 1.2 policy: use Android system sans-serif without bundling Inter). Supplies fallback lists (`Roboto`, `Noto Sans`, `Noto Sans Ethiopic`, `Abyssinica SIL`, `Noto Serif Ethiopic`, `JetBrains Mono`) so Amharic/Ge'ez script renders cleanly on Android. Preserves existing serif `display`/`heading` roles and `buildTextTheme`, while additively exposing 11 Stage 1.2 system-sans semantic roles (`largeTitle`..`caption2`) plus `amountTabular` / `withTabularFigures` (`FontFeature.tabularFigures()`). |
 | **Component Themes** | `DaywellComponentThemes` (`daywell_component_themes.dart`) | Centralizes Material 3 defaults (`48dp` minimum touch targets, transparent `surfaceTintColor`, `1dp` outlined cards using `radiusLg`, pill-indicator `NavigationBar`, `radiusSheet` bottom sheets, floating snackbars). |
 
 ---

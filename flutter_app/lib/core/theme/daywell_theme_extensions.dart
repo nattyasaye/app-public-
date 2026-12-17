@@ -52,6 +52,21 @@ class DaywellSemanticColors extends ThemeExtension<DaywellSemanticColors> {
   final Color textMuted;
   final Color textDisabled;
 
+  final Color groupedBackground;
+  final Color groupedSecondaryBackground;
+  final Color groupedElevatedBackground;
+  final Color separator;
+  final Color opaqueSeparator;
+  final Color fillPrimary;
+  final Color fillSecondary;
+  final Color fillTertiary;
+  final Color labelPrimary;
+  final Color labelSecondary;
+  final Color labelTertiary;
+  final Color labelQuaternary;
+  final Color tint;
+  final Color destructive;
+
   const DaywellSemanticColors({
     required this.income,
     required this.onIncome,
@@ -91,7 +106,34 @@ class DaywellSemanticColors extends ThemeExtension<DaywellSemanticColors> {
     required this.textSecondary,
     required this.textMuted,
     required this.textDisabled,
-  });
+    Color? groupedBackground,
+    Color? groupedSecondaryBackground,
+    Color? groupedElevatedBackground,
+    Color? separator,
+    Color? opaqueSeparator,
+    Color? fillPrimary,
+    Color? fillSecondary,
+    Color? fillTertiary,
+    Color? labelPrimary,
+    Color? labelSecondary,
+    Color? labelTertiary,
+    Color? labelQuaternary,
+    Color? tint,
+    Color? destructive,
+  })  : groupedBackground = groupedBackground ?? surfaceSubtle,
+        groupedSecondaryBackground = groupedSecondaryBackground ?? card,
+        groupedElevatedBackground = groupedElevatedBackground ?? elevated,
+        separator = separator ?? divider,
+        opaqueSeparator = opaqueSeparator ?? border,
+        fillPrimary = fillPrimary ?? SharedDesignTokens.fillPrimaryLight,
+        fillSecondary = fillSecondary ?? SharedDesignTokens.fillSecondaryLight,
+        fillTertiary = fillTertiary ?? SharedDesignTokens.fillTertiaryLight,
+        labelPrimary = labelPrimary ?? textPrimary,
+        labelSecondary = labelSecondary ?? textSecondary,
+        labelTertiary = labelTertiary ?? textMuted,
+        labelQuaternary = labelQuaternary ?? textDisabled,
+        tint = tint ?? SharedDesignTokens.tintLight,
+        destructive = destructive ?? error;
 
   const DaywellSemanticColors.light()
       : income = SharedDesignTokens.semanticIncome,
@@ -132,7 +174,23 @@ class DaywellSemanticColors extends ThemeExtension<DaywellSemanticColors> {
         textPrimary = SharedDesignTokens.textPrimaryLight,
         textSecondary = SharedDesignTokens.textSecondaryLight,
         textMuted = SharedDesignTokens.textMutedLight,
-        textDisabled = SharedDesignTokens.textDisabledLight;
+        textDisabled = SharedDesignTokens.textDisabledLight,
+        groupedBackground = SharedDesignTokens.groupedBackgroundLight,
+        groupedSecondaryBackground =
+            SharedDesignTokens.groupedSecondaryBackgroundLight,
+        groupedElevatedBackground =
+            SharedDesignTokens.groupedElevatedBackgroundLight,
+        separator = SharedDesignTokens.separatorLight,
+        opaqueSeparator = SharedDesignTokens.opaqueSeparatorLight,
+        fillPrimary = SharedDesignTokens.fillPrimaryLight,
+        fillSecondary = SharedDesignTokens.fillSecondaryLight,
+        fillTertiary = SharedDesignTokens.fillTertiaryLight,
+        labelPrimary = SharedDesignTokens.labelPrimaryLight,
+        labelSecondary = SharedDesignTokens.labelSecondaryLight,
+        labelTertiary = SharedDesignTokens.labelTertiaryLight,
+        labelQuaternary = SharedDesignTokens.labelQuaternaryLight,
+        tint = SharedDesignTokens.tintLight,
+        destructive = SharedDesignTokens.destructiveLight;
 
   const DaywellSemanticColors.dark()
       : income = SharedDesignTokens.semanticIncome,
@@ -173,7 +231,23 @@ class DaywellSemanticColors extends ThemeExtension<DaywellSemanticColors> {
         textPrimary = SharedDesignTokens.textPrimaryDark,
         textSecondary = SharedDesignTokens.textSecondaryDark,
         textMuted = SharedDesignTokens.textMutedDark,
-        textDisabled = SharedDesignTokens.textDisabledDark;
+        textDisabled = SharedDesignTokens.textDisabledDark,
+        groupedBackground = SharedDesignTokens.groupedBackgroundDark,
+        groupedSecondaryBackground =
+            SharedDesignTokens.groupedSecondaryBackgroundDark,
+        groupedElevatedBackground =
+            SharedDesignTokens.groupedElevatedBackgroundDark,
+        separator = SharedDesignTokens.separatorDark,
+        opaqueSeparator = SharedDesignTokens.opaqueSeparatorDark,
+        fillPrimary = SharedDesignTokens.fillPrimaryDark,
+        fillSecondary = SharedDesignTokens.fillSecondaryDark,
+        fillTertiary = SharedDesignTokens.fillTertiaryDark,
+        labelPrimary = SharedDesignTokens.labelPrimaryDark,
+        labelSecondary = SharedDesignTokens.labelSecondaryDark,
+        labelTertiary = SharedDesignTokens.labelTertiaryDark,
+        labelQuaternary = SharedDesignTokens.labelQuaternaryDark,
+        tint = SharedDesignTokens.tintDark,
+        destructive = SharedDesignTokens.destructiveDark;
 
   @override
   DaywellSemanticColors copyWith({
@@ -215,6 +289,20 @@ class DaywellSemanticColors extends ThemeExtension<DaywellSemanticColors> {
     Color? textSecondary,
     Color? textMuted,
     Color? textDisabled,
+    Color? groupedBackground,
+    Color? groupedSecondaryBackground,
+    Color? groupedElevatedBackground,
+    Color? separator,
+    Color? opaqueSeparator,
+    Color? fillPrimary,
+    Color? fillSecondary,
+    Color? fillTertiary,
+    Color? labelPrimary,
+    Color? labelSecondary,
+    Color? labelTertiary,
+    Color? labelQuaternary,
+    Color? tint,
+    Color? destructive,
   }) {
     return DaywellSemanticColors(
       income: income ?? this.income,
@@ -255,6 +343,22 @@ class DaywellSemanticColors extends ThemeExtension<DaywellSemanticColors> {
       textSecondary: textSecondary ?? this.textSecondary,
       textMuted: textMuted ?? this.textMuted,
       textDisabled: textDisabled ?? this.textDisabled,
+      groupedBackground: groupedBackground ?? this.groupedBackground,
+      groupedSecondaryBackground:
+          groupedSecondaryBackground ?? this.groupedSecondaryBackground,
+      groupedElevatedBackground:
+          groupedElevatedBackground ?? this.groupedElevatedBackground,
+      separator: separator ?? this.separator,
+      opaqueSeparator: opaqueSeparator ?? this.opaqueSeparator,
+      fillPrimary: fillPrimary ?? this.fillPrimary,
+      fillSecondary: fillSecondary ?? this.fillSecondary,
+      fillTertiary: fillTertiary ?? this.fillTertiary,
+      labelPrimary: labelPrimary ?? this.labelPrimary,
+      labelSecondary: labelSecondary ?? this.labelSecondary,
+      labelTertiary: labelTertiary ?? this.labelTertiary,
+      labelQuaternary: labelQuaternary ?? this.labelQuaternary,
+      tint: tint ?? this.tint,
+      destructive: destructive ?? this.destructive,
     );
   }
 
@@ -315,6 +419,29 @@ class DaywellSemanticColors extends ThemeExtension<DaywellSemanticColors> {
       textSecondary: Color.lerp(textSecondary, other.textSecondary, t)!,
       textMuted: Color.lerp(textMuted, other.textMuted, t)!,
       textDisabled: Color.lerp(textDisabled, other.textDisabled, t)!,
+      groupedBackground:
+          Color.lerp(groupedBackground, other.groupedBackground, t)!,
+      groupedSecondaryBackground: Color.lerp(
+        groupedSecondaryBackground,
+        other.groupedSecondaryBackground,
+        t,
+      )!,
+      groupedElevatedBackground: Color.lerp(
+        groupedElevatedBackground,
+        other.groupedElevatedBackground,
+        t,
+      )!,
+      separator: Color.lerp(separator, other.separator, t)!,
+      opaqueSeparator: Color.lerp(opaqueSeparator, other.opaqueSeparator, t)!,
+      fillPrimary: Color.lerp(fillPrimary, other.fillPrimary, t)!,
+      fillSecondary: Color.lerp(fillSecondary, other.fillSecondary, t)!,
+      fillTertiary: Color.lerp(fillTertiary, other.fillTertiary, t)!,
+      labelPrimary: Color.lerp(labelPrimary, other.labelPrimary, t)!,
+      labelSecondary: Color.lerp(labelSecondary, other.labelSecondary, t)!,
+      labelTertiary: Color.lerp(labelTertiary, other.labelTertiary, t)!,
+      labelQuaternary: Color.lerp(labelQuaternary, other.labelQuaternary, t)!,
+      tint: Color.lerp(tint, other.tint, t)!,
+      destructive: Color.lerp(destructive, other.destructive, t)!,
     );
   }
 }

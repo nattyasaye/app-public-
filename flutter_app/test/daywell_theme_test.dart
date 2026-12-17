@@ -136,6 +136,113 @@ void main() {
         SharedDesignTokens.onSemanticExpenseContainerDark,
       );
       expect(darkExt.canvas, SharedDesignTokens.canvasDark);
+
+      expect(
+        lightExt.groupedBackground,
+        SharedDesignTokens.groupedBackgroundLight,
+      );
+      expect(
+        lightExt.groupedSecondaryBackground,
+        SharedDesignTokens.groupedSecondaryBackgroundLight,
+      );
+      expect(
+        lightExt.groupedElevatedBackground,
+        SharedDesignTokens.groupedElevatedBackgroundLight,
+      );
+      expect(lightExt.separator, SharedDesignTokens.separatorLight);
+      expect(lightExt.opaqueSeparator, SharedDesignTokens.opaqueSeparatorLight);
+      expect(lightExt.fillPrimary, SharedDesignTokens.fillPrimaryLight);
+      expect(lightExt.fillSecondary, SharedDesignTokens.fillSecondaryLight);
+      expect(lightExt.fillTertiary, SharedDesignTokens.fillTertiaryLight);
+      expect(lightExt.labelPrimary, SharedDesignTokens.labelPrimaryLight);
+      expect(lightExt.labelSecondary, SharedDesignTokens.labelSecondaryLight);
+      expect(lightExt.labelTertiary, SharedDesignTokens.labelTertiaryLight);
+      expect(lightExt.labelQuaternary, SharedDesignTokens.labelQuaternaryLight);
+      expect(lightExt.tint, SharedDesignTokens.tintLight);
+      expect(lightExt.destructive, SharedDesignTokens.destructiveLight);
+
+      expect(
+        darkExt.groupedBackground,
+        SharedDesignTokens.groupedBackgroundDark,
+      );
+      expect(
+        darkExt.groupedSecondaryBackground,
+        SharedDesignTokens.groupedSecondaryBackgroundDark,
+      );
+      expect(
+        darkExt.groupedElevatedBackground,
+        SharedDesignTokens.groupedElevatedBackgroundDark,
+      );
+      expect(darkExt.separator, SharedDesignTokens.separatorDark);
+      expect(darkExt.opaqueSeparator, SharedDesignTokens.opaqueSeparatorDark);
+      expect(darkExt.fillPrimary, SharedDesignTokens.fillPrimaryDark);
+      expect(darkExt.fillSecondary, SharedDesignTokens.fillSecondaryDark);
+      expect(darkExt.fillTertiary, SharedDesignTokens.fillTertiaryDark);
+      expect(darkExt.labelPrimary, SharedDesignTokens.labelPrimaryDark);
+      expect(darkExt.labelSecondary, SharedDesignTokens.labelSecondaryDark);
+      expect(darkExt.labelTertiary, SharedDesignTokens.labelTertiaryDark);
+      expect(darkExt.labelQuaternary, SharedDesignTokens.labelQuaternaryDark);
+      expect(darkExt.tint, SharedDesignTokens.tintDark);
+      expect(darkExt.destructive, SharedDesignTokens.destructiveDark);
+    });
+
+    test('Legacy 38-argument DaywellSemanticColors constructor remains backward compatible',
+        () {
+      const legacy = DaywellSemanticColors(
+        income: SharedDesignTokens.semanticIncome,
+        onIncome: SharedDesignTokens.onSemanticIncome,
+        incomeContainer: SharedDesignTokens.semanticIncomeContainerLight,
+        onIncomeContainer: SharedDesignTokens.onSemanticIncomeContainerLight,
+        expense: SharedDesignTokens.semanticExpense,
+        onExpense: SharedDesignTokens.onSemanticExpense,
+        expenseContainer: SharedDesignTokens.semanticExpenseContainerLight,
+        onExpenseContainer: SharedDesignTokens.onSemanticExpenseContainerLight,
+        transfer: SharedDesignTokens.semanticTransfer,
+        onTransfer: SharedDesignTokens.onSemanticTransfer,
+        transferContainer: SharedDesignTokens.semanticTransferContainerLight,
+        onTransferContainer: SharedDesignTokens.onSemanticTransferContainerLight,
+        success: SharedDesignTokens.semanticSuccess,
+        onSuccess: SharedDesignTokens.onSemanticSuccess,
+        successContainer: SharedDesignTokens.semanticSuccessContainerLight,
+        onSuccessContainer: SharedDesignTokens.onSemanticSuccessContainerLight,
+        error: SharedDesignTokens.semanticError,
+        onError: SharedDesignTokens.onSemanticError,
+        errorContainer: SharedDesignTokens.semanticErrorContainerLight,
+        onErrorContainer: SharedDesignTokens.onSemanticErrorContainerLight,
+        warning: SharedDesignTokens.semanticWarning,
+        onWarning: SharedDesignTokens.onSemanticWarning,
+        warningContainer: SharedDesignTokens.semanticWarningContainerLight,
+        onWarningContainer: SharedDesignTokens.onSemanticWarningContainerLight,
+        info: SharedDesignTokens.semanticInfo,
+        onInfo: SharedDesignTokens.onSemanticInfo,
+        infoContainer: SharedDesignTokens.semanticInfoContainerLight,
+        onInfoContainer: SharedDesignTokens.onSemanticInfoContainerLight,
+        canvas: SharedDesignTokens.canvasLight,
+        surfaceSubtle: SharedDesignTokens.surfaceSubtleLight,
+        card: SharedDesignTokens.cardLight,
+        elevated: SharedDesignTokens.elevatedLight,
+        border: SharedDesignTokens.borderLight,
+        divider: SharedDesignTokens.dividerLight,
+        textPrimary: SharedDesignTokens.textPrimaryLight,
+        textSecondary: SharedDesignTokens.textSecondaryLight,
+        textMuted: SharedDesignTokens.textMutedLight,
+        textDisabled: SharedDesignTokens.textDisabledLight,
+      );
+
+      expect(legacy.groupedBackground, legacy.surfaceSubtle);
+      expect(legacy.groupedSecondaryBackground, legacy.card);
+      expect(legacy.groupedElevatedBackground, legacy.elevated);
+      expect(legacy.separator, legacy.divider);
+      expect(legacy.opaqueSeparator, legacy.border);
+      expect(legacy.fillPrimary, SharedDesignTokens.fillPrimaryLight);
+      expect(legacy.fillSecondary, SharedDesignTokens.fillSecondaryLight);
+      expect(legacy.fillTertiary, SharedDesignTokens.fillTertiaryLight);
+      expect(legacy.labelPrimary, legacy.textPrimary);
+      expect(legacy.labelSecondary, legacy.textSecondary);
+      expect(legacy.labelTertiary, legacy.textMuted);
+      expect(legacy.labelQuaternary, legacy.textDisabled);
+      expect(legacy.tint, SharedDesignTokens.tintLight);
+      expect(legacy.destructive, legacy.error);
     });
 
     test('copyWith and lerp behave accurately', () {
@@ -145,10 +252,17 @@ void main() {
       final copied = light.copyWith(
         income: SharedDesignTokens.primaryEmerald,
         canvas: SharedDesignTokens.cardLight,
+        groupedBackground: SharedDesignTokens.canvasLight,
+        tint: SharedDesignTokens.primaryEmeraldDark,
+        destructive: SharedDesignTokens.semanticExpense,
       );
       expect(copied.income, SharedDesignTokens.primaryEmerald);
       expect(copied.canvas, SharedDesignTokens.cardLight);
+      expect(copied.groupedBackground, SharedDesignTokens.canvasLight);
+      expect(copied.tint, SharedDesignTokens.primaryEmeraldDark);
+      expect(copied.destructive, SharedDesignTokens.semanticExpense);
       expect(copied.expense, light.expense);
+      expect(copied.separator, light.separator);
 
       final lerpedStart = light.lerp(dark, 0.0);
       final lerpedMid = light.lerp(dark, 0.5);
@@ -163,6 +277,32 @@ void main() {
       expect(
         lerpedMid.incomeContainer,
         Color.lerp(light.incomeContainer, dark.incomeContainer, 0.5),
+      );
+      expect(lerpedStart.groupedBackground, light.groupedBackground);
+      expect(lerpedEnd.groupedBackground, dark.groupedBackground);
+      expect(
+        lerpedMid.groupedBackground,
+        Color.lerp(light.groupedBackground, dark.groupedBackground, 0.5),
+      );
+      expect(
+        lerpedMid.separator,
+        Color.lerp(light.separator, dark.separator, 0.5),
+      );
+      expect(
+        lerpedMid.fillPrimary,
+        Color.lerp(light.fillPrimary, dark.fillPrimary, 0.5),
+      );
+      expect(
+        lerpedMid.labelPrimary,
+        Color.lerp(light.labelPrimary, dark.labelPrimary, 0.5),
+      );
+      expect(
+        lerpedMid.tint,
+        Color.lerp(light.tint, dark.tint, 0.5),
+      );
+      expect(
+        lerpedMid.destructive,
+        Color.lerp(light.destructive, dark.destructive, 0.5),
       );
       expect(light.lerp(null, 0.5), same(light));
     });
@@ -190,6 +330,12 @@ void main() {
         captured.errorContainer,
         SharedDesignTokens.semanticErrorContainerDark,
       );
+      expect(
+        captured.groupedBackground,
+        SharedDesignTokens.groupedBackgroundDark,
+      );
+      expect(captured.tint, SharedDesignTokens.tintDark);
+      expect(captured.destructive, SharedDesignTokens.destructiveDark);
     });
   });
 
@@ -259,6 +405,71 @@ void main() {
       final mono = DaywellTypography.mono();
       expect(mono.fontSize, SharedDesignTokens.typeMono.fontSize);
       expect(mono.fontFamilyFallback, contains('Noto Sans Ethiopic'));
+    });
+
+    test(
+        'Stage 1.2 exposes 11 system-sans semantic roles and tabular monetary styles without altering serif roles',
+        () {
+      // Serif tokens and existing buildTextTheme remain untouched
+      expect(SharedDesignTokens.typeDisplay.fontFamilyRole, 'serif');
+      expect(SharedDesignTokens.typeHeading.fontFamilyRole, 'serif');
+      final textTheme = DaywellTypography.buildTextTheme(Brightness.light);
+      expect(textTheme.displaySmall!.fontFamily, 'serif');
+      expect(textTheme.headlineMedium!.fontFamily, 'serif');
+      expect(textTheme.bodyMedium!.fontSize, 14.0);
+      expect(textTheme.labelSmall!.fontSize, 11.0);
+
+      final roles = <(String, TextStyle, double, FontWeight)>[
+        ('Large title', DaywellTypography.largeTitle(), 34.0, FontWeight.w400),
+        ('Title 1', DaywellTypography.title1(), 28.0, FontWeight.w400),
+        ('Title 2', DaywellTypography.title2(), 22.0, FontWeight.w400),
+        ('Title 3', DaywellTypography.title3(), 20.0, FontWeight.w400),
+        ('Headline', DaywellTypography.headline(), 17.0, FontWeight.w600),
+        ('Body', DaywellTypography.semanticBody(), 17.0, FontWeight.w400),
+        ('Callout', DaywellTypography.callout(), 16.0, FontWeight.w400),
+        ('Subhead', DaywellTypography.subhead(), 15.0, FontWeight.w400),
+        ('Footnote', DaywellTypography.footnote(), 13.0, FontWeight.w400),
+        ('Caption', DaywellTypography.caption1(), 12.0, FontWeight.w400),
+        ('Caption 2', DaywellTypography.caption2(), 11.0, FontWeight.w400),
+      ];
+
+      for (final (name, style, expectedSize, expectedWeight) in roles) {
+        expect(style.fontSize, expectedSize, reason: '$name fontSize mismatch');
+        expect(
+          style.fontWeight,
+          expectedWeight,
+          reason: '$name fontWeight mismatch',
+        );
+        expect(
+          style.fontFamily,
+          isNull,
+          reason: '$name must use system sans (no bundled font family)',
+        );
+        expect(
+          style.fontFamilyFallback,
+          contains('Noto Sans Ethiopic'),
+          reason: '$name must retain Ethiopic fallback',
+        );
+        expect(style.fontFeatures, isNull, reason: '$name prose is non-tabular');
+      }
+
+      final amount = DaywellTypography.amountTabular(
+        fontWeight: FontWeight.w600,
+      );
+      expect(amount.fontSize, 17.0);
+      expect(amount.fontWeight, FontWeight.w600);
+      expect(amount.fontFamily, isNull);
+      expect(amount.fontFamilyFallback, contains('Noto Sans Ethiopic'));
+      expect(amount.fontFeatures, const [FontFeature.tabularFigures()]);
+
+      final tabularLargeTitle = DaywellTypography.withTabularFigures(
+        DaywellTypography.largeTitle(),
+      );
+      expect(tabularLargeTitle.fontSize, 34.0);
+      expect(
+        tabularLargeTitle.fontFeatures,
+        contains(const FontFeature.tabularFigures()),
+      );
     });
   });
 
@@ -454,6 +665,92 @@ void main() {
         );
       }
     });
+
+    test(
+        'Stage 1.1 semantic label, tint, and destructive roles meet WCAG AA on intended surfaces with documented exceptions',
+        () {
+      const light = DaywellSemanticColors.light();
+      const dark = DaywellSemanticColors.dark();
+
+      final compliantLightPairs = <(String, Color, Color)>[
+        ('labelPrimary / groupedBackground', light.labelPrimary, light.groupedBackground),
+        ('labelPrimary / groupedSecondaryBackground', light.labelPrimary, light.groupedSecondaryBackground),
+        ('labelPrimary / fillPrimary', light.labelPrimary, light.fillPrimary),
+        ('labelPrimary / fillSecondary', light.labelPrimary, light.fillSecondary),
+        ('labelPrimary / fillTertiary', light.labelPrimary, light.fillTertiary),
+        ('labelSecondary / groupedBackground', light.labelSecondary, light.groupedBackground),
+        ('labelSecondary / groupedSecondaryBackground', light.labelSecondary, light.groupedSecondaryBackground),
+        ('labelSecondary / fillPrimary', light.labelSecondary, light.fillPrimary),
+        ('labelSecondary / fillSecondary', light.labelSecondary, light.fillSecondary),
+        ('labelSecondary / fillTertiary', light.labelSecondary, light.fillTertiary),
+        ('labelTertiary / groupedSecondaryBackground', light.labelTertiary, light.groupedSecondaryBackground),
+        ('tint / groupedBackground', light.tint, light.groupedBackground),
+        ('tint / groupedSecondaryBackground', light.tint, light.groupedSecondaryBackground),
+        ('tint / fillPrimary', light.tint, light.fillPrimary),
+        ('tint / fillSecondary', light.tint, light.fillSecondary),
+        ('tint / fillTertiary', light.tint, light.fillTertiary),
+        ('destructive / groupedSecondaryBackground', light.destructive, light.groupedSecondaryBackground),
+      ];
+      for (final (label, fg, bg) in compliantLightPairs) {
+        final ratio = _contrastRatio(fg, bg);
+        expect(
+          ratio,
+          greaterThanOrEqualTo(4.5),
+          reason: 'Light $label contrast ${ratio.toStringAsFixed(2)}:1 < 4.5:1',
+        );
+      }
+
+      final compliantDarkPairs = <(String, Color, Color)>[
+        ('labelPrimary / groupedBackground', dark.labelPrimary, dark.groupedBackground),
+        ('labelPrimary / groupedSecondaryBackground', dark.labelPrimary, dark.groupedSecondaryBackground),
+        ('labelPrimary / groupedElevatedBackground', dark.labelPrimary, dark.groupedElevatedBackground),
+        ('labelPrimary / fillPrimary', dark.labelPrimary, dark.fillPrimary),
+        ('labelPrimary / fillSecondary', dark.labelPrimary, dark.fillSecondary),
+        ('labelPrimary / fillTertiary', dark.labelPrimary, dark.fillTertiary),
+        ('labelSecondary / groupedBackground', dark.labelSecondary, dark.groupedBackground),
+        ('labelSecondary / groupedSecondaryBackground', dark.labelSecondary, dark.groupedSecondaryBackground),
+        ('labelSecondary / groupedElevatedBackground', dark.labelSecondary, dark.groupedElevatedBackground),
+        ('labelSecondary / fillPrimary', dark.labelSecondary, dark.fillPrimary),
+        ('labelSecondary / fillSecondary', dark.labelSecondary, dark.fillSecondary),
+        ('labelSecondary / fillTertiary', dark.labelSecondary, dark.fillTertiary),
+        ('labelTertiary / groupedBackground', dark.labelTertiary, dark.groupedBackground),
+        ('labelTertiary / groupedSecondaryBackground', dark.labelTertiary, dark.groupedSecondaryBackground),
+        ('labelTertiary / groupedElevatedBackground', dark.labelTertiary, dark.groupedElevatedBackground),
+        ('labelTertiary / fillSecondary', dark.labelTertiary, dark.fillSecondary),
+        ('labelTertiary / fillTertiary', dark.labelTertiary, dark.fillTertiary),
+        ('tint / groupedBackground', dark.tint, dark.groupedBackground),
+        ('tint / groupedSecondaryBackground', dark.tint, dark.groupedSecondaryBackground),
+        ('tint / groupedElevatedBackground', dark.tint, dark.groupedElevatedBackground),
+        ('tint / fillPrimary', dark.tint, dark.fillPrimary),
+        ('tint / fillSecondary', dark.tint, dark.fillSecondary),
+        ('tint / fillTertiary', dark.tint, dark.fillTertiary),
+        ('destructive / groupedBackground', dark.destructive, dark.groupedBackground),
+        ('destructive / groupedSecondaryBackground', dark.destructive, dark.groupedSecondaryBackground),
+        ('destructive / groupedElevatedBackground', dark.destructive, dark.groupedElevatedBackground),
+        ('destructive / fillPrimary', dark.destructive, dark.fillPrimary),
+        ('destructive / fillSecondary', dark.destructive, dark.fillSecondary),
+        ('destructive / fillTertiary', dark.destructive, dark.fillTertiary),
+      ];
+      for (final (label, fg, bg) in compliantDarkPairs) {
+        final ratio = _contrastRatio(fg, bg);
+        expect(
+          ratio,
+          greaterThanOrEqualTo(4.5),
+          reason: 'Dark $label contrast ${ratio.toStringAsFixed(2)}:1 < 4.5:1',
+        );
+      }
+
+      // Documented contrast exceptions:
+      // - E1: labelQuaternary is restricted to disabled controls / decorative marks (< 4.5:1)
+      expect(_contrastRatio(light.labelQuaternary, light.groupedSecondaryBackground), lessThan(4.5));
+      expect(_contrastRatio(dark.labelQuaternary, dark.groupedSecondaryBackground), lessThan(4.5));
+      // - E2: Light labelTertiary & destructive sit slightly below 4.5:1 directly on subtleLight (#F2F0E8);
+      //       grouped headers on #F2F0E8 must use labelSecondary (verified >= 4.5:1 above).
+      expect(_contrastRatio(light.labelTertiary, light.groupedBackground), lessThan(4.5));
+      expect(_contrastRatio(light.destructive, light.groupedBackground), lessThan(4.5));
+      // - E3: Dark labelTertiary inside fillPrimary (#394242) is < 4.5:1; use labelSecondary/labelPrimary.
+      expect(_contrastRatio(dark.labelTertiary, dark.fillPrimary), lessThan(4.5));
+    });
   });
 
   group('DaywellThemeShowcase Widget & Text Scale Verification', () {
@@ -513,6 +810,65 @@ void main() {
 
         await tester.drag(find.byType(ListView), const Offset(0, -400));
         await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      }
+    });
+
+    testWidgets(
+        'Stage 1.2 showcase specimen renders all 11 roles, Amharic/Ethiopian calendar text, and tabular ETB column in light & dark modes',
+        (tester) async {
+      for (final mode in [ThemeMode.light, ThemeMode.dark]) {
+        await pumpShowcase(tester, themeMode: mode, textScale: 1.0);
+        final scrollable = find.byType(Scrollable).first;
+
+        await tester.scrollUntilVisible(
+          find.text('Stage 1.2 · Semantic Type Scale & Tabular ETB Specimen'),
+          200.0,
+          scrollable: scrollable,
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+
+        for (final labelPrefix in [
+          'Large title · 34 / 42 Regular',
+          'Title 1 · 28 / 35 Regular',
+          'Title 2 · 22 / 28 Regular',
+          'Title 3 · 20 / 26 Regular',
+          'Headline · 17 / 24 Semibold',
+          'Body · 17 / 24 Regular',
+          'Callout · 16 / 22 Regular',
+          'Subhead · 15 / 21 Regular',
+          'Footnote · 13 / 18 Regular',
+          'Caption · 12 / 16 Regular',
+          'Caption 2 · 11 / 15 Regular',
+        ]) {
+          await tester.scrollUntilVisible(
+            find.text(labelPrefix),
+            160.0,
+            scrollable: scrollable,
+          );
+          await tester.pumpAndSettle();
+          expect(find.text(labelPrefix), findsOneWidget);
+        }
+
+        await tester.scrollUntilVisible(
+          find.text('Ethiopian Calendar Formatting Specimen'),
+          160.0,
+          scrollable: scrollable,
+        );
+        await tester.pumpAndSettle();
+        expect(find.textContaining('መስከረም 1, 2019 ዓ.ም.'), findsOneWidget);
+        expect(find.textContaining('Pagume 6, 2019 E.C.'), findsOneWidget);
+
+        await tester.scrollUntilVisible(
+          find.text('8,888,888.88 ETB'),
+          160.0,
+          scrollable: scrollable,
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('1,111,111.11 ETB'), findsOneWidget);
+        expect(find.text('8,888,888.88 ETB'), findsOneWidget);
+        expect(find.text('+45,670.50 ብር'), findsOneWidget);
         expect(tester.takeException(), isNull);
       }
     });

@@ -242,6 +242,24 @@ describe('SHARED FOUNDATION GOVERNANCE: FRESHNESS, VALIDATION & COMPATIBILITY GU
         () => checkFoundation({ rootDir: tmpTokenDir, silent: true }),
         /Missing required token "spacing\.md"/
       );
+
+      const validTokens = readRepoJson('shared_foundation/design_tokens.json');
+      delete validTokens.colors.surface.separatorLight;
+      fs.writeFileSync(tokensPath, JSON.stringify(validTokens, null, 2), 'utf8');
+
+      assert.throws(
+        () => checkFoundation({ rootDir: tmpTokenDir, silent: true }),
+        /Missing required color token "colors\.surface\.separatorLight"/
+      );
+
+      const validTokensForType = readRepoJson('shared_foundation/design_tokens.json');
+      delete validTokensForType.typography.scale.largeTitle;
+      fs.writeFileSync(tokensPath, JSON.stringify(validTokensForType, null, 2), 'utf8');
+
+      assert.throws(
+        () => checkFoundation({ rootDir: tmpTokenDir, silent: true }),
+        /Missing or invalid "typography\.scale\.largeTitle" object/
+      );
     } finally {
       fs.rmSync(tmpTokenDir, { recursive: true, force: true });
     }

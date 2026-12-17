@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import '../../core/date/shared_date.dart';
 import '../../core/shared_foundation.dart';
 import '../../core/theme/daywell_theme.dart';
 import 'shared_ui_widgets.dart';
@@ -239,6 +240,13 @@ class _DaywellThemeShowcaseState extends State<DaywellThemeShowcase> {
               ),
             ),
           ),
+          const SizedBox(height: SharedDesignTokens.spacingLg),
+          _SectionTitle(
+            label: 'Stage 1.2 · Semantic Type Scale & Tabular ETB Specimen',
+            style: textTheme.titleMedium,
+          ),
+          const SizedBox(height: SharedDesignTokens.spacingSm),
+          _Stage12TypographySpecimenCard(semantic: semantic),
           const SizedBox(height: SharedDesignTokens.spacingLg),
           _SectionTitle(
               label: 'Material Buttons & Interactive Targets',
@@ -703,6 +711,270 @@ class _ColorPairChip extends StatelessWidget {
       child: Text(
         label,
         style: DaywellTypography.label(color: foreground),
+      ),
+    );
+  }
+}
+
+class _Stage12TypographySpecimenCard extends StatelessWidget {
+  final DaywellSemanticColors semantic;
+
+  const _Stage12TypographySpecimenCard({required this.semantic});
+
+  @override
+  Widget build(BuildContext context) {
+    final roleSamples = <(String, String, String, TextStyle)>[
+      (
+        'Large title',
+        '34 / 42 Regular',
+        'Finance Overview · የገንዘብ እይታ',
+        DaywellTypography.largeTitle(color: semantic.labelPrimary),
+      ),
+      (
+        'Title 1',
+        '28 / 35 Regular',
+        'Monthly Balance · ወርሃዊ ሚዛን',
+        DaywellTypography.title1(color: semantic.labelPrimary),
+      ),
+      (
+        'Title 2',
+        '22 / 28 Regular',
+        'Accounts & Vaults · ሂሳቦች',
+        DaywellTypography.title2(color: semantic.labelPrimary),
+      ),
+      (
+        'Title 3',
+        '20 / 26 Regular',
+        'Recent Ledger · የቅርብ ግብይቶች',
+        DaywellTypography.title3(color: semantic.labelPrimary),
+      ),
+      (
+        'Headline',
+        '17 / 24 Semibold',
+        'Commercial Bank of Ethiopia · የኢትዮጵያ ንግድ ባንክ',
+        DaywellTypography.headline(color: semantic.labelPrimary),
+      ),
+      (
+        'Body',
+        '17 / 24 Regular',
+        'Daily ledger review stays offline on your device.\nዕለታዊ የሂሳብ መዝገብ ከመስመር ውጭ በስልክዎ ላይ ይቀመጣል።',
+        DaywellTypography.semanticBody(color: semantic.labelPrimary),
+      ),
+      (
+        'Callout',
+        '16 / 22 Regular',
+        'Pending SMS drafts wait for your approval before affecting balances.\nበመጠባበቅ ላይ ያሉ የSMS ረቂቆች እስኪፈቀዱ ድረስ ሚዛን አይቀይሩም።',
+        DaywellTypography.callout(color: semantic.labelPrimary),
+      ),
+      (
+        'Subhead',
+        '15 / 21 Regular',
+        'Reconciled ETB entries preserve balanced debits and credits.\nየተረጋገጡ የብር ግብይቶች ሚዛናዊ መዝገብ ይጠብቃሉ።',
+        DaywellTypography.subhead(color: semantic.labelSecondary),
+      ),
+      (
+        'Footnote',
+        '13 / 18 Regular',
+        'Voided entries remain visible in audit history without altering net cashflow.\nየተሰረዙ ግብይቶች ለኦዲት ታሪክ ተቀምጠው ይቆያሉ።',
+        DaywellTypography.footnote(color: semantic.labelSecondary),
+      ),
+      (
+        'Caption',
+        '12 / 16 Regular',
+        'Updated Ethiopia UTC+3 · የኢትዮጵያ ሰዓት አቆጣጠር',
+        DaywellTypography.caption1(color: semantic.labelSecondary),
+      ),
+      (
+        'Caption 2',
+        '11 / 15 Regular',
+        'ETB minor units (cents) · የብር ሳንቲም ትክክለኛነት',
+        DaywellTypography.caption2(color: semantic.labelTertiary),
+      ),
+    ];
+
+    final ethiopianSamples = <EthiopianDate>[
+      EthiopianDate(year: 2019, month: 1, day: 1),
+      EthiopianDate(year: 2019, month: 4, day: 29),
+      EthiopianDate(year: 2019, month: 7, day: 15),
+      EthiopianDate(year: 2019, month: 10, day: 30),
+      EthiopianDate(year: 2019, month: 13, day: 6),
+    ];
+
+    final allMonthNames = List<String>.generate(
+      CalendarMetadata.ethiopianAmharicMonths.length,
+      (i) =>
+          '${CalendarMetadata.ethiopianAmharicMonths[i]} (${CalendarMetadata.ethiopianEnglishMonths[i]})',
+    ).join(' · ');
+
+    final tabularAmounts = <(String, String, Color)>[
+      ('Zero check', '0.00 ETB', semantic.labelSecondary),
+      ('Tea', '8.50 ETB', semantic.labelPrimary),
+      ('Transit', '-45.00 ETB', semantic.onExpenseContainer),
+      ('Utilities', '-310.25 ETB', semantic.onExpenseContainer),
+      ('Groceries', '1,250.00 ETB', semantic.labelPrimary),
+      ('Salary', '+12,480.75 ETB', semantic.onIncomeContainer),
+      ('Vault goal', '125,000.00 ETB', semantic.tint),
+      ('Annual net', '1,250,480.90 ETB', semantic.labelPrimary),
+      ('Narrow digit check', '1,111,111.11 ETB', semantic.labelPrimary),
+      ('Wide digit check', '8,888,888.88 ETB', semantic.labelPrimary),
+      ('Amharic unit', '+45,670.50 ብር', semantic.onIncomeContainer),
+    ];
+
+    return Container(
+      decoration: BoxDecoration(
+        color: semantic.groupedSecondaryBackground,
+        borderRadius: BorderRadius.circular(SharedDesignTokens.radiusLg),
+        border: Border.all(color: semantic.opaqueSeparator),
+      ),
+      padding: const EdgeInsets.all(SharedDesignTokens.spacingMd),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Android System Sans Scale (${Theme.of(context).brightness.name})',
+            style: DaywellTypography.headline(color: semantic.labelPrimary),
+          ),
+          const SizedBox(height: SharedDesignTokens.spacingXs),
+          Text(
+            'Zero bundled font assets — Latin + Ge\'ez system fallback with preserved Newsreader/serif editorial headings in Notes.',
+            style: DaywellTypography.footnote(color: semantic.labelSecondary),
+          ),
+          const SizedBox(height: SharedDesignTokens.spacingMd),
+          for (int i = 0; i < roleSamples.length; i++) ...[
+            if (i > 0) ...[
+              Divider(color: semantic.separator, height: 1),
+              const SizedBox(height: SharedDesignTokens.spacingSm),
+            ],
+            Text(
+              '${roleSamples[i].$1} · ${roleSamples[i].$2}',
+              style: DaywellTypography.caption1(color: semantic.tint),
+            ),
+            const SizedBox(height: SharedDesignTokens.spacingXs),
+            Text(roleSamples[i].$3, style: roleSamples[i].$4),
+            const SizedBox(height: SharedDesignTokens.spacingSm),
+          ],
+          Divider(color: semantic.opaqueSeparator, height: 1),
+          const SizedBox(height: SharedDesignTokens.spacingMd),
+          Text(
+            'Ethiopian Calendar Formatting Specimen',
+            style: DaywellTypography.headline(color: semantic.labelPrimary),
+          ),
+          const SizedBox(height: SharedDesignTokens.spacingXs),
+          for (final ethDate in ethiopianSamples) ...[
+            Text(
+              '${SharedDateFormatter.formatEthiopian(ethDate, useAmharic: true)} · '
+              '${SharedDateFormatter.formatEthiopian(ethDate, useAmharic: false)}',
+              style: DaywellTypography.subhead(color: semantic.labelPrimary),
+            ),
+            const SizedBox(height: SharedDesignTokens.spacingXs),
+          ],
+          Text(
+            allMonthNames,
+            style: DaywellTypography.footnote(color: semantic.labelSecondary),
+          ),
+          const SizedBox(height: SharedDesignTokens.spacingMd),
+          Divider(color: semantic.opaqueSeparator, height: 1),
+          const SizedBox(height: SharedDesignTokens.spacingMd),
+          Text(
+            'Tabular ETB Amount Alignment',
+            style: DaywellTypography.headline(color: semantic.labelPrimary),
+          ),
+          const SizedBox(height: SharedDesignTokens.spacingXs),
+          Text(
+            'Uses FontFeature.tabularFigures() via DaywellTypography.amountTabular() so 1s and 8s align vertically across rows.',
+            style: DaywellTypography.footnote(color: semantic.labelSecondary),
+          ),
+          const SizedBox(height: SharedDesignTokens.spacingSm),
+          Container(
+            padding: const EdgeInsets.all(SharedDesignTokens.spacingCompact),
+            decoration: BoxDecoration(
+              color: semantic.groupedBackground,
+              borderRadius: BorderRadius.circular(SharedDesignTokens.radiusMd),
+              border: Border.all(color: semantic.separator),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final row in tabularAmounts)
+                  _TabularAmountRow(
+                    label: row.$1,
+                    amount: row.$2,
+                    amountColor: row.$3,
+                    labelColor: semantic.labelSecondary,
+                    amountStyle: DaywellTypography.amountTabular(),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _TabularAmountRow extends StatelessWidget {
+  final String label;
+  final String amount;
+  final Color amountColor;
+  final Color labelColor;
+  final TextStyle amountStyle;
+
+  const _TabularAmountRow({
+    required this.label,
+    required this.amount,
+    required this.amountColor,
+    required this.labelColor,
+    required this.amountStyle,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+    if (textScale >= 1.5) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(
+          vertical: SharedDesignTokens.spacingXs,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              label,
+              style: DaywellTypography.footnote(color: labelColor),
+            ),
+            Text(
+              amount,
+              textAlign: TextAlign.end,
+              style: amountStyle.copyWith(color: amountColor),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(
+        vertical: SharedDesignTokens.spacingXs,
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            flex: 2,
+            child: Text(
+              label,
+              style: DaywellTypography.footnote(color: labelColor),
+            ),
+          ),
+          const SizedBox(width: SharedDesignTokens.spacingSm),
+          Expanded(
+            flex: 3,
+            child: Text(
+              amount,
+              textAlign: TextAlign.end,
+              style: amountStyle.copyWith(color: amountColor),
+            ),
+          ),
+        ],
       ),
     );
   }

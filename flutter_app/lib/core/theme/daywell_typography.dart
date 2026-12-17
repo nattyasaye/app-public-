@@ -88,6 +88,77 @@ class DaywellTypography {
     return fromToken(SharedDesignTokens.typeCaption, color: color);
   }
 
+  // Stage 1.2 semantic type scale (Android system sans-serif + Ethiopic fallback)
+  static TextStyle largeTitle({Color? color}) {
+    return fromToken(SharedDesignTokens.typeLargeTitle, color: color);
+  }
+
+  static TextStyle title1({Color? color}) {
+    return fromToken(SharedDesignTokens.typeTitle1, color: color);
+  }
+
+  static TextStyle title2({Color? color}) {
+    return fromToken(SharedDesignTokens.typeTitle2, color: color);
+  }
+
+  static TextStyle title3({Color? color}) {
+    return fromToken(SharedDesignTokens.typeTitle3, color: color);
+  }
+
+  static TextStyle headline({Color? color}) {
+    return fromToken(SharedDesignTokens.typeHeadline, color: color);
+  }
+
+  static TextStyle semanticBody({Color? color}) {
+    return fromToken(SharedDesignTokens.typeSemanticBody, color: color);
+  }
+
+  static TextStyle callout({Color? color}) {
+    return fromToken(SharedDesignTokens.typeCallout, color: color);
+  }
+
+  static TextStyle subhead({Color? color}) {
+    return fromToken(SharedDesignTokens.typeSubhead, color: color);
+  }
+
+  static TextStyle footnote({Color? color}) {
+    return fromToken(SharedDesignTokens.typeFootnote, color: color);
+  }
+
+  static TextStyle caption1({Color? color}) {
+    return fromToken(SharedDesignTokens.typeCaption1, color: color);
+  }
+
+  static TextStyle caption2({Color? color}) {
+    return fromToken(SharedDesignTokens.typeCaption2, color: color);
+  }
+
+  /// Tabular-figures monetary text style on the system sans-serif stack.
+  static TextStyle amountTabular({
+    Color? color,
+    FontWeight? fontWeight,
+  }) {
+    final base = fromToken(SharedDesignTokens.typeAmountTabular, color: color);
+    return fontWeight == null ? base : base.copyWith(fontWeight: fontWeight);
+  }
+
+  /// Applies [FontFeature.tabularFigures] to any semantic or custom text style
+  /// without disturbing existing font family fallbacks or other features.
+  static TextStyle withTabularFigures(TextStyle style) {
+    final existing = style.fontFeatures;
+    if (existing == null || existing.isEmpty) {
+      return style.copyWith(
+        fontFeatures: const [FontFeature.tabularFigures()],
+      );
+    }
+    if (existing.contains(const FontFeature.tabularFigures())) {
+      return style;
+    }
+    return style.copyWith(
+      fontFeatures: [...existing, const FontFeature.tabularFigures()],
+    );
+  }
+
   static TextTheme buildTextTheme(Brightness brightness) {
     final isDark = brightness == Brightness.dark;
     final primary = isDark

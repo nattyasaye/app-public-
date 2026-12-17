@@ -11,7 +11,16 @@ const defaultRootDir = path.resolve(__dirname, '..');
 const HEX_COLOR_REGEX = /^#[0-9A-Fa-f]{6}$/;
 
 const COLOR_SCHEMA = {
-  primary: ['emerald', 'emeraldDark', 'emeraldLight', 'darkMode', 'onLight', 'onDark'],
+  primary: [
+    'emerald',
+    'emeraldDark',
+    'emeraldLight',
+    'darkMode',
+    'onLight',
+    'onDark',
+    'tintLight',
+    'tintDark',
+  ],
   secondary: ['mint', 'mintDark', 'mintLight', 'onLight', 'onDark'],
   surface: [
     'canvasLight',
@@ -26,6 +35,22 @@ const COLOR_SCHEMA = {
     'borderDark',
     'dividerLight',
     'dividerDark',
+    'groupedBackgroundLight',
+    'groupedBackgroundDark',
+    'groupedSecondaryBackgroundLight',
+    'groupedSecondaryBackgroundDark',
+    'groupedElevatedBackgroundLight',
+    'groupedElevatedBackgroundDark',
+    'separatorLight',
+    'separatorDark',
+    'opaqueSeparatorLight',
+    'opaqueSeparatorDark',
+    'fillPrimaryLight',
+    'fillPrimaryDark',
+    'fillSecondaryLight',
+    'fillSecondaryDark',
+    'fillTertiaryLight',
+    'fillTertiaryDark',
   ],
   text: [
     'primaryLight',
@@ -36,6 +61,14 @@ const COLOR_SCHEMA = {
     'mutedDark',
     'disabledLight',
     'disabledDark',
+    'labelPrimaryLight',
+    'labelPrimaryDark',
+    'labelSecondaryLight',
+    'labelSecondaryDark',
+    'labelTertiaryLight',
+    'labelTertiaryDark',
+    'labelQuaternaryLight',
+    'labelQuaternaryDark',
   ],
   semantic: [
     'income',
@@ -80,6 +113,8 @@ const COLOR_SCHEMA = {
     'onInfoContainerLight',
     'infoContainerDark',
     'onInfoContainerDark',
+    'destructiveLight',
+    'destructiveDark',
   ],
 };
 
@@ -94,6 +129,18 @@ const TYPOGRAPHY_SCALE_KEYS = [
   'numericHero',
   'numericBody',
   'mono',
+  'largeTitle',
+  'title1',
+  'title2',
+  'title3',
+  'headline',
+  'semanticBody',
+  'callout',
+  'subhead',
+  'footnote',
+  'caption1',
+  'caption2',
+  'amountTabular',
 ];
 
 const SPACING_KEYS = ['xs', 'sm', 'compact', 'md', 'lg', 'xl'];
@@ -1758,6 +1805,8 @@ ${dartColorIfPresent('primaryEmeraldLight', primary.emeraldLight)}
 ${dartColorIfPresent('primaryDarkMode', primary.darkMode)}
 ${dartColorIfPresent('onPrimaryLight', primary.onLight)}
 ${dartColorIfPresent('onPrimaryDark', primary.onDark)}
+${dartColorIfPresent('tintLight', primary.tintLight)}
+${dartColorIfPresent('tintDark', primary.tintDark)}
 
   // Brand Secondary
 ${dartColorIfPresent('secondaryMint', secondary.mint)}
@@ -1779,6 +1828,22 @@ ${dartColorIfPresent('borderLight', surface.borderLight)}
 ${dartColorIfPresent('borderDark', surface.borderDark)}
 ${dartColorIfPresent('dividerLight', surface.dividerLight)}
 ${dartColorIfPresent('dividerDark', surface.dividerDark)}
+${dartColorIfPresent('groupedBackgroundLight', surface.groupedBackgroundLight)}
+${dartColorIfPresent('groupedBackgroundDark', surface.groupedBackgroundDark)}
+${dartColorIfPresent('groupedSecondaryBackgroundLight', surface.groupedSecondaryBackgroundLight)}
+${dartColorIfPresent('groupedSecondaryBackgroundDark', surface.groupedSecondaryBackgroundDark)}
+${dartColorIfPresent('groupedElevatedBackgroundLight', surface.groupedElevatedBackgroundLight)}
+${dartColorIfPresent('groupedElevatedBackgroundDark', surface.groupedElevatedBackgroundDark)}
+${dartColorIfPresent('separatorLight', surface.separatorLight)}
+${dartColorIfPresent('separatorDark', surface.separatorDark)}
+${dartColorIfPresent('opaqueSeparatorLight', surface.opaqueSeparatorLight)}
+${dartColorIfPresent('opaqueSeparatorDark', surface.opaqueSeparatorDark)}
+${dartColorIfPresent('fillPrimaryLight', surface.fillPrimaryLight)}
+${dartColorIfPresent('fillPrimaryDark', surface.fillPrimaryDark)}
+${dartColorIfPresent('fillSecondaryLight', surface.fillSecondaryLight)}
+${dartColorIfPresent('fillSecondaryDark', surface.fillSecondaryDark)}
+${dartColorIfPresent('fillTertiaryLight', surface.fillTertiaryLight)}
+${dartColorIfPresent('fillTertiaryDark', surface.fillTertiaryDark)}
 
   // Text Hierarchy
 ${dartColorIfPresent('textPrimaryLight', text.primaryLight)}
@@ -1789,9 +1854,19 @@ ${dartColorIfPresent('textMutedLight', text.mutedLight)}
 ${dartColorIfPresent('textMutedDark', text.mutedDark)}
 ${dartColorIfPresent('textDisabledLight', text.disabledLight)}
 ${dartColorIfPresent('textDisabledDark', text.disabledDark)}
+${dartColorIfPresent('labelPrimaryLight', text.labelPrimaryLight)}
+${dartColorIfPresent('labelPrimaryDark', text.labelPrimaryDark)}
+${dartColorIfPresent('labelSecondaryLight', text.labelSecondaryLight)}
+${dartColorIfPresent('labelSecondaryDark', text.labelSecondaryDark)}
+${dartColorIfPresent('labelTertiaryLight', text.labelTertiaryLight)}
+${dartColorIfPresent('labelTertiaryDark', text.labelTertiaryDark)}
+${dartColorIfPresent('labelQuaternaryLight', text.labelQuaternaryLight)}
+${dartColorIfPresent('labelQuaternaryDark', text.labelQuaternaryDark)}
 
   // Semantic Roles (Finance & System States)
 ${semanticLines.join('\n')}
+${dartColorIfPresent('destructiveLight', semantic.destructiveLight)}
+${dartColorIfPresent('destructiveDark', semantic.destructiveDark)}
 
   // Typography Families
 ${dartStringIfPresent('fontFamilySerif', typography.fontFamilySerif)}

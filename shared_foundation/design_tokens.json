@@ -9,7 +9,9 @@
       "emeraldLight": "#245E4D",
       "darkMode": "#81C784",
       "onLight": "#FFFFFF",
-      "onDark": "#0E241C"
+      "onDark": "#0E241C",
+      "tintLight": "#1B4D3E",
+      "tintDark": "#81C784"
     },
     "secondary": {
       "mint": "#E0EFE8",
@@ -30,7 +32,23 @@
       "borderLight": "#E5E7EB",
       "borderDark": "#2B3A34",
       "dividerLight": "#ECEAE3",
-      "dividerDark": "#222E29"
+      "dividerDark": "#222E29",
+      "groupedBackgroundLight": "#F2F0E8",
+      "groupedBackgroundDark": "#121816",
+      "groupedSecondaryBackgroundLight": "#FFFFFF",
+      "groupedSecondaryBackgroundDark": "#1A2320",
+      "groupedElevatedBackgroundLight": "#FFFFFF",
+      "groupedElevatedBackgroundDark": "#212C28",
+      "separatorLight": "#E2E3E5",
+      "separatorDark": "#39413F",
+      "opaqueSeparatorLight": "#E5E7EB",
+      "opaqueSeparatorDark": "#2B3A34",
+      "fillPrimaryLight": "#E4E6E8",
+      "fillPrimaryDark": "#394242",
+      "fillSecondaryLight": "#EDEEF0",
+      "fillSecondaryDark": "#2F3737",
+      "fillTertiaryLight": "#F3F4F5",
+      "fillTertiaryDark": "#27302E"
     },
     "text": {
       "primaryLight": "#111827",
@@ -40,7 +58,15 @@
       "mutedLight": "#6B7280",
       "mutedDark": "#9CA3AF",
       "disabledLight": "#9CA3AF",
-      "disabledDark": "#5C6B64"
+      "disabledDark": "#5C6B64",
+      "labelPrimaryLight": "#111827",
+      "labelPrimaryDark": "#F9FAFB",
+      "labelSecondaryLight": "#4B5563",
+      "labelSecondaryDark": "#CBD5E1",
+      "labelTertiaryLight": "#6B7280",
+      "labelTertiaryDark": "#9CA3AF",
+      "labelQuaternaryLight": "#9CA3AF",
+      "labelQuaternaryDark": "#5C6B64"
     },
     "semantic": {
       "income": "#10B981",
@@ -84,7 +110,9 @@
       "infoContainerLight": "#EFF6FF",
       "onInfoContainerLight": "#1E40AF",
       "infoContainerDark": "#132645",
-      "onInfoContainerDark": "#93C5FD"
+      "onInfoContainerDark": "#93C5FD",
+      "destructiveLight": "#DC2626",
+      "destructiveDark": "#FECACA"
     }
   },
   "typography": {
@@ -170,6 +198,102 @@
         "fontWeight": 500,
         "letterSpacing": 0,
         "fontFamily": "mono",
+        "tabularFigures": true
+      },
+      "largeTitle": {
+        "fontSize": 34,
+        "lineHeight": 42,
+        "fontWeight": 400,
+        "letterSpacing": -0.2,
+        "fontFamily": "sans",
+        "tabularFigures": false
+      },
+      "title1": {
+        "fontSize": 28,
+        "lineHeight": 35,
+        "fontWeight": 400,
+        "letterSpacing": -0.1,
+        "fontFamily": "sans",
+        "tabularFigures": false
+      },
+      "title2": {
+        "fontSize": 22,
+        "lineHeight": 28,
+        "fontWeight": 400,
+        "letterSpacing": 0,
+        "fontFamily": "sans",
+        "tabularFigures": false
+      },
+      "title3": {
+        "fontSize": 20,
+        "lineHeight": 26,
+        "fontWeight": 400,
+        "letterSpacing": 0,
+        "fontFamily": "sans",
+        "tabularFigures": false
+      },
+      "headline": {
+        "fontSize": 17,
+        "lineHeight": 24,
+        "fontWeight": 600,
+        "letterSpacing": -0.1,
+        "fontFamily": "sans",
+        "tabularFigures": false
+      },
+      "semanticBody": {
+        "fontSize": 17,
+        "lineHeight": 24,
+        "fontWeight": 400,
+        "letterSpacing": 0,
+        "fontFamily": "sans",
+        "tabularFigures": false
+      },
+      "callout": {
+        "fontSize": 16,
+        "lineHeight": 22,
+        "fontWeight": 400,
+        "letterSpacing": 0,
+        "fontFamily": "sans",
+        "tabularFigures": false
+      },
+      "subhead": {
+        "fontSize": 15,
+        "lineHeight": 21,
+        "fontWeight": 400,
+        "letterSpacing": 0,
+        "fontFamily": "sans",
+        "tabularFigures": false
+      },
+      "footnote": {
+        "fontSize": 13,
+        "lineHeight": 18,
+        "fontWeight": 400,
+        "letterSpacing": 0,
+        "fontFamily": "sans",
+        "tabularFigures": false
+      },
+      "caption1": {
+        "fontSize": 12,
+        "lineHeight": 16,
+        "fontWeight": 400,
+        "letterSpacing": 0.1,
+        "fontFamily": "sans",
+        "tabularFigures": false
+      },
+      "caption2": {
+        "fontSize": 11,
+        "lineHeight": 15,
+        "fontWeight": 400,
+        "letterSpacing": 0.1,
+        "fontFamily": "sans",
+        "tabularFigures": false
+      },
+      "amountTabular": {
+        "fontSize": 17,
+        "lineHeight": 24,
+        "fontWeight": 400,
+        "letterSpacing": 0,
+        "fontFamily": "sans",
         "tabularFigures": true
       }
     }

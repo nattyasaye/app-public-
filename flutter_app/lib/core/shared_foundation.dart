@@ -51,6 +51,8 @@ class SharedDesignTokens {
   static const Color primaryDarkMode = Color(0xFF81C784);
   static const Color onPrimaryLight = Color(0xFFFFFFFF);
   static const Color onPrimaryDark = Color(0xFF0E241C);
+  static const Color tintLight = Color(0xFF1B4D3E);
+  static const Color tintDark = Color(0xFF81C784);
 
   // Brand Secondary
   static const Color secondaryMint = Color(0xFFE0EFE8);
@@ -72,6 +74,22 @@ class SharedDesignTokens {
   static const Color borderDark = Color(0xFF2B3A34);
   static const Color dividerLight = Color(0xFFECEAE3);
   static const Color dividerDark = Color(0xFF222E29);
+  static const Color groupedBackgroundLight = Color(0xFFF2F0E8);
+  static const Color groupedBackgroundDark = Color(0xFF121816);
+  static const Color groupedSecondaryBackgroundLight = Color(0xFFFFFFFF);
+  static const Color groupedSecondaryBackgroundDark = Color(0xFF1A2320);
+  static const Color groupedElevatedBackgroundLight = Color(0xFFFFFFFF);
+  static const Color groupedElevatedBackgroundDark = Color(0xFF212C28);
+  static const Color separatorLight = Color(0xFFE2E3E5);
+  static const Color separatorDark = Color(0xFF39413F);
+  static const Color opaqueSeparatorLight = Color(0xFFE5E7EB);
+  static const Color opaqueSeparatorDark = Color(0xFF2B3A34);
+  static const Color fillPrimaryLight = Color(0xFFE4E6E8);
+  static const Color fillPrimaryDark = Color(0xFF394242);
+  static const Color fillSecondaryLight = Color(0xFFEDEEF0);
+  static const Color fillSecondaryDark = Color(0xFF2F3737);
+  static const Color fillTertiaryLight = Color(0xFFF3F4F5);
+  static const Color fillTertiaryDark = Color(0xFF27302E);
 
   // Text Hierarchy
   static const Color textPrimaryLight = Color(0xFF111827);
@@ -82,6 +100,14 @@ class SharedDesignTokens {
   static const Color textMutedDark = Color(0xFF9CA3AF);
   static const Color textDisabledLight = Color(0xFF9CA3AF);
   static const Color textDisabledDark = Color(0xFF5C6B64);
+  static const Color labelPrimaryLight = Color(0xFF111827);
+  static const Color labelPrimaryDark = Color(0xFFF9FAFB);
+  static const Color labelSecondaryLight = Color(0xFF4B5563);
+  static const Color labelSecondaryDark = Color(0xFFCBD5E1);
+  static const Color labelTertiaryLight = Color(0xFF6B7280);
+  static const Color labelTertiaryDark = Color(0xFF9CA3AF);
+  static const Color labelQuaternaryLight = Color(0xFF9CA3AF);
+  static const Color labelQuaternaryDark = Color(0xFF5C6B64);
 
   // Semantic Roles (Finance & System States)
   static const Color semanticIncome = Color(0xFF10B981);
@@ -126,6 +152,8 @@ class SharedDesignTokens {
   static const Color onSemanticInfoContainerLight = Color(0xFF1E40AF);
   static const Color semanticInfoContainerDark = Color(0xFF132645);
   static const Color onSemanticInfoContainerDark = Color(0xFF93C5FD);
+  static const Color destructiveLight = Color(0xFFDC2626);
+  static const Color destructiveDark = Color(0xFFFECACA);
 
   // Typography Families
   static const String fontFamilySerif = 'Newsreader, Georgia, serif';
@@ -221,6 +249,114 @@ class SharedDesignTokens {
     fontWeight: FontWeight.w500,
     letterSpacing: 0.0,
     fontFamilyRole: 'mono',
+    tabularFigures: true,
+  );
+
+  static const SharedTextStyleToken typeLargeTitle = SharedTextStyleToken(
+    fontSize: 34.0,
+    lineHeight: 42.0,
+    fontWeight: FontWeight.w400,
+    letterSpacing: -0.2,
+    fontFamilyRole: 'sans',
+    tabularFigures: false,
+  );
+
+  static const SharedTextStyleToken typeTitle1 = SharedTextStyleToken(
+    fontSize: 28.0,
+    lineHeight: 35.0,
+    fontWeight: FontWeight.w400,
+    letterSpacing: -0.1,
+    fontFamilyRole: 'sans',
+    tabularFigures: false,
+  );
+
+  static const SharedTextStyleToken typeTitle2 = SharedTextStyleToken(
+    fontSize: 22.0,
+    lineHeight: 28.0,
+    fontWeight: FontWeight.w400,
+    letterSpacing: 0.0,
+    fontFamilyRole: 'sans',
+    tabularFigures: false,
+  );
+
+  static const SharedTextStyleToken typeTitle3 = SharedTextStyleToken(
+    fontSize: 20.0,
+    lineHeight: 26.0,
+    fontWeight: FontWeight.w400,
+    letterSpacing: 0.0,
+    fontFamilyRole: 'sans',
+    tabularFigures: false,
+  );
+
+  static const SharedTextStyleToken typeHeadline = SharedTextStyleToken(
+    fontSize: 17.0,
+    lineHeight: 24.0,
+    fontWeight: FontWeight.w600,
+    letterSpacing: -0.1,
+    fontFamilyRole: 'sans',
+    tabularFigures: false,
+  );
+
+  static const SharedTextStyleToken typeSemanticBody = SharedTextStyleToken(
+    fontSize: 17.0,
+    lineHeight: 24.0,
+    fontWeight: FontWeight.w400,
+    letterSpacing: 0.0,
+    fontFamilyRole: 'sans',
+    tabularFigures: false,
+  );
+
+  static const SharedTextStyleToken typeCallout = SharedTextStyleToken(
+    fontSize: 16.0,
+    lineHeight: 22.0,
+    fontWeight: FontWeight.w400,
+    letterSpacing: 0.0,
+    fontFamilyRole: 'sans',
+    tabularFigures: false,
+  );
+
+  static const SharedTextStyleToken typeSubhead = SharedTextStyleToken(
+    fontSize: 15.0,
+    lineHeight: 21.0,
+    fontWeight: FontWeight.w400,
+    letterSpacing: 0.0,
+    fontFamilyRole: 'sans',
+    tabularFigures: false,
+  );
+
+  static const SharedTextStyleToken typeFootnote = SharedTextStyleToken(
+    fontSize: 13.0,
+    lineHeight: 18.0,
+    fontWeight: FontWeight.w400,
+    letterSpacing: 0.0,
+    fontFamilyRole: 'sans',
+    tabularFigures: false,
+  );
+
+  static const SharedTextStyleToken typeCaption1 = SharedTextStyleToken(
+    fontSize: 12.0,
+    lineHeight: 16.0,
+    fontWeight: FontWeight.w400,
+    letterSpacing: 0.1,
+    fontFamilyRole: 'sans',
+    tabularFigures: false,
+  );
+
+  static const SharedTextStyleToken typeCaption2 = SharedTextStyleToken(
+    fontSize: 11.0,
+    lineHeight: 15.0,
+    fontWeight: FontWeight.w400,
+    letterSpacing: 0.1,
+    fontFamilyRole: 'sans',
+    tabularFigures: false,
+  );
+
+  static const SharedTextStyleToken typeAmountTabular = SharedTextStyleToken(
+    fontSize: 17.0,
+    lineHeight: 24.0,
+    fontWeight: FontWeight.w400,
+    letterSpacing: 0.0,
+    fontFamilyRole: 'sans',
     tabularFigures: true,
   );
 

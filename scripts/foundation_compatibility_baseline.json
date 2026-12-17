@@ -3,7 +3,7 @@
   "governedBy": "docs/architecture/decisions/ADR-007-mandatory-backward-compatibility.md",
   "protectedDesignTokens": {
     "colors": {
-      "primary": ["emerald", "emeraldDark", "emeraldLight", "darkMode", "onLight", "onDark"],
+      "primary": ["emerald", "emeraldDark", "emeraldLight", "darkMode", "onLight", "onDark", "tintLight", "tintDark"],
       "secondary": ["mint", "mintDark", "mintLight", "onLight", "onDark"],
       "surface": [
         "canvasLight",
@@ -17,7 +17,23 @@
         "borderLight",
         "borderDark",
         "dividerLight",
-        "dividerDark"
+        "dividerDark",
+        "groupedBackgroundLight",
+        "groupedBackgroundDark",
+        "groupedSecondaryBackgroundLight",
+        "groupedSecondaryBackgroundDark",
+        "groupedElevatedBackgroundLight",
+        "groupedElevatedBackgroundDark",
+        "separatorLight",
+        "separatorDark",
+        "opaqueSeparatorLight",
+        "opaqueSeparatorDark",
+        "fillPrimaryLight",
+        "fillPrimaryDark",
+        "fillSecondaryLight",
+        "fillSecondaryDark",
+        "fillTertiaryLight",
+        "fillTertiaryDark"
       ],
       "text": [
         "primaryLight",
@@ -27,7 +43,15 @@
         "mutedLight",
         "mutedDark",
         "disabledLight",
-        "disabledDark"
+        "disabledDark",
+        "labelPrimaryLight",
+        "labelPrimaryDark",
+        "labelSecondaryLight",
+        "labelSecondaryDark",
+        "labelTertiaryLight",
+        "labelTertiaryDark",
+        "labelQuaternaryLight",
+        "labelQuaternaryDark"
       ],
       "semantic": [
         "income",
@@ -71,7 +95,9 @@
         "infoContainerLight",
         "onInfoContainerLight",
         "infoContainerDark",
-        "onInfoContainerDark"
+        "onInfoContainerDark",
+        "destructiveLight",
+        "destructiveDark"
       ]
     },
     "typography": {
@@ -86,7 +112,19 @@
         "caption",
         "numericHero",
         "numericBody",
-        "mono"
+        "mono",
+        "largeTitle",
+        "title1",
+        "title2",
+        "title3",
+        "headline",
+        "semanticBody",
+        "callout",
+        "subhead",
+        "footnote",
+        "caption1",
+        "caption2",
+        "amountTabular"
       ]
     },
     "spacing": ["xs", "sm", "compact", "md", "lg", "xl"],

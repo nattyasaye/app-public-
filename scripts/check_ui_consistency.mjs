@@ -189,6 +189,8 @@ function verifyDesignTokenParity(rootDir, errors) {
     primaryDarkMode: tokens.colors.primary.darkMode,
     onPrimaryLight: tokens.colors.primary.onLight,
     onPrimaryDark: tokens.colors.primary.onDark,
+    tintLight: tokens.colors.primary.tintLight,
+    tintDark: tokens.colors.primary.tintDark,
     secondaryMint: tokens.colors.secondary.mint,
     secondaryMintDark: tokens.colors.secondary.mintDark,
     secondaryMintLight: tokens.colors.secondary.mintLight,
@@ -206,6 +208,22 @@ function verifyDesignTokenParity(rootDir, errors) {
     borderDark: tokens.colors.surface.borderDark,
     dividerLight: tokens.colors.surface.dividerLight,
     dividerDark: tokens.colors.surface.dividerDark,
+    groupedBackgroundLight: tokens.colors.surface.groupedBackgroundLight,
+    groupedBackgroundDark: tokens.colors.surface.groupedBackgroundDark,
+    groupedSecondaryBackgroundLight: tokens.colors.surface.groupedSecondaryBackgroundLight,
+    groupedSecondaryBackgroundDark: tokens.colors.surface.groupedSecondaryBackgroundDark,
+    groupedElevatedBackgroundLight: tokens.colors.surface.groupedElevatedBackgroundLight,
+    groupedElevatedBackgroundDark: tokens.colors.surface.groupedElevatedBackgroundDark,
+    separatorLight: tokens.colors.surface.separatorLight,
+    separatorDark: tokens.colors.surface.separatorDark,
+    opaqueSeparatorLight: tokens.colors.surface.opaqueSeparatorLight,
+    opaqueSeparatorDark: tokens.colors.surface.opaqueSeparatorDark,
+    fillPrimaryLight: tokens.colors.surface.fillPrimaryLight,
+    fillPrimaryDark: tokens.colors.surface.fillPrimaryDark,
+    fillSecondaryLight: tokens.colors.surface.fillSecondaryLight,
+    fillSecondaryDark: tokens.colors.surface.fillSecondaryDark,
+    fillTertiaryLight: tokens.colors.surface.fillTertiaryLight,
+    fillTertiaryDark: tokens.colors.surface.fillTertiaryDark,
     textPrimaryLight: tokens.colors.text.primaryLight,
     textPrimaryDark: tokens.colors.text.primaryDark,
     textSecondaryLight: tokens.colors.text.secondaryLight,
@@ -214,6 +232,14 @@ function verifyDesignTokenParity(rootDir, errors) {
     textMutedDark: tokens.colors.text.mutedDark,
     textDisabledLight: tokens.colors.text.disabledLight,
     textDisabledDark: tokens.colors.text.disabledDark,
+    labelPrimaryLight: tokens.colors.text.labelPrimaryLight,
+    labelPrimaryDark: tokens.colors.text.labelPrimaryDark,
+    labelSecondaryLight: tokens.colors.text.labelSecondaryLight,
+    labelSecondaryDark: tokens.colors.text.labelSecondaryDark,
+    labelTertiaryLight: tokens.colors.text.labelTertiaryLight,
+    labelTertiaryDark: tokens.colors.text.labelTertiaryDark,
+    labelQuaternaryLight: tokens.colors.text.labelQuaternaryLight,
+    labelQuaternaryDark: tokens.colors.text.labelQuaternaryDark,
     semanticIncome: tokens.colors.semantic.income,
     semanticExpense: tokens.colors.semantic.expense,
     semanticTransfer: tokens.colors.semantic.transfer,
@@ -221,6 +247,8 @@ function verifyDesignTokenParity(rootDir, errors) {
     semanticError: tokens.colors.semantic.error,
     semanticWarning: tokens.colors.semantic.warning,
     semanticInfo: tokens.colors.semantic.info,
+    destructiveLight: tokens.colors.semantic.destructiveLight,
+    destructiveDark: tokens.colors.semantic.destructiveDark,
   };
 
   for (const [dartConst, hex] of Object.entries(expectedDartColors)) {
@@ -257,6 +285,24 @@ function verifyDesignTokenParity(rootDir, errors) {
     if (!dartText.includes(`${dartConst} = ${expectedLiteral};`)) {
       errors.push(
         `[token-drift] flutter_app/lib/core/shared_foundation.dart ${dartConst} expected ${expectedLiteral}.`
+      );
+    }
+  }
+
+  for (const [role, spec] of Object.entries(tokens.typography?.scale ?? {})) {
+    const fieldName = `type${role.charAt(0).toUpperCase()}${role.slice(1)}`;
+    const expectedBlock =
+      `static const SharedTextStyleToken ${fieldName} = SharedTextStyleToken(\n` +
+      `    fontSize: ${toDartDoubleLiteral(spec.fontSize)},\n` +
+      `    lineHeight: ${toDartDoubleLiteral(spec.lineHeight)},\n` +
+      `    fontWeight: FontWeight.w${spec.fontWeight},\n` +
+      `    letterSpacing: ${toDartDoubleLiteral(spec.letterSpacing)},\n` +
+      `    fontFamilyRole: '${spec.fontFamily}',\n` +
+      `    tabularFigures: ${spec.tabularFigures},\n` +
+      `  );`;
+    if (!dartText.includes(expectedBlock)) {
+      errors.push(
+        `[token-drift] flutter_app/lib/core/shared_foundation.dart ${fieldName} does not match design_tokens.json typography.scale.${role}.`
       );
     }
   }
