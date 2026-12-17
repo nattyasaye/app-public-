@@ -123,10 +123,12 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
                   Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(
-                        'Safe Harbor Planning Horizon',
-                        style: textTheme.labelMedium?.copyWith(
-                          color: semantic.textSecondary,
+                      Flexible(
+                        child: Text(
+                          'Safe Harbor Planning Horizon',
+                          style: textTheme.labelMedium?.copyWith(
+                            color: semantic.textSecondary,
+                          ),
                         ),
                       ),
                       const FinanceInfoButton(

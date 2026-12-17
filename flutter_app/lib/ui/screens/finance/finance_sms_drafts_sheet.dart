@@ -4306,7 +4306,11 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
               ),
             ] else ...[
               const Divider(height: SharedDesignTokens.spacingMd),
-              Row(
+              Wrap(
+                spacing: SharedDesignTokens.spacingSm,
+                runSpacing: SharedDesignTokens.spacingXs,
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   DaywellButton(
                     label: 'Edit',
@@ -4323,34 +4327,40 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                               categories: categories,
                             ),
                   ),
-                  const Spacer(),
-                  DaywellButton(
-                    label: 'Ignore',
-                    variant: DaywellButtonVariant.outlined,
-                    size: DaywellButtonSize.compact,
-                    onPressed: _isBusy ? null : () => _ignoreDraft(draft),
-                  ),
-                  const SizedBox(width: SharedDesignTokens.spacingSm),
-                  DaywellButton(
-                    label: 'Approve',
-                    variant: DaywellButtonVariant.primary,
-                    size: DaywellButtonSize.compact,
-                    leadingIcon: Icons.check,
-                    onPressed: (_isBusy || hasBlockingIssue)
-                        ? null
-                        : () {
-                            if (issues.isMatchedApprovedTransferCounterpart) {
-                              return;
-                            }
-                            if (issues.severity ==
-                                SmsDraftReviewSeverity.duplicateOrPair) {
-                              setState(
-                                () => _confirmDuplicateDraftId = draft.id,
-                              );
-                              return;
-                            }
-                            _executeApprove(draft, values);
-                          },
+                  Wrap(
+                    spacing: SharedDesignTokens.spacingSm,
+                    runSpacing: SharedDesignTokens.spacingXs,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      DaywellButton(
+                        label: 'Ignore',
+                        variant: DaywellButtonVariant.outlined,
+                        size: DaywellButtonSize.compact,
+                        onPressed: _isBusy ? null : () => _ignoreDraft(draft),
+                      ),
+                      DaywellButton(
+                        label: 'Approve',
+                        variant: DaywellButtonVariant.primary,
+                        size: DaywellButtonSize.compact,
+                        leadingIcon: Icons.check,
+                        onPressed: (_isBusy || hasBlockingIssue)
+                            ? null
+                            : () {
+                                if (issues
+                                    .isMatchedApprovedTransferCounterpart) {
+                                  return;
+                                }
+                                if (issues.severity ==
+                                    SmsDraftReviewSeverity.duplicateOrPair) {
+                                  setState(
+                                    () => _confirmDuplicateDraftId = draft.id,
+                                  );
+                                  return;
+                                }
+                                _executeApprove(draft, values);
+                              },
+                      ),
+                    ],
                   ),
                 ],
               ),

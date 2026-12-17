@@ -404,6 +404,8 @@ void main() {
                 )
                 .first,
           );
+          await tester.ensureVisible(row);
+          await _settle(tester);
           expect(row, findsOneWidget);
         }
 
@@ -414,13 +416,14 @@ void main() {
         );
 
         // Tap Balance Check from More -> opens Balance Check screen.
-        await tester.tap(
-          find.byKey(
-            FinancePhoneMoreScreen.destinationKey(
-              FinanceDestination.balanceCheck,
-            ),
+        final balanceCheckRow = find.byKey(
+          FinancePhoneMoreScreen.destinationKey(
+            FinanceDestination.balanceCheck,
           ),
         );
+        await tester.ensureVisible(balanceCheckRow);
+        await _settle(tester);
+        await tester.tap(balanceCheckRow);
         await _settle(tester);
         expect(
           tester.widget<FinanceMoreTab>(find.byType(FinanceMoreTab)).viewMode,
@@ -457,6 +460,8 @@ void main() {
               )
               .first,
         );
+        await tester.ensureVisible(setupRow);
+        await _settle(tester);
         await tester.tap(setupRow);
         await _settle(tester);
         expect(find.text('Re-open Account Setup?'), findsOneWidget);
@@ -550,6 +555,8 @@ void main() {
               )
               .first,
         );
+        await _settle(tester);
+        await tester.ensureVisible(fullReportBtn);
         await _settle(tester);
         await tester.tap(fullReportBtn);
         await _settle(tester);
