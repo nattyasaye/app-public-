@@ -62,7 +62,7 @@ void main() {
           light.bottomSheetTheme.shape! as RoundedRectangleBorder;
       expect(
         lightSheetShape.borderRadius,
-        BorderRadius.vertical(
+        const BorderRadius.vertical(
           top: Radius.circular(SharedDesignTokens.layoutSheetTopRadius),
         ),
       );
@@ -283,7 +283,6 @@ void main() {
       late BuildContext globalCtx;
       bool? routeActive;
       Color? dialogBg;
-      bool? globalDialogActive;
 
       await tester.pumpWidget(
         MaterialApp(
