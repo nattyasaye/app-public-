@@ -588,7 +588,8 @@ void main() {
           receivedAtUtc: DateTime.utc(2026, 11, 14, 9, 30),
         );
         final draft = fixture.controller.state.smsDrafts.single;
-        final initialEntryCount = fixture.controller.state.journalEntries.length;
+        final initialEntryCount =
+            fixture.controller.state.journalEntries.length;
 
         // Reconciliation helper detects missingPerson & missingAccount for lend.
         final missingIssues = FinanceReconciliationHelper.classifyDraftIssues(
