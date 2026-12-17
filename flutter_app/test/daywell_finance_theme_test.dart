@@ -75,7 +75,7 @@ void main() {
       // Cupertino override synchronization
       final lightCupertino = light.cupertinoOverrideTheme;
       final darkCupertino = dark.cupertinoOverrideTheme;
-      expect(lightCupertino, isA<CupertinoThemeData>());
+      expect(lightCupertino, isA<NoDefaultCupertinoThemeData>());
       expect(lightCupertino?.brightness, Brightness.light);
       expect(lightCupertino?.primaryColor, lightSem.tint);
       expect(
