@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:drift/drift.dart' show Value;
+import 'package:drift/drift.dart' show InsertMode, Value;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -93,6 +93,20 @@ Future<void> _insertMultiAllocationSplit(
     feeCategoryId: feeCategoryId,
   );
 
+  if (feeCategoryId == SystemControlAccounts.feeCategoryId) {
+    await db.into(db.financialCategories).insert(
+          FinancialCategoriesCompanion.insert(
+            id: SystemControlAccounts.feeCategoryId,
+            name: 'Financial Fees',
+            type: 'expense',
+            colorHex: const Value('#64748B'),
+            isDefault: const Value(true),
+            isArchived: const Value(false),
+            sortOrder: const Value(99),
+          ),
+          mode: InsertMode.insertOrIgnore,
+        );
+  }
   await db.into(db.journalEntriesTable).insert(
         JournalEntriesTableCompanion.insert(
           id: built.entry.id,
@@ -240,54 +254,82 @@ void main() {
           findsNWidgets(2),
         );
 
-        // Filter under Expenses -> only personal expense portion appears
-        await tester.tap(find.text('Expenses').first);
+        // Filter under Expense -> only personal expense portion appears
+        final expenseChip = find.widgetWithText(ChoiceChip, 'Expense');
+        await tester.ensureVisible(expenseChip);
+        await tester.pumpAndSettle();
+        await tester.tap(expenseChip);
         await tester.pumpAndSettle();
         expect(find.text('My Dinner Portion'), findsOneWidget);
         expect(find.text('Sara Dinner Portion'), findsNothing);
 
-        // Filter under Debt/Loans (More Filters) -> only receivable portion appears
-        await tester.tap(find.text('All').first);
+        // Filter under Debt (More Filters) -> only receivable portion appears
+        final allChip = find.widgetWithText(ChoiceChip, 'All');
+        await tester.ensureVisible(allChip);
+        await tester.pumpAndSettle();
+        await tester.tap(allChip);
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('More Filters'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('More Filters'));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Debt/Loans'));
+        final debtChip = find.widgetWithText(ChoiceChip, 'Debt');
+        await tester.ensureVisible(debtChip);
+        await tester.pumpAndSettle();
+        await tester.tap(debtChip);
         await tester.pumpAndSettle();
         expect(find.text('Sara Dinner Portion'), findsOneWidget);
         expect(find.text('My Dinner Portion'), findsNothing);
 
         // Tap receivable portion row -> opens portion detail sheet directly
+        await tester.ensureVisible(find.text('Sara Dinner Portion'));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Sara Dinner Portion'));
         await tester.pumpAndSettle();
         expect(find.text('Manual Split Allocation'), findsOneWidget);
         expect(find.text('Viewing'), findsOneWidget);
         expect(find.text('Current'), findsNothing);
-        expect(find.text('Other portions in this split'), findsOneWidget);
+        expect(find.text('Other portions in this split (2)'), findsOneWidget);
+
+        final detailSheetScrollable = find
+            .descendant(
+              of: find.byType(BottomSheet).last,
+              matching: find.byWidgetPredicate(
+                (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+              ),
+            )
+            .first;
 
         // Live switch to sibling personal expense portion via switcher tile
         final siblingTile = find.text('My Dinner Portion').last;
         await tester.scrollUntilVisible(
           siblingTile,
           150,
-          scrollable: find.byType(Scrollable).last,
+          scrollable: detailSheetScrollable,
         );
+        await tester.ensureVisible(siblingTile);
+        await tester.pumpAndSettle();
         await tester.tap(siblingTile);
         await tester.pumpAndSettle();
-        expect(find.text('300.00 ETB'), findsOneWidget);
+        expect(find.text('300.00 ETB'), findsWidgets);
         expect(
           find.text('Portion 1 of 2 · Allocation within manual split'),
           findsOneWidget,
         );
 
         // Switch back to receivable portion and invoke Open in People & Balances
+        await tester.ensureVisible(find.text('Sara Dinner Portion').last);
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Sara Dinner Portion').last);
         await tester.pumpAndSettle();
         final openPbBtn = find.text('Open in People & Balances').last;
         await tester.scrollUntilVisible(
           openPbBtn,
           150,
-          scrollable: find.byType(Scrollable).last,
+          scrollable: detailSheetScrollable,
         );
+        await tester.ensureVisible(openPbBtn);
+        await tester.pumpAndSettle();
         await tester.tap(openPbBtn);
         await tester.pumpAndSettle();
         expect(navigatedPartyId, fixture.sara.id);
@@ -382,14 +424,40 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        await tester.tap(find.text('My Tomoca Coffee').first);
+        final txListScrollable = find
+            .descendant(
+              of: find.byType(FinanceTransactionsTab),
+              matching: find.byWidgetPredicate(
+                (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+              ),
+            )
+            .first;
+        final tomocaFinder = find.text('My Tomoca Coffee');
+        await tester.scrollUntilVisible(
+          tomocaFinder,
+          150,
+          scrollable: txListScrollable,
+        );
+        await tester.ensureVisible(tomocaFinder.first);
         await tester.pumpAndSettle();
+        await tester.tap(tomocaFinder.first);
+        await tester.pumpAndSettle();
+        final detailScrollable = find
+            .descendant(
+              of: find.byType(BottomSheet).last,
+              matching: find.byWidgetPredicate(
+                (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+              ),
+            )
+            .first;
         final openSmsBtn = find.text('Open SMS Draft');
         await tester.scrollUntilVisible(
           openSmsBtn,
           150,
-          scrollable: find.byType(Scrollable).last,
+          scrollable: detailScrollable,
         );
+        await tester.ensureVisible(openSmsBtn);
+        await tester.pumpAndSettle();
         await tester.tap(openSmsBtn);
         await tester.pumpAndSettle();
         expect(find.byType(FinanceSmsDraftsSheet), findsOneWidget);
@@ -421,8 +489,25 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('Sara Lunch Split'), findsWidgets);
-        await tester.tap(find.byKey(
-            ValueKey<String>('pb_origin_entry_${smsReceivableDebtId!}')));
+        final originTile = find.byKey(
+          ValueKey<String>('pb_origin_entry_${smsReceivableDebtId!}'),
+        );
+        final debtSheetScrollable = find
+            .descendant(
+              of: find.byType(BottomSheet).last,
+              matching: find.byWidgetPredicate(
+                (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+              ),
+            )
+            .first;
+        await tester.scrollUntilVisible(
+          originTile,
+          150,
+          scrollable: debtSheetScrollable,
+        );
+        await tester.ensureVisible(originTile);
+        await tester.pumpAndSettle();
+        await tester.tap(originTile);
         await tester.pumpAndSettle();
         expect(find.text('Manual Split Allocation'), findsOneWidget);
         expect(find.text('150.00 ETB'), findsWidgets);

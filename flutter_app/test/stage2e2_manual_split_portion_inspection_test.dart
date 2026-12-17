@@ -1,4 +1,4 @@
-import 'package:drift/drift.dart' show Value;
+import 'package:drift/drift.dart' show InsertMode, Value;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -89,6 +89,20 @@ Future<void> _insertMultiAllocationSplit(
     feeCents: feeCents,
     feeCategoryId: feeCategoryId,
   );
+  if (feeCategoryId == SystemControlAccounts.feeCategoryId) {
+    await db.into(db.financialCategories).insert(
+          FinancialCategoriesCompanion.insert(
+            id: SystemControlAccounts.feeCategoryId,
+            name: 'Financial Fees',
+            type: 'expense',
+            colorHex: const Value('#64748B'),
+            isDefault: const Value(true),
+            isArchived: const Value(false),
+            sortOrder: const Value(99),
+          ),
+          mode: InsertMode.insertOrIgnore,
+        );
+  }
   await db.into(db.journalEntriesTable).insert(
         JournalEntriesTableCompanion.insert(
           id: built.entry.id,

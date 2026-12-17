@@ -305,6 +305,7 @@ class NotesEditorSurfaceState extends State<NotesEditorSurface>
   }
 
   void _dismissBodyFocusAndKeyboard() {
+    if (!mounted || _isDisposed) return;
     final double? savedOffset = _editorScrollController.hasClients
         ? _editorScrollController.offset
         : null;
@@ -315,7 +316,28 @@ class NotesEditorSurfaceState extends State<NotesEditorSurface>
         // Ignore on desktop platforms where mobile IME close is stubbed.
       }
     }
-    FocusManager.instance.primaryFocus?.unfocus();
+    unawaited(
+      SystemChannels.textInput
+          .invokeMethod<void>('TextInput.hide')
+          .catchError((Object _) {}),
+    );
+    final FocusScopeNode surfaceScope = FocusScope.of(context);
+    // Walk up nested FocusScopes inside this editor surface (such as
+    // DaywellAppFlowyNoteEditor's FocusScopeNode) so Escape exits editor
+    // focus completely rather than leaving focus on an enclosing FocusScope.
+    for (var step = 0; step < 8; step++) {
+      final FocusNode? currentFocus = FocusManager.instance.primaryFocus;
+      if (currentFocus == null ||
+          currentFocus == surfaceScope ||
+          !currentFocus.ancestors.contains(surfaceScope)) {
+        break;
+      }
+      final FocusScopeNode? nextScope = currentFocus.enclosingScope;
+      currentFocus.unfocus();
+      if (FocusManager.instance.primaryFocus != nextScope) {
+        break;
+      }
+    }
     if (!_editorState.isDisposed && _editorState.selection != null) {
       _editorState.updateSelectionWithReason(
         null,
