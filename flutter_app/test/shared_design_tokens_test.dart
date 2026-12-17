@@ -124,13 +124,25 @@ void main() {
         (SharedDesignTokens.typeTitle2, 22.0, 28.0, FontWeight.w400, false),
         (SharedDesignTokens.typeTitle3, 20.0, 26.0, FontWeight.w400, false),
         (SharedDesignTokens.typeHeadline, 17.0, 24.0, FontWeight.w600, false),
-        (SharedDesignTokens.typeSemanticBody, 17.0, 24.0, FontWeight.w400, false),
+        (
+          SharedDesignTokens.typeSemanticBody,
+          17.0,
+          24.0,
+          FontWeight.w400,
+          false
+        ),
         (SharedDesignTokens.typeCallout, 16.0, 22.0, FontWeight.w400, false),
         (SharedDesignTokens.typeSubhead, 15.0, 21.0, FontWeight.w400, false),
         (SharedDesignTokens.typeFootnote, 13.0, 18.0, FontWeight.w400, false),
         (SharedDesignTokens.typeCaption1, 12.0, 16.0, FontWeight.w400, false),
         (SharedDesignTokens.typeCaption2, 11.0, 15.0, FontWeight.w400, false),
-        (SharedDesignTokens.typeAmountTabular, 17.0, 24.0, FontWeight.w400, true),
+        (
+          SharedDesignTokens.typeAmountTabular,
+          17.0,
+          24.0,
+          FontWeight.w400,
+          true
+        ),
       ];
 
       for (final (token, size, lh, weight, tabular) in stage12Expectations) {

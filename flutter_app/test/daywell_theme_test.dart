@@ -186,7 +186,8 @@ void main() {
       expect(darkExt.destructive, SharedDesignTokens.destructiveDark);
     });
 
-    test('Legacy 38-argument DaywellSemanticColors constructor remains backward compatible',
+    test(
+        'Legacy 38-argument DaywellSemanticColors constructor remains backward compatible',
         () {
       const legacy = DaywellSemanticColors(
         income: SharedDesignTokens.semanticIncome,
@@ -200,7 +201,8 @@ void main() {
         transfer: SharedDesignTokens.semanticTransfer,
         onTransfer: SharedDesignTokens.onSemanticTransfer,
         transferContainer: SharedDesignTokens.semanticTransferContainerLight,
-        onTransferContainer: SharedDesignTokens.onSemanticTransferContainerLight,
+        onTransferContainer:
+            SharedDesignTokens.onSemanticTransferContainerLight,
         success: SharedDesignTokens.semanticSuccess,
         onSuccess: SharedDesignTokens.onSemanticSuccess,
         successContainer: SharedDesignTokens.semanticSuccessContainerLight,
@@ -450,7 +452,11 @@ void main() {
           contains('Noto Sans Ethiopic'),
           reason: '$name must retain Ethiopic fallback',
         );
-        expect(style.fontFeatures, isNull, reason: '$name prose is non-tabular');
+        expect(
+          style.fontFeatures,
+          isNull,
+          reason: '$name prose is non-tabular',
+        );
       }
 
       final amount = DaywellTypography.amountTabular(
@@ -673,23 +679,67 @@ void main() {
       const dark = DaywellSemanticColors.dark();
 
       final compliantLightPairs = <(String, Color, Color)>[
-        ('labelPrimary / groupedBackground', light.labelPrimary, light.groupedBackground),
-        ('labelPrimary / groupedSecondaryBackground', light.labelPrimary, light.groupedSecondaryBackground),
+        (
+          'labelPrimary / groupedBackground',
+          light.labelPrimary,
+          light.groupedBackground,
+        ),
+        (
+          'labelPrimary / groupedSecondaryBackground',
+          light.labelPrimary,
+          light.groupedSecondaryBackground,
+        ),
         ('labelPrimary / fillPrimary', light.labelPrimary, light.fillPrimary),
-        ('labelPrimary / fillSecondary', light.labelPrimary, light.fillSecondary),
+        (
+          'labelPrimary / fillSecondary',
+          light.labelPrimary,
+          light.fillSecondary,
+        ),
         ('labelPrimary / fillTertiary', light.labelPrimary, light.fillTertiary),
-        ('labelSecondary / groupedBackground', light.labelSecondary, light.groupedBackground),
-        ('labelSecondary / groupedSecondaryBackground', light.labelSecondary, light.groupedSecondaryBackground),
-        ('labelSecondary / fillPrimary', light.labelSecondary, light.fillPrimary),
-        ('labelSecondary / fillSecondary', light.labelSecondary, light.fillSecondary),
-        ('labelSecondary / fillTertiary', light.labelSecondary, light.fillTertiary),
-        ('labelTertiary / groupedSecondaryBackground', light.labelTertiary, light.groupedSecondaryBackground),
+        (
+          'labelSecondary / groupedBackground',
+          light.labelSecondary,
+          light.groupedBackground,
+        ),
+        (
+          'labelSecondary / groupedSecondaryBackground',
+          light.labelSecondary,
+          light.groupedSecondaryBackground,
+        ),
+        (
+          'labelSecondary / fillPrimary',
+          light.labelSecondary,
+          light.fillPrimary,
+        ),
+        (
+          'labelSecondary / fillSecondary',
+          light.labelSecondary,
+          light.fillSecondary,
+        ),
+        (
+          'labelSecondary / fillTertiary',
+          light.labelSecondary,
+          light.fillTertiary,
+        ),
+        (
+          'labelTertiary / groupedSecondaryBackground',
+          light.labelTertiary,
+          light.groupedSecondaryBackground,
+        ),
         ('tint / groupedBackground', light.tint, light.groupedBackground),
-        ('tint / groupedSecondaryBackground', light.tint, light.groupedSecondaryBackground),
+        (
+          'tint / groupedSecondaryBackground',
+          light.tint,
+          light.groupedSecondaryBackground,
+        ),
         ('tint / fillPrimary', light.tint, light.fillPrimary),
         ('tint / fillSecondary', light.tint, light.fillSecondary),
         ('tint / fillTertiary', light.tint, light.fillTertiary),
-        ('destructive / groupedSecondaryBackground', light.destructive, light.groupedSecondaryBackground),
+        (
+          'destructive / groupedSecondaryBackground',
+          light.destructive,
+          light.groupedSecondaryBackground,
+        ),
       ];
       for (final (label, fg, bg) in compliantLightPairs) {
         final ratio = _contrastRatio(fg, bg);
@@ -701,32 +751,100 @@ void main() {
       }
 
       final compliantDarkPairs = <(String, Color, Color)>[
-        ('labelPrimary / groupedBackground', dark.labelPrimary, dark.groupedBackground),
-        ('labelPrimary / groupedSecondaryBackground', dark.labelPrimary, dark.groupedSecondaryBackground),
-        ('labelPrimary / groupedElevatedBackground', dark.labelPrimary, dark.groupedElevatedBackground),
+        (
+          'labelPrimary / groupedBackground',
+          dark.labelPrimary,
+          dark.groupedBackground,
+        ),
+        (
+          'labelPrimary / groupedSecondaryBackground',
+          dark.labelPrimary,
+          dark.groupedSecondaryBackground,
+        ),
+        (
+          'labelPrimary / groupedElevatedBackground',
+          dark.labelPrimary,
+          dark.groupedElevatedBackground,
+        ),
         ('labelPrimary / fillPrimary', dark.labelPrimary, dark.fillPrimary),
         ('labelPrimary / fillSecondary', dark.labelPrimary, dark.fillSecondary),
         ('labelPrimary / fillTertiary', dark.labelPrimary, dark.fillTertiary),
-        ('labelSecondary / groupedBackground', dark.labelSecondary, dark.groupedBackground),
-        ('labelSecondary / groupedSecondaryBackground', dark.labelSecondary, dark.groupedSecondaryBackground),
-        ('labelSecondary / groupedElevatedBackground', dark.labelSecondary, dark.groupedElevatedBackground),
+        (
+          'labelSecondary / groupedBackground',
+          dark.labelSecondary,
+          dark.groupedBackground,
+        ),
+        (
+          'labelSecondary / groupedSecondaryBackground',
+          dark.labelSecondary,
+          dark.groupedSecondaryBackground,
+        ),
+        (
+          'labelSecondary / groupedElevatedBackground',
+          dark.labelSecondary,
+          dark.groupedElevatedBackground,
+        ),
         ('labelSecondary / fillPrimary', dark.labelSecondary, dark.fillPrimary),
-        ('labelSecondary / fillSecondary', dark.labelSecondary, dark.fillSecondary),
-        ('labelSecondary / fillTertiary', dark.labelSecondary, dark.fillTertiary),
-        ('labelTertiary / groupedBackground', dark.labelTertiary, dark.groupedBackground),
-        ('labelTertiary / groupedSecondaryBackground', dark.labelTertiary, dark.groupedSecondaryBackground),
-        ('labelTertiary / groupedElevatedBackground', dark.labelTertiary, dark.groupedElevatedBackground),
-        ('labelTertiary / fillSecondary', dark.labelTertiary, dark.fillSecondary),
+        (
+          'labelSecondary / fillSecondary',
+          dark.labelSecondary,
+          dark.fillSecondary,
+        ),
+        (
+          'labelSecondary / fillTertiary',
+          dark.labelSecondary,
+          dark.fillTertiary,
+        ),
+        (
+          'labelTertiary / groupedBackground',
+          dark.labelTertiary,
+          dark.groupedBackground,
+        ),
+        (
+          'labelTertiary / groupedSecondaryBackground',
+          dark.labelTertiary,
+          dark.groupedSecondaryBackground,
+        ),
+        (
+          'labelTertiary / groupedElevatedBackground',
+          dark.labelTertiary,
+          dark.groupedElevatedBackground,
+        ),
+        (
+          'labelTertiary / fillSecondary',
+          dark.labelTertiary,
+          dark.fillSecondary,
+        ),
         ('labelTertiary / fillTertiary', dark.labelTertiary, dark.fillTertiary),
         ('tint / groupedBackground', dark.tint, dark.groupedBackground),
-        ('tint / groupedSecondaryBackground', dark.tint, dark.groupedSecondaryBackground),
-        ('tint / groupedElevatedBackground', dark.tint, dark.groupedElevatedBackground),
+        (
+          'tint / groupedSecondaryBackground',
+          dark.tint,
+          dark.groupedSecondaryBackground,
+        ),
+        (
+          'tint / groupedElevatedBackground',
+          dark.tint,
+          dark.groupedElevatedBackground,
+        ),
         ('tint / fillPrimary', dark.tint, dark.fillPrimary),
         ('tint / fillSecondary', dark.tint, dark.fillSecondary),
         ('tint / fillTertiary', dark.tint, dark.fillTertiary),
-        ('destructive / groupedBackground', dark.destructive, dark.groupedBackground),
-        ('destructive / groupedSecondaryBackground', dark.destructive, dark.groupedSecondaryBackground),
-        ('destructive / groupedElevatedBackground', dark.destructive, dark.groupedElevatedBackground),
+        (
+          'destructive / groupedBackground',
+          dark.destructive,
+          dark.groupedBackground,
+        ),
+        (
+          'destructive / groupedSecondaryBackground',
+          dark.destructive,
+          dark.groupedSecondaryBackground,
+        ),
+        (
+          'destructive / groupedElevatedBackground',
+          dark.destructive,
+          dark.groupedElevatedBackground,
+        ),
         ('destructive / fillPrimary', dark.destructive, dark.fillPrimary),
         ('destructive / fillSecondary', dark.destructive, dark.fillSecondary),
         ('destructive / fillTertiary', dark.destructive, dark.fillTertiary),
@@ -742,14 +860,29 @@ void main() {
 
       // Documented contrast exceptions:
       // - E1: labelQuaternary is restricted to disabled controls / decorative marks (< 4.5:1)
-      expect(_contrastRatio(light.labelQuaternary, light.groupedSecondaryBackground), lessThan(4.5));
-      expect(_contrastRatio(dark.labelQuaternary, dark.groupedSecondaryBackground), lessThan(4.5));
+      expect(
+        _contrastRatio(light.labelQuaternary, light.groupedSecondaryBackground),
+        lessThan(4.5),
+      );
+      expect(
+        _contrastRatio(dark.labelQuaternary, dark.groupedSecondaryBackground),
+        lessThan(4.5),
+      );
       // - E2: Light labelTertiary & destructive sit slightly below 4.5:1 directly on subtleLight (#F2F0E8);
       //       grouped headers on #F2F0E8 must use labelSecondary (verified >= 4.5:1 above).
-      expect(_contrastRatio(light.labelTertiary, light.groupedBackground), lessThan(4.5));
-      expect(_contrastRatio(light.destructive, light.groupedBackground), lessThan(4.5));
+      expect(
+        _contrastRatio(light.labelTertiary, light.groupedBackground),
+        lessThan(4.5),
+      );
+      expect(
+        _contrastRatio(light.destructive, light.groupedBackground),
+        lessThan(4.5),
+      );
       // - E3: Dark labelTertiary inside fillPrimary (#394242) is < 4.5:1; use labelSecondary/labelPrimary.
-      expect(_contrastRatio(dark.labelTertiary, dark.fillPrimary), lessThan(4.5));
+      expect(
+        _contrastRatio(dark.labelTertiary, dark.fillPrimary),
+        lessThan(4.5),
+      );
     });
   });
 
