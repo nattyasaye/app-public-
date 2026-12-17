@@ -10,6 +10,7 @@ import 'package:personal_management_app/domain/finance/finance_reconciliation.da
 import 'package:personal_management_app/domain/finance/unified_transaction_presenter.dart';
 import 'package:personal_management_app/ui/screens/finance/finance_sms_drafts_sheet.dart';
 import 'package:personal_management_app/ui/screens/finance/finance_transactions_tab.dart';
+import 'package:personal_management_app/ui/widgets/shared_ui_widgets.dart';
 
 import 'support/sqlite_test_helper.dart';
 
@@ -836,11 +837,18 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Edit the first pending draft (incoming FT3B4BUI02 or outgoing TB3B4BUI01 depending on sort order).
-        // Open outgoing draft editor by tapping Edit near TB3B4BUI01's card.
-        await tester.ensureVisible(find.text('Edit').last);
+        // Open outgoing draft editor by tapping Edit on Abebe Kebede's card.
+        final abebeCard = find.ancestor(
+          of: find.textContaining('Abebe Kebede').first,
+          matching: find.byType(DaywellCard),
+        );
+        final abebeEdit = find.descendant(
+          of: abebeCard,
+          matching: find.text('Edit'),
+        );
+        await tester.ensureVisible(abebeEdit);
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Edit').last);
+        await tester.tap(abebeEdit);
         await tester.pumpAndSettle();
 
         expect(find.text('Pay back debt'), findsOneWidget);
@@ -874,12 +882,20 @@ void main() {
         // Now open the incoming draft editor and collect 500 ETB toward Sara's receivable.
         await tester.scrollUntilVisible(
           find.textContaining('Sara Tadesse').first,
-          -150,
+          150,
           scrollable: find.byType(Scrollable).first,
         );
-        await tester.ensureVisible(find.text('Edit').first);
+        final saraCard = find.ancestor(
+          of: find.textContaining('Sara Tadesse').first,
+          matching: find.byType(DaywellCard),
+        );
+        final saraEdit = find.descendant(
+          of: saraCard,
+          matching: find.text('Edit'),
+        );
+        await tester.ensureVisible(saraEdit);
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Edit').first);
+        await tester.tap(saraEdit);
         await tester.pumpAndSettle();
 
         expect(find.text('Collect repayment'), findsOneWidget);
