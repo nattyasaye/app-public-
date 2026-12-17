@@ -39,11 +39,11 @@ Before making non-trivial edits, designing features, or proposing replacements:
 
 ### Dedicated 5-Level UI Source-of-Truth Hierarchy
 
-Per Constitution Section 2.4, `ADR-005`, and `ADR-020`, UI/design conflicts resolve strictly in this separate hierarchy:
+Per Constitution Section 2.4, `ADR-005`, `ADR-020`, and accepted `ADR-021`, UI/design conflicts resolve strictly in this separate hierarchy:
 
-1. **Approved Daywell product and visual design decisions** (`PROJECT_CONSTITUTION.md` §2.4 + accepted UI ADRs including `ADR-005` & `ADR-020`)
+1. **Approved Daywell product and visual design decisions** (`PROJECT_CONSTITUTION.md` §2.4 + accepted UI ADRs including `ADR-005`, `ADR-020`, & `ADR-021` Finance-only pilot scope)
 2. **Canonical shared design tokens & design-system contracts** (`/shared_foundation/design_tokens.json` and generated Dart `SharedDesignTokens`)
-3. **Approved screen specifications & historical visual design assets** (`/design_assets/` screens and SVGs)
+3. **Historical visual design assets & module screens** (`/design_assets/` screens and SVGs: `07 · Finance` & mock status bars visually superseded at Level 1 > Level 3 for the Finance pilot; deferred live-module screens visually unchanged until post-pilot expansion approval)
 4. **Shared UI component specs & interaction/validation contracts** (`docs/architecture/ui-design-system.md`, `flutter_app/lib/ui/widgets/shared_ui_widgets.dart`)
 5. **Flutter Android implementation** (`flutter_app/lib/ui/`)
 
@@ -89,10 +89,11 @@ Do not describe architectural requirements, partial scaffolds, or static UI mock
 
 ### UI Governance (`flutter_app/lib/ui/`)
 - **One Canonical Design System:** Flutter Android (`DaywellTheme`, `DaywellTypography`, `context.daywellColors`, `flutter_app/lib/ui/widgets/shared_ui_widgets.dart`) consumes **one** canonical design system sourced exclusively from `/shared_foundation/design_tokens.json`. Do not invent custom color palettes or duplicate component families.
+- **Accepted UI Direction & Finance-Only Pilot Gate (`ADR-021`, `Planned` — Stage 1.1+ not started):** `ADR-021` (`accepted` 2026-12-17) authorizes classic iOS 15–18 visual design principles with Daywell's emerald/cream brand, phone-first portrait target (`<600dp`), preserved wide layouts (`>=600dp` / `>=840dp`), Android-native behavior (`PopScope`, permissions, notifications, `share_plus`, SAF pickers), strict exclusions (no Liquid Glass, SF Pro, SF Symbols, Apple branding, fake iOS chrome), and conditional Stage 1.7 dependency gates (`pull_down_button`, `flutter_slidable` only). Execution is restricted initially to the **Finance-only pilot** (`docs/ui-migration/finance-pilot-track.md`): keep all non-Finance modules and global shell transitions visually unchanged until the completed Finance APK is reviewed on the owner's phone and the owner explicitly approves expansion. Preserve `ADR-021` §6 tensions as open issues for Stages 1–3.
 - **Mandatory Procedure Before Any UI Change or New Module:**
-  1. Read `PROJECT_CONSTITUTION.md` (§2.4), `ADR-005`, `ADR-020`, `docs/architecture/ui-design-system.md`, and `docs/architecture/cross-platform-parity.md`.
+  1. Read `PROJECT_CONSTITUTION.md` (§2.4), `ADR-005`, `ADR-020`, `ADR-021`, `docs/ui-migration/finance-pilot-track.md`, `docs/architecture/ui-design-system.md`, and `docs/architecture/cross-platform-parity.md`.
   2. Inspect the existing implementations in `flutter_app/lib/ui/`.
-  3. Preserve responsive layouts (`<600dp` bottom `NavigationBar` / `>=600dp` `NavigationRail`), accessibility targets (`48dp`), omitted bundled font fallbacks, and reusable `Daywell*` / `Finance*` primitives.
+  3. Preserve responsive layouts (`<600dp` bottom `NavigationBar` / `>=600dp` `NavigationRail` / `>=840dp` sidebars), accessibility targets (`48dp`), omitted bundled font fallbacks, and reusable `Daywell*` / `Finance*` primitives (new pilot components must coexist additively without restyling non-Finance modules).
   4. Consume canonical tokens (`DaywellTheme`, `DaywellTypography`, `context.daywellColors`) and shared primitives (`shared_ui_widgets.dart`)—never introduce raw Flutter `Color(0x...)` literals or unallowlisted `Colors.*` calls (`0` currently across all tracked Flutter UI files, enforced by `npm run check-ui`). Any future module automatically inherits this canonical design system.
   5. Update `docs/architecture/ui-design-system.md` in the same stage when UI contracts or tokens change.
 

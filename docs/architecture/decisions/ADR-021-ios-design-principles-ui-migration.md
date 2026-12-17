@@ -1,8 +1,8 @@
 # ADR-021: iOS Design Principles UI Migration
 
-- **Status:** `proposed` *(Drafted in Stage 0.1 — Not yet approved or implemented)*
-- **Date / Version:** 2026-12-17 / Daywell iOS UI Migration — Stage 0.1 (`AppDatabase.schemaVersion = 18` unchanged)
-- **Affected Docs *(when accepted)*:** [`PROJECT_CONSTITUTION.md`](../../../PROJECT_CONSTITUTION.md) (Rule 2.4), [`AGENTS.md`](../../../AGENTS.md), [`GEMINI.md`](../../../GEMINI.md), [`.github/copilot-instructions.md`](../../../.github/copilot-instructions.md), [`flutter_app/README.md`](../../../flutter_app/README.md), [`THIRD_PARTY_NOTICES.md`](../../../THIRD_PARTY_NOTICES.md), [`docs/architecture/overview.md`](../overview.md), [`docs/architecture/ui-design-system.md`](../ui-design-system.md), [`docs/architecture/cross-platform-parity.md`](../cross-platform-parity.md), [`docs/architecture/testing-standards.md`](../testing-standards.md), [`docs/architecture/decisions/README.md`](./README.md)
+- **Status:** `accepted` *(Owner-accepted 2026-12-17 with the Finance-only UI migration pilot restriction and owner-controlled expansion gate intact; Stage 1.1 implementation not yet started)*
+- **Date / Version:** 2026-12-17 / Daywell iOS UI Migration — Stage 0.1 (Finance-Only Pilot Scope Recorded; `AppDatabase.schemaVersion = 18` unchanged)
+- **Affected Docs *(when accepted)*:** [`PROJECT_CONSTITUTION.md`](../../../PROJECT_CONSTITUTION.md) (Rule 2.4), [`AGENTS.md`](../../../AGENTS.md), [`GEMINI.md`](../../../GEMINI.md), [`.github/copilot-instructions.md`](../../../.github/copilot-instructions.md), [`flutter_app/README.md`](../../../flutter_app/README.md), [`THIRD_PARTY_NOTICES.md`](../../../THIRD_PARTY_NOTICES.md), [`docs/architecture/overview.md`](../overview.md), [`docs/architecture/ui-design-system.md`](../ui-design-system.md), [`docs/architecture/cross-platform-parity.md`](../cross-platform-parity.md), [`docs/architecture/testing-standards.md`](../testing-standards.md), [`docs/architecture/decisions/README.md`](./README.md), [`docs/ui-migration/finance-pilot-track.md`](../../ui-migration/finance-pilot-track.md)
 
 ---
 
@@ -13,6 +13,8 @@ Per [ADR-020](./ADR-020-retire-web-preview-flutter-sole-app.md) (Stage 3B.7), th
 Today, Daywell's Flutter Android UI (`flutter_app/lib/ui/` and `flutter_app/lib/core/theme/`) consumes canonical design tokens from `/shared_foundation/design_tokens.json` (`v1.1.0`) through `DaywellTheme` (`useMaterial3: true`), `DaywellSemanticColors`, `DaywellTypography`, and centralized primitives in `flutter_app/lib/ui/widgets/shared_ui_widgets.dart`. While token governance (`npm run check-ui`, `0 Color(0x...)` and `0 Colors.*`) is established, the visual styling across shell navigation, cards, lists, sheets, and module chrome relies heavily on Material 3 defaults and mixes visual conventions inherited from earlier `/design_assets/` mockups and rapid cross-platform stages.
 
 The owner proposes migrating Daywell's visual design toward **classic iOS 15–18 design principles** while preserving **Android-native system behavior**, **Daywell's existing emerald and cream brand identity**, and **100% of existing offline-first domain, persistence, and module boundaries**. Stage 0.1 records this architectural proposal in `proposed` status prior to any design-token edit, dependency addition, or UI code change.
+
+On **2026-12-17**, the owner explicitly approved a scope refinement to execute this migration first as an **isolated Finance-only pilot** (documented in [`docs/ui-migration/finance-pilot-track.md`](../../ui-migration/finance-pilot-track.md)): implement the classic iOS 15–18 visual design in **Finance only**, keep **every other module visually unchanged**, review the completed Finance APK on the **owner's actual Android phone**, recommend whether to expand, and require **explicit owner approval** before migrating any non-Finance module or global shell chrome. This approved scope change is not permission to redesign the entire application, and Stage 0.2 has not yet started.
 
 ---
 
@@ -65,6 +67,33 @@ Work proceeds sequentially in dependency-ordered stages under Constitution §2.7
 | **Stage 10** | Accessibility and dark mode |
 | **Stage 11** | Performance, regression, cleanup and release |
 
+### 4A. Approved Initial Implementation Scope: Finance-Only Pilot (2026-12-17)
+
+While the full 12-stage roadmap (Stages 0–11) remains preserved above as the complete architectural target, the **owner-approved initial implementation scope** is strictly narrowed to a **Finance-Only UI Migration Pilot** governed by [`docs/ui-migration/finance-pilot-track.md`](../../ui-migration/finance-pilot-track.md):
+
+- **Active Pilot Track (Planned / Not Yet Started beyond Stage 0.1):**
+  - **Stage 0 (Adapted):** `0.1` (Finance pilot scope recorded in ADR-021, status still `proposed`), `0.2` (shell & shared-widget audit — **not yet started**), `0.3` (Finance-specific audit), and `0.6` (Finance-scoped baseline measurements). `0.4` (other-module audit) and `0.5` (Notes audit) are **deferred** until expansion approval.
+  - **Stage 1 (Adapted):** `1.1–1.3` retained (additive tokens/typography/iconography); `1.4` adapted to **Finance-scoped theme wiring**; `1.5–1.6` retained as shared infrastructure without global visual changes; `1.7` retained with original conditional dependency gate (`pull_down_button` & `flutter_slidable`).
+  - **Stage 2 (Adapted):** `2.3` (navigation bar pilot) and `2.5` (sheet presentation pilot) adapted strictly to **Finance**; `2.1` (global system-bar restyling), `2.2` (global bottom tab bar / `DaywellAdaptiveScaffold` migration), and `2.4` (global route transition changes) are **deferred** until expansion approval.
+  - **Stage 3 (Additive Coexistence):** `3.1–3.8` retained as **additive** iOS-inspired shared components coexisting alongside existing `Daywell*` primitives (`shared_ui_widgets.dart`). Non-Finance modules keep existing primitives and current visuals unchanged; Finance explicitly adopts the new components.
+  - **Stage 4 (Main Pilot Implementation):** Retain all original Finance work (`4.1–4.12`) with all existing `ADR-003` double-entry, integer-cents ETB isolation, void/supersede audit trail, People & Balances `v18`, and SMS draft invariants unchanged.
+  - **Stages 9–11 (Finance-Scoped Polish & Verification):** Adapt motion, gestures, haptics, accessibility, dark mode, performance, and regression verification strictly to **Finance and the shared infrastructure actually used by Finance**. Never claim whole-app UI migration completion at the end of the pilot.
+- **Explicitly Deferred Scope (`Stages 5–8` + Global Shell):**
+  - `Tasks` (Stage 5), `Projects` (Stage 6), `Notes` and AppFlowy editor (Stage 7), `Dashboard`/`Today`, `Daily Rhythm`, `Calendar`, `Inbox`, and `More & Settings`/`Backup` (Stage 8), plus global shell navigation/transitions (`2.1`, `2.2`, `2.4`) remain **visually unchanged and deferred** until post-pilot owner approval.
+- **Mandatory Pilot Isolation Safeguards:**
+  1. Existing non-Finance screens retain their current visual appearance.
+  2. Global `ThemeData` changes must not unintentionally restyle other modules.
+  3. New shared components coexist additively with existing `Daywell*` components.
+  4. Finance uses explicit Finance-scoped styling and component adoption.
+  5. Existing Android navigation (`PopScope`, `DaywellShellController`), permissions, notifications, share sheets, SAF pickers, and system behavior remain intact.
+  6. Finance accounting, ETB isolation rules, double-entry logic, and SQLite `schemaVersion => 18` remain unchanged.
+  7. No new dependencies beyond the original conditional approval (`pull_down_button`, `flutter_slidable` subject to Stage 1.7 gate).
+  8. No global shell migration without separate owner approval.
+- **Post-Implementation Phone Review & Expansion Gate:**
+  - After completing the Finance pilot, build and install the Android APK and test it on the **owner's actual Android phone** (evaluating readability, navigation, gestures, accessibility, dark mode, and performance).
+  - Record the owner's feedback and recommend whether to expand.
+  - **Wait for explicit owner approval** before starting Stage 5 or migrating any other module or global shell surface. Do **not** automatically advance into Stage 5.
+
 ### 5. Dependency Approval Policy
 
 - **Conditionally Approved Packages (Exact Scope):** The repository owner explicitly approves **only** these two packages for this migration:
@@ -86,15 +115,12 @@ Work proceeds sequentially in dependency-ordered stages under Constitution §2.7
 
 #### Visual Supersession of `/design_assets/` Screens
 
-Per [`docs/architecture/ui-design-system.md`](../ui-design-system.md) §5, `/design_assets/` contains 9 non-bundled screen folders (`01 · Today `, `02 · Tasks `, `03 · Projects `, `04 · Project detail `, `05 · Goals `, `07 · Finance `, `08 · Relationships `, `09 · Priorities `, `14 · Quick capture `) and 193 SVG assets (`asset_001`–`asset_193`). Once ADR-021 is accepted and implemented:
+Per [`docs/architecture/ui-design-system.md`](../ui-design-system.md) §5, `/design_assets/` contains 9 non-bundled screen folders (`01 · Today `, `02 · Tasks `, `03 · Projects `, `04 · Project detail `, `05 · Goals `, `07 · Finance `, `08 · Relationships `, `09 · Priorities `, `14 · Quick capture `) and 193 SVG assets (`asset_001`–`asset_193`). Once ADR-021 is accepted and implemented (scoped initially to the **Finance-only pilot**):
 
-- **Live-Module Reference Screens Visually Superseded:**
-  - `01 · Today ` (`Today dashboard`)
-  - `02 · Tasks ` (`Tasks`)
-  - `03 · Projects ` (`Projects`)
-  - `04 · Project detail ` (`Portfolio refresh`)
-  - `07 · Finance ` (`Finance` — already structurally superseded by Finance v7 / Stage 4 / F11C / Stage 1–3B.4B decisions; now also visually superseded by classic iOS 15–18 design principles)
-  - `14 · Quick capture ` (`Quick capture`)
+- **Pilot-Targeted Reference Screen Visually Superseded:**
+  - `07 · Finance ` (`Finance` — already structurally superseded by Finance v7 / Stage 4 / F11C / Stage 1–3B.4B decisions; also visually superseded by classic iOS 15–18 design principles within the Finance pilot).
+- **Deferred Live-Module Reference Screens (Visually Unchanged Until Owner-Approved Expansion):**
+  - `01 · Today ` (`Today dashboard`), `02 · Tasks ` (`Tasks`), `03 · Projects ` (`Projects`), `04 · Project detail ` (`Portfolio refresh`), and `14 · Quick capture ` (`Quick capture`) remain unchanged/deferred during the Finance-only pilot and would become visually superseded only if their corresponding deferred stages (`Stages 5–8`) are explicitly authorized after the phone review.
 - **Non-Live / Prototype Screens Remaining Superseded Archive Only:**
   - `05 · Goals `, `08 · Relationships `, and `09 · Priorities ` (already outside active Flutter primary navigation and retired from Web Preview under `ADR-020`), together with mock status-bar SVGs (`asset_001__signal.svg`–`asset_003__battery-full.svg`, `asset_018`–`asset_020`) and general `/design_assets/` SVG references, remain unbundled historical archive artifacts superseded at Level 1 > Level 3.
 
@@ -134,15 +160,16 @@ Per the Conflict Transparency Rule, the following tensions between ADR-021's pro
 Accepting ADR-021 (and completing its subsequent stages) requires updating the following documents synchronously in the corresponding stage per Constitution §2.9 & §3:
 
 1. [`docs/architecture/decisions/ADR-021-ios-design-principles-ui-migration.md`](./ADR-021-ios-design-principles-ui-migration.md) — Advance `Status` from `proposed` to `accepted` upon explicit owner approval.
-2. [`docs/architecture/decisions/README.md`](./README.md) — Update `ADR-021` status row to `accepted` and add a cross-reference note on the `ADR-005` row (keeping `ADR-005`'s body immutable per ADR Governance Rule 1) noting visual supersession of `/design_assets/` and Material 3 visual defaults by `ADR-021`.
-3. [`PROJECT_CONSTITUTION.md`](../../../PROJECT_CONSTITUTION.md) — Update Section 2.4 (`Single Source of Truth — UI & Design`) to reference `ADR-021` at Hierarchy Level 1, classify `/design_assets/` at Level 3 as visually superseded historical reference, and reconcile classic iOS 15–18 visual design with native Android behavior (`48dp` targets, adaptive layouts, `PopScope`, omitted bundled fonts).
-4. [`AGENTS.md`](../../../AGENTS.md), [`GEMINI.md`](../../../GEMINI.md), and [`.github/copilot-instructions.md`](../../../.github/copilot-instructions.md) — Update the 5-level UI authority summary and Flutter UI governance checklist to cite `ADR-021` alongside `ADR-005` and `ADR-020`.
-5. [`docs/architecture/ui-design-system.md`](../ui-design-system.md) — Update Level 1/3 hierarchy, mark `/design_assets/` screens (`01`–`05`, `07`–`09`, `14`) and status-bar SVGs as visually superseded (§1, §5, §6), and document Stage 1–11 token, theme, typography/iconography, `shared_ui_widgets.dart`, motion, dark mode, and accessibility updates as each stage lands.
-6. [`docs/architecture/overview.md`](../overview.md) — Update System Topology / UI governance ADR citations where UI architecture is summarized.
-7. [`docs/architecture/cross-platform-parity.md`](../cross-platform-parity.md) — Update UI capability status summaries as Stages 2–8 migrate module screens cleanly without functional loss.
-8. [`docs/architecture/testing-standards.md`](../testing-standards.md) — Update UI verification rules/test inventories when Stage 1–11 tests or `check-ui` checks are updated.
-9. [`THIRD_PARTY_NOTICES.md`](../../../THIRD_PARTY_NOTICES.md) — Record license notices for `pull_down_button` and `flutter_slidable` during Stage 1.7 if those packages pass verification and are added to `flutter_app/pubspec.yaml` (and broaden its header scope beyond the Notes Editor Toolchain).
-10. [`flutter_app/README.md`](../../../flutter_app/README.md) — Update the `main.dart` / UI structure description (currently referencing Material 3) once theme wiring updates in Stage 1.
+2. [`docs/architecture/decisions/README.md`](./README.md) — Update `ADR-021` status row to `accepted` and add a cross-reference note on the `ADR-005` row (keeping `ADR-005`'s body immutable per ADR Governance Rule 1) noting visual supersession scope (`Finance-only pilot` initially, expanding only upon explicit owner approval).
+3. [`docs/ui-migration/finance-pilot-track.md`](../../ui-migration/finance-pilot-track.md) — Track pilot stage progression, audit outputs, isolation checks, and post-implementation phone-review outcomes without overclaiming whole-app completion.
+4. [`PROJECT_CONSTITUTION.md`](../../../PROJECT_CONSTITUTION.md) — Update Section 2.4 (`Single Source of Truth — UI & Design`) to reference `ADR-021` at Hierarchy Level 1, clarify Finance-pilot visual scope vs. preserved non-Finance modules (updating `/design_assets/` classification per authorized scope), and reconcile classic iOS 15–18 visual design with native Android behavior (`48dp` targets, adaptive layouts, `PopScope`, omitted bundled fonts).
+5. [`AGENTS.md`](../../../AGENTS.md), [`GEMINI.md`](../../../GEMINI.md), and [`.github/copilot-instructions.md`](../../../.github/copilot-instructions.md) — Update the 5-level UI authority summary and Flutter UI governance checklist to cite `ADR-021` alongside `ADR-005` and `ADR-020`.
+6. [`docs/architecture/ui-design-system.md`](../ui-design-system.md) — Update Level 1/3 hierarchy, mark `07 · Finance ` and status-bar SVGs as visually superseded for the pilot (leaving deferred module screens unchanged until expansion), and document Stage 1–4 and pilot Stage 9–11 token, Finance-scoped theme, additive `shared_ui_widgets.dart`, motion, dark mode, and accessibility updates as each stage lands.
+7. [`docs/architecture/overview.md`](../overview.md) — Update System Topology / UI governance ADR citations where UI architecture is summarized.
+8. [`docs/architecture/cross-platform-parity.md`](../cross-platform-parity.md) — Update Finance UI capability status summaries during the pilot (and non-Finance modules only if post-pilot expansion is explicitly approved).
+9. [`docs/architecture/testing-standards.md`](../testing-standards.md) — Update UI verification rules/test inventories when pilot Stage 1–4 and Stage 9–11 tests or `check-ui` checks are updated.
+10. [`THIRD_PARTY_NOTICES.md`](../../../THIRD_PARTY_NOTICES.md) — Record license notices for `pull_down_button` and `flutter_slidable` during Stage 1.7 if those packages pass verification and are added to `flutter_app/pubspec.yaml` (and broaden its header scope beyond the Notes Editor Toolchain).
+11. [`flutter_app/README.md`](../../../flutter_app/README.md) — Update the `main.dart` / UI structure description once Finance-scoped theme wiring (and any later global shell migration if approved) lands.
 
 ---
 

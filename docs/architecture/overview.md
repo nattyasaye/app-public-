@@ -1,7 +1,7 @@
 # Daywell — System Architecture Overview
 
 > **Document Role:** Authoritative top-level map of Daywell's Flutter Android architecture, verified implementation status, historical document index, and `/docs/architecture/` suite.  
-> **Governed By:** [PROJECT_CONSTITUTION.md](../../PROJECT_CONSTITUTION.md) and [ADR-020](./decisions/ADR-020-retire-web-preview-flutter-sole-app.md)
+> **Governed By:** [PROJECT_CONSTITUTION.md](../../PROJECT_CONSTITUTION.md), [ADR-020](./decisions/ADR-020-retire-web-preview-flutter-sole-app.md), and [ADR-021](./decisions/ADR-021-ios-design-principles-ui-migration.md) (`accepted` 2026-12-17, **Finance-only UI pilot** initially)
 
 ---
 
@@ -35,7 +35,8 @@ Per [ADR-020](./decisions/ADR-020-retire-web-preview-flutter-sole-app.md), **Flu
 │                  ProjectPackageIoService, LocalNotificationService,        │
 │                  AndroidSmsInboxService)                                   │
 │  • ui/          (M3 DaywellTheme, Daywell* & Finance* Shared Widgets,      │
-│                  Adaptive Shell, Module Screens)                           │
+│                  Adaptive Shell, Module Screens; Planned ADR-021 classic   │
+│                  iOS 15–18 visual pilot in Finance only)                   │
 └────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -57,6 +58,7 @@ Per [PROJECT_CONSTITUTION.md](../../PROJECT_CONSTITUTION.md), every module and s
 | **Daily Rhythm & Notifications** | **Implemented in Code** *(Android CI & device pending)* | `DailyRhythmController` + `DriftDailyRhythmRepository` (`DailyRhythmDays` v12) + `DailyFaithCheckInCard`/`DailyTaskReviewCard`/`DailyFinanceCloseCard`/`DailyRhythmDashboardCard`; `NotificationsController` + `LocalNotificationService` + `NotificationPlatformBridge.kt` across 6 Android notification channels. | [module-boundaries.md](./module-boundaries.md), [cross-platform-parity.md](./cross-platform-parity.md) |
 | **Inbox & Quick Capture** | **Implemented in Code** *(Flutter CI pending)* | `InboxController` + `InboxRepository` + `QuickCaptureDialog` + Android share-intent `MethodChannel` listener. | [cross-platform-parity.md](./cross-platform-parity.md) |
 | **Design Token Consumption** | **Implemented** | Canonical `design_tokens.json` -> `SharedDesignTokens` + `DaywellTheme` / `context.daywellColors` + `flutter_app/lib/ui/widgets/`. All tracked Flutter UI files have **`0` raw `Color(0x...)` and `0` unallowlisted `Colors.*` literals**, enforced locally and in CI by `npm run check-ui`. | [ui-design-system.md](./ui-design-system.md) |
+| **Finance-Only iOS UI Pilot (`ADR-021`)** | **Planned** *(Stage 0 & 1.1 Preflight docs recorded; Stage 1.1+ not started)* | Accepted `ADR-021` (`2026-12-17`) authorizes classic iOS 15–18 visual design strictly in Finance (preserving Android-native behavior, emerald/cream brand, phone-first portrait target & wide layouts, strict Apple-IP/Liquid Glass exclusions, and conditional Stage 1.7 dependency gates for `pull_down_button`/`flutter_slidable`). Non-Finance modules and global shell stay visually unchanged until post-pilot Android phone review and explicit owner approval. | [ADR-021](./decisions/ADR-021-ios-design-principles-ui-migration.md), [finance-pilot-track.md](../ui-migration/finance-pilot-track.md) |
 | **Unencrypted `.daywell` v2 Backup & Restore** | **Implemented in Code** *(Flutter CI pending)* | `DaywellBackupService` + `BackupView` support 1-tap unencrypted `.daywell` (`format_version: 2`) JSON envelopes verified via canonical SHA-256 over canonical snapshots (`schemaVersion: 5`, `snapshotFormatVersion: 2`, `databaseSchemaVersion: 18`), rejecting legacy encrypted v1 `.daywell` files fail-closed (`unsupportedEncryptedBackup`). | [data-and-persistence.md](./data-and-persistence.md) |
 | **Platform Service Interfaces** | **Partially implemented** | `INotificationService`/`INotificationCoordinator` (`LocalNotificationService`) and `ISmsInboxService` (`AndroidSmsInboxService`) are implemented in code (CI-pending). `ISecureStorageService`, `IBackupService`, and `IWidgetSyncService` remain planned interfaces. | [module-boundaries.md](./module-boundaries.md) |
 | **Google AI Studio Web Preview (`src/`, `public/`, Vite/React/TS)** | **Deprecated** *(Retired by `ADR-020`)* | Permanently retired and removed from the repository in Stage 3B.7 so Flutter Android is the sole maintained Daywell client. Non-essential Web-only UI differences are archived in [cross-platform-parity.md](./cross-platform-parity.md). | [ADR-020](./decisions/ADR-020-retire-web-preview-flutter-sole-app.md) |
@@ -89,7 +91,8 @@ All pre-existing Markdown documents at repository root are **preserved untouched
 | [shared-foundation.md](./shared-foundation.md) | `/shared_foundation/*.json` specs, `sync_foundation.mjs` Dart generator, date & currency specs. |
 | [data-and-persistence.md](./data-and-persistence.md) | Drift SQLite v18 schema (28 tables), migrations, coordinator, recovery, `.daywell` v2 SHA-256 backup format, local-only SMS draft isolation. |
 | [module-boundaries.md](./module-boundaries.md) | Layering, 8 controllers, repositories, platform interfaces, cross-module & Flutter isolation contracts. |
-| [ui-design-system.md](./ui-design-system.md) | 5-tier UI authority hierarchy, theme/tokens, shared primitives & patterns, design assets mapping, conflicts. |
-| [cross-platform-parity.md](./cross-platform-parity.md) | Flutter Android capability status summary & Stage 3B.7 archive of the retired Web Preview. |
+| [ui-design-system.md](./ui-design-system.md) | 5-tier UI authority hierarchy (`ADR-005`, `ADR-020`, `ADR-021`), theme/tokens, shared primitives & patterns, `/design_assets/` pilot classification, open Stage 1–3 tensions. |
+| [cross-platform-parity.md](./cross-platform-parity.md) | Flutter Android capability status summary, Finance UI pilot scope (`ADR-021`), & Stage 3B.7 archive of the retired Web Preview. |
 | [testing-standards.md](./testing-standards.md) | Pure-Node governance suites (`npm test`, `npm run lint`), Flutter CI tests, APK pipeline, and verification limits. |
-| [decisions/README.md](./decisions/README.md) | ADR index, status definitions, and template for architectural decisions. |
+| [decisions/README.md](./decisions/README.md) | ADR index (`ADR-001`–`ADR-021`), status definitions, and template for architectural decisions. |
+| [../ui-migration/finance-pilot-track.md](../ui-migration/finance-pilot-track.md) | Owner-approved Finance-only UI migration pilot roadmap, isolation safeguards, and phone-review expansion gate. |

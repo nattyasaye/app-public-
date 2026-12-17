@@ -1,7 +1,7 @@
 # Daywell — Testing, Verification & Build Governance Standards
 
 > **Status Legend:** `Implemented` | `Partially implemented` | `Planned` | `Deprecated` | `Unverified`  
-> Governed by [PROJECT_CONSTITUTION.md](../../PROJECT_CONSTITUTION.md) §2.8 and [ADR-020](./decisions/ADR-020-retire-web-preview-flutter-sole-app.md).
+> Governed by [PROJECT_CONSTITUTION.md](../../PROJECT_CONSTITUTION.md) §2.8, [ADR-020](./decisions/ADR-020-retire-web-preview-flutter-sole-app.md), and [ADR-021](./decisions/ADR-021-ios-design-principles-ui-migration.md) (`accepted` 2026-12-17, Finance-only UI pilot initially).
 
 ---
 
@@ -98,3 +98,7 @@ Because Flutter/Dart is not installed in the local workspace container, Dart tes
    - Changes to schemas, persisted models, backup envelopes, snapshots, Shared Foundation contracts, or internal interfaces MUST include proportionate verification of preserved SQLite migration paths, deterministic upcasting of documented previous-version payloads, coordinated updates across all affected in-repo consumers, and fail-closed rejection of unsupported future versions.
    - **Stage 3.4.3 Real SQLite Forward-Migration & Rollback Rules:** Every schema increment from `schemaVersion => 7` (`v8+`) MUST be tested against a **real file-backed SQLite database** (never mock databases alone) covering: (a) clean opening and relational preservation on `v7`, (b) forward upgrade data/FK preservation and safe column defaults, (c) idempotent reopen without re-executing `onUpgrade`, (d) mid-migration DDL+DML failure and `PRAGMA foreign_key_check` abort proving complete SQLite transaction rollback (`user_version` unchanged, partial DDL/DML reverted), and (e) fail-closed rejection when opening a newer `from > to` database (`UnsupportedDatabaseVersionException` / `DatabaseFailureCategory.unsupportedSchemaVersion`, `canRetryUpgrade == false`, and untouched database bytes).
    - *(Current Status: Pure-Node governance gates & tests run locally; Flutter/Dart checks including `dart run build_runner build --delete-conflicting-outputs`, `dart format --output=none --set-exit-if-changed lib test`, `flutter analyze`, `database_migration_test.dart`, `stage_p3_people_balances_schema_v18_test.dart`, `stage342_backup_snapshot_validation_test.dart`, and `stage344_snapshot_fidelity_restore_test.dart` remain **Unverified locally** due to absent Flutter/Dart SDK and await GitHub Actions CI execution.)*
+6. **Finance-Only UI Migration Pilot Verification ([ADR-021](./decisions/ADR-021-ios-design-principles-ui-migration.md) — `Planned`, Stage 1.1+ Not Started):**
+   - As pilot Stages `1–4` and `9–11` land, UI verification rules and test inventories (`check-ui`, `daywell_theme_test.dart`, Finance widget tests, and non-Finance visual isolation checks) MUST be updated in the same stage alongside `testing-standards.md` and `ui-design-system.md`.
+   - Stage `1.7` MUST verify license compliance, Flutter `>=3.32.0` (CI `3.32.8`) / Dart `>=3.6.0 <4.0.0` compatibility, and APK-size impact before adding conditionally approved `pull_down_button` or `flutter_slidable` to `flutter_app/pubspec.yaml` (all other packages remain frozen).
+   - Completing pilot Stage `11` requires building the Android APK and performing a real-device evaluation on the owner's Android phone before any explicit owner approval to expand beyond Finance.
