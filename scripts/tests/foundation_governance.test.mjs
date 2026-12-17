@@ -260,6 +260,24 @@ describe('SHARED FOUNDATION GOVERNANCE: FRESHNESS, VALIDATION & COMPATIBILITY GU
         () => checkFoundation({ rootDir: tmpTokenDir, silent: true }),
         /Missing or invalid "typography\.scale\.largeTitle" object/
       );
+
+      const validTokensForLayout = readRepoJson('shared_foundation/design_tokens.json');
+      delete validTokensForLayout.layout.screenMarginHorizontal;
+      fs.writeFileSync(tokensPath, JSON.stringify(validTokensForLayout, null, 2), 'utf8');
+
+      assert.throws(
+        () => checkFoundation({ rootDir: tmpTokenDir, silent: true }),
+        /Missing required token "layout\.screenMarginHorizontal"/
+      );
+
+      const validTokensForShadow = readRepoJson('shared_foundation/design_tokens.json');
+      delete validTokensForShadow.shadows.floating;
+      fs.writeFileSync(tokensPath, JSON.stringify(validTokensForShadow, null, 2), 'utf8');
+
+      assert.throws(
+        () => checkFoundation({ rootDir: tmpTokenDir, silent: true }),
+        /Missing required token "shadows\.floating"/
+      );
     } finally {
       fs.rmSync(tmpTokenDir, { recursive: true, force: true });
     }

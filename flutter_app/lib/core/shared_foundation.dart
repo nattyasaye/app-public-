@@ -361,12 +361,15 @@ class SharedDesignTokens {
   );
 
   // Spacing Scale
+  static const double spacingXxs = 2.0;
   static const double spacingXs = 4.0;
   static const double spacingSm = 8.0;
   static const double spacingCompact = 12.0;
   static const double spacingMd = 16.0;
+  static const double spacingComfortable = 20.0;
   static const double spacingLg = 24.0;
   static const double spacingXl = 32.0;
+  static const double spacingXxl = 40.0;
 
   // Corner Radii
   static const double radiusSm = 8.0;
@@ -376,11 +379,33 @@ class SharedDesignTokens {
   static const double radiusSheet = 24.0;
   static const double radiusFull = 9999.0;
 
+  // Semantic Layout Metrics (Stage 1.3)
+  static const double layoutScreenMarginHorizontal = 16.0;
+  static const double layoutGroupedListInsetHorizontal = 16.0;
+  static const double layoutSmallRadius = 8.0;
+  static const double layoutGroupedSectionRadius = 12.0;
+  static const double layoutCardRadius = 12.0;
+  static const double layoutSheetTopRadius = 20.0;
+  static const double layoutPillRadius = 9999.0;
+  static const double layoutMinTouchTarget = 48.0;
+  static const double layoutStandardRowMinHeight = 44.0;
+  static const double layoutTwoLineRowMinHeight = 56.0;
+
   // Elevation Levels
   static const double elevationNone = 0.0;
   static const double elevationLow = 1.0;
   static const double elevationMedium = 3.0;
   static const double elevationHigh = 6.0;
+
+  // Floating Element Shadow Token (Stage 1.3)
+  static const Color shadowFloatingColorLight = Color(0x14111827);
+  static const Color shadowFloatingColorDark = Color(0x3D090D16);
+  static const double shadowFloatingOpacityLight = 0.08;
+  static const double shadowFloatingOpacityDark = 0.24;
+  static const double shadowFloatingOffsetX = 0.0;
+  static const double shadowFloatingOffsetY = 4.0;
+  static const double shadowFloatingBlurRadius = 12.0;
+  static const double shadowFloatingSpreadRadius = 0.0;
 
   // Responsive Breakpoints & Content Caps
   static const double breakpointMedium = 600.0;

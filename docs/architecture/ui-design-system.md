@@ -82,23 +82,27 @@ If an artifact at a lower or parallel level contradicts a higher canonical level
 | `caption2` *(Stage 1.2)* | `11 / 15` | `400` | `0.1` | `sans` | `false` |
 | `amountTabular` *(Stage 1.2)* | `17 / 24` | `400` | `0` | `sans` | `true` (`tnum`) |
 
-### 2.3 Spacing, Radii, Elevation & Breakpoints
+### 2.3 Spacing, Radii, Layout Metrics, Elevation, Shadows & Breakpoints
 
-- **Spacing (`dp` / `px`):** `xs = 4`, `sm = 8`, `compact = 12`, `md = 16`, `lg = 24`, `xl = 32`.
-- **Corner Radii:** `sm = 8`, `md = 12`, `lg = 16`, `xl = 20`, `sheet = 24`, `full = 9999`.
-- **Elevation:** `none = 0`, `low = 1`, `medium = 3`, `high = 6`.
+- **Spacing (`dp` / `px`):** `xxs = 2` *(Stage 1.3)*, `xs = 4`, `sm = 8`, `compact = 12`, `md = 16`, `comfortable = 20` *(Stage 1.3)*, `lg = 24`, `xl = 32`, `xxl = 40` *(Stage 1.3)*.
+- **Corner Radii (`radii`):** `sm = 8`, `md = 12`, `lg = 16`, `xl = 20`, `sheet = 24`, `full = 9999` *(all preserved intact per `ADR-007`)*.
+- **Semantic Layout Metrics (`layout`, Stage 1.3):** `screenMarginHorizontal = 16`, `groupedListInsetHorizontal = 16`, `smallRadius = 8` (`radii.sm`), `groupedSectionRadius = 12` *(consistent with Daywell card rounding across the `10–12` range)*, `cardRadius = 12` (`radii.md`), `sheetTopRadius = 20` *(consistent with `radii.xl` inside `16–20` while keeping global `radii.sheet = 24` intact)*, `pillRadius = 9999` (`radii.full`), `minTouchTarget = 48`, `standardRowMinHeight = 44`, `twoLineRowMinHeight = 56`.
+- **Elevation (`elevation`):** `none = 0`, `low = 1`, `medium = 3`, `high = 6` *(flat surfaces default to `none`; existing global Material theme elevations stay unchanged for non-Finance modules)*.
+- **Shadows (`shadows.floating`, Stage 1.3):** Single minimal floating-element token (`offset: (0, 4)`, `blurRadius: 12`, `spreadRadius: 0`, `opacityLight: 0.08` over `#111827`, `opacityDark: 0.24` over `#090D16`); flat surfaces carry zero shadow (`flatShadow = const []`).
+- **Physical-Pixel Hairlines (`DaywellHairline`):** Computes `1.0 / devicePixelRatio` via `DaywellHairline.of(context)` / `DaywellHairline.forDevicePixelRatio(dpr)` (`1.0` fallback for non-positive/non-finite DPR).
 - **Breakpoints:** `medium = 600`, `expanded = 840`, `maxContentWidth = 720`, `maxWideWidth = 1120`.
 
 ---
 
 ## 3. Flutter Android Theme Implementation
 
-**Location:** `flutter_app/lib/core/theme/` (**Implemented** in source for core theme, Stage 1.1 semantic colors, and Stage 1.2 system-font semantic type scale [`Unverified` locally on Flutter CI]; `ADR-021` Stage `1.3` and Stage `1.4` Finance-scoped theme wiring remain **`Planned`**, and global `DaywellTheme` / `DaywellComponentThemes` remain unchanged for all non-Finance screens)
+**Location:** `flutter_app/lib/core/theme/` (**Implemented** in source for core theme, Stage 1.1 semantic colors, Stage 1.2 system-font semantic type scale, and Stage 1.3 layout/hairline/floating-shadow metrics [`Unverified` locally on Flutter CI]; iconography conventions and `ADR-021` Stage `1.4` Finance-scoped theme wiring remain **`Planned`**, and global `DaywellTheme` / `DaywellComponentThemes` remain unchanged for all non-Finance screens)
 
 | Component | Symbol | Implementation Behavior |
 | :--- | :--- | :--- |
 | **Theme Entry Point** | `DaywellTheme` (`daywell_theme.dart`) | Material 3 (`useMaterial3: true`) `ThemeData.light` & `ThemeData.dark` driven 100% by `SharedDesignTokens`. Supports `ThemeMode.system` / `light` / `dark` via `DaywellThemeController`. |
 | **Semantic Extension** | `DaywellSemanticColors` (`daywell_theme_extensions.dart`) | `ThemeExtension` carrying 38 core fields (`income`, `expense`, `transfer`, `success`, `error`, `warning`, `info` + containers, `canvas`, `surfaceSubtle`, `card`, `elevated`, `border`, `divider`, text hierarchy) plus 14 backward-compatible Stage 1.1 roles (`groupedBackground`, `groupedSecondaryBackground`, `groupedElevatedBackground`, `separator`, `opaqueSeparator`, `fillPrimary`, `fillSecondary`, `fillTertiary`, `labelPrimary`, `labelSecondary`, `labelTertiary`, `labelQuaternary`, `tint`, `destructive`); accessed via `context.daywellColors`. |
+| **Layout Metrics & Hairline** | `DaywellLayoutMetrics`, `DaywellHairline` (`daywell_layout_metrics.dart`) | Stage 1.3 `ThemeExtension` registered on Light & Dark `DaywellTheme` exposing spacing (`2..40`), margins/insets (`16`), semantic radii (`8, 12, 12, 20, 9999`), touch target (`48`), row min heights (`44, 56`), elevations (`0..6`), minimal `floatingShadow` / `flatShadow`, and DPR-aware `1px` physical hairline helpers (`context.daywellMetrics`, `context.daywellHairline`, `DaywellHairline.forDevicePixelRatio`). |
 | **Typography & Ethiopic Support** | `DaywellTypography` (`daywell_typography.dart`) | Maps `SharedTextStyleToken` with **zero bundled font files** to minimize APK footprint (owner-confirmed Stage 1.2 policy: use Android system sans-serif without bundling Inter). Supplies fallback lists (`Roboto`, `Noto Sans`, `Noto Sans Ethiopic`, `Abyssinica SIL`, `Noto Serif Ethiopic`, `JetBrains Mono`) so Amharic/Ge'ez script renders cleanly on Android. Preserves existing serif `display`/`heading` roles and `buildTextTheme`, while additively exposing 11 Stage 1.2 system-sans semantic roles (`largeTitle`..`caption2`) plus `amountTabular` / `withTabularFigures` (`FontFeature.tabularFigures()`). |
 | **Component Themes** | `DaywellComponentThemes` (`daywell_component_themes.dart`) | Centralizes Material 3 defaults (`48dp` minimum touch targets, transparent `surfaceTintColor`, `1dp` outlined cards using `radiusLg`, pill-indicator `NavigationBar`, `radiusSheet` bottom sheets, floating snackbars). |
 

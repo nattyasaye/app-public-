@@ -262,18 +262,41 @@ function verifyDesignTokenParity(rootDir, errors) {
   }
 
   const expectedNumericConstants = {
+    spacingXxs: tokens.spacing.xxs,
     spacingXs: tokens.spacing.xs,
     spacingSm: tokens.spacing.sm,
     spacingCompact: tokens.spacing.compact,
     spacingMd: tokens.spacing.md,
+    spacingComfortable: tokens.spacing.comfortable,
     spacingLg: tokens.spacing.lg,
     spacingXl: tokens.spacing.xl,
+    spacingXxl: tokens.spacing.xxl,
     radiusSm: tokens.radii.sm,
     radiusMd: tokens.radii.md,
     radiusLg: tokens.radii.lg,
     radiusXl: tokens.radii.xl,
     radiusSheet: tokens.radii.sheet,
     radiusFull: tokens.radii.full,
+    layoutScreenMarginHorizontal: tokens.layout.screenMarginHorizontal,
+    layoutGroupedListInsetHorizontal: tokens.layout.groupedListInsetHorizontal,
+    layoutSmallRadius: tokens.layout.smallRadius,
+    layoutGroupedSectionRadius: tokens.layout.groupedSectionRadius,
+    layoutCardRadius: tokens.layout.cardRadius,
+    layoutSheetTopRadius: tokens.layout.sheetTopRadius,
+    layoutPillRadius: tokens.layout.pillRadius,
+    layoutMinTouchTarget: tokens.layout.minTouchTarget,
+    layoutStandardRowMinHeight: tokens.layout.standardRowMinHeight,
+    layoutTwoLineRowMinHeight: tokens.layout.twoLineRowMinHeight,
+    elevationNone: tokens.elevation.none,
+    elevationLow: tokens.elevation.low,
+    elevationMedium: tokens.elevation.medium,
+    elevationHigh: tokens.elevation.high,
+    shadowFloatingOpacityLight: tokens.shadows.floating.opacityLight,
+    shadowFloatingOpacityDark: tokens.shadows.floating.opacityDark,
+    shadowFloatingOffsetX: tokens.shadows.floating.offsetX,
+    shadowFloatingOffsetY: tokens.shadows.floating.offsetY,
+    shadowFloatingBlurRadius: tokens.shadows.floating.blurRadius,
+    shadowFloatingSpreadRadius: tokens.shadows.floating.spreadRadius,
     breakpointMedium: tokens.breakpoints.medium,
     breakpointExpanded: tokens.breakpoints.expanded,
     breakpointMaxContentWidth: tokens.breakpoints.maxContentWidth,
@@ -282,10 +305,32 @@ function verifyDesignTokenParity(rootDir, errors) {
 
   for (const [dartConst, numVal] of Object.entries(expectedNumericConstants)) {
     const expectedLiteral = toDartDoubleLiteral(numVal);
-    if (!dartText.includes(`${dartConst} = ${expectedLiteral};`)) {
+    const re = new RegExp(`${dartConst}\\s*=\\s*\\n?\\s*${expectedLiteral.replace('.', '\\.')};`);
+    if (!re.test(dartText)) {
       errors.push(
         `[token-drift] flutter_app/lib/core/shared_foundation.dart ${dartConst} expected ${expectedLiteral}.`
       );
+    }
+  }
+
+  const floatingShadow = tokens.shadows?.floating;
+  if (floatingShadow) {
+    const toAlphaHex = (opacity) =>
+      Math.round(Number(opacity) * 255)
+        .toString(16)
+        .padStart(2, '0')
+        .toUpperCase();
+    const expectedShadowColors = {
+      shadowFloatingColorLight: `Color(0x${toAlphaHex(floatingShadow.opacityLight)}${String(floatingShadow.colorLight).slice(1).toUpperCase()})`,
+      shadowFloatingColorDark: `Color(0x${toAlphaHex(floatingShadow.opacityDark)}${String(floatingShadow.colorDark).slice(1).toUpperCase()})`,
+    };
+    for (const [dartConst, dartColorExpr] of Object.entries(expectedShadowColors)) {
+      const re = new RegExp(`${dartConst}\\s*=\\s*\\n?\\s*${dartColorExpr.replace(/[()]/g, '\\$&')}`);
+      if (!re.test(dartText)) {
+        errors.push(
+          `[token-drift] flutter_app/lib/core/shared_foundation.dart ${dartConst} expected ${dartColorExpr}.`
+        );
+      }
     }
   }
 

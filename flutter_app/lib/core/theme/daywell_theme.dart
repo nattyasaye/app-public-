@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import '../shared_foundation.dart';
 import 'daywell_component_themes.dart';
+import 'daywell_layout_metrics.dart';
 import 'daywell_theme_extensions.dart';
 import 'daywell_typography.dart';
 
+export 'daywell_layout_metrics.dart';
 export 'daywell_theme_extensions.dart';
 export 'daywell_typography.dart';
 
@@ -108,6 +110,9 @@ class DaywellTheme {
     final semantic = isDark
         ? const DaywellSemanticColors.dark()
         : const DaywellSemanticColors.light();
+    final metrics = isDark
+        ? const DaywellLayoutMetrics.dark()
+        : const DaywellLayoutMetrics.light();
     final textTheme = DaywellTypography.buildTextTheme(brightness);
     final typography = Typography.material2021(colorScheme: colorScheme);
     final baseMaterialTextTheme = typography.englishLike.merge(
@@ -199,6 +204,7 @@ class DaywellTheme {
       ),
       extensions: <ThemeExtension<dynamic>>[
         semantic,
+        metrics,
       ],
     );
   }

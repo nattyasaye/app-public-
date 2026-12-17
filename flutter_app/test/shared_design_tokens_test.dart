@@ -159,21 +159,56 @@ void main() {
       }
     });
 
-    test('Spacing, radii, elevation, and breakpoints are monotonic doubles',
+    test(
+        'Spacing, radii, layout metrics, shadows, elevation, and breakpoints match canonical tokens',
         () {
+      expect(SharedDesignTokens.spacingXxs, 2.0);
       expect(SharedDesignTokens.spacingXs, 4.0);
       expect(SharedDesignTokens.spacingSm, 8.0);
       expect(SharedDesignTokens.spacingCompact, 12.0);
       expect(SharedDesignTokens.spacingMd, 16.0);
+      expect(SharedDesignTokens.spacingComfortable, 20.0);
       expect(SharedDesignTokens.spacingLg, 24.0);
       expect(SharedDesignTokens.spacingXl, 32.0);
+      expect(SharedDesignTokens.spacingXxl, 40.0);
 
       expect(SharedDesignTokens.radiusSm, 8.0);
+      expect(SharedDesignTokens.radiusMd, 12.0);
+      expect(SharedDesignTokens.radiusLg, 16.0);
+      expect(SharedDesignTokens.radiusXl, 20.0);
       expect(SharedDesignTokens.radiusSheet, 24.0);
       expect(SharedDesignTokens.radiusFull, 9999.0);
 
+      expect(SharedDesignTokens.layoutScreenMarginHorizontal, 16.0);
+      expect(SharedDesignTokens.layoutGroupedListInsetHorizontal, 16.0);
+      expect(SharedDesignTokens.layoutSmallRadius, 8.0);
+      expect(SharedDesignTokens.layoutGroupedSectionRadius, 12.0);
+      expect(SharedDesignTokens.layoutCardRadius, 12.0);
+      expect(SharedDesignTokens.layoutSheetTopRadius, 20.0);
+      expect(SharedDesignTokens.layoutPillRadius, 9999.0);
+      expect(SharedDesignTokens.layoutMinTouchTarget, 48.0);
+      expect(SharedDesignTokens.layoutStandardRowMinHeight, 44.0);
+      expect(SharedDesignTokens.layoutTwoLineRowMinHeight, 56.0);
+
       expect(SharedDesignTokens.elevationNone, 0.0);
+      expect(SharedDesignTokens.elevationLow, 1.0);
+      expect(SharedDesignTokens.elevationMedium, 3.0);
       expect(SharedDesignTokens.elevationHigh, 6.0);
+
+      expect(
+        SharedDesignTokens.shadowFloatingColorLight,
+        const Color(0x14111827),
+      );
+      expect(
+        SharedDesignTokens.shadowFloatingColorDark,
+        const Color(0x3D090D16),
+      );
+      expect(SharedDesignTokens.shadowFloatingOpacityLight, 0.08);
+      expect(SharedDesignTokens.shadowFloatingOpacityDark, 0.24);
+      expect(SharedDesignTokens.shadowFloatingOffsetX, 0.0);
+      expect(SharedDesignTokens.shadowFloatingOffsetY, 4.0);
+      expect(SharedDesignTokens.shadowFloatingBlurRadius, 12.0);
+      expect(SharedDesignTokens.shadowFloatingSpreadRadius, 0.0);
 
       expect(SharedDesignTokens.breakpointMedium, 600.0);
       expect(SharedDesignTokens.breakpointExpanded, 840.0);

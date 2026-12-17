@@ -127,9 +127,22 @@
         "amountTabular"
       ]
     },
-    "spacing": ["xs", "sm", "compact", "md", "lg", "xl"],
+    "spacing": ["xxs", "xs", "sm", "compact", "md", "comfortable", "lg", "xl", "xxl"],
     "radii": ["sm", "md", "lg", "xl", "sheet", "full"],
+    "layout": [
+      "screenMarginHorizontal",
+      "groupedListInsetHorizontal",
+      "smallRadius",
+      "groupedSectionRadius",
+      "cardRadius",
+      "sheetTopRadius",
+      "pillRadius",
+      "minTouchTarget",
+      "standardRowMinHeight",
+      "twoLineRowMinHeight"
+    ],
     "elevation": ["none", "low", "medium", "high"],
+    "shadows": ["floating"],
     "breakpoints": ["medium", "expanded", "maxContentWidth", "maxWideWidth"]
   },
   "protectedKnownSeedIds": {

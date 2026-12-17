@@ -143,9 +143,22 @@ const TYPOGRAPHY_SCALE_KEYS = [
   'amountTabular',
 ];
 
-const SPACING_KEYS = ['xs', 'sm', 'compact', 'md', 'lg', 'xl'];
+const SPACING_KEYS = ['xxs', 'xs', 'sm', 'compact', 'md', 'comfortable', 'lg', 'xl', 'xxl'];
 const RADII_KEYS = ['sm', 'md', 'lg', 'xl', 'sheet', 'full'];
+const LAYOUT_KEYS = [
+  'screenMarginHorizontal',
+  'groupedListInsetHorizontal',
+  'smallRadius',
+  'groupedSectionRadius',
+  'cardRadius',
+  'sheetTopRadius',
+  'pillRadius',
+  'minTouchTarget',
+  'standardRowMinHeight',
+  'twoLineRowMinHeight',
+];
 const ELEVATION_KEYS = ['none', 'low', 'medium', 'high'];
+const SHADOW_KEYS = ['floating'];
 const BREAKPOINT_KEYS = ['medium', 'expanded', 'maxContentWidth', 'maxWideWidth'];
 const ALLOWED_FONT_ROLES = new Set(['serif', 'sans', 'mono']);
 const ALLOWED_FONT_WEIGHTS = new Set([100, 200, 300, 400, 500, 600, 700, 800, 900]);
@@ -330,6 +343,7 @@ export function validateDesignTokens(tokens, { allowedRemovals = new Set() } = {
   for (const [sectionName, requiredKeys, minOpts] of [
     ['spacing', SPACING_KEYS, { min: 0 }],
     ['radii', RADII_KEYS, { min: 0 }],
+    ['layout', LAYOUT_KEYS, { min: 0, exclusiveMin: true }],
     ['elevation', ELEVATION_KEYS, { min: 0 }],
     ['breakpoints', BREAKPOINT_KEYS, { min: 0, exclusiveMin: true }],
   ]) {
@@ -347,6 +361,34 @@ export function validateDesignTokens(tokens, { allowedRemovals = new Set() } = {
       }
       assertFiniteNumber(sectionObj[key], `${sectionName}.${key}`, minOpts);
     }
+  }
+
+  if (!isPlainObject(tokens.shadows)) {
+    throw new Error('Missing or invalid "shadows" object in design tokens.');
+  }
+  for (const key of SHADOW_KEYS) {
+    const target = `design_tokens.shadows.${key}`;
+    if (!(key in tokens.shadows)) {
+      if (allowedRemovals.has(target)) {
+        continue;
+      }
+      throw new Error(`Missing required token "shadows.${key}".`);
+    }
+    const spec = tokens.shadows[key];
+    if (!isPlainObject(spec)) {
+      throw new Error(`Invalid token "shadows.${key}": expected object.`);
+    }
+    assertHexColor(spec.colorLight, `shadows.${key}.colorLight`);
+    assertHexColor(spec.colorDark, `shadows.${key}.colorDark`);
+    assertFiniteNumber(spec.opacityLight, `shadows.${key}.opacityLight`, { min: 0 });
+    assertFiniteNumber(spec.opacityDark, `shadows.${key}.opacityDark`, { min: 0 });
+    if (spec.opacityLight > 1 || spec.opacityDark > 1) {
+      throw new Error(`Invalid token "shadows.${key}": opacities must be <= 1.`);
+    }
+    assertFiniteNumber(spec.offsetX, `shadows.${key}.offsetX`);
+    assertFiniteNumber(spec.offsetY, `shadows.${key}.offsetY`);
+    assertFiniteNumber(spec.blurRadius, `shadows.${key}.blurRadius`, { min: 0 });
+    assertFiniteNumber(spec.spreadRadius, `shadows.${key}.spreadRadius`, { min: 0 });
   }
 
   if (
@@ -1140,8 +1182,12 @@ export function validateCalendarTestVectors(vectors) {
   return vectors;
 }
 
-function hexToDartColor(hex) {
-  return `Color(0xFF${hex.slice(1).toUpperCase()})`;
+function hexToDartColor(hex, opacity = 1) {
+  const alpha = Math.round(opacity * 255)
+    .toString(16)
+    .padStart(2, '0')
+    .toUpperCase();
+  return `Color(0x${alpha}${hex.slice(1).toUpperCase()})`;
 }
 
 function toDartDouble(value) {
@@ -1723,7 +1769,7 @@ class KnownSeedIds {
 
 export function buildDartFoundation({ tokens }) {
   const { primary, secondary, surface, text, semantic } = tokens.colors;
-  const { typography, spacing, radii, elevation, breakpoints } = tokens;
+  const { typography, spacing, radii, layout, elevation, shadows, breakpoints } = tokens;
 
   const semanticRoles = ['income', 'expense', 'transfer', 'success', 'error', 'warning', 'info'];
   const semanticLines = semanticRoles.flatMap((role) => {
@@ -1877,12 +1923,15 @@ ${dartStringIfPresent('fontFamilyMono', typography.fontFamilyMono)}
 ${typographyScaleBlocks.join('\n\n')}
 
   // Spacing Scale
+${dartDoubleIfPresent('spacingXxs', spacing.xxs)}
 ${dartDoubleIfPresent('spacingXs', spacing.xs)}
 ${dartDoubleIfPresent('spacingSm', spacing.sm)}
 ${dartDoubleIfPresent('spacingCompact', spacing.compact)}
 ${dartDoubleIfPresent('spacingMd', spacing.md)}
+${dartDoubleIfPresent('spacingComfortable', spacing.comfortable)}
 ${dartDoubleIfPresent('spacingLg', spacing.lg)}
 ${dartDoubleIfPresent('spacingXl', spacing.xl)}
+${dartDoubleIfPresent('spacingXxl', spacing.xxl)}
 
   // Corner Radii
 ${dartDoubleIfPresent('radiusSm', radii.sm)}
@@ -1892,11 +1941,33 @@ ${dartDoubleIfPresent('radiusXl', radii.xl)}
 ${dartDoubleIfPresent('radiusSheet', radii.sheet)}
 ${dartDoubleIfPresent('radiusFull', radii.full)}
 
+  // Semantic Layout Metrics (Stage 1.3)
+${dartDoubleIfPresent('layoutScreenMarginHorizontal', layout.screenMarginHorizontal)}
+${dartDoubleIfPresent('layoutGroupedListInsetHorizontal', layout.groupedListInsetHorizontal)}
+${dartDoubleIfPresent('layoutSmallRadius', layout.smallRadius)}
+${dartDoubleIfPresent('layoutGroupedSectionRadius', layout.groupedSectionRadius)}
+${dartDoubleIfPresent('layoutCardRadius', layout.cardRadius)}
+${dartDoubleIfPresent('layoutSheetTopRadius', layout.sheetTopRadius)}
+${dartDoubleIfPresent('layoutPillRadius', layout.pillRadius)}
+${dartDoubleIfPresent('layoutMinTouchTarget', layout.minTouchTarget)}
+${dartDoubleIfPresent('layoutStandardRowMinHeight', layout.standardRowMinHeight)}
+${dartDoubleIfPresent('layoutTwoLineRowMinHeight', layout.twoLineRowMinHeight)}
+
   // Elevation Levels
 ${dartDoubleIfPresent('elevationNone', elevation.none)}
 ${dartDoubleIfPresent('elevationLow', elevation.low)}
 ${dartDoubleIfPresent('elevationMedium', elevation.medium)}
 ${dartDoubleIfPresent('elevationHigh', elevation.high)}
+
+  // Floating Element Shadow Token (Stage 1.3)
+${formatDartConst('Color', 'shadowFloatingColorLight', hexToDartColor(shadows.floating.colorLight, shadows.floating.opacityLight))}
+${formatDartConst('Color', 'shadowFloatingColorDark', hexToDartColor(shadows.floating.colorDark, shadows.floating.opacityDark))}
+${dartDoubleIfPresent('shadowFloatingOpacityLight', shadows.floating.opacityLight)}
+${dartDoubleIfPresent('shadowFloatingOpacityDark', shadows.floating.opacityDark)}
+${dartDoubleIfPresent('shadowFloatingOffsetX', shadows.floating.offsetX)}
+${dartDoubleIfPresent('shadowFloatingOffsetY', shadows.floating.offsetY)}
+${dartDoubleIfPresent('shadowFloatingBlurRadius', shadows.floating.blurRadius)}
+${dartDoubleIfPresent('shadowFloatingSpreadRadius', shadows.floating.spreadRadius)}
 
   // Responsive Breakpoints & Content Caps
 ${dartDoubleIfPresent('breakpointMedium', breakpoints.medium)}
@@ -2115,7 +2186,7 @@ export function compareCompatibilityBaselines(baseBaseline, currentBaseline, int
       'removed from compatibility baseline'
     );
   }
-  for (const section of ['spacing', 'radii', 'elevation', 'breakpoints']) {
+  for (const section of ['spacing', 'radii', 'layout', 'elevation', 'shadows', 'breakpoints']) {
     const curSectionSet = new Set(curTokens[section] ?? []);
     for (const key of baseTokens[section] ?? []) {
       check(
@@ -2479,7 +2550,7 @@ export function validateContractNonRegression({
       'missing protected typography scale role'
     );
   }
-  for (const section of ['spacing', 'radii', 'elevation', 'breakpoints']) {
+  for (const section of ['spacing', 'radii', 'layout', 'elevation', 'shadows', 'breakpoints']) {
     for (const key of protectedTokens[section] ?? []) {
       checkProtected(
         `design_tokens.${section}.${key}`,

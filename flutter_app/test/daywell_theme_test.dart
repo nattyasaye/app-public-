@@ -341,6 +341,199 @@ void main() {
     });
   });
 
+  group('DaywellLayoutMetrics ThemeExtension & Physical Hairlines', () {
+    test('Both themes register DaywellLayoutMetrics with canonical values', () {
+      final lightExt = DaywellTheme.light.extension<DaywellLayoutMetrics>();
+      final darkExt = DaywellTheme.dark.extension<DaywellLayoutMetrics>();
+
+      expect(lightExt, isNotNull);
+      expect(darkExt, isNotNull);
+
+      for (final metrics in [lightExt!, darkExt!]) {
+        expect(metrics.spacingXxs, 2.0);
+        expect(metrics.spacingXs, 4.0);
+        expect(metrics.spacingSm, 8.0);
+        expect(metrics.spacingCompact, 12.0);
+        expect(metrics.spacingMd, 16.0);
+        expect(metrics.spacingComfortable, 20.0);
+        expect(metrics.spacingLg, 24.0);
+        expect(metrics.spacingXl, 32.0);
+        expect(metrics.spacingXxl, 40.0);
+
+        expect(metrics.screenMarginHorizontal, 16.0);
+        expect(metrics.groupedListHorizontalInset, 16.0);
+        expect(
+          metrics.screenHorizontalPadding,
+          const EdgeInsets.symmetric(horizontal: 16.0),
+        );
+        expect(
+          metrics.groupedListHorizontalPadding,
+          const EdgeInsets.symmetric(horizontal: 16.0),
+        );
+
+        expect(metrics.smallRadius, 8.0);
+        expect(metrics.groupedSectionRadius, 12.0);
+        expect(metrics.cardRadius, 12.0);
+        expect(metrics.sheetTopRadius, 20.0);
+        expect(metrics.pillRadius, 9999.0);
+
+        expect(metrics.minTouchTarget, 48.0);
+        expect(metrics.standardRowMinHeight, 44.0);
+        expect(metrics.twoLineRowMinHeight, 56.0);
+
+        expect(metrics.elevationNone, 0.0);
+        expect(metrics.elevationLow, 1.0);
+        expect(metrics.elevationMedium, 3.0);
+        expect(metrics.elevationHigh, 6.0);
+        expect(metrics.flatShadow, isEmpty);
+      }
+
+      expect(lightExt.floatingShadow, hasLength(1));
+      expect(
+        lightExt.floatingShadow.first.color,
+        SharedDesignTokens.shadowFloatingColorLight,
+      );
+      expect(lightExt.floatingShadow.first.offset, const Offset(0.0, 4.0));
+      expect(lightExt.floatingShadow.first.blurRadius, 12.0);
+
+      expect(darkExt.floatingShadow, hasLength(1));
+      expect(
+        darkExt.floatingShadow.first.color,
+        SharedDesignTokens.shadowFloatingColorDark,
+      );
+    });
+
+    test('copyWith and lerp behave accurately on DaywellLayoutMetrics', () {
+      const light = DaywellLayoutMetrics.light();
+      const dark = DaywellLayoutMetrics.dark();
+
+      final copied = light.copyWith(
+        screenMarginHorizontal: 20.0,
+        cardRadius: 16.0,
+        floatingShadow: const <BoxShadow>[],
+      );
+      expect(copied.screenMarginHorizontal, 20.0);
+      expect(copied.cardRadius, 16.0);
+      expect(copied.floatingShadow, isEmpty);
+      expect(copied.groupedSectionRadius, light.groupedSectionRadius);
+
+      final lerpedStart = light.lerp(dark, 0.0);
+      final lerpedMid = light.lerp(copied, 0.5);
+      final lerpedEnd = light.lerp(dark, 1.0);
+
+      expect(
+        lerpedStart.floatingShadow.first.color,
+        light.floatingShadow.first.color,
+      );
+      expect(
+        lerpedEnd.floatingShadow.first.color,
+        dark.floatingShadow.first.color,
+      );
+      expect(lerpedMid.screenMarginHorizontal, closeTo(18.0, 1e-9));
+      expect(lerpedMid.cardRadius, closeTo(14.0, 1e-9));
+      expect(light.lerp(null, 0.5), same(light));
+    });
+
+    test('DaywellHairline converts devicePixelRatio to 1 physical pixel safely',
+        () {
+      const dprCases = <(double, double)>[
+        (1.0, 1.0),
+        (1.5, 1.0 / 1.5),
+        (2.0, 0.5),
+        (2.625, 1.0 / 2.625),
+        (3.0, 1.0 / 3.0),
+        (4.0, 0.25),
+      ];
+
+      for (final (dpr, expectedThickness) in dprCases) {
+        final computed = DaywellHairline.forDevicePixelRatio(dpr);
+        expect(
+          computed,
+          closeTo(expectedThickness, 1e-12),
+          reason: 'Expected 1 physical pixel at DPR $dpr',
+        );
+        expect(
+          computed * dpr,
+          closeTo(1.0, 1e-12),
+          reason: 'Expected 1px * DPR == 1.0 physical pixel at DPR $dpr',
+        );
+      }
+
+      expect(DaywellHairline.forDevicePixelRatio(0.0), 1.0);
+      expect(DaywellHairline.forDevicePixelRatio(-2.0), 1.0);
+      expect(DaywellHairline.forDevicePixelRatio(double.nan), 1.0);
+      expect(DaywellHairline.forDevicePixelRatio(double.infinity), 1.0);
+    });
+
+    testWidgets(
+        'BuildContext.daywellMetrics and daywellHairline resolve across brightness and DPR',
+        (tester) async {
+      late DaywellLayoutMetrics lightMetrics;
+      late DaywellLayoutMetrics darkMetrics;
+      final measuredHairlines = <double, double>{};
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: DaywellTheme.light,
+          darkTheme: DaywellTheme.dark,
+          themeMode: ThemeMode.light,
+          home: Builder(
+            builder: (context) {
+              lightMetrics = context.daywellMetrics;
+              return const SizedBox.shrink();
+            },
+          ),
+        ),
+      );
+
+      expect(
+        lightMetrics.floatingShadow.first.color,
+        SharedDesignTokens.shadowFloatingColorLight,
+      );
+
+      for (final dpr in [1.0, 1.5, 2.0, 2.625, 3.0, 4.0]) {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: DaywellTheme.light,
+            darkTheme: DaywellTheme.dark,
+            themeMode: ThemeMode.dark,
+            home: MediaQuery(
+              data: MediaQueryData(devicePixelRatio: dpr),
+              child: Builder(
+                builder: (context) {
+                  darkMetrics = context.daywellMetrics;
+                  measuredHairlines[dpr] = context.daywellHairline;
+                  expect(
+                    context.daywellMetrics.hairlineThickness(context),
+                    closeTo(1.0 / dpr, 1e-12),
+                  );
+                  return const SizedBox.shrink();
+                },
+              ),
+            ),
+          ),
+        );
+
+        expect(measuredHairlines[dpr], closeTo(1.0 / dpr, 1e-12));
+        expect(
+          darkMetrics.floatingShadow.first.color,
+          SharedDesignTokens.shadowFloatingColorDark,
+        );
+      }
+
+      // Global component themes remain preserved for non-Finance screens
+      expect(DaywellTheme.light.dividerTheme.thickness, 1.0);
+      final bottomSheetShape =
+          DaywellTheme.light.bottomSheetTheme.shape as RoundedRectangleBorder;
+      expect(
+        bottomSheetShape.borderRadius,
+        const BorderRadius.vertical(
+          top: Radius.circular(SharedDesignTokens.radiusSheet),
+        ),
+      );
+    });
+  });
+
   group('DaywellTypography & Ethiopic Font Fallback', () {
     test('Maps canonical typography tokens and Ethiopic fallbacks cleanly', () {
       final lightText = DaywellTheme.light.textTheme;

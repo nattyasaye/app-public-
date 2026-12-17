@@ -299,12 +299,15 @@
     }
   },
   "spacing": {
+    "xxs": 2,
     "xs": 4,
     "sm": 8,
     "compact": 12,
     "md": 16,
+    "comfortable": 20,
     "lg": 24,
-    "xl": 32
+    "xl": 32,
+    "xxl": 40
   },
   "radii": {
     "sm": 8,
@@ -314,11 +317,35 @@
     "sheet": 24,
     "full": 9999
   },
+  "layout": {
+    "screenMarginHorizontal": 16,
+    "groupedListInsetHorizontal": 16,
+    "smallRadius": 8,
+    "groupedSectionRadius": 12,
+    "cardRadius": 12,
+    "sheetTopRadius": 20,
+    "pillRadius": 9999,
+    "minTouchTarget": 48,
+    "standardRowMinHeight": 44,
+    "twoLineRowMinHeight": 56
+  },
   "elevation": {
     "none": 0,
     "low": 1,
     "medium": 3,
     "high": 6
+  },
+  "shadows": {
+    "floating": {
+      "colorLight": "#111827",
+      "colorDark": "#090D16",
+      "opacityLight": 0.08,
+      "opacityDark": 0.24,
+      "offsetX": 0,
+      "offsetY": 4,
+      "blurRadius": 12,
+      "spreadRadius": 0
+    }
   },
   "breakpoints": {
     "medium": 600,

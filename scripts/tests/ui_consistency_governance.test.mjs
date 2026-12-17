@@ -91,6 +91,28 @@ describe('PERMANENT FLUTTER UI CONSISTENCY & DESIGN SYSTEM GOVERNANCE', () => {
         () => checkUiConsistency({ rootDir: tmpRoot, silent: true }),
         /\[token-drift\] flutter_app\/lib\/core\/shared_foundation\.dart typeLargeTitle does not match design_tokens\.json typography\.scale\.largeTitle/
       );
+
+      fs.writeFileSync(
+        dartTokensPath,
+        originalDart.replace('layoutCardRadius = 12.0;', 'layoutCardRadius = 10.0;'),
+        'utf8'
+      );
+
+      assert.throws(
+        () => checkUiConsistency({ rootDir: tmpRoot, silent: true }),
+        /\[token-drift\] flutter_app\/lib\/core\/shared_foundation\.dart layoutCardRadius expected 12\.0/
+      );
+
+      fs.writeFileSync(
+        dartTokensPath,
+        originalDart.replace('shadowFloatingBlurRadius = 12.0;', 'shadowFloatingBlurRadius = 4.0;'),
+        'utf8'
+      );
+
+      assert.throws(
+        () => checkUiConsistency({ rootDir: tmpRoot, silent: true }),
+        /\[token-drift\] flutter_app\/lib\/core\/shared_foundation\.dart shadowFloatingBlurRadius expected 12\.0/
+      );
     } finally {
       fs.rmSync(tmpRoot, { recursive: true, force: true });
     }
@@ -320,5 +342,43 @@ describe('PERMANENT FLUTTER UI CONSISTENCY & DESIGN SYSTEM GOVERNANCE', () => {
         `Expected typography.scale.${role} in design_tokens.json`
       );
     }
+
+    for (const [key, dartName] of [
+      ['xxs', 'spacingXxs'],
+      ['xs', 'spacingXs'],
+      ['sm', 'spacingSm'],
+      ['compact', 'spacingCompact'],
+      ['md', 'spacingMd'],
+      ['comfortable', 'spacingComfortable'],
+      ['lg', 'spacingLg'],
+      ['xl', 'spacingXl'],
+      ['xxl', 'spacingXxl'],
+    ]) {
+      assert.ok(
+        dartSource.includes(`${dartName} = ${tokens.spacing[key]}.0;`),
+        `Expected ${dartName} = ${tokens.spacing[key]}.0 in shared_foundation.dart`
+      );
+    }
+
+    for (const [key, dartName] of [
+      ['screenMarginHorizontal', 'layoutScreenMarginHorizontal'],
+      ['groupedListInsetHorizontal', 'layoutGroupedListInsetHorizontal'],
+      ['smallRadius', 'layoutSmallRadius'],
+      ['groupedSectionRadius', 'layoutGroupedSectionRadius'],
+      ['cardRadius', 'layoutCardRadius'],
+      ['sheetTopRadius', 'layoutSheetTopRadius'],
+      ['pillRadius', 'layoutPillRadius'],
+      ['minTouchTarget', 'layoutMinTouchTarget'],
+      ['standardRowMinHeight', 'layoutStandardRowMinHeight'],
+      ['twoLineRowMinHeight', 'layoutTwoLineRowMinHeight'],
+    ]) {
+      assert.ok(
+        new RegExp(`${dartName}\\s*=\\s*\\n?\\s*${tokens.layout[key]}\\.0;`).test(dartSource),
+        `Expected ${dartName} = ${tokens.layout[key]}.0 in shared_foundation.dart`
+      );
+    }
+
+    assert.ok(dartSource.includes(`shadowFloatingColorLight = Color(0x14111827);`));
+    assert.ok(dartSource.includes(`shadowFloatingColorDark = Color(0x3D090D16);`));
   });
 });
