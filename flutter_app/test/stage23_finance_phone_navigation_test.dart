@@ -540,7 +540,17 @@ void main() {
 
         // Overview -> Full Report -> Reports & Statements -> Back -> Overview
         final fullReportBtn = find.text('Full Report');
-        await tester.ensureVisible(fullReportBtn);
+        await tester.scrollUntilVisible(
+          fullReportBtn,
+          150,
+          scrollable: find
+              .descendant(
+                of: find.byType(FinanceOverviewTab),
+                matching: find.byType(Scrollable),
+              )
+              .first,
+        );
+        await _settle(tester);
         await tester.tap(fullReportBtn);
         await _settle(tester);
         expect(find.byType(FinanceReportsTab), findsOneWidget);

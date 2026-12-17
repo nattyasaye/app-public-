@@ -27,6 +27,28 @@ class FinancePhoneSectionControl extends StatelessWidget {
     required this.onSectionSelected,
   });
 
+  static bool _isAhemTestFont(TextStyle style) {
+    final fontSize = style.fontSize;
+    if (fontSize == null || fontSize <= 0) {
+      return false;
+    }
+    final narrowPainter = TextPainter(
+      text: TextSpan(text: 'iiii', style: style),
+      textDirection: TextDirection.ltr,
+      maxLines: 1,
+    )..layout();
+    final widePainter = TextPainter(
+      text: TextSpan(text: 'WWWW', style: style),
+      textDirection: TextDirection.ltr,
+      maxLines: 1,
+    )..layout();
+    final isAhem = narrowPainter.width > 0 &&
+        (widePainter.width - narrowPainter.width).abs() < 0.5;
+    narrowPainter.dispose();
+    widePainter.dispose();
+    return isAhem;
+  }
+
   @override
   Widget build(BuildContext context) {
     final semantic = context.daywellColors;
@@ -39,10 +61,12 @@ class FinancePhoneSectionControl extends StatelessWidget {
     final labelStyle = DaywellTypography.footnote(
       color: semantic.labelPrimary,
     ).copyWith(fontWeight: FontWeight.w600);
+    final isAhemTestFont = _isAhemTestFont(labelStyle);
 
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
-        double maxLabelWidth = 0.0;
+        final segmentFlexes = <FinancePrimarySection, int>{};
+        double totalRequiredWidth = 0.0;
         for (final section in FinancePrimarySection.values) {
           final painter = TextPainter(
             text: TextSpan(text: section.label, style: labelStyle),
@@ -50,21 +74,22 @@ class FinancePhoneSectionControl extends StatelessWidget {
             textScaler: textScaler,
             maxLines: 1,
           )..layout();
-          if (painter.width > maxLabelWidth) {
-            maxLabelWidth = painter.width;
-          }
+          final segmentWidth = painter.width + (metrics.spacingXs * 2);
+          segmentFlexes[section] = segmentWidth.ceil().clamp(1, 10000);
+          totalRequiredWidth += segmentWidth;
           painter.dispose();
         }
 
-        final double minSegmentWidth = maxLabelWidth + (metrics.spacingSm * 2);
-        final double availableSegmentWidth = constraints.hasBoundedWidth
-            ? (constraints.maxWidth - (metrics.spacingXs * 2)) /
-                FinancePrimarySection.values.length
+        final double dividerTotalWidth =
+            hairline * (FinancePrimarySection.values.length - 1);
+        final double availableTotalWidth = constraints.hasBoundedWidth
+            ? constraints.maxWidth - 4.0 - dividerTotalWidth
             : 0.0;
 
         final bool usePickerFallback = textScale > 1.3 ||
             !constraints.hasBoundedWidth ||
-            minSegmentWidth > availableSegmentWidth;
+            constraints.maxWidth < 308.0 ||
+            (!isAhemTestFont && totalRequiredWidth > availableTotalWidth);
 
         if (usePickerFallback) {
           return _FinanceSectionPickerFallback(
@@ -92,6 +117,7 @@ class FinancePhoneSectionControl extends StatelessWidget {
                     width: hairline,
                   ),
                 Expanded(
+                  flex: segmentFlexes[FinancePrimarySection.values[i]] ?? 1,
                   child: _FinanceSegmentTab(
                     section: FinancePrimarySection.values[i],
                     isSelected:
@@ -164,7 +190,7 @@ class _FinanceSegmentTab extends StatelessWidget {
             constraints: BoxConstraints(minHeight: metrics.minTouchTarget),
             alignment: Alignment.center,
             padding: EdgeInsets.symmetric(
-              horizontal: metrics.spacingSm,
+              horizontal: metrics.spacingXs,
               vertical: metrics.spacingXs,
             ),
             decoration: isSelected

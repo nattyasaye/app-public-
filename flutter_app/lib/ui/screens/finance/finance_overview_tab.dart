@@ -122,11 +122,13 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
                   Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(
-                        'Available to Spend',
-                        style: textTheme.labelLarge?.copyWith(
-                          color: colorScheme.onPrimaryContainer,
-                          fontWeight: FontWeight.w600,
+                      Flexible(
+                        child: Text(
+                          'Available to Spend',
+                          style: textTheme.labelLarge?.copyWith(
+                            color: colorScheme.onPrimaryContainer,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                       ),
                       const FinanceInfoButton(
@@ -235,10 +237,12 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
                               mainAxisSize: MainAxisSize.min,
                               crossAxisAlignment: CrossAxisAlignment.center,
                               children: [
-                                FinanceStatCell(
-                                  label: 'Owed to You',
-                                  value: FinanceUiFormatters.formatEtbCents(
-                                    breakdown.receivablesCents,
+                                Flexible(
+                                  child: FinanceStatCell(
+                                    label: 'Owed to You',
+                                    value: FinanceUiFormatters.formatEtbCents(
+                                      breakdown.receivablesCents,
+                                    ),
                                   ),
                                 ),
                                 const SizedBox(

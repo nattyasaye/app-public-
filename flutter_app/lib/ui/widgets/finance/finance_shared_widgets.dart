@@ -236,54 +236,68 @@ class FinanceSectionBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
     final colorScheme = Theme.of(context).colorScheme;
+    final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+    final useWrap = textScale > 1.3 && trailing != null;
+
+    final headerRow = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Flexible(
+          child: Semantics(
+            header: true,
+            child: Text(
+              title,
+              maxLines: useWrap ? 2 : 1,
+              overflow: TextOverflow.ellipsis,
+              style: textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+        ),
+        if (count != null) ...[
+          const SizedBox(width: SharedDesignTokens.spacingSm),
+          Container(
+            padding: const EdgeInsets.symmetric(
+              horizontal: SharedDesignTokens.spacingSm,
+              vertical: 2,
+            ),
+            decoration: BoxDecoration(
+              color: colorScheme.primaryContainer.withValues(alpha: 0.72),
+              borderRadius: BorderRadius.circular(SharedDesignTokens.radiusSm),
+            ),
+            child: Text(
+              '$count',
+              style: DaywellTypography.caption(
+                color: colorScheme.onPrimaryContainer,
+              ).copyWith(fontWeight: FontWeight.w700),
+            ),
+          ),
+        ],
+        if (infoTitle != null && infoMessage != null)
+          FinanceInfoButton(
+            title: infoTitle!,
+            message: infoMessage!,
+          ),
+      ],
+    );
+
+    if (useWrap) {
+      return Wrap(
+        spacing: SharedDesignTokens.spacingSm,
+        runSpacing: SharedDesignTokens.spacingXs,
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          headerRow,
+          trailing!,
+        ],
+      );
+    }
 
     return Row(
       children: [
-        Expanded(
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Flexible(
-                child: Semantics(
-                  header: true,
-                  child: Text(
-                    title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-              ),
-              if (count != null) ...[
-                const SizedBox(width: SharedDesignTokens.spacingSm),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: SharedDesignTokens.spacingSm,
-                    vertical: 2,
-                  ),
-                  decoration: BoxDecoration(
-                    color: colorScheme.primaryContainer.withValues(alpha: 0.72),
-                    borderRadius:
-                        BorderRadius.circular(SharedDesignTokens.radiusSm),
-                  ),
-                  child: Text(
-                    '$count',
-                    style: DaywellTypography.caption(
-                      color: colorScheme.onPrimaryContainer,
-                    ).copyWith(fontWeight: FontWeight.w700),
-                  ),
-                ),
-              ],
-              if (infoTitle != null && infoMessage != null)
-                FinanceInfoButton(
-                  title: infoTitle!,
-                  message: infoMessage!,
-                ),
-            ],
-          ),
-        ),
+        Expanded(child: headerRow),
         if (trailing != null) ...[
           const SizedBox(width: SharedDesignTokens.spacingSm),
           trailing!,
