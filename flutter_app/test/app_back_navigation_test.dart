@@ -30,7 +30,7 @@ import 'package:personal_management_app/ui/screens/projects/project_detail_scree
 import 'package:personal_management_app/ui/screens/projects/project_form_sheet.dart';
 import 'package:personal_management_app/ui/screens/tasks_view.dart';
 import 'package:personal_management_app/ui/shell/daywell_shell_routes.dart';
-import 'package:personal_management_app/ui/widgets/finance/finance_workspace_nav_panel.dart';
+import 'package:personal_management_app/ui/widgets/finance/finance_phone_navigation.dart';
 import 'package:personal_management_app/ui/widgets/quick_capture_dialog.dart';
 import 'package:personal_management_app/ui/widgets/shared_ui_widgets.dart';
 
@@ -470,21 +470,21 @@ void main() {
       await settle(tester);
       expect(find.byType(FinanceOverviewTab), findsOneWidget);
 
-      await tester.tap(find.byKey(FinanceView.navToggleButtonKey));
-      await settle(tester);
-      final transactionsNav = find.byKey(
-        FinanceWorkspaceNavPanel.itemKey(FinanceDestination.allTransactions),
+      await tester.tap(
+        find.byKey(
+          FinancePhoneSectionControl.segmentKey(
+            FinancePrimarySection.transactions,
+          ),
+        ),
       );
-      await tester.ensureVisible(transactionsNav);
-      await settle(tester);
-      await tester.tap(transactionsNav);
       await settle(tester);
       expect(find.byType(FinanceTransactionsTab), findsOneWidget);
 
-      await tester.tap(find.byKey(FinanceView.navToggleButtonKey));
+      await tester.tap(find.byKey(FinanceView.phoneMoreButtonKey));
       await settle(tester);
+      expect(find.byType(FinancePhoneMoreScreen), findsOneWidget);
       final reportsNav = find.byKey(
-        FinanceWorkspaceNavPanel.itemKey(
+        FinancePhoneMoreScreen.destinationKey(
           FinanceDestination.reportsStatements,
         ),
       );
@@ -494,16 +494,16 @@ void main() {
       await settle(tester);
       expect(find.byType(FinanceReportsTab), findsOneWidget);
 
-      // Back steps Reports -> Transactions -> Overview -> Today
+      // Back steps Reports -> More -> Transactions (non-looping primary root) -> Today
       await tester.binding.handlePopRoute();
       await settle(tester);
       expect(shell.currentTab, DaywellTabId.finance);
-      expect(find.byType(FinanceTransactionsTab), findsOneWidget);
+      expect(find.byType(FinancePhoneMoreScreen), findsOneWidget);
 
       await tester.binding.handlePopRoute();
       await settle(tester);
       expect(shell.currentTab, DaywellTabId.finance);
-      expect(find.byType(FinanceOverviewTab), findsOneWidget);
+      expect(find.byType(FinanceTransactionsTab), findsOneWidget);
 
       await tester.binding.handlePopRoute();
       await settle(tester);

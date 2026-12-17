@@ -25,6 +25,7 @@ class FinanceOverviewTab extends StatefulWidget {
   final VoidCallback? onOpenMoreTab;
   final VoidCallback? onOpenSmsDrafts;
   final VoidCallback? onOpenLegacyArchive;
+  final VoidCallback? onOpenPeopleBalances;
 
   const FinanceOverviewTab({
     super.key,
@@ -36,6 +37,7 @@ class FinanceOverviewTab extends StatefulWidget {
     this.onOpenMoreTab,
     this.onOpenSmsDrafts,
     this.onOpenLegacyArchive,
+    this.onOpenPeopleBalances,
   });
 
   @override
@@ -196,6 +198,7 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
               Wrap(
                 spacing: SharedDesignTokens.spacingLg,
                 runSpacing: SharedDesignTokens.spacingSm,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   FinanceStatCell(
                     label: 'Net Worth',
@@ -209,12 +212,56 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
                       breakdown.vaultSavingsCents,
                     ),
                   ),
-                  FinanceStatCell(
-                    label: 'Owed to You',
-                    value: FinanceUiFormatters.formatEtbCents(
-                      breakdown.receivablesCents,
+                  if (widget.onOpenPeopleBalances != null)
+                    Semantics(
+                      button: true,
+                      label: 'Owed to You, open People & Balances',
+                      child: InkWell(
+                        key: const ValueKey<String>(
+                          'finance_overview_owed_to_you_btn',
+                        ),
+                        borderRadius: BorderRadius.circular(
+                          SharedDesignTokens.radiusSm,
+                        ),
+                        onTap: widget.onOpenPeopleBalances,
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(minHeight: 48),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: SharedDesignTokens.spacingXs,
+                              vertical: SharedDesignTokens.spacingXxs,
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.center,
+                              children: [
+                                FinanceStatCell(
+                                  label: 'Owed to You',
+                                  value: FinanceUiFormatters.formatEtbCents(
+                                    breakdown.receivablesCents,
+                                  ),
+                                ),
+                                const SizedBox(
+                                  width: SharedDesignTokens.spacingXxs,
+                                ),
+                                Icon(
+                                  DaywellIcons.chevronRight,
+                                  size: DaywellIconSize.xs,
+                                  color: colorScheme.primary,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    )
+                  else
+                    FinanceStatCell(
+                      label: 'Owed to You',
+                      value: FinanceUiFormatters.formatEtbCents(
+                        breakdown.receivablesCents,
+                      ),
                     ),
-                  ),
                 ],
               ),
             ],

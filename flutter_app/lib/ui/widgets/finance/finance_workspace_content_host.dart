@@ -108,6 +108,7 @@ class FinanceWorkspaceContentHost extends StatelessWidget {
               onSelectDestination(FinanceDestination.smsDrafts),
           onOpenLegacyArchive: () =>
               onSelectDestination(FinanceDestination.legacyArchive),
+          onOpenPeopleBalances: () => _handleOpenPeopleBalances(),
         ),
       FinanceDestination.allTransactions => FinanceTransactionsTab(
           key: key,

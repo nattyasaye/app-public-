@@ -26,6 +26,7 @@ import 'package:personal_management_app/ui/screens/finance/people_balances_works
 import 'package:personal_management_app/ui/screens/finance_view.dart';
 import 'package:personal_management_app/ui/screens/more_view.dart';
 import 'package:personal_management_app/ui/shell/daywell_shell_routes.dart';
+import 'package:personal_management_app/ui/widgets/finance/finance_phone_navigation.dart';
 import 'package:personal_management_app/ui/widgets/finance/finance_workspace_nav_panel.dart';
 import 'package:personal_management_app/ui/widgets/finance/people_balances_cards.dart';
 import 'package:personal_management_app/ui/widgets/shared_ui_widgets.dart';
@@ -555,10 +556,12 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        await tester.tap(find.byKey(FinanceView.navToggleButtonKey));
+        await tester.tap(find.byKey(FinanceView.phoneMoreButtonKey));
         await tester.pumpAndSettle();
         final peopleNav = find.byKey(
-          FinanceWorkspaceNavPanel.itemKey(FinanceDestination.debtsParties),
+          FinancePhoneMoreScreen.destinationKey(
+            FinanceDestination.debtsParties,
+          ),
         );
         await tester.ensureVisible(peopleNav);
         await tester.pumpAndSettle();
@@ -623,7 +626,15 @@ void main() {
         expect(find.byType(PeopleBalancesOverviewView), findsOneWidget);
         expect(find.byType(PeopleBalancesWorkspace), findsOneWidget);
 
-        // Back 3: Exit People & Balances -> Finance Overview
+        // Back 3: Exit People & Balances -> Finance More
+        expect(
+          await shellController.handleSystemBack(),
+          DaywellShellBackOutcome.handledByModule,
+        );
+        await tester.pumpAndSettle();
+        expect(find.byType(FinancePhoneMoreScreen), findsOneWidget);
+
+        // Back 4: Exit Finance More -> Finance Overview
         expect(
           await shellController.handleSystemBack(),
           DaywellShellBackOutcome.handledByModule,

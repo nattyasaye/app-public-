@@ -21,6 +21,7 @@ import 'package:personal_management_app/ui/screens/finance/finance_transactions_
 import 'package:personal_management_app/ui/screens/finance/people_balances_workspace.dart';
 import 'package:personal_management_app/ui/screens/finance_view.dart';
 import 'package:personal_management_app/ui/shell/daywell_shell_routes.dart';
+import 'package:personal_management_app/ui/widgets/finance/finance_phone_navigation.dart';
 import 'package:personal_management_app/ui/widgets/finance/finance_workspace_content_host.dart';
 import 'package:personal_management_app/ui/widgets/finance/finance_workspace_nav_panel.dart';
 import 'package:personal_management_app/ui/widgets/shared_ui_widgets.dart';
@@ -258,7 +259,7 @@ void main() {
     );
 
     testWidgets(
-      '2. Phone layout (< 840dp) hides permanent sidebar, opens Drawer via menu button, auto-closes Drawer on selection, and closes Drawer first on system back',
+      '2. Phone layout (< 840dp) hides permanent sidebar and Drawer, renders 4 primary sections + More button, and unwinds More/secondary back cleanly',
       (WidgetTester tester) async {
         await tester.binding.setSurfaceSize(const Size(390, 844));
         addTearDown(() => unawaited(tester.binding.setSurfaceSize(null)));
@@ -281,39 +282,39 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.byType(FinanceWorkspaceNavPanel), findsNothing);
+        expect(find.byType(Drawer), findsNothing);
+        expect(find.byKey(FinanceView.navToggleButtonKey), findsNothing);
+        expect(find.byType(FinancePhoneSectionControl), findsOneWidget);
         expect(find.byType(FinanceOverviewTab), findsOneWidget);
 
-        // Open drawer via menu button.
-        await tester.tap(find.byKey(FinanceView.navToggleButtonKey));
+        // Open dedicated More screen via Finance navigation bar button.
+        await tester.tap(find.byKey(FinanceView.phoneMoreButtonKey));
         await tester.pumpAndSettle();
-        expect(find.byType(Drawer), findsOneWidget);
-        expect(find.byType(FinanceWorkspaceNavPanel), findsOneWidget);
+        expect(find.byType(FinancePhoneMoreScreen), findsOneWidget);
 
-        // Select People & Balances -> Drawer auto-closes & PeopleBalancesWorkspace opens.
-        final peopleNav = find.byKey(
-          FinanceWorkspaceNavPanel.itemKey(FinanceDestination.debtsParties),
+        // Select People & Balances -> FinancePhoneMoreScreen closes & PeopleBalancesWorkspace opens.
+        final peopleMoreRow = find.byKey(
+          FinancePhoneMoreScreen.destinationKey(
+            FinanceDestination.debtsParties,
+          ),
         );
-        await tester.ensureVisible(peopleNav);
-        await tester.tap(peopleNav);
+        await tester.ensureVisible(peopleMoreRow);
+        await tester.tap(peopleMoreRow);
         await tester.pumpAndSettle();
-        expect(find.byType(Drawer), findsNothing);
+        expect(find.byType(FinancePhoneMoreScreen), findsNothing);
         expect(find.byType(PeopleBalancesWorkspace), findsOneWidget);
 
-        // Re-open Drawer, then invoke module back -> closes Drawer without leaving People & Balances.
-        await tester.tap(find.byKey(FinanceView.navToggleButtonKey));
-        await tester.pumpAndSettle();
-        expect(find.byType(Drawer), findsOneWidget);
-
+        // System back from People & Balances returns to More, then back to Overview.
         final outcome = await shellController.handleSystemBack();
         await tester.pumpAndSettle();
         expect(outcome, DaywellShellBackOutcome.handledByModule);
-        expect(find.byType(Drawer), findsNothing);
-        expect(find.byType(PeopleBalancesWorkspace), findsOneWidget);
+        expect(find.byType(FinancePhoneMoreScreen), findsOneWidget);
+        expect(find.byType(PeopleBalancesWorkspace), findsNothing);
 
-        // Next system back pops Finance destination history -> Overview.
         final outcome2 = await shellController.handleSystemBack();
         await tester.pumpAndSettle();
         expect(outcome2, DaywellShellBackOutcome.handledByModule);
+        expect(find.byType(FinancePhoneMoreScreen), findsNothing);
         expect(find.byType(FinanceOverviewTab), findsOneWidget);
         expect(tester.takeException(), isNull);
       },

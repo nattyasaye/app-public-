@@ -66,6 +66,44 @@ class FinanceDestinationSpec {
   });
 }
 
+/// Four primary sections displayed in Finance phone (`< 840dp`) navigation
+/// per Stage 2.3 (`docs/ui-migration/finance-pilot-track.md` §3A).
+enum FinancePrimarySection {
+  overview('Overview', FinanceDestination.overview),
+  transactions('Transactions', FinanceDestination.allTransactions),
+  accounts('Accounts', FinanceDestination.accounts),
+  plan('Plan', FinanceDestination.budgets);
+
+  final String label;
+  final FinanceDestination destination;
+
+  const FinancePrimarySection(this.label, this.destination);
+}
+
+/// Returns the [FinancePrimarySection] owning [destination], or `null` when
+/// [destination] belongs to `More` / secondary navigation.
+FinancePrimarySection? financePrimarySectionForDestination(
+  FinanceDestination destination,
+) {
+  return switch (destination) {
+    FinanceDestination.overview => FinancePrimarySection.overview,
+    FinanceDestination.allTransactions => FinancePrimarySection.transactions,
+    FinanceDestination.accounts => FinancePrimarySection.accounts,
+    FinanceDestination.budgets ||
+    FinanceDestination.billsCommitments ||
+    FinanceDestination.recurringRules ||
+    FinanceDestination.savingsGoals =>
+      FinancePrimarySection.plan,
+    _ => null,
+  };
+}
+
+/// Returns `true` when [destination] maps directly to one of the four primary
+/// phone sections (`Overview`, `Transactions`, `Accounts`, `Plan`).
+bool isFinancePrimaryPhoneDestination(FinanceDestination destination) {
+  return financePrimarySectionForDestination(destination) != null;
+}
+
 /// Ordered registry of the 15 visible Finance workspace destinations.
 ///
 /// [FinanceDestination.legacyMore] is intentionally omitted so callers rendering

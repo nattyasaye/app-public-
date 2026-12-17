@@ -94,32 +94,52 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
+              Wrap(
+                spacing: SharedDesignTokens.spacingSm,
+                runSpacing: SharedDesignTokens.spacingSm,
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Account Balances',
-                          style: textTheme.titleMedium?.copyWith(
-                            fontWeight: FontWeight.bold,
-                          ),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        'Account Balances',
+                        style: textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.bold,
                         ),
-                        Text(
-                          '${activeUserAccounts.length} active ETB account(s)',
-                          style: textTheme.bodySmall?.copyWith(
-                            color: semantic.textSecondary,
-                          ),
+                      ),
+                      Text(
+                        '${activeUserAccounts.length} active ETB account(s)',
+                        style: textTheme.bodySmall?.copyWith(
+                          color: semantic.textSecondary,
                         ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
-                  DaywellButton(
-                    label: '+ Add Account',
-                    variant: DaywellButtonVariant.primary,
-                    size: DaywellButtonSize.compact,
-                    onPressed: () => _openAccountEditorSheet(context),
+                  Wrap(
+                    spacing: SharedDesignTokens.spacingXs,
+                    runSpacing: SharedDesignTokens.spacingXs,
+                    children: [
+                      if (widget.onOpenMoreReconciliation != null)
+                        DaywellButton(
+                          key: const ValueKey<String>(
+                            'finance_accounts_balance_check_btn',
+                          ),
+                          label: 'Balance Check',
+                          leadingIcon: DaywellIcons.balanceScale,
+                          variant: DaywellButtonVariant.outlined,
+                          size: DaywellButtonSize.compact,
+                          onPressed: widget.onOpenMoreReconciliation,
+                        ),
+                      DaywellButton(
+                        label: '+ Add Account',
+                        variant: DaywellButtonVariant.primary,
+                        size: DaywellButtonSize.compact,
+                        onPressed: () => _openAccountEditorSheet(context),
+                      ),
+                    ],
                   ),
                 ],
               ),
@@ -785,6 +805,16 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
                                   );
                                 },
                               ),
+                              if (widget.onOpenMoreReconciliation != null)
+                                DaywellButton(
+                                  label: 'Full Balance Check',
+                                  variant: DaywellButtonVariant.text,
+                                  size: DaywellButtonSize.compact,
+                                  onPressed: () {
+                                    Navigator.of(sheetCtx).pop();
+                                    widget.onOpenMoreReconciliation!();
+                                  },
+                                ),
                             ],
                           ),
                         ],
