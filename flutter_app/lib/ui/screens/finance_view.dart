@@ -260,7 +260,8 @@ class _FinanceViewState extends State<FinanceView> {
     if (!shouldUpdate) return;
     setState(() {
       _showingPhoneMore = false;
-      if (resetPhoneMoreAnchor || isFinancePrimaryPhoneDestination(destination)) {
+      if (resetPhoneMoreAnchor ||
+          isFinancePrimaryPhoneDestination(destination)) {
         _moreReturnAnchorLength = null;
       }
       if (!preserveShowVoidedNonce) {
@@ -520,7 +521,8 @@ class _FinanceViewState extends State<FinanceView> {
                   metrics.spacingXs,
                 ),
                 child: ConstrainedBox(
-                  constraints: BoxConstraints(minHeight: metrics.minTouchTarget),
+                  constraints:
+                      BoxConstraints(minHeight: metrics.minTouchTarget),
                   child: Row(
                     children: [
                       DaywellIconButton(
@@ -602,7 +604,8 @@ class _FinanceViewState extends State<FinanceView> {
                       key: FinanceView.phoneBackButtonKey,
                       icon: DaywellIcons.back,
                       tooltip: 'Back',
-                      semanticLabel: 'Back to ${primarySection?.label ?? 'Finance'}',
+                      semanticLabel:
+                          'Back to ${primarySection?.label ?? 'Finance'}',
                       onPressed: () => unawaited(_handleModuleBack()),
                     ),
                   Expanded(
@@ -728,13 +731,17 @@ class _FinanceViewState extends State<FinanceView> {
                 final bool usePhoneHeader =
                     financeState.isSetupCompleted && !isWideLayout;
 
-                final bool canHandleStandaloneBack = widget.shellController ==
-                        null &&
-                    financeState.isSetupCompleted &&
-                    ((!isWideLayout && _showingPhoneMore) ||
+                final bool hasPeopleBack =
+                    activeDestination == FinanceDestination.debtsParties &&
+                        (_peopleBackHandler?.hasBackTarget() ?? false);
+                final bool hasBackTarget =
+                    (!isWideLayout && _showingPhoneMore) ||
                         _destinationHistory.canPop ||
-                        (activeDestination == FinanceDestination.debtsParties &&
-                            (_peopleBackHandler?.hasBackTarget() ?? false)));
+                        hasPeopleBack;
+                final bool canHandleStandaloneBack =
+                    widget.shellController == null &&
+                        financeState.isSetupCompleted &&
+                        hasBackTarget;
 
                 final Widget scaffold = Scaffold(
                   appBar: usePhoneHeader
@@ -818,7 +825,8 @@ class _FinanceViewState extends State<FinanceView> {
                         );
                       }
 
-                      final Widget activeBody = !isWideLayout && _showingPhoneMore
+                      final showPhoneMore = !isWideLayout && _showingPhoneMore;
+                      final Widget activeBody = showPhoneMore
                           ? FinancePhoneMoreScreen(
                               financeState: financeState,
                               showLegacyArchive: showLegacyArchive,

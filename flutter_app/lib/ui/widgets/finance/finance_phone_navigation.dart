@@ -184,8 +184,9 @@ class _FinanceSegmentTab extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
               textAlign: TextAlign.center,
               style: DaywellTypography.footnote(
-                color:
-                    isSelected ? semantic.labelPrimary : semantic.labelSecondary,
+                color: isSelected
+                    ? semantic.labelPrimary
+                    : semantic.labelSecondary,
               ).copyWith(
                 fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
               ),
@@ -489,6 +490,8 @@ class _MoreGroupedCard extends StatelessWidget {
     final semantic = context.daywellColors;
     final metrics = context.daywellMetrics;
     final hairline = context.daywellHairline;
+    final dividerIndent =
+        metrics.spacingMd + DaywellIconSize.md + metrics.spacingCompact;
 
     return Container(
       decoration: BoxDecoration(
@@ -505,7 +508,7 @@ class _MoreGroupedCard extends StatelessWidget {
               Divider(
                 height: hairline,
                 thickness: hairline,
-                indent: metrics.spacingMd + DaywellIconSize.md + metrics.spacingCompact,
+                indent: dividerIndent,
                 color: semantic.separator,
               ),
             rows[i],

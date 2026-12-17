@@ -137,8 +137,7 @@ Future<({AppStateManager state, Directory tempDir})> _createShellFixture(
   final result = await tester.runAsync(() async {
     final tempDir = Directory.systemTemp.createTempSync('daywell_stage23_');
     final docsDir = Directory(p.join(tempDir.path, 'docs'))..createSync();
-    final supportDir = Directory(p.join(tempDir.path, 'support'))
-      ..createSync();
+    final supportDir = Directory(p.join(tempDir.path, 'support'))..createSync();
     final db = AppDatabase(NativeDatabase.memory());
     final state = AppStateManager(
       db: db,
@@ -426,9 +425,7 @@ void main() {
         );
         await _settle(tester);
         expect(
-          tester
-              .widget<FinanceMoreTab>(find.byType(FinanceMoreTab))
-              .viewMode,
+          tester.widget<FinanceMoreTab>(find.byType(FinanceMoreTab)).viewMode,
           FinanceMoreViewMode.balanceCheckOnly,
         );
 
@@ -597,9 +594,7 @@ void main() {
         );
         await _settle(tester);
         expect(
-          tester
-              .widget<FinanceMoreTab>(find.byType(FinanceMoreTab))
-              .viewMode,
+          tester.widget<FinanceMoreTab>(find.byType(FinanceMoreTab)).viewMode,
           FinanceMoreViewMode.balanceCheckOnly,
         );
 
@@ -671,7 +666,8 @@ void main() {
         );
         await _settle(tester);
 
-        final pickerFinder = find.byKey(FinancePhoneSectionControl.pickerButtonKey);
+        final pickerFinder =
+            find.byKey(FinancePhoneSectionControl.pickerButtonKey);
         expect(pickerFinder, findsOneWidget);
         expect(
           tester.getSize(pickerFinder).height,
