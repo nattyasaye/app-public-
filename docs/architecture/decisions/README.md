@@ -38,6 +38,7 @@ This directory holds Daywell's permanent record of significant architectural, da
 | [ADR-018](./ADR-018-unencrypted-daywell-backup-and-sha256-validation.md) | Removal of Backup Encryption and Unencrypted `.daywell` (`format_version: 2`) with Canonical SHA-256 Validation | **accepted** *(CI pending)* | Backup Simplification (2026-12-11) | Backups, Integrity, Parity, Constitution |
 | [ADR-019](./ADR-019-people-balances-schema-v18.md) | People & Balances Schema v18, Backup/Restore, and Portability Foundation | **accepted** *(CI pending)* | Stage P3 (`schemaVersion = 18`, 2026-12-11) | Parties, Debts, Migrations, Portability |
 | [ADR-020](./ADR-020-retire-web-preview-flutter-sole-app.md) | Complete Retirement of Google AI Studio Web Preview and Consolidation on Flutter Android | **accepted** *(Flutter CI pending)* | Stage 3B.7 (`schemaVersion = 18`, 2026-12-15) | Repository Architecture, Tooling, Flutter Android |
+| [ADR-021](./ADR-021-ios-design-principles-ui-migration.md) | iOS Design Principles UI Migration | **proposed** | iOS UI Migration Stage 0.1 (2026-12-17) | Flutter Android UI, Tokens, Primitives, Design Assets |
 
 ---
 
