@@ -505,9 +505,8 @@ class DaywellFinanceTheme {
     final bg = isDark
         ? semantic.groupedElevatedBackground
         : SharedDesignTokens.labelPrimaryLight;
-    final fg = isDark
-        ? semantic.labelPrimary
-        : SharedDesignTokens.labelPrimaryDark;
+    final fg =
+        isDark ? semantic.labelPrimary : SharedDesignTokens.labelPrimaryDark;
 
     return SnackBarThemeData(
       behavior: SnackBarBehavior.floating,
