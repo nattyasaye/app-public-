@@ -463,6 +463,9 @@ void main() {
         expect(find.byType(FinanceSmsDraftsSheet), findsOneWidget);
         expect(find.text('SMS Draft Detail'), findsOneWidget);
 
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpAndSettle();
+
         // Verify PeopleBalancesSheets manual split origin opens portion detail directly
         await tester.pumpWidget(
           MaterialApp(

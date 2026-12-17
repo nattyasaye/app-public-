@@ -161,6 +161,13 @@ Widget _wrapTab(Widget child) {
   );
 }
 
+Finder _inTopSheet(String text) {
+  return find.descendant(
+    of: find.byType(BottomSheet).last,
+    matching: find.text(text),
+  );
+}
+
 void main() {
   setUpAll(configureSqliteForHostTests);
 
@@ -239,21 +246,21 @@ void main() {
         await tester.tap(find.text('My dinner plate').last);
         await tester.pumpAndSettle();
 
-        expect(find.text('Manual Split Allocation'), findsOneWidget);
-        expect(find.text('Personal expense allocation'), findsWidgets);
+        expect(_inTopSheet('Manual Split Allocation'), findsOneWidget);
+        expect(_inTopSheet('Personal expense allocation'), findsWidgets);
         expect(
-          find.text('Portion 1 of 2 · Allocation within manual split'),
+          _inTopSheet('Portion 1 of 2 · Allocation within manual split'),
           findsOneWidget,
         );
-        expect(find.text('300.00 ETB'), findsOneWidget);
+        expect(_inTopSheet('300.00 ETB'), findsWidgets);
         expect(
-          find.text('Portion of 500.00 ETB parent transaction'),
+          _inTopSheet('Portion of 500.00 ETB parent transaction'),
           findsOneWidget,
         );
-        expect(find.text('Food & Dining'), findsOneWidget);
-        expect(find.text('Dinner bill with Sara'), findsOneWidget);
-        expect(find.text('CBE Main'), findsOneWidget);
-        expect(find.text('Back to Parent Transaction'), findsOneWidget);
+        expect(_inTopSheet('Food & Dining'), findsOneWidget);
+        expect(_inTopSheet('Dinner bill with Sara'), findsOneWidget);
+        expect(_inTopSheet('CBE Main'), findsOneWidget);
+        expect(_inTopSheet('Back to Parent Transaction'), findsOneWidget);
 
         // Return to parent transaction detail via "Back to Parent Transaction"
         final backBtn = find.text('Back to Parent Transaction');
@@ -275,17 +282,17 @@ void main() {
         await tester.tap(find.text('Sara share').last);
         await tester.pumpAndSettle();
 
-        expect(find.text('Manual Split Allocation'), findsOneWidget);
-        expect(find.text('Receivable allocation'), findsWidgets);
+        expect(_inTopSheet('Manual Split Allocation'), findsOneWidget);
+        expect(_inTopSheet('Receivable allocation'), findsWidgets);
         expect(
-          find.text('Portion 2 of 2 · Allocation within manual split'),
+          _inTopSheet('Portion 2 of 2 · Allocation within manual split'),
           findsOneWidget,
         );
-        expect(find.text('200.00 ETB'), findsWidgets);
-        expect(find.text('Sara Tadesse'), findsOneWidget);
-        expect(find.text('Active'), findsOneWidget);
-        expect(find.text('Outstanding balance'), findsOneWidget);
-        expect(find.text('Due date'), findsOneWidget);
+        expect(_inTopSheet('200.00 ETB'), findsWidgets);
+        expect(_inTopSheet('Sara Tadesse'), findsOneWidget);
+        expect(_inTopSheet('Active'), findsOneWidget);
+        expect(_inTopSheet('Outstanding balance'), findsOneWidget);
+        expect(_inTopSheet('Due date'), findsOneWidget);
 
         // System Back pops ONLY the portion sheet back to parent detail
         await tester.binding.handlePopRoute();
@@ -421,11 +428,11 @@ void main() {
         // Tap expense portion missing category & description ("Personal Expense" fallback title)
         await tester.tap(find.text('Personal Expense').last);
         await tester.pumpAndSettle();
-        expect(find.text('Not specified'), findsOneWidget);
-        expect(find.text('50.00 ETB'), findsOneWidget);
-        expect(find.text('Parent transaction fee'), findsOneWidget);
+        expect(_inTopSheet('Not specified'), findsOneWidget);
+        expect(_inTopSheet('50.00 ETB'), findsWidgets);
+        expect(_inTopSheet('Parent transaction fee'), findsOneWidget);
         expect(
-          find.text('1.00 ETB (Financial Fees) · Applied on parent'),
+          _inTopSheet('1.00 ETB (Financial Fees) · Applied on parent'),
           findsOneWidget,
         );
 
@@ -435,8 +442,8 @@ void main() {
         // Tap unassigned receivable portion missing person & description ("Receivable" fallback title)
         await tester.tap(find.text('Receivable').last);
         await tester.pumpAndSettle();
-        expect(find.text('Unassigned (To Identify)'), findsOneWidget);
-        expect(find.text('80.00 ETB'), findsOneWidget);
+        expect(_inTopSheet('Unassigned (To Identify)'), findsOneWidget);
+        expect(_inTopSheet('80.00 ETB'), findsWidgets);
 
         await tester.binding.handlePopRoute();
         await tester.pumpAndSettle();

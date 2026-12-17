@@ -351,11 +351,22 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('Delete Budget?'), findsOneWidget);
 
-        await tester.tap(find.widgetWithText(DaywellButton, 'Delete'));
-        await tester.pump();
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 50)),
+        final confirmDeleteBtn = find.descendant(
+          of: find.byType(DaywellConfirmationDialog),
+          matching: find.widgetWithText(DaywellButton, 'Delete'),
         );
+        await tester.ensureVisible(confirmDeleteBtn);
+        await tester.tap(confirmDeleteBtn);
+        final watch = Stopwatch()..start();
+        while (fixture.controller.state.budgets.isNotEmpty) {
+          if (watch.elapsed > const Duration(seconds: 10)) {
+            fail('Timed out waiting for budget deletion to complete.');
+          }
+          await tester.pump(const Duration(milliseconds: 20));
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 5)),
+          );
+        }
         await tester.pumpAndSettle();
         expect(fixture.controller.state.budgets, isEmpty);
       },

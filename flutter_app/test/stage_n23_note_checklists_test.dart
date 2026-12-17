@@ -427,9 +427,13 @@ void main() {
           find.textContaining('Intro edited', findRichText: true),
           findsOneWidget,
         );
-        expect(find.byTooltip('Mark item incomplete'), findsOneWidget);
+        final inlineUncheck = find.descendant(
+          of: find.byType(AppFlowyEditor),
+          matching: find.byTooltip('Mark item incomplete'),
+        );
+        expect(inlineUncheck, findsOneWidget);
 
-        await tester.tap(find.byTooltip('Mark item incomplete'));
+        await tester.tap(inlineUncheck);
         await tester.pump();
         await tester.tap(find.byType(BackButton));
         await tester.pumpAndSettle();

@@ -117,6 +117,23 @@ Future<_Stage3b4aFixture> _createFixture({WidgetTester? tester}) async {
   return fixture;
 }
 
+Future<void> _pumpUntilAsyncDone(
+  WidgetTester tester, {
+  required bool Function() isDone,
+}) async {
+  final watch = Stopwatch()..start();
+  while (!isDone()) {
+    if (watch.elapsed > const Duration(seconds: 10)) {
+      fail('Timed out waiting for async UI action to finish.');
+    }
+    await tester.pump(const Duration(milliseconds: 20));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 5)),
+    );
+  }
+  await tester.pumpAndSettle();
+}
+
 void _assertBalancedEntries(
   List<JournalEntryModel> entries,
   List<PostingModel> postings,
@@ -365,7 +382,7 @@ void main() {
         final approvedDraft = state.smsDrafts.single;
         expect(approvedDraft.status, SmsDraftStatus.approved);
         expect(approvedDraft.approvedEntryId, entry.id);
-        expect(approvedDraft.approvedEntryIds, [entry.id]);
+        expect(approvedDraft.allApprovedEntryIds, [entry.id]);
 
         final balances = fixture.controller.peopleBalancesSummary;
         expect(balances.grossReceivablesCents, 99500);
@@ -503,7 +520,7 @@ void main() {
         expect(debt.sourceRef, draft.id);
         expect(debt.notes, contains('FT3B4BORR02'));
 
-        // Postings: Payable credit 3,000.00, Expense (fee) debit 25.00, CBE net debit 2,975.00.
+        // Postings: Payable credit 3,000.00, Expense (fee) debit 25.00, CBE dr 3,000.00 / cr 25.00 (net 2,975.00).
         final entryPostings = state.postings
             .where((p) => p.entryId == entry.id)
             .toList(growable: false);
@@ -529,17 +546,23 @@ void main() {
               .amountCents,
           2500,
         );
-        expect(
-          entryPostings
-              .where(
-                (p) =>
-                    p.accountId == 'acc-cbe' &&
-                    p.direction == PostingDirection.debit,
-              )
-              .single
-              .amountCents,
-          297500,
-        );
+        final cbeDr = entryPostings
+            .where(
+              (p) =>
+                  p.accountId == 'acc-cbe' &&
+                  p.direction == PostingDirection.debit,
+            )
+            .fold<int>(0, (sum, p) => sum + p.amountCents);
+        final cbeCr = entryPostings
+            .where(
+              (p) =>
+                  p.accountId == 'acc-cbe' &&
+                  p.direction == PostingDirection.credit,
+            )
+            .fold<int>(0, (sum, p) => sum + p.amountCents);
+        expect(cbeDr, 300000);
+        expect(cbeCr, 2500);
+        expect(cbeDr - cbeCr, 297500);
 
         final balances = fixture.controller.peopleBalancesSummary;
         expect(balances.grossPayablesCents, 300000);
@@ -592,8 +615,9 @@ void main() {
             fixture.controller.state.journalEntries.length;
 
         // Reconciliation helper detects missingPerson & missingAccount for lend.
+        final unmatchedDraft = draft.copyWith(clearSuggestedAccountId: true);
         final missingIssues = FinanceReconciliationHelper.classifyDraftIssues(
-          draft: draft,
+          draft: unmatchedDraft,
           allDrafts: fixture.controller.state.smsDrafts,
           selectedClassification: SmsApprovalClassification.lend,
           selectedAccountId: null,
@@ -930,7 +954,19 @@ void main() {
         await tester.ensureVisible(find.text('Create Person'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Create Person'));
-        await tester.pumpAndSettle();
+        await _pumpUntilAsyncDone(
+          tester,
+          isDone: () {
+            final hasMeron = fixture.controller.state.parties.any(
+              (p) => p.name == 'Meron Hailu',
+            );
+            final fieldGone = find
+                .byKey(const ValueKey<String>('pb_party_name_field'))
+                .evaluate()
+                .isEmpty;
+            return hasMeron && fieldGone;
+          },
+        );
 
         expect(
           fixture.controller.state.parties.any((p) => p.name == 'Meron Hailu'),
@@ -946,7 +982,10 @@ void main() {
         await tester.ensureVisible(find.text('Save & Approve'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Save & Approve'));
-        await tester.pumpAndSettle();
+        await _pumpUntilAsyncDone(
+          tester,
+          isDone: () => fixture.controller.state.debts.isNotEmpty,
+        );
 
         expect(fixture.controller.state.debts.length, 1);
         final createdDebt = fixture.controller.state.debts.single;

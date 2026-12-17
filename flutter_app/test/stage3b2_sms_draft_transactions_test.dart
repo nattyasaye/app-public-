@@ -490,13 +490,17 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('SMS Draft Detail'), findsOneWidget);
         expect(find.text('Ignored · Not in balances'), findsWidgets);
+        final detailRestoreBtn = find.descendant(
+          of: find.byType(BottomSheet).last,
+          matching: find.text('Restore to Inbox'),
+        );
         await tester.scrollUntilVisible(
-          find.text('Restore to Inbox'),
+          detailRestoreBtn,
           150,
           scrollable: detailSheetScrollable(),
         );
-        await tester.ensureVisible(find.text('Restore to Inbox'));
-        await tester.tap(find.text('Restore to Inbox'));
+        await tester.ensureVisible(detailRestoreBtn);
+        await tester.tap(detailRestoreBtn);
         await tester.pumpAndSettle();
         expect(find.text('Pending · Not in balances'), findsWidgets);
         await tester.scrollUntilVisible(
