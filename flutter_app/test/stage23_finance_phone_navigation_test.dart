@@ -466,7 +466,15 @@ void main() {
         await _settle(tester);
         expect(find.text('Re-open Account Setup?'), findsOneWidget);
 
-        await tester.tap(find.text('Open Setup'));
+        await tester.tap(find.widgetWithText(FilledButton, 'Open Setup'));
+        final resetWatch = Stopwatch()..start();
+        while (fixture.controller.state.isSetupCompleted &&
+            resetWatch.elapsed < const Duration(seconds: 10)) {
+          await tester.pump(const Duration(milliseconds: 20));
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 5)),
+          );
+        }
         await _settle(tester);
         expect(find.byType(FinanceSetupWizard), findsOneWidget);
         expect(fixture.controller.state.accounts, isNotEmpty);
