@@ -838,12 +838,16 @@ void main() {
 
         // Edit the first pending draft (incoming FT3B4BUI02 or outgoing TB3B4BUI01 depending on sort order).
         // Open outgoing draft editor by tapping Edit near TB3B4BUI01's card.
+        await tester.ensureVisible(find.text('Edit').last);
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Edit').last);
         await tester.pumpAndSettle();
 
         expect(find.text('Pay back debt'), findsOneWidget);
         expect(find.text('Collect repayment'), findsNothing);
 
+        await tester.ensureVisible(find.text('Pay back debt'));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Pay back debt'));
         await tester.pumpAndSettle();
 
@@ -854,22 +858,35 @@ void main() {
           150,
           scrollable: find.byType(Scrollable).last,
         );
+        await tester.ensureVisible(find.text('Select payable debt...'));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Select payable debt...'));
         await tester.pumpAndSettle();
         await tester.tap(find.textContaining('Abebe Kebede').last);
         await tester.pumpAndSettle();
 
         expect(find.text('Exceeds remaining by'), findsOneWidget);
+        await tester.ensureVisible(find.text('Cancel'));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Cancel'));
         await tester.pumpAndSettle();
 
         // Now open the incoming draft editor and collect 500 ETB toward Sara's receivable.
+        await tester.scrollUntilVisible(
+          find.textContaining('Sara Tadesse').first,
+          -150,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.ensureVisible(find.text('Edit').first);
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Edit').first);
         await tester.pumpAndSettle();
 
         expect(find.text('Collect repayment'), findsOneWidget);
         expect(find.text('Pay back debt'), findsNothing);
 
+        await tester.ensureVisible(find.text('Collect repayment'));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Collect repayment'));
         await tester.pumpAndSettle();
 
@@ -879,6 +896,8 @@ void main() {
           150,
           scrollable: find.byType(Scrollable).last,
         );
+        await tester.ensureVisible(find.text('Select receivable debt...'));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Select receivable debt...'));
         await tester.pumpAndSettle();
         await tester.tap(find.textContaining('Sara Tadesse').last);
@@ -891,6 +910,8 @@ void main() {
           150,
           scrollable: find.byType(Scrollable).last,
         );
+        await tester.ensureVisible(find.text('Save & Approve'));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Save & Approve'));
         await tester.pumpAndSettle();
 

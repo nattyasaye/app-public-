@@ -250,7 +250,13 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('Transaction information'), findsOneWidget);
         expect(find.text('Original payment & split context'), findsOneWidget);
-        expect(find.text('-150.00 ETB'), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byType(BottomSheet).last,
+            matching: find.text('-150.00 ETB'),
+          ),
+          findsOneWidget,
+        );
 
         await tester.tap(find.byTooltip('Close'));
         await tester.pumpAndSettle();
@@ -268,7 +274,13 @@ void main() {
         await scrollApprovedTargetVisible(p1Tile);
         await tester.tap(p1Tile);
         await tester.pumpAndSettle();
-        expect(find.text('-121.00 ETB'), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byType(BottomSheet).last,
+            matching: find.text('-121.00 ETB'),
+          ),
+          findsOneWidget,
+        );
         expect(find.text('Original payment & split context'), findsOneWidget);
 
         await tester.tap(find.byTooltip('Close'));
@@ -282,7 +294,13 @@ void main() {
         await scrollApprovedTargetVisible(p2Tile);
         await tester.tap(p2Tile);
         await tester.pumpAndSettle();
-        expect(find.text('-80.00 ETB'), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byType(BottomSheet).last,
+            matching: find.text('-80.00 ETB'),
+          ),
+          findsOneWidget,
+        );
         expect(find.text('Original payment & split context'), findsOneWidget);
         expect(find.text('Sara Tadesse'), findsWidgets);
 

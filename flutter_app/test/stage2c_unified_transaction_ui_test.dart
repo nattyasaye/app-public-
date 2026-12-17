@@ -220,6 +220,8 @@ void main() {
         expect(find.textContaining('Entry ID:'), findsOneWidget);
 
         // Close expense sheet.
+        await tester.ensureVisible(find.byTooltip('Close'));
+        await tester.pumpAndSettle();
         await tester.tap(find.byTooltip('Close'));
         await tester.pumpAndSettle();
 
@@ -333,7 +335,10 @@ void main() {
         expect(find.textContaining('201.00 ETB'), findsWidgets);
         // Raw SMS message is collapsed by default.
         expect(find.text('Original SMS message'), findsOneWidget);
-        expect(find.textContaining('TB26100SPLIT'), findsNothing);
+        expect(
+          find.textContaining('Your transaction number is TB26100SPLIT.'),
+          findsNothing,
+        );
 
         final sheetScrollable = find
             .descendant(
@@ -352,7 +357,10 @@ void main() {
         await tester.ensureVisible(find.text('Original SMS message'));
         await tester.tap(find.text('Original SMS message'));
         await tester.pumpAndSettle();
-        expect(find.textContaining('TB26100SPLIT'), findsOneWidget);
+        expect(
+          find.textContaining('Your transaction number is TB26100SPLIT.'),
+          findsOneWidget,
+        );
 
         // Tap sibling personal portion inside the same sheet -> updates live!
         await tester.scrollUntilVisible(
@@ -581,6 +589,8 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.textContaining('Lineage:'), findsOneWidget);
 
+        await tester.ensureVisible(find.byTooltip('Close'));
+        await tester.pumpAndSettle();
         await tester.tap(find.byTooltip('Close'));
         await tester.pumpAndSettle();
 

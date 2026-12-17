@@ -413,7 +413,10 @@ void main() {
         expect(find.text('SMS Draft Detail'), findsOneWidget);
         expect(find.text('Transaction information'), findsOneWidget);
         expect(find.text('Original SMS context'), findsOneWidget);
-        expect(find.textContaining('TB3B2PEND'), findsNothing);
+        expect(
+          find.textContaining('Your transaction number is TB3B2PEND.'),
+          findsNothing,
+        );
 
         await tester.scrollUntilVisible(
           find.text('Original SMS context'),
@@ -423,7 +426,10 @@ void main() {
         await tester.ensureVisible(find.text('Original SMS context'));
         await tester.tap(find.text('Original SMS context'));
         await tester.pumpAndSettle();
-        expect(find.textContaining('TB3B2PEND'), findsOneWidget);
+        expect(
+          find.textContaining('Your transaction number is TB3B2PEND.'),
+          findsOneWidget,
+        );
 
         await tester.scrollUntilVisible(
           find.text('Back to SMS Drafts'),
