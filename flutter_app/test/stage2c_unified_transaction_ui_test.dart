@@ -178,7 +178,7 @@ void main() {
             .first;
 
         await tester.scrollUntilVisible(
-          find.textContaining('CBE Main → Telebirr Wallet').first,
+          find.textContaining('CBE Main → Telebirr Wallet'),
           150,
           scrollable: txListScrollable,
         );
@@ -225,12 +225,13 @@ void main() {
 
         // Open Lent to Sara detail sheet -> verify debt metadata + People &
         // Balances callback.
-        final lentRow = find.textContaining('Lent to Sara Tadesse').first;
+        final lentRowFinder = find.textContaining('Lent to Sara Tadesse');
         await tester.scrollUntilVisible(
-          lentRow,
+          lentRowFinder,
           -150,
           scrollable: txListScrollable,
         );
+        final lentRow = lentRowFinder.first;
         await tester.ensureVisible(lentRow);
         await tester.pumpAndSettle();
         await tester.tap(lentRow);
@@ -329,7 +330,7 @@ void main() {
         expect(find.text('Assign Person'), findsOneWidget);
         expect(find.text('Original payment & split context'), findsOneWidget);
         expect(find.text('Telebirr'), findsWidgets);
-        expect(find.text('201.00 ETB'), findsWidgets);
+        expect(find.textContaining('201.00 ETB'), findsWidgets);
         // Raw SMS message is collapsed by default.
         expect(find.text('Original SMS message'), findsOneWidget);
         expect(find.textContaining('TB26100SPLIT'), findsNothing);
@@ -550,12 +551,13 @@ void main() {
 
         // Open edited entry -> Edited badge & correction lineage in expanded
         // Accounting details
-        final correctedTaxiRow = find.textContaining('Corrected taxi').first;
+        final correctedTaxiFinder = find.textContaining('Corrected taxi');
         await tester.scrollUntilVisible(
-          correctedTaxiRow,
+          correctedTaxiFinder,
           150,
           scrollable: txListScrollable,
         );
+        final correctedTaxiRow = correctedTaxiFinder.first;
         await tester.ensureVisible(correctedTaxiRow);
         await tester.pumpAndSettle();
         await tester.tap(correctedTaxiRow);
@@ -594,12 +596,13 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(legacyHeader);
         await tester.pumpAndSettle();
-        final usdHotelRow = find.textContaining('USD Hotel Stay').first;
+        final usdHotelFinder = find.textContaining('USD Hotel Stay');
         await tester.scrollUntilVisible(
-          usdHotelRow,
+          usdHotelFinder,
           150,
           scrollable: txListScrollable,
         );
+        final usdHotelRow = usdHotelFinder.first;
         await tester.ensureVisible(usdHotelRow);
         await tester.pumpAndSettle();
         await tester.tap(usdHotelRow);

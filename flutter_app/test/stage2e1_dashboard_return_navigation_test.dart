@@ -207,6 +207,8 @@ void main() {
           200,
           scrollable: dashboardScrollable,
         );
+        await tester.ensureVisible(find.text('Details'));
+        await _settle(tester);
         await tester.tap(find.text('Details'));
         await _settle(tester);
         expect(find.text('Hide breakdown'), findsOneWidget);
@@ -217,6 +219,7 @@ void main() {
           200,
           scrollable: dashboardScrollable,
         );
+        await tester.ensureVisible(find.text('Morning espresso'));
         await _settle(tester);
 
         // 1 & 2. Tap first transaction -> detail sheet opens over Today; tab stays Today.
@@ -244,6 +247,8 @@ void main() {
         expect(find.text('Liquid Cash'), findsOneWidget);
 
         // 4 & 5. Tap second transaction -> opens exact second entry; system Back dismisses only detail.
+        await tester.ensureVisible(find.text('Fresh fruit basket'));
+        await _settle(tester);
         await tester.tap(find.text('Fresh fruit basket'));
         await _settle(tester);
         expect(shellController.currentTab, DaywellTabId.today);
@@ -264,6 +269,8 @@ void main() {
         expect(find.text('Press back again to exit'), findsNothing);
 
         // 5b. Re-open first transaction after Back dismissal -> shows first entry cleanly.
+        await tester.ensureVisible(find.text('Morning espresso'));
+        await _settle(tester);
         await tester.tap(find.text('Morning espresso'));
         await _settle(tester);
         expect(shellController.currentTab, DaywellTabId.today);
@@ -471,12 +478,16 @@ void main() {
         await _settle(tester);
 
         // Unmatched legacy row remains visible and non-navigable.
+        await tester.ensureVisible(find.text('Unmatched Legacy Vendor'));
+        await _settle(tester);
         await tester.tap(find.text('Unmatched Legacy Vendor'));
         await _settle(tester);
         expect(find.text('Transaction information'), findsNothing);
         expect(shellController.currentTab, DaywellTabId.today);
 
         // Verified legacy row opens detail sheet over Today without switching tabs.
+        await tester.ensureVisible(find.text('Verified Legacy Shop'));
+        await _settle(tester);
         await tester.tap(find.text('Verified Legacy Shop'));
         await _settle(tester);
         expect(shellController.currentTab, DaywellTabId.today);

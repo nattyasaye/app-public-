@@ -442,6 +442,29 @@ class FinanceSmsParsers {
       return providerHint;
     }
     final lower = rawSmsText.toLowerCase();
+    if (lower.contains('dear customer') &&
+        (lower.contains('has been debited with etb') ||
+            lower.contains('has been credited with etb') ||
+            lower.contains('was debited with etb') ||
+            lower.contains('was credited with etb'))) {
+      return SmsProvider.cbe;
+    }
+    if ((lower.contains('has been debited with etb') ||
+            lower.contains('has been credited with etb') ||
+            lower.contains('was debited with etb') ||
+            lower.contains('was credited with etb')) &&
+        RegExp(
+          r'\b(?:ref(?:erence)?(?:\s*no\.?)?|trx)\s*[:#]?\s*FT[A-Za-z0-9_-]{4,}',
+          caseSensitive: false,
+        ).hasMatch(rawSmsText)) {
+      return SmsProvider.cbe;
+    }
+    if (RegExp(
+      r'\bhas\s+been\s+credited\s+with\s+etb\s+[0-9,.]+\s+from\b',
+      caseSensitive: false,
+    ).hasMatch(rawSmsText)) {
+      return SmsProvider.cbe;
+    }
     if (lower.contains('was debited with etb') ||
         lower.contains('was credited with etb') ||
         lower.contains('has been debited with etb') ||
@@ -1394,7 +1417,7 @@ class FinanceSmsParsers {
       }
 
       final serviceRaw = RegExp(
-        r'(?:the\s+)?(?:service|transfer)\s+(?:fee|charge)\s*(?::|is|of)\s*(?:ETB\s*)?([0-9,]+(?:\.[0-9]{1,2})?)',
+        r'(?:the\s+)?(?:service|transfer)\s+(?:fee|charge)(?:\s*:\s*|\s+(?:(?:is|of)\s+)?)(?:ETB\s*)?([0-9,]+(?:\.[0-9]{1,2})?)',
         caseSensitive: false,
       ).firstMatch(trimmed)?.group(1);
       final vatRaw = RegExp(
@@ -1799,13 +1822,28 @@ class FinanceSmsParsers {
     return raw != null ? parseSmsAmountToCents(raw) : null;
   }
 
+  static final RegExp _looseReportedTotalRe = RegExp(
+    r'(?:the\s+)?total\s+(?:paid|deducted|amount)\s*(?:(?::|is|of)\s*)?(?:ETB\s*)?([0-9,]+(?:\.[0-9]{1,2})?)',
+    caseSensitive: false,
+  );
+
   static int resolveFeeIncludedBaseCents(FinanceSmsDraftModel draft) {
     final parsedFees = draft.totalFeesCents;
     final explicitTotal =
         extractExplicitSmsReportedTotalCents(draft.rawSmsText);
     final hasCue = hasSmsFeeInclusiveCue(draft.rawSmsText);
     final headlineCents = extractOutgoingSmsHeadlineCents(draft.rawSmsText);
-    if (parsedFees > 0 &&
+    final looseTotalRaw =
+        _looseReportedTotalRe.firstMatch(draft.rawSmsText.trim())?.group(1);
+    final looseTotalCents =
+        looseTotalRaw != null ? parseSmsAmountToCents(looseTotalRaw) : null;
+    if (headlineCents != null &&
+        looseTotalCents != null &&
+        looseTotalCents == headlineCents) {
+      return headlineCents;
+    }
+    if (draft.provider != SmsProvider.telebirr &&
+        parsedFees > 0 &&
         explicitTotal == null &&
         !hasCue &&
         headlineCents != null &&
@@ -1852,7 +1890,7 @@ class FinanceSmsParsers {
     String? mismatchNote,
   }) _resolveDebitFeesAndPrincipal(String trimmed, int headlineCents) {
     final serviceChargeRaw = RegExp(
-      r'(?:the\s+)?(?:transfer|service)\s+(?:charge|fee)\s*(?::|is|of)\s*(?:ETB\s*)?([0-9,]+(?:\.[0-9]{1,2})?)',
+      r'(?:the\s+)?(?:transfer|service)\s+(?:charge|fee)(?:\s*:\s*|\s+(?:(?:is|of)\s+)?)(?:ETB\s*)?([0-9,]+(?:\.[0-9]{1,2})?)',
       caseSensitive: false,
     ).firstMatch(trimmed)?.group(1);
     final vatRaw = RegExp(

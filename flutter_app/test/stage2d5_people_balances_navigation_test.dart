@@ -191,16 +191,38 @@ void main() {
         );
         await tester.pumpAndSettle();
 
+        Future<void> tapSidebarPerson(String partyId) async {
+          final sidebarScrollable = find
+              .descendant(
+                of: find.byKey(const ValueKey<String>('pb_wide_sidebar_list')),
+                matching: find.byType(Scrollable),
+              )
+              .first;
+          final tileFinder = find.byKey(
+            ValueKey<String>('pb_person_tile_$partyId'),
+          );
+          if (tileFinder.evaluate().isEmpty) {
+            await tester.scrollUntilVisible(
+              tileFinder,
+              150.0,
+              scrollable: sidebarScrollable,
+            );
+          }
+          await tester.ensureVisible(tileFinder.first);
+          await tester.pumpAndSettle();
+          await tester.tap(tileFinder.first);
+          await tester.pumpAndSettle();
+        }
+
         // Select Sara in People & Balances and open Camera kit loan history sheet
-        await tester.tap(
-          find.byKey(ValueKey<String>('pb_person_tile_${fixture.sara.id}')),
-        );
-        await tester.pumpAndSettle();
+        await tapSidebarPerson(fixture.sara.id);
         expect(
           find.byKey(ValueKey<String>('pb_person_detail_${fixture.sara.id}')),
           findsOneWidget,
         );
 
+        await tester.ensureVisible(find.text('Camera kit loan'));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Camera kit loan'));
         await tester.pumpAndSettle();
 
@@ -214,6 +236,8 @@ void main() {
         expect(find.textContaining(multiDebt.originEntryId), findsNothing);
 
         // 1. Inspect Original transaction -> verify detail, Close -> still in Sara's debt history sheet
+        await tester.ensureVisible(originFinder);
+        await tester.pumpAndSettle();
         await tester.tap(originFinder);
         await tester.pumpAndSettle();
         expect(find.text('Transaction information'), findsOneWidget);
@@ -223,6 +247,8 @@ void main() {
         expect(find.text('Settlement & Repayment History'), findsOneWidget);
 
         // 4. Inspect Write-off -> verify distinct write-off transaction, Close -> returns to history sheet
+        await tester.ensureVisible(writeOffFinder);
+        await tester.pumpAndSettle();
         await tester.tap(writeOffFinder);
         await tester.pumpAndSettle();
         expect(find.text('Debt Write-Off'), findsWidgets);
@@ -287,15 +313,16 @@ void main() {
         );
 
         // Now select Dawit and verify SMS split debt preserves Original SMS & sibling portion context
-        await tester.tap(
-          find.byKey(ValueKey<String>('pb_person_tile_${fixture.dawit.id}')),
-        );
+        await tapSidebarPerson(fixture.dawit.id);
+        await tester.ensureVisible(find.text('Dawit coffee share'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Dawit coffee share'));
         await tester.pumpAndSettle();
-        await tester.tap(
-          find.byKey(ValueKey<String>('pb_origin_entry_${smsDebt.id}')),
-        );
+        final dawitOriginFinder =
+            find.byKey(ValueKey<String>('pb_origin_entry_${smsDebt.id}'));
+        await tester.ensureVisible(dawitOriginFinder);
+        await tester.pumpAndSettle();
+        await tester.tap(dawitOriginFinder);
         await tester.pumpAndSettle();
         expect(find.text('Original payment & split context'), findsOneWidget);
         expect(find.text('My coffee'), findsWidgets);
@@ -382,48 +409,53 @@ void main() {
               );
 
           // Insert a debt-only record (empty originEntryId) & an orphaned-ref debt
-          await fixture.db.into(fixture.db.debtsTable).insert(
-                DebtsTableCompanion.insert(
-                  id: 'debt-only-2d5',
-                  originEntryId: '',
-                  partyId: Value(fixture.sara.id),
-                  debtType: DebtType.receivable.name,
-                  principalCents: 9000,
-                  outstandingCents: 0,
-                  currencyCode: const Value('ETB'),
-                  description: const Value('Notebook debt-only'),
-                  sourceType: const Value('opening_balance'),
-                  status: Value(DebtStatus.writtenOff.name),
-                  createdAt: DateTime.utc(2026, 10, 1, 8),
-                ),
-              );
+          await fixture.db.customStatement('PRAGMA foreign_keys = OFF;');
+          try {
+            await fixture.db.into(fixture.db.debtsTable).insert(
+                  DebtsTableCompanion.insert(
+                    id: 'debt-only-2d5',
+                    originEntryId: '',
+                    partyId: Value(fixture.sara.id),
+                    debtType: DebtType.receivable.name,
+                    principalCents: 9000,
+                    outstandingCents: 0,
+                    currencyCode: const Value('ETB'),
+                    description: const Value('Notebook debt-only'),
+                    sourceType: const Value('opening_balance'),
+                    status: Value(DebtStatus.writtenOff.name),
+                    createdAt: DateTime.utc(2026, 10, 1, 8),
+                  ),
+                );
 
-          await fixture.db.into(fixture.db.debtsTable).insert(
-                DebtsTableCompanion.insert(
-                  id: 'debt-orphan-2d5',
-                  originEntryId: 'je-missing-origin-2d5',
-                  partyId: Value(fixture.sara.id),
-                  debtType: DebtType.payable.name,
-                  principalCents: 25000,
-                  outstandingCents: 10000,
-                  currencyCode: const Value('ETB'),
-                  description: const Value('Orphaned debt record'),
-                  sourceType: const Value('manual'),
-                  status: Value(DebtStatus.writtenOff.name),
-                  writeOffEntryId: const Value('je-missing-wo-2d5'),
-                  createdAt: DateTime.utc(2026, 10, 2, 8),
-                ),
-              );
-          missingAllocId = 'alloc-missing-2d5';
-          await fixture.db.into(fixture.db.settlementAllocationsTable).insert(
-                SettlementAllocationsTableCompanion.insert(
-                  id: missingAllocId,
-                  settlementEntryId: 'je-missing-settle-2d5',
-                  debtId: 'debt-orphan-2d5',
-                  allocatedCents: 15000,
-                  settlementDate: '2026-10-05',
-                ),
-              );
+            await fixture.db.into(fixture.db.debtsTable).insert(
+                  DebtsTableCompanion.insert(
+                    id: 'debt-orphan-2d5',
+                    originEntryId: 'je-missing-origin-2d5',
+                    partyId: Value(fixture.sara.id),
+                    debtType: DebtType.payable.name,
+                    principalCents: 25000,
+                    outstandingCents: 10000,
+                    currencyCode: const Value('ETB'),
+                    description: const Value('Orphaned debt record'),
+                    sourceType: const Value('manual'),
+                    status: Value(DebtStatus.writtenOff.name),
+                    writeOffEntryId: const Value('je-missing-wo-2d5'),
+                    createdAt: DateTime.utc(2026, 10, 2, 8),
+                  ),
+                );
+            missingAllocId = 'alloc-missing-2d5';
+            await fixture.db.into(fixture.db.settlementAllocationsTable).insert(
+                  SettlementAllocationsTableCompanion.insert(
+                    id: missingAllocId,
+                    settlementEntryId: 'je-missing-settle-2d5',
+                    debtId: 'debt-orphan-2d5',
+                    allocatedCents: 15000,
+                    settlementDate: '2026-10-05',
+                  ),
+                );
+          } finally {
+            await fixture.db.customStatement('PRAGMA foreign_keys = ON;');
+          }
 
           await fixture.controller.loadAll();
           debtOnly = fixture.controller.state.debts
@@ -681,15 +713,19 @@ void main() {
         expect(find.text('Settlement & Repayment History'), findsNothing);
 
         // Unassigned & Historical non-ETB records remain visible and inspectable
-        await tester.tap(
-          find.byKey(const ValueKey<String>('pb_nav_unassigned')),
-        );
+        final unassignedNav =
+            find.byKey(const ValueKey<String>('pb_nav_unassigned'));
+        await tester.ensureVisible(unassignedNav);
+        await tester.pumpAndSettle();
+        await tester.tap(unassignedNav);
         await tester.pumpAndSettle();
         expect(find.text(unassignedDebt.description!), findsOneWidget);
 
-        await tester.tap(
-          find.byKey(const ValueKey<String>('pb_nav_historical')),
-        );
+        final historicalNav =
+            find.byKey(const ValueKey<String>('pb_nav_historical'));
+        await tester.ensureVisible(historicalNav);
+        await tester.pumpAndSettle();
+        await tester.tap(historicalNav);
         await tester.pumpAndSettle();
         expect(find.text(usdHistoricalDebt.description!), findsOneWidget);
 

@@ -257,6 +257,7 @@ class NotesModuleState {
   List<NoteEntity> filterNotes({
     Map<String, String>? projectTitlesById,
     Map<String, String>? eventTitlesById,
+    DateTime? nowUtc,
   }) {
     final parsedDateFilter = NoteDomainHelpers.parseDateFilterMode(dateFilter);
     final activeFolderIds = selectedFolderId == null
@@ -294,7 +295,11 @@ class NotesModuleState {
         return false;
       }
 
-      if (!NoteDomainHelpers.matchesDateFilter(note, parsedDateFilter)) {
+      if (!NoteDomainHelpers.matchesDateFilter(
+        note,
+        parsedDateFilter,
+        nowUtc: nowUtc,
+      )) {
         return false;
       }
 

@@ -204,29 +204,48 @@ void main() {
         await tester.tap(find.text('Approved (2)'));
         await tester.pumpAndSettle();
 
+        Future<void> scrollApprovedTargetVisible(Finder target) async {
+          final listScrollable = find.byType(Scrollable).first;
+          if (target.evaluate().isEmpty) {
+            tester.state<ScrollableState>(listScrollable).position.jumpTo(0);
+            await tester.pumpAndSettle();
+            if (target.evaluate().isEmpty) {
+              await tester.scrollUntilVisible(
+                target,
+                150,
+                scrollable: listScrollable,
+              );
+            }
+          }
+          await tester.ensureVisible(target);
+          await tester.pumpAndSettle();
+        }
+
+        await scrollApprovedTargetVisible(
+          find.text('Created 2 split transactions'),
+        );
         expect(find.text('Created 2 split transactions'), findsOneWidget);
+        await scrollApprovedTargetVisible(find.text('Bole Bakery breakfast'));
         expect(find.text('Bole Bakery breakfast'), findsWidgets);
+        await scrollApprovedTargetVisible(find.text('My Tomoca coffee'));
         expect(find.text('My Tomoca coffee'), findsWidgets);
+        await scrollApprovedTargetVisible(find.text('Sara Tomoca coffee'));
         expect(find.text('Sara Tomoca coffee'), findsWidgets);
         // Raw internal IDs must never appear in the calm Approved cards
         expect(find.textContaining(singleEntryId), findsNothing);
         expect(find.textContaining(splitPortion1Id), findsNothing);
         expect(find.textContaining(splitPortion2Id), findsNothing);
-        expect(find.textContaining('device_sms_draft_review_edits_json'),
-            findsNothing);
+        expect(
+          find.textContaining('device_sms_draft_review_edits_json'),
+          findsNothing,
+        );
 
         // 1. Open single approved SMS -> verify detail + SMS context, then Close -> back on SMS Approved
         final singleTile = find.ancestor(
           of: find.text('Bole Bakery breakfast'),
           matching: find.byType(InkWell),
         );
-        await tester.scrollUntilVisible(
-          singleTile,
-          150,
-          scrollable: find.byType(Scrollable).last,
-        );
-        await tester.ensureVisible(singleTile);
-        await tester.pumpAndSettle();
+        await scrollApprovedTargetVisible(singleTile);
         await tester.tap(singleTile);
         await tester.pumpAndSettle();
         expect(find.text('Transaction information'), findsOneWidget);
@@ -236,6 +255,9 @@ void main() {
         await tester.tap(find.byTooltip('Close'));
         await tester.pumpAndSettle();
         expect(find.text('Transaction information'), findsNothing);
+        await scrollApprovedTargetVisible(
+          find.text('Created 2 split transactions'),
+        );
         expect(find.text('Created 2 split transactions'), findsOneWidget);
 
         // 2 & 6. Sequentially open Split Portion 1 then Split Portion 2
@@ -243,13 +265,7 @@ void main() {
           of: find.text('My Tomoca coffee'),
           matching: find.byType(InkWell),
         );
-        await tester.scrollUntilVisible(
-          p1Tile,
-          150,
-          scrollable: find.byType(Scrollable).last,
-        );
-        await tester.ensureVisible(p1Tile);
-        await tester.pumpAndSettle();
+        await scrollApprovedTargetVisible(p1Tile);
         await tester.tap(p1Tile);
         await tester.pumpAndSettle();
         expect(find.text('-121.00 ETB'), findsOneWidget);
@@ -263,13 +279,7 @@ void main() {
           of: find.text('Sara Tomoca coffee'),
           matching: find.byType(InkWell),
         );
-        await tester.scrollUntilVisible(
-          p2Tile,
-          150,
-          scrollable: find.byType(Scrollable).last,
-        );
-        await tester.ensureVisible(p2Tile);
-        await tester.pumpAndSettle();
+        await scrollApprovedTargetVisible(p2Tile);
         await tester.tap(p2Tile);
         await tester.pumpAndSettle();
         expect(find.text('-80.00 ETB'), findsOneWidget);
@@ -280,6 +290,9 @@ void main() {
         await tester.tap(find.byTooltip('Close'));
         await tester.pumpAndSettle();
         expect(find.text('Transaction information'), findsNothing);
+        await scrollApprovedTargetVisible(
+          find.text('Created 2 split transactions'),
+        );
         expect(find.text('Created 2 split transactions'), findsOneWidget);
       },
     );
@@ -504,16 +517,43 @@ void main() {
         expect(find.byType(FinanceSmsDraftsSheet), findsNothing);
 
         // Verify Inbox approval flow still works normally
+        Future<void> pumpUntil(
+          bool Function() condition, {
+          required String reason,
+        }) async {
+          final watch = Stopwatch()..start();
+          while (!condition()) {
+            if (watch.elapsed > const Duration(seconds: 10)) {
+              fail(reason);
+            }
+            await tester.pump(const Duration(milliseconds: 20));
+            await tester.runAsync(
+              () => Future<void>.delayed(const Duration(milliseconds: 5)),
+            );
+          }
+          await tester.pumpAndSettle();
+        }
+
         await tester.tap(find.text('Launch SMS Drafts'));
         await tester.pumpAndSettle();
         await tester.scrollUntilVisible(
           find.text('Approve'),
           150,
-          scrollable: find.byType(Scrollable).last,
+          scrollable: find.byType(Scrollable).first,
         );
         await tester.ensureVisible(find.text('Approve'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Approve'));
+        await pumpUntil(
+          () {
+            final approvedCount = fixture.controller.state.smsDrafts
+                .where((d) => d.status == SmsDraftStatus.approved)
+                .length;
+            return approvedCount == 4;
+          },
+          reason: 'Approving inbox SMS draft did not persist.',
+        );
+        await tester.ensureVisible(find.text('Approved (4)'));
         await tester.pumpAndSettle();
         expect(find.text('Approved (4)'), findsOneWidget);
       },

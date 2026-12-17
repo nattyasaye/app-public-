@@ -2047,35 +2047,12 @@ class PeopleBalancesSheets {
             );
           }
 
-          return Padding(
-            padding: const EdgeInsets.all(SharedDesignTokens.spacingMd),
-            child: SingleChildScrollView(
+          final scrollableBody = Builder(
+            builder: (_) => SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        child: Text(
-                          debt.description ??
-                              (debt.debtType == DebtType.receivable
-                                  ? 'Receivable'
-                                  : 'Payable'),
-                          style: textTheme.titleLarge?.copyWith(
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ),
-                      DaywellIconButton(
-                        icon: Icons.close,
-                        tooltip: 'Close details',
-                        onPressed: () => Navigator.of(sheetCtx).pop(),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: SharedDesignTokens.spacingSm),
                   if (item.isExcludedHistoricalOrNonEtb) ...[
                     DaywellStatusBanner(
                       message: item.currencyClassification?.reason ??
@@ -2287,6 +2264,39 @@ class PeopleBalancesSheets {
                     ],
                 ],
               ),
+            ),
+          );
+
+          return Padding(
+            padding: const EdgeInsets.all(SharedDesignTokens.spacingMd),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Text(
+                        debt.description ??
+                            (debt.debtType == DebtType.receivable
+                                ? 'Receivable'
+                                : 'Payable'),
+                        style: textTheme.titleLarge?.copyWith(
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                    DaywellIconButton(
+                      icon: Icons.close,
+                      tooltip: 'Close details',
+                      onPressed: () => Navigator.of(sheetCtx).pop(),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: SharedDesignTokens.spacingSm),
+                Flexible(child: scrollableBody),
+              ],
             ),
           );
         },

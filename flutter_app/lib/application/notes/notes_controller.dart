@@ -29,6 +29,7 @@ class NotesController extends ChangeNotifier {
   final INotesRepository _repository;
   final INotesFolderRepository? _folderRepository;
   final NotesWorkflowCoordinator _workflowCoordinator;
+  final DateTime Function() _nowUtcProvider;
   late final NotesQuickAccessCoordinator _quickAccessCoordinator;
   late final NotesNestedFolderCoordinator _nestedFolderCoordinator;
 
@@ -51,6 +52,7 @@ class NotesController extends ChangeNotifier {
   })  : _repository = repository,
         _folderRepository = _resolveFolderRepo(repository, folderRepository),
         _workflowCoordinator = NotesWorkflowCoordinator(repository: repository),
+        _nowUtcProvider = nowUtcProvider ?? EthiopiaClock.nowUtc,
         _state = initialState ?? const NotesModuleState() {
     _quickAccessCoordinator = NotesQuickAccessCoordinator(
       repository: _repository,
@@ -61,7 +63,7 @@ class NotesController extends ChangeNotifier {
       saveRecentOpenedIds: saveRecentOpenedIds,
       loadPinnedFolderIds: loadPinnedFolderIds,
       savePinnedFolderIds: savePinnedFolderIds,
-      nowUtcProvider: nowUtcProvider ?? EthiopiaClock.nowUtc,
+      nowUtcProvider: _nowUtcProvider,
       safeFetchFolders: (folderRepo) =>
           _nestedFolderCoordinator.safeFetchFolders(folderRepo),
       maxRecentOpenedNotes: maxRecentOpenedNotes,
@@ -88,6 +90,7 @@ class NotesController extends ChangeNotifier {
 
   NotesModuleState get state => _state;
   int get reloadEpoch => _reloadEpoch;
+  DateTime get nowUtc => _nowUtcProvider().toUtc();
   bool get hasFolderRepository => _folderRepository != null;
   List<NoteEntity> get recentlyOpenedNotes => _state.recentlyOpenedNotes;
   List<NoteFolderEntity> get pinnedFolders => _state.pinnedFolders;

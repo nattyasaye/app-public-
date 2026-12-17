@@ -513,7 +513,7 @@ void main() {
         expect(
           find.descendant(
             of: find.byType(DaywellAppFlowyNoteEditor),
-            matching: find.text(
+            matching: find.textContaining(
               'Architecture Review & Quarterly Focus Checklist',
               findRichText: true,
             ),

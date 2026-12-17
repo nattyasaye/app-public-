@@ -455,6 +455,7 @@ class _NotesViewState extends State<NotesView> {
     if (!NoteDomainHelpers.matchesDateFilter(
       note,
       NoteDomainHelpers.parseDateFilterMode(state.dateFilter),
+      nowUtc: controller.nowUtc,
     )) {
       controller.setDateFilter('all');
     }
@@ -1549,6 +1550,7 @@ class _NotesViewState extends State<NotesView> {
         final notes = moduleState.filterNotes(
           projectTitlesById: projectTitlesById,
           eventTitlesById: eventTitlesById,
+          nowUtc: controller.nowUtc,
         );
         const defaultOrder = ['reflection', 'reference', 'learning', 'general'];
         final knownCategories = moduleState.sectionFilter == 'trash'
