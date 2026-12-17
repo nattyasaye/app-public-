@@ -447,15 +447,32 @@ void main() {
 
         await tester.binding.handlePopRoute();
         await tester.pumpAndSettle();
-        await tester.tap(find.byTooltip('Close'));
+        final closeBtn = find.byTooltip('Close');
+        await tester.ensureVisible(closeBtn);
+        await tester.pumpAndSettle();
+        await tester.tap(closeBtn);
         await tester.pumpAndSettle();
 
         // SMS split keeps sibling switching & "Current" badge unchanged
-        await tester.tap(find.textContaining('My Coffee').first);
+        final myCoffee = find.textContaining('My Coffee');
+        await tester.scrollUntilVisible(
+          myCoffee,
+          150,
+          scrollable: find.byType(Scrollable).last,
+        );
+        await tester.ensureVisible(myCoffee.first);
         await tester.pumpAndSettle();
-        expect(find.text('Split portions (1 of 2)'), findsOneWidget);
+        await tester.tap(myCoffee.first);
+        await tester.pumpAndSettle();
+        final splitHeader = find.text('Split portions (1 of 2)');
+        await tester.ensureVisible(splitHeader);
+        await tester.pumpAndSettle();
+        expect(splitHeader, findsOneWidget);
         expect(find.text('Current'), findsOneWidget);
-        await tester.tap(find.text('Sara Coffee').first);
+        final saraCoffee = find.text('Sara Coffee').first;
+        await tester.ensureVisible(saraCoffee);
+        await tester.pumpAndSettle();
+        await tester.tap(saraCoffee);
         await tester.pumpAndSettle();
         expect(find.text('Split portions (2 of 2)'), findsOneWidget);
         expect(find.text('Manual Split Allocation'), findsNothing);
