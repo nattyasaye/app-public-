@@ -149,12 +149,11 @@ class DaywellFinanceTheme {
       semantic: semantic,
     );
 
-    final mergedExtensions = <Object, ThemeExtension<dynamic>>{
-      ...base.extensions,
-      DaywellSemanticColors: semantic,
-      DaywellLayoutMetrics: metrics,
-      DaywellFinanceThemeMarker: const DaywellFinanceThemeMarker(),
-    };
+    final mergedExtensions = Map.of(base.extensions);
+    const marker = DaywellFinanceThemeMarker();
+    mergedExtensions[DaywellSemanticColors] = semantic;
+    mergedExtensions[DaywellLayoutMetrics] = metrics;
+    mergedExtensions[DaywellFinanceThemeMarker] = marker;
 
     return base.copyWith(
       brightness: brightness,
