@@ -423,8 +423,7 @@ void main() {
         initialDate: initial,
       );
       await tester.pumpAndSettle();
-      final financeDialogCtx =
-          tester.element(find.byType(DatePickerDialog));
+      final financeDialogCtx = tester.element(find.byType(DatePickerDialog));
       expect(DaywellFinanceTheme.isActive(financeDialogCtx), isTrue);
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();

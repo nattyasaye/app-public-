@@ -125,6 +125,210 @@ function stripCommentsPreservingStringsAndLines(source, { language }) {
   return out;
 }
 
+/**
+ * Strips comments and string literal bodies while preserving line numbers so
+ * pattern checks on Dart code avoid false positives from comments, docstrings,
+ * and UI copy.
+ */
+function stripCommentsAndStringsPreservingLines(source) {
+  const len = source.length;
+  let out = '';
+  let i = 0;
+
+  while (i < len) {
+    const ch = source[i];
+
+    // Line comment
+    if (ch === '/' && source[i + 1] === '/') {
+      out += '  ';
+      i += 2;
+      while (i < len && source[i] !== '\n') {
+        out += ' ';
+        i += 1;
+      }
+      continue;
+    }
+
+    // Nested Dart block comment
+    if (ch === '/' && source[i + 1] === '*') {
+      out += '  ';
+      i += 2;
+      let depth = 1;
+      while (i < len && depth > 0) {
+        if (source[i] === '/' && source[i + 1] === '*') {
+          depth += 1;
+          out += '  ';
+          i += 2;
+          continue;
+        }
+        if (source[i] === '*' && source[i + 1] === '/') {
+          depth -= 1;
+          out += '  ';
+          i += 2;
+          continue;
+        }
+        out += source[i] === '\n' ? '\n' : ' ';
+        i += 1;
+      }
+      continue;
+    }
+
+    // Raw string prefix r'...' or r"..." (when `r` is not part of an identifier)
+    const isRawPrefix =
+      ch === 'r' &&
+      (source[i + 1] === "'" || source[i + 1] === '"') &&
+      (i === 0 || !/[\w$]/.test(source[i - 1]));
+
+    if (isRawPrefix || ch === "'" || ch === '"') {
+      const isRaw = isRawPrefix;
+      const quoteIndex = isRaw ? i + 1 : i;
+      const quote = source[quoteIndex];
+      const isTriple = source.slice(quoteIndex, quoteIndex + 3) === quote.repeat(3);
+      out += isRaw ? ' ' : '';
+
+      if (isTriple) {
+        out += quote.repeat(3);
+        i = quoteIndex + 3;
+        while (i < len) {
+          if (source.slice(i, i + 3) === quote.repeat(3)) {
+            out += quote.repeat(3);
+            i += 3;
+            break;
+          }
+          if (!isRaw && source[i] === '\\' && i + 1 < len) {
+            out += source[i + 1] === '\n' ? ' \n' : '  ';
+            i += 2;
+            continue;
+          }
+          out += source[i] === '\n' ? '\n' : ' ';
+          i += 1;
+        }
+        continue;
+      }
+
+      out += quote;
+      i = quoteIndex + 1;
+      while (i < len) {
+        const sc = source[i];
+        if (!isRaw && sc === '\\' && i + 1 < len) {
+          out += source[i + 1] === '\n' ? ' \n' : '  ';
+          i += 2;
+          continue;
+        }
+        if (sc === quote) {
+          out += quote;
+          i += 1;
+          break;
+        }
+        if (sc === '\n') {
+          out += '\n';
+          i += 1;
+          break;
+        }
+        out += ' ';
+        i += 1;
+      }
+      continue;
+    }
+
+    out += ch;
+    i += 1;
+  }
+
+  return out;
+}
+
+const IOS_MIGRATED_RULES = [
+  {
+    pattern: 'ListTile',
+    regex: /(?<![\w$])ListTile(?![\w$])/g,
+    remediation:
+      'Use Daywell/iOS-style grouped row layouts with DaywellLayoutMetrics (44dp/56dp row heights, 48dp touch targets, DPR-aware DaywellHairline) instead of raw ListTile.',
+  },
+  {
+    pattern: 'AlertDialog',
+    regex: /(?<![\w$])AlertDialog(?![\w$])/g,
+    remediation:
+      'Use DaywellConfirmationDialog, DaywellUnsavedChangesDialog, or Finance-scoped showFinanceDialog(...) instead of raw AlertDialog.',
+  },
+  {
+    pattern: 'ElevatedButton',
+    regex: /(?<![\w$])ElevatedButton(?![\w$])/g,
+    remediation:
+      'Use DaywellButton (or approved Stage 3+ button primitives) instead of raw ElevatedButton.',
+  },
+  {
+    pattern: 'FilledButton',
+    regex: /(?<![\w$])FilledButton(?![\w$])/g,
+    remediation:
+      'Use DaywellButton (DaywellButtonVariant.primary / .tonal) instead of raw FilledButton.',
+  },
+  {
+    pattern: 'showModalBottomSheet',
+    regex: /(?<![\w$])showModalBottomSheet(?![\w$])/g,
+    remediation:
+      'Use Finance-scoped showFinanceModalBottomSheet(...) (or approved modal sheet wrappers) instead of raw showModalBottomSheet.',
+  },
+  {
+    pattern: 'Colors.*',
+    regex: /\bColors\.[a-zA-Z0-9_]+/g,
+    remediation:
+      'Use Theme.of(context).colorScheme or context.daywellColors (DaywellSemanticColors) instead of Material Colors.*.',
+  },
+  {
+    pattern: 'Color(0x...)',
+    regex: /\bColor\(\s*0x[0-9a-fA-F]+\s*\)/g,
+    remediation:
+      'Use SharedDesignTokens or context.daywellColors instead of raw Color(0x...) literals.',
+  },
+];
+
+const IOS_MIGRATED_PATTERN_NAMES = new Set(IOS_MIGRATED_RULES.map((rule) => rule.pattern));
+
+const PLACEHOLDER_EXEMPTION_REASON_RE =
+  /^(todo|tbd|n\/a|na|none|exempt(?:ed)?(?:\s+for\s+now)?|exception|allowed|skip(?:\s+for\s+now)?|legacy|temporary(?:\s+fix)?|temp|fix\s+later|wip|needed|because|reason|testing|test|placeholder|migrate\s+later)[.!?\s]*$/i;
+
+function isMeaningfulExemptionReason(reason) {
+  if (typeof reason !== 'string') return false;
+  const trimmed = reason.trim();
+  if (trimmed.length < 20) return false;
+  if (PLACEHOLDER_EXEMPTION_REASON_RE.test(trimmed)) return false;
+  const words = trimmed.split(/\s+/).filter((w) => /[a-zA-Z0-9]{2,}/.test(w));
+  return words.length >= 4;
+}
+
+function validateAndCollectExemptions(rawExemptions, relPath, targetMap) {
+  if (!isPlainObject(rawExemptions)) {
+    throw new Error(
+      `[ios-migrated-invalid-exemption] Exemptions for "${relPath}" in scripts/ui_consistency_allowlist.json must be an object keyed by pattern name.`
+    );
+  }
+  for (const [pattern, meta] of Object.entries(rawExemptions)) {
+    if (!IOS_MIGRATED_PATTERN_NAMES.has(pattern)) {
+      throw new Error(
+        `[ios-migrated-invalid-exemption] Unknown pattern "${pattern}" for "${relPath}" in scripts/ui_consistency_allowlist.json. Allowed patterns: ${Array.from(IOS_MIGRATED_PATTERN_NAMES).join(', ')}.`
+      );
+    }
+    if (!isPlainObject(meta) || !isMeaningfulExemptionReason(meta.reason)) {
+      throw new Error(
+        `[ios-migrated-invalid-exemption] Exemption for "${pattern}" in "${relPath}" must record a clear, specific "reason" (>= 20 chars, >= 4 words, no placeholder text).`
+      );
+    }
+    if (
+      meta.maxCount !== undefined &&
+      (!Number.isInteger(meta.maxCount) || meta.maxCount < 1)
+    ) {
+      throw new Error(
+        `[ios-migrated-invalid-exemption] Optional maxCount for "${pattern}" in "${relPath}" must be an integer >= 1.`
+      );
+    }
+    targetMap.set(pattern, {
+      reason: meta.reason.trim(),
+      maxCount: meta.maxCount,
+    });
+  }
+}
+
 function loadAllowlist(rootDir) {
   const allowlistPath = path.join(rootDir, 'scripts', 'ui_consistency_allowlist.json');
   if (!fs.existsSync(allowlistPath)) {
@@ -153,9 +357,67 @@ function loadAllowlist(rootDir) {
     }
     rawColorsAllowlist.set(norm, meta);
   }
+
+  if (!Array.isArray(parsed.flutter.iosMigrated)) {
+    throw new Error('scripts/ui_consistency_allowlist.json flutter.iosMigrated must be an array.');
+  }
+
+  const iosMigratedMap = new Map();
+  for (const entry of parsed.flutter.iosMigrated) {
+    let rawPath = null;
+    let inlineExemptions = null;
+    if (typeof entry === 'string') {
+      rawPath = entry;
+    } else if (isPlainObject(entry) && typeof entry.path === 'string') {
+      rawPath = entry.path;
+      inlineExemptions = entry.exemptions ?? null;
+    } else {
+      throw new Error(
+        'Each entry in ui_consistency_allowlist.json flutter.iosMigrated must be a file path string or { path, exemptions } object.'
+      );
+    }
+
+    const norm = normalizeRelPath(rawPath);
+    if (!norm || /[*?[\]{}!]/.test(norm)) {
+      throw new Error(`Invalid file path or wildcard in ui_consistency_allowlist.json flutter.iosMigrated: ${rawPath}`);
+    }
+    if (iosMigratedMap.has(norm)) {
+      throw new Error(`Duplicate entry "${norm}" in ui_consistency_allowlist.json flutter.iosMigrated.`);
+    }
+    const exemptions = new Map();
+    if (inlineExemptions !== null) {
+      validateAndCollectExemptions(inlineExemptions, norm, exemptions);
+    }
+    iosMigratedMap.set(norm, { path: norm, exemptions });
+  }
+
+  if (parsed.flutter.iosMigratedExemptions !== undefined) {
+    if (!isPlainObject(parsed.flutter.iosMigratedExemptions)) {
+      throw new Error(
+        'scripts/ui_consistency_allowlist.json flutter.iosMigratedExemptions must be an object when provided.'
+      );
+    }
+    for (const [rel, rawExemptions] of Object.entries(parsed.flutter.iosMigratedExemptions)) {
+      const norm = normalizeRelPath(rel);
+      if (/[*?[\]{}!]/.test(norm)) {
+        throw new Error(
+          `Invalid wildcard in ui_consistency_allowlist.json flutter.iosMigratedExemptions: ${rel}`
+        );
+      }
+      const target = iosMigratedMap.get(norm);
+      if (!target) {
+        throw new Error(
+          `[ios-migrated-orphaned-exemption] Exemption file "${norm}" in flutter.iosMigratedExemptions must also be listed in flutter.iosMigrated.`
+        );
+      }
+      validateAndCollectExemptions(rawExemptions, norm, target.exemptions);
+    }
+  }
+
   return {
     exemptColorsTransparent: Boolean(parsed.flutter.exemptColorsTransparent),
     rawColorsAllowlist,
+    iosMigrated: Array.from(iosMigratedMap.values()),
   };
 }
 
@@ -444,12 +706,78 @@ function verifyFlutterUiPrimitives(rootDir, errors) {
   }
 }
 
+function verifyFlutterIosMigratedCompliance(rootDir, allowlist, errors) {
+  for (const entry of allowlist.iosMigrated) {
+    const relPath = entry.path;
+    const absPath = path.join(rootDir, relPath);
+
+    if (!fs.existsSync(absPath)) {
+      errors.push(
+        `[ios-migrated-missing-file] Listed iosMigrated file "${relPath}" does not exist. Remediation: remove stale entries or update the path in scripts/ui_consistency_allowlist.json.`
+      );
+      continue;
+    }
+
+    const rawColorEntry = allowlist.rawColorsAllowlist.get(relPath);
+    if (rawColorEntry && rawColorEntry.maxCount > 0) {
+      errors.push(
+        `[ios-migrated-allowlist-conflict] "${relPath}" is listed in flutter.iosMigrated and cannot keep rawColorsAllowlist maxCount > 0. Remediation: eliminate legacy Colors.* usage before marking the file iosMigrated.`
+      );
+    }
+
+    const raw = fs.readFileSync(absPath, 'utf8');
+    const codeOnly = stripCommentsAndStringsPreservingLines(raw);
+    const lines = codeOnly.split('\n');
+
+    for (const rule of IOS_MIGRATED_RULES) {
+      const hits = [];
+      for (let idx = 0; idx < lines.length; idx += 1) {
+        const line = lines[idx];
+        const matches = line.match(rule.regex) || [];
+        for (const match of matches) {
+          if (
+            rule.pattern === 'Colors.*' &&
+            allowlist.exemptColorsTransparent &&
+            match === 'Colors.transparent'
+          ) {
+            continue;
+          }
+          hits.push({ line: idx + 1, match });
+        }
+      }
+
+      if (hits.length === 0) continue;
+
+      const exemption = entry.exemptions.get(rule.pattern);
+      if (!exemption) {
+        const linePreview = hits
+          .slice(0, 5)
+          .map((h) => h.line)
+          .join(', ');
+        errors.push(
+          `[ios-migrated-prohibited-pattern] ${relPath}:${hits[0].line} uses prohibited raw Material pattern "${rule.pattern}" (${hits.length} occurrence(s) at line(s) ${linePreview}). Remediation: ${rule.remediation} If genuinely unavoidable, record a narrow justified exemption in scripts/ui_consistency_allowlist.json under flutter.iosMigratedExemptions.`
+        );
+      } else if (
+        exemption.maxCount !== undefined &&
+        hits.length > exemption.maxCount
+      ) {
+        errors.push(
+          `[ios-migrated-exemption-overflow] ${relPath}:${hits[0].line} has ${hits.length} occurrence(s) of "${rule.pattern}", exceeding iosMigratedExemptions maxCount=${exemption.maxCount} (reason: "${exemption.reason}"). Remediation: ${rule.remediation}`
+        );
+      }
+    }
+  }
+
+  return allowlist.iosMigrated.length;
+}
+
 export function checkUiConsistency({ rootDir = defaultRootDir, silent = false } = {}) {
   const allowlist = loadAllowlist(rootDir);
   const errors = [];
 
   verifyDesignTokenParity(rootDir, errors);
   const checkedFlutterFiles = verifyFlutterUiColorCompliance(rootDir, allowlist, errors);
+  const iosMigratedCount = verifyFlutterIosMigratedCompliance(rootDir, allowlist, errors);
   verifyFlutterUiPrimitives(rootDir, errors);
 
   if (errors.length > 0) {
@@ -460,7 +788,7 @@ export function checkUiConsistency({ rootDir = defaultRootDir, silent = false } 
 
   if (!silent) {
     console.log(
-      `[check_ui_consistency] Passed (${checkedFlutterFiles} Flutter UI files [0 Color(0x...)], ${allowlist.rawColorsAllowlist.size} bounded legacy Flutter Colors.* allowlist entries, full primitive parity).`
+      `[check_ui_consistency] Passed (${checkedFlutterFiles} Flutter UI files [0 Color(0x...)], ${allowlist.rawColorsAllowlist.size} bounded legacy Flutter Colors.* allowlist entries, ${iosMigratedCount} iosMigrated files, full primitive parity).`
     );
   }
 
@@ -468,6 +796,7 @@ export function checkUiConsistency({ rootDir = defaultRootDir, silent = false } 
     passed: true,
     checkedFlutterFiles,
     flutterAllowlistCount: allowlist.rawColorsAllowlist.size,
+    iosMigratedCount,
   };
 }
 

@@ -387,15 +387,13 @@ class _FinanceViewState extends State<FinanceView> {
                     isWideLayout &&
                     !isSidebarCollapsed;
 
-                final bool canHandleStandaloneBack =
-                    widget.shellController == null &&
-                        financeState.isSetupCompleted &&
-                        (_destinationHistory.canPop ||
-                            (activeDestination ==
-                                    FinanceDestination.debtsParties &&
-                                (_peopleBackHandler?.hasBackTarget() ??
-                                    false)) ||
-                            (_scaffoldKey.currentState?.isDrawerOpen ?? false));
+                final bool canHandleStandaloneBack = widget.shellController ==
+                        null &&
+                    financeState.isSetupCompleted &&
+                    (_destinationHistory.canPop ||
+                        (activeDestination == FinanceDestination.debtsParties &&
+                            (_peopleBackHandler?.hasBackTarget() ?? false)) ||
+                        (_scaffoldKey.currentState?.isDrawerOpen ?? false));
 
                 final Widget scaffold = Scaffold(
                   key: _scaffoldKey,
@@ -526,8 +524,7 @@ class _FinanceViewState extends State<FinanceView> {
                               onSelectDestination: _selectDestination,
                               dailyRhythmController:
                                   widget.effectiveDailyRhythmController,
-                              requestedShowVoidedNonce:
-                                  _pendingShowVoidedNonce,
+                              requestedShowVoidedNonce: _pendingShowVoidedNonce,
                               requestedTransactionInspect: activeDestination ==
                                       FinanceDestination.allTransactions
                                   ? _pendingTransactionInspect

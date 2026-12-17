@@ -19,6 +19,8 @@
         "maxCount": 0,
         "reason": "0 remaining (migrated to DaywellTheme/context.daywellColors; kept at maxCount 0 to enforce zero-regression overflow checks)."
       }
-    }
+    },
+    "iosMigrated": [],
+    "iosMigratedExemptions": {}
   }
 }

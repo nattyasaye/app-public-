@@ -34,11 +34,12 @@ function copyMinimalUiFixtureRepo(tmpRoot) {
 }
 
 describe('PERMANENT FLUTTER UI CONSISTENCY & DESIGN SYSTEM GOVERNANCE', () => {
-  it('1. Live repository passes checkUiConsistency with zero raw Color(0x...), bounded allowlist, and complete Flutter primitives', () => {
+  it('1. Live repository passes checkUiConsistency with zero raw Color(0x...), bounded allowlist, empty iosMigrated, and complete Flutter primitives', () => {
     const result = checkUiConsistency({ rootDir: REPO_ROOT, silent: true });
     assert.strictEqual(result.passed, true);
     assert.ok(result.checkedFlutterFiles >= 20, 'Expected Flutter UI files to be scanned');
     assert.strictEqual(result.flutterAllowlistCount, 2);
+    assert.strictEqual(result.iosMigratedCount, 0);
   });
 
   it('2. Enforces canonical Dart design token parity against design_tokens.json (fails closed on token drift)', () => {
@@ -380,5 +381,253 @@ describe('PERMANENT FLUTTER UI CONSISTENCY & DESIGN SYSTEM GOVERNANCE', () => {
 
     assert.ok(dartSource.includes(`shadowFloatingColorLight = Color(0x14111827);`));
     assert.ok(dartSource.includes(`shadowFloatingColorDark = Color(0x3D090D16);`));
+  });
+
+  it('7. Stage 1.6: Empty iosMigrated passes, and unlisted files preserve existing Material widget behavior', () => {
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'daywell-ui-gov-ios-empty-'));
+    try {
+      copyMinimalUiFixtureRepo(tmpRoot);
+
+      const tasksViewPath = path.join(tmpRoot, 'flutter_app', 'lib', 'ui', 'screens', 'tasks_view.dart');
+      fs.appendFileSync(
+        tasksViewPath,
+        [
+          '',
+          'Widget _unlistedLegacyMaterialSample(BuildContext context) {',
+          '  return Column(children: [',
+          "    const ListTile(title: Text('Legacy')),",
+          '    ElevatedButton(onPressed: () {}, child: const Text("Save")),',
+          '    FilledButton(onPressed: () {}, child: const Text("Done")),',
+          '    AlertDialog(title: const Text("Confirm")),',
+          '  ]);',
+          '}',
+          'void _unlistedSheetSample(BuildContext context) {',
+          '  showModalBottomSheet<void>(context: context, builder: (_) => const SizedBox());',
+          '}',
+        ].join('\n'),
+        'utf8'
+      );
+
+      const result = checkUiConsistency({ rootDir: tmpRoot, silent: true });
+      assert.strictEqual(result.passed, true);
+      assert.strictEqual(result.iosMigratedCount, 0);
+      assert.strictEqual(result.flutterAllowlistCount, 2);
+    } finally {
+      fs.rmSync(tmpRoot, { recursive: true, force: true });
+    }
+  });
+
+  it('8. Stage 1.6: Listed iosMigrated file detects every prohibited raw Material pattern with file, pattern, and remediation', () => {
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'daywell-ui-gov-ios-patterns-'));
+    try {
+      copyMinimalUiFixtureRepo(tmpRoot);
+
+      const allowlistPath = path.join(tmpRoot, 'scripts', 'ui_consistency_allowlist.json');
+      const allowlist = JSON.parse(fs.readFileSync(allowlistPath, 'utf8'));
+      const targetRel = 'flutter_app/lib/ui/screens/finance/finance_overview_tab.dart';
+      const targetAbs = path.join(tmpRoot, targetRel);
+      const cleanOriginal = fs.readFileSync(targetAbs, 'utf8');
+
+      allowlist.flutter.iosMigrated = [targetRel];
+      fs.writeFileSync(allowlistPath, JSON.stringify(allowlist, null, 2), 'utf8');
+
+      // Clean listed file passes alongside existing maxCount: 0 rawColorsAllowlist entry
+      const cleanRes = checkUiConsistency({ rootDir: tmpRoot, silent: true });
+      assert.strictEqual(cleanRes.passed, true);
+      assert.strictEqual(cleanRes.iosMigratedCount, 1);
+
+      const patternCases = [
+        {
+          name: 'ListTile',
+          snippet: "\nWidget _badTile() => const ListTile(title: Text('Row'));\n",
+          expectedRegex: /\[ios-migrated-prohibited-pattern\].*finance_overview_tab\.dart.*ListTile.*Remediation:/,
+        },
+        {
+          name: 'AlertDialog',
+          snippet: "\nWidget _badDialog() => const AlertDialog(title: Text('Alert'));\n",
+          expectedRegex: /\[ios-migrated-prohibited-pattern\].*finance_overview_tab\.dart.*AlertDialog.*Remediation:/,
+        },
+        {
+          name: 'ElevatedButton',
+          snippet: "\nWidget _badBtn() => ElevatedButton(onPressed: () {}, child: const Text('Go'));\n",
+          expectedRegex: /\[ios-migrated-prohibited-pattern\].*finance_overview_tab\.dart.*ElevatedButton.*Remediation:/,
+        },
+        {
+          name: 'FilledButton',
+          snippet: "\nWidget _badFilled() => FilledButton(onPressed: () {}, child: const Text('Go'));\n",
+          expectedRegex: /\[ios-migrated-prohibited-pattern\].*finance_overview_tab\.dart.*FilledButton.*Remediation:/,
+        },
+        {
+          name: 'showModalBottomSheet',
+          snippet: '\nvoid _badSheet(BuildContext c) => showModalBottomSheet<void>(context: c, builder: (_) => const SizedBox());\n',
+          expectedRegex: /\[ios-migrated-prohibited-pattern\].*finance_overview_tab\.dart.*showModalBottomSheet.*Remediation:/,
+        },
+        {
+          name: 'Colors.*',
+          snippet: '\nfinal _badColor = Colors.red;\n',
+          expectedRegex: /\[ios-migrated-prohibited-pattern\].*finance_overview_tab\.dart.*Colors\.\*.*Remediation:/,
+        },
+        {
+          name: 'Color(0x...)',
+          snippet: '\nfinal _badHex = Color(0xFF112233);\n',
+          expectedRegex: /\[ios-migrated-prohibited-pattern\].*finance_overview_tab\.dart.*Color\(0x\.\.\.\).*Remediation:/,
+        },
+      ];
+
+      for (const tc of patternCases) {
+        fs.writeFileSync(targetAbs, `${cleanOriginal}${tc.snippet}`, 'utf8');
+        assert.throws(
+          () => checkUiConsistency({ rootDir: tmpRoot, silent: true }),
+          tc.expectedRegex,
+          `Expected ${tc.name} violation on iosMigrated file`
+        );
+      }
+    } finally {
+      fs.rmSync(tmpRoot, { recursive: true, force: true });
+    }
+  });
+
+  it('9. Stage 1.6: Valid explicit exemptions work, while missing or meaningless exemption reasons fail closed', () => {
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'daywell-ui-gov-ios-exempt-'));
+    try {
+      copyMinimalUiFixtureRepo(tmpRoot);
+
+      const allowlistPath = path.join(tmpRoot, 'scripts', 'ui_consistency_allowlist.json');
+      const baseAllowlist = JSON.parse(fs.readFileSync(allowlistPath, 'utf8'));
+      const targetRel = 'flutter_app/lib/ui/screens/finance/finance_overview_tab.dart';
+      const targetAbs = path.join(tmpRoot, targetRel);
+      const cleanOriginal = fs.readFileSync(targetAbs, 'utf8');
+
+      fs.writeFileSync(
+        targetAbs,
+        `${cleanOriginal}\nWidget _safFallbackDialog() => const AlertDialog(title: Text('SAF'));\n`,
+        'utf8'
+      );
+
+      // Valid narrow exemption with clear reason and maxCount passes
+      const validAllowlist = structuredClone(baseAllowlist);
+      validAllowlist.flutter.iosMigrated = [targetRel];
+      validAllowlist.flutter.iosMigratedExemptions = {
+        [targetRel]: {
+          AlertDialog: {
+            maxCount: 1,
+            reason: 'Hosts Android-native SAF document export troubleshooting fallback until Stage 4.6 modal replacement.',
+          },
+        },
+      };
+      fs.writeFileSync(allowlistPath, JSON.stringify(validAllowlist, null, 2), 'utf8');
+      assert.strictEqual(checkUiConsistency({ rootDir: tmpRoot, silent: true }).passed, true);
+
+      // Exceeding narrow maxCount fails closed
+      fs.appendFileSync(
+        targetAbs,
+        "\nWidget _extraDialog() => const AlertDialog(title: Text('Extra'));\n",
+        'utf8'
+      );
+      assert.throws(
+        () => checkUiConsistency({ rootDir: tmpRoot, silent: true }),
+        /\[ios-migrated-exemption-overflow\].*AlertDialog/
+      );
+
+      // Restore single AlertDialog and reject bad/placeholder/missing reasons
+      fs.writeFileSync(
+        targetAbs,
+        `${cleanOriginal}\nWidget _safFallbackDialog() => const AlertDialog(title: Text('SAF'));\n`,
+        'utf8'
+      );
+      for (const badReason of ['', '   ', 'todo', 'exempt for now', 'too short', 'legacy reason']) {
+        const badAllowlist = structuredClone(baseAllowlist);
+        badAllowlist.flutter.iosMigrated = [targetRel];
+        badAllowlist.flutter.iosMigratedExemptions = {
+          [targetRel]: {
+            AlertDialog: {
+              reason: badReason,
+            },
+          },
+        };
+        fs.writeFileSync(allowlistPath, JSON.stringify(badAllowlist, null, 2), 'utf8');
+        assert.throws(
+          () => checkUiConsistency({ rootDir: tmpRoot, silent: true }),
+          /\[ios-migrated-invalid-exemption\]/,
+          `Expected exemption reason "${badReason}" to be rejected`
+        );
+      }
+
+      // Missing reason property fails closed
+      const missingReasonAllowlist = structuredClone(baseAllowlist);
+      missingReasonAllowlist.flutter.iosMigrated = [targetRel];
+      missingReasonAllowlist.flutter.iosMigratedExemptions = {
+        [targetRel]: {
+          AlertDialog: {},
+        },
+      };
+      fs.writeFileSync(allowlistPath, JSON.stringify(missingReasonAllowlist, null, 2), 'utf8');
+      assert.throws(
+        () => checkUiConsistency({ rootDir: tmpRoot, silent: true }),
+        /\[ios-migrated-invalid-exemption\]/
+      );
+
+      // Orphaned exemption for a file not listed in iosMigrated fails closed
+      const orphanAllowlist = structuredClone(baseAllowlist);
+      orphanAllowlist.flutter.iosMigrated = [];
+      orphanAllowlist.flutter.iosMigratedExemptions = {
+        [targetRel]: {
+          AlertDialog: {
+            reason: 'Clear technical reason that still should fail because the file is not listed in iosMigrated.',
+          },
+        },
+      };
+      fs.writeFileSync(allowlistPath, JSON.stringify(orphanAllowlist, null, 2), 'utf8');
+      assert.throws(
+        () => checkUiConsistency({ rootDir: tmpRoot, silent: true }),
+        /\[ios-migrated-orphaned-exemption\]/
+      );
+    } finally {
+      fs.rmSync(tmpRoot, { recursive: true, force: true });
+    }
+  });
+
+  it('10. Stage 1.6: Comments, docstrings, string literals, Colors.transparent, and unrelated identifiers do not cause false positives on iosMigrated files', () => {
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'daywell-ui-gov-ios-falsepos-'));
+    try {
+      copyMinimalUiFixtureRepo(tmpRoot);
+
+      const allowlistPath = path.join(tmpRoot, 'scripts', 'ui_consistency_allowlist.json');
+      const allowlist = JSON.parse(fs.readFileSync(allowlistPath, 'utf8'));
+      const targetRel = 'flutter_app/lib/ui/screens/finance/finance_overview_tab.dart';
+      const targetAbs = path.join(tmpRoot, targetRel);
+      allowlist.flutter.iosMigrated = [targetRel];
+      fs.writeFileSync(allowlistPath, JSON.stringify(allowlist, null, 2), 'utf8');
+
+      fs.appendFileSync(
+        targetAbs,
+        [
+          '',
+          '// Migrated away from ListTile, AlertDialog, ElevatedButton, FilledButton, showModalBottomSheet, Colors.red, Color(0xFF000000)',
+          '/* Nested comment /* ListTile AlertDialog */ showModalBottomSheet Colors.white Color(0xFFABCDEF) */',
+          '/// Docstring mentioning [ListTile], [ElevatedButton], [FilledButton], [showModalBottomSheet].',
+          'class _DaywellListTileThemeBridge {',
+          '  final ListTileThemeData? listTileTheme = null;',
+          '  final ElevatedButtonThemeData? elevatedButtonTheme = null;',
+          '  final FilledButtonThemeData? filledButtonTheme = null;',
+          '  final Color clearFill = Colors.transparent;',
+          "  final String label = 'Never use ListTile, AlertDialog, ElevatedButton, FilledButton, or showModalBottomSheet';",
+          "  final String rawNote = r'Raw AlertDialog and ListTile documentation string';",
+          '  final String multiLineDoc = """',
+          '    Multiline doc string mentioning ListTile and showModalBottomSheet',
+          '  """;',
+          '  void showFinanceModalBottomSheet() {}',
+          '  Widget buildCustomAlertDialogRow() => const SizedBox();',
+          '}',
+        ].join('\n'),
+        'utf8'
+      );
+
+      const result = checkUiConsistency({ rootDir: tmpRoot, silent: true });
+      assert.strictEqual(result.passed, true);
+      assert.strictEqual(result.iosMigratedCount, 1);
+    } finally {
+      fs.rmSync(tmpRoot, { recursive: true, force: true });
+    }
   });
 });
