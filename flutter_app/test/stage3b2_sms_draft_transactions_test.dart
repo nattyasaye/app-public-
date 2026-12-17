@@ -503,8 +503,7 @@ void main() {
         await tester.tap(detailRestoreBtn);
         final restoreWatch = Stopwatch()..start();
         while (!fixture.controller.state.smsDrafts.any(
-          (d) =>
-              d.id == dismissedId && d.status == SmsDraftStatus.needsReview,
+          (d) => d.id == dismissedId && d.status == SmsDraftStatus.needsReview,
         )) {
           if (restoreWatch.elapsed > const Duration(seconds: 10)) {
             fail('Timed out waiting for SMS draft restore to complete.');

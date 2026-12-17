@@ -160,6 +160,7 @@ class NotesEditorSurfaceState extends State<NotesEditorSurface>
   bool _isApplyingProgrammaticContentEdit = false;
   bool _requestBodyAutoFocus = false;
   int _bodyFocusRequestNonce = 0;
+  int _bodyFocusDismissNonce = 0;
   late String _category;
   String? _folderId;
   late List<String> _tags;
@@ -327,6 +328,8 @@ class NotesEditorSurfaceState extends State<NotesEditorSurface>
     );
     final FocusScopeNode surfaceScope = FocusScope.of(context);
     final FocusNode? currentFocus = FocusManager.instance.primaryFocus;
+    var shouldDismissEditorFocus =
+        !_editorState.isDisposed && _editorState.selection != null;
     if (currentFocus != null &&
         currentFocus != surfaceScope &&
         currentFocus.ancestors.contains(surfaceScope)) {
@@ -343,19 +346,14 @@ class NotesEditorSurfaceState extends State<NotesEditorSurface>
         currentFocus.unfocus();
       }
       if (outerScope != null) {
-        final FocusScopeNode scopeToRestore = outerScope;
-        final bool restoreCanRequestFocus = scopeToRestore.canRequestFocus;
-        scopeToRestore.canRequestFocus = false;
-        scopeToRestore.unfocus();
-        if (restoreCanRequestFocus) {
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (!mounted || _isDisposed || scopeToRestore.context == null) {
-              return;
-            }
-            scopeToRestore.canRequestFocus = true;
-          });
-        }
+        shouldDismissEditorFocus = true;
+        outerScope.descendantsAreFocusable = false;
+        outerScope.canRequestFocus = false;
+        outerScope.unfocus();
       } else {
+        if (!identical(currentFocus, _titleFocusNode)) {
+          shouldDismissEditorFocus = true;
+        }
         currentFocus.unfocus();
       }
     } else if (_titleFocusNode.hasFocus) {
@@ -367,8 +365,15 @@ class NotesEditorSurfaceState extends State<NotesEditorSurface>
         reason: SelectionUpdateReason.uiEvent,
       );
     }
-    if (_requestBodyAutoFocus && mounted && !_isDisposed) {
-      setState(() => _requestBodyAutoFocus = false);
+    if ((_requestBodyAutoFocus || shouldDismissEditorFocus) &&
+        mounted &&
+        !_isDisposed) {
+      setState(() {
+        _requestBodyAutoFocus = false;
+        if (shouldDismissEditorFocus) {
+          _bodyFocusDismissNonce++;
+        }
+      });
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || _isDisposed) return;
@@ -409,6 +414,7 @@ class NotesEditorSurfaceState extends State<NotesEditorSurface>
     _showOrganizePanel = false;
     _requestBodyAutoFocus = false;
     _bodyFocusRequestNonce = 0;
+    _bodyFocusDismissNonce = 0;
     if (!isFirstInit) {
       _titleFocusNode.unfocus();
       if (!_editorState.isDisposed) {
@@ -3337,6 +3343,7 @@ class NotesEditorSurfaceState extends State<NotesEditorSurface>
                                       'Start writing (English & Amharic / ፊደል)...',
                                   autoFocus: _requestBodyAutoFocus,
                                   focusRequestToken: _bodyFocusRequestNonce,
+                                  focusDismissToken: _bodyFocusDismissNonce,
                                   notes: liveNotesForInternalLinks,
                                   onToggleTodoNode: _handleToggleTodoNode,
                                   onOpenInternalNote: (note) =>
