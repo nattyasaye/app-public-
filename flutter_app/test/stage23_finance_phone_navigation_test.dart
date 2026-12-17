@@ -7,7 +7,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:personal_management_app/application/finance/finance_controller.dart';
-import 'package:personal_management_app/core/date/shared_date.dart';
 import 'package:personal_management_app/core/interfaces/platform_service_interfaces.dart';
 import 'package:personal_management_app/core/theme/daywell_theme.dart';
 import 'package:personal_management_app/data/database/app_database.dart';
@@ -30,7 +29,6 @@ import 'package:personal_management_app/ui/screens/finance_view.dart';
 import 'package:personal_management_app/ui/shell/daywell_shell_routes.dart';
 import 'package:personal_management_app/ui/widgets/finance/finance_phone_navigation.dart';
 import 'package:personal_management_app/ui/widgets/finance/finance_workspace_nav_panel.dart';
-import 'package:personal_management_app/ui/widgets/shared_ui_widgets.dart';
 
 import 'support/sqlite_test_helper.dart';
 

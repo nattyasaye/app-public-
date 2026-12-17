@@ -346,7 +346,7 @@ class FinancePhoneMoreScreen extends StatelessWidget {
           metrics.spacingXl,
         ),
         children: [
-          _MoreGroupHeader(title: 'Review & People'),
+          const _MoreGroupHeader(title: 'Review & People'),
           SizedBox(height: metrics.spacingSm),
           _MoreGroupedCard(
             rows: [
@@ -381,7 +381,7 @@ class FinancePhoneMoreScreen extends StatelessWidget {
             ],
           ),
           SizedBox(height: metrics.spacingLg),
-          _MoreGroupHeader(title: 'Ledger & Reconciliation'),
+          const _MoreGroupHeader(title: 'Ledger & Reconciliation'),
           SizedBox(height: metrics.spacingSm),
           _MoreGroupedCard(
             rows: [
@@ -426,7 +426,7 @@ class FinancePhoneMoreScreen extends StatelessWidget {
             ],
           ),
           SizedBox(height: metrics.spacingLg),
-          _MoreGroupHeader(title: 'Audit, Backup & Setup'),
+          const _MoreGroupHeader(title: 'Audit, Backup & Setup'),
           SizedBox(height: metrics.spacingSm),
           _MoreGroupedCard(
             rows: [
