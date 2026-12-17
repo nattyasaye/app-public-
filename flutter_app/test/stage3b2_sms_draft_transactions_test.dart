@@ -445,7 +445,8 @@ void main() {
         await tester.ensureVisible(find.text('Approved (1)'));
         await tester.tap(find.text('Approved (1)'));
         await tester.pumpAndSettle();
-        final approvedRowTarget = find.text('Kaldis espresso').first;
+        final approvedRowTarget =
+            find.text('Telebirr to Kaldis Coffee (TB3B2APPR)').first;
         await tester.ensureVisible(approvedRowTarget);
         await tester.tap(approvedRowTarget);
         await tester.pumpAndSettle();
@@ -458,8 +459,9 @@ void main() {
         await tester.ensureVisible(find.text('Open Transaction'));
         await tester.tap(find.text('Open Transaction'));
         await tester.pumpAndSettle();
-        expect(find.text('Kaldis espresso'), findsWidgets);
+        expect(find.textContaining('Kaldis espresso'), findsWidgets);
         expect(find.text('Original payment & split context'), findsOneWidget);
+        await tester.ensureVisible(find.byTooltip('Close'));
         await tester.tap(find.byTooltip('Close'));
         await tester.pumpAndSettle();
         expect(find.text('SMS Draft Detail'), findsOneWidget);

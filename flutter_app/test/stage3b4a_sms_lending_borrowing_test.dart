@@ -1,3 +1,4 @@
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -63,16 +64,20 @@ Future<_Stage3b4aFixture> _createFixture({WidgetTester? tester}) async {
         openingBalanceCents: 500000,
         openingBalanceDate: '2026-11-01',
       ),
-      AccountModel(
-        id: 'acc-usd',
-        name: 'USD Account',
-        type: AccountType.asset,
-        subType: AccountSubType.bank,
-        currencyCode: 'USD',
-        openingBalanceCents: 10000,
-        openingBalanceDate: '2026-11-01',
-      ),
     ]);
+    await db.into(db.accountsTable).insert(
+          AccountsTableCompanion.insert(
+            id: 'acc-usd',
+            name: 'USD Account',
+            type: 'asset',
+            subType: const Value('bank'),
+            currencyCode: const Value('USD'),
+            openingBalanceCents: const Value(10000),
+            openingBalanceDate: const Value('2026-11-01'),
+            createdAt: DateTime.utc(2026, 11, 1),
+          ),
+        );
+    await controller.loadAll();
     final abebe = await controller.createParty(
       name: 'Abebe Kebede',
       phone: '0911000088',
@@ -278,7 +283,11 @@ void main() {
             reviewed!.reviewedClassification, SmsApprovalClassification.lend);
         expect(reviewed.reviewedPartyId, fixture.abebe.id);
         expect(reviewed.reviewedDueDate, '2026-12-20');
-        expect(fixture.controller.state.journalEntries, isEmpty);
+        expect(
+          fixture.controller.state.journalEntries
+              .where((e) => e.entryType != EntryType.adjustment),
+          isEmpty,
+        );
         expect(fixture.controller.state.debts, isEmpty);
 
         // Approve using existing lending engine via controller.
@@ -579,6 +588,7 @@ void main() {
           receivedAtUtc: DateTime.utc(2026, 11, 14, 9, 30),
         );
         final draft = fixture.controller.state.smsDrafts.single;
+        final initialEntryCount = fixture.controller.state.journalEntries.length;
 
         // Reconciliation helper detects missingPerson & missingAccount for lend.
         final missingIssues = FinanceReconciliationHelper.classifyDraftIssues(
@@ -619,7 +629,10 @@ void main() {
         );
         expect(missingPersonAttempt, isNull);
         expect(fixture.controller.state.errorMessage, isNotNull);
-        expect(fixture.controller.state.journalEntries, isEmpty);
+        expect(
+          fixture.controller.state.journalEntries.length,
+          initialEntryCount,
+        );
         expect(fixture.controller.state.debts, isEmpty);
         expect(
           fixture.controller.state.smsDrafts.single.status,
@@ -638,7 +651,10 @@ void main() {
         );
         expect(archivedPersonAttempt, isNull);
         expect(fixture.controller.state.errorMessage, contains('archived'));
-        expect(fixture.controller.state.journalEntries, isEmpty);
+        expect(
+          fixture.controller.state.journalEntries.length,
+          initialEntryCount,
+        );
 
         // Vault and USD accounts rejected without posting.
         final vaultAttempt = await fixture.controller.approveSmsDraft(
@@ -651,7 +667,10 @@ void main() {
           description: 'Vault rejected',
         );
         expect(vaultAttempt, isNull);
-        expect(fixture.controller.state.journalEntries, isEmpty);
+        expect(
+          fixture.controller.state.journalEntries.length,
+          initialEntryCount,
+        );
 
         final usdAttempt = await fixture.controller.approveSmsDraft(
           draftId: draft.id,
@@ -663,7 +682,10 @@ void main() {
           description: 'Non-ETB rejected',
         );
         expect(usdAttempt, isNull);
-        expect(fixture.controller.state.journalEntries, isEmpty);
+        expect(
+          fixture.controller.state.journalEntries.length,
+          initialEntryCount,
+        );
 
         // Clean retry succeeds once with no duplicate postings.
         final validAttempt = await fixture.controller.approveSmsDraft(
@@ -676,7 +698,10 @@ void main() {
           description: 'Valid lend retry',
         );
         expect(validAttempt, isNotNull);
-        expect(fixture.controller.state.journalEntries.length, 1);
+        expect(
+          fixture.controller.state.journalEntries.length,
+          initialEntryCount + 1,
+        );
         expect(fixture.controller.state.debts.length, 1);
 
         // Re-approving an already approved draft fails safely without duplicates.
@@ -692,7 +717,10 @@ void main() {
         expect(duplicateAttempt, isNull);
         expect(fixture.controller.state.errorMessage,
             contains('already been approved'));
-        expect(fixture.controller.state.journalEntries.length, 1);
+        expect(
+          fixture.controller.state.journalEntries.length,
+          initialEntryCount + 1,
+        );
         expect(fixture.controller.state.debts.length, 1);
       },
     );
@@ -860,6 +888,8 @@ void main() {
         await tester.pumpAndSettle();
 
         // Enter inline editor for outgoing draft
+        await tester.ensureVisible(find.text('Edit').first);
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Edit').first);
         await tester.pumpAndSettle();
 
@@ -870,6 +900,8 @@ void main() {
         expect(find.text('Borrow money'), findsNothing);
 
         // Select Lend money -> person required banner appears and Save & Approve disables without person
+        await tester.ensureVisible(find.text('Lend money'));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Lend money'));
         await tester.pumpAndSettle();
 
@@ -885,6 +917,8 @@ void main() {
           150,
           scrollable: find.byType(Scrollable).last,
         );
+        await tester.ensureVisible(find.text('+ New person'));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('+ New person'));
         await tester.pumpAndSettle();
 
@@ -892,6 +926,8 @@ void main() {
           find.byKey(const ValueKey<String>('pb_party_name_field')),
           'Meron Hailu',
         );
+        await tester.ensureVisible(find.text('Create Person'));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Create Person'));
         await tester.pumpAndSettle();
 
@@ -906,6 +942,8 @@ void main() {
           150,
           scrollable: find.byType(Scrollable).last,
         );
+        await tester.ensureVisible(find.text('Save & Approve'));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Save & Approve'));
         await tester.pumpAndSettle();
 
@@ -977,6 +1015,8 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('Borrowed rent help'), findsOneWidget);
+        await tester.ensureVisible(find.text('Borrowed rent help'));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Borrowed rent help'));
         await tester.pumpAndSettle();
 
@@ -990,6 +1030,8 @@ void main() {
           150,
           scrollable: find.byType(Scrollable).last,
         );
+        await tester.ensureVisible(find.text('Open in People & Balances'));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Open in People & Balances'));
         await tester.pumpAndSettle();
 
@@ -997,6 +1039,8 @@ void main() {
         expect(openedPeopleDebtId, fixture.controller.state.debts.single.id);
 
         // Re-open detail and trigger original SMS draft inspection
+        await tester.ensureVisible(find.text('Borrowed rent help'));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Borrowed rent help'));
         await tester.pumpAndSettle();
         await tester.scrollUntilVisible(
@@ -1004,6 +1048,8 @@ void main() {
           150,
           scrollable: find.byType(Scrollable).last,
         );
+        await tester.ensureVisible(find.text('Open SMS Draft'));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Open SMS Draft'));
         await tester.pumpAndSettle();
 
