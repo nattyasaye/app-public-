@@ -65,6 +65,7 @@ class DaywellTypography {
         )
         .copyWith(
           fontFamilyFallback: fontFallbackForRole(token.fontFamilyRole),
+          textBaseline: TextBaseline.alphabetic,
         );
   }
 

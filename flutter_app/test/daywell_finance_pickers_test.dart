@@ -295,7 +295,7 @@ void main() {
                     DaywellTimePickerField.finance(
                       key: const ValueKey<String>('fin_time_24h'),
                       label: 'Ledger Cutoff',
-                      value: reminderTime,
+                      value: DayTimeOfDay(hour: 20, minute: 15),
                       use24HourFormat: true,
                       showEthiopiaTimeZone: true,
                       enabled: false,
