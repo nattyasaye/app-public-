@@ -103,7 +103,8 @@ void main() {
             greaterThanOrEqualTo(48.0),
           );
 
-          final initialSemantics = tester.getSemantics(activeFinder);
+          final initialSemantics =
+              tester.getSemantics(activeFinder).getSemanticsData();
           expect(
             initialSemantics.hasFlag(SemanticsFlag.hasToggledState),
             isTrue,
@@ -115,16 +116,19 @@ void main() {
           await tester.pumpAndSettle();
           expect(enabledValue, isTrue);
 
-          final toggledSemantics = tester.getSemantics(activeFinder);
+          final toggledSemantics =
+              tester.getSemantics(activeFinder).getSemanticsData();
           expect(toggledSemantics.hasFlag(SemanticsFlag.isToggled), isTrue);
 
           await tester.tap(find.text('Locked toggle'));
           await tester.pumpAndSettle();
           expect(disabledTapped, 0);
 
-          final disabledSemantics = tester.getSemantics(
-            find.byKey(const ValueKey<String>('fin_switch_disabled')),
-          );
+          final disabledSemantics = tester
+              .getSemantics(
+                find.byKey(const ValueKey<String>('fin_switch_disabled')),
+              )
+              .getSemanticsData();
           expect(disabledSemantics.hasFlag(SemanticsFlag.isEnabled), isFalse);
           expect(tester.takeException(), isNull);
         } finally {
@@ -192,7 +196,8 @@ void main() {
           await tester.pumpAndSettle();
           expect(singleChecked, isTrue);
 
-          final checkedSemantics = tester.getSemantics(singleFinder);
+          final checkedSemantics =
+              tester.getSemantics(singleFinder).getSemanticsData();
           expect(
             checkedSemantics.hasFlag(SemanticsFlag.hasCheckedState),
             isTrue,
@@ -212,6 +217,7 @@ void main() {
           expect(
             tester
                 .getSemantics(triFinder)
+                .getSemanticsData()
                 .hasFlag(SemanticsFlag.isCheckStateMixed),
             isTrue,
           );
@@ -228,6 +234,7 @@ void main() {
                 .getSemantics(
                   find.byKey(const ValueKey<String>('fin_cb_disabled')),
                 )
+                .getSemanticsData()
                 .hasFlag(SemanticsFlag.isEnabled),
             isFalse,
           );
@@ -302,14 +309,18 @@ void main() {
             greaterThanOrEqualTo(48.0),
           );
 
-          final userInitialSem = tester.getSemantics(userFinder);
+          final userInitialSem =
+              tester.getSemantics(userFinder).getSemanticsData();
           expect(
             userInitialSem.hasFlag(SemanticsFlag.isInMutuallyExclusiveGroup),
             isTrue,
           );
           expect(userInitialSem.hasFlag(SemanticsFlag.isChecked), isTrue);
           expect(
-            tester.getSemantics(splitFinder).hasFlag(SemanticsFlag.isChecked),
+            tester
+                .getSemantics(splitFinder)
+                .getSemanticsData()
+                .hasFlag(SemanticsFlag.isChecked),
             isFalse,
           );
 
@@ -317,11 +328,17 @@ void main() {
           await tester.pumpAndSettle();
           expect(selectedFeeMode, 'split');
           expect(
-            tester.getSemantics(userFinder).hasFlag(SemanticsFlag.isChecked),
+            tester
+                .getSemantics(userFinder)
+                .getSemanticsData()
+                .hasFlag(SemanticsFlag.isChecked),
             isFalse,
           );
           expect(
-            tester.getSemantics(splitFinder).hasFlag(SemanticsFlag.isChecked),
+            tester
+                .getSemantics(splitFinder)
+                .getSemanticsData()
+                .hasFlag(SemanticsFlag.isChecked),
             isTrue,
           );
 
@@ -418,15 +435,15 @@ void main() {
           final expOpt = find.byKey(const ValueKey<String>('seg_opt_exp'));
           expect(tester.getSize(allOpt).height, greaterThanOrEqualTo(48.0));
 
-          final allSemantics = tester.getSemantics(
-            find.bySemanticsLabel(RegExp('^All\$')),
-          );
+          final allSemantics = tester
+              .getSemantics(find.bySemanticsLabel(RegExp('^All\$')))
+              .getSemanticsData();
           expect(allSemantics.hasFlag(SemanticsFlag.isSelected), isTrue);
           expect(allSemantics.hasFlag(SemanticsFlag.isEnabled), isTrue);
 
-          final disabledSemantics = tester.getSemantics(
-            find.bySemanticsLabel(RegExp('^Income\$')),
-          );
+          final disabledSemantics = tester
+              .getSemantics(find.bySemanticsLabel(RegExp('^Income\$')))
+              .getSemanticsData();
           expect(disabledSemantics.hasFlag(SemanticsFlag.isEnabled), isFalse);
 
           await tester.tap(expOpt);
@@ -435,6 +452,7 @@ void main() {
           expect(
             tester
                 .getSemantics(find.bySemanticsLabel(RegExp('^Expense\$')))
+                .getSemanticsData()
                 .hasFlag(SemanticsFlag.isSelected),
             isTrue,
           );
@@ -551,9 +569,11 @@ void main() {
           );
           expect(find.text('4 cycles'), findsOneWidget);
 
-          final readoutSem = tester.getSemantics(
-            find.bySemanticsLabel(RegExp('^Repeat interval\$')),
-          );
+          final readoutSem = tester
+              .getSemantics(
+                find.bySemanticsLabel(RegExp('^Repeat interval\$')),
+              )
+              .getSemanticsData();
           expect(readoutSem.value, '4 cycles');
 
           // Decrement by step 3 -> 1 (min reached, decrement disabled).
@@ -564,6 +584,7 @@ void main() {
           expect(
             tester
                 .getSemantics(find.bySemanticsLabel(RegExp('^Decrease')))
+                .getSemanticsData()
                 .hasFlag(SemanticsFlag.isEnabled),
             isFalse,
           );
@@ -586,6 +607,7 @@ void main() {
           expect(
             tester
                 .getSemantics(find.bySemanticsLabel(RegExp('^Increase')))
+                .getSemanticsData()
                 .hasFlag(SemanticsFlag.isEnabled),
             isFalse,
           );

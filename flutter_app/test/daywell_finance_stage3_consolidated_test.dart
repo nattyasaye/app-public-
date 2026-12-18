@@ -23,6 +23,14 @@ Widget _wrapApp(
   );
 }
 
+Future<void> _pumpShowcaseFrames(
+  WidgetTester tester, {
+  Duration duration = const Duration(milliseconds: 350),
+}) async {
+  await tester.pump();
+  await tester.pump(duration);
+}
+
 Future<void> _scrollShowcaseTo(
   WidgetTester tester,
   Finder target, {
@@ -38,9 +46,12 @@ Future<void> _scrollShowcaseTo(
     target,
     delta,
     scrollable: scrollable,
-    maxScrolls: 40,
+    maxScrolls: 150,
   );
-  await tester.pumpAndSettle();
+  await _pumpShowcaseFrames(
+    tester,
+    duration: const Duration(milliseconds: 200),
+  );
 }
 
 void main() {
@@ -122,6 +133,8 @@ void main() {
         await tester.tap(find.text('2.0x'));
         await tester.pumpAndSettle();
 
+        await tester.ensureVisible(find.text('320dp'));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('320dp'));
         await tester.pumpAndSettle();
 
@@ -151,6 +164,8 @@ void main() {
           tester,
           find.text('4. Date, Time & Option Pickers'),
         );
+        await tester.ensureVisible(find.text('Pagume'));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Pagume'));
         await tester.pumpAndSettle();
 
@@ -169,12 +184,18 @@ void main() {
           tester,
           find.text('6. Loading, Empty & Error States'),
         );
+        await _scrollShowcaseTo(tester, find.text('Empty'));
         await tester.tap(find.text('Empty'));
-        await tester.pumpAndSettle();
+        await _pumpShowcaseFrames(tester);
         expect(find.text('Preview list is empty'), findsOneWidget);
 
+        await tester.ensureVisible(find.text('Load Sample'));
+        await _pumpShowcaseFrames(
+          tester,
+          duration: const Duration(milliseconds: 200),
+        );
         await tester.tap(find.text('Load Sample'));
-        await tester.pumpAndSettle();
+        await _pumpShowcaseFrames(tester);
         expect(find.text('Loaded Showcase Row'), findsOneWidget);
         expect(tester.takeException(), isNull);
       },
@@ -191,31 +212,36 @@ void main() {
 
         await _scrollShowcaseTo(tester, find.text('Open Sheet'));
         await tester.tap(find.text('Open Sheet'));
-        await tester.pumpAndSettle();
+        await _pumpShowcaseFrames(tester);
 
         expect(find.text('Choose Account'), findsOneWidget);
         await tester.enterText(find.byType(TextField).last, 'nonexistent');
-        await tester.pumpAndSettle();
+        await _pumpShowcaseFrames(tester);
 
         expect(find.text('No matching options'), findsOneWidget);
         expect(find.text('Clear search'), findsOneWidget);
 
         await tester.tap(find.text('Clear search'));
-        await tester.pumpAndSettle();
+        await _pumpShowcaseFrames(tester);
         expect(find.text('Telebirr Wallet'), findsOneWidget);
 
         await tester.tap(find.text('Telebirr Wallet'));
-        await tester.pumpAndSettle();
+        await _pumpShowcaseFrames(tester);
 
         await _scrollShowcaseTo(tester, find.text('Confirm Dialog'));
         await tester.tap(find.text('Confirm Dialog'));
-        await tester.pumpAndSettle();
+        await _pumpShowcaseFrames(tester);
         expect(find.text('Approve Sample Draft?'), findsOneWidget);
         await tester.tap(find.text('Approve'));
-        await tester.pumpAndSettle();
+        await _pumpShowcaseFrames(tester);
 
+        await tester.ensureVisible(find.text('Success Toast'));
+        await _pumpShowcaseFrames(
+          tester,
+          duration: const Duration(milliseconds: 200),
+        );
         await tester.tap(find.text('Success Toast'));
-        await tester.pumpAndSettle();
+        await _pumpShowcaseFrames(tester);
         expect(find.text('Sample entry saved locally.'), findsOneWidget);
         expect(tester.takeException(), isNull);
       },

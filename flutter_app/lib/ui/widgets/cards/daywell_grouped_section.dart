@@ -214,93 +214,103 @@ class DaywellGroupedSection extends StatelessWidget {
       );
     }
 
-    Widget? groupedCard;
-    if (children.isNotEmpty) {
-      final effectiveRadius = borderRadius ?? metrics.groupedSectionRadius;
-      final effectiveBorderWidth = borderWidth ?? hairline;
-      final effectiveBorderColor = borderColor ?? semantic.separator;
-      final effectiveSeparatorColor = separatorColor ?? semantic.separator;
-      final effectiveIndent = separatorIndent ?? metrics.spacingMd;
+    return LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints constraints) {
+        final bool isBounded = constraints.hasBoundedWidth;
+        final CrossAxisAlignment columnCrossAxis =
+            isBounded ? CrossAxisAlignment.stretch : CrossAxisAlignment.start;
 
-      Widget rowsColumn = Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          for (var i = 0; i < children.length; i++) ...[
-            if (i > 0 && showSeparators)
-              Divider(
-                height: hairline,
-                thickness: hairline,
-                indent: effectiveIndent,
-                endIndent: separatorEndIndent,
-                color: effectiveSeparatorColor,
-              ),
-            children[i],
-          ],
-        ],
-      );
+        Widget? groupedCard;
+        if (children.isNotEmpty) {
+          final effectiveRadius =
+              borderRadius ?? metrics.groupedSectionRadius;
+          final effectiveBorderWidth = borderWidth ?? hairline;
+          final effectiveBorderColor = borderColor ?? semantic.separator;
+          final effectiveSeparatorColor =
+              separatorColor ?? semantic.separator;
+          final effectiveIndent = separatorIndent ?? metrics.spacingMd;
 
-      if (cardPadding != null) {
-        rowsColumn = Padding(padding: cardPadding!, child: rowsColumn);
-      }
+          Widget rowsColumn = Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: columnCrossAxis,
+            children: [
+              for (var i = 0; i < children.length; i++) ...[
+                if (i > 0 && showSeparators)
+                  Divider(
+                    height: hairline,
+                    thickness: hairline,
+                    indent: effectiveIndent,
+                    endIndent: separatorEndIndent,
+                    color: effectiveSeparatorColor,
+                  ),
+                children[i],
+              ],
+            ],
+          );
 
-      groupedCard = Container(
-        decoration: BoxDecoration(
-          color: backgroundColor ?? semantic.groupedSecondaryBackground,
-          borderRadius: BorderRadius.circular(effectiveRadius),
-          border: effectiveBorderWidth > 0
-              ? Border.all(
-                  color: effectiveBorderColor,
-                  width: effectiveBorderWidth,
-                )
-              : null,
-          boxShadow: metrics.flatShadow,
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: rowsColumn,
-      );
-    }
+          if (cardPadding != null) {
+            rowsColumn = Padding(padding: cardPadding!, child: rowsColumn);
+          }
 
-    Widget? footerBlock;
-    if (footer != null || hasFooterText) {
-      footerBlock = Padding(
-        padding: footerPadding ??
-            EdgeInsets.symmetric(horizontal: metrics.spacingXs),
-        child: footer ??
-            Text(
-              footerText!,
-              style: DaywellTypography.footnote(
-                color: semantic.labelSecondary,
-              ),
+          groupedCard = Container(
+            decoration: BoxDecoration(
+              color: backgroundColor ?? semantic.groupedSecondaryBackground,
+              borderRadius: BorderRadius.circular(effectiveRadius),
+              border: effectiveBorderWidth > 0
+                  ? Border.all(
+                      color: effectiveBorderColor,
+                      width: effectiveBorderWidth,
+                    )
+                  : null,
+              boxShadow: metrics.flatShadow,
             ),
-      );
-    }
+            clipBehavior: Clip.antiAlias,
+            child: rowsColumn,
+          );
+        }
 
-    Widget content = Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (headerBlock != null) headerBlock,
-        if (headerBlock != null && groupedCard != null)
-          SizedBox(height: headerSpacing ?? metrics.spacingSm),
-        if (groupedCard != null) groupedCard,
-        if (footerBlock != null) ...[
-          if (groupedCard != null || headerBlock != null)
-            SizedBox(height: footerSpacing ?? metrics.spacingSm),
-          footerBlock,
-        ],
-      ],
+        Widget? footerBlock;
+        if (footer != null || hasFooterText) {
+          footerBlock = Padding(
+            padding: footerPadding ??
+                EdgeInsets.symmetric(horizontal: metrics.spacingXs),
+            child: footer ??
+                Text(
+                  footerText!,
+                  style: DaywellTypography.footnote(
+                    color: semantic.labelSecondary,
+                  ),
+                ),
+          );
+        }
+
+        Widget content = Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: columnCrossAxis,
+          children: [
+            if (headerBlock != null) headerBlock,
+            if (headerBlock != null && groupedCard != null)
+              SizedBox(height: headerSpacing ?? metrics.spacingSm),
+            if (groupedCard != null) groupedCard,
+            if (footerBlock != null) ...[
+              if (groupedCard != null || headerBlock != null)
+                SizedBox(height: footerSpacing ?? metrics.spacingSm),
+              footerBlock,
+            ],
+          ],
+        );
+
+        if (padding != null) {
+          content = Padding(padding: padding!, child: content);
+        }
+
+        if (margin != null) {
+          content = Padding(padding: margin!, child: content);
+        }
+
+        return content;
+      },
     );
-
-    if (padding != null) {
-      content = Padding(padding: padding!, child: content);
-    }
-
-    if (margin != null) {
-      content = Padding(padding: margin!, child: content);
-    }
-
-    return content;
   }
 }
 

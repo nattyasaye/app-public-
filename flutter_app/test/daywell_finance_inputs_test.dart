@@ -332,10 +332,12 @@ void main() {
 
         borderlessFocus.requestFocus();
         await tester.pump();
+        await tester.pump();
         final payeeLabel = tester.widget<Text>(find.text('Payee'));
         expect(payeeLabel.style?.color, semantic.tint);
 
         readOnlyFocus.requestFocus();
+        await tester.pump();
         await tester.pump();
         expect(readOnlyFocus.hasFocus, isTrue);
         await tester.enterText(
@@ -520,6 +522,9 @@ void main() {
         expect(controller.text, 'Rent');
 
         // Verify disabled search suppresses clear button and Cancel callback.
+        // Unmount the pushed-route MaterialApp first so the Navigator stack
+        // does not preserve the earlier enabled DaywellSearchField route.
+        await tester.pumpWidget(const SizedBox.shrink());
         await tester.pumpWidget(
           _wrapFinanceInputHost(
             DaywellSearchField.finance(
