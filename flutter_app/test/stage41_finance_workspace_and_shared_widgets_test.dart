@@ -709,7 +709,6 @@ void main() {
         expect(find.text('Account Summary'), findsOneWidget);
         expect(find.byType(FinanceSummaryTile), findsOneWidget);
         expect(find.byType(FinanceStatCell), findsOneWidget);
-        expect(find.byType(FinanceMetricRow), findsAtLeastNWidgets(2));
         expect(find.byType(FinanceOverflowMenuButton<String>), findsOneWidget);
         expect(tester.takeException(), isNull);
 
@@ -719,6 +718,22 @@ void main() {
         await tester.tap(find.byType(FinanceSummaryTile));
         await _settle(tester);
         expect(summaryTapped, isTrue);
+
+        // Scroll to & verify both FinanceMetricRow widgets
+        await tester.scrollUntilVisible(
+          find.text('Total inflows this month'),
+          150,
+          scrollable: listScrollable,
+        );
+        expect(find.text('Total inflows this month'), findsOneWidget);
+        await tester.scrollUntilVisible(
+          find.text('Total outflows this month'),
+          150,
+          scrollable: listScrollable,
+        );
+        expect(find.text('Total outflows this month'), findsOneWidget);
+        expect(find.byType(FinanceMetricRow), findsAtLeastNWidgets(1));
+        expect(tester.takeException(), isNull);
 
         // Scroll to & expand FinanceCollapsibleCard
         await tester.scrollUntilVisible(

@@ -295,7 +295,13 @@ void main() {
           'Monthly Salary',
         );
         await _settle(tester);
-        expect(find.text('Monthly Salary'), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byType(DaywellListRow),
+            matching: find.text('Monthly Salary'),
+          ),
+          findsOneWidget,
+        );
         expect(find.text('Weekly Groceries'), findsNothing);
         await tester.tap(find.byTooltip('Clear search'));
         await _settle(tester);

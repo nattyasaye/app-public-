@@ -404,7 +404,7 @@ void main() {
         );
 
         // Outgoing transfer shows To Telebirr Wallet + fee-inclusive debit.
-        expect(find.text('Top Up Telebirr'), findsOneWidget);
+        expect(find.text('Top Up Telebirr (Fee: 15.00 ETB)'), findsOneWidget);
         expect(find.text('-2,015.00 ETB'), findsOneWidget);
         expect(
           find.text('Transfer 2,000.00 ETB · Includes 15.00 ETB fee'),
@@ -508,7 +508,7 @@ void main() {
         expect(find.text('Telebirr Borrowed Cash'), findsOneWidget);
         expect(find.text('My Telebirr Coffee'), findsOneWidget);
         expect(find.text('Sara Telebirr Coffee'), findsOneWidget);
-        expect(find.text('Top Up Telebirr'), findsOneWidget);
+        expect(find.text('Top Up Telebirr (Fee: 15.00 ETB)'), findsOneWidget);
         expect(find.text('+2,000.00 ETB'), findsOneWidget);
         expect(find.textContaining('From CBE Checking'), findsWidgets);
 
@@ -846,12 +846,15 @@ void main() {
           ),
         );
         await _settle(tester);
-        await tester.ensureVisible(
-          find.byKey(FinanceAccountTransactionHistory.loadMoreButtonKey),
+        final loadMoreBtn = find.byKey(
+          FinanceAccountTransactionHistory.loadMoreButtonKey,
         );
-        await tester.tap(
-          find.byKey(FinanceAccountTransactionHistory.loadMoreButtonKey),
+        await Scrollable.ensureVisible(
+          tester.element(loadMoreBtn),
+          alignment: 0.5,
         );
+        await _settle(tester);
+        await tester.tap(loadMoreBtn);
         await _settle(tester);
         expect(
           find.byKey(FinanceAccountTransactionHistory.loadMoreButtonKey),

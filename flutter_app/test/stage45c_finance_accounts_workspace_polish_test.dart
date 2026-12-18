@@ -510,6 +510,8 @@ void main() {
         await _settle(tester);
         await tester.tap(find.byKey(FinanceAccountCarousel.nextButtonKey));
         await _settle(tester);
+        await tester.tap(find.byKey(FinanceAccountCarousel.nextButtonKey));
+        await _settle(tester);
         expect(find.text('Selected Account · Telebirr Wallet'), findsOneWidget);
         expect(find.text('Legacy USD Topup on Telebirr'), findsNothing);
         expect(find.text('Legacy Entries (1) · Read-Only'), findsOneWidget);

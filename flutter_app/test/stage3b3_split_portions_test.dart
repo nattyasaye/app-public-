@@ -360,7 +360,10 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(saraSiblingTile);
         await tester.pumpAndSettle();
-        final openPbBtn = find.text('Open in People & Balances').last;
+        final openPbBtn = find.descendant(
+          of: find.byType(BottomSheet).last,
+          matching: find.text('Open in People & Balances'),
+        );
         await tester.scrollUntilVisible(
           openPbBtn,
           150,
