@@ -484,8 +484,8 @@ class _DaywellFinanceShowcaseState extends State<DaywellFinanceShowcase> {
                 key: DaywellFinanceShowcase.widthToggleKey,
                 semanticLabel: 'Preview Viewport Width',
                 selectedValue: _widthPreset,
-                options:
-                    const <DaywellSegmentOption<DaywellFinanceShowcaseWidth>>[
+                options: const <DaywellSegmentOption<
+                    DaywellFinanceShowcaseWidth>>[
                   DaywellSegmentOption<DaywellFinanceShowcaseWidth>(
                     value: DaywellFinanceShowcaseWidth.full,
                     label: 'Full',
@@ -809,9 +809,8 @@ class _DaywellFinanceShowcaseState extends State<DaywellFinanceShowcase> {
             DaywellDropdownField<String>.finance(
               label: 'Source Account (Option Picker)',
               value: _pickerAccount,
-              selectedLabel: _pickerAccount != null
-                  ? _accountLabel(_pickerAccount)
-                  : null,
+              selectedLabel:
+                  _pickerAccount != null ? _accountLabel(_pickerAccount) : null,
               hintText: 'Select account',
               style: DaywellFinanceDropdownStyle.borderless,
               leadingIcon: DaywellIcons.bank,
