@@ -263,17 +263,30 @@ void main() {
           findsOneWidget,
         );
         expect(_inTopSheet('Food'), findsOneWidget);
+        final portionScrollable = find.byType(Scrollable).last;
+        await tester.scrollUntilVisible(
+          _inTopSheet('Dinner bill with Sara'),
+          150,
+          scrollable: portionScrollable,
+        );
         expect(_inTopSheet('Dinner bill with Sara'), findsOneWidget);
+        await tester.scrollUntilVisible(
+          _inTopSheet('CBE Main'),
+          150,
+          scrollable: portionScrollable,
+        );
         expect(_inTopSheet('CBE Main'), findsOneWidget);
-        expect(_inTopSheet('Back to Parent Transaction'), findsOneWidget);
-
-        // Return to parent transaction detail via "Back to Parent Transaction"
-        final backBtn = find.text('Back to Parent Transaction');
+        final backBtn = _inTopSheet('Back to Parent Transaction');
         await tester.scrollUntilVisible(
           backBtn,
           150,
-          scrollable: find.byType(Scrollable).last,
+          scrollable: portionScrollable,
         );
+        expect(backBtn, findsOneWidget);
+
+        // Return to parent transaction detail via "Back to Parent Transaction"
+        await tester.ensureVisible(backBtn);
+        await tester.pumpAndSettle();
         await tester.tap(backBtn);
         await tester.pumpAndSettle();
 
@@ -438,6 +451,11 @@ void main() {
         await tester.pumpAndSettle();
         expect(_inTopSheet('Not specified'), findsOneWidget);
         expect(_inTopSheet('50.00 ETB'), findsWidgets);
+        await tester.scrollUntilVisible(
+          _inTopSheet('Parent transaction fee'),
+          150,
+          scrollable: find.byType(Scrollable).last,
+        );
         expect(_inTopSheet('Parent transaction fee'), findsOneWidget);
         expect(
           _inTopSheet('1.00 ETB (Financial Fees) · Applied on parent'),

@@ -247,6 +247,13 @@ void main() {
       '1. Verifies tightened collapsed extents, complete workspace hierarchy, '
       'and sticky header action reachability',
       (WidgetTester tester) async {
+        tester.view.devicePixelRatio = 1.0;
+        tester.view.physicalSize = const Size(800, 2400);
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
         final fixture = await _createPolishFixture(
           tester,
           seedSmsDiscrepancy: true,
@@ -320,8 +327,13 @@ void main() {
         );
         await _settle(tester);
 
-        await tester.ensureVisible(find.text('View Details & Balance Check'));
-        await tester.tap(find.text('View Details & Balance Check'));
+        final viewDetailsBtn = find.text('View Details & Balance Check');
+        await Scrollable.ensureVisible(
+          tester.element(viewDetailsBtn),
+          alignment: 0.5,
+        );
+        await _settle(tester);
+        await tester.tap(viewDetailsBtn);
         await _settle(tester);
 
         // Hosted inside DaywellSheet with Finance theme and zero legacy ListTile.
@@ -369,8 +381,13 @@ void main() {
         await _settle(tester);
 
         // Open Starting Balance Revision sheet.
-        await tester.ensureVisible(find.text('Adjust Starting Balance'));
-        await tester.tap(find.text('Adjust Starting Balance'));
+        final adjustBtn = find.text('Adjust Starting Balance');
+        await Scrollable.ensureVisible(
+          tester.element(adjustBtn),
+          alignment: 0.5,
+        );
+        await _settle(tester);
+        await tester.tap(adjustBtn);
         await _settle(tester);
 
         expect(find.byKey(DaywellSheetKeys.surfaceKey), findsOneWidget);
@@ -390,8 +407,13 @@ void main() {
         expect(find.byKey(DaywellSheetKeys.surfaceKey), findsNothing);
 
         // Open Account Editor sheet via + Add Account.
-        await tester.ensureVisible(find.text('+ Add Account'));
-        await tester.tap(find.text('+ Add Account'));
+        final addAccountBtn = find.text('+ Add Account');
+        await Scrollable.ensureVisible(
+          tester.element(addAccountBtn),
+          alignment: 0.5,
+        );
+        await _settle(tester);
+        await tester.tap(addAccountBtn);
         await _settle(tester);
 
         expect(find.byKey(DaywellSheetKeys.surfaceKey), findsOneWidget);
@@ -441,7 +463,16 @@ void main() {
                 .id,
           ),
         );
-        await tester.ensureVisible(salaryRow);
+        await tester.dragUntilVisible(
+          salaryRow,
+          find.byKey(FinanceAccountsTab.scrollViewKey),
+          const Offset(0, -200),
+        );
+        await Scrollable.ensureVisible(
+          tester.element(salaryRow),
+          alignment: 0.5,
+        );
+        await _settle(tester);
         final salaryNode = tester.getSemantics(salaryRow);
         expect(salaryNode.label, contains('Monthly Salary Deposit'));
         expect(salaryNode.label, contains('CBE Checking'));
@@ -449,7 +480,16 @@ void main() {
 
         // Expand Legacy Entries on CBE Checking.
         final legacyHeader = find.text('Legacy Entries (1) · Read-Only');
-        await tester.ensureVisible(legacyHeader);
+        await tester.dragUntilVisible(
+          legacyHeader,
+          find.byKey(FinanceAccountsTab.scrollViewKey),
+          const Offset(0, -200),
+        );
+        await Scrollable.ensureVisible(
+          tester.element(legacyHeader),
+          alignment: 0.5,
+        );
+        await _settle(tester);
         await tester.tap(legacyHeader);
         await _settle(tester);
         expect(find.text('Legacy USD Wire on CBE'), findsOneWidget);

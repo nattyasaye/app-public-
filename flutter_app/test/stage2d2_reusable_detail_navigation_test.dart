@@ -223,6 +223,11 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(find.text('My coffee & snack'));
         await tester.pumpAndSettle();
+        await tester.scrollUntilVisible(
+          find.text('-121.00 ETB'),
+          -150,
+          scrollable: detailScrollable,
+        );
         expect(find.text('-121.00 ETB'), findsOneWidget);
 
         // Switch back to receivable portion -> tap Open in People & Balances.

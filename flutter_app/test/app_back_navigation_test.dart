@@ -686,7 +686,10 @@ void main() {
       // D. FinanceComposerSheet: clean closes immediately; dirty prompts Discard
       shell.selectTab(DaywellTabId.finance);
       await settle(tester);
-      await tester.tap(find.text('+ Record'));
+      final expenseBtn = find.widgetWithText(DaywellButton, 'Expense');
+      await tester.ensureVisible(expenseBtn);
+      await settle(tester);
+      await tester.tap(expenseBtn);
       await settle(tester);
       expect(find.byType(FinanceComposerSheet), findsOneWidget);
 
@@ -694,7 +697,9 @@ void main() {
       await settle(tester);
       expect(find.byType(FinanceComposerSheet), findsNothing);
 
-      await tester.tap(find.text('+ Record'));
+      await tester.ensureVisible(expenseBtn);
+      await settle(tester);
+      await tester.tap(expenseBtn);
       await settle(tester);
       await tester.enterText(
         find

@@ -296,11 +296,6 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(find.text('Sara Dinner Portion'));
         await tester.pumpAndSettle();
-        expect(find.text('Manual Split Allocation'), findsOneWidget);
-        expect(find.text('Viewing'), findsOneWidget);
-        expect(find.text('Current'), findsNothing);
-        expect(find.text('Other portions in this split (2)'), findsOneWidget);
-
         final detailSheetScrollable = find
             .descendant(
               of: find.byType(BottomSheet).last,
@@ -309,6 +304,21 @@ void main() {
               ),
             )
             .first;
+
+        expect(find.text('Manual Split Allocation'), findsOneWidget);
+        await tester.scrollUntilVisible(
+          find.text('Other portions in this split (2)'),
+          150,
+          scrollable: detailSheetScrollable,
+        );
+        expect(find.text('Other portions in this split (2)'), findsOneWidget);
+        await tester.scrollUntilVisible(
+          find.text('Viewing'),
+          150,
+          scrollable: detailSheetScrollable,
+        );
+        expect(find.text('Viewing'), findsOneWidget);
+        expect(find.text('Current'), findsNothing);
 
         // Live switch to sibling personal expense portion via switcher tile
         final siblingTile = find.text('My Dinner Portion').last;
