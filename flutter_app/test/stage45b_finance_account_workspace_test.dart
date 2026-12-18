@@ -454,10 +454,7 @@ void main() {
 
         // Scroll back to top so the pinned header expands before swiping.
         void jumpToTop() {
-          tester
-              .widget<CustomScrollView>(scrollView)
-              .controller!
-              .jumpTo(0.0);
+          tester.widget<CustomScrollView>(scrollView).controller!.jumpTo(0.0);
         }
 
         // Horizontal swipe to Dashen Credit Card (2 of 5, alphabetical order).
@@ -806,10 +803,7 @@ void main() {
 
           // Scroll down to activate sticky bar at 320dp + 2.0x scale.
           final scrollView = find.byKey(FinanceAccountsTab.scrollViewKey);
-          tester
-              .widget<CustomScrollView>(scrollView)
-              .controller!
-              .jumpTo(640.0);
+          tester.widget<CustomScrollView>(scrollView).controller!.jumpTo(640.0);
           await _settle(tester);
           expect(tester.takeException(), isNull);
 
