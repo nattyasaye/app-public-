@@ -477,10 +477,20 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
           summary: summary,
         );
       case FinanceAccountCardAction.archive:
+        final selectedBeforeArchive = _resolveSelectedAccountId(
+          widget.controller.state.activeEtbUserAccounts,
+        );
         await widget.controller.archiveAccount(account.id);
         final err = widget.controller.state.errorMessage;
         if (err != null && context.mounted) {
           showFinanceSnackBar(context, message: err);
+        } else if (err == null &&
+            mounted &&
+            selectedBeforeArchive == account.id) {
+          final remaining = widget.controller.state.activeEtbUserAccounts;
+          if (remaining.isNotEmpty) {
+            _handleSelectAccount(remaining.first.id);
+          }
         }
       case FinanceAccountCardAction.unarchive:
         await widget.controller.unarchiveAccount(account.id);
@@ -493,16 +503,27 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
           context,
           title: 'Delete Account?',
           message:
-              'Delete "${account.name}" permanently? Accounts with recorded transactions can be archived instead.',
+              'Delete "${account.name}" permanently? Accounts with recorded '
+              'transactions can be archived instead.',
           confirmLabel: 'Delete',
           isDestructive: true,
           icon: DaywellIcons.delete,
         );
         if (confirmed) {
+          final selectedBeforeDelete = _resolveSelectedAccountId(
+            widget.controller.state.activeEtbUserAccounts,
+          );
           await widget.controller.deleteAccount(account.id);
           final err = widget.controller.state.errorMessage;
           if (err != null && context.mounted) {
             showFinanceSnackBar(context, message: err);
+          } else if (err == null &&
+              mounted &&
+              selectedBeforeDelete == account.id) {
+            final remaining = widget.controller.state.activeEtbUserAccounts;
+            if (remaining.isNotEmpty) {
+              _handleSelectAccount(remaining.first.id);
+            }
           }
         }
     }

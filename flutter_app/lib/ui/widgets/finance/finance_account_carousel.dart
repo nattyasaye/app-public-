@@ -89,12 +89,17 @@ class FinanceAccountCarousel extends StatefulWidget {
 
 class _FinanceAccountCarouselState extends State<FinanceAccountCarousel> {
   PageController? _pageController;
+  final List<PageController> _retiredControllers = <PageController>[];
   double _currentViewportFraction = 1.0;
   int? _programmaticTargetPage;
+  int? _pendingSyncTargetPage;
+  bool _maintenanceScheduled = false;
 
   @override
   void dispose() {
+    _flushRetiredControllers(scheduleIfStillAttached: false);
     _pageController?.dispose();
+    _pageController = null;
     super.dispose();
   }
 
@@ -124,16 +129,80 @@ class _FinanceAccountCarouselState extends State<FinanceAccountCarousel> {
     double viewportFraction,
     int targetIndex,
   ) {
-    if (_pageController == null ||
-        (_currentViewportFraction - viewportFraction).abs() > 0.005) {
-      _pageController?.dispose();
+    final existing = _pageController;
+    if (existing == null) {
       _currentViewportFraction = viewportFraction;
-      _pageController = PageController(
+      final created = PageController(
         initialPage: targetIndex,
         viewportFraction: viewportFraction,
+        keepPage: false,
       );
+      _pageController = created;
+      return created;
     }
-    return _pageController!;
+    if ((_currentViewportFraction - viewportFraction).abs() > 0.005) {
+      // Never dispose a controller synchronously during build while PageView's
+      // ScrollableState may still hold it until didUpdateWidget runs.
+      _retiredControllers.add(existing);
+      _programmaticTargetPage = targetIndex;
+      _pendingSyncTargetPage = targetIndex;
+      _currentViewportFraction = viewportFraction;
+      final replacement = PageController(
+        initialPage: targetIndex,
+        viewportFraction: viewportFraction,
+        keepPage: false,
+      );
+      _pageController = replacement;
+      _schedulePostFrameMaintenance();
+      return replacement;
+    }
+    return existing;
+  }
+
+  void _schedulePostFrameMaintenance() {
+    if (_maintenanceScheduled) return;
+    _maintenanceScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _maintenanceScheduled = false;
+      _flushRetiredControllers(scheduleIfStillAttached: mounted);
+      if (!mounted) {
+        _pendingSyncTargetPage = null;
+        return;
+      }
+      final expectedTarget = _pendingSyncTargetPage;
+      _pendingSyncTargetPage = null;
+      final active = _pageController;
+      final desired = _resolvedIndex;
+      if (active != null && active.hasClients && widget.items.isNotEmpty) {
+        final livePage = active.page;
+        if (livePage == null || (livePage - desired).abs() > 0.01) {
+          active.jumpToPage(desired);
+        }
+      }
+      if (expectedTarget != null &&
+          (_programmaticTargetPage == expectedTarget ||
+              _programmaticTargetPage == desired)) {
+        _programmaticTargetPage = null;
+      }
+    });
+  }
+
+  void _flushRetiredControllers({required bool scheduleIfStillAttached}) {
+    if (_retiredControllers.isEmpty) return;
+    final stillAttached = <PageController>[];
+    for (final controller in _retiredControllers) {
+      if (controller.hasClients) {
+        stillAttached.add(controller);
+      } else {
+        controller.dispose();
+      }
+    }
+    _retiredControllers
+      ..clear()
+      ..addAll(stillAttached);
+    if (stillAttached.isNotEmpty && scheduleIfStillAttached) {
+      _schedulePostFrameMaintenance();
+    }
   }
 
   @override
@@ -146,17 +215,18 @@ class _FinanceAccountCarouselState extends State<FinanceAccountCarousel> {
       final currentPage = controller.page?.round();
       if (currentPage != null && currentPage != nextIndex) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (!mounted || !_pageController!.hasClients) return;
+          final active = _pageController;
+          if (!mounted || active == null || !active.hasClients) return;
           final desired = _resolvedIndex;
-          final livePage = _pageController!.page?.round();
+          final livePage = active.page?.round();
           if (livePage == desired) return;
           _programmaticTargetPage = desired;
           if (MediaQuery.disableAnimationsOf(context)) {
-            _pageController!.jumpToPage(desired);
+            active.jumpToPage(desired);
             _programmaticTargetPage = null;
           } else {
             unawaited(
-              _pageController!
+              active
                   .animateToPage(
                     desired,
                     duration: const Duration(milliseconds: 220),

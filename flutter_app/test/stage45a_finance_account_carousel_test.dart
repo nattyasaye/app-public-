@@ -582,5 +582,446 @@ void main() {
         );
       },
     );
+
+    testWidgets(
+      '6. Handles dynamic account count transitions (1->2, 3->2, 2->1) and '
+      'safe selection fallback when archiving or deleting the active account',
+      (WidgetTester tester) async {
+        final fixture = await _createAccountsFixture(
+          tester,
+          seedStandardSet: false,
+        );
+        await tester.runAsync(() async {
+          await fixture.controller.completeSetup([
+            AccountModel(
+              id: 'acc-solo-1',
+              name: 'Solo Checking',
+              type: AccountType.asset,
+              subType: AccountSubType.bank,
+              openingBalanceCents: 100000,
+              openingBalanceDate: '2026-11-01',
+            ),
+          ]);
+        });
+
+        await tester.pumpWidget(
+          _wrapHost(FinanceAccountsTab(controller: fixture.controller)),
+        );
+        await _settle(tester);
+
+        expect(find.text('Solo Checking'), findsOneWidget);
+        expect(
+          find.byKey(FinanceAccountCarousel.nextButtonKey),
+          findsNothing,
+        );
+
+        // 1 -> 2 accounts: viewportFraction switches 1.0 -> 0.90 safely.
+        await tester.runAsync(() async {
+          await fixture.controller.createAccount(
+            name: 'Second Wallet',
+            type: AccountType.asset,
+            subType: AccountSubType.cash,
+            openingBalanceCents: 50000,
+            openingBalanceDate: '2026-11-01',
+          );
+        });
+        await _settle(tester);
+        expect(tester.takeException(), isNull);
+        expect(find.text('1 of 2'), findsOneWidget);
+        expect(find.text('Selected Account · Solo Checking'), findsOneWidget);
+
+        // 2 -> 3 accounts and move selection to Third Vault (3 of 3).
+        await tester.runAsync(() async {
+          await fixture.controller.createAccount(
+            name: 'Third Vault',
+            type: AccountType.asset,
+            subType: AccountSubType.savingsVault,
+            openingBalanceCents: 75000,
+            openingBalanceDate: '2026-11-01',
+          );
+        });
+        await _settle(tester);
+        expect(find.text('1 of 3'), findsOneWidget);
+
+        await tester.ensureVisible(
+          find.byKey(FinanceAccountCarousel.nextButtonKey),
+        );
+        await tester.tap(find.byKey(FinanceAccountCarousel.nextButtonKey));
+        await _settle(tester);
+        await tester.tap(find.byKey(FinanceAccountCarousel.nextButtonKey));
+        await _settle(tester);
+        expect(find.text('3 of 3'), findsOneWidget);
+        expect(find.text('Selected Account · Third Vault'), findsOneWidget);
+
+        // 3 -> 2 accounts while 3rd account selected: keeps Third Vault.
+        final secondWallet = fixture.controller.state.accounts
+            .firstWhere((a) => a.name == 'Second Wallet');
+        await tester.runAsync(
+          () => fixture.controller.archiveAccount(secondWallet.id),
+        );
+        await _settle(tester);
+        expect(tester.takeException(), isNull);
+        expect(find.text('2 of 2'), findsOneWidget);
+        expect(find.text('Selected Account · Third Vault'), findsOneWidget);
+
+        // 2 -> 1 by archiving currently selected non-first account.
+        final thirdVault = fixture.controller.state.accounts
+            .firstWhere((a) => a.name == 'Third Vault');
+        final thirdMenu = find.descendant(
+          of: find.byKey(FinanceAccountCarousel.cardKey(thirdVault.id)),
+          matching: find.byTooltip('Account actions'),
+        );
+        await tester.ensureVisible(thirdMenu);
+        await tester.tap(thirdMenu);
+        await _settle(tester);
+        await tester.tap(find.text('Archive'));
+        await _settle(tester);
+
+        expect(tester.takeException(), isNull);
+        expect(find.text('Selected Account · Solo Checking'), findsOneWidget);
+        expect(find.text('Selected Account · Third Vault'), findsNothing);
+        expect(
+          find.byKey(FinanceAccountCarousel.nextButtonKey),
+          findsNothing,
+        );
+
+        // Delete currently selected non-first account and verify fallback.
+        await tester.runAsync(() async {
+          await fixture.controller.createAccount(
+            name: 'Temp Wallet',
+            type: AccountType.asset,
+            subType: AccountSubType.cash,
+            openingBalanceCents: 25000,
+            openingBalanceDate: '2026-11-01',
+          );
+        });
+        await _settle(tester);
+        expect(find.text('1 of 2'), findsOneWidget);
+
+        await tester.ensureVisible(
+          find.byKey(FinanceAccountCarousel.nextButtonKey),
+        );
+        await tester.tap(find.byKey(FinanceAccountCarousel.nextButtonKey));
+        await _settle(tester);
+        expect(find.text('2 of 2'), findsOneWidget);
+        expect(find.text('Selected Account · Temp Wallet'), findsOneWidget);
+
+        final tempWallet = fixture.controller.state.accounts
+            .firstWhere((a) => a.name == 'Temp Wallet');
+        final tempMenu = find.descendant(
+          of: find.byKey(FinanceAccountCarousel.cardKey(tempWallet.id)),
+          matching: find.byTooltip('Account actions'),
+        );
+        await tester.ensureVisible(tempMenu);
+        await tester.tap(tempMenu);
+        await _settle(tester);
+        await tester.tap(find.text('Delete'));
+        await _settle(tester);
+        expect(find.text('Delete Account?'), findsOneWidget);
+        await tester.tap(find.widgetWithText(DaywellButton, 'Delete'));
+        await _settle(tester);
+
+        expect(tester.takeException(), isNull);
+        expect(find.text('Selected Account · Solo Checking'), findsOneWidget);
+        expect(find.text('Temp Wallet'), findsNothing);
+        expect(
+          find.byKey(FinanceAccountCarousel.nextButtonKey),
+          findsNothing,
+        );
+      },
+    );
+
+    testWidgets(
+      '7. Safely replaces PageController across the 680dp responsive '
+      'breakpoint while preserving selected account and navigation usability',
+      (WidgetTester tester) async {
+        final fixture = await _createAccountsFixture(tester);
+
+        await tester.binding.setSurfaceSize(const Size(400, 820));
+        addTearDown(() => unawaited(tester.binding.setSurfaceSize(null)));
+
+        await tester.pumpWidget(
+          _wrapHost(FinanceAccountsTab(controller: fixture.controller)),
+        );
+        await _settle(tester);
+
+        // Select Emergency Vault (3 of 4).
+        await tester.ensureVisible(
+          find.byKey(FinanceAccountCarousel.nextButtonKey),
+        );
+        await tester.tap(find.byKey(FinanceAccountCarousel.nextButtonKey));
+        await _settle(tester);
+        await tester.tap(find.byKey(FinanceAccountCarousel.nextButtonKey));
+        await _settle(tester);
+        expect(find.text('3 of 4'), findsOneWidget);
+        expect(
+          find.text('Selected Account · Emergency Vault'),
+          findsOneWidget,
+        );
+
+        // Cross above 680dp and verify selection & navigation controls hold.
+        await tester.binding.setSurfaceSize(const Size(760, 820));
+        await _settle(tester);
+        expect(tester.takeException(), isNull);
+        expect(find.text('3 of 4'), findsOneWidget);
+        expect(
+          find.text('Selected Account · Emergency Vault'),
+          findsOneWidget,
+        );
+
+        await tester.ensureVisible(
+          find.byKey(FinanceAccountCarousel.nextButtonKey),
+        );
+        await tester.tap(find.byKey(FinanceAccountCarousel.nextButtonKey));
+        await _settle(tester);
+        expect(find.text('4 of 4'), findsOneWidget);
+        expect(
+          find.text('Selected Account · Dashen Credit Card'),
+          findsOneWidget,
+        );
+
+        await tester.tap(find.byKey(FinanceAccountCarousel.previousButtonKey));
+        await _settle(tester);
+        expect(find.text('3 of 4'), findsOneWidget);
+        expect(
+          find.text('Selected Account · Emergency Vault'),
+          findsOneWidget,
+        );
+
+        // Cross cleanly across 670 -> 690 -> 400 near the 680dp threshold.
+        await tester.binding.setSurfaceSize(const Size(670, 820));
+        await _settle(tester);
+        expect(tester.takeException(), isNull);
+        expect(find.text('3 of 4'), findsOneWidget);
+
+        await tester.binding.setSurfaceSize(const Size(690, 820));
+        await _settle(tester);
+        expect(tester.takeException(), isNull);
+        expect(find.text('3 of 4'), findsOneWidget);
+
+        await tester.binding.setSurfaceSize(const Size(400, 820));
+        await _settle(tester);
+        expect(tester.takeException(), isNull);
+        expect(find.text('3 of 4'), findsOneWidget);
+        expect(
+          find.text('Selected Account · Emergency Vault'),
+          findsOneWidget,
+        );
+
+        await tester.tap(find.byKey(FinanceAccountCarousel.previousButtonKey));
+        await _settle(tester);
+        expect(find.text('2 of 4'), findsOneWidget);
+        expect(
+          find.text('Selected Account · Telebirr Wallet'),
+          findsOneWidget,
+        );
+      },
+    );
+
+    testWidgets(
+      '8. Covers Shortfall and SMS matched badges, Selected Account action '
+      'rows, and card Archive/Restore menu workflows',
+      (WidgetTester tester) async {
+        // Part A: Shortfall badge when Available to Spend < 0.
+        final shortfallFixture = await _createAccountsFixture(
+          tester,
+          seedStandardSet: false,
+        );
+        await tester.runAsync(() async {
+          await shortfallFixture.controller.completeSetup([
+            AccountModel(
+              id: 'acc-low-cash',
+              name: 'Low Cash',
+              type: AccountType.asset,
+              subType: AccountSubType.cash,
+              openingBalanceCents: 100000,
+              openingBalanceDate: '2026-11-01',
+            ),
+            AccountModel(
+              id: 'acc-high-card',
+              name: 'High Liability Card',
+              type: AccountType.liability,
+              subType: AccountSubType.creditCard,
+              openingBalanceCents: 500000,
+              openingBalanceDate: '2026-11-01',
+            ),
+          ]);
+        });
+
+        await tester.pumpWidget(
+          _wrapHost(
+            FinanceAccountsTab(controller: shortfallFixture.controller),
+          ),
+        );
+        await _settle(tester);
+        expect(find.text('Shortfall'), findsOneWidget);
+        expect(find.text('-4,000.00 ETB'), findsOneWidget);
+
+        // Part B: SMS matched badge, Selected Account rows, and Archive/Restore.
+        final fixture = await _createAccountsFixture(tester);
+        await tester.runAsync(() async {
+          await fixture.controller.importSmsMessages(
+            rawMessages: const <String>[
+              'You have transferred ETB 200.00 to Tomoca Coffee (0911000001) '
+                  'on 12/04/2026 14:00:00. Your current balance is ETB 8,000.00. '
+                  'Your transaction number is TB261002MATCH.',
+            ],
+            providerHint: SmsProvider.telebirr,
+            receivedAtUtc: DateTime.utc(2026, 4, 12, 14, 0),
+          );
+        });
+
+        var balanceCheckCalls = 0;
+        await tester.pumpWidget(
+          _wrapHost(
+            FinanceAccountsTab(
+              controller: fixture.controller,
+              onOpenMoreReconciliation: () => balanceCheckCalls++,
+            ),
+          ),
+        );
+        await _settle(tester);
+
+        await tester.ensureVisible(
+          find.byKey(FinanceAccountCarousel.nextButtonKey),
+        );
+        await tester.tap(find.byKey(FinanceAccountCarousel.nextButtonKey));
+        await _settle(tester);
+        expect(find.text('2 of 4'), findsOneWidget);
+        expect(find.text('SMS matched'), findsOneWidget);
+        expect(
+          find.text('Latest SMS matches recorded balance'),
+          findsOneWidget,
+        );
+
+        // View Details & Balance Check action row opens detail sheet.
+        await tester.ensureVisible(find.text('View Details & Balance Check'));
+        await tester.tap(find.text('View Details & Balance Check'));
+        await _settle(tester);
+        expect(find.text('Recent Transactions'), findsOneWidget);
+        await tester.tap(find.byTooltip('Close').last);
+        await _settle(tester);
+
+        // Edit / Starting Balance action row opens Edit Account & saves rename.
+        await tester.ensureVisible(find.text('Edit / Starting Balance'));
+        await tester.tap(find.text('Edit / Starting Balance'));
+        await _settle(tester);
+        expect(find.text('Edit Account'), findsOneWidget);
+        await tester.enterText(
+          find.byType(TextFormField).first,
+          'Telebirr Main',
+        );
+        await tester.ensureVisible(
+          find.widgetWithText(DaywellButton, 'Save Account'),
+        );
+        await tester.tap(find.widgetWithText(DaywellButton, 'Save Account'));
+        await _settle(tester);
+        expect(find.text('Selected Account · Telebirr Main'), findsOneWidget);
+
+        // Open Balance Check Workspace row invokes onOpenMoreReconciliation.
+        await tester.ensureVisible(
+          find.text('Open Balance Check Workspace'),
+        );
+        await tester.tap(find.text('Open Balance Check Workspace'));
+        await _settle(tester);
+        expect(balanceCheckCalls, 1);
+
+        // Archive from card menu -> moves to archived list, then Restore.
+        final telebirrMenu = find.descendant(
+          of: find.byKey(FinanceAccountCarousel.cardKey('acc-telebirr')),
+          matching: find.byTooltip('Account actions'),
+        );
+        await tester.ensureVisible(telebirrMenu);
+        await tester.tap(telebirrMenu);
+        await _settle(tester);
+        await tester.tap(find.text('Archive'));
+        await _settle(tester);
+
+        expect(find.text('Show Archived (1)'), findsOneWidget);
+        expect(find.text('Selected Account · CBE Checking'), findsOneWidget);
+
+        await tester.ensureVisible(find.text('Show Archived (1)'));
+        await tester.tap(find.text('Show Archived (1)'));
+        await _settle(tester);
+
+        final archivedCard = find.widgetWithText(
+          FinanceAccountCard,
+          'Telebirr Main',
+        );
+        expect(archivedCard, findsOneWidget);
+        final archivedMenu = find.descendant(
+          of: archivedCard,
+          matching: find.byTooltip('Account actions'),
+        );
+        await tester.ensureVisible(archivedMenu);
+        await tester.tap(archivedMenu);
+        await _settle(tester);
+        await tester.tap(find.text('Restore'));
+        await _settle(tester);
+
+        expect(find.text('Show Archived (1)'), findsNothing);
+        expect(find.text('1 of 4'), findsOneWidget);
+        expect(find.text('Selected Account · CBE Checking'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      '9. Restores selected account via standalone PageStorage fallback '
+      'when hosted without FinanceView parent state',
+      (WidgetTester tester) async {
+        final fixture = await _createAccountsFixture(tester);
+        final bucket = PageStorageBucket();
+
+        await tester.pumpWidget(
+          _wrapHost(
+            PageStorage(
+              bucket: bucket,
+              child: FinanceAccountsTab(controller: fixture.controller),
+            ),
+          ),
+        );
+        await _settle(tester);
+
+        await tester.ensureVisible(
+          find.byKey(FinanceAccountCarousel.nextButtonKey),
+        );
+        await tester.tap(find.byKey(FinanceAccountCarousel.nextButtonKey));
+        await _settle(tester);
+        expect(find.text('2 of 4'), findsOneWidget);
+        expect(
+          find.text('Selected Account · Telebirr Wallet'),
+          findsOneWidget,
+        );
+
+        // Unmount FinanceAccountsTab while keeping the PageStorageBucket alive.
+        await tester.pumpWidget(
+          _wrapHost(
+            PageStorage(
+              bucket: bucket,
+              child: const SizedBox(key: ValueKey<String>('other-surface')),
+            ),
+          ),
+        );
+        await _settle(tester);
+        expect(find.byType(FinanceAccountsTab), findsNothing);
+
+        // Remount standalone FinanceAccountsTab under the same bucket.
+        await tester.pumpWidget(
+          _wrapHost(
+            PageStorage(
+              bucket: bucket,
+              child: FinanceAccountsTab(controller: fixture.controller),
+            ),
+          ),
+        );
+        await _settle(tester);
+        expect(tester.takeException(), isNull);
+        expect(find.text('2 of 4'), findsOneWidget);
+        expect(
+          find.text('Selected Account · Telebirr Wallet'),
+          findsOneWidget,
+        );
+      },
+    );
   });
 }
