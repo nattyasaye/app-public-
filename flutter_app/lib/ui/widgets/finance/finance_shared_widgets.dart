@@ -632,8 +632,7 @@ class FinanceCollapsibleCard extends StatelessWidget {
                                   if (badge != null) badge!,
                                 ],
                               ),
-                              if (subtitle != null &&
-                                  subtitle!.isNotEmpty) ...[
+                              if (subtitle != null && subtitle!.isNotEmpty) ...[
                                 SizedBox(height: metrics.spacingXxs),
                                 Text(
                                   subtitle!,

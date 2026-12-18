@@ -278,8 +278,7 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
                     -breakdown.availableToSpendCents,
                   )} '
                   'through $horizonLabel.',
-              actionLabel:
-                  widget.onOpenPlan != null ? 'Review Planning' : null,
+              actionLabel: widget.onOpenPlan != null ? 'Review Planning' : null,
               onActionPressed: widget.onOpenPlan,
             ),
           ],

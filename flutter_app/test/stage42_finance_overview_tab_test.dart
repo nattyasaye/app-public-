@@ -113,12 +113,10 @@ Future<({AppDatabase db, FinanceController controller})> _createOverviewFixture(
     );
 
     if (seedMonthActivity) {
-      final expCatId = controller.state.categories
-          .firstWhere((c) => c.type == 'expense')
-          .id;
-      final incCatId = controller.state.categories
-          .firstWhere((c) => c.type == 'income')
-          .id;
+      final expCatId =
+          controller.state.categories.firstWhere((c) => c.type == 'expense').id;
+      final incCatId =
+          controller.state.categories.firstWhere((c) => c.type == 'income').id;
       await controller.recordDirectIncome(
         accountId: 'acc-cbe',
         categoryId: incCatId,
