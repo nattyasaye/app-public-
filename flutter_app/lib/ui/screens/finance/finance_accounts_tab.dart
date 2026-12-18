@@ -7,8 +7,11 @@ import '../../../core/date/shared_date.dart';
 import '../../../core/shared_foundation.dart';
 import '../../../core/theme/daywell_theme.dart';
 import '../../../domain/finance/double_entry_engine.dart';
+import '../../../domain/finance/finance_contracts.dart';
 import '../../../domain/finance/finance_reconciliation.dart';
+import '../../../domain/finance/unified_transaction_presenter.dart';
 import '../../widgets/finance/finance_account_carousel.dart';
+import '../../widgets/finance/finance_account_transaction_history.dart';
 import '../../widgets/finance/finance_modal_theme.dart';
 import '../../widgets/finance/finance_shared_widgets.dart';
 import '../../widgets/finance/finance_transaction_detail_sheet.dart';
@@ -17,10 +20,14 @@ import 'finance_composer_sheet.dart';
 import 'finance_formatters.dart';
 import 'finance_sms_drafts_sheet.dart';
 
-/// Stage 4.5a Accounts Tab: Finance-scoped balance composition, Available to
-/// Spend guardrails, horizontally navigable account carousel, and existing
-/// account detail, editing, opening-balance revision, and archive workflows.
+/// Stage 4.5a–4.5b Accounts Workspace: pinned collapsible Daywell account card
+/// header, swipeable account switching, Available to Spend breakdown, Selected
+/// Account actions, and embedded account-specific transaction history.
 class FinanceAccountsTab extends StatefulWidget {
+  static const Key scrollViewKey = ValueKey<String>(
+    'finance_accounts_scroll_view',
+  );
+
   final FinanceController controller;
   final VoidCallback? onOpenTransactions;
   final VoidCallback? onOpenMoreReconciliation;
@@ -52,8 +59,11 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
   static const String _pageStorageSelectionKey =
       'finance_accounts_selected_account_id';
 
+  final ScrollController _scrollCtrl = ScrollController();
   bool _showArchivedAccounts = false;
   bool _showLegacyArchive = false;
+  bool _showVoidedTransactions = false;
+  int _txDisplayLimit = 30;
   String? _localSelectedAccountId;
 
   @override
@@ -85,9 +95,18 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
     }
   }
 
+  @override
+  void dispose() {
+    _scrollCtrl.dispose();
+    super.dispose();
+  }
+
   void _handleSelectAccount(String accountId) {
     if (_localSelectedAccountId != accountId) {
-      setState(() => _localSelectedAccountId = accountId);
+      setState(() {
+        _localSelectedAccountId = accountId;
+        _txDisplayLimit = 30;
+      });
     }
     PageStorage.maybeOf(context)?.writeState(
       context,
@@ -123,7 +142,9 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
     final state = widget.controller.state;
     final semantic = context.daywellColors;
     final metrics = context.daywellMetrics;
-    final hairline = context.daywellHairline;
+    final brightness = Theme.of(context).brightness;
+    final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+    final disableAnimations = MediaQuery.disableAnimationsOf(context);
     final breakdown = state.availableToSpendBreakdown;
 
     final activeUserAccounts = state.activeEtbUserAccounts;
@@ -152,310 +173,520 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
         ),
     ];
 
+    FinanceAccountCarouselItem? resolvedSelectedItem;
+    if (carouselItems.isNotEmpty && resolvedSelectedId != null) {
+      for (final item in carouselItems) {
+        if (item.account.id == resolvedSelectedId) {
+          resolvedSelectedItem = item;
+          break;
+        }
+      }
+      resolvedSelectedItem ??= carouselItems.first;
+    }
+
+    final List<UnifiedTransactionViewModel>? allViewModels =
+        resolvedSelectedItem == null
+            ? null
+            : UnifiedTransactionPresenter.presentAll(
+                accounts: state.accounts,
+                entries: state.journalEntries,
+                postings: state.postings,
+                categories: state.categories,
+                parties: state.parties,
+                debts: state.debts,
+                allocations: state.settlementAllocations,
+                commitments: state.commitments,
+                commitmentSettlements: state.commitmentSettlements,
+                smsDrafts: state.smsDrafts,
+              );
+    final Map<String, List<PostingModel>>? postingsByEntry =
+        resolvedSelectedItem == null
+            ? null
+            : (() {
+                final map = <String, List<PostingModel>>{};
+                for (final p in state.postings) {
+                  map.putIfAbsent(p.entryId, () => []).add(p);
+                }
+                return map;
+              })();
+
+    final Widget balancesCard = _buildAccountBalancesCard(
+      context,
+      activeAccountCount: activeUserAccounts.length,
+      breakdown: breakdown,
+      creditCardAccounts: creditCardAccounts,
+    );
+    final Widget? discrepancyBanner = discrepancyCount > 0
+        ? DaywellStatusBanner.finance(
+            tone: DaywellStatusTone.warning,
+            title: '$discrepancyCount account(s) differ from latest SMS',
+            message:
+                'Tap an account to compare SMS details or add a missing entry.',
+            actionLabel: 'SMS Drafts',
+            onActionPressed: widget.onOpenSmsDrafts ??
+                () => FinanceSmsDraftsSheet.show(
+                      context,
+                      controller: widget.controller,
+                    ),
+          )
+        : null;
+    final Widget? secondaryArchiveSections = _buildSecondaryArchiveSections(
+      context,
+      archivedAccounts: archivedAccounts,
+      legacyNonEtbAccounts: legacyNonEtbAccounts,
+      legacyEntriesCount: legacyEntriesCount,
+      summaryById: summaryById,
+    );
+
+    final double hMargin = metrics.screenMarginHorizontal;
+
     return ColoredBox(
       color: semantic.groupedBackground,
-      child: ListView(
-        padding: EdgeInsets.all(metrics.screenMarginHorizontal),
-        children: [
-          DaywellCard(
-            color: semantic.groupedSecondaryBackground,
-            borderColor: semantic.separator,
-            borderWidth: hairline,
-            borderRadius: metrics.groupedSectionRadius,
-            elevation: metrics.elevationNone,
-            padding: EdgeInsets.all(metrics.spacingMd),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Wrap(
-                  spacing: metrics.spacingSm,
-                  runSpacing: metrics.spacingSm,
-                  alignment: WrapAlignment.spaceBetween,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
+      child: LayoutBuilder(
+        builder: (BuildContext context, BoxConstraints constraints) {
+          final double availableWidth = constraints.hasBoundedWidth
+              ? constraints.maxWidth
+              : MediaQuery.sizeOf(context).width;
+
+          if (activeUserAccounts.isEmpty) {
+            return CustomScrollView(
+              key: FinanceAccountsTab.scrollViewKey,
+              controller: _scrollCtrl,
+              slivers: [
+                SliverPadding(
+                  padding: EdgeInsets.all(hMargin),
+                  sliver: SliverToBoxAdapter(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Text(
-                          'Account Balances',
-                          style: DaywellTypography.title3(
-                            color: semantic.labelPrimary,
-                          ).copyWith(fontWeight: FontWeight.w700),
+                        balancesCard,
+                        if (discrepancyBanner != null) ...[
+                          SizedBox(height: metrics.spacingCompact),
+                          discrepancyBanner,
+                        ],
+                        SizedBox(height: metrics.spacingMd),
+                        DaywellEmptyState.finance(
+                          icon: DaywellIcons.wallet,
+                          message: 'No active accounts yet',
+                          subtitle: 'Add an ETB cash, bank, or savings account '
+                              'to start tracking balances.',
+                          actionLabel: 'Add Account',
+                          actionIcon: DaywellIcons.add,
+                          onActionPressed: () =>
+                              _openAccountEditorSheet(context),
                         ),
-                        SizedBox(height: metrics.spacingXxs),
-                        Text(
-                          '${activeUserAccounts.length} active ETB account(s)',
-                          style: DaywellTypography.footnote(
-                            color: semantic.labelSecondary,
-                          ),
-                        ),
+                        if (secondaryArchiveSections != null) ...[
+                          SizedBox(height: metrics.spacingMd),
+                          secondaryArchiveSections,
+                        ],
                       ],
                     ),
-                    Wrap(
-                      spacing: metrics.spacingXs,
-                      runSpacing: metrics.spacingXs,
-                      children: [
-                        if (widget.onOpenMoreReconciliation != null)
-                          DaywellButton.finance(
-                            key: const ValueKey<String>(
-                              'finance_accounts_balance_check_btn',
-                            ),
-                            label: 'Balance Check',
-                            leadingIcon: DaywellIcons.balanceScale,
-                            variant: DaywellFinanceButtonVariant.gray,
-                            size: DaywellFinanceButtonSize.medium,
-                            onPressed: widget.onOpenMoreReconciliation,
-                          ),
-                        DaywellButton.finance(
-                          label: '+ Add Account',
-                          variant: DaywellFinanceButtonVariant.filled,
-                          size: DaywellFinanceButtonSize.medium,
-                          onPressed: () => _openAccountEditorSheet(context),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-                SizedBox(height: metrics.spacingCompact),
-                Divider(
-                  height: hairline,
-                  thickness: hairline,
-                  color: semantic.separator,
-                ),
-                SizedBox(height: metrics.spacingCompact),
-                Wrap(
-                  spacing: metrics.spacingSm,
-                  runSpacing: metrics.spacingXs,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    Text(
-                      'Available to Spend',
-                      style: DaywellTypography.footnote(
-                        color: semantic.labelSecondary,
-                      ).copyWith(fontWeight: FontWeight.w600),
-                    ),
-                    const FinanceInfoButton(
-                      title: 'Available to Spend',
-                      message:
-                          'Calculated from liquid ETB accounts minus credit '
-                          'card obligations, due commitments, and virtual '
-                          'reserves. Protected Savings Vaults are excluded.',
-                    ),
-                    if (breakdown.availableToSpendCents < 0)
-                      const DaywellStatusBadge.finance(
-                        label: 'Shortfall',
-                        tone: DaywellStatusTone.error,
-                        icon: DaywellIcons.warning,
-                        compact: true,
-                      ),
-                  ],
-                ),
-                SizedBox(height: metrics.spacingXxs),
-                FinanceAmountText(
-                  text: FinanceUiFormatters.formatEtbCents(
-                    breakdown.availableToSpendCents,
                   ),
-                  tone: breakdown.availableToSpendCents < 0
+                ),
+              ],
+            );
+          }
+
+          final headerExtents = computeFinanceAccountHeaderExtents(
+            context: context,
+            availableWidth: availableWidth,
+            itemCount: carouselItems.length,
+          );
+
+          return CustomScrollView(
+            key: FinanceAccountsTab.scrollViewKey,
+            controller: _scrollCtrl,
+            slivers: [
+              SliverPersistentHeader(
+                pinned: true,
+                delegate: FinanceAccountHeaderSliverDelegate(
+                  items: carouselItems,
+                  selectedAccountId: resolvedSelectedId,
+                  expandedHeight: headerExtents.maxExtent,
+                  collapsedHeight: headerExtents.minExtent,
+                  cardHeight: headerExtents.cardHeight,
+                  availableWidth: availableWidth,
+                  textScale: textScale,
+                  brightness: brightness,
+                  disableAnimations: disableAnimations,
+                  onSelectedAccountChanged: _handleSelectAccount,
+                  onOpenDetails: (item) => _openAccountDetailSheet(
+                    context,
+                    item.account,
+                    item.summary,
+                  ),
+                  onEditAccount: (item) => _openAccountEditorSheet(
+                    context,
+                    existing: item.account,
+                  ),
+                  onReviseOpeningBalance: (item) =>
+                      _openOpeningBalanceRevisionSheet(
+                    context,
+                    item.account,
+                    summary: item.summary,
+                  ),
+                  onToggleArchiveAccount: (item) => _handleAccountCardAction(
+                    context,
+                    item.account,
+                    item.summary,
+                    item.isArchivedView
+                        ? FinanceAccountCardAction.unarchive
+                        : FinanceAccountCardAction.archive,
+                  ),
+                  onDeleteAccount: (item) => _handleAccountCardAction(
+                    context,
+                    item.account,
+                    item.summary,
+                    FinanceAccountCardAction.delete,
+                  ),
+                ),
+              ),
+              SliverPadding(
+                padding: EdgeInsets.fromLTRB(
+                  hMargin,
+                  metrics.spacingCompact,
+                  hMargin,
+                  0.0,
+                ),
+                sliver: SliverToBoxAdapter(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      balancesCard,
+                      if (discrepancyBanner != null) ...[
+                        SizedBox(height: metrics.spacingCompact),
+                        discrepancyBanner,
+                      ],
+                      if (resolvedSelectedItem != null) ...[
+                        SizedBox(height: metrics.spacingCompact),
+                        FinanceSelectedAccountActionsSection(
+                          item: resolvedSelectedItem,
+                          onOpenDetails: () => _openAccountDetailSheet(
+                            context,
+                            resolvedSelectedItem!.account,
+                            resolvedSelectedItem.summary,
+                          ),
+                          onEditAccount: () => _openAccountEditorSheet(
+                            context,
+                            existing: resolvedSelectedItem!.account,
+                          ),
+                          onReviseOpeningBalance: () =>
+                              _openOpeningBalanceRevisionSheet(
+                            context,
+                            resolvedSelectedItem!.account,
+                            summary: resolvedSelectedItem.summary,
+                          ),
+                          onOpenBalanceCheck: widget.onOpenMoreReconciliation,
+                        ),
+                      ],
+                      SizedBox(height: metrics.spacingMd),
+                    ],
+                  ),
+                ),
+              ),
+              if (resolvedSelectedItem != null)
+                SliverPadding(
+                  padding: EdgeInsets.symmetric(horizontal: hMargin),
+                  sliver: SliverToBoxAdapter(
+                    child: FinanceAccountTransactionHistory(
+                      controller: widget.controller,
+                      account: resolvedSelectedItem.account,
+                      showVoided: _showVoidedTransactions,
+                      onShowVoidedChanged: (bool value) =>
+                          setState(() => _showVoidedTransactions = value),
+                      displayLimit: _txDisplayLimit,
+                      onLoadMore: () =>
+                          setState(() => _txDisplayLimit += 25),
+                      onOpenSmsDrafts: widget.onOpenSmsDrafts,
+                      onInspectSmsDraft: widget.onInspectSmsDraft,
+                      onOpenPeopleBalances: widget.onOpenPeopleBalances,
+                      precomputedViewModels: allViewModels,
+                      postingsByEntry: postingsByEntry,
+                    ),
+                  ),
+                ),
+              if (secondaryArchiveSections != null)
+                SliverPadding(
+                  padding: EdgeInsets.fromLTRB(
+                    hMargin,
+                    metrics.spacingMd,
+                    hMargin,
+                    metrics.spacingXl,
+                  ),
+                  sliver: SliverToBoxAdapter(child: secondaryArchiveSections),
+                )
+              else
+                SliverToBoxAdapter(
+                  child: SizedBox(height: metrics.spacingXl),
+                ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildAccountBalancesCard(
+    BuildContext context, {
+    required int activeAccountCount,
+    required AvailableToSpendBreakdown breakdown,
+    required List<AccountModel> creditCardAccounts,
+  }) {
+    final semantic = context.daywellColors;
+    final metrics = context.daywellMetrics;
+    final hairline = context.daywellHairline;
+
+    return DaywellCard(
+      color: semantic.groupedSecondaryBackground,
+      borderColor: semantic.separator,
+      borderWidth: hairline,
+      borderRadius: metrics.groupedSectionRadius,
+      elevation: metrics.elevationNone,
+      padding: EdgeInsets.symmetric(
+        horizontal: metrics.spacingMd,
+        vertical: metrics.spacingCompact,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            spacing: metrics.spacingSm,
+            runSpacing: metrics.spacingSm,
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    'Account Balances',
+                    style: DaywellTypography.title3(
+                      color: semantic.labelPrimary,
+                    ).copyWith(fontWeight: FontWeight.w700),
+                  ),
+                  SizedBox(height: metrics.spacingXxs),
+                  Text(
+                    '$activeAccountCount active ETB account(s)',
+                    style: DaywellTypography.footnote(
+                      color: semantic.labelSecondary,
+                    ),
+                  ),
+                ],
+              ),
+              Wrap(
+                spacing: metrics.spacingXs,
+                runSpacing: metrics.spacingXs,
+                children: [
+                  if (widget.onOpenMoreReconciliation != null)
+                    DaywellButton.finance(
+                      key: const ValueKey<String>(
+                        'finance_accounts_balance_check_btn',
+                      ),
+                      label: 'Balance Check',
+                      leadingIcon: DaywellIcons.balanceScale,
+                      variant: DaywellFinanceButtonVariant.gray,
+                      size: DaywellFinanceButtonSize.small,
+                      onPressed: widget.onOpenMoreReconciliation,
+                    ),
+                  DaywellButton.finance(
+                    label: '+ Add Account',
+                    variant: DaywellFinanceButtonVariant.filled,
+                    size: DaywellFinanceButtonSize.small,
+                    onPressed: () => _openAccountEditorSheet(context),
+                  ),
+                ],
+              ),
+            ],
+          ),
+          SizedBox(height: metrics.spacingSm),
+          Divider(
+            height: hairline,
+            thickness: hairline,
+            color: semantic.separator,
+          ),
+          SizedBox(height: metrics.spacingSm),
+          Wrap(
+            spacing: metrics.spacingSm,
+            runSpacing: metrics.spacingXs,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text(
+                'Available to Spend',
+                style: DaywellTypography.footnote(
+                  color: semantic.labelSecondary,
+                ).copyWith(fontWeight: FontWeight.w600),
+              ),
+              const FinanceInfoButton(
+                title: 'Available to Spend',
+                message:
+                    'Calculated from liquid ETB accounts minus credit card '
+                    'obligations, due commitments, and virtual reserves. '
+                    'Protected Savings Vaults are excluded.',
+              ),
+              if (breakdown.availableToSpendCents < 0)
+                const DaywellStatusBadge.finance(
+                  label: 'Shortfall',
+                  tone: DaywellStatusTone.error,
+                  icon: DaywellIcons.warning,
+                  compact: true,
+                ),
+            ],
+          ),
+          SizedBox(height: metrics.spacingXxs),
+          FinanceAmountText(
+            text: FinanceUiFormatters.formatEtbCents(
+              breakdown.availableToSpendCents,
+            ),
+            tone: breakdown.availableToSpendCents < 0
+                ? FinanceAmountTone.expense
+                : FinanceAmountTone.income,
+            isProminent: true,
+            maxLines: 2,
+          ),
+          SizedBox(height: metrics.spacingSm),
+          Wrap(
+            spacing: metrics.spacingLg,
+            runSpacing: metrics.spacingSm,
+            children: [
+              FinanceStatCell(
+                label: 'Everyday Cash',
+                value: FinanceUiFormatters.formatEtbCents(
+                  breakdown.liquidCashCents,
+                ),
+                tone: FinanceAmountTone.income,
+              ),
+              FinanceStatCell(
+                label: 'Vaults',
+                value: FinanceUiFormatters.formatEtbCents(
+                  breakdown.vaultSavingsCents,
+                ),
+                supportingText: 'Protected · excluded',
+              ),
+              if (creditCardAccounts.isNotEmpty ||
+                  breakdown.shortTermCreditOwedCents > 0 ||
+                  breakdown.prepaidCardCreditCents > 0)
+                FinanceStatCell(
+                  label: breakdown.prepaidCardCreditCents > 0 &&
+                          breakdown.shortTermCreditOwedCents == 0
+                      ? 'Prepaid Card Credit'
+                      : 'Credit Cards Owed',
+                  value: breakdown.prepaidCardCreditCents > 0 &&
+                          breakdown.shortTermCreditOwedCents == 0
+                      ? FinanceUiFormatters.formatEtbCents(
+                          breakdown.prepaidCardCreditCents,
+                        )
+                      : FinanceUiFormatters.formatEtbCents(
+                          breakdown.shortTermCreditOwedCents,
+                        ),
+                  tone: breakdown.shortTermCreditOwedCents > 0
                       ? FinanceAmountTone.expense
                       : FinanceAmountTone.income,
-                  isProminent: true,
-                  maxLines: 2,
                 ),
-                SizedBox(height: metrics.spacingCompact),
-                Wrap(
-                  spacing: metrics.spacingLg,
-                  runSpacing: metrics.spacingSm,
-                  children: [
-                    FinanceStatCell(
-                      label: 'Everyday Cash',
-                      value: FinanceUiFormatters.formatEtbCents(
-                        breakdown.liquidCashCents,
-                      ),
-                      tone: FinanceAmountTone.income,
-                    ),
-                    FinanceStatCell(
-                      label: 'Vaults',
-                      value: FinanceUiFormatters.formatEtbCents(
-                        breakdown.vaultSavingsCents,
-                      ),
-                      supportingText: 'Protected · excluded',
-                    ),
-                    if (creditCardAccounts.isNotEmpty ||
-                        breakdown.shortTermCreditOwedCents > 0 ||
-                        breakdown.prepaidCardCreditCents > 0)
-                      FinanceStatCell(
-                        label: breakdown.prepaidCardCreditCents > 0 &&
-                                breakdown.shortTermCreditOwedCents == 0
-                            ? 'Prepaid Card Credit'
-                            : 'Credit Cards Owed',
-                        value: breakdown.prepaidCardCreditCents > 0 &&
-                                breakdown.shortTermCreditOwedCents == 0
-                            ? FinanceUiFormatters.formatEtbCents(
-                                breakdown.prepaidCardCreditCents,
-                              )
-                            : FinanceUiFormatters.formatEtbCents(
-                                breakdown.shortTermCreditOwedCents,
-                              ),
-                        tone: breakdown.shortTermCreditOwedCents > 0
-                            ? FinanceAmountTone.expense
-                            : FinanceAmountTone.income,
-                      ),
-                  ],
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget? _buildSecondaryArchiveSections(
+    BuildContext context, {
+    required List<AccountModel> archivedAccounts,
+    required List<AccountModel> legacyNonEtbAccounts,
+    required int legacyEntriesCount,
+    required Map<String, AccountReconciliationSummary> summaryById,
+  }) {
+    final bool hasArchived = archivedAccounts.isNotEmpty;
+    final bool hasLegacy =
+        legacyNonEtbAccounts.isNotEmpty || legacyEntriesCount > 0;
+    if (!hasArchived && !hasLegacy) return null;
+
+    final state = widget.controller.state;
+    final semantic = context.daywellColors;
+    final metrics = context.daywellMetrics;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (hasArchived) ...[
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: DaywellButton.finance(
+              label: _showArchivedAccounts
+                  ? 'Hide Archived (${archivedAccounts.length})'
+                  : 'Show Archived (${archivedAccounts.length})',
+              variant: DaywellFinanceButtonVariant.plain,
+              size: DaywellFinanceButtonSize.medium,
+              onPressed: () => setState(
+                () => _showArchivedAccounts = !_showArchivedAccounts,
+              ),
+            ),
+          ),
+          if (_showArchivedAccounts)
+            for (final acc in archivedAccounts) ...[
+              SizedBox(height: metrics.spacingSm),
+              FinanceAccountCard(
+                item: FinanceAccountCarouselItem(
+                  account: acc,
+                  balanceCents: state.getAccountBalanceCents(acc),
+                  summary: summaryById[acc.id],
+                  isArchivedView: true,
                 ),
+                isSelected: false,
+                onTap: () => _openAccountDetailSheet(
+                  context,
+                  acc,
+                  summaryById[acc.id],
+                ),
+                onActionSelected: (action) => _handleAccountCardAction(
+                  context,
+                  acc,
+                  summaryById[acc.id],
+                  action,
+                ),
+              ),
+            ],
+        ],
+        if (hasLegacy) ...[
+          if (hasArchived) SizedBox(height: metrics.spacingCompact),
+          FinanceCollapsibleCard(
+            title: 'Legacy Non-ETB Archive (Read-Only)',
+            subtitle: '${legacyNonEtbAccounts.length} account(s) · '
+                '$legacyEntriesCount entry(s) excluded from ETB',
+            leadingIcon: DaywellIcons.archive,
+            leadingIconColor: semantic.labelSecondary,
+            isExpanded: _showLegacyArchive,
+            onToggle: () =>
+                setState(() => _showLegacyArchive = !_showLegacyArchive),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final acc in legacyNonEtbAccounts) ...[
+                  _buildLegacyAccountRow(context, acc),
+                  SizedBox(height: metrics.spacingSm),
+                ],
+                if (legacyEntriesCount > 0 &&
+                    (widget.onOpenLegacyArchive != null ||
+                        widget.onOpenTransactions != null))
+                  Align(
+                    alignment: AlignmentDirectional.centerEnd,
+                    child: DaywellButton.finance(
+                      label: widget.onOpenLegacyArchive != null
+                          ? 'Open Legacy Archive'
+                          : 'View in Transactions',
+                      leadingIcon: DaywellIcons.archive,
+                      variant: DaywellFinanceButtonVariant.plain,
+                      size: DaywellFinanceButtonSize.medium,
+                      onPressed: widget.onOpenLegacyArchive ??
+                          widget.onOpenTransactions,
+                    ),
+                  ),
               ],
             ),
           ),
-          if (discrepancyCount > 0) ...[
-            SizedBox(height: metrics.spacingCompact),
-            DaywellStatusBanner.finance(
-              tone: DaywellStatusTone.warning,
-              title: '$discrepancyCount account(s) differ from latest SMS',
-              message:
-                  'Tap an account to compare SMS details or add a missing entry.',
-              actionLabel: 'SMS Drafts',
-              onActionPressed: widget.onOpenSmsDrafts ??
-                  () => FinanceSmsDraftsSheet.show(
-                        context,
-                        controller: widget.controller,
-                      ),
-            ),
-          ],
-          SizedBox(height: metrics.spacingMd),
-          if (activeUserAccounts.isEmpty)
-            DaywellEmptyState.finance(
-              icon: DaywellIcons.wallet,
-              message: 'No active accounts yet',
-              subtitle:
-                  'Add an ETB cash, bank, or savings account to start tracking balances.',
-              actionLabel: 'Add Account',
-              actionIcon: DaywellIcons.add,
-              onActionPressed: () => _openAccountEditorSheet(context),
-            )
-          else ...[
-            FinanceSectionBar(
-              title: 'Active Accounts',
-              subtitle: 'Swipe or use controls to inspect an account',
-              count: activeUserAccounts.length,
-            ),
-            SizedBox(height: metrics.spacingSm),
-            FinanceAccountCarousel(
-              items: carouselItems,
-              selectedAccountId: resolvedSelectedId,
-              onSelectedAccountChanged: _handleSelectAccount,
-              onOpenDetails: (item) => _openAccountDetailSheet(
-                context,
-                item.account,
-                item.summary,
-              ),
-              onEditAccount: (item) => _openAccountEditorSheet(
-                context,
-                existing: item.account,
-              ),
-              onReviseOpeningBalance: (item) =>
-                  _openOpeningBalanceRevisionSheet(
-                context,
-                item.account,
-                summary: item.summary,
-              ),
-              onToggleArchiveAccount: (item) => _handleAccountCardAction(
-                context,
-                item.account,
-                item.summary,
-                item.isArchivedView
-                    ? FinanceAccountCardAction.unarchive
-                    : FinanceAccountCardAction.archive,
-              ),
-              onDeleteAccount: (item) => _handleAccountCardAction(
-                context,
-                item.account,
-                item.summary,
-                FinanceAccountCardAction.delete,
-              ),
-              onOpenBalanceCheck: widget.onOpenMoreReconciliation,
-            ),
-            SizedBox(height: metrics.spacingMd),
-          ],
-          if (archivedAccounts.isNotEmpty) ...[
-            Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: DaywellButton.finance(
-                label: _showArchivedAccounts
-                    ? 'Hide Archived (${archivedAccounts.length})'
-                    : 'Show Archived (${archivedAccounts.length})',
-                variant: DaywellFinanceButtonVariant.plain,
-                size: DaywellFinanceButtonSize.medium,
-                onPressed: () => setState(
-                  () => _showArchivedAccounts = !_showArchivedAccounts,
-                ),
-              ),
-            ),
-            if (_showArchivedAccounts)
-              for (final acc in archivedAccounts) ...[
-                SizedBox(height: metrics.spacingSm),
-                FinanceAccountCard(
-                  item: FinanceAccountCarouselItem(
-                    account: acc,
-                    balanceCents: state.getAccountBalanceCents(acc),
-                    summary: summaryById[acc.id],
-                    isArchivedView: true,
-                  ),
-                  isSelected: false,
-                  onTap: () => _openAccountDetailSheet(
-                    context,
-                    acc,
-                    summaryById[acc.id],
-                  ),
-                  onActionSelected: (action) => _handleAccountCardAction(
-                    context,
-                    acc,
-                    summaryById[acc.id],
-                    action,
-                  ),
-                ),
-              ],
-          ],
-          if (legacyNonEtbAccounts.isNotEmpty || legacyEntriesCount > 0) ...[
-            SizedBox(height: metrics.spacingCompact),
-            FinanceCollapsibleCard(
-              title: 'Legacy Non-ETB Archive (Read-Only)',
-              subtitle:
-                  '${legacyNonEtbAccounts.length} account(s) · $legacyEntriesCount entry(s) excluded from ETB',
-              leadingIcon: DaywellIcons.archive,
-              leadingIconColor: semantic.labelSecondary,
-              isExpanded: _showLegacyArchive,
-              onToggle: () =>
-                  setState(() => _showLegacyArchive = !_showLegacyArchive),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  for (final acc in legacyNonEtbAccounts) ...[
-                    _buildLegacyAccountRow(context, acc),
-                    SizedBox(height: metrics.spacingSm),
-                  ],
-                  if (legacyEntriesCount > 0 &&
-                      (widget.onOpenLegacyArchive != null ||
-                          widget.onOpenTransactions != null))
-                    Align(
-                      alignment: AlignmentDirectional.centerEnd,
-                      child: DaywellButton.finance(
-                        label: widget.onOpenLegacyArchive != null
-                            ? 'Open Legacy Archive'
-                            : 'View in Transactions',
-                        leadingIcon: DaywellIcons.archive,
-                        variant: DaywellFinanceButtonVariant.plain,
-                        size: DaywellFinanceButtonSize.medium,
-                        onPressed: widget.onOpenLegacyArchive ??
-                            widget.onOpenTransactions,
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ],
-          SizedBox(height: metrics.spacingLg),
         ],
-      ),
+      ],
     );
   }
 

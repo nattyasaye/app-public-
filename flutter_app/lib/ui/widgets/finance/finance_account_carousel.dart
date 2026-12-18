@@ -10,7 +10,7 @@ import '../../screens/finance/finance_formatters.dart';
 import '../shared_ui_widgets.dart';
 import 'finance_shared_widgets.dart';
 
-/// Menu actions supported on an individual Finance account card.
+/// Menu actions supported on an individual Finance account card or sticky bar.
 enum FinanceAccountCardAction {
   details,
   edit,
@@ -20,8 +20,8 @@ enum FinanceAccountCardAction {
   delete,
 }
 
-/// Immutable display bundle for an account card in [FinanceAccountCarousel] or
-/// archived-account lists.
+/// Immutable display bundle for an account card in [FinanceAccountCarousel],
+/// [FinanceAccountStickySummaryBar], or archived-account lists.
 @immutable
 class FinanceAccountCarouselItem {
   final AccountModel account;
@@ -35,6 +35,160 @@ class FinanceAccountCarouselItem {
     this.summary,
     this.isArchivedView = false,
   });
+}
+
+/// Computed scroll extents for the Stage 4.5b collapsible Finance account
+/// header based on viewport width, item count, and active text scaling.
+@immutable
+class FinanceAccountHeaderExtents {
+  final double minExtent;
+  final double maxExtent;
+  final double cardHeight;
+
+  const FinanceAccountHeaderExtents({
+    required this.minExtent,
+    required this.maxExtent,
+    required this.cardHeight,
+  });
+}
+
+/// Computes bounded expanded and collapsed header extents for
+/// [FinanceAccountHeaderSliverDelegate].
+FinanceAccountHeaderExtents computeFinanceAccountHeaderExtents({
+  required BuildContext context,
+  required double availableWidth,
+  required int itemCount,
+}) {
+  final metrics = context.daywellMetrics;
+  final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+  final bool hasMultiple = itemCount > 1;
+  final bool compactSticky = availableWidth < 360.0 || textScale >= 1.45;
+  final double scaledCollapsedExtra =
+      (textScale - 1.0).clamp(0.0, 1.5) * (compactSticky ? 46.0 : 28.0);
+  final double minExtent =
+      (compactSticky ? 116.0 : 76.0) + scaledCollapsedExtra;
+
+  final bool isNarrowScaled = availableWidth < 340.0 && textScale >= 1.5;
+  final double cardScaleFactor = isNarrowScaled ? 210.0 : 170.0;
+  final double extraCardScaled =
+      (textScale - 1.0).clamp(0.0, 1.5) * cardScaleFactor;
+  final double cardHeight = math.max(188.0, 188.0 + extraCardScaled);
+
+  final bool stackSwitch = availableWidth < 348.0 || textScale >= 1.5;
+  final double stripHeight = !hasMultiple
+      ? 0.0
+      : (stackSwitch ? 114.0 : 56.0) +
+          (textScale - 1.0).clamp(0.0, 1.5) * 48.0;
+  final double stripGap = hasMultiple ? metrics.spacingXs : 0.0;
+  final double rawMaxExtent = metrics.spacingXs +
+      cardHeight +
+      stripGap +
+      stripHeight +
+      metrics.spacingXs;
+  final double maxExtent = math.max(minExtent + 48.0, rawMaxExtent);
+
+  return FinanceAccountHeaderExtents(
+    minExtent: minExtent,
+    maxExtent: maxExtent,
+    cardHeight: cardHeight,
+  );
+}
+
+/// Shared Finance account-switcher sheet powered by [showDaywellOptionPicker].
+Future<String?> showFinanceAccountSwitchPicker(
+  BuildContext context, {
+  required List<FinanceAccountCarouselItem> items,
+  required String? selectedAccountId,
+}) async {
+  if (items.isEmpty) return null;
+  final semantic = context.daywellColors;
+  final options = <DaywellOptionItem<String>>[
+    for (final item in items)
+      DaywellOptionItem<String>(
+        value: item.account.id,
+        title: item.account.name,
+        subtitle: _buildAccountPickerSubtitle(item),
+        trailingText: item.account.type == AccountType.liability
+            ? 'Owed: ${FinanceUiFormatters.formatEtbCents(item.balanceCents)}'
+            : FinanceUiFormatters.formatEtbCents(item.balanceCents),
+        leadingIcon: FinanceUiFormatters.accountSubTypeIcon(
+          item.account.subType,
+        ),
+        leadingIconColor: _resolveAccountAccentColor(
+          semantic,
+          item.account,
+          item.balanceCents,
+        ),
+      ),
+  ];
+
+  return showDaywellOptionPicker<String>(
+    context: context,
+    title: 'Switch Account',
+    subtitle: 'Jump directly to any active ETB account.',
+    options: options,
+    selectedValue: selectedAccountId ?? items.first.account.id,
+    enableSearch: items.length > 6,
+    searchHintText: 'Search accounts...',
+    useFinanceTheme: true,
+  );
+}
+
+String _buildAccountPickerSubtitle(FinanceAccountCarouselItem item) {
+  final typeLabel = FinanceUiFormatters.accountSubTypeLabel(
+    item.account.subType,
+  );
+  final parts = <String>[typeLabel];
+  if (item.account.subType.isSavingsVault) {
+    parts.add('Protected vault');
+  } else if (item.account.subType.isCreditCard && item.balanceCents < 0) {
+    parts.add('Prepaid credit');
+  }
+  if (item.summary?.isDiscrepancy == true) {
+    parts.add('SMS differs');
+  } else if ((item.summary?.pendingDraftCountForAccount ?? 0) > 0) {
+    parts.add('${item.summary!.pendingDraftCountForAccount} SMS pending');
+  }
+  return parts.join(' · ');
+}
+
+/// Shared context actions for an individual [FinanceAccountCarouselItem].
+List<DaywellMenuAction<FinanceAccountCardAction>>
+    buildFinanceAccountMenuActions(
+  FinanceAccountCarouselItem item,
+) {
+  return <DaywellMenuAction<FinanceAccountCardAction>>[
+    const DaywellMenuAction<FinanceAccountCardAction>(
+      value: FinanceAccountCardAction.details,
+      label: 'View Details & Balance Check',
+      icon: DaywellIcons.info,
+    ),
+    if (!item.isArchivedView) ...[
+      const DaywellMenuAction<FinanceAccountCardAction>(
+        value: FinanceAccountCardAction.edit,
+        label: 'Edit / Starting Balance',
+        icon: DaywellIcons.edit,
+      ),
+      const DaywellMenuAction<FinanceAccountCardAction>(
+        value: FinanceAccountCardAction.reviseOpeningBalance,
+        label: 'Adjust Starting Balance',
+        icon: DaywellIcons.balanceScale,
+      ),
+    ],
+    DaywellMenuAction<FinanceAccountCardAction>(
+      value: item.isArchivedView
+          ? FinanceAccountCardAction.unarchive
+          : FinanceAccountCardAction.archive,
+      label: item.isArchivedView ? 'Restore' : 'Archive',
+      icon: item.isArchivedView ? DaywellIcons.unarchive : DaywellIcons.archive,
+    ),
+    const DaywellMenuAction<FinanceAccountCardAction>(
+      value: FinanceAccountCardAction.delete,
+      label: 'Delete',
+      icon: DaywellIcons.delete,
+      isDestructive: true,
+    ),
+  ];
 }
 
 /// Horizontally navigable Finance account carousel built strictly on Flutter's
@@ -69,6 +223,9 @@ class FinanceAccountCarousel extends StatefulWidget {
   final ValueChanged<FinanceAccountCarouselItem> onToggleArchiveAccount;
   final ValueChanged<FinanceAccountCarouselItem> onDeleteAccount;
   final VoidCallback? onOpenBalanceCheck;
+  final bool includeSelectedActionsSection;
+  final double? fixedCardHeight;
+  final EdgeInsetsGeometry? edgeHorizontalPadding;
 
   const FinanceAccountCarousel({
     super.key,
@@ -81,6 +238,9 @@ class FinanceAccountCarousel extends StatefulWidget {
     required this.onToggleArchiveAccount,
     required this.onDeleteAccount,
     this.onOpenBalanceCheck,
+    this.includeSelectedActionsSection = true,
+    this.fixedCardHeight,
+    this.edgeHorizontalPadding,
   });
 
   @override
@@ -281,56 +441,18 @@ class _FinanceAccountCarouselState extends State<FinanceAccountCarousel> {
     BuildContext context,
     int selectedIndex,
   ) async {
-    final semantic = context.daywellColors;
-    final options = <DaywellOptionItem<String>>[
-      for (final item in widget.items)
-        DaywellOptionItem<String>(
-          value: item.account.id,
-          title: item.account.name,
-          subtitle: _buildPickerSubtitle(item),
-          trailingText: item.account.type == AccountType.liability
-              ? 'Owed: ${FinanceUiFormatters.formatEtbCents(item.balanceCents)}'
-              : FinanceUiFormatters.formatEtbCents(item.balanceCents),
-          leadingIcon: FinanceUiFormatters.accountSubTypeIcon(
-            item.account.subType,
-          ),
-          leadingIconColor: _resolveAccountAccentColor(semantic, item.account),
-        ),
-    ];
-
-    final pickedId = await showDaywellOptionPicker<String>(
-      context: context,
-      title: 'Switch Account',
-      subtitle: 'Jump directly to any active ETB account.',
-      options: options,
-      selectedValue: widget.items[selectedIndex].account.id,
-      enableSearch: widget.items.length > 6,
-      searchHintText: 'Search accounts...',
-      useFinanceTheme: true,
+    final pickedId = await showFinanceAccountSwitchPicker(
+      context,
+      items: widget.items,
+      selectedAccountId: widget.items[selectedIndex].account.id,
     );
     if (pickedId == null || !mounted) return;
-    final targetIdx =
-        widget.items.indexWhere((item) => item.account.id == pickedId);
+    final targetIdx = widget.items.indexWhere(
+      (item) => item.account.id == pickedId,
+    );
     if (targetIdx >= 0) {
       _selectIndex(targetIdx);
     }
-  }
-
-  String _buildPickerSubtitle(FinanceAccountCarouselItem item) {
-    final typeLabel =
-        FinanceUiFormatters.accountSubTypeLabel(item.account.subType);
-    final parts = <String>[typeLabel];
-    if (item.account.subType.isSavingsVault) {
-      parts.add('Protected vault');
-    } else if (item.account.subType.isCreditCard && item.balanceCents < 0) {
-      parts.add('Prepaid credit');
-    }
-    if (item.summary?.isDiscrepancy == true) {
-      parts.add('SMS differs');
-    } else if ((item.summary?.pendingDraftCountForAccount ?? 0) > 0) {
-      parts.add('${item.summary!.pendingDraftCountForAccount} SMS pending');
-    }
-    return parts.join(' · ');
   }
 
   void _handleCardAction(
@@ -357,12 +479,13 @@ class _FinanceAccountCarouselState extends State<FinanceAccountCarousel> {
     if (widget.items.isEmpty) {
       return const SizedBox.shrink();
     }
-    final semantic = context.daywellColors;
     final metrics = context.daywellMetrics;
     final textScale = MediaQuery.textScalerOf(context).scale(1.0);
     final selectedIndex = _resolvedIndex;
     final selectedItem = widget.items[selectedIndex];
     final hasMultiple = widget.items.length > 1;
+    final EdgeInsetsGeometry outerPadding =
+        widget.edgeHorizontalPadding ?? EdgeInsets.zero;
 
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
@@ -373,17 +496,19 @@ class _FinanceAccountCarouselState extends State<FinanceAccountCarousel> {
           availableWidth,
           widget.items.length,
         );
+        final bool isNarrowScaled = availableWidth < 340.0 && textScale >= 1.5;
+        final double scaleFactor = isNarrowScaled ? 210.0 : 170.0;
+        final double extraScaled =
+            (textScale - 1.0).clamp(0.0, 1.5) * scaleFactor;
+        final double cardHeight =
+            widget.fixedCardHeight ?? math.max(188.0, 188.0 + extraScaled);
         final pageController = _ensurePageController(
           viewportFraction,
           selectedIndex,
         );
-        final bool isNarrowScaled = availableWidth < 340.0 && textScale >= 1.5;
-        final double scaleFactor = isNarrowScaled ? 250.0 : 210.0;
-        final double extraScaled =
-            (textScale - 1.0).clamp(0.0, 1.5) * scaleFactor;
-        final double cardHeight = math.max(252.0, 252.0 + extraScaled);
 
         return Column(
+          mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             SizedBox(
@@ -414,15 +539,9 @@ class _FinanceAccountCarouselState extends State<FinanceAccountCarousel> {
                 itemBuilder: (BuildContext context, int index) {
                   final item = widget.items[index];
                   final isSelected = index == selectedIndex;
-                  final horizontalGap = hasMultiple
-                      ? (index == 0
-                          ? EdgeInsets.only(right: metrics.spacingSm)
-                          : index == widget.items.length - 1
-                              ? EdgeInsets.only(left: metrics.spacingSm)
-                              : EdgeInsets.symmetric(
-                                  horizontal: metrics.spacingXs,
-                                ))
-                      : EdgeInsets.zero;
+                  final EdgeInsetsGeometry horizontalGap = hasMultiple
+                      ? EdgeInsets.symmetric(horizontal: metrics.spacingXs)
+                      : outerPadding;
 
                   return Padding(
                     padding: horizontalGap,
@@ -451,68 +570,120 @@ class _FinanceAccountCarouselState extends State<FinanceAccountCarousel> {
               ),
             ),
             if (hasMultiple) ...[
-              SizedBox(height: metrics.spacingSm),
-              _CarouselNavigationStrip(
-                selectedIndex: selectedIndex,
-                totalCount: widget.items.length,
-                selectedAccountName: selectedItem.account.name,
-                onPrevious: selectedIndex > 0
-                    ? () => _selectIndex(selectedIndex - 1)
-                    : null,
-                onNext: selectedIndex < widget.items.length - 1
-                    ? () => _selectIndex(selectedIndex + 1)
-                    : null,
-                onOpenPicker: () => _openAccountPicker(context, selectedIndex),
+              SizedBox(height: metrics.spacingXs),
+              Padding(
+                padding: outerPadding,
+                child: _CarouselNavigationStrip(
+                  selectedIndex: selectedIndex,
+                  totalCount: widget.items.length,
+                  selectedAccountName: selectedItem.account.name,
+                  onPrevious: selectedIndex > 0
+                      ? () => _selectIndex(selectedIndex - 1)
+                      : null,
+                  onNext: selectedIndex < widget.items.length - 1
+                      ? () => _selectIndex(selectedIndex + 1)
+                      : null,
+                  onOpenPicker: () =>
+                      _openAccountPicker(context, selectedIndex),
+                ),
               ),
             ],
-            SizedBox(height: metrics.spacingCompact),
-            DaywellGroupedSection(
-              title: 'Selected Account · ${selectedItem.account.name}',
-              subtitle: _selectedAccountRoleSubtitle(selectedItem),
-              separatorIndent: DaywellGroupedSection.leadingIconSeparatorIndent(
-                context,
+            if (widget.includeSelectedActionsSection) ...[
+              SizedBox(height: metrics.spacingCompact),
+              Padding(
+                padding: outerPadding,
+                child: FinanceSelectedAccountActionsSection(
+                  item: selectedItem,
+                  onOpenDetails: () => widget.onOpenDetails(selectedItem),
+                  onEditAccount: () => widget.onEditAccount(selectedItem),
+                  onReviseOpeningBalance: () =>
+                      widget.onReviseOpeningBalance(selectedItem),
+                  onOpenBalanceCheck: widget.onOpenBalanceCheck,
+                ),
               ),
-              children: [
-                DaywellListRow(
-                  leadingIcon: DaywellIcons.info,
-                  leadingIconColor: semantic.tint,
-                  title: 'View Details & Balance Check',
-                  subtitle: _buildDetailsRowSubtitle(selectedItem),
-                  showChevron: true,
-                  onTap: () => widget.onOpenDetails(selectedItem),
-                ),
-                DaywellListRow(
-                  leadingIcon: DaywellIcons.edit,
-                  leadingIconColor: semantic.labelSecondary,
-                  title: 'Edit / Starting Balance',
-                  subtitle:
-                      'Rename account, adjust kind, or review opening date',
-                  showChevron: true,
-                  onTap: () => widget.onEditAccount(selectedItem),
-                ),
-                DaywellListRow(
-                  leadingIcon: DaywellIcons.balanceScale,
-                  leadingIconColor: semantic.labelSecondary,
-                  title: 'Adjust Starting Balance',
-                  subtitle: 'Post an auditable starting balance revision',
-                  showChevron: true,
-                  onTap: () => widget.onReviseOpeningBalance(selectedItem),
-                ),
-                if (widget.onOpenBalanceCheck != null)
-                  DaywellListRow(
-                    leadingIcon: DaywellIcons.smsApproved,
-                    leadingIconColor: semantic.tint,
-                    title: 'Open Balance Check Workspace',
-                    subtitle: 'Compare recorded ledger vs latest SMS across '
-                        'accounts',
-                    showChevron: true,
-                    onTap: widget.onOpenBalanceCheck,
-                  ),
-              ],
-            ),
+            ],
           ],
         );
       },
+    );
+  }
+}
+
+/// Selected account quick-action section kept directly below the account header
+/// (or inside standalone [FinanceAccountCarousel]).
+class FinanceSelectedAccountActionsSection extends StatelessWidget {
+  final FinanceAccountCarouselItem item;
+  final VoidCallback onOpenDetails;
+  final VoidCallback onEditAccount;
+  final VoidCallback onReviseOpeningBalance;
+  final VoidCallback? onOpenBalanceCheck;
+
+  const FinanceSelectedAccountActionsSection({
+    super.key,
+    required this.item,
+    required this.onOpenDetails,
+    required this.onEditAccount,
+    required this.onReviseOpeningBalance,
+    this.onOpenBalanceCheck,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final semantic = context.daywellColors;
+    final metrics = context.daywellMetrics;
+    final EdgeInsetsGeometry rowPadding = EdgeInsets.symmetric(
+      horizontal: metrics.spacingMd,
+      vertical: metrics.spacingXs,
+    );
+    return DaywellGroupedSection(
+      title: 'Selected Account · ${item.account.name}',
+      subtitle: _selectedAccountRoleSubtitle(item),
+      separatorIndent: DaywellGroupedSection.leadingIconSeparatorIndent(
+        context,
+      ),
+      children: [
+        DaywellListRow(
+          leadingIcon: DaywellIcons.info,
+          leadingIconColor: semantic.tint,
+          title: 'View Details & Balance Check',
+          subtitle: _buildDetailsRowSubtitle(item),
+          contentPadding: rowPadding,
+          minHeight: metrics.minTouchTarget,
+          showChevron: true,
+          onTap: onOpenDetails,
+        ),
+        DaywellListRow(
+          leadingIcon: DaywellIcons.edit,
+          leadingIconColor: semantic.labelSecondary,
+          title: 'Edit / Starting Balance',
+          subtitle: 'Rename account, adjust kind, or review opening date',
+          contentPadding: rowPadding,
+          minHeight: metrics.minTouchTarget,
+          showChevron: true,
+          onTap: onEditAccount,
+        ),
+        DaywellListRow(
+          leadingIcon: DaywellIcons.balanceScale,
+          leadingIconColor: semantic.labelSecondary,
+          title: 'Adjust Starting Balance',
+          subtitle: 'Post an auditable starting balance revision',
+          contentPadding: rowPadding,
+          minHeight: metrics.minTouchTarget,
+          showChevron: true,
+          onTap: onReviseOpeningBalance,
+        ),
+        if (onOpenBalanceCheck != null)
+          DaywellListRow(
+            leadingIcon: DaywellIcons.smsApproved,
+            leadingIconColor: semantic.tint,
+            title: 'Open Balance Check Workspace',
+            subtitle: 'Compare recorded ledger vs latest SMS across accounts',
+            contentPadding: rowPadding,
+            minHeight: metrics.minTouchTarget,
+            showChevron: true,
+            onTap: onOpenBalanceCheck,
+          ),
+      ],
     );
   }
 
@@ -522,7 +693,8 @@ class _FinanceAccountCarouselState extends State<FinanceAccountCarousel> {
     }
     if (item.account.subType.isCreditCard) {
       if (item.balanceCents < 0) {
-        return 'Credit Card with Prepaid Credit · Included in Available to Spend';
+        return 'Credit Card with Prepaid Credit · '
+            'Included in Available to Spend';
       }
       return 'Short-Term Credit Liability · Reduces Available to Spend';
     }
@@ -549,6 +721,447 @@ class _FinanceAccountCarouselState extends State<FinanceAccountCarousel> {
       return 'Latest SMS matches recorded balance';
     }
     return 'Recent activity and SMS balance comparison';
+  }
+}
+
+/// Compact pinned sticky account summary shown when vertically scrolling the
+/// Accounts workspace past the expanded Daywell account card.
+class FinanceAccountStickySummaryBar extends StatelessWidget {
+  static const Key barKey = ValueKey<String>('finance_account_sticky_bar');
+  static const Key switchButtonKey = ValueKey<String>(
+    'finance_account_sticky_switch_btn',
+  );
+  static const Key actionsButtonKey = ValueKey<String>(
+    'finance_account_sticky_actions_btn',
+  );
+
+  final FinanceAccountCarouselItem item;
+  final int selectedIndex;
+  final int totalCount;
+  final VoidCallback onTapSummary;
+  final VoidCallback? onPreviousAccount;
+  final VoidCallback? onNextAccount;
+  final VoidCallback? onOpenPicker;
+  final ValueChanged<FinanceAccountCardAction> onActionSelected;
+
+  const FinanceAccountStickySummaryBar({
+    super.key,
+    required this.item,
+    required this.selectedIndex,
+    required this.totalCount,
+    required this.onTapSummary,
+    this.onPreviousAccount,
+    this.onNextAccount,
+    this.onOpenPicker,
+    required this.onActionSelected,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final semantic = context.daywellColors;
+    final metrics = context.daywellMetrics;
+    final hairline = context.daywellHairline;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final account = item.account;
+    final isLiability = account.type == AccountType.liability;
+    final formattedBal = FinanceUiFormatters.formatEtbCents(item.balanceCents);
+    final displayBalance = isLiability ? 'Owed: $formattedBal' : formattedBal;
+    final accentColor = _resolveAccountAccentColor(
+      semantic,
+      account,
+      item.balanceCents,
+    );
+    final balanceTone = _resolveAccountBalanceTone(account, item.balanceCents);
+    final Color backgroundColor = Color.alphaBlend(
+      accentColor.withValues(alpha: isDark ? 0.14 : 0.05),
+      semantic.groupedSecondaryBackground,
+    );
+
+    final subtitleParts = <String>[
+      FinanceUiFormatters.accountSubTypeLabel(account.subType),
+      if (totalCount > 1) '${selectedIndex + 1} of $totalCount',
+      if (account.subType.isSavingsVault) 'Protected',
+      if (item.summary?.isDiscrepancy == true) 'SMS differs',
+    ];
+    final subtitleText = subtitleParts.join(' · ');
+
+    final Widget summaryTrigger = Semantics(
+      button: true,
+      label: '${account.name}, $subtitleText, balance $displayBalance. '
+          'Double tap to view account details',
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(metrics.smallRadius),
+          onTap: onTapSummary,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: metrics.minTouchTarget),
+            child: Padding(
+              padding: EdgeInsets.symmetric(vertical: metrics.spacingXxs),
+              child: Row(
+                children: [
+                  Container(
+                    width: 34.0,
+                    height: 34.0,
+                    decoration: BoxDecoration(
+                      color: accentColor.withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(metrics.smallRadius),
+                    ),
+                    alignment: Alignment.center,
+                    child: Icon(
+                      FinanceUiFormatters.accountSubTypeIcon(account.subType),
+                      size: DaywellIconSize.compact,
+                      color: accentColor,
+                    ),
+                  ),
+                  SizedBox(width: metrics.spacingSm),
+                  Expanded(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          account.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: DaywellTypography.headline(
+                            color: semantic.labelPrimary,
+                          ),
+                        ),
+                        SizedBox(height: metrics.spacingXxs),
+                        Text(
+                          subtitleText,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: DaywellTypography.caption1(
+                            color: semantic.labelSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    final Widget actionsMenu =
+        DaywellContextMenuButton<FinanceAccountCardAction>.finance(
+      key: FinanceAccountStickySummaryBar.actionsButtonKey,
+      tooltip: 'Selected account actions',
+      semanticLabel: 'Actions for ${account.name}',
+      actions: buildFinanceAccountMenuActions(item),
+      onSelected: onActionSelected,
+    );
+
+    final Widget amountReadout = FinanceAmountText(
+      text: displayBalance,
+      tone: balanceTone,
+      style: DaywellTypography.subhead().copyWith(fontWeight: FontWeight.w700),
+      maxLines: 1,
+      textAlign: TextAlign.end,
+    );
+
+    final Widget? switchButton = (totalCount > 1 && onOpenPicker != null)
+        ? DaywellButton.finance(
+            key: FinanceAccountStickySummaryBar.switchButtonKey,
+            label: 'Switch',
+            leadingIcon: DaywellIcons.sortOrder,
+            variant: DaywellFinanceButtonVariant.tinted,
+            size: DaywellFinanceButtonSize.small,
+            semanticLabel: 'Switch selected account',
+            onPressed: onOpenPicker,
+          )
+        : null;
+
+    return GestureDetector(
+      key: FinanceAccountStickySummaryBar.barKey,
+      behavior: HitTestBehavior.translucent,
+      onHorizontalDragEnd: totalCount > 1
+          ? (DragEndDetails details) {
+              final velocity = details.primaryVelocity ?? 0.0;
+              if (velocity < -180.0 && onNextAccount != null) {
+                onNextAccount!();
+              } else if (velocity > 180.0 && onPreviousAccount != null) {
+                onPreviousAccount!();
+              }
+            }
+          : null,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: backgroundColor,
+          border: Border(
+            bottom: BorderSide(color: semantic.separator, width: hairline),
+          ),
+        ),
+        child: SingleChildScrollView(
+          primary: false,
+          physics: const NeverScrollableScrollPhysics(),
+          child: Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: metrics.screenMarginHorizontal,
+              vertical: metrics.spacingXs,
+            ),
+            child: LayoutBuilder(
+              builder: (BuildContext context, BoxConstraints constraints) {
+                final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+                final bool compactStacked =
+                    constraints.maxWidth < 360.0 || textScale >= 1.45;
+                if (compactStacked) {
+                  return Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(child: summaryTrigger),
+                          actionsMenu,
+                        ],
+                      ),
+                      SizedBox(height: metrics.spacingXxs),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Align(
+                              alignment: AlignmentDirectional.centerStart,
+                              child: amountReadout,
+                            ),
+                          ),
+                          if (switchButton != null) ...[
+                            SizedBox(width: metrics.spacingSm),
+                            switchButton,
+                          ],
+                        ],
+                      ),
+                    ],
+                  );
+                }
+
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    Expanded(child: summaryTrigger),
+                    SizedBox(width: metrics.spacingSm),
+                    amountReadout,
+                    if (switchButton != null) ...[
+                      SizedBox(width: metrics.spacingSm),
+                      switchButton,
+                    ],
+                    actionsMenu,
+                  ],
+                );
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Pinned [SliverPersistentHeaderDelegate] coordinating vertical collapse
+/// between the expanded [FinanceAccountCarousel] deck and the compact
+/// [FinanceAccountStickySummaryBar].
+class FinanceAccountHeaderSliverDelegate
+    extends SliverPersistentHeaderDelegate {
+  final List<FinanceAccountCarouselItem> items;
+  final String? selectedAccountId;
+  final double expandedHeight;
+  final double collapsedHeight;
+  final double cardHeight;
+  final double availableWidth;
+  final double textScale;
+  final Brightness brightness;
+  final bool disableAnimations;
+  final ValueChanged<String> onSelectedAccountChanged;
+  final ValueChanged<FinanceAccountCarouselItem> onOpenDetails;
+  final ValueChanged<FinanceAccountCarouselItem> onEditAccount;
+  final ValueChanged<FinanceAccountCarouselItem> onReviseOpeningBalance;
+  final ValueChanged<FinanceAccountCarouselItem> onToggleArchiveAccount;
+  final ValueChanged<FinanceAccountCarouselItem> onDeleteAccount;
+
+  FinanceAccountHeaderSliverDelegate({
+    required this.items,
+    required this.selectedAccountId,
+    required this.expandedHeight,
+    required this.collapsedHeight,
+    required this.cardHeight,
+    required this.availableWidth,
+    required this.textScale,
+    required this.brightness,
+    required this.disableAnimations,
+    required this.onSelectedAccountChanged,
+    required this.onOpenDetails,
+    required this.onEditAccount,
+    required this.onReviseOpeningBalance,
+    required this.onToggleArchiveAccount,
+    required this.onDeleteAccount,
+  });
+
+  @override
+  double get minExtent => collapsedHeight;
+
+  @override
+  double get maxExtent => math.max(collapsedHeight, expandedHeight);
+
+  int get _resolvedIndex {
+    if (items.isEmpty) return 0;
+    if (selectedAccountId != null) {
+      final idx = items.indexWhere((i) => i.account.id == selectedAccountId);
+      if (idx >= 0) return idx;
+    }
+    return 0;
+  }
+
+  @override
+  Widget build(
+    BuildContext context,
+    double shrinkOffset,
+    bool overlapsContent,
+  ) {
+    final semantic = context.daywellColors;
+    final metrics = context.daywellMetrics;
+    final double resolvedMax = maxExtent;
+    final double resolvedMin = minExtent;
+    final double currentExtent =
+        (resolvedMax - shrinkOffset).clamp(resolvedMin, resolvedMax);
+    final double collapseRange = math.max(1.0, resolvedMax - resolvedMin);
+    final double t = (shrinkOffset / collapseRange).clamp(0.0, 1.0);
+    final bool showSticky = t >= 0.72;
+    final double expandedOpacity =
+        t <= 0.48 ? 1.0 : (1.0 - ((t - 0.48) / 0.28).clamp(0.0, 1.0));
+    final double stickyOpacity = ((t - 0.66) / 0.24).clamp(0.0, 1.0);
+
+    final selectedIndex = _resolvedIndex;
+    final selectedItem = items[selectedIndex];
+
+    final Widget expandedCarousel = Padding(
+      padding: EdgeInsets.symmetric(vertical: metrics.spacingXs),
+      child: FinanceAccountCarousel(
+        items: items,
+        selectedAccountId: selectedItem.account.id,
+        includeSelectedActionsSection: false,
+        fixedCardHeight: cardHeight,
+        edgeHorizontalPadding: EdgeInsets.symmetric(
+          horizontal: metrics.screenMarginHorizontal,
+        ),
+        onSelectedAccountChanged: onSelectedAccountChanged,
+        onOpenDetails: onOpenDetails,
+        onEditAccount: onEditAccount,
+        onReviseOpeningBalance: onReviseOpeningBalance,
+        onToggleArchiveAccount: onToggleArchiveAccount,
+        onDeleteAccount: onDeleteAccount,
+      ),
+    );
+
+    final Widget stickySummary = FinanceAccountStickySummaryBar(
+      item: selectedItem,
+      selectedIndex: selectedIndex,
+      totalCount: items.length,
+      onTapSummary: () => onOpenDetails(selectedItem),
+      onPreviousAccount: selectedIndex > 0
+          ? () => onSelectedAccountChanged(items[selectedIndex - 1].account.id)
+          : null,
+      onNextAccount: selectedIndex < items.length - 1
+          ? () => onSelectedAccountChanged(items[selectedIndex + 1].account.id)
+          : null,
+      onOpenPicker: items.length > 1
+          ? () async {
+              final pickedId = await showFinanceAccountSwitchPicker(
+                context,
+                items: items,
+                selectedAccountId: selectedItem.account.id,
+              );
+              if (pickedId != null) {
+                onSelectedAccountChanged(pickedId);
+              }
+            }
+          : null,
+      onActionSelected: (FinanceAccountCardAction action) {
+        switch (action) {
+          case FinanceAccountCardAction.details:
+            onOpenDetails(selectedItem);
+          case FinanceAccountCardAction.edit:
+            onEditAccount(selectedItem);
+          case FinanceAccountCardAction.reviseOpeningBalance:
+            onReviseOpeningBalance(selectedItem);
+          case FinanceAccountCardAction.archive:
+          case FinanceAccountCardAction.unarchive:
+            onToggleArchiveAccount(selectedItem);
+          case FinanceAccountCardAction.delete:
+            onDeleteAccount(selectedItem);
+        }
+      },
+    );
+
+    return ColoredBox(
+      color: semantic.groupedBackground,
+      child: SizedBox(
+        height: currentExtent,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            Positioned.fill(
+              child: ClipRect(
+                child: OverflowBox(
+                  alignment: Alignment.topCenter,
+                  minWidth: 0.0,
+                  maxWidth: double.infinity,
+                  minHeight: resolvedMax,
+                  maxHeight: resolvedMax,
+                  child: Opacity(
+                    opacity: expandedOpacity,
+                    child: IgnorePointer(
+                      ignoring: showSticky,
+                      child: ExcludeSemantics(
+                        excluding: showSticky,
+                        child: expandedCarousel,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            if (stickyOpacity > 0.0 || showSticky)
+              Positioned.fill(
+                child: Opacity(
+                  opacity: stickyOpacity,
+                  child: IgnorePointer(
+                    ignoring: !showSticky,
+                    child: ExcludeSemantics(
+                      excluding: !showSticky,
+                      child: Align(
+                        alignment: Alignment.topCenter,
+                        child: SizedBox(
+                          height: resolvedMin,
+                          width: double.infinity,
+                          child: stickySummary,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  bool shouldRebuild(covariant FinanceAccountHeaderSliverDelegate oldDelegate) {
+    return !identical(items, oldDelegate.items) ||
+        selectedAccountId != oldDelegate.selectedAccountId ||
+        expandedHeight != oldDelegate.expandedHeight ||
+        collapsedHeight != oldDelegate.collapsedHeight ||
+        cardHeight != oldDelegate.cardHeight ||
+        availableWidth != oldDelegate.availableWidth ||
+        textScale != oldDelegate.textScale ||
+        brightness != oldDelegate.brightness ||
+        disableAnimations != oldDelegate.disableAnimations;
   }
 }
 
@@ -583,13 +1196,13 @@ class _CarouselNavigationStrip extends StatelessWidget {
       elevation: metrics.elevationNone,
       padding: EdgeInsets.symmetric(
         horizontal: metrics.spacingSm,
-        vertical: metrics.spacingXs,
+        vertical: metrics.spacingXxs,
       ),
       child: LayoutBuilder(
         builder: (BuildContext context, BoxConstraints constraints) {
           final textScale = MediaQuery.textScalerOf(context).scale(1.0);
           final bool stackSwitch =
-              constraints.maxWidth < 340.0 || textScale >= 1.5;
+              constraints.maxWidth < 332.0 || textScale >= 1.5;
 
           final Widget pagerCluster = Row(
             mainAxisSize: MainAxisSize.min,
@@ -674,7 +1287,7 @@ class _CarouselNavigationStrip extends StatelessWidget {
                 label: 'Switch',
                 leadingIcon: DaywellIcons.sortOrder,
                 variant: DaywellFinanceButtonVariant.tinted,
-                size: DaywellFinanceButtonSize.medium,
+                size: DaywellFinanceButtonSize.small,
                 semanticLabel: 'Switch selected account',
                 onPressed: onOpenPicker,
               ),
@@ -712,8 +1325,9 @@ class _IndicatorDot extends StatelessWidget {
   }
 }
 
-/// Restyled Finance account card displaying account identity, subtype, tabular
-/// balance/owed amount, Vault/liability/SMS status indicators, and card menu.
+/// Prominent Daywell-branded Finance account card displaying account identity,
+/// subtype, tabular balance/owed amount, Vault/liability/SMS status indicators,
+/// and card actions menu.
 class FinanceAccountCard extends StatelessWidget {
   final FinanceAccountCarouselItem item;
   final bool isSelected;
@@ -733,22 +1347,26 @@ class FinanceAccountCard extends StatelessWidget {
     final semantic = context.daywellColors;
     final metrics = context.daywellMetrics;
     final hairline = context.daywellHairline;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final account = item.account;
     final summary = item.summary;
     final isLiability = account.type == AccountType.liability;
     final isVault = account.subType.isSavingsVault;
     final formattedBal = FinanceUiFormatters.formatEtbCents(item.balanceCents);
     final displayBalance = isLiability ? 'Owed: $formattedBal' : formattedBal;
-    final accentColor = _resolveAccountAccentColor(semantic, account);
+    final accentColor = _resolveAccountAccentColor(
+      semantic,
+      account,
+      item.balanceCents,
+    );
+    final balanceTone = _resolveAccountBalanceTone(account, item.balanceCents);
 
-    final FinanceAmountTone balanceTone;
-    if (isLiability && item.balanceCents > 0) {
-      balanceTone = FinanceAmountTone.expense;
-    } else if (account.subType.isCreditCard && item.balanceCents < 0) {
-      balanceTone = FinanceAmountTone.income;
-    } else {
-      balanceTone = FinanceAmountTone.neutral;
-    }
+    final Color cardSurfaceColor = isSelected
+        ? Color.alphaBlend(
+            accentColor.withValues(alpha: isDark ? 0.14 : 0.05),
+            semantic.groupedSecondaryBackground,
+          )
+        : semantic.groupedSecondaryBackground;
 
     final String balanceCaption;
     if (item.isArchivedView) {
@@ -789,16 +1407,16 @@ class FinanceAccountCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
             Container(
-              width: 40.0,
-              height: 40.0,
+              width: 36.0,
+              height: 36.0,
               decoration: BoxDecoration(
-                color: accentColor.withValues(alpha: 0.12),
+                color: accentColor.withValues(alpha: 0.13),
                 borderRadius: BorderRadius.circular(metrics.smallRadius),
               ),
               alignment: Alignment.center,
               child: Icon(
                 FinanceUiFormatters.accountSubTypeIcon(account.subType),
-                size: DaywellIconSize.md,
+                size: DaywellIconSize.compact,
                 color: accentColor,
               ),
             ),
@@ -808,6 +1426,35 @@ class FinanceAccountCard extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  Wrap(
+                    spacing: metrics.spacingXs,
+                    runSpacing: metrics.spacingXxs,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      ExcludeSemantics(
+                        child: Text(
+                          'DAYWELL',
+                          style: DaywellTypography.caption2(
+                            color: accentColor,
+                          ).copyWith(
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 0.8,
+                          ),
+                        ),
+                      ),
+                      Text(
+                        FinanceUiFormatters.accountSubTypeLabel(
+                          account.subType,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: DaywellTypography.caption1(
+                          color: semantic.labelSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                  SizedBox(height: metrics.spacingXxs),
                   Text(
                     account.name,
                     maxLines: 2,
@@ -816,60 +1463,18 @@ class FinanceAccountCard extends StatelessWidget {
                       color: semantic.labelPrimary,
                     ),
                   ),
-                  SizedBox(height: metrics.spacingXxs),
-                  Text(
-                    FinanceUiFormatters.accountSubTypeLabel(account.subType),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: DaywellTypography.footnote(
-                      color: semantic.labelSecondary,
-                    ),
-                  ),
                 ],
               ),
             ),
             DaywellContextMenuButton<FinanceAccountCardAction>.finance(
               tooltip: 'Account actions',
               semanticLabel: 'Actions for ${account.name}',
-              actions: [
-                const DaywellMenuAction<FinanceAccountCardAction>(
-                  value: FinanceAccountCardAction.details,
-                  label: 'View Details & Balance Check',
-                  icon: DaywellIcons.info,
-                ),
-                if (!item.isArchivedView) ...[
-                  const DaywellMenuAction<FinanceAccountCardAction>(
-                    value: FinanceAccountCardAction.edit,
-                    label: 'Edit / Starting Balance',
-                    icon: DaywellIcons.edit,
-                  ),
-                  const DaywellMenuAction<FinanceAccountCardAction>(
-                    value: FinanceAccountCardAction.reviseOpeningBalance,
-                    label: 'Adjust Starting Balance',
-                    icon: DaywellIcons.balanceScale,
-                  ),
-                ],
-                DaywellMenuAction<FinanceAccountCardAction>(
-                  value: item.isArchivedView
-                      ? FinanceAccountCardAction.unarchive
-                      : FinanceAccountCardAction.archive,
-                  label: item.isArchivedView ? 'Restore' : 'Archive',
-                  icon: item.isArchivedView
-                      ? DaywellIcons.unarchive
-                      : DaywellIcons.archive,
-                ),
-                const DaywellMenuAction<FinanceAccountCardAction>(
-                  value: FinanceAccountCardAction.delete,
-                  label: 'Delete',
-                  icon: DaywellIcons.delete,
-                  isDestructive: true,
-                ),
-              ],
+              actions: buildFinanceAccountMenuActions(item),
               onSelected: onActionSelected,
             ),
           ],
         ),
-        SizedBox(height: metrics.spacingCompact),
+        SizedBox(height: metrics.spacingSm),
         Text(
           balanceCaption,
           maxLines: 1,
@@ -884,14 +1489,14 @@ class FinanceAccountCard extends StatelessWidget {
           maxLines: 2,
         ),
         if (badges.isNotEmpty) ...[
-          SizedBox(height: metrics.spacingSm),
+          SizedBox(height: metrics.spacingXs),
           Wrap(
             spacing: metrics.spacingXs,
             runSpacing: metrics.spacingXs,
             children: badges,
           ),
         ],
-        SizedBox(height: metrics.spacingSm),
+        SizedBox(height: metrics.spacingXs),
         Text(
           footerNote,
           maxLines: 2,
@@ -902,14 +1507,17 @@ class FinanceAccountCard extends StatelessWidget {
     );
 
     return DaywellCard(
-      color: semantic.groupedSecondaryBackground,
-      borderColor: isSelected ? semantic.tint : semantic.separator,
+      color: cardSurfaceColor,
+      borderColor: isSelected ? accentColor : semantic.separator,
       borderWidth: isSelected ? 1.5 : hairline,
       borderRadius: metrics.groupedSectionRadius,
       elevation: metrics.elevationNone,
       onTap: onTap,
       semanticLabel: semanticCardLabel,
-      padding: EdgeInsets.all(metrics.spacingMd),
+      padding: EdgeInsets.symmetric(
+        horizontal: metrics.spacingMd,
+        vertical: metrics.spacingCompact,
+      ),
       child: LayoutBuilder(
         builder: (BuildContext context, BoxConstraints cardConstraints) {
           if (cardConstraints.hasBoundedHeight) {
@@ -995,13 +1603,15 @@ class FinanceAccountCard extends StatelessWidget {
   String _buildFooterNote(FinanceAccountCarouselItem item) {
     final account = item.account;
     final summary = item.summary;
-    final formattedOpening =
-        FinanceUiFormatters.formatEtbCents(account.openingBalanceCents);
+    final formattedOpening = FinanceUiFormatters.formatEtbCents(
+      account.openingBalanceCents,
+    );
     if (summary?.isDiscrepancy == true &&
         summary?.reportedBalanceCents != null &&
         summary?.differenceCents != null) {
-      final smsBal =
-          FinanceUiFormatters.formatEtbCents(summary!.reportedBalanceCents!);
+      final smsBal = FinanceUiFormatters.formatEtbCents(
+        summary!.reportedBalanceCents!,
+      );
       final diffBal = FinanceUiFormatters.formatEtbCents(
         summary.differenceCents!,
         includePlusSign: true,
@@ -1019,15 +1629,33 @@ class FinanceAccountCard extends StatelessWidget {
       return 'Latest ${summary!.latestProviderLabel} SMS · '
           '${summary.latestReportedAtLabel}';
     }
-    return 'Starting balance: $formattedOpening (${account.openingBalanceDate})';
+    return 'Starting balance: $formattedOpening '
+        '(${account.openingBalanceDate})';
   }
+}
+
+FinanceAmountTone _resolveAccountBalanceTone(
+  AccountModel account,
+  int balanceCents,
+) {
+  if (account.type == AccountType.liability && balanceCents > 0) {
+    return FinanceAmountTone.expense;
+  }
+  if (account.subType.isCreditCard && balanceCents < 0) {
+    return FinanceAmountTone.income;
+  }
+  return FinanceAmountTone.neutral;
 }
 
 Color _resolveAccountAccentColor(
   DaywellSemanticColors semantic,
   AccountModel account,
+  int balanceCents,
 ) {
   if (account.type == AccountType.liability) {
+    if (balanceCents < 0) {
+      return semantic.income;
+    }
     return semantic.expense;
   }
   if (account.subType.isSavingsVault) {
