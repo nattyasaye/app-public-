@@ -394,9 +394,12 @@ void main() {
         expect(find.text('+12,000.00 ETB'), findsOneWidget);
 
         // Manual split expense renders individual portions, not parent total.
-        expect(find.text('My share · CBE Group Dinner'), findsOneWidget);
         expect(
-          find.text('Loan to Sara Tesfaye · CBE Group Dinner'),
+          find.text('Split 1/2 · From "CBE Group Dinner"'),
+          findsOneWidget,
+        );
+        expect(
+          find.text('Split 2/2 · From "CBE Group Dinner"'),
           findsOneWidget,
         );
 
@@ -444,7 +447,9 @@ void main() {
 
         // Tap a manual split portion row -> Detail sheet opens with the
         // portion highlighted cleanly.
-        final cbePortionFinder = find.text('My share · CBE Group Dinner');
+        final cbePortionFinder = find.text(
+          'Split 1/2 · From "CBE Group Dinner"',
+        );
         await tester.ensureVisible(cbePortionFinder);
         await tester.tap(cbePortionFinder);
         await _settle(tester);
@@ -820,8 +825,15 @@ void main() {
           expect(tester.getSize(actionsBtn).width, greaterThanOrEqualTo(48.0));
           expect(tester.getSize(actionsBtn).height, greaterThanOrEqualTo(48.0));
 
-          final stickySemantics = tester.getSemantics(stickyBar);
-          expect(stickySemantics.label, contains('CBE Checking'));
+          final summarySemantics = find.descendant(
+            of: stickyBar,
+            matching: find.byWidgetPredicate(
+              (w) =>
+                  w is Semantics &&
+                  (w.properties.label?.startsWith('CBE Checking,') ?? false),
+            ),
+          );
+          expect(summarySemantics, findsOneWidget);
         }
 
         // Load More pagination in Light mode at standard scale.

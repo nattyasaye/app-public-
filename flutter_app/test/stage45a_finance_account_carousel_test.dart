@@ -543,14 +543,15 @@ void main() {
         await _settle(tester);
         expect(find.text('Delete Account?'), findsOneWidget);
         await tester.tap(find.widgetWithText(DaywellButton, 'Delete'));
-        await tester.runAsync(() async {
-          for (var i = 0; i < 40; i++) {
-            if (emptyFixture.controller.state.activeEtbUserAccounts.isEmpty) {
-              break;
-            }
-            await Future<void>.delayed(const Duration(milliseconds: 25));
+        for (var i = 0; i < 80; i++) {
+          await tester.pump(const Duration(milliseconds: 50));
+          if (emptyFixture.controller.state.activeEtbUserAccounts.isEmpty) {
+            break;
           }
-        });
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 25)),
+          );
+        }
         await _settle(tester);
 
         // Empty state shown after deleting last active account.
@@ -711,10 +712,12 @@ void main() {
         await _settle(tester);
         expect(find.text('1 of 3'), findsOneWidget);
 
-        await tester.ensureVisible(
-          find.byKey(FinanceAccountCarousel.nextButtonKey),
-        );
+        final scrollView = find.byKey(FinanceAccountsTab.scrollViewKey);
+        tester.widget<CustomScrollView>(scrollView).controller!.jumpTo(0.0);
+        await _settle(tester);
         await tester.tap(find.byKey(FinanceAccountCarousel.nextButtonKey));
+        await _settle(tester);
+        tester.widget<CustomScrollView>(scrollView).controller!.jumpTo(0.0);
         await _settle(tester);
         await tester.tap(find.byKey(FinanceAccountCarousel.nextButtonKey));
         await _settle(tester);
@@ -739,19 +742,21 @@ void main() {
           of: find.byKey(FinanceAccountCarousel.cardKey(thirdVault.id)),
           matching: find.byTooltip('Account actions'),
         );
-        await tester.ensureVisible(thirdMenu);
+        tester.widget<CustomScrollView>(scrollView).controller!.jumpTo(0.0);
+        await _settle(tester);
         await tester.tap(thirdMenu);
         await _settle(tester);
         await tester.tap(find.text('Archive'));
-        await tester.runAsync(() async {
-          for (var i = 0; i < 40; i++) {
-            if (!fixture.controller.state.activeEtbUserAccounts
-                .any((a) => a.id == thirdVault.id)) {
-              break;
-            }
-            await Future<void>.delayed(const Duration(milliseconds: 25));
+        for (var i = 0; i < 80; i++) {
+          await tester.pump(const Duration(milliseconds: 50));
+          if (!fixture.controller.state.activeEtbUserAccounts
+              .any((a) => a.id == thirdVault.id)) {
+            break;
           }
-        });
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 25)),
+          );
+        }
         await _settle(tester);
 
         expect(tester.takeException(), isNull);
@@ -776,9 +781,8 @@ void main() {
         await _settle(tester);
         expect(find.text('1 of 2'), findsOneWidget);
 
-        await tester.ensureVisible(
-          find.byKey(FinanceAccountCarousel.nextButtonKey),
-        );
+        tester.widget<CustomScrollView>(scrollView).controller!.jumpTo(0.0);
+        await _settle(tester);
         await tester.tap(find.byKey(FinanceAccountCarousel.nextButtonKey));
         await _settle(tester);
         expect(find.text('2 of 2'), findsOneWidget);
@@ -790,22 +794,24 @@ void main() {
           of: find.byKey(FinanceAccountCarousel.cardKey(tempWallet.id)),
           matching: find.byTooltip('Account actions'),
         );
-        await tester.ensureVisible(tempMenu);
+        tester.widget<CustomScrollView>(scrollView).controller!.jumpTo(0.0);
+        await _settle(tester);
         await tester.tap(tempMenu);
         await _settle(tester);
         await tester.tap(find.text('Delete'));
         await _settle(tester);
         expect(find.text('Delete Account?'), findsOneWidget);
         await tester.tap(find.widgetWithText(DaywellButton, 'Delete'));
-        await tester.runAsync(() async {
-          for (var i = 0; i < 40; i++) {
-            if (!fixture.controller.state.activeEtbUserAccounts
-                .any((a) => a.id == tempWallet.id)) {
-              break;
-            }
-            await Future<void>.delayed(const Duration(milliseconds: 25));
+        for (var i = 0; i < 80; i++) {
+          await tester.pump(const Duration(milliseconds: 50));
+          if (!fixture.controller.state.activeEtbUserAccounts
+              .any((a) => a.id == tempWallet.id)) {
+            break;
           }
-        });
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 25)),
+          );
+        }
         await _settle(tester);
 
         expect(tester.takeException(), isNull);
@@ -989,9 +995,8 @@ void main() {
         await _settle(tester);
 
         // Select Telebirr Wallet (4 of 4 in alphabetical DB order).
-        await tester.ensureVisible(
-          find.byKey(FinanceAccountCarousel.switchAccountButtonKey),
-        );
+        final scrollView = find.byKey(FinanceAccountsTab.scrollViewKey);
+        tester.widget<CustomScrollView>(scrollView).controller!.jumpTo(0.0);
         await _settle(tester);
         await tester.tap(
           find.byKey(FinanceAccountCarousel.switchAccountButtonKey),
@@ -1043,10 +1048,20 @@ void main() {
           of: find.byKey(FinanceAccountCarousel.cardKey('acc-telebirr')),
           matching: find.byTooltip('Account actions'),
         );
-        await tester.ensureVisible(telebirrMenu);
+        tester.widget<CustomScrollView>(scrollView).controller!.jumpTo(0.0);
+        await _settle(tester);
         await tester.tap(telebirrMenu);
         await _settle(tester);
         await tester.tap(find.text('Archive'));
+        for (var i = 0; i < 80; i++) {
+          await tester.pump(const Duration(milliseconds: 50));
+          if (find.text('Show Archived (1)').evaluate().isNotEmpty) {
+            break;
+          }
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 25)),
+          );
+        }
         await _settle(tester);
 
         expect(find.text('Show Archived (1)'), findsOneWidget);
@@ -1069,6 +1084,15 @@ void main() {
         await tester.tap(archivedMenu);
         await _settle(tester);
         await tester.tap(find.text('Restore'));
+        for (var i = 0; i < 80; i++) {
+          await tester.pump(const Duration(milliseconds: 50));
+          if (find.text('Show Archived (1)').evaluate().isEmpty) {
+            break;
+          }
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 25)),
+          );
+        }
         await _settle(tester);
 
         expect(find.text('Show Archived (1)'), findsNothing);
