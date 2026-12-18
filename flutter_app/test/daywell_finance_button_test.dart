@@ -170,7 +170,7 @@ void main() {
                   key: const ValueKey<String>('size_medium'),
                   label: 'Review Draft',
                   size: DaywellFinanceButtonSize.medium,
-                  leadingIcon: DaywellIcons.smsDrafts,
+                  leadingIcon: DaywellIcons.sms,
                   onPressed: () {},
                 ),
                 const SizedBox(height: SharedDesignTokens.spacingSm),
@@ -219,7 +219,7 @@ void main() {
         expect(largeMaterialSize.width, greaterThan(smallMaterialSize.width));
 
         expect(find.byIcon(DaywellIcons.add), findsOneWidget);
-        expect(find.byIcon(DaywellIcons.smsDrafts), findsOneWidget);
+        expect(find.byIcon(DaywellIcons.sms), findsOneWidget);
         expect(find.byIcon(DaywellIcons.chevronRight), findsNWidgets(2));
 
         await tester.tap(find.byKey(const ValueKey<String>('size_small')));
@@ -264,7 +264,7 @@ void main() {
                     key: const ValueKey<String>('loading_btn'),
                     label: 'Saving Transfer',
                     isLoading: true,
-                    leadingIcon: DaywellIcons.save,
+                    leadingIcon: DaywellIcons.transfer,
                     trailingIcon: DaywellIcons.chevronRight,
                     onPressed: () => loadingCount++,
                   ),
@@ -325,7 +325,7 @@ void main() {
             lightSemantic.tint,
           );
           expect(find.byType(CircularProgressIndicator), findsOneWidget);
-          expect(find.byIcon(DaywellIcons.save), findsNothing);
+          expect(find.byIcon(DaywellIcons.transfer), findsNothing);
           expect(find.byIcon(DaywellIcons.chevronRight), findsNothing);
 
           await tester.tap(find.byKey(const ValueKey<String>('enabled_false')));

@@ -210,7 +210,9 @@ void main() {
           await tester.pumpAndSettle();
           expect(triValue, isNull);
           expect(
-            tester.getSemantics(triFinder).hasFlag(SemanticsFlag.isMixed),
+            tester
+                .getSemantics(triFinder)
+                .hasFlag(SemanticsFlag.isCheckStateMixed),
             isTrue,
           );
 

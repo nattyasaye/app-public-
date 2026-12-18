@@ -204,7 +204,9 @@ class DaywellContextMenuButton<T> extends StatelessWidget {
       color: surfaceColor,
       surfaceTintColor: Colors.transparent,
       elevation: useFinance ? metrics.elevationMedium : metrics.elevationLow,
-      shadowColor: semantic.floatingShadowColor,
+      shadowColor: metrics.floatingShadow.isNotEmpty
+          ? metrics.floatingShadow.first.color
+          : semantic.separator,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(metrics.cardRadius),
         side: BorderSide(color: borderColor, width: hairline),

@@ -57,7 +57,7 @@ class _DaywellFinanceShowcaseState extends State<DaywellFinanceShowcase> {
   int _stepperCount = 3;
 
   CalendarDate? _selectedDate = CalendarDate(year: 2026, month: 9, day: 10);
-  DayTimeOfDay? _selectedTime = const DayTimeOfDay(hour: 14, minute: 30);
+  DayTimeOfDay? _selectedTime = DayTimeOfDay(hour: 14, minute: 30);
   CalendarSystem _calendarSystem = CalendarSystem.ethiopian;
   int _calendarYear = 2019;
   int _calendarMonth = 1;
@@ -1065,23 +1065,23 @@ class _DaywellFinanceShowcaseState extends State<DaywellFinanceShowcase> {
             ).copyWith(inherit: false),
           ),
         ),
-        DaywellGroupedSection(
+        DaywellSectionHeader(
           title: 'DaywellOptionPicker (Inline & Modal Sheet)',
           actionLabel: 'Open Sheet',
           onActionPressed: () => unawaited(_openAccountOptionPicker(context)),
-          children: <Widget>[
-            DaywellOptionPicker<String>.finance(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              enableSearch: false,
-              options: _sampleBudgetOptions,
-              selectedValue: _sheetOptionValue,
-              allowClear: true,
-              onChanged: (String? next) {
-                setState(() => _sheetOptionValue = next);
-              },
-            ),
-          ],
+        ),
+        SizedBox(height: metrics.spacingSm),
+        DaywellOptionPicker<String>.finance(
+          enableSearch: false,
+          options: _sampleBudgetOptions,
+          selectedValue: _sheetOptionValue,
+          allowClear: true,
+          onSelected: (String next) {
+            setState(() => _sheetOptionValue = next);
+          },
+          onCleared: () {
+            setState(() => _sheetOptionValue = null);
+          },
         ),
       ],
     );

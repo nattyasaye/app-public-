@@ -11,7 +11,6 @@ import '../../../domain/daily_rhythm/daily_rhythm_workflows.dart';
 import '../../../domain/finance/finance_contracts.dart';
 import '../../../domain/finance/unified_transaction_presenter.dart';
 import '../../widgets/daily_rhythm_workflow_widgets.dart';
-import '../../widgets/finance/finance_modal_theme.dart';
 import '../../widgets/finance/finance_shared_widgets.dart';
 import '../../widgets/finance/finance_transaction_detail_sheet.dart';
 import '../../widgets/shared_ui_widgets.dart';

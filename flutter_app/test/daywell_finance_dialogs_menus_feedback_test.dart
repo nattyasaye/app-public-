@@ -618,7 +618,7 @@ void main() {
                     onDismiss: () {},
                   ),
                   const SizedBox(height: SharedDesignTokens.spacingSm),
-                  const DaywellStatusBadge.financeStatus(
+                  DaywellStatusBadge.financeStatus(
                     kind: DaywellFinanceStatusKind.needsReview,
                     label: 'Needs review before posting',
                   ),

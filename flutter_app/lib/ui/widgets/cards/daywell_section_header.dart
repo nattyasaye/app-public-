@@ -145,7 +145,7 @@ class DaywellSectionHeader extends StatelessWidget {
           );
         }
 
-        if (shouldStack && trailingWidget != null) {
+        if (shouldStack) {
           return Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,

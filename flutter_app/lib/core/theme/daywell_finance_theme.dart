@@ -557,7 +557,9 @@ class DaywellFinanceTheme {
       color: semantic.groupedElevatedBackground,
       surfaceTintColor: Colors.transparent,
       elevation: metrics.elevationMedium,
-      shadowColor: semantic.floatingShadowColor,
+      shadowColor: metrics.floatingShadow.isNotEmpty
+          ? metrics.floatingShadow.first.color
+          : semantic.separator,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(metrics.cardRadius),
         side: BorderSide(color: semantic.separator, width: hairline),

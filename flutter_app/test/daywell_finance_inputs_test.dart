@@ -66,22 +66,22 @@ void main() {
           await tester.pumpWidget(
             _wrapFinanceInputHost(
               themeMode: mode,
-              Column(
+              const Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   DaywellGroupedSection(
                     title: 'Entry Details',
                     children: [
                       DaywellTextField.finance(
-                        key: const ValueKey<String>('tf_borderless'),
+                        key: ValueKey<String>('tf_borderless'),
                         label: 'Merchant',
                         hintText: 'e.g. Kaldi Coffee',
                         style: DaywellFinanceTextFieldStyle.borderless,
                       ),
                     ],
                   ),
-                  const SizedBox(height: SharedDesignTokens.spacingMd),
-                  const DaywellTextField.finance(
+                  SizedBox(height: SharedDesignTokens.spacingMd),
+                  DaywellTextField.finance(
                     key: ValueKey<String>('tf_filled'),
                     label: 'Amount',
                     hintText: '0.00',
