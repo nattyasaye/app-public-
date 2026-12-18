@@ -395,8 +395,7 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
                       onShowVoidedChanged: (bool value) =>
                           setState(() => _showVoidedTransactions = value),
                       displayLimit: _txDisplayLimit,
-                      onLoadMore: () =>
-                          setState(() => _txDisplayLimit += 25),
+                      onLoadMore: () => setState(() => _txDisplayLimit += 25),
                       onOpenSmsDrafts: widget.onOpenSmsDrafts,
                       onInspectSmsDraft: widget.onInspectSmsDraft,
                       onOpenPeopleBalances: widget.onOpenPeopleBalances,
@@ -1206,12 +1205,12 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
                                         accounts: accountById.values,
                                       )
                                     : null;
-                            final subLabel = endpoints != null &&
-                                    endpoints.isUnambiguous
-                                ? '${entry.occurrenceDate} · '
-                                    '${endpoints.sourceName} → '
-                                    '${endpoints.destinationName}'
-                                : entry.occurrenceDate;
+                            final subLabel =
+                                endpoints != null && endpoints.isUnambiguous
+                                    ? '${entry.occurrenceDate} · '
+                                        '${endpoints.sourceName} → '
+                                        '${endpoints.destinationName}'
+                                    : entry.occurrenceDate;
                             final signedNet =
                                 isLiability ? -netForAccount : netForAccount;
                             final displayAmountText =
@@ -1663,8 +1662,7 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
     final currencyBadgeLabel = existing == null
         ? 'ETB'
         : FinanceUiFormatters.currencyDisplayLabel(existing.currencyCode);
-    final currencySuffix =
-        isLegacyLockedCurrency ? currencyBadgeLabel : 'ETB';
+    final currencySuffix = isLegacyLockedCurrency ? currencyBadgeLabel : 'ETB';
 
     Widget buildSheet(BuildContext sheetCtx) {
       return StatefulBuilder(

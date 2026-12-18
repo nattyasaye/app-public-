@@ -294,8 +294,7 @@ Future<({AppDatabase db, FinanceController controller})>
         );
         await controller.correctJournalEntry(
           originalEntryId: originalEditTarget.id,
-          replacementEntry:
-              replacementPayload['entry'] as JournalEntryModel,
+          replacementEntry: replacementPayload['entry'] as JournalEntryModel,
           replacementPostings:
               replacementPayload['postings'] as List<PostingModel>,
           correctionReason: 'Updated bill total',
@@ -804,7 +803,8 @@ void main() {
       },
     );
 
-    test('5. FinanceAccountHistoryBuilder excludes non-matching accounts and '
+    test(
+        '5. FinanceAccountHistoryBuilder excludes non-matching accounts and '
         'handles zero-net postings deterministically', () {
       const account = AccountModel(
         id: 'acc-solo',

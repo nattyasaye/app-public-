@@ -242,8 +242,7 @@ class FinanceAccountHistoryBuilder {
       return a.portionOrder.compareTo(b.portionOrder);
     });
 
-    final etbEntries =
-        entries.where((e) => e.isEtb).toList(growable: false);
+    final etbEntries = entries.where((e) => e.isEtb).toList(growable: false);
     final legacyEntries =
         entries.where((e) => !e.isEtb).toList(growable: false);
 
@@ -564,10 +563,10 @@ class _FinanceAccountTransactionHistoryState
                 key: FinanceAccountTransactionHistory.showVoidedSwitchKey,
                 leadingIcon: DaywellIcons.voided,
                 title: 'Show Voided & Superseded',
-                subtitle: historyData.hiddenVoidedEtbCount > 0 &&
-                        !widget.showVoided
-                    ? '${historyData.hiddenVoidedEtbCount} hidden entry(s)'
-                    : 'Include voided and replaced audit entries',
+                subtitle:
+                    historyData.hiddenVoidedEtbCount > 0 && !widget.showVoided
+                        ? '${historyData.hiddenVoidedEtbCount} hidden entry(s)'
+                        : 'Include voided and replaced audit entries',
                 value: widget.showVoided,
                 onChanged: widget.onShowVoidedChanged,
               ),
@@ -907,9 +906,8 @@ class _FinanceAccountTransactionHistoryState
     final semantic = context.daywellColors;
     final metrics = context.daywellMetrics;
     final bool isInactive = item.isVoided || item.isSuperseded;
-    final Color amountColor = isInactive
-        ? semantic.labelTertiary
-        : semantic.expense;
+    final Color amountColor =
+        isInactive ? semantic.labelTertiary : semantic.expense;
 
     final subtitleParts = <String>[
       if (item.categoryName != null) item.categoryName!,
@@ -926,10 +924,10 @@ class _FinanceAccountTransactionHistoryState
         ? SharedDateFormatter.formatDual(dateObj, useAmharic: false)
         : item.occurrenceDate;
 
-    final IconData iconData = item.allocationKind ==
-            UnifiedManualSplitAllocationKind.receivable
-        ? DaywellIcons.people
-        : DaywellIcons.split;
+    final IconData iconData =
+        item.allocationKind == UnifiedManualSplitAllocationKind.receivable
+            ? DaywellIcons.people
+            : DaywellIcons.split;
 
     return DaywellListRow(
       key: FinanceAccountTransactionHistory.entryRowKey(entry.rowKey),

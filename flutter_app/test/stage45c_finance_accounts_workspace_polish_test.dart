@@ -286,9 +286,8 @@ void main() {
         final discrepancyY = tester
             .getTopLeft(find.text('1 account(s) differ from latest SMS'))
             .dy;
-        final selectedActionsY = tester
-            .getTopLeft(find.text('Selected Account · CBE Checking'))
-            .dy;
+        final selectedActionsY =
+            tester.getTopLeft(find.text('Selected Account · CBE Checking')).dy;
         final historyY = tester
             .getTopLeft(find.byKey(FinanceAccountTransactionHistory.sectionKey))
             .dy;

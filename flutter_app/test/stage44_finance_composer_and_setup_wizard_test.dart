@@ -453,9 +453,11 @@ void main() {
         );
         await _settle(tester);
 
-        expect(DaywellFinanceTheme.isActive(tester.element(
-          find.byType(FinanceComposerSheet),
-        )), isFalse);
+        expect(
+            DaywellFinanceTheme.isActive(tester.element(
+              find.byType(FinanceComposerSheet),
+            )),
+            isFalse);
         expect(
           capturedNonFinanceTheme.colorScheme.surface,
           DaywellTheme.dark.colorScheme.surface,

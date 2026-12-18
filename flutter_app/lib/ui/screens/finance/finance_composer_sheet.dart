@@ -63,8 +63,7 @@ class FinanceComposerSheet extends StatefulWidget {
         await sheetKey.currentState?.submitFromUnsavedDialog();
       },
       discardResult: false,
-      unsavedChangesTitle:
-          isEditing ? 'Discard Correction?' : 'Discard Entry?',
+      unsavedChangesTitle: isEditing ? 'Discard Correction?' : 'Discard Entry?',
       unsavedChangesMessage: isEditing
           ? 'Save this ledger correction or discard your changes?'
           : 'Save this ledger entry or discard your changes?',
@@ -1155,9 +1154,8 @@ class FinanceComposerSheetState extends State<FinanceComposerSheet> {
             tooltip: 'Close',
             semanticLabel: 'Close transaction composer',
             foregroundColor: semantic.labelSecondary,
-            onPressed: _isSaving
-                ? null
-                : () => Navigator.of(context).maybePop(false),
+            onPressed:
+                _isSaving ? null : () => Navigator.of(context).maybePop(false),
           ),
         ],
       ),
@@ -1508,8 +1506,7 @@ class FinanceComposerSheetState extends State<FinanceComposerSheet> {
                       ),
                     ),
                 ],
-                onChanged: (val) =>
-                    setState(() => _destinationAccountId = val),
+                onChanged: (val) => setState(() => _destinationAccountId = val),
               ),
             if (_modeUsesCategory)
               DaywellDropdownField<String>.finance(
@@ -1659,8 +1656,7 @@ class FinanceComposerSheetState extends State<FinanceComposerSheet> {
                   leadingIcon: DaywellIcons.people,
                   variant: DaywellFinanceButtonVariant.plain,
                   size: DaywellFinanceButtonSize.small,
-                  onPressed: () =>
-                      setState(() => _showNewPartyField = false),
+                  onPressed: () => setState(() => _showNewPartyField = false),
                 ),
               ),
             ),

@@ -257,8 +257,7 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
                   label: 'Reset',
                   variant: DaywellFinanceButtonVariant.plain,
                   size: DaywellFinanceButtonSize.small,
-                  onPressed: () =>
-                      widget.controller.setPlanningPeriodEnd(null),
+                  onPressed: () => widget.controller.setPlanningPeriodEnd(null),
                 ),
             ],
           ),
@@ -561,8 +560,7 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
                     final etbAccounts = state.activeEtbUserAccounts;
                     final isOverdue =
                         !item.isPaid && item.dueDate.jdn < today.jdn;
-                    final isPartial =
-                        item.status == CommitmentStatus.partial;
+                    final isPartial = item.status == CommitmentStatus.partial;
                     final tone = item.isPaid
                         ? DaywellStatusTone.success
                         : (isOverdue
@@ -1160,10 +1158,9 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
                     final ratio = (allocatedDisplay / target).clamp(0.0, 1.0);
                     final isCompleted = goal.targetCents > 0 &&
                         allocatedDisplay >= goal.targetCents;
-                    final remainingCents =
-                        goal.targetCents > allocatedDisplay
-                            ? goal.targetCents - allocatedDisplay
-                            : 0;
+                    final remainingCents = goal.targetCents > allocatedDisplay
+                        ? goal.targetCents - allocatedDisplay
+                        : 0;
                     final useEtbFormat = !isVaultGoal || isVaultEligibleEtb;
                     final allocatedText = useEtbFormat
                         ? FinanceUiFormatters.formatEtbCents(allocatedDisplay)
@@ -1292,8 +1289,7 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
                                     : null,
                               ),
                               const Spacer(),
-                              FinanceOverflowMenuButton<
-                                  _SavingsGoalMenuAction>(
+                              FinanceOverflowMenuButton<_SavingsGoalMenuAction>(
                                 tooltip: 'Goal actions',
                                 onSelected: (action) async {
                                   switch (action) {
@@ -1645,8 +1641,8 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
               }
               if (linkedAccountId == null && linkedDebtId == null) {
                 setModalState(
-                  () => error =
-                      'Link an active ETB account or ETB payable debt.',
+                  () =>
+                      error = 'Link an active ETB account or ETB payable debt.',
                 );
                 return;
               }
@@ -2246,8 +2242,7 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
                   frequency: frequency,
                   interval: interval < 1 ? 1 : interval,
                   startDate: startDate,
-                  nextOccurrenceDate:
-                      existing?.nextOccurrenceDate ?? startDate,
+                  nextOccurrenceDate: existing?.nextOccurrenceDate ?? startDate,
                   accountId: accountId,
                   destinationAccountId: ruleType == RecurringRuleType.transfer
                       ? destAccountId
@@ -2620,8 +2615,7 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
                         showDualCalendar: true,
                         useAmharic: false,
                         allowClear: targetDate != null,
-                        onCleared: () =>
-                            setModalState(() => targetDate = null),
+                        onCleared: () => setModalState(() => targetDate = null),
                         onTap: () async {
                           final picked =
                               await FinanceUiFormatters.pickCalendarDate(

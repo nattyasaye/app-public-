@@ -77,8 +77,7 @@ FinanceAccountHeaderExtents computeFinanceAccountHeaderExtents({
   final bool stackSwitch = availableWidth < 348.0 || textScale >= 1.5;
   final double stripHeight = !hasMultiple
       ? 0.0
-      : (stackSwitch ? 114.0 : 56.0) +
-          (textScale - 1.0).clamp(0.0, 1.5) * 48.0;
+      : (stackSwitch ? 114.0 : 56.0) + (textScale - 1.0).clamp(0.0, 1.5) * 48.0;
   final double stripGap = hasMultiple ? metrics.spacingXs : 0.0;
   final double rawMaxExtent = metrics.spacingXs +
       cardHeight +
@@ -388,10 +387,10 @@ class _FinanceAccountCarouselState extends State<FinanceAccountCarousel> {
             unawaited(
               active
                   .animateToPage(
-                    desired,
-                    duration: const Duration(milliseconds: 220),
-                    curve: Curves.easeOutCubic,
-                  )
+                desired,
+                duration: const Duration(milliseconds: 220),
+                curve: Curves.easeOutCubic,
+              )
                   .whenComplete(() {
                 if (mounted && _programmaticTargetPage == desired) {
                   _programmaticTargetPage = null;
@@ -422,10 +421,10 @@ class _FinanceAccountCarouselState extends State<FinanceAccountCarousel> {
           unawaited(
             controller
                 .animateToPage(
-                  index,
-                  duration: const Duration(milliseconds: 220),
-                  curve: Curves.easeOutCubic,
-                )
+              index,
+              duration: const Duration(milliseconds: 220),
+              curve: Curves.easeOutCubic,
+            )
                 .whenComplete(() {
               if (mounted && _programmaticTargetPage == index) {
                 _programmaticTargetPage = null;

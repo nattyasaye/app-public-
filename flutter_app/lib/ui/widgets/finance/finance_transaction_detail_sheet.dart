@@ -389,10 +389,10 @@ class FinanceTransactionDetailSheet {
                     if (!vm.isVoided && vm.isLegacyReadOnly) ...[
                       SizedBox(height: metrics.spacingCompact),
                       DaywellStatusBanner.finance(
-                        title:
-                            vm.status == UnifiedTransactionStatus.legacyNonEtb
-                                ? 'Legacy (${vm.currencyCode ?? 'Non-ETB'}) · Read-Only'
-                                : 'Legacy Record · Read-Only',
+                        title: vm.status ==
+                                UnifiedTransactionStatus.legacyNonEtb
+                            ? 'Legacy (${vm.currencyCode ?? 'Non-ETB'}) · Read-Only'
+                            : 'Legacy Record · Read-Only',
                         message: vm.currencyStatusReason ??
                             'Preserved with original amounts and excluded from ETB totals. Editing is disabled.',
                         tone: DaywellStatusTone.warning,
@@ -529,8 +529,8 @@ class FinanceTransactionDetailSheet {
                               label: 'Settle',
                               leadingIcon: DaywellIcons.payments,
                               variant: DaywellFinanceButtonVariant.filled,
-                              onPressed: () => PeopleBalancesSheets
-                                  .showCashSettlementSheet(
+                              onPressed: () =>
+                                  PeopleBalancesSheets.showCashSettlementSheet(
                                 ctx,
                                 controller: controller,
                                 item: settleableItem,
@@ -754,8 +754,7 @@ class FinanceTransactionDetailSheet {
         LayoutBuilder(
           builder: (context, constraints) {
             final textScale = MediaQuery.textScalerOf(context).scale(1.0);
-            final stackHero =
-                constraints.maxWidth < 290.0 || textScale >= 1.5;
+            final stackHero = constraints.maxWidth < 290.0 || textScale >= 1.5;
             if (stackHero) {
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -1313,13 +1312,11 @@ class FinanceTransactionDetailSheet {
         ? subtitleParts.join(' · ')
         : 'Unavailable — original sibling entry could not be resolved';
     final amountText = formatVmCents(vm, portion.principalCents);
-    final isStrikethrough =
-        portion.status == UnifiedTransactionStatus.voided ||
-            portion.status == UnifiedTransactionStatus.superseded;
+    final isStrikethrough = portion.status == UnifiedTransactionStatus.voided ||
+        portion.status == UnifiedTransactionStatus.superseded;
 
     final statusBadges = <Widget>[
-      if (!isManualSplit &&
-          portion.status == UnifiedTransactionStatus.voided)
+      if (!isManualSplit && portion.status == UnifiedTransactionStatus.voided)
         const DaywellStatusBadge.finance(
           label: 'Voided',
           tone: DaywellStatusTone.error,

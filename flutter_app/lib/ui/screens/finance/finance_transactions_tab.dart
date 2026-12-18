@@ -1303,9 +1303,8 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
             ? 'SMS · ${vm.smsContext!.providerDisplayName}'
             : null);
 
-    final Color iconAccent = (vm.isVoided || vm.isSuperseded)
-        ? semantic.labelTertiary
-        : amountColor;
+    final Color iconAccent =
+        (vm.isVoided || vm.isSuperseded) ? semantic.labelTertiary : amountColor;
 
     return DaywellListRow(
       leading: _TransactionLeadingBadge(
@@ -1442,8 +1441,7 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
         textAlign: TextAlign.end,
       ),
       showChevron: true,
-      semanticLabel:
-          '${vm.title}, ${vm.typeLabel}, $amountDisplay, $dateText',
+      semanticLabel: '${vm.title}, ${vm.typeLabel}, $amountDisplay, $dateText',
       onTap: () => unawaited(_openEntryDetail(vm.entryId)),
     );
   }
@@ -1478,10 +1476,10 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
         ? SharedDateFormatter.formatDual(dateObj, useAmharic: false)
         : item.occurrenceDate;
 
-    final iconData = item.allocationKind ==
-            UnifiedManualSplitAllocationKind.receivable
-        ? DaywellIcons.people
-        : DaywellIcons.split;
+    final iconData =
+        item.allocationKind == UnifiedManualSplitAllocationKind.receivable
+            ? DaywellIcons.people
+            : DaywellIcons.split;
 
     return DaywellListRow(
       leading: _TransactionLeadingBadge(

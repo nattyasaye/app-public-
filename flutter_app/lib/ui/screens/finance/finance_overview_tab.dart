@@ -272,11 +272,10 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
             DaywellStatusBanner.finance(
               tone: DaywellStatusTone.error,
               title: 'Upcoming Obligations Exceed Cash',
-              message:
-                  'Shortfall of '
+              message: 'Shortfall of '
                   '${FinanceUiFormatters.formatEtbCents(
-                    -breakdown.availableToSpendCents,
-                  )} '
+                -breakdown.availableToSpendCents,
+              )} '
                   'through $horizonLabel.',
               actionLabel: widget.onOpenPlan != null ? 'Review Planning' : null,
               onActionPressed: widget.onOpenPlan,
@@ -301,8 +300,7 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
             SizedBox(height: metrics.spacingCompact),
             DaywellStatusBanner.finance(
               tone: DaywellStatusTone.warning,
-              title:
-                  '${discrepancies.length} account balance(s) differ from '
+              title: '${discrepancies.length} account balance(s) differ from '
                   'latest SMS',
               message: 'Compare SMS and recorded balances in Accounts.',
               actionLabel:
@@ -316,8 +314,7 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
             DaywellStatusBanner.finance(
               tone: DaywellStatusTone.info,
               title: 'Historical Non-ETB Records Preserved',
-              message:
-                  'Kept read-only in Legacy Archive and excluded from ETB '
+              message: 'Kept read-only in Legacy Archive and excluded from ETB '
                   'totals.',
               onDismiss: widget.controller.dismissLegacyNonEtbNotice,
             ),
@@ -545,10 +542,9 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
                       child: DaywellProgressBar.finance(
                         value: row.exactShareRatio.clamp(0.0, 1.0),
                         label: row.categoryName,
-                        valueText:
-                            '${FinanceUiFormatters.formatEtbCents(
-                              row.rollupCents,
-                            )} (${row.sharePercent}%)',
+                        valueText: '${FinanceUiFormatters.formatEtbCents(
+                          row.rollupCents,
+                        )} (${row.sharePercent}%)',
                       ),
                     ),
                 ],
@@ -614,8 +610,7 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
             SizedBox(height: metrics.spacingCompact),
             FinanceCollapsibleCard(
               title: 'Legacy Non-ETB Archive (Read-Only)',
-              subtitle:
-                  '${legacyNonEtbAccounts.length} account(s) · '
+              subtitle: '${legacyNonEtbAccounts.length} account(s) · '
                   '$legacyEntriesCount entry(s) excluded from ETB',
               leadingIcon: DaywellIcons.archive,
               leadingIconColor: semantic.labelSecondary,
@@ -759,8 +754,7 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
           : null,
       showChevron: widget.onOpenAccounts != null,
       onTap: widget.onOpenAccounts,
-      semanticLabel:
-          '${account.name}, $subTypeLabel, $amountText'
+      semanticLabel: '${account.name}, $subTypeLabel, $amountText'
           '${hasDiscrepancy ? ', SMS differs' : ''}',
     );
   }
