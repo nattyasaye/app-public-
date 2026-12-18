@@ -151,6 +151,8 @@ class _DaywellAdaptiveScaffoldState extends State<DaywellAdaptiveScaffold> {
   ) {
     final colorScheme = Theme.of(context).colorScheme;
     final hasSecondary = secondaryRoute != null;
+    final isFinanceActive = !hasSecondary &&
+        widget.shellController.currentTab == DaywellTabId.finance;
     final hasSecondaryActions =
         widget.onOpenProjects != null || widget.onOpenMore != null;
 
@@ -164,7 +166,7 @@ class _DaywellAdaptiveScaffoldState extends State<DaywellAdaptiveScaffold> {
             destinations: widget.destinations,
           ),
           labelType: NavigationRailLabelType.all,
-          leading: widget.onOpenQuickCapture != null
+          leading: (!isFinanceActive && widget.onOpenQuickCapture != null)
               ? Padding(
                   padding: const EdgeInsets.only(
                     top: SharedDesignTokens.spacingXs,

@@ -14,7 +14,6 @@ import '../widgets/finance/finance_phone_navigation.dart';
 import '../widgets/finance/finance_workspace_content_host.dart';
 import '../widgets/finance/finance_workspace_nav_panel.dart';
 import '../widgets/shared_ui_widgets.dart';
-import 'finance/finance_composer_sheet.dart';
 import 'finance/finance_navigation.dart';
 import 'finance/finance_setup_wizard.dart';
 import 'finance/people_balances_workspace.dart'
@@ -405,8 +404,7 @@ class _FinanceViewState extends State<FinanceView> {
   }
 
   List<Widget> _buildTrailingActionBar(
-    BuildContext scopedContext,
-    FinanceController ctrl, {
+    BuildContext scopedContext, {
     required bool includePhoneMore,
     required int pendingSmsCount,
   }) {
@@ -461,25 +459,6 @@ class _FinanceViewState extends State<FinanceView> {
             ),
           ),
         ),
-      DaywellButton.finance(
-        key: FinanceView.recordButtonKey,
-        label: '+ Record',
-        variant: DaywellFinanceButtonVariant.filled,
-        size: DaywellFinanceButtonSize.small,
-        onPressed: () => FinanceComposerSheet.show(
-          scopedContext,
-          controller: ctrl,
-        ),
-      ),
-      if (widget.onOpenQuickCapture != null)
-        DaywellIconButton(
-          key: FinanceView.quickCaptureButtonKey,
-          icon: DaywellIcons.quickCapture,
-          tooltip: 'Quick Capture',
-          semanticLabel: 'Open Quick Capture',
-          foregroundColor: semantic.tint,
-          onPressed: widget.onOpenQuickCapture,
-        ),
       if (widget.onOpenMore != null)
         DaywellIconButton(
           key: FinanceView.moreSettingsButtonKey,
@@ -494,7 +473,6 @@ class _FinanceViewState extends State<FinanceView> {
 
   Widget _buildPhoneHeader(
     BuildContext scopedContext,
-    FinanceController ctrl,
     FinanceModuleState financeState,
     FinanceDestination activeDestination,
   ) {
@@ -515,7 +493,6 @@ class _FinanceViewState extends State<FinanceView> {
         title: _titleForDestination(activeDestination),
         actions: _buildTrailingActionBar(
           scopedContext,
-          ctrl,
           includePhoneMore: false,
           pendingSmsCount: financeState.pendingSmsDraftCount,
         ),
@@ -536,7 +513,6 @@ class _FinanceViewState extends State<FinanceView> {
       title: _showingPhoneMore ? 'More' : 'Finance',
       actions: _buildTrailingActionBar(
         scopedContext,
-        ctrl,
         includePhoneMore: !_showingPhoneMore,
         pendingSmsCount: financeState.pendingSmsDraftCount,
       ),
@@ -669,31 +645,6 @@ class _FinanceViewState extends State<FinanceView> {
                             ).copyWith(fontWeight: FontWeight.w700),
                           ),
                           actions: [
-                            if (financeState.isSetupCompleted)
-                              Padding(
-                                padding: EdgeInsets.only(
-                                  right: metrics.spacingSm,
-                                ),
-                                child: DaywellButton.finance(
-                                  key: FinanceView.recordButtonKey,
-                                  label: '+ Record',
-                                  variant: DaywellFinanceButtonVariant.filled,
-                                  size: DaywellFinanceButtonSize.small,
-                                  onPressed: () => FinanceComposerSheet.show(
-                                    scopedContext,
-                                    controller: ctrl,
-                                  ),
-                                ),
-                              ),
-                            if (widget.onOpenQuickCapture != null)
-                              DaywellIconButton(
-                                key: FinanceView.quickCaptureButtonKey,
-                                icon: DaywellIcons.quickCapture,
-                                tooltip: 'Quick Capture',
-                                semanticLabel: 'Open Quick Capture',
-                                foregroundColor: semantic.tint,
-                                onPressed: widget.onOpenQuickCapture,
-                              ),
                             if (widget.onOpenMore != null)
                               DaywellIconButton(
                                 key: FinanceView.moreSettingsButtonKey,
@@ -765,7 +716,6 @@ class _FinanceViewState extends State<FinanceView> {
                           if (usePhoneHeader)
                             _buildPhoneHeader(
                               scopedContext,
-                              ctrl,
                               financeState,
                               activeDestination,
                             ),

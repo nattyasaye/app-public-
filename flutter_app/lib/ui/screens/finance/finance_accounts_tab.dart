@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 
 import '../../../application/finance/finance_controller.dart';
 import '../../../core/date/shared_date.dart';
-import '../../../core/shared_foundation.dart';
 import '../../../core/theme/daywell_theme.dart';
 import '../../../domain/finance/double_entry_engine.dart';
 import '../../../domain/finance/finance_contracts.dart';
@@ -20,9 +19,10 @@ import 'finance_composer_sheet.dart';
 import 'finance_formatters.dart';
 import 'finance_sms_drafts_sheet.dart';
 
-/// Stage 4.5a–4.5b Accounts Workspace: pinned collapsible Daywell account card
+/// Stage 4.5a–4.5c Accounts Workspace: pinned collapsible Daywell account card
 /// header, swipeable account switching, Available to Spend breakdown, Selected
-/// Account actions, and embedded account-specific transaction history.
+/// Account actions, embedded account-specific transaction history, and
+/// Finance-scoped account detail, editor, and opening-balance sheets.
 class FinanceAccountsTab extends StatefulWidget {
   static const Key scrollViewKey = ValueKey<String>(
     'finance_accounts_scroll_view',
@@ -344,7 +344,7 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
               SliverPadding(
                 padding: EdgeInsets.fromLTRB(
                   hMargin,
-                  metrics.spacingCompact,
+                  metrics.spacingSm,
                   hMargin,
                   0.0,
                 ),
@@ -851,11 +851,14 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
       }
     }
 
-    await showFinanceModalBottomSheet<void>(
+    await showDaywellSheet<void>(
       context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      builder: (sheetCtx) {
+      useFinanceTheme: true,
+      detent: DaywellSheetDetent.large,
+      initialChildSize: 0.78,
+      minChildSize: 0.5,
+      maxChildSize: 0.94,
+      scrollableBuilder: (BuildContext sheetCtx, ScrollController scrollCtrl) {
         return ListenableBuilder(
           listenable: widget.controller,
           builder: (sheetCtx, _) {
@@ -888,254 +891,288 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
                 recentEntries.take(8).toList(growable: false);
 
             final semantic = sheetCtx.daywellColors;
-            final textTheme = Theme.of(sheetCtx).textTheme;
+            final metrics = sheetCtx.daywellMetrics;
+            final hairline = sheetCtx.daywellHairline;
             final isLiability = currentAccount.type == AccountType.liability;
+            final Color accentColor = isLiability
+                ? (balanceCents < 0 ? semantic.income : semantic.expense)
+                : (currentAccount.subType.isSavingsVault
+                    ? semantic.transfer
+                    : semantic.tint);
 
-            return DraggableScrollableSheet(
-              expand: false,
-              initialChildSize: 0.78,
-              minChildSize: 0.5,
-              maxChildSize: 0.94,
-              builder: (_, scrollCtrl) => Padding(
-                padding: const EdgeInsets.all(SharedDesignTokens.spacingMd),
-                child: ListView(
-                  controller: scrollCtrl,
+            return ListView(
+              controller: scrollCtrl,
+              padding: EdgeInsets.fromLTRB(
+                metrics.spacingMd,
+                metrics.spacingXs,
+                metrics.spacingMd,
+                metrics.spacingMd,
+              ),
+              children: [
+                Row(
                   children: [
-                    Row(
-                      children: [
-                        Icon(
-                          FinanceUiFormatters.accountSubTypeIcon(
-                            currentAccount.subType,
-                          ),
-                          color: Theme.of(sheetCtx).colorScheme.primary,
+                    Container(
+                      width: 36.0,
+                      height: 36.0,
+                      decoration: BoxDecoration(
+                        color: accentColor.withValues(alpha: 0.13),
+                        borderRadius: BorderRadius.circular(metrics.smallRadius),
+                      ),
+                      alignment: Alignment.center,
+                      child: Icon(
+                        FinanceUiFormatters.accountSubTypeIcon(
+                          currentAccount.subType,
                         ),
-                        const SizedBox(width: SharedDesignTokens.spacingSm),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                currentAccount.name,
-                                style: textTheme.titleLarge?.copyWith(
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                              Text(
-                                FinanceUiFormatters.accountSubTypeLabel(
-                                  currentAccount.subType,
-                                ),
-                                style: textTheme.bodySmall?.copyWith(
-                                  color: semantic.textSecondary,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        DaywellIconButton(
-                          icon: Icons.close,
-                          tooltip: 'Close',
-                          onPressed: () => Navigator.of(sheetCtx).pop(),
-                        ),
-                      ],
+                        size: DaywellIconSize.compact,
+                        color: accentColor,
+                      ),
                     ),
-                    const SizedBox(height: SharedDesignTokens.spacingCompact),
-                    DaywellCard(
-                      color: semantic.surfaceSubtle,
-                      padding: const EdgeInsets.all(
-                          SharedDesignTokens.spacingCompact),
+                    SizedBox(width: metrics.spacingCompact),
+                    Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            isLiability
-                                ? 'Recorded Amount Owed'
-                                : 'Recorded Balance',
-                            style: textTheme.labelSmall?.copyWith(
-                              color: semantic.textSecondary,
+                            currentAccount.name,
+                            style: DaywellTypography.title3(
+                              color: semantic.labelPrimary,
+                            ).copyWith(fontWeight: FontWeight.w700),
+                          ),
+                          Text(
+                            FinanceUiFormatters.accountSubTypeLabel(
+                              currentAccount.subType,
+                            ),
+                            style: DaywellTypography.footnote(
+                              color: semantic.labelSecondary,
                             ),
                           ),
-                          const SizedBox(height: 2),
-                          Text(
-                            FinanceUiFormatters.formatEtbCents(balanceCents),
-                            style: textTheme.headlineSmall?.copyWith(
-                              fontWeight: FontWeight.bold,
-                              fontFeatures: const [
-                                FontFeature.tabularFigures()
+                        ],
+                      ),
+                    ),
+                    DaywellIconButton(
+                      icon: DaywellIcons.close,
+                      tooltip: 'Close',
+                      onPressed: () => Navigator.of(sheetCtx).pop(),
+                    ),
+                  ],
+                ),
+                SizedBox(height: metrics.spacingCompact),
+                DaywellCard(
+                  color: semantic.groupedSecondaryBackground,
+                  borderColor: semantic.separator,
+                  borderWidth: hairline,
+                  borderRadius: metrics.groupedSectionRadius,
+                  elevation: metrics.elevationNone,
+                  padding: EdgeInsets.all(metrics.spacingCompact),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        isLiability
+                            ? 'Recorded Amount Owed'
+                            : 'Recorded Balance',
+                        style: DaywellTypography.caption1(
+                          color: semantic.labelSecondary,
+                        ),
+                      ),
+                      SizedBox(height: metrics.spacingXxs),
+                      FinanceAmountText(
+                        text: FinanceUiFormatters.formatEtbCents(balanceCents),
+                        tone: isLiability && balanceCents > 0
+                            ? FinanceAmountTone.expense
+                            : (currentAccount.subType.isCreditCard &&
+                                    balanceCents < 0
+                                ? FinanceAmountTone.income
+                                : FinanceAmountTone.neutral),
+                        isProminent: true,
+                      ),
+                      SizedBox(height: metrics.spacingXs),
+                      Text(
+                        'Starting balance: '
+                        '${FinanceUiFormatters.formatEtbCents(currentAccount.openingBalanceCents)} '
+                        'on ${currentAccount.openingBalanceDate}',
+                        style: DaywellTypography.footnote(
+                          color: semantic.labelSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                SizedBox(height: metrics.spacingCompact),
+                DaywellCard(
+                  color: semantic.groupedSecondaryBackground,
+                  borderColor: semantic.separator,
+                  borderWidth: hairline,
+                  borderRadius: metrics.groupedSectionRadius,
+                  elevation: metrics.elevationNone,
+                  padding: EdgeInsets.all(metrics.spacingCompact),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Row(
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    'SMS Balance Check',
+                                    style: DaywellTypography.subhead(
+                                      color: semantic.labelPrimary,
+                                    ).copyWith(fontWeight: FontWeight.w600),
+                                  ),
+                                ),
+                                const FinanceInfoButton(
+                                  title: 'SMS Balance Check',
+                                  message:
+                                      'Compares your recorded balance against '
+                                      'the latest SMS alert. Imported SMS '
+                                      'balances never alter your recorded '
+                                      'ledger automatically.',
+                                ),
                               ],
                             ),
                           ),
-                          const SizedBox(height: 4),
-                          Text(
-                            'Starting balance: ${FinanceUiFormatters.formatEtbCents(currentAccount.openingBalanceCents)} on ${currentAccount.openingBalanceDate}',
-                            style: textTheme.bodySmall?.copyWith(
-                              color: semantic.textSecondary,
+                          if (summary?.reportedBalanceCents != null)
+                            DaywellStatusBadge.finance(
+                              label: summary!.isDiscrepancy
+                                  ? 'Difference'
+                                  : 'Matched',
+                              tone: summary.isDiscrepancy
+                                  ? DaywellStatusTone.warning
+                                  : DaywellStatusTone.success,
+                              showIcon: false,
+                              compact: true,
                             ),
-                          ),
                         ],
                       ),
-                    ),
-                    const SizedBox(height: SharedDesignTokens.spacingCompact),
-                    DaywellCard(
-                      padding: const EdgeInsets.all(
-                          SharedDesignTokens.spacingCompact),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Row(
-                                  children: [
-                                    Flexible(
-                                      child: Text(
-                                        'SMS Balance Check',
-                                        style: textTheme.titleSmall?.copyWith(
-                                          fontWeight: FontWeight.bold,
-                                        ),
-                                      ),
-                                    ),
-                                    const FinanceInfoButton(
-                                      title: 'SMS Balance Check',
-                                      message:
-                                          'Compares your recorded balance against the latest SMS alert. Imported SMS balances never alter your recorded ledger automatically.',
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              if (summary?.reportedBalanceCents != null)
-                                DaywellStatusBadge(
-                                  label: summary!.isDiscrepancy
-                                      ? 'Difference'
-                                      : 'Matched',
-                                  tone: summary.isDiscrepancy
-                                      ? DaywellStatusTone.warning
-                                      : DaywellStatusTone.success,
-                                  showIcon: false,
-                                ),
-                            ],
-                          ),
-                          const SizedBox(height: SharedDesignTokens.spacingXs),
-                          if (summary?.reportedBalanceCents == null)
-                            Text(
-                              'No SMS balance reported yet.',
-                              style: textTheme.bodySmall?.copyWith(
-                                color: semantic.textSecondary,
-                              ),
-                            )
-                          else ...[
-                            FinanceMetricRow(
-                              label:
-                                  'Latest SMS (${summary!.latestProviderLabel ?? 'SMS'} · ${summary.latestReportedAtLabel ?? ''})',
-                              value: FinanceUiFormatters.formatEtbCents(
-                                summary.reportedBalanceCents!,
-                              ),
-                            ),
-                            if (summary.differenceCents != null &&
-                                summary.differenceCents != 0)
-                              FinanceMetricRow(
-                                label: 'Difference (SMS − Recorded)',
-                                value: FinanceUiFormatters.formatEtbCents(
-                                  summary.differenceCents!,
-                                  includePlusSign: true,
-                                ),
-                                valueColor: semantic.warning,
-                                emphasize: true,
-                              ),
-                          ],
-                          const SizedBox(height: SharedDesignTokens.spacingSm),
-                          Wrap(
-                            spacing: SharedDesignTokens.spacingSm,
-                            runSpacing: SharedDesignTokens.spacingXs,
-                            children: [
-                              DaywellButton(
-                                label: 'SMS Drafts',
-                                variant: DaywellButtonVariant.outlined,
-                                size: DaywellButtonSize.compact,
-                                onPressed: () {
-                                  Navigator.of(sheetCtx).pop();
-                                  if (widget.onOpenSmsDrafts != null) {
-                                    widget.onOpenSmsDrafts!();
-                                  } else {
-                                    FinanceSmsDraftsSheet.show(
-                                      context,
-                                      controller: widget.controller,
-                                    );
-                                  }
-                                },
-                              ),
-                              DaywellButton(
-                                label: 'Add Missing Entry',
-                                variant: DaywellButtonVariant.outlined,
-                                size: DaywellButtonSize.compact,
-                                onPressed: () {
-                                  Navigator.of(sheetCtx).pop();
-                                  FinanceComposerSheet.show(
-                                    context,
-                                    controller: widget.controller,
-                                  );
-                                },
-                              ),
-                              DaywellButton(
-                                label: 'Adjust Starting Balance',
-                                variant: DaywellButtonVariant.text,
-                                size: DaywellButtonSize.compact,
-                                onPressed: () {
-                                  Navigator.of(sheetCtx).pop();
-                                  _openOpeningBalanceRevisionSheet(
-                                    context,
-                                    currentAccount,
-                                    summary: summary,
-                                    fromReconciliation: true,
-                                  );
-                                },
-                              ),
-                              if (widget.onOpenMoreReconciliation != null)
-                                DaywellButton(
-                                  label: 'Full Balance Check',
-                                  variant: DaywellButtonVariant.text,
-                                  size: DaywellButtonSize.compact,
-                                  onPressed: () {
-                                    Navigator.of(sheetCtx).pop();
-                                    widget.onOpenMoreReconciliation!();
-                                  },
-                                ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: SharedDesignTokens.spacingMd),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
+                      SizedBox(height: metrics.spacingXs),
+                      if (summary?.reportedBalanceCents == null)
                         Text(
-                          'Recent Transactions',
-                          style: textTheme.titleSmall?.copyWith(
-                            fontWeight: FontWeight.bold,
+                          'No SMS balance reported yet.',
+                          style: DaywellTypography.footnote(
+                            color: semantic.labelSecondary,
+                          ),
+                        )
+                      else ...[
+                        FinanceMetricRow(
+                          label: 'Latest SMS '
+                              '(${summary!.latestProviderLabel ?? 'SMS'} · '
+                              '${summary.latestReportedAtLabel ?? ''})',
+                          value: FinanceUiFormatters.formatEtbCents(
+                            summary.reportedBalanceCents!,
                           ),
                         ),
-                        if (widget.onOpenTransactions != null)
-                          DaywellButton(
-                            label: 'All Transactions',
-                            variant: DaywellButtonVariant.text,
-                            size: DaywellButtonSize.compact,
-                            onPressed: () {
-                              Navigator.of(sheetCtx).pop();
-                              widget.onOpenTransactions!();
-                            },
+                        if (summary.differenceCents != null &&
+                            summary.differenceCents != 0)
+                          FinanceMetricRow(
+                            label: 'Difference (SMS − Recorded)',
+                            value: FinanceUiFormatters.formatEtbCents(
+                              summary.differenceCents!,
+                              includePlusSign: true,
+                            ),
+                            valueColor: semantic.warning,
+                            emphasize: true,
                           ),
                       ],
+                      SizedBox(height: metrics.spacingSm),
+                      Wrap(
+                        spacing: metrics.spacingXs,
+                        runSpacing: metrics.spacingXs,
+                        children: [
+                          DaywellButton.finance(
+                            label: 'SMS Drafts',
+                            variant: DaywellFinanceButtonVariant.tinted,
+                            size: DaywellFinanceButtonSize.small,
+                            onPressed: () {
+                              Navigator.of(sheetCtx).pop();
+                              if (widget.onOpenSmsDrafts != null) {
+                                widget.onOpenSmsDrafts!();
+                              } else {
+                                FinanceSmsDraftsSheet.show(
+                                  context,
+                                  controller: widget.controller,
+                                );
+                              }
+                            },
+                          ),
+                          DaywellButton.finance(
+                            label: 'Add Missing Entry',
+                            variant: DaywellFinanceButtonVariant.gray,
+                            size: DaywellFinanceButtonSize.small,
+                            onPressed: () {
+                              Navigator.of(sheetCtx).pop();
+                              FinanceComposerSheet.show(
+                                context,
+                                controller: widget.controller,
+                              );
+                            },
+                          ),
+                          DaywellButton.finance(
+                            label: 'Adjust Starting Balance',
+                            variant: DaywellFinanceButtonVariant.plain,
+                            size: DaywellFinanceButtonSize.small,
+                            onPressed: () {
+                              Navigator.of(sheetCtx).pop();
+                              _openOpeningBalanceRevisionSheet(
+                                context,
+                                currentAccount,
+                                summary: summary,
+                                fromReconciliation: true,
+                              );
+                            },
+                          ),
+                          if (widget.onOpenMoreReconciliation != null)
+                            DaywellButton.finance(
+                              label: 'Full Balance Check',
+                              variant: DaywellFinanceButtonVariant.plain,
+                              size: DaywellFinanceButtonSize.small,
+                              onPressed: () {
+                                Navigator.of(sheetCtx).pop();
+                                widget.onOpenMoreReconciliation!();
+                              },
+                            ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                SizedBox(height: metrics.spacingMd),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      'Recent Transactions',
+                      style: DaywellTypography.subhead(
+                        color: semantic.labelPrimary,
+                      ).copyWith(fontWeight: FontWeight.w600),
                     ),
-                    const SizedBox(height: SharedDesignTokens.spacingXs),
-                    if (displayEntries.isEmpty)
-                      Text(
-                        'No transactions recorded for this account yet.',
-                        style: textTheme.bodySmall?.copyWith(
-                          color: semantic.textSecondary,
-                        ),
-                      )
-                    else
-                      for (final entry in displayEntries) ...[
+                    if (widget.onOpenTransactions != null)
+                      DaywellButton.finance(
+                        label: 'All Transactions',
+                        variant: DaywellFinanceButtonVariant.plain,
+                        size: DaywellFinanceButtonSize.small,
+                        onPressed: () {
+                          Navigator.of(sheetCtx).pop();
+                          widget.onOpenTransactions!();
+                        },
+                      ),
+                  ],
+                ),
+                SizedBox(height: metrics.spacingXs),
+                if (displayEntries.isEmpty)
+                  Text(
+                    'No transactions recorded for this account yet.',
+                    style: DaywellTypography.footnote(
+                      color: semantic.labelSecondary,
+                    ),
+                  )
+                else
+                  DaywellGroupedSection(
+                    margin: EdgeInsets.zero,
+                    showSeparators: true,
+                    children: [
+                      for (final entry in displayEntries)
                         Builder(
                           builder: (_) {
                             final entryPostings = state.postings
@@ -1169,121 +1206,117 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
                                     : null;
                             final subLabel = endpoints != null &&
                                     endpoints.isUnambiguous
-                                ? '${entry.occurrenceDate} · ${endpoints.sourceName} → ${endpoints.destinationName}'
+                                ? '${entry.occurrenceDate} · '
+                                    '${endpoints.sourceName} → '
+                                    '${endpoints.destinationName}'
                                 : entry.occurrenceDate;
+                            final signedNet =
+                                isLiability ? -netForAccount : netForAccount;
                             final displayAmountText =
                                 FinanceUiFormatters.formatEtbCents(
-                              isLiability ? -netForAccount : netForAccount,
+                              signedNet,
                               includePlusSign: true,
                             );
 
-                            return Semantics(
-                              button: true,
-                              label: '$title, $displayAmountText, $subLabel',
-                              child: ListTile(
-                                dense: true,
-                                minTileHeight: 48,
-                                contentPadding: EdgeInsets.zero,
-                                onTap: () {
-                                  if (isOpeningDetail) return;
-                                  isOpeningDetail = true;
-                                  unawaited(
-                                    FinanceTransactionDetailSheet.show(
-                                      sheetCtx,
-                                      controller: widget.controller,
-                                      initialEntryId: entry.id,
-                                      onOpenSmsDrafts:
-                                          widget.onOpenSmsDrafts != null
-                                              ? () {
-                                                  dismissAccountSheet(sheetCtx);
-                                                  widget.onOpenSmsDrafts!();
-                                                }
-                                              : null,
-                                      onInspectSmsDraft:
-                                          widget.onInspectSmsDraft != null
-                                              ? (draftId) {
-                                                  dismissAccountSheet(sheetCtx);
-                                                  widget.onInspectSmsDraft!(
-                                                      draftId);
-                                                }
-                                              : null,
-                                      onOpenPeopleBalances:
-                                          widget.onOpenPeopleBalances != null
-                                              ? ({partyId, debtId}) {
-                                                  dismissAccountSheet(sheetCtx);
-                                                  widget.onOpenPeopleBalances!(
-                                                    partyId: partyId,
-                                                    debtId: debtId,
-                                                  );
-                                                }
-                                              : null,
-                                    ).whenComplete(() {
-                                      isOpeningDetail = false;
-                                    }),
-                                  );
-                                },
-                                title: Text(
-                                  title,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                                subtitle: Text(subLabel),
-                                trailing: Text(
-                                  displayAmountText,
-                                  style: textTheme.bodyMedium?.copyWith(
-                                    fontWeight: FontWeight.bold,
-                                    fontFeatures: const [
-                                      FontFeature.tabularFigures()
-                                    ],
-                                    color: (isLiability
-                                                ? -netForAccount
-                                                : netForAccount) >=
-                                            0
-                                        ? semantic.income
-                                        : semantic.expense,
-                                  ),
-                                ),
+                            return DaywellListRow(
+                              title: title,
+                              titleMaxLines: 1,
+                              subtitle: subLabel,
+                              contentPadding: EdgeInsets.symmetric(
+                                horizontal: metrics.spacingMd,
+                                vertical: metrics.spacingXs,
                               ),
+                              minHeight: metrics.minTouchTarget,
+                              trailing: FinanceAmountText(
+                                text: displayAmountText,
+                                tone: signedNet >= 0
+                                    ? FinanceAmountTone.income
+                                    : FinanceAmountTone.expense,
+                                textAlign: TextAlign.end,
+                              ),
+                              showChevron: true,
+                              semanticLabel:
+                                  '$title, $displayAmountText, $subLabel',
+                              onTap: () {
+                                if (isOpeningDetail) return;
+                                isOpeningDetail = true;
+                                unawaited(
+                                  FinanceTransactionDetailSheet.show(
+                                    sheetCtx,
+                                    controller: widget.controller,
+                                    initialEntryId: entry.id,
+                                    onOpenSmsDrafts:
+                                        widget.onOpenSmsDrafts != null
+                                            ? () {
+                                                dismissAccountSheet(sheetCtx);
+                                                widget.onOpenSmsDrafts!();
+                                              }
+                                            : null,
+                                    onInspectSmsDraft:
+                                        widget.onInspectSmsDraft != null
+                                            ? (draftId) {
+                                                dismissAccountSheet(sheetCtx);
+                                                widget.onInspectSmsDraft!(
+                                                  draftId,
+                                                );
+                                              }
+                                            : null,
+                                    onOpenPeopleBalances:
+                                        widget.onOpenPeopleBalances != null
+                                            ? ({partyId, debtId}) {
+                                                dismissAccountSheet(sheetCtx);
+                                                widget.onOpenPeopleBalances!(
+                                                  partyId: partyId,
+                                                  debtId: debtId,
+                                                );
+                                              }
+                                            : null,
+                                  ).whenComplete(() {
+                                    isOpeningDetail = false;
+                                  }),
+                                );
+                              },
                             );
                           },
                         ),
-                      ],
-                    const SizedBox(height: SharedDesignTokens.spacingSm),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: DaywellButton(
-                            label: 'Edit Account',
-                            variant: DaywellButtonVariant.outlined,
-                            onPressed: () {
-                              Navigator.of(sheetCtx).pop();
-                              _openAccountEditorSheet(
-                                context,
-                                existing: currentAccount,
-                              );
-                            },
-                          ),
-                        ),
-                        const SizedBox(width: SharedDesignTokens.spacingSm),
-                        Expanded(
-                          child: DaywellButton(
-                            label: 'Starting Balance History',
-                            variant: DaywellButtonVariant.text,
-                            onPressed: () {
-                              Navigator.of(sheetCtx).pop();
-                              _openOpeningBalanceRevisionSheet(
-                                context,
-                                currentAccount,
-                                summary: summary,
-                              );
-                            },
-                          ),
-                        ),
-                      ],
+                    ],
+                  ),
+                SizedBox(height: metrics.spacingSm),
+                Row(
+                  children: [
+                    Expanded(
+                      child: DaywellButton.finance(
+                        label: 'Edit Account',
+                        variant: DaywellFinanceButtonVariant.tinted,
+                        size: DaywellFinanceButtonSize.medium,
+                        onPressed: () {
+                          Navigator.of(sheetCtx).pop();
+                          _openAccountEditorSheet(
+                            context,
+                            existing: currentAccount,
+                          );
+                        },
+                      ),
+                    ),
+                    SizedBox(width: metrics.spacingSm),
+                    Expanded(
+                      child: DaywellButton.finance(
+                        label: 'Starting Balance History',
+                        variant: DaywellFinanceButtonVariant.plain,
+                        size: DaywellFinanceButtonSize.medium,
+                        onPressed: () {
+                          Navigator.of(sheetCtx).pop();
+                          _openOpeningBalanceRevisionSheet(
+                            context,
+                            currentAccount,
+                            summary: summary,
+                          );
+                        },
+                      ),
                     ),
                   ],
                 ),
-              ),
+              ],
             );
           },
         );
@@ -1302,20 +1335,30 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
             summary!.differenceCents != 0)
         ? account.openingBalanceCents + summary.differenceCents!
         : account.openingBalanceCents;
-    final balCtrl = TextEditingController(
-      text: FinanceUiFormatters.formatCentsAsInput(initialProposedOpening),
-    );
-    final reasonCtrl = TextEditingController(
-      text: (fromReconciliation &&
-              summary?.differenceCents != null &&
-              summary!.differenceCents != 0)
-          ? 'Reconcile starting balance with latest SMS balance'
-          : '',
-    );
-    var openingDate = SharedDateFormatter.parseFlexibleToCalendarDate(
+    final initialBalText =
+        FinanceUiFormatters.formatCentsAsInput(initialProposedOpening);
+    final initialReasonText = (fromReconciliation &&
+            summary?.differenceCents != null &&
+            summary!.differenceCents != 0)
+        ? 'Reconcile starting balance with latest SMS balance'
+        : '';
+    final initialOpeningDate = SharedDateFormatter.parseFlexibleToCalendarDate(
       account.openingBalanceDate,
     );
+
+    final balCtrl = TextEditingController(text: initialBalText);
+    final reasonCtrl = TextEditingController(text: initialReasonText);
+    var openingDate = initialOpeningDate;
     String? error;
+    var didSave = false;
+
+    bool hasUnsaved() {
+      if (didSave) return false;
+      return balCtrl.text.trim() != initialBalText.trim() ||
+          reasonCtrl.text.trim() != initialReasonText.trim() ||
+          openingDate != initialOpeningDate;
+    }
+
     final history =
         await widget.controller.getOpeningBalanceHistory(account.id);
     if (!context.mounted) {
@@ -1331,7 +1374,7 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
       return StatefulBuilder(
         builder: (ctx, setModalState) {
           final semantic = ctx.daywellColors;
-          final textTheme = Theme.of(ctx).textTheme;
+          final metrics = ctx.daywellMetrics;
           final parsedNewOpening =
               FinanceUiFormatters.parseEtbToCents(balCtrl.text);
           final adjustmentDelta = parsedNewOpening != null
@@ -1340,272 +1383,244 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
           final resultingBalance = adjustmentDelta != null
               ? currentRecordedCents + adjustmentDelta
               : null;
-          return Padding(
-            padding: EdgeInsets.only(
-              left: SharedDesignTokens.spacingMd,
-              right: SharedDesignTokens.spacingMd,
-              top: SharedDesignTokens.spacingMd,
-              bottom: MediaQuery.viewInsetsOf(ctx).bottom +
-                  SharedDesignTokens.spacingMd,
+
+          return SingleChildScrollView(
+            padding: EdgeInsets.fromLTRB(
+              metrics.spacingMd,
+              metrics.spacingXs,
+              metrics.spacingMd,
+              metrics.spacingMd,
             ),
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          'Starting Balance · ${account.name}',
-                          style: textTheme.titleLarge?.copyWith(
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Starting Balance · ${account.name}',
+                        style: DaywellTypography.title3(
+                          color: semantic.labelPrimary,
+                        ).copyWith(fontWeight: FontWeight.w700),
                       ),
-                      const FinanceInfoButton(
-                        title: 'Starting Balance Revision',
-                        message:
-                            'Posts an auditable opening revision without altering existing transactions.',
+                    ),
+                    const FinanceInfoButton(
+                      title: 'Starting Balance Revision',
+                      message: 'Posts an auditable opening revision without '
+                          'altering existing transactions.',
+                    ),
+                    DaywellIconButton(
+                      icon: DaywellIcons.close,
+                      tooltip: 'Close',
+                      onPressed: () => Navigator.of(sheetCtx).maybePop(),
+                    ),
+                  ],
+                ),
+                SizedBox(height: metrics.spacingCompact),
+                DaywellGroupedSection(
+                  title: 'Adjustment Preview',
+                  margin: EdgeInsets.zero,
+                  showSeparators: false,
+                  children: [
+                    Padding(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: metrics.spacingMd,
+                        vertical: metrics.spacingSm,
                       ),
-                    ],
-                  ),
-                  const SizedBox(height: SharedDesignTokens.spacingCompact),
-                  DaywellCard(
-                    color: semantic.surfaceSubtle,
-                    padding:
-                        const EdgeInsets.all(SharedDesignTokens.spacingCompact),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Text(
-                          'Adjustment Preview',
-                          style: textTheme.titleSmall?.copyWith(
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        const SizedBox(height: SharedDesignTokens.spacingXs),
-                        _previewAmountRow(
-                          ctx,
-                          'Current Recorded Balance',
-                          FinanceUiFormatters.formatEtbCents(
-                            currentRecordedCents,
-                          ),
-                        ),
-                        if (summary?.reportedBalanceCents != null)
-                          _previewAmountRow(
-                            ctx,
-                            'Latest SMS Balance (${summary!.latestProviderLabel ?? 'SMS'})',
-                            FinanceUiFormatters.formatEtbCents(
-                              summary.reportedBalanceCents!,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          FinanceMetricRow(
+                            label: 'Current Recorded Balance',
+                            value: FinanceUiFormatters.formatEtbCents(
+                              currentRecordedCents,
                             ),
                           ),
-                        _previewAmountRow(
-                          ctx,
-                          'Current Starting Balance',
-                          FinanceUiFormatters.formatEtbCents(
-                            account.openingBalanceCents,
-                          ),
-                        ),
-                        if (adjustmentDelta != null &&
-                            resultingBalance != null) ...[
-                          _previewAmountRow(
-                            ctx,
-                            'Proposed Adjustment',
-                            FinanceUiFormatters.formatEtbCents(
-                              adjustmentDelta,
-                              includePlusSign: true,
+                          if (summary?.reportedBalanceCents != null)
+                            FinanceMetricRow(
+                              label: 'Latest SMS Balance '
+                                  '(${summary!.latestProviderLabel ?? 'SMS'})',
+                              value: FinanceUiFormatters.formatEtbCents(
+                                summary.reportedBalanceCents!,
+                              ),
                             ),
-                            emphasize: true,
-                          ),
-                          const Divider(),
-                          _previewAmountRow(
-                            ctx,
-                            'Resulting Recorded Balance',
-                            FinanceUiFormatters.formatEtbCents(
-                              resultingBalance,
+                          FinanceMetricRow(
+                            label: 'Current Starting Balance',
+                            value: FinanceUiFormatters.formatEtbCents(
+                              account.openingBalanceCents,
                             ),
-                            emphasize: true,
                           ),
+                          if (adjustmentDelta != null &&
+                              resultingBalance != null) ...[
+                            FinanceMetricRow(
+                              label: 'Proposed Adjustment',
+                              value: FinanceUiFormatters.formatEtbCents(
+                                adjustmentDelta,
+                                includePlusSign: true,
+                              ),
+                              emphasize: true,
+                            ),
+                            FinanceMetricRow(
+                              label: 'Resulting Recorded Balance',
+                              value: FinanceUiFormatters.formatEtbCents(
+                                resultingBalance,
+                              ),
+                              emphasize: true,
+                              showDivider: true,
+                            ),
+                          ],
                         ],
-                      ],
-                    ),
-                  ),
-                  if (error != null) ...[
-                    const SizedBox(height: SharedDesignTokens.spacingSm),
-                    DaywellStatusBanner(
-                      message: error!,
-                      tone: DaywellStatusTone.error,
+                      ),
                     ),
                   ],
-                  const SizedBox(height: SharedDesignTokens.spacingCompact),
-                  DaywellTextField(
-                    controller: balCtrl,
-                    label: account.type == AccountType.liability
-                        ? 'Starting Amount Owed (ETB)'
-                        : 'Starting Balance (ETB)',
-                    keyboardType:
-                        const TextInputType.numberWithOptions(decimal: true),
-                    onChanged: (_) => setModalState(() {}),
+                ),
+                if (error != null) ...[
+                  SizedBox(height: metrics.spacingSm),
+                  DaywellStatusBanner.finance(
+                    message: error!,
+                    tone: DaywellStatusTone.error,
                   ),
-                  const SizedBox(height: SharedDesignTokens.spacingSm),
-                  Wrap(
-                    spacing: SharedDesignTokens.spacingSm,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      Text(
-                        'Starting Date: ${SharedDateFormatter.formatDual(openingDate, useAmharic: false)}',
-                        style: textTheme.bodySmall,
-                      ),
-                      DaywellButton(
-                        label: 'Change Date',
-                        variant: DaywellButtonVariant.text,
-                        size: DaywellButtonSize.compact,
-                        onPressed: () async {
-                          final picked =
-                              await FinanceUiFormatters.pickCalendarDate(
-                            ctx,
-                            initialDate: openingDate,
-                          );
-                          if (picked != null) {
-                            setModalState(() => openingDate = picked);
-                          }
-                        },
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: SharedDesignTokens.spacingCompact),
-                  DaywellTextField(
-                    controller: reasonCtrl,
-                    label: 'Reason for Adjustment',
-                    hintText: 'e.g. Initial bank statement check',
-                    isRequired: true,
-                  ),
-                  const SizedBox(height: SharedDesignTokens.spacingMd),
-                  DaywellButton(
-                    label: 'Review & Save Adjustment',
-                    fullWidth: true,
-                    onPressed: () async {
-                      final cents =
-                          FinanceUiFormatters.parseEtbToCents(balCtrl.text);
-                      if (cents == null) {
-                        setModalState(
-                          () => error = 'Enter a valid decimal ETB balance.',
-                        );
-                        return;
-                      }
-                      if (reasonCtrl.text.trim().isEmpty) {
-                        setModalState(
-                          () => error = 'Enter a reason for this adjustment.',
-                        );
-                        return;
-                      }
-                      final delta = cents - account.openingBalanceCents;
-                      final nextRecorded = currentRecordedCents + delta;
-                      final smsInfo = summary?.reportedBalanceCents != null
-                          ? 'Latest SMS balance: ${FinanceUiFormatters.formatEtbCents(summary!.reportedBalanceCents!)}. '
-                          : '';
-                      final confirmed = await showFinanceConfirmationDialog(
-                        ctx,
-                        title: 'Confirm Starting Balance Adjustment',
-                        message:
-                            'Recorded balance: ${FinanceUiFormatters.formatEtbCents(currentRecordedCents)}. '
-                            '$smsInfo'
-                            'Starting balance changes from ${FinanceUiFormatters.formatEtbCents(account.openingBalanceCents)} '
-                            'to ${FinanceUiFormatters.formatEtbCents(cents)} '
-                            '(adjustment ${FinanceUiFormatters.formatEtbCents(delta, includePlusSign: true)}), '
-                            'resulting in ${FinanceUiFormatters.formatEtbCents(nextRecorded)}. '
-                            'This posts an auditable opening-balance journal revision and leaves historical transactions unchanged.',
-                        confirmLabel: 'Confirm Adjustment',
-                        icon: Icons.balance_outlined,
-                      );
-                      if (!confirmed || !ctx.mounted) return;
-                      await widget.controller.reviseOpeningBalance(
-                        accountId: account.id,
-                        newOpeningBalanceCents: cents,
-                        effectiveDate: openingDate,
-                        reason: reasonCtrl.text.trim(),
-                      );
-                      final err = widget.controller.state.errorMessage;
-                      if (err != null) {
-                        setModalState(() => error = err);
-                        return;
-                      }
-                      if (sheetCtx.mounted) Navigator.of(sheetCtx).pop();
-                    },
-                  ),
-                  if (history.isNotEmpty) ...[
-                    const Divider(height: SharedDesignTokens.spacingLg),
-                    Text(
-                      'Adjustment History',
-                      style: textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.bold,
-                      ),
+                ],
+                SizedBox(height: metrics.spacingCompact),
+                DaywellGroupedSection(
+                  margin: EdgeInsets.zero,
+                  showSeparators: true,
+                  children: [
+                    DaywellTextField.finance(
+                      style: DaywellFinanceTextFieldStyle.borderless,
+                      controller: balCtrl,
+                      label: account.type == AccountType.liability
+                          ? 'Starting Amount Owed (ETB)'
+                          : 'Starting Balance (ETB)',
+                      keyboardType:
+                          const TextInputType.numberWithOptions(decimal: true),
+                      onChanged: (_) => setModalState(() {}),
                     ),
-                    const SizedBox(height: SharedDesignTokens.spacingXs),
-                    for (final item in history)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 4),
-                        child: Text(
-                          '${item.occurrenceDate} · ${item.description}${item.voidReason != null ? ' (${item.voidReason})' : ''}',
-                          style: textTheme.bodySmall?.copyWith(
-                            color: semantic.textSecondary,
+                    DaywellDatePickerField.finance(
+                      style: DaywellFinancePickerStyle.borderless,
+                      label: 'Starting Date',
+                      value: openingDate,
+                      showDualCalendar: true,
+                      useAmharic: false,
+                      onTap: () async {
+                        final picked =
+                            await FinanceUiFormatters.pickCalendarDate(
+                          ctx,
+                          initialDate: openingDate,
+                        );
+                        if (picked != null) {
+                          setModalState(() => openingDate = picked);
+                        }
+                      },
+                    ),
+                    DaywellTextField.finance(
+                      style: DaywellFinanceTextFieldStyle.borderless,
+                      controller: reasonCtrl,
+                      label: 'Reason for Adjustment',
+                      hintText: 'e.g. Initial bank statement check',
+                      isRequired: true,
+                    ),
+                  ],
+                ),
+                SizedBox(height: metrics.spacingMd),
+                DaywellButton.finance(
+                  label: 'Review & Save Adjustment',
+                  variant: DaywellFinanceButtonVariant.filled,
+                  size: DaywellFinanceButtonSize.large,
+                  fullWidth: true,
+                  onPressed: () async {
+                    final cents =
+                        FinanceUiFormatters.parseEtbToCents(balCtrl.text);
+                    if (cents == null) {
+                      setModalState(
+                        () => error = 'Enter a valid decimal ETB balance.',
+                      );
+                      return;
+                    }
+                    if (reasonCtrl.text.trim().isEmpty) {
+                      setModalState(
+                        () => error = 'Enter a reason for this adjustment.',
+                      );
+                      return;
+                    }
+                    final delta = cents - account.openingBalanceCents;
+                    final nextRecorded = currentRecordedCents + delta;
+                    final smsInfo = summary?.reportedBalanceCents != null
+                        ? 'Latest SMS balance: '
+                            '${FinanceUiFormatters.formatEtbCents(summary!.reportedBalanceCents!)}. '
+                        : '';
+                    final confirmed = await showFinanceConfirmationDialog(
+                      ctx,
+                      title: 'Confirm Starting Balance Adjustment',
+                      message:
+                          'Recorded balance: ${FinanceUiFormatters.formatEtbCents(currentRecordedCents)}. '
+                          '$smsInfo'
+                          'Starting balance changes from ${FinanceUiFormatters.formatEtbCents(account.openingBalanceCents)} '
+                          'to ${FinanceUiFormatters.formatEtbCents(cents)} '
+                          '(adjustment ${FinanceUiFormatters.formatEtbCents(delta, includePlusSign: true)}), '
+                          'resulting in ${FinanceUiFormatters.formatEtbCents(nextRecorded)}. '
+                          'This posts an auditable opening-balance journal revision and leaves historical transactions unchanged.',
+                      confirmLabel: 'Confirm Adjustment',
+                      icon: DaywellIcons.balanceScale,
+                    );
+                    if (!confirmed || !ctx.mounted) return;
+                    await widget.controller.reviseOpeningBalance(
+                      accountId: account.id,
+                      newOpeningBalanceCents: cents,
+                      effectiveDate: openingDate,
+                      reason: reasonCtrl.text.trim(),
+                    );
+                    final err = widget.controller.state.errorMessage;
+                    if (err != null) {
+                      setModalState(() => error = err);
+                      return;
+                    }
+                    didSave = true;
+                    if (sheetCtx.mounted) Navigator.of(sheetCtx).pop();
+                  },
+                ),
+                if (history.isNotEmpty) ...[
+                  SizedBox(height: metrics.spacingMd),
+                  DaywellGroupedSection(
+                    title: 'Adjustment History',
+                    margin: EdgeInsets.zero,
+                    showSeparators: true,
+                    children: [
+                      for (final item in history)
+                        DaywellListRow(
+                          title: item.description,
+                          subtitle: item.voidReason != null
+                              ? '${item.occurrenceDate} · ${item.voidReason}'
+                              : item.occurrenceDate,
+                          contentPadding: EdgeInsets.symmetric(
+                            horizontal: metrics.spacingMd,
+                            vertical: metrics.spacingXs,
                           ),
                         ),
-                      ),
-                  ],
+                    ],
+                  ),
                 ],
-              ),
+              ],
             ),
           );
         },
       );
     }
 
-    await showFinanceModalBottomSheet<void>(
+    await showDaywellSheet<void>(
       context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
+      useFinanceTheme: true,
+      detent: DaywellSheetDetent.fit,
+      handleKeyboardInsets: true,
+      hasUnsavedChanges: hasUnsaved,
+      unsavedChangesTitle: 'Discard Adjustment?',
+      unsavedChangesMessage:
+          'Discard your starting balance adjustment changes?',
+      unsavedChangesDiscardLabel: 'Discard',
       builder: (sheetCtx) => FinanceModalDisposeScope(
         disposables: [balCtrl, reasonCtrl],
         child: buildSheet(sheetCtx),
-      ),
-    );
-  }
-
-  Widget _previewAmountRow(
-    BuildContext context,
-    String label,
-    String value, {
-    bool emphasize = false,
-  }) {
-    final semantic = context.daywellColors;
-    final textTheme = Theme.of(context).textTheme;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 2),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Flexible(
-            child: Text(
-              label,
-              style: textTheme.bodySmall?.copyWith(
-                color:
-                    emphasize ? semantic.textPrimary : semantic.textSecondary,
-                fontWeight: emphasize ? FontWeight.w600 : FontWeight.normal,
-              ),
-            ),
-          ),
-          const SizedBox(width: SharedDesignTokens.spacingSm),
-          Text(
-            value,
-            style: textTheme.bodySmall?.copyWith(
-              color: semantic.textPrimary,
-              fontWeight: emphasize ? FontWeight.bold : FontWeight.w600,
-              fontFeatures: const [FontFeature.tabularFigures()],
-            ),
-          ),
-        ],
       ),
     );
   }
@@ -1631,9 +1646,7 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
     var openingDate = initialOpeningDate;
     String? error;
     var didSave = false;
-    var isPromptingDiscard = false;
-    var lastDirty = false;
-    void Function(VoidCallback)? updateModal;
+    Future<void> Function()? saveHandler;
 
     bool hasUnsaved() {
       if (didSave) return false;
@@ -1642,17 +1655,6 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
           subType != initialSubType ||
           openingDate != initialOpeningDate;
     }
-
-    void syncDirty() {
-      final dirty = hasUnsaved();
-      if (dirty != lastDirty) {
-        lastDirty = dirty;
-        updateModal?.call(() {});
-      }
-    }
-
-    nameCtrl.addListener(syncDirty);
-    balCtrl.addListener(syncDirty);
 
     final isLegacyLockedCurrency =
         existing != null && !DoubleEntryEngine.isEtb(existing.currencyCode);
@@ -1663,7 +1665,8 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
     Widget buildSheet(BuildContext sheetCtx) {
       return StatefulBuilder(
         builder: (ctx, setModalState) {
-          updateModal = setModalState;
+          final semantic = ctx.daywellColors;
+          final metrics = ctx.daywellMetrics;
 
           Future<void> submitAccount() async {
             final name = nameCtrl.text.trim();
@@ -1729,7 +1732,7 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
                       'resulting in ${FinanceUiFormatters.formatEtbCents(nextRecorded)}. '
                       'Historical transactions remain unchanged.',
                   confirmLabel: 'Confirm Adjustment',
-                  icon: Icons.balance_outlined,
+                  icon: DaywellIcons.balanceScale,
                 );
                 if (!confirmed || !ctx.mounted) return;
               }
@@ -1752,76 +1755,66 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
             if (sheetCtx.mounted) Navigator.of(sheetCtx).pop();
           }
 
-          return PopScope<Object?>(
-            canPop: !hasUnsaved(),
-            onPopInvokedWithResult: (bool didPop, Object? _) async {
-              if (didPop || isPromptingDiscard) return;
-              isPromptingDiscard = true;
-              try {
-                final action = await showFinanceUnsavedChangesDialog(
-                  ctx,
-                  title: existing == null
-                      ? 'Discard Account?'
-                      : 'Discard Account Changes?',
-                  message: 'Save this account or discard your changes?',
-                  saveLabel:
-                      existing == null ? 'Create Account' : 'Save Account',
-                  discardLabel: 'Discard',
-                );
-                if (!ctx.mounted) return;
-                if (action == DaywellUnsavedChangesAction.save) {
-                  await submitAccount();
-                } else if (action == DaywellUnsavedChangesAction.discard) {
-                  didSave = true;
-                  if (sheetCtx.mounted) Navigator.of(sheetCtx).pop();
-                }
-              } finally {
-                isPromptingDiscard = false;
-              }
-            },
-            child: Padding(
-              padding: EdgeInsets.only(
-                left: SharedDesignTokens.spacingMd,
-                right: SharedDesignTokens.spacingMd,
-                top: SharedDesignTokens.spacingMd,
-                bottom: MediaQuery.viewInsetsOf(ctx).bottom +
-                    SharedDesignTokens.spacingMd,
-              ),
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
+          saveHandler = submitAccount;
+
+          return SingleChildScrollView(
+            padding: EdgeInsets.fromLTRB(
+              metrics.spacingMd,
+              metrics.spacingXs,
+              metrics.spacingMd,
+              metrics.spacingMd,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
                   children: [
-                    Text(
-                      existing == null ? 'New Account' : 'Edit Account',
-                      style: Theme.of(ctx).textTheme.titleLarge?.copyWith(
-                            fontWeight: FontWeight.bold,
-                          ),
+                    Expanded(
+                      child: Text(
+                        existing == null ? 'New Account' : 'Edit Account',
+                        style: DaywellTypography.title3(
+                          color: semantic.labelPrimary,
+                        ).copyWith(fontWeight: FontWeight.w700),
+                      ),
                     ),
-                    if (error != null) ...[
-                      const SizedBox(height: SharedDesignTokens.spacingSm),
-                      DaywellStatusBanner(
-                        message: error!,
-                        tone: DaywellStatusTone.error,
-                      ),
-                    ],
-                    if (isLegacyLockedCurrency) ...[
-                      const SizedBox(height: SharedDesignTokens.spacingSm),
-                      DaywellStatusBanner(
-                        tone: DaywellStatusTone.warning,
-                        title: 'Legacy Account ($currencyBadgeLabel)',
-                        message:
-                            'Historical non-ETB balances are preserved read-only and excluded from ETB totals.',
-                      ),
-                    ],
-                    const SizedBox(height: SharedDesignTokens.spacingCompact),
-                    DaywellTextField(
+                    DaywellIconButton(
+                      icon: DaywellIcons.close,
+                      tooltip: 'Close',
+                      onPressed: () => Navigator.of(sheetCtx).maybePop(),
+                    ),
+                  ],
+                ),
+                if (error != null) ...[
+                  SizedBox(height: metrics.spacingSm),
+                  DaywellStatusBanner.finance(
+                    message: error!,
+                    tone: DaywellStatusTone.error,
+                  ),
+                ],
+                if (isLegacyLockedCurrency) ...[
+                  SizedBox(height: metrics.spacingSm),
+                  DaywellStatusBanner.finance(
+                    tone: DaywellStatusTone.warning,
+                    title: 'Legacy Account ($currencyBadgeLabel)',
+                    message:
+                        'Historical non-ETB balances are preserved read-only '
+                        'and excluded from ETB totals.',
+                  ),
+                ],
+                SizedBox(height: metrics.spacingCompact),
+                DaywellGroupedSection(
+                  margin: EdgeInsets.zero,
+                  showSeparators: true,
+                  children: [
+                    DaywellTextField.finance(
+                      style: DaywellFinanceTextFieldStyle.borderless,
                       controller: nameCtrl,
                       label: 'Account Name',
                       isRequired: true,
                     ),
-                    const SizedBox(height: SharedDesignTokens.spacingCompact),
-                    DaywellDropdownField<AccountSubType>(
+                    DaywellDropdownField.finance<AccountSubType>(
+                      style: DaywellFinanceDropdownStyle.borderless,
                       label: 'Account Kind',
                       value: subType,
                       items: const [
@@ -1850,33 +1843,30 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
                         if (val != null) setModalState(() => subType = val);
                       },
                     ),
-                    const SizedBox(height: SharedDesignTokens.spacingCompact),
-                    DaywellTextField(
+                    DaywellTextField.finance(
+                      style: DaywellFinanceTextFieldStyle.borderless,
                       controller: balCtrl,
                       enabled: !isLegacyLockedCurrency,
                       readOnly: isLegacyLockedCurrency,
                       label: subType == AccountSubType.creditCard
-                          ? 'Starting Amount Owed (${isLegacyLockedCurrency ? currencyBadgeLabel : 'ETB'})'
-                          : 'Starting Balance (${isLegacyLockedCurrency ? currencyBadgeLabel : 'ETB'})',
+                          ? 'Starting Amount Owed '
+                              '(${isLegacyLockedCurrency ? currencyBadgeLabel : 'ETB'})'
+                          : 'Starting Balance '
+                              '(${isLegacyLockedCurrency ? currencyBadgeLabel : 'ETB'})',
                       keyboardType: const TextInputType.numberWithOptions(
                         decimal: true,
                       ),
                     ),
-                    const SizedBox(height: SharedDesignTokens.spacingSm),
-                    Wrap(
-                      spacing: SharedDesignTokens.spacingSm,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        Text(
-                          'Starting Date: ${SharedDateFormatter.formatDual(openingDate, useAmharic: false)}',
-                          style: Theme.of(ctx).textTheme.bodySmall,
-                        ),
-                        if (!isLegacyLockedCurrency)
-                          DaywellButton(
-                            label: 'Pick Date',
-                            variant: DaywellButtonVariant.text,
-                            size: DaywellButtonSize.compact,
-                            onPressed: () async {
+                    DaywellDatePickerField.finance(
+                      style: DaywellFinancePickerStyle.borderless,
+                      label: 'Starting Date',
+                      value: openingDate,
+                      enabled: !isLegacyLockedCurrency,
+                      showDualCalendar: true,
+                      useAmharic: false,
+                      onTap: isLegacyLockedCurrency
+                          ? null
+                          : () async {
                               final picked =
                                   await FinanceUiFormatters.pickCalendarDate(
                                 ctx,
@@ -1886,34 +1876,42 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
                                 setModalState(() => openingDate = picked);
                               }
                             },
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: SharedDesignTokens.spacingMd),
-                    DaywellButton(
-                      label:
-                          existing == null ? 'Create Account' : 'Save Account',
-                      fullWidth: true,
-                      onPressed: submitAccount,
                     ),
                   ],
                 ),
-              ),
+                SizedBox(height: metrics.spacingMd),
+                DaywellButton.finance(
+                  label: existing == null ? 'Create Account' : 'Save Account',
+                  variant: DaywellFinanceButtonVariant.filled,
+                  size: DaywellFinanceButtonSize.large,
+                  fullWidth: true,
+                  onPressed: submitAccount,
+                ),
+              ],
             ),
           );
         },
       );
     }
 
-    await showFinanceModalBottomSheet<void>(
+    await showDaywellSheet<void>(
       context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
+      useFinanceTheme: true,
+      detent: DaywellSheetDetent.fit,
+      handleKeyboardInsets: true,
+      hasUnsavedChanges: hasUnsaved,
+      onSaveUnsavedChanges: (_) async => await saveHandler?.call(),
+      unsavedChangesTitle:
+          existing == null ? 'Discard Account?' : 'Discard Account Changes?',
+      unsavedChangesMessage: 'Save this account or discard your changes?',
+      unsavedChangesSaveLabel:
+          existing == null ? 'Create Account' : 'Save Account',
+      unsavedChangesDiscardLabel: 'Discard',
       builder: (sheetCtx) => FinanceModalDisposeScope(
         disposables: [nameCtrl, balCtrl],
         child: buildSheet(sheetCtx),
       ),
     );
-    updateModal = null;
+    saveHandler = null;
   }
 }

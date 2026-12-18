@@ -293,8 +293,8 @@ void main() {
     );
 
     testWidgets(
-      'FinanceView adopts DaywellNavBar.finance on phone (<840dp), preserves '
-      '+ Record / Quick Capture / More & Settings visibility, switches '
+      'FinanceView adopts DaywellNavBar.finance on phone (<840dp), hides '
+      '+ Record / Quick Capture while keeping More & Settings, switches '
       'sections via DaywellSegmentedControl.finance, and unwinds More cleanly',
       (WidgetTester tester) async {
         await tester.binding.setSurfaceSize(const Size(390, 844));
@@ -326,15 +326,14 @@ void main() {
             findsOneWidget);
         expect(find.byType(FinanceOverviewTab), findsOneWidget);
 
-        // Separate Finance header cleanup is explicitly excluded from Stage 4.1:
-        // + Record, Quick Capture, and More & Settings remain visible.
-        expect(find.byKey(FinanceView.recordButtonKey), findsOneWidget);
-        expect(find.byKey(FinanceView.quickCaptureButtonKey), findsOneWidget);
+        // Approved Finance-specific header cleanup hides + Record and Quick
+        // Capture while keeping Finance More and global More & Settings.
+        expect(find.byKey(FinanceView.recordButtonKey), findsNothing);
+        expect(find.byKey(FinanceView.quickCaptureButtonKey), findsNothing);
         expect(find.byKey(FinanceView.moreSettingsButtonKey), findsOneWidget);
 
-        await tester.tap(find.byKey(FinanceView.quickCaptureButtonKey));
         await tester.tap(find.byKey(FinanceView.moreSettingsButtonKey));
-        expect(quickCaptureOpened, 1);
+        expect(quickCaptureOpened, 0);
         expect(moreSettingsOpened, 1);
 
         // Switch primary sections via Stage 3 segmented control.
@@ -463,9 +462,16 @@ void main() {
 
         expect(find.byType(FinanceWorkspaceNavPanel), findsOneWidget);
         expect(find.byType(DaywellNavBar), findsNothing);
-        expect(find.byKey(FinanceView.recordButtonKey), findsOneWidget);
-        expect(find.byKey(FinanceView.quickCaptureButtonKey), findsOneWidget);
+        expect(find.byKey(FinanceView.recordButtonKey), findsNothing);
+        expect(find.byKey(FinanceView.quickCaptureButtonKey), findsNothing);
         expect(find.byKey(FinanceView.moreSettingsButtonKey), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byType(NavigationRail),
+            matching: find.byTooltip('Quick Capture'),
+          ),
+          findsNothing,
+        );
 
         await tester.tap(
           find.byKey(

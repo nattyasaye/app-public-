@@ -498,7 +498,21 @@ void main() {
         );
         await _settle(tester);
 
-        await tester.tap(find.byKey(FinanceView.recordButtonKey));
+        expect(find.byKey(FinanceView.recordButtonKey), findsNothing);
+        await tester.tap(
+          find.byKey(
+            FinancePhoneSectionControl.segmentKey(
+              FinancePrimarySection.transactions,
+            ),
+          ),
+        );
+        await _settle(tester);
+        await tester.tap(
+          find.descendant(
+            of: find.byType(FinanceTransactionsTab),
+            matching: find.text('+ Record'),
+          ),
+        );
         await _settle(tester);
         expect(find.byType(FinanceComposerSheet), findsOneWidget);
 

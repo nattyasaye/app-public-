@@ -452,6 +452,14 @@ class _FinanceAccountTransactionHistoryState
   bool _isOpeningDetail = false;
   bool _showLegacyEntries = false;
 
+  @override
+  void didUpdateWidget(covariant FinanceAccountTransactionHistory oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.account.id != oldWidget.account.id && _showLegacyEntries) {
+      _showLegacyEntries = false;
+    }
+  }
+
   Future<void> _openEntryDetail(
     String entryId, {
     int? manualPortionIndex,
@@ -863,8 +871,29 @@ class _FinanceAccountTransactionHistoryState
         textAlign: TextAlign.end,
       ),
       showChevron: true,
-      semanticLabel: '${vm.title}, ${vm.typeLabel}, '
-          '${entry.signedAmountText}, $dateText',
+      semanticLabel: [
+        vm.title,
+        vm.typeLabel,
+        if (subtitleText != vm.typeLabel) subtitleText,
+        if (originTag != null) originTag,
+        if (vm.isSuperseded)
+          'Superseded'
+        else if (vm.isVoided)
+          'Voided'
+        else if (vm.status == UnifiedTransactionStatus.legacyNonEtb)
+          'Legacy (${vm.currencyCode ?? 'Non-ETB'})'
+        else if (vm.status == UnifiedTransactionStatus.needsCurrencyReview)
+          'Legacy · Unclassified',
+        if (vm.isRefundEntry)
+          'Refund'
+        else if (vm.isFullyRefunded)
+          'Refunded'
+        else if (vm.isPartiallyRefunded)
+          'Partial Refund',
+        if (vm.isCorrected && !vm.isSuperseded) 'Edited',
+        entry.signedAmountText,
+        dateText,
+      ].join(', '),
       onTap: () => unawaited(_openEntryDetail(vm.entryId)),
     );
   }
@@ -998,8 +1027,24 @@ class _FinanceAccountTransactionHistoryState
         textAlign: TextAlign.end,
       ),
       showChevron: true,
-      semanticLabel: '${item.title}, ${item.typeLabel}, '
-          '${entry.signedAmountText}, $dateText',
+      semanticLabel: [
+        item.title,
+        item.typeLabel,
+        if (subtitleText != item.typeLabel) subtitleText,
+        item.splitBadgeLabel,
+        if (item.isSuperseded)
+          'Superseded'
+        else if (item.isVoided)
+          'Voided'
+        else if (parentVm.status == UnifiedTransactionStatus.legacyNonEtb)
+          'Legacy (${parentVm.currencyCode ?? 'Non-ETB'})'
+        else if (parentVm.status ==
+            UnifiedTransactionStatus.needsCurrencyReview)
+          'Legacy · Unclassified',
+        if (item.isCorrected && !item.isSuperseded) 'Edited',
+        entry.signedAmountText,
+        dateText,
+      ].join(', '),
       onTap: () => unawaited(
         _openEntryDetail(
           item.parentEntryId,

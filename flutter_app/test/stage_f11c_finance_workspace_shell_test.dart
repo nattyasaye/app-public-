@@ -135,7 +135,7 @@ void main() {
         expect(find.byType(FinanceWorkspaceNavPanel), findsOneWidget);
         expect(find.byType(FinanceWorkspaceContentHost), findsOneWidget);
         expect(find.byType(FinanceOverviewTab), findsOneWidget);
-        expect(find.byKey(FinanceView.recordButtonKey), findsOneWidget);
+        expect(find.byKey(FinanceView.recordButtonKey), findsNothing);
 
         // Clean ETB ledger hides conditional Legacy Archive -> 14 nav rows.
         expect(find.byType(DaywellWorkspaceNavRow), findsNWidgets(14));
@@ -250,8 +250,19 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.byType(FinanceWorkspaceNavPanel), findsOneWidget);
 
-        // + Record opens FinanceComposerSheet separately from nav.
-        await tester.tap(find.byKey(FinanceView.recordButtonKey));
+        // + Record inside Finance Transactions opens FinanceComposerSheet.
+        final txNav = find.byKey(
+          FinanceWorkspaceNavPanel.itemKey(FinanceDestination.allTransactions),
+        );
+        await tester.ensureVisible(txNav);
+        await tester.tap(txNav);
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.descendant(
+            of: find.byType(FinanceTransactionsTab),
+            matching: find.text('+ Record'),
+          ),
+        );
         await tester.pumpAndSettle();
         expect(find.byType(FinanceComposerSheet), findsOneWidget);
         expect(tester.takeException(), isNull);

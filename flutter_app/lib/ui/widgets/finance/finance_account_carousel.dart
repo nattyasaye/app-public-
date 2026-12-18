@@ -66,7 +66,7 @@ FinanceAccountHeaderExtents computeFinanceAccountHeaderExtents({
   final double scaledCollapsedExtra =
       (textScale - 1.0).clamp(0.0, 1.5) * (compactSticky ? 46.0 : 28.0);
   final double minExtent =
-      (compactSticky ? 116.0 : 76.0) + scaledCollapsedExtra;
+      (compactSticky ? 112.0 : 66.0) + scaledCollapsedExtra;
 
   final bool isNarrowScaled = availableWidth < 340.0 && textScale >= 1.5;
   final double cardScaleFactor = isNarrowScaled ? 210.0 : 170.0;
@@ -1075,7 +1075,7 @@ class FinanceAccountHeaderSliverDelegate
                 items: items,
                 selectedAccountId: selectedItem.account.id,
               );
-              if (pickedId != null) {
+              if (pickedId != null && pickedId != selectedItem.account.id) {
                 onSelectedAccountChanged(pickedId);
               }
             }
