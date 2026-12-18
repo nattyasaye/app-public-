@@ -73,8 +73,7 @@ void main() {
                       DaywellButton.finance(
                         label: 'Open Normal',
                         onPressed: () async {
-                          confirmResult =
-                              await showFinanceConfirmationDialog(
+                          confirmResult = await showFinanceConfirmationDialog(
                             context,
                             title: 'Open Setup Wizard?',
                             message: 'Continue to configure ETB accounts.',

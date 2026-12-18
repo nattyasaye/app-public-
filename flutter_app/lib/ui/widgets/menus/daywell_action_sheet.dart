@@ -107,12 +107,10 @@ class DaywellActionSheet<T> extends StatelessWidget {
     final bool hasTitle = title != null && title!.trim().isNotEmpty;
     final bool hasMessage = message != null && message!.trim().isNotEmpty;
 
-    final List<DaywellMenuAction<T>> standardActions = actions
-        .where((a) => !a.isDestructive)
-        .toList(growable: false);
-    final List<DaywellMenuAction<T>> destructiveActions = actions
-        .where((a) => a.isDestructive)
-        .toList(growable: false);
+    final List<DaywellMenuAction<T>> standardActions =
+        actions.where((a) => !a.isDestructive).toList(growable: false);
+    final List<DaywellMenuAction<T>> destructiveActions =
+        actions.where((a) => a.isDestructive).toList(growable: false);
 
     Widget buildActionRow(DaywellMenuAction<T> action) {
       final Color labelColor;
@@ -178,9 +176,8 @@ class DaywellActionSheet<T> extends StatelessWidget {
       bool destructiveGroup = false,
     }) {
       final bool allHaveLeadingIcon = items.every((a) => a.icon != null);
-      final Color cardBg = useFinance
-          ? semantic.groupedSecondaryBackground
-          : semantic.card;
+      final Color cardBg =
+          useFinance ? semantic.groupedSecondaryBackground : semantic.card;
       final Color cardBorder = destructiveGroup
           ? (useFinance
               ? semantic.destructive.withValues(alpha: 0.25)

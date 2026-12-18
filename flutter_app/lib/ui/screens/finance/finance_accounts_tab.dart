@@ -203,10 +203,13 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
         ],
         const SizedBox(height: SharedDesignTokens.spacingMd),
         if (activeUserAccounts.isEmpty)
-          DaywellEmptyState(
-            icon: Icons.account_balance_wallet_outlined,
+          DaywellEmptyState.finance(
+            icon: DaywellIcons.wallet,
             message: 'No active accounts yet',
+            subtitle:
+                'Add an ETB cash, bank, or savings account to start tracking balances.',
             actionLabel: 'Add Account',
+            actionIcon: DaywellIcons.add,
             onActionPressed: () => _openAccountEditorSheet(context),
           )
         else ...[

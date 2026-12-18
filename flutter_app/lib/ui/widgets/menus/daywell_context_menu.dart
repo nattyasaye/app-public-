@@ -74,12 +74,10 @@ class DaywellContextMenuButton<T> extends StatelessWidget {
         useFinance ? semantic.groupedElevatedBackground : semantic.elevated;
     final Color borderColor = useFinance ? semantic.separator : semantic.border;
 
-    final List<DaywellMenuAction<T>> nonDestructive = actions
-        .where((a) => !a.isDestructive)
-        .toList(growable: false);
-    final List<DaywellMenuAction<T>> destructive = actions
-        .where((a) => a.isDestructive)
-        .toList(growable: false);
+    final List<DaywellMenuAction<T>> nonDestructive =
+        actions.where((a) => !a.isDestructive).toList(growable: false);
+    final List<DaywellMenuAction<T>> destructive =
+        actions.where((a) => a.isDestructive).toList(growable: false);
 
     PopupMenuEntry<T> buildEntry(DaywellMenuAction<T> action) {
       final Color itemPrimaryColor;

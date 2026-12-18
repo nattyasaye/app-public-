@@ -526,10 +526,10 @@ class DaywellCalendarMonthSelector extends StatelessWidget {
                 ? CalendarMetadata.ethiopianAmharicMonths[index]
                 : CalendarMetadata.ethiopianEnglishMonths[index])
             : CalendarMetadata.gregorianFullMonths[index];
-        final String? secondaryTitle = system == CalendarSystem.ethiopian &&
-                !useAmharic
-            ? CalendarMetadata.ethiopianAmharicMonths[index]
-            : null;
+        final String? secondaryTitle =
+            system == CalendarSystem.ethiopian && !useAmharic
+                ? CalendarMetadata.ethiopianAmharicMonths[index]
+                : null;
         final bounds = CalendarDate.monthBounds(system, year, m);
         final String rangeText = system == CalendarSystem.ethiopian
             ? '${SharedDateFormatter.formatGregorianShort(bounds.start)} – '
@@ -910,8 +910,8 @@ class _DaywellPickerFieldShell extends StatelessWidget {
         }
 
         final double textScale = MediaQuery.textScalerOf(context).scale(1.0);
-        final bool stackValue = hasLabel &&
-            (constraints.maxWidth < 260.0 || textScale >= 1.6);
+        final bool stackValue =
+            hasLabel && (constraints.maxWidth < 260.0 || textScale >= 1.6);
 
         if (stackValue) {
           return Row(

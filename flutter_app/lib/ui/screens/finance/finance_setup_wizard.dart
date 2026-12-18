@@ -246,7 +246,7 @@ class FinanceSetupWizardState extends State<FinanceSetupWizard> {
                   ),
                 ),
                 const SizedBox(height: SharedDesignTokens.spacingCompact),
-                DaywellProgressBar(
+                DaywellProgressBar.finance(
                   value: _step / 3.0,
                   label: 'Onboarding Progress',
                   valueText: '${((_step / 3.0) * 100).round()}%',

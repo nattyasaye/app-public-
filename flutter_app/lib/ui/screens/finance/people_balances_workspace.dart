@@ -1099,14 +1099,7 @@ class _PeopleBalancesWorkspaceState extends State<PeopleBalancesWorkspace> {
                 children: [
                   if (widget.showControllerErrorBanner &&
                       errorMessage != null) ...[
-                    DaywellStatusBanner(
-                      key: const ValueKey<String>('pb_error_banner'),
-                      message: errorMessage,
-                      tone: DaywellStatusTone.error,
-                      actionLabel: 'Reload',
-                      onActionPressed: widget.controller.loadAll,
-                      onDismiss: widget.controller.clearError,
-                    ),
+                    _buildControllerErrorBanner(errorMessage),
                     const SizedBox(height: SharedDesignTokens.spacingCompact),
                   ],
                   if (selectedPerson != null)
@@ -1191,14 +1184,7 @@ class _PeopleBalancesWorkspaceState extends State<PeopleBalancesWorkspace> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (widget.showControllerErrorBanner && errorMessage != null) ...[
-              DaywellStatusBanner(
-                key: const ValueKey<String>('pb_error_banner'),
-                message: errorMessage,
-                tone: DaywellStatusTone.error,
-                actionLabel: 'Reload',
-                onActionPressed: widget.controller.loadAll,
-                onDismiss: widget.controller.clearError,
-              ),
+              _buildControllerErrorBanner(errorMessage),
               const SizedBox(height: SharedDesignTokens.spacingCompact),
             ],
             PersonDetailContent(
@@ -1263,14 +1249,7 @@ class _PeopleBalancesWorkspaceState extends State<PeopleBalancesWorkspace> {
             ),
             const SizedBox(height: SharedDesignTokens.spacingXs),
             if (widget.showControllerErrorBanner && errorMessage != null) ...[
-              DaywellStatusBanner(
-                key: const ValueKey<String>('pb_error_banner'),
-                message: errorMessage,
-                tone: DaywellStatusTone.error,
-                actionLabel: 'Reload',
-                onActionPressed: widget.controller.loadAll,
-                onDismiss: widget.controller.clearError,
-              ),
+              _buildControllerErrorBanner(errorMessage),
               const SizedBox(height: SharedDesignTokens.spacingCompact),
             ],
             _buildSectionContent(context, summary, isWide: false),
@@ -1282,14 +1261,7 @@ class _PeopleBalancesWorkspaceState extends State<PeopleBalancesWorkspace> {
         padding: const EdgeInsets.all(SharedDesignTokens.spacingCompact),
         children: [
           if (widget.showControllerErrorBanner && errorMessage != null) ...[
-            DaywellStatusBanner(
-              key: const ValueKey<String>('pb_error_banner'),
-              message: errorMessage,
-              tone: DaywellStatusTone.error,
-              actionLabel: 'Reload',
-              onActionPressed: widget.controller.loadAll,
-              onDismiss: widget.controller.clearError,
-            ),
+            _buildControllerErrorBanner(errorMessage),
             const SizedBox(height: SharedDesignTokens.spacingCompact),
           ],
           PeopleBalancesOverviewView(
@@ -1368,6 +1340,18 @@ class _PeopleBalancesWorkspaceState extends State<PeopleBalancesWorkspace> {
     );
   }
 
+  Widget _buildControllerErrorBanner(String errorMessage) {
+    return DaywellErrorState.finance(
+      key: const ValueKey<String>('pb_error_banner'),
+      title: 'People & Balances Error',
+      message: errorMessage,
+      retryLabel: 'Reload',
+      onRetry: widget.controller.loadAll,
+      onDismiss: widget.controller.clearError,
+      compact: true,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
@@ -1375,7 +1359,7 @@ class _PeopleBalancesWorkspaceState extends State<PeopleBalancesWorkspace> {
       builder: (context, _) {
         final state = widget.controller.state;
         if (state.isLoading && state.debts.isEmpty && state.parties.isEmpty) {
-          return const DaywellContentState(
+          return const DaywellContentState.finance(
             status: DaywellContentStatus.loading,
             loadingLabel: 'Loading People & Balances...',
           );

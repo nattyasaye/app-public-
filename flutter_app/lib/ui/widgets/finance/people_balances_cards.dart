@@ -388,13 +388,16 @@ class PeopleBalancesOverviewView extends StatelessWidget {
         ),
         const SizedBox(height: SharedDesignTokens.spacingSm),
         if (openPeople.isEmpty)
-          DaywellEmptyState(
-            icon: Icons.handshake_outlined,
+          DaywellEmptyState.finance(
+            icon: DaywellIcons.handshake,
             message: 'No active person balances',
             subtitle:
                 'Add a new balance when you lend, borrow, or record an opening balance.',
             actionLabel: 'Add Balance',
+            actionIcon: DaywellIcons.add,
             onActionPressed: onAddBalance,
+            compact: true,
+            grouped: true,
           )
         else
           for (final person in openPeople) ...[

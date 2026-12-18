@@ -814,7 +814,7 @@ class _FinanceViewState extends State<FinanceView> {
                               ),
                           ],
                         ),
-                  body: DaywellContentState(
+                  body: DaywellContentState.finance(
                     status: status,
                     loadingLabel: 'Loading double-entry ledger...',
                     contentBuilder: (ctx) {
@@ -878,9 +878,12 @@ class _FinanceViewState extends State<FinanceView> {
                                 SharedDesignTokens.spacingMd,
                                 0,
                               ),
-                              child: DaywellStatusBanner(
+                              child: DaywellStatusBanner.finance(
                                 title: 'Finance Action Error',
-                                message: financeState.errorMessage!,
+                                message:
+                                    DaywellErrorState.sanitizeDisplayMessage(
+                                  financeState.errorMessage!,
+                                ),
                                 tone: DaywellStatusTone.error,
                                 actionLabel: 'Reload',
                                 onActionPressed: ctrl.loadAll,
