@@ -222,12 +222,10 @@ class DaywellGroupedSection extends StatelessWidget {
 
         Widget? groupedCard;
         if (children.isNotEmpty) {
-          final effectiveRadius =
-              borderRadius ?? metrics.groupedSectionRadius;
+          final effectiveRadius = borderRadius ?? metrics.groupedSectionRadius;
           final effectiveBorderWidth = borderWidth ?? hairline;
           final effectiveBorderColor = borderColor ?? semantic.separator;
-          final effectiveSeparatorColor =
-              separatorColor ?? semantic.separator;
+          final effectiveSeparatorColor = separatorColor ?? semantic.separator;
           final effectiveIndent = separatorIndent ?? metrics.spacingMd;
 
           Widget rowsColumn = Column(
