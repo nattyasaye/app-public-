@@ -560,10 +560,11 @@ class _DaywellSheetHostState<T> extends State<_DaywellSheetHost<T>> {
       onPopInvokedWithResult: (bool didPop, T? _) {
         if (didPop || !_hasDismissGuard) return;
         if (!_isDirty() && widget.onConfirmDismiss == null) {
+          final navigator = Navigator.of(context);
           Future<void>.microtask(() {
-            if (mounted && !_allowImmediatePop) {
+            if (mounted && !_allowImmediatePop && navigator.mounted) {
               _allowImmediatePop = true;
-              Navigator.of(context).pop(widget.discardResult);
+              navigator.pop(widget.discardResult);
             }
           });
           return;
