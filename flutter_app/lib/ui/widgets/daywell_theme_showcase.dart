@@ -3,12 +3,17 @@ import 'package:flutter/material.dart';
 import '../../core/date/shared_date.dart';
 import '../../core/shared_foundation.dart';
 import '../../core/theme/daywell_theme.dart';
+import 'finance/daywell_finance_showcase.dart';
 import 'shared_ui_widgets.dart';
 
 /// Development and automated widget-testing showcase for the Stage 3.3 theme
 /// foundation, Stage 3.4 primitive components, and Stage 3.5 composed patterns.
 /// Not registered as a production route.
 class DaywellThemeShowcase extends StatefulWidget {
+  static const Key financeShowcaseButtonKey = ValueKey<String>(
+    'open_finance_showcase_button',
+  );
+
   const DaywellThemeShowcase({super.key});
 
   @override
@@ -106,6 +111,18 @@ class _DaywellThemeShowcaseState extends State<DaywellThemeShowcase> {
       appBar: AppBar(
         title: const Text('Daywell Theme Showcase'),
         actions: [
+          IconButton(
+            key: DaywellThemeShowcase.financeShowcaseButtonKey,
+            tooltip: 'Finance Pilot Showcase',
+            icon: const Icon(DaywellIcons.wallet),
+            onPressed: () {
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => const DaywellFinanceShowcase(),
+                ),
+              );
+            },
+          ),
           PopupMenuButton<String>(
             tooltip: 'Showcase menu',
             onSelected: (value) {

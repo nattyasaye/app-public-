@@ -7,7 +7,13 @@ import { fileURLToPath } from 'node:url';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const ROOT_DIR = path.resolve(__dirname, '..');
-const PORT = Number(process.env.PORT || 3000);
+const DEFAULT_APP_PORT = Number(process.env.DEFAULT_APP_PORT || 3000);
+const NGINX_PORT = process.env.NGINX_PORT ? Number(process.env.NGINX_PORT) : null;
+const ENV_PORT = process.env.PORT ? Number(process.env.PORT) : null;
+const PORT =
+  ENV_PORT && Number.isFinite(ENV_PORT) && ENV_PORT !== NGINX_PORT
+    ? ENV_PORT
+    : DEFAULT_APP_PORT;
 const HOST = '0.0.0.0';
 
 function readJsonSafe(relPath) {
@@ -185,7 +191,7 @@ function renderHtml() {
 const server = http.createServer((req, res) => {
   const urlPath = (req.url || '/').split('?')[0];
 
-  if (urlPath === '/healthz' || urlPath === '/api/health') {
+  if (urlPath === '/health' || urlPath === '/healthz' || urlPath === '/api/health') {
     const body = JSON.stringify({ ok: true, app: 'daywell-flutter-android' });
     res.writeHead(200, {
       'Content-Type': 'application/json; charset=utf-8',

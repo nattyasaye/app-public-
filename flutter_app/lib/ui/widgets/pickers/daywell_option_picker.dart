@@ -274,18 +274,36 @@ class _DaywellOptionPickerState<T> extends State<DaywellOptionPicker<T>> {
 
       final Widget optionsContent;
       if (widget.options.isEmpty) {
-        optionsContent = DaywellEmptyState(
-          icon: DaywellIcons.filter,
-          message: widget.emptyMessage,
-        );
+        optionsContent = useFinance
+            ? DaywellEmptyState.finance(
+                icon: DaywellIcons.filter,
+                message: widget.emptyMessage,
+                compact: true,
+                grouped: true,
+              )
+            : DaywellEmptyState(
+                icon: DaywellIcons.filter,
+                message: widget.emptyMessage,
+              );
       } else if (filtered.isEmpty) {
-        optionsContent = DaywellEmptyState(
-          icon: DaywellIcons.search,
-          message: widget.emptySearchMessage,
-          subtitle: widget.emptySearchSubtitle,
-          actionLabel: 'Clear search',
-          onActionPressed: _clearSearch,
-        );
+        optionsContent = useFinance
+            ? DaywellEmptyState.finance(
+                icon: DaywellIcons.search,
+                message: widget.emptySearchMessage,
+                subtitle: widget.emptySearchSubtitle,
+                actionLabel: 'Clear search',
+                actionIcon: DaywellIcons.clear,
+                onActionPressed: _clearSearch,
+                compact: true,
+                grouped: true,
+              )
+            : DaywellEmptyState(
+                icon: DaywellIcons.search,
+                message: widget.emptySearchMessage,
+                subtitle: widget.emptySearchSubtitle,
+                actionLabel: 'Clear search',
+                onActionPressed: _clearSearch,
+              );
       } else {
         final double? separatorIndent = hasLeadingVisual
             ? DaywellGroupedSection.leadingIconSeparatorIndent(themedContext)
