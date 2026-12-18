@@ -153,15 +153,6 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Top unified rows show meaningful titles and signed amounts.
-        expect(find.textContaining('Monthly Salary'), findsOneWidget);
-        expect(find.textContaining('+25,000.00 ETB'), findsOneWidget);
-        expect(find.textContaining('Lent to Sara Tadesse'), findsOneWidget);
-        expect(
-          find.textContaining('Repayment from Sara Tadesse'),
-          findsOneWidget,
-        );
-
         final txListScrollable = find
             .descendant(
               of: find.byType(ListView).first,
@@ -176,6 +167,32 @@ void main() {
               ),
             )
             .first;
+
+        // Top unified rows show meaningful titles and signed amounts.
+        await tester.scrollUntilVisible(
+          find.textContaining('Repayment from Sara Tadesse'),
+          150,
+          scrollable: txListScrollable,
+        );
+        expect(
+          find.textContaining('Repayment from Sara Tadesse'),
+          findsOneWidget,
+        );
+        await tester.scrollUntilVisible(
+          find.textContaining('Lent to Sara Tadesse'),
+          150,
+          scrollable: txListScrollable,
+        );
+        expect(find.textContaining('Lent to Sara Tadesse'), findsOneWidget);
+        await tester.scrollUntilVisible(
+          find.textContaining('Monthly Salary'),
+          150,
+          scrollable: txListScrollable,
+        );
+        await tester.ensureVisible(find.textContaining('Monthly Salary'));
+        await tester.pumpAndSettle();
+        expect(find.textContaining('Monthly Salary'), findsOneWidget);
+        expect(find.textContaining('+25,000.00 ETB'), findsOneWidget);
 
         await tester.scrollUntilVisible(
           find.textContaining('CBE Main → Telebirr Wallet'),
@@ -204,8 +221,12 @@ void main() {
         expect(find.text('Transaction information'), findsOneWidget);
         expect(find.text('Transaction fee'), findsOneWidget);
         expect(find.text('15.00 ETB (Financial Fees)'), findsOneWidget);
+        await tester.scrollUntilVisible(
+          find.text('Refund Expense'),
+          150,
+          scrollable: detailSheetScrollable(),
+        );
         expect(find.text('Refund Expense'), findsOneWidget);
-        expect(find.text('Accounting details'), findsOneWidget);
         // Accounting details collapsed by default: Entry ID is hidden until
         // expanded.
         expect(find.textContaining('Entry ID:'), findsNothing);
@@ -214,6 +235,7 @@ void main() {
           150,
           scrollable: detailSheetScrollable(),
         );
+        expect(find.text('Accounting details'), findsOneWidget);
         await tester.ensureVisible(find.text('Accounting details'));
         await tester.tap(find.text('Accounting details'));
         await tester.pumpAndSettle();
@@ -244,7 +266,6 @@ void main() {
         expect(find.text('Outstanding balance'), findsOneWidget);
         expect(find.text('300.00 ETB'), findsWidgets);
         expect(find.text('Your bank fee'), findsOneWidget);
-        expect(find.text('Open in People & Balances'), findsOneWidget);
 
         final openPeopleBtn = find.text('Open in People & Balances');
         await tester.scrollUntilVisible(
@@ -252,6 +273,7 @@ void main() {
           150,
           scrollable: detailSheetScrollable(),
         );
+        expect(openPeopleBtn, findsOneWidget);
         await tester.ensureVisible(openPeopleBtn);
         await tester.pumpAndSettle();
         await tester.tap(openPeopleBtn);
@@ -321,25 +343,6 @@ void main() {
         await tester.pumpAndSettle();
 
         final detailSheet = find.byType(BottomSheet).last;
-        expect(
-          find.descendant(
-            of: detailSheet,
-            matching: find.text('SMS Split Receivable'),
-          ),
-          findsOneWidget,
-        );
-        expect(find.text('Unassigned'), findsWidgets);
-        expect(find.text('Assign Person'), findsOneWidget);
-        expect(find.text('Original payment & split context'), findsOneWidget);
-        expect(find.text('Telebirr'), findsWidgets);
-        expect(find.textContaining('201.00 ETB'), findsWidgets);
-        // Raw SMS message is collapsed by default.
-        expect(find.text('Original SMS message'), findsOneWidget);
-        expect(
-          find.textContaining('Your transaction number is TB26100SPLIT.'),
-          findsNothing,
-        );
-
         final sheetScrollable = find
             .descendant(
               of: detailSheet,
@@ -349,10 +352,28 @@ void main() {
             )
             .first;
 
+        expect(
+          find.descendant(
+            of: detailSheet,
+            matching: find.text('SMS Split Receivable'),
+          ),
+          findsOneWidget,
+        );
+        expect(find.text('Unassigned'), findsWidgets);
+        expect(find.text('Original payment & split context'), findsOneWidget);
+        expect(find.text('Telebirr'), findsWidgets);
+        expect(find.textContaining('201.00 ETB'), findsWidgets);
+
+        // Raw SMS message is collapsed by default.
         await tester.scrollUntilVisible(
           find.text('Original SMS message'),
           150,
           scrollable: sheetScrollable,
+        );
+        expect(find.text('Original SMS message'), findsOneWidget);
+        expect(
+          find.textContaining('Your transaction number is TB26100SPLIT.'),
+          findsNothing,
         );
         await tester.ensureVisible(find.text('Original SMS message'));
         await tester.tap(find.text('Original SMS message'));
@@ -362,14 +383,26 @@ void main() {
           findsOneWidget,
         );
 
-        // Tap sibling personal portion inside the same sheet -> updates live!
         await tester.scrollUntilVisible(
-          find.text('My coffee & snack').last,
+          find.text('Assign Person'),
           150,
           scrollable: sheetScrollable,
         );
-        await tester.ensureVisible(find.text('My coffee & snack').last);
-        await tester.tap(find.text('My coffee & snack').last);
+        expect(find.text('Assign Person'), findsOneWidget);
+
+        // Tap sibling personal portion inside the same sheet -> updates live!
+        final siblingTile = find.descendant(
+          of: detailSheet,
+          matching: find.text('My coffee & snack'),
+        );
+        await tester.scrollUntilVisible(
+          siblingTile,
+          -150,
+          scrollable: sheetScrollable,
+        );
+        await tester.ensureVisible(siblingTile);
+        await tester.pumpAndSettle();
+        await tester.tap(siblingTile);
         await tester.pumpAndSettle();
 
         expect(

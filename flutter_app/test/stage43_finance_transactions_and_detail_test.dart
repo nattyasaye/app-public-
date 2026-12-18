@@ -280,9 +280,9 @@ void main() {
         expect(find.text(dualToday), findsWidgets);
 
         // Pending SMS Review collapsed by default, expands into DaywellListRow items.
-        expect(find.text('Pending SMS Review'), findsOneWidget);
+        expect(find.text('Pending SMS Review (1)'), findsOneWidget);
         expect(find.textContaining('Artisan Coffee'), findsNothing);
-        await tester.tap(find.text('Pending SMS Review'));
+        await tester.tap(find.text('Pending SMS Review (1)'));
         await _settle(tester);
         expect(find.textContaining('Artisan Coffee'), findsOneWidget);
 
@@ -424,7 +424,7 @@ void main() {
         );
         await _settle(tester);
         expect(find.byType(DaywellEmptyState), findsOneWidget);
-        expect(find.text('No ledger entries yet'), findsOneWidget);
+        expect(find.text('No ledger entries recorded yet'), findsOneWidget);
       },
     );
 
@@ -493,7 +493,6 @@ void main() {
         expect(DaywellFinanceTheme.isActive(sheetCtx), isTrue);
         expect(find.text('Money Out'), findsOneWidget);
         expect(find.text('Expense Fee Breakdown'), findsOneWidget);
-        expect(find.text('Accounting details'), findsOneWidget);
         expect(find.textContaining('Entry ID:'), findsNothing);
 
         final detailScrollable = find
@@ -511,6 +510,8 @@ void main() {
           150,
           scrollable: detailScrollable,
         );
+        expect(find.text('Accounting details'), findsOneWidget);
+        await tester.ensureVisible(find.text('Accounting details'));
         await tester.tap(find.text('Accounting details'));
         await _settle(tester);
         expect(find.textContaining('Entry ID:'), findsOneWidget);
@@ -523,6 +524,8 @@ void main() {
           -150,
           scrollable: detailScrollable,
         );
+        await tester.ensureVisible(find.text('Refund Expense'));
+        await _settle(tester);
         await tester.tap(find.text('Refund Expense'));
         await _settle(tester);
         expect(find.text('Refund Expense'), findsWidgets);
@@ -649,6 +652,17 @@ void main() {
           );
           await _settle(tester);
 
+          final txListScrollable = find
+              .descendant(
+                of: find.byType(ListView).first,
+                matching: find.byType(Scrollable),
+              )
+              .first;
+          await tester.scrollUntilVisible(
+            find.text('Weekly Groceries').first,
+            150,
+            scrollable: txListScrollable,
+          );
           await tester.ensureVisible(find.text('Weekly Groceries').first);
           await _settle(tester);
           await tester.tap(find.text('Weekly Groceries').first);

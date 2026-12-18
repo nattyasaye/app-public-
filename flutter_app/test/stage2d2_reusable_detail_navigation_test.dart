@@ -190,17 +190,37 @@ void main() {
         // Open valid receivable portion -> check 5 sections + SMS Drafts + sibling switch.
         await tester.tap(find.text('Open Valid Detail'));
         await tester.pumpAndSettle();
+        final detailScrollable = find
+            .descendant(
+              of: find.byType(BottomSheet).last,
+              matching: find.byWidgetPredicate(
+                (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+              ),
+            )
+            .first;
         expect(find.text('Transaction information'), findsOneWidget);
         expect(find.text('Original payment & split context'), findsOneWidget);
-        expect(find.text('Accounting details'), findsOneWidget);
+        await tester.scrollUntilVisible(
+          find.text('Open in People & Balances'),
+          150,
+          scrollable: detailScrollable,
+        );
         expect(find.text('Open in People & Balances'), findsOneWidget);
+        await tester.scrollUntilVisible(
+          find.text('Accounting details'),
+          150,
+          scrollable: detailScrollable,
+        );
+        expect(find.text('Accounting details'), findsOneWidget);
 
         // Switch live to personal sibling portion.
         await tester.scrollUntilVisible(
           find.text('My coffee & snack'),
-          150,
-          scrollable: find.byType(Scrollable).last,
+          -150,
+          scrollable: detailScrollable,
         );
+        await tester.ensureVisible(find.text('My coffee & snack'));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('My coffee & snack'));
         await tester.pumpAndSettle();
         expect(find.text('-121.00 ETB'), findsOneWidget);
@@ -209,16 +229,20 @@ void main() {
         await tester.scrollUntilVisible(
           find.text('Friend coffee (unassigned)'),
           150,
-          scrollable: find.byType(Scrollable).last,
+          scrollable: detailScrollable,
         );
+        await tester.ensureVisible(find.text('Friend coffee (unassigned)'));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Friend coffee (unassigned)'));
         await tester.pumpAndSettle();
 
         await tester.scrollUntilVisible(
           find.text('Open in People & Balances'),
           150,
-          scrollable: find.byType(Scrollable).last,
+          scrollable: detailScrollable,
         );
+        await tester.ensureVisible(find.text('Open in People & Balances'));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Open in People & Balances'));
         await tester.pumpAndSettle();
         expect(peoplePartyId, isNull);
@@ -228,11 +252,21 @@ void main() {
         expect(personalEntryId, isNotEmpty);
         await tester.tap(find.text('Open Valid Detail'));
         await tester.pumpAndSettle();
+        final reopenedDetailScrollable = find
+            .descendant(
+              of: find.byType(BottomSheet).last,
+              matching: find.byWidgetPredicate(
+                (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+              ),
+            )
+            .first;
         await tester.scrollUntilVisible(
           find.text('SMS Drafts'),
           150,
-          scrollable: find.byType(Scrollable).last,
+          scrollable: reopenedDetailScrollable,
         );
+        await tester.ensureVisible(find.text('SMS Drafts'));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('SMS Drafts'));
         await tester.pumpAndSettle();
         expect(smsDraftsTapped, 1);
