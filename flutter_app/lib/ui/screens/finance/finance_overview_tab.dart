@@ -814,10 +814,11 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
                       ),
                 ),
                 const SizedBox(height: SharedDesignTokens.spacingMd),
-                DaywellButton(
+                DaywellButton.finance(
                   label: 'Close',
                   fullWidth: true,
-                  variant: DaywellButtonVariant.outlined,
+                  variant: DaywellFinanceButtonVariant.gray,
+                  size: DaywellFinanceButtonSize.large,
                   onPressed: () => Navigator.of(sheetCtx).pop(),
                 ),
               ],

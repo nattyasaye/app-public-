@@ -433,8 +433,8 @@ void main() {
   });
 
   group(
-    'Stage 3.1 — Existing Card/Section Compatibility & Non-Finance Isolation',
-    () {
+      'Stage 3.1 — Existing Card/Section Compatibility & Non-Finance Isolation',
+      () {
     testWidgets(
       'DaywellCard, DaywellSectionHeader, and DaywellSectionContainer preserve non-Finance defaults and support additive options',
       (WidgetTester tester) async {

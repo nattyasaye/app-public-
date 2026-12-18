@@ -16,40 +16,329 @@ enum DaywellButtonSize {
   compact,
 }
 
+/// Visual variants for Stage 3.2 Finance-scoped iOS 15–18 action buttons.
+enum DaywellFinanceButtonVariant {
+  filled,
+  tinted,
+  gray,
+  plain,
+  destructive,
+}
+
+/// Size tiers for Stage 3.2 Finance-scoped iOS 15–18 action buttons.
+enum DaywellFinanceButtonSize {
+  large,
+  medium,
+  small,
+}
+
 /// Unified Daywell button built on Material 3 button widgets and Stage 3.3 themes.
 class DaywellButton extends StatelessWidget {
   final String label;
   final VoidCallback? onPressed;
   final DaywellButtonVariant variant;
   final DaywellButtonSize size;
+  final DaywellFinanceButtonVariant? financeVariant;
+  final DaywellFinanceButtonSize? financeSize;
   final IconData? leadingIcon;
   final IconData? trailingIcon;
   final bool isLoading;
   final bool fullWidth;
+  final bool enabled;
   final String? semanticLabel;
   final String? tooltip;
 
   const DaywellButton({
     super.key,
     required this.label,
-    required this.onPressed,
+    this.onPressed,
     this.variant = DaywellButtonVariant.primary,
     this.size = DaywellButtonSize.regular,
     this.leadingIcon,
     this.trailingIcon,
     this.isLoading = false,
     this.fullWidth = false,
+    this.enabled = true,
     this.semanticLabel,
     this.tooltip,
-  });
+  })  : financeVariant = null,
+        financeSize = null;
+
+  /// Creates a Finance-scoped iOS 15–18 style button consuming
+  /// [DaywellFinanceTheme] semantic colors, layout metrics, and typography.
+  const DaywellButton.finance({
+    super.key,
+    required this.label,
+    this.onPressed,
+    DaywellFinanceButtonVariant variant = DaywellFinanceButtonVariant.filled,
+    DaywellFinanceButtonSize size = DaywellFinanceButtonSize.medium,
+    this.leadingIcon,
+    this.trailingIcon,
+    this.isLoading = false,
+    this.fullWidth = false,
+    this.enabled = true,
+    this.semanticLabel,
+    this.tooltip,
+  })  : financeVariant = variant,
+        financeSize = size,
+        variant = DaywellButtonVariant.primary,
+        size = DaywellButtonSize.regular;
 
   @override
   Widget build(BuildContext context) {
+    if (financeVariant != null) {
+      return _buildFinanceButton(context);
+    }
+    return _buildStandardButton(context);
+  }
+
+  Widget _buildChildContent(
+    BuildContext context, {
+    required double iconSize,
+    required Color spinnerColor,
+    required double gap,
+  }) {
+    final String? overrideSemanticLabel =
+        semanticLabel ?? (isLoading ? '$label, loading' : null);
+
+    final double? mediaWidth = MediaQuery.maybeSizeOf(context)?.width;
+    final double maxFallbackWidth =
+        (mediaWidth != null && mediaWidth > 0) ? mediaWidth : 360.0;
+
+    final Widget rawChildContent = Row(
+      mainAxisSize: fullWidth ? MainAxisSize.max : MainAxisSize.min,
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        if (isLoading) ...[
+          SizedBox(
+            width: iconSize,
+            height: iconSize,
+            child: CircularProgressIndicator(
+              strokeWidth: 2.0,
+              valueColor: AlwaysStoppedAnimation<Color>(spinnerColor),
+            ),
+          ),
+          SizedBox(width: gap),
+        ] else if (leadingIcon != null) ...[
+          Icon(leadingIcon, size: iconSize),
+          SizedBox(width: gap),
+        ],
+        Flexible(
+          child: Text(
+            label,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
+          ),
+        ),
+        if (!isLoading && trailingIcon != null) ...[
+          SizedBox(width: gap),
+          Icon(trailingIcon, size: iconSize),
+        ],
+      ],
+    );
+
+    final Widget boundedChildContent = fullWidth
+        ? rawChildContent
+        : ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: maxFallbackWidth),
+            child: rawChildContent,
+          );
+
+    return overrideSemanticLabel != null
+        ? Semantics(
+            label: overrideSemanticLabel,
+            excludeSemantics: true,
+            child: boundedChildContent,
+          )
+        : boundedChildContent;
+  }
+
+  Widget _wrapLayoutAndTooltip(Widget button) {
+    Widget result =
+        fullWidth ? SizedBox(width: double.infinity, child: button) : button;
+
+    if (tooltip != null && tooltip!.isNotEmpty) {
+      result = Tooltip(message: tooltip!, child: result);
+    }
+
+    return result;
+  }
+
+  Widget _buildFinanceButton(BuildContext context) {
+    final financeTheme = DaywellFinanceTheme.isActive(context)
+        ? Theme.of(context)
+        : DaywellFinanceTheme.fromContext(context);
+    final colorScheme = financeTheme.colorScheme;
+    final semantic = financeTheme.extension<DaywellSemanticColors>() ??
+        context.daywellColors;
+    final metrics = financeTheme.extension<DaywellLayoutMetrics>() ??
+        context.daywellMetrics;
+    final hairline = metrics.hairlineThickness(context);
+    final isDark = financeTheme.brightness == Brightness.dark;
+
+    final resolvedVariant = financeVariant!;
+    final resolvedSize = financeSize ?? DaywellFinanceButtonSize.medium;
+    final isInteractive = enabled && onPressed != null && !isLoading;
+    final effectiveOnPressed = isInteractive ? onPressed : null;
+    final isVisuallyDisabled = !enabled || (!isLoading && onPressed == null);
+
+    final double minHeight;
+    final EdgeInsetsGeometry padding;
+    final double borderRadius;
+    final double iconSize;
+    final double iconGap;
+    final TextStyle baseTextStyle;
+    switch (resolvedSize) {
+      case DaywellFinanceButtonSize.large:
+        minHeight = 52.0;
+        padding = EdgeInsets.symmetric(
+          horizontal: metrics.spacingComfortable,
+          vertical: metrics.spacingCompact,
+        );
+        borderRadius = metrics.cardRadius;
+        iconSize = DaywellIconSize.md;
+        iconGap = metrics.spacingSm;
+        baseTextStyle = DaywellTypography.headline();
+      case DaywellFinanceButtonSize.medium:
+        minHeight = metrics.minTouchTarget;
+        padding = EdgeInsets.symmetric(
+          horizontal: metrics.spacingMd,
+          vertical: metrics.spacingCompact,
+        );
+        borderRadius = metrics.cardRadius;
+        iconSize = DaywellIconSize.compact;
+        iconGap = metrics.spacingSm;
+        baseTextStyle = DaywellTypography.subhead().copyWith(
+          fontWeight: FontWeight.w600,
+        );
+      case DaywellFinanceButtonSize.small:
+        minHeight = 36.0;
+        padding = EdgeInsets.symmetric(
+          horizontal: metrics.spacingCompact,
+          vertical: metrics.spacingXs,
+        );
+        borderRadius = metrics.smallRadius;
+        iconSize = DaywellIconSize.sm;
+        iconGap = metrics.spacingXs;
+        baseTextStyle = DaywellTypography.footnote().copyWith(
+          fontWeight: FontWeight.w600,
+        );
+    }
+
+    final Color enabledBackground;
+    final Color enabledForeground;
+    final Color overlayBase;
+    final BorderSide enabledSide;
+    switch (resolvedVariant) {
+      case DaywellFinanceButtonVariant.filled:
+        enabledBackground = semantic.tint;
+        enabledForeground = colorScheme.onPrimary;
+        overlayBase = colorScheme.onPrimary;
+        enabledSide = BorderSide.none;
+      case DaywellFinanceButtonVariant.tinted:
+        enabledBackground = colorScheme.primaryContainer;
+        enabledForeground = semantic.tint;
+        overlayBase = semantic.tint;
+        enabledSide = BorderSide.none;
+      case DaywellFinanceButtonVariant.gray:
+        enabledBackground = semantic.fillSecondary;
+        enabledForeground = semantic.labelPrimary;
+        overlayBase = semantic.labelPrimary;
+        enabledSide = BorderSide(color: semantic.separator, width: hairline);
+      case DaywellFinanceButtonVariant.plain:
+        enabledBackground = Colors.transparent;
+        enabledForeground = semantic.tint;
+        overlayBase = semantic.tint;
+        enabledSide = BorderSide.none;
+      case DaywellFinanceButtonVariant.destructive:
+        enabledBackground = semantic.errorContainer;
+        enabledForeground = semantic.onErrorContainer;
+        overlayBase = semantic.onErrorContainer;
+        enabledSide = BorderSide(
+          color: semantic.error.withValues(alpha: isDark ? 0.35 : 0.20),
+          width: hairline,
+        );
+    }
+
+    final Color backgroundColor = isVisuallyDisabled
+        ? (resolvedVariant == DaywellFinanceButtonVariant.plain
+            ? Colors.transparent
+            : semantic.fillTertiary)
+        : enabledBackground;
+    final Color foregroundColor =
+        isVisuallyDisabled ? semantic.labelQuaternary : enabledForeground;
+    final BorderSide side =
+        isVisuallyDisabled ? BorderSide.none : enabledSide;
+
+    final TextStyle resolvedTextStyle = baseTextStyle.copyWith(
+      inherit: false,
+      color: foregroundColor,
+    );
+
+    final ButtonStyle style = ButtonStyle(
+      minimumSize: WidgetStatePropertyAll<Size>(
+        Size(fullWidth ? double.infinity : metrics.minTouchTarget, minHeight),
+      ),
+      tapTargetSize: MaterialTapTargetSize.padded,
+      padding: WidgetStatePropertyAll<EdgeInsetsGeometry>(padding),
+      elevation: const WidgetStatePropertyAll<double>(0.0),
+      shadowColor: const WidgetStatePropertyAll<Color>(Colors.transparent),
+      surfaceTintColor: const WidgetStatePropertyAll<Color>(Colors.transparent),
+      backgroundColor: WidgetStatePropertyAll<Color>(backgroundColor),
+      foregroundColor: WidgetStatePropertyAll<Color>(foregroundColor),
+      iconColor: WidgetStatePropertyAll<Color>(foregroundColor),
+      iconSize: WidgetStatePropertyAll<double>(iconSize),
+      overlayColor: WidgetStateProperty.resolveWith<Color?>((states) {
+        if (!isInteractive) {
+          return Colors.transparent;
+        }
+        if (states.contains(WidgetState.pressed)) {
+          return overlayBase.withValues(alpha: 0.14);
+        }
+        if (states.contains(WidgetState.hovered) ||
+            states.contains(WidgetState.focused)) {
+          return overlayBase.withValues(alpha: 0.06);
+        }
+        return null;
+      }),
+      side: WidgetStatePropertyAll<BorderSide>(side),
+      shape: WidgetStatePropertyAll<OutlinedBorder>(
+        RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(borderRadius),
+        ),
+      ),
+      textStyle: WidgetStatePropertyAll<TextStyle>(resolvedTextStyle),
+    );
+
+    final Widget childContent = _buildChildContent(
+      context,
+      iconSize: iconSize,
+      spinnerColor: foregroundColor,
+      gap: iconGap,
+    );
+
+    final Widget button = resolvedVariant == DaywellFinanceButtonVariant.plain
+        ? TextButton(
+            onPressed: effectiveOnPressed,
+            style: style,
+            child: childContent,
+          )
+        : FilledButton(
+            onPressed: effectiveOnPressed,
+            style: style,
+            child: childContent,
+          );
+
+    return _wrapLayoutAndTooltip(button);
+  }
+
+  Widget _buildStandardButton(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final semantic = context.daywellColors;
     final isDark = theme.brightness == Brightness.dark;
-    final isInteractive = onPressed != null && !isLoading;
+    final isInteractive = enabled && onPressed != null && !isLoading;
     final effectiveOnPressed = isInteractive ? onPressed : null;
 
     final padding = size == DaywellButtonSize.compact
@@ -89,60 +378,12 @@ class DaywellButton extends StatelessWidget {
             : semantic.textDisabled;
     }
 
-    final String? overrideSemanticLabel =
-        semanticLabel ?? (isLoading ? '$label, loading' : null);
-
-    final double? mediaWidth = MediaQuery.maybeSizeOf(context)?.width;
-    final double maxFallbackWidth =
-        (mediaWidth != null && mediaWidth > 0) ? mediaWidth : 360.0;
-
-    final Widget rawChildContent = Row(
-      mainAxisSize: fullWidth ? MainAxisSize.max : MainAxisSize.min,
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        if (isLoading) ...[
-          SizedBox(
-            width: iconSize,
-            height: iconSize,
-            child: CircularProgressIndicator(
-              strokeWidth: 2.0,
-              valueColor: AlwaysStoppedAnimation<Color>(contentColor),
-            ),
-          ),
-          const SizedBox(width: SharedDesignTokens.spacingSm),
-        ] else if (leadingIcon != null) ...[
-          Icon(leadingIcon, size: iconSize),
-          const SizedBox(width: SharedDesignTokens.spacingSm),
-        ],
-        Flexible(
-          child: Text(
-            label,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            textAlign: TextAlign.center,
-          ),
-        ),
-        if (!isLoading && trailingIcon != null) ...[
-          const SizedBox(width: SharedDesignTokens.spacingSm),
-          Icon(trailingIcon, size: iconSize),
-        ],
-      ],
+    final Widget childContent = _buildChildContent(
+      context,
+      iconSize: iconSize,
+      spinnerColor: contentColor,
+      gap: SharedDesignTokens.spacingSm,
     );
-
-    final Widget boundedChildContent = fullWidth
-        ? rawChildContent
-        : ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: maxFallbackWidth),
-            child: rawChildContent,
-          );
-
-    final Widget childContent = overrideSemanticLabel != null
-        ? Semantics(
-            label: overrideSemanticLabel,
-            excludeSemantics: true,
-            child: boundedChildContent,
-          )
-        : boundedChildContent;
 
     final ButtonStyle baseStyle = ButtonStyle(
       minimumSize: WidgetStatePropertyAll<Size>(minimumSize),
@@ -220,14 +461,7 @@ class DaywellButton extends StatelessWidget {
         );
     }
 
-    Widget result =
-        fullWidth ? SizedBox(width: double.infinity, child: button) : button;
-
-    if (tooltip != null && tooltip!.isNotEmpty) {
-      result = Tooltip(message: tooltip!, child: result);
-    }
-
-    return result;
+    return _wrapLayoutAndTooltip(button);
   }
 }
 
