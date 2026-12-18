@@ -437,7 +437,7 @@ class _DaywellSheetHostState<T> extends State<_DaywellSheetHost<T>> {
 
   Widget _buildSurfaceContainer(
     BuildContext context, {
-    required Widget child,
+    required WidgetBuilder childBuilder,
   }) {
     final viewInsetsBottom = widget.handleKeyboardInsets
         ? MediaQuery.viewInsetsOf(context).bottom
@@ -457,16 +457,18 @@ class _DaywellSheetHostState<T> extends State<_DaywellSheetHost<T>> {
         child: MediaQuery.removeViewInsets(
           removeBottom: widget.handleKeyboardInsets,
           context: context,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (widget.showGrabber)
-                const DaywellSheetGrabber(
-                  key: DaywellSheetKeys.grabberKey,
-                ),
-              child,
-            ],
+          child: Builder(
+            builder: (BuildContext innerContext) => Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (widget.showGrabber)
+                  const DaywellSheetGrabber(
+                    key: DaywellSheetKeys.grabberKey,
+                  ),
+                childBuilder(innerContext),
+              ],
+            ),
           ),
         ),
       ),
@@ -481,15 +483,17 @@ class _DaywellSheetHostState<T> extends State<_DaywellSheetHost<T>> {
 
     Widget content;
     if (widget.detent == DaywellSheetDetent.fit) {
-      final body = widget.scrollableBuilder != null
-          ? widget.scrollableBuilder!(
-              context,
-              _fallbackScrollController!,
-            )
-          : widget.builder!(context);
       content = _buildSurfaceContainer(
         context,
-        child: Flexible(child: body),
+        childBuilder: (BuildContext innerContext) {
+          final body = widget.scrollableBuilder != null
+              ? widget.scrollableBuilder!(
+                  innerContext,
+                  _fallbackScrollController!,
+                )
+              : widget.builder!(innerContext);
+          return Flexible(child: body);
+        },
       );
     } else {
       final initialSize = _effectiveInitialSize;
@@ -515,15 +519,17 @@ class _DaywellSheetHostState<T> extends State<_DaywellSheetHost<T>> {
             BuildContext sheetContext,
             ScrollController scrollController,
           ) {
-            final innerChild = widget.scrollableBuilder != null
-                ? widget.scrollableBuilder!(sheetContext, scrollController)
-                : SingleChildScrollView(
-                    controller: scrollController,
-                    child: widget.builder!(sheetContext),
-                  );
             return _buildSurfaceContainer(
               sheetContext,
-              child: Expanded(child: innerChild),
+              childBuilder: (BuildContext innerContext) {
+                final innerChild = widget.scrollableBuilder != null
+                    ? widget.scrollableBuilder!(innerContext, scrollController)
+                    : SingleChildScrollView(
+                        controller: scrollController,
+                        child: widget.builder!(innerContext),
+                      );
+                return Expanded(child: innerChild);
+              },
             );
           },
         ),
