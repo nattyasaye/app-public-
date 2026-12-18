@@ -411,7 +411,6 @@ class _FinanceViewState extends State<FinanceView> {
   }) {
     final semantic = scopedContext.daywellColors;
     final metrics = scopedContext.daywellMetrics;
-    final colorScheme = Theme.of(scopedContext).colorScheme;
 
     return <Widget>[
       if (includePhoneMore)
@@ -461,10 +460,11 @@ class _FinanceViewState extends State<FinanceView> {
             ),
           ),
         ),
-      DaywellButton(
+      DaywellButton.finance(
         key: FinanceView.recordButtonKey,
         label: '+ Record',
-        size: DaywellButtonSize.compact,
+        variant: DaywellFinanceButtonVariant.filled,
+        size: DaywellFinanceButtonSize.small,
         onPressed: () => FinanceComposerSheet.show(
           scopedContext,
           controller: ctrl,
@@ -476,7 +476,7 @@ class _FinanceViewState extends State<FinanceView> {
           icon: DaywellIcons.quickCapture,
           tooltip: 'Quick Capture',
           semanticLabel: 'Open Quick Capture',
-          foregroundColor: colorScheme.primary,
+          foregroundColor: semantic.tint,
           onPressed: widget.onOpenQuickCapture,
         ),
       if (widget.onOpenMore != null)
@@ -485,6 +485,7 @@ class _FinanceViewState extends State<FinanceView> {
           icon: DaywellIcons.navMoreSelected,
           tooltip: 'More & Settings',
           semanticLabel: 'Open More and Settings',
+          foregroundColor: semantic.labelSecondary,
           onPressed: widget.onOpenMore,
         ),
     ];
@@ -496,176 +497,54 @@ class _FinanceViewState extends State<FinanceView> {
     FinanceModuleState financeState,
     FinanceDestination activeDestination,
   ) {
-    final semantic = scopedContext.daywellColors;
-    final metrics = scopedContext.daywellMetrics;
-    final hairline = scopedContext.daywellHairline;
     final primarySection =
         financePrimarySectionForDestination(activeDestination);
     final bool isPrimaryView = !_showingPhoneMore && primarySection != null;
 
     if (!isPrimaryView && !_showingPhoneMore) {
-      // Secondary destination bar: Back button, destination title, + Record & shell actions
-      return Material(
-        color: semantic.groupedBackground,
-        child: SafeArea(
-          bottom: false,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Padding(
-                padding: EdgeInsets.fromLTRB(
-                  metrics.spacingXs,
-                  metrics.spacingXs,
-                  metrics.spacingSm,
-                  metrics.spacingXs,
-                ),
-                child: ConstrainedBox(
-                  constraints:
-                      BoxConstraints(minHeight: metrics.minTouchTarget),
-                  child: Row(
-                    children: [
-                      DaywellIconButton(
-                        key: FinanceView.phoneBackButtonKey,
-                        icon: DaywellIcons.back,
-                        tooltip: 'Back',
-                        semanticLabel: _moreReturnAnchorLength != null
-                            ? 'Back to More'
-                            : 'Back',
-                        onPressed: () => unawaited(_handleModuleBack()),
-                      ),
-                      Expanded(
-                        child: Semantics(
-                          header: true,
-                          child: Text(
-                            _titleForDestination(activeDestination),
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: DaywellTypography.headline(
-                              color: semantic.labelPrimary,
-                            ).copyWith(fontWeight: FontWeight.w600),
-                          ),
-                        ),
-                      ),
-                      SizedBox(width: metrics.spacingXs),
-                      Flexible(
-                        flex: 0,
-                        child: Wrap(
-                          spacing: metrics.spacingXs,
-                          runSpacing: metrics.spacingXs,
-                          alignment: WrapAlignment.end,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: _buildTrailingActionBar(
-                            scopedContext,
-                            ctrl,
-                            includePhoneMore: false,
-                            pendingSmsCount: financeState.pendingSmsDraftCount,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              Divider(
-                height: hairline,
-                thickness: hairline,
-                color: semantic.separator,
-              ),
-            ],
-          ),
+      return DaywellNavBar.finance(
+        leading: DaywellIconButton(
+          key: FinanceView.phoneBackButtonKey,
+          icon: DaywellIcons.back,
+          tooltip: 'Back',
+          semanticLabel:
+              _moreReturnAnchorLength != null ? 'Back to More' : 'Back',
+          onPressed: () => unawaited(_handleModuleBack()),
+        ),
+        title: _titleForDestination(activeDestination),
+        actions: _buildTrailingActionBar(
+          scopedContext,
+          ctrl,
+          includePhoneMore: false,
+          pendingSmsCount: financeState.pendingSmsDraftCount,
         ),
       );
     }
 
-    // Large Title Header for Primary Sections & Dedicated `More` Screen
-    return Material(
-      color: semantic.groupedBackground,
-      child: SafeArea(
-        bottom: false,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: EdgeInsets.fromLTRB(
-                _showingPhoneMore
-                    ? metrics.spacingXs
-                    : metrics.screenMarginHorizontal,
-                metrics.spacingXs,
-                metrics.screenMarginHorizontal,
-                metrics.spacingXxs,
-              ),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  if (_showingPhoneMore)
-                    DaywellIconButton(
-                      key: FinanceView.phoneBackButtonKey,
-                      icon: DaywellIcons.back,
-                      tooltip: 'Back',
-                      semanticLabel:
-                          'Back to ${primarySection?.label ?? 'Finance'}',
-                      onPressed: () => unawaited(_handleModuleBack()),
-                    ),
-                  Expanded(
-                    child: Align(
-                      alignment: AlignmentDirectional.centerEnd,
-                      child: Wrap(
-                        spacing: metrics.spacingXs,
-                        runSpacing: metrics.spacingXs,
-                        alignment: WrapAlignment.end,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: _buildTrailingActionBar(
-                          scopedContext,
-                          ctrl,
-                          includePhoneMore: !_showingPhoneMore,
-                          pendingSmsCount: financeState.pendingSmsDraftCount,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            Padding(
-              padding: EdgeInsets.fromLTRB(
-                metrics.screenMarginHorizontal,
-                metrics.spacingXxs,
-                metrics.screenMarginHorizontal,
-                metrics.spacingSm,
-              ),
-              child: Semantics(
-                header: true,
-                child: Text(
-                  _showingPhoneMore ? 'More' : 'Finance',
-                  style: DaywellTypography.largeTitle(
-                    color: semantic.labelPrimary,
-                  ).copyWith(fontWeight: FontWeight.w700),
-                ),
-              ),
-            ),
-            if (!_showingPhoneMore && primarySection != null)
-              Padding(
-                padding: EdgeInsets.fromLTRB(
-                  metrics.screenMarginHorizontal,
-                  0,
-                  metrics.screenMarginHorizontal,
-                  metrics.spacingCompact,
-                ),
-                child: FinancePhoneSectionControl(
-                  selectedSection: primarySection,
-                  onSectionSelected: _selectPrimarySection,
-                ),
-              ),
-            Divider(
-              height: hairline,
-              thickness: hairline,
-              color: semantic.separator,
-            ),
-          ],
-        ),
+    return DaywellNavBar.finance(
+      largeTitle: true,
+      leading: _showingPhoneMore
+          ? DaywellIconButton(
+              key: FinanceView.phoneBackButtonKey,
+              icon: DaywellIcons.back,
+              tooltip: 'Back',
+              semanticLabel: 'Back to ${primarySection?.label ?? 'Finance'}',
+              onPressed: () => unawaited(_handleModuleBack()),
+            )
+          : null,
+      title: _showingPhoneMore ? 'More' : 'Finance',
+      actions: _buildTrailingActionBar(
+        scopedContext,
+        ctrl,
+        includePhoneMore: !_showingPhoneMore,
+        pendingSmsCount: financeState.pendingSmsDraftCount,
       ),
+      bottom: (!_showingPhoneMore && primarySection != null)
+          ? FinancePhoneSectionControl(
+              selectedSection: primarySection,
+              onSectionSelected: _selectPrimarySection,
+            )
+          : null,
     );
   }
 
@@ -710,10 +589,8 @@ class _FinanceViewState extends State<FinanceView> {
       child: ScaffoldMessenger(
         child: Builder(
           builder: (scopedContext) {
-            final theme = Theme.of(scopedContext);
-            final colorScheme = theme.colorScheme;
-            final textTheme = theme.textTheme;
             final semantic = scopedContext.daywellColors;
+            final metrics = scopedContext.daywellMetrics;
             final hairline = scopedContext.daywellHairline;
 
             return LayoutBuilder(
@@ -749,12 +626,23 @@ class _FinanceViewState extends State<FinanceView> {
                       : AppBar(
                           toolbarHeight: adaptiveToolbarHeight,
                           automaticallyImplyLeading: false,
+                          backgroundColor: semantic.groupedBackground,
+                          foregroundColor: semantic.labelPrimary,
+                          surfaceTintColor: Colors.transparent,
+                          elevation: 0,
+                          scrolledUnderElevation: 0,
+                          shape: Border(
+                            bottom: BorderSide(
+                              color: semantic.separator,
+                              width: hairline,
+                            ),
+                          ),
                           leading: financeState.isSetupCompleted
                               ? DaywellIconButton(
                                   key: FinanceView.navToggleButtonKey,
                                   icon: showInlineSidebar
-                                      ? Icons.menu_open_rounded
-                                      : Icons.menu_rounded,
+                                      ? DaywellIcons.menuOpen
+                                      : DaywellIcons.menu,
                                   tooltip: showInlineSidebar
                                       ? 'Collapse sidebar'
                                       : 'Expand sidebar',
@@ -775,20 +663,21 @@ class _FinanceViewState extends State<FinanceView> {
                                 : 'Finance',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: textTheme.titleLarge?.copyWith(
-                              fontWeight: FontWeight.bold,
-                            ),
+                            style: DaywellTypography.title3(
+                              color: semantic.labelPrimary,
+                            ).copyWith(fontWeight: FontWeight.w700),
                           ),
                           actions: [
                             if (financeState.isSetupCompleted)
                               Padding(
-                                padding: const EdgeInsets.only(
-                                  right: SharedDesignTokens.spacingSm,
+                                padding: EdgeInsets.only(
+                                  right: metrics.spacingSm,
                                 ),
-                                child: DaywellButton(
+                                child: DaywellButton.finance(
                                   key: FinanceView.recordButtonKey,
                                   label: '+ Record',
-                                  size: DaywellButtonSize.compact,
+                                  variant: DaywellFinanceButtonVariant.filled,
+                                  size: DaywellFinanceButtonSize.small,
                                   onPressed: () => FinanceComposerSheet.show(
                                     scopedContext,
                                     controller: ctrl,
@@ -798,18 +687,19 @@ class _FinanceViewState extends State<FinanceView> {
                             if (widget.onOpenQuickCapture != null)
                               DaywellIconButton(
                                 key: FinanceView.quickCaptureButtonKey,
-                                icon: Icons.flash_on_rounded,
+                                icon: DaywellIcons.quickCapture,
                                 tooltip: 'Quick Capture',
                                 semanticLabel: 'Open Quick Capture',
-                                foregroundColor: colorScheme.primary,
+                                foregroundColor: semantic.tint,
                                 onPressed: widget.onOpenQuickCapture,
                               ),
                             if (widget.onOpenMore != null)
                               DaywellIconButton(
                                 key: FinanceView.moreSettingsButtonKey,
-                                icon: Icons.tune_rounded,
+                                icon: DaywellIcons.navMoreSelected,
                                 tooltip: 'More & Settings',
                                 semanticLabel: 'Open More and Settings',
+                                foregroundColor: semantic.labelSecondary,
                                 onPressed: widget.onOpenMore,
                               ),
                           ],
@@ -872,10 +762,10 @@ class _FinanceViewState extends State<FinanceView> {
                             ),
                           if (financeState.errorMessage != null)
                             Padding(
-                              padding: const EdgeInsets.fromLTRB(
-                                SharedDesignTokens.spacingMd,
-                                SharedDesignTokens.spacingSm,
-                                SharedDesignTokens.spacingMd,
+                              padding: EdgeInsets.fromLTRB(
+                                metrics.spacingMd,
+                                metrics.spacingSm,
+                                metrics.spacingMd,
                                 0,
                               ),
                               child: DaywellStatusBanner.finance(
@@ -908,7 +798,7 @@ class _FinanceViewState extends State<FinanceView> {
                           VerticalDivider(
                             width: 1,
                             thickness: hairline,
-                            color: semantic.divider,
+                            color: semantic.separator,
                           ),
                           Expanded(child: mainContent),
                         ],

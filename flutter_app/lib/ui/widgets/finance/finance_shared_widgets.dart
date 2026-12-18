@@ -1,12 +1,41 @@
 import 'package:flutter/material.dart';
 
-import '../../../core/shared_foundation.dart';
 import '../../../core/theme/daywell_theme.dart';
 import '../shared_ui_widgets.dart';
 
-/// Shared Finance UI visual primitives enforcing consistent hierarchy,
-/// tabular numeric formatting, restrained surfaces, and progressive disclosure
-/// across all Finance destinations using canonical Daywell tokens only.
+/// Semantic financial display roles for amounts and summary readouts without
+/// altering calculation logic or non-Finance styling.
+enum FinanceAmountTone {
+  neutral,
+  income,
+  expense,
+  transfer,
+  muted,
+}
+
+Color _resolveFinanceAmountColor(
+  DaywellSemanticColors semantic, {
+  required FinanceAmountTone tone,
+  Color? override,
+  bool isMuted = false,
+}) {
+  if (override != null) {
+    return override;
+  }
+  if (isMuted || tone == FinanceAmountTone.muted) {
+    return semantic.labelSecondary;
+  }
+  return switch (tone) {
+    FinanceAmountTone.income => semantic.income,
+    FinanceAmountTone.expense => semantic.expense,
+    FinanceAmountTone.transfer => semantic.transfer,
+    FinanceAmountTone.muted => semantic.labelSecondary,
+    FinanceAmountTone.neutral => semantic.labelPrimary,
+  };
+}
+
+/// Contextual Finance help button delegating to Stage 3.6
+/// [DaywellMessageDialog.showFinanceInfo] with a `>=48dp` touch target.
 class FinanceInfoButton extends StatelessWidget {
   final String title;
   final String message;
@@ -31,70 +60,88 @@ class FinanceInfoButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final semantic = context.daywellColors;
     return DaywellIconButton(
-      icon: Icons.info_outline_rounded,
+      icon: DaywellIcons.infoRounded,
       tooltip: tooltip ?? 'About $title',
       semanticLabel: tooltip ?? 'More info about $title',
       iconSize: DaywellIconSize.sm,
-      foregroundColor: semantic.textMuted,
+      foregroundColor: semantic.labelTertiary,
       onPressed: () => _showInfoDialog(context),
     );
   }
 }
 
-/// Consistent Finance tabular numeric amount display.
+/// Consistent Finance tabular numeric amount display enforcing
+/// [FontFeature.tabularFigures] across hero, prominent, and standard figures.
 class FinanceAmountText extends StatelessWidget {
   final String text;
   final Color? color;
+  final FinanceAmountTone tone;
   final bool isHero;
   final bool isProminent;
   final bool isMuted;
   final bool strikethrough;
   final TextAlign? textAlign;
+  final int maxLines;
 
   const FinanceAmountText({
     super.key,
     required this.text,
     this.color,
+    this.tone = FinanceAmountTone.neutral,
     this.isHero = false,
     this.isProminent = false,
     this.isMuted = false,
     this.strikethrough = false,
     this.textAlign,
+    this.maxLines = 1,
   });
 
   @override
   Widget build(BuildContext context) {
     final semantic = context.daywellColors;
-    final textTheme = Theme.of(context).textTheme;
-    final baseStyle = isHero
-        ? DaywellTypography.numericHero(
-            color: color ?? semantic.textPrimary,
-          )
-        : (isProminent ? textTheme.titleMedium : textTheme.bodyMedium)
-            ?.copyWith(
+    final Color resolvedColor = _resolveFinanceAmountColor(
+      semantic,
+      tone: tone,
+      override: color,
+      isMuted: isMuted,
+    );
+    final TextDecoration? decoration =
+        strikethrough ? TextDecoration.lineThrough : null;
+
+    final TextStyle baseStyle = isHero
+        ? DaywellTypography.withTabularFigures(
+            DaywellTypography.numericHero(color: resolvedColor),
+          ).copyWith(decoration: decoration)
+        : DaywellTypography.withTabularFigures(
+            isProminent
+                ? DaywellTypography.headline(color: resolvedColor)
+                : DaywellTypography.subhead(color: resolvedColor),
+          ).copyWith(
             fontWeight: isProminent ? FontWeight.w700 : FontWeight.w600,
-            color: color ??
-                (isMuted ? semantic.textSecondary : semantic.textPrimary),
-            fontFeatures: const [FontFeature.tabularFigures()],
-            decoration: strikethrough ? TextDecoration.lineThrough : null,
+            decoration: decoration,
           );
 
     return Text(
       text,
       textAlign: textAlign,
-      maxLines: 1,
+      maxLines: maxLines,
       overflow: TextOverflow.ellipsis,
       style: baseStyle,
     );
   }
 }
 
-/// Crisp key/value row with tabular alignment for breakdowns, previews, and audits.
+/// Crisp key/value row with right-aligned tabular numeric formatting for
+/// breakdowns, previews, and audits, stacking cleanly on narrow/scaled widths.
 class FinanceMetricRow extends StatelessWidget {
   final String label;
   final String value;
   final Color? valueColor;
+  final FinanceAmountTone valueTone;
+  final IconData? leadingIcon;
+  final Color? leadingIconColor;
   final bool emphasize;
+  final bool showDivider;
   final EdgeInsetsGeometry padding;
 
   const FinanceMetricRow({
@@ -102,99 +149,281 @@ class FinanceMetricRow extends StatelessWidget {
     required this.label,
     required this.value,
     this.valueColor,
+    this.valueTone = FinanceAmountTone.neutral,
+    this.leadingIcon,
+    this.leadingIconColor,
     this.emphasize = false,
+    this.showDivider = false,
     this.padding = const EdgeInsets.symmetric(vertical: 3),
   });
 
   @override
   Widget build(BuildContext context) {
     final semantic = context.daywellColors;
-    final textTheme = Theme.of(context).textTheme;
-    return Padding(
-      padding: padding,
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Flexible(
-            flex: 2,
-            child: Padding(
-              padding: const EdgeInsets.only(
-                right: SharedDesignTokens.spacingSm,
-              ),
-              child: Text(
-                label,
-                style: (emphasize ? textTheme.bodyMedium : textTheme.bodySmall)
-                    ?.copyWith(
-                  fontWeight: emphasize ? FontWeight.w600 : FontWeight.normal,
-                  color:
-                      emphasize ? semantic.textPrimary : semantic.textSecondary,
-                ),
-              ),
-            ),
-          ),
-          Flexible(
-            flex: 3,
-            child: Text(
-              value,
-              textAlign: TextAlign.end,
-              style: (emphasize ? textTheme.bodyMedium : textTheme.bodySmall)
-                  ?.copyWith(
-                fontWeight: emphasize ? FontWeight.w700 : FontWeight.w600,
-                fontFeatures: const [FontFeature.tabularFigures()],
-                color: valueColor ?? semantic.textPrimary,
-              ),
-            ),
-          ),
-        ],
-      ),
+    final metrics = context.daywellMetrics;
+    final hairline = context.daywellHairline;
+    final double textScale = MediaQuery.textScalerOf(context).scale(1.0);
+
+    final Color resolvedValueColor = _resolveFinanceAmountColor(
+      semantic,
+      tone: valueTone,
+      override: valueColor,
     );
-  }
-}
 
-/// Compact two-item or three-item summary stat cell for calm top summary strips.
-class FinanceStatCell extends StatelessWidget {
-  final String label;
-  final String value;
-  final Color? valueColor;
+    final TextStyle labelStyle = (emphasize
+            ? DaywellTypography.subhead(color: semantic.labelPrimary)
+            : DaywellTypography.footnote(color: semantic.labelSecondary))
+        .copyWith(fontWeight: emphasize ? FontWeight.w600 : FontWeight.w400);
 
-  const FinanceStatCell({
-    super.key,
-    required this.label,
-    required this.value,
-    this.valueColor,
-  });
+    final TextStyle valueStyle = DaywellTypography.withTabularFigures(
+      emphasize
+          ? DaywellTypography.subhead(color: resolvedValueColor)
+          : DaywellTypography.footnote(color: resolvedValueColor),
+    ).copyWith(fontWeight: emphasize ? FontWeight.w700 : FontWeight.w600);
 
-  @override
-  Widget build(BuildContext context) {
-    final semantic = context.daywellColors;
-    final textTheme = Theme.of(context).textTheme;
+    final Widget labelContent = leadingIcon != null
+        ? Row(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Icon(
+                leadingIcon,
+                size: DaywellIconSize.xs,
+                color: leadingIconColor ?? semantic.labelSecondary,
+              ),
+              SizedBox(width: metrics.spacingXs),
+              Flexible(child: Text(label, style: labelStyle)),
+            ],
+          )
+        : Text(label, style: labelStyle);
+
+    final Widget rowContent = LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints constraints) {
+        if (!constraints.hasBoundedWidth) {
+          return Row(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: EdgeInsets.only(right: metrics.spacingSm),
+                child: labelContent,
+              ),
+              Text(value, textAlign: TextAlign.end, style: valueStyle),
+            ],
+          );
+        }
+
+        final bool stackVertically =
+            constraints.maxWidth < 240.0 || textScale >= 1.6;
+        if (stackVertically) {
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              labelContent,
+              SizedBox(height: metrics.spacingXxs),
+              Text(
+                value,
+                textAlign: TextAlign.start,
+                style: valueStyle,
+              ),
+            ],
+          );
+        }
+
+        return Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Flexible(
+              flex: 2,
+              child: Padding(
+                padding: EdgeInsets.only(right: metrics.spacingSm),
+                child: labelContent,
+              ),
+            ),
+            Flexible(
+              flex: 3,
+              child: Text(
+                value,
+                textAlign: TextAlign.end,
+                style: valueStyle,
+              ),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (!showDivider) {
+      return Padding(padding: padding, child: rowContent);
+    }
+
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(
-          label,
-          style: textTheme.labelSmall?.copyWith(color: semantic.textSecondary),
-        ),
-        const SizedBox(height: 2),
-        Text(
-          value,
-          style: textTheme.titleSmall?.copyWith(
-            fontWeight: FontWeight.w700,
-            color: valueColor ?? semantic.textPrimary,
-            fontFeatures: const [FontFeature.tabularFigures()],
-          ),
+        Padding(padding: padding, child: rowContent),
+        Divider(
+          height: hairline,
+          thickness: hairline,
+          color: semantic.separator,
         ),
       ],
     );
   }
 }
 
-/// Clean section heading row with optional count, contextual info trigger, and
-/// trailing widget/action.
+/// Compact summary stat cell for calm top summary strips with tabular figures,
+/// optional icon, optional supporting figure, and optional status indicator.
+class FinanceStatCell extends StatelessWidget {
+  final String label;
+  final String value;
+  final String? supportingText;
+  final IconData? icon;
+  final Widget? statusBadge;
+  final Color? valueColor;
+  final FinanceAmountTone tone;
+  final CrossAxisAlignment crossAxisAlignment;
+
+  const FinanceStatCell({
+    super.key,
+    required this.label,
+    required this.value,
+    this.supportingText,
+    this.icon,
+    this.statusBadge,
+    this.valueColor,
+    this.tone = FinanceAmountTone.neutral,
+    this.crossAxisAlignment = CrossAxisAlignment.start,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final semantic = context.daywellColors;
+    final metrics = context.daywellMetrics;
+    final Color resolvedValueColor = _resolveFinanceAmountColor(
+      semantic,
+      tone: tone,
+      override: valueColor,
+    );
+    final TextAlign textAlign = crossAxisAlignment == CrossAxisAlignment.end
+        ? TextAlign.end
+        : TextAlign.start;
+
+    return Column(
+      crossAxisAlignment: crossAxisAlignment,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            if (icon != null) ...[
+              Icon(
+                icon,
+                size: DaywellIconSize.xs,
+                color: semantic.labelSecondary,
+              ),
+              SizedBox(width: metrics.spacingXs),
+            ],
+            Flexible(
+              child: Text(
+                label,
+                textAlign: textAlign,
+                style: DaywellTypography.caption1(
+                  color: semantic.labelSecondary,
+                ),
+              ),
+            ),
+          ],
+        ),
+        SizedBox(height: metrics.spacingXxs),
+        Text(
+          value,
+          textAlign: textAlign,
+          style: DaywellTypography.withTabularFigures(
+            DaywellTypography.headline(color: resolvedValueColor),
+          ).copyWith(fontWeight: FontWeight.w700),
+        ),
+        if (supportingText != null && supportingText!.trim().isNotEmpty) ...[
+          SizedBox(height: metrics.spacingXxs),
+          Text(
+            supportingText!,
+            textAlign: textAlign,
+            style: DaywellTypography.caption2(color: semantic.labelTertiary),
+          ),
+        ],
+        if (statusBadge != null) ...[
+          SizedBox(height: metrics.spacingXs),
+          statusBadge!,
+        ],
+      ],
+    );
+  }
+}
+
+/// Hairline inset summary tile pairing [DaywellCard] with [FinanceStatCell] for
+/// consistent Finance summary grids and overview callouts.
+class FinanceSummaryTile extends StatelessWidget {
+  final String label;
+  final String value;
+  final String? supportingText;
+  final IconData? icon;
+  final Widget? statusBadge;
+  final Color? valueColor;
+  final FinanceAmountTone tone;
+  final VoidCallback? onTap;
+  final String? semanticLabel;
+  final EdgeInsetsGeometry? padding;
+
+  const FinanceSummaryTile({
+    super.key,
+    required this.label,
+    required this.value,
+    this.supportingText,
+    this.icon,
+    this.statusBadge,
+    this.valueColor,
+    this.tone = FinanceAmountTone.neutral,
+    this.onTap,
+    this.semanticLabel,
+    this.padding,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final semantic = context.daywellColors;
+    final metrics = context.daywellMetrics;
+    final hairline = context.daywellHairline;
+
+    return DaywellCard(
+      color: semantic.groupedSecondaryBackground,
+      borderColor: semantic.separator,
+      borderWidth: hairline,
+      borderRadius: metrics.groupedSectionRadius,
+      elevation: metrics.elevationNone,
+      onTap: onTap,
+      semanticLabel: semanticLabel ?? '$label: $value',
+      padding: padding ?? EdgeInsets.all(metrics.spacingCompact),
+      child: FinanceStatCell(
+        label: label,
+        value: value,
+        supportingText: supportingText,
+        icon: icon,
+        statusBadge: statusBadge,
+        valueColor: valueColor,
+        tone: tone,
+      ),
+    );
+  }
+}
+
+/// Clean section heading row with optional count badge, subtitle, contextual
+/// info trigger, and trailing widget/action.
 class FinanceSectionBar extends StatelessWidget {
   final String title;
+  final String? subtitle;
   final int? count;
   final Widget? trailing;
   final String? infoTitle;
@@ -203,6 +432,7 @@ class FinanceSectionBar extends StatelessWidget {
   const FinanceSectionBar({
     super.key,
     required this.title,
+    this.subtitle,
     this.count,
     this.trailing,
     this.infoTitle,
@@ -211,84 +441,117 @@ class FinanceSectionBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final textTheme = Theme.of(context).textTheme;
-    final colorScheme = Theme.of(context).colorScheme;
-    final textScale = MediaQuery.textScalerOf(context).scale(1.0);
-    final useWrap = textScale > 1.3 && trailing != null;
+    final semantic = context.daywellColors;
+    final metrics = context.daywellMetrics;
+    final double textScale = MediaQuery.textScalerOf(context).scale(1.0);
+    final bool hasSubtitle = subtitle != null && subtitle!.trim().isNotEmpty;
 
-    final headerRow = Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Flexible(
-          child: Semantics(
-            header: true,
-            child: Text(
-              title,
-              maxLines: useWrap ? 2 : 1,
-              overflow: TextOverflow.ellipsis,
-              style: textTheme.titleMedium?.copyWith(
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ),
+    Widget buildHeaderCluster({required bool bounded, required bool wrap}) {
+      final Widget titleText = Semantics(
+        header: true,
+        child: Text(
+          title,
+          maxLines: wrap ? 2 : 1,
+          overflow: TextOverflow.ellipsis,
+          style: DaywellTypography.headline(
+            color: semantic.labelPrimary,
+          ).copyWith(fontWeight: FontWeight.w700),
         ),
-        if (count != null) ...[
-          const SizedBox(width: SharedDesignTokens.spacingSm),
-          Container(
-            padding: const EdgeInsets.symmetric(
-              horizontal: SharedDesignTokens.spacingSm,
-              vertical: 2,
-            ),
-            decoration: BoxDecoration(
-              color: colorScheme.primaryContainer.withValues(alpha: 0.72),
-              borderRadius: BorderRadius.circular(SharedDesignTokens.radiusSm),
-            ),
-            child: Text(
-              '$count',
-              style: DaywellTypography.caption(
-                color: colorScheme.onPrimaryContainer,
-              ).copyWith(fontWeight: FontWeight.w700),
-            ),
-          ),
-        ],
-        if (infoTitle != null && infoMessage != null)
-          FinanceInfoButton(
-            title: infoTitle!,
-            message: infoMessage!,
-          ),
-      ],
-    );
+      );
 
-    if (useWrap) {
-      return Wrap(
-        spacing: SharedDesignTokens.spacingSm,
-        runSpacing: SharedDesignTokens.spacingXs,
-        alignment: WrapAlignment.spaceBetween,
-        crossAxisAlignment: WrapCrossAlignment.center,
+      final Widget titleRow = Row(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          headerRow,
-          trailing!,
+          bounded ? Flexible(child: titleText) : titleText,
+          if (count != null) ...[
+            SizedBox(width: metrics.spacingSm),
+            DaywellStatusBadge.finance(
+              label: '$count',
+              tone: DaywellStatusTone.info,
+              showIcon: false,
+              compact: true,
+            ),
+          ],
+          if (infoTitle != null && infoMessage != null)
+            FinanceInfoButton(
+              title: infoTitle!,
+              message: infoMessage!,
+            ),
+        ],
+      );
+
+      if (!hasSubtitle) {
+        return titleRow;
+      }
+
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          titleRow,
+          SizedBox(height: metrics.spacingXxs),
+          Text(
+            subtitle!,
+            style: DaywellTypography.footnote(color: semantic.labelSecondary),
+          ),
         ],
       );
     }
 
-    return Row(
-      children: [
-        Expanded(child: headerRow),
-        if (trailing != null) ...[
-          const SizedBox(width: SharedDesignTokens.spacingSm),
-          trailing!,
-        ],
-      ],
+    return LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints constraints) {
+        final bool isBounded = constraints.hasBoundedWidth;
+        if (!isBounded) {
+          return Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              buildHeaderCluster(bounded: false, wrap: false),
+              if (trailing != null) ...[
+                SizedBox(width: metrics.spacingSm),
+                trailing!,
+              ],
+            ],
+          );
+        }
+
+        final bool useWrap = trailing != null &&
+            (textScale > 1.3 || constraints.maxWidth < 280.0);
+
+        if (useWrap) {
+          return Wrap(
+            spacing: metrics.spacingSm,
+            runSpacing: metrics.spacingXs,
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              buildHeaderCluster(bounded: true, wrap: true),
+              trailing!,
+            ],
+          );
+        }
+
+        return Row(
+          children: [
+            Expanded(child: buildHeaderCluster(bounded: true, wrap: false)),
+            if (trailing != null) ...[
+              SizedBox(width: metrics.spacingSm),
+              trailing!,
+            ],
+          ],
+        );
+      },
     );
   }
 }
 
 /// Hairline collapsible card for secondary Finance sections (legacy archives,
-/// double-entry postings, CSV tables) avoiding permanent visual noise.
+/// double-entry postings, CSV tables) built on Stage 3 [DaywellCard] and
+/// DPR-aware [DaywellHairline] separators.
 class FinanceCollapsibleCard extends StatelessWidget {
   final String title;
   final String? subtitle;
+  final IconData? leadingIcon;
+  final Color? leadingIconColor;
   final Widget? badge;
   final bool isExpanded;
   final VoidCallback onToggle;
@@ -299,6 +562,8 @@ class FinanceCollapsibleCard extends StatelessWidget {
     super.key,
     required this.title,
     this.subtitle,
+    this.leadingIcon,
+    this.leadingIconColor,
     this.badge,
     required this.isExpanded,
     required this.onToggle,
@@ -309,12 +574,16 @@ class FinanceCollapsibleCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final semantic = context.daywellColors;
-    final textTheme = Theme.of(context).textTheme;
+    final metrics = context.daywellMetrics;
+    final hairline = context.daywellHairline;
 
     return DaywellCard(
-      borderColor: semantic.divider,
-      padding:
-          padding ?? const EdgeInsets.all(SharedDesignTokens.spacingCompact),
+      color: semantic.groupedSecondaryBackground,
+      borderColor: semantic.separator,
+      borderWidth: hairline,
+      borderRadius: metrics.groupedSectionRadius,
+      elevation: metrics.elevationNone,
+      padding: padding ?? EdgeInsets.all(metrics.spacingCompact),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -323,62 +592,82 @@ class FinanceCollapsibleCard extends StatelessWidget {
             button: true,
             expanded: isExpanded,
             onTapHint: isExpanded ? 'Collapse section' : 'Expand section',
-            child: InkWell(
-              borderRadius: BorderRadius.circular(SharedDesignTokens.radiusSm),
-              onTap: onToggle,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: 48),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    vertical: SharedDesignTokens.spacingXs,
+            child: Material(
+              color: Colors.transparent,
+              child: InkWell(
+                borderRadius: BorderRadius.circular(metrics.smallRadius),
+                onTap: onToggle,
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    minHeight: metrics.minTouchTarget,
                   ),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Wrap(
-                              spacing: SharedDesignTokens.spacingXs,
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              children: [
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(vertical: metrics.spacingXs),
+                    child: Row(
+                      children: [
+                        if (leadingIcon != null) ...[
+                          Icon(
+                            leadingIcon,
+                            size: DaywellIconSize.md,
+                            color: leadingIconColor ?? semantic.tint,
+                          ),
+                          SizedBox(width: metrics.spacingCompact),
+                        ],
+                        Expanded(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Wrap(
+                                spacing: metrics.spacingXs,
+                                runSpacing: metrics.spacingXxs,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  Text(
+                                    title,
+                                    style: DaywellTypography.subhead(
+                                      color: semantic.labelPrimary,
+                                    ).copyWith(fontWeight: FontWeight.w700),
+                                  ),
+                                  if (badge != null) badge!,
+                                ],
+                              ),
+                              if (subtitle != null &&
+                                  subtitle!.isNotEmpty) ...[
+                                SizedBox(height: metrics.spacingXxs),
                                 Text(
-                                  title,
-                                  style: textTheme.titleSmall?.copyWith(
-                                    fontWeight: FontWeight.w700,
+                                  subtitle!,
+                                  style: DaywellTypography.footnote(
+                                    color: semantic.labelSecondary,
                                   ),
                                 ),
-                                if (badge != null) badge!,
                               ],
-                            ),
-                            if (subtitle != null && subtitle!.isNotEmpty) ...[
-                              const SizedBox(height: 2),
-                              Text(
-                                subtitle!,
-                                style: textTheme.bodySmall?.copyWith(
-                                  color: semantic.textSecondary,
-                                ),
-                              ),
                             ],
-                          ],
+                          ),
                         ),
-                      ),
-                      const SizedBox(width: SharedDesignTokens.spacingSm),
-                      ExcludeSemantics(
-                        child: Icon(
-                          isExpanded ? Icons.expand_less : Icons.expand_more,
-                          color: semantic.textMuted,
+                        SizedBox(width: metrics.spacingSm),
+                        ExcludeSemantics(
+                          child: Icon(
+                            isExpanded
+                                ? DaywellIcons.expandLess
+                                : DaywellIcons.expandMore,
+                            color: semantic.labelTertiary,
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
             ),
           ),
           if (isExpanded) ...[
-            Divider(color: semantic.divider),
+            Divider(
+              height: hairline,
+              thickness: hairline,
+              color: semantic.separator,
+            ),
+            SizedBox(height: metrics.spacingXs),
             child,
           ],
         ],
@@ -387,7 +676,8 @@ class FinanceCollapsibleCard extends StatelessWidget {
   }
 }
 
-/// Standardized 48dp overflow menu button replacing multi-button rows.
+/// Standardized 48dp overflow menu button replacing multi-button rows, themed
+/// with Stage 3.6 Finance popup surface and hairline border styling.
 class FinanceOverflowMenuButton<T> extends StatelessWidget {
   final String tooltip;
   final ValueChanged<T> onSelected;
@@ -399,20 +689,32 @@ class FinanceOverflowMenuButton<T> extends StatelessWidget {
     required this.tooltip,
     required this.onSelected,
     required this.itemBuilder,
-    this.icon = Icons.more_horiz_rounded,
+    this.icon = DaywellIcons.moreActions,
   });
 
   @override
   Widget build(BuildContext context) {
     final semantic = context.daywellColors;
+    final metrics = context.daywellMetrics;
+    final hairline = context.daywellHairline;
+
     return PopupMenuButton<T>(
       tooltip: tooltip,
+      color: semantic.groupedElevatedBackground,
+      elevation: metrics.elevationMedium,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(metrics.cardRadius),
+        side: BorderSide(color: semantic.separator, width: hairline),
+      ),
       icon: Icon(
         icon,
         size: DaywellIconSize.md,
-        color: semantic.textSecondary,
+        color: semantic.labelSecondary,
       ),
-      constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+      constraints: BoxConstraints(
+        minWidth: metrics.minTouchTarget,
+        minHeight: metrics.minTouchTarget,
+      ),
       onSelected: onSelected,
       itemBuilder: itemBuilder,
     );

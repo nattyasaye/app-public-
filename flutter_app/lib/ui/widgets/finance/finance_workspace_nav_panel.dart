@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-import '../../../core/shared_foundation.dart';
 import '../../../core/theme/daywell_theme.dart';
 import '../../screens/finance/finance_navigation.dart';
 import '../shared_ui_widgets.dart';
@@ -9,9 +8,11 @@ import '../shared_ui_widgets.dart';
 ///
 /// Renders the 15 visible destinations defined in [kFinanceVisibleDestinations]
 /// grouped by [FinanceNavGroup] using [DaywellWorkspaceNavSectionHeader] and
-/// [DaywellWorkspaceNavRow]. Compatibility-only destinations without visible
-/// metadata (such as [FinanceDestination.legacyMore]) are never rendered and
-/// simply leave all visible rows unselected.
+/// [DaywellWorkspaceNavRow], styled with Stage 4.1 [DaywellFinanceTheme]
+/// grouped backgrounds and DPR-aware [DaywellHairline] separators.
+/// Compatibility-only destinations without visible metadata (such as
+/// [FinanceDestination.legacyMore]) are never rendered and simply leave all
+/// visible rows unselected.
 class FinanceWorkspaceNavPanel extends StatelessWidget {
   /// Default expanded sidebar width aligned with the Notes workspace panel.
   static const double sidebarWidth = 248.0;
@@ -74,6 +75,8 @@ class FinanceWorkspaceNavPanel extends StatelessWidget {
     final colorScheme = theme.colorScheme;
     final textTheme = theme.textTheme;
     final semantic = context.daywellColors;
+    final metrics = context.daywellMetrics;
+    final hairline = context.daywellHairline;
     final visibleSelection =
         financeDestinationSpecFor(selectedDestination)?.destination;
 
@@ -92,14 +95,14 @@ class FinanceWorkspaceNavPanel extends StatelessWidget {
       if (children.isNotEmpty) {
         children.add(
           Padding(
-            padding: const EdgeInsets.symmetric(
-              horizontal: SharedDesignTokens.spacingSm,
-              vertical: SharedDesignTokens.spacingCompact,
+            padding: EdgeInsets.symmetric(
+              horizontal: metrics.spacingSm,
+              vertical: metrics.spacingCompact,
             ),
             child: Divider(
-              height: 1,
-              thickness: 1,
-              color: semantic.divider,
+              height: hairline,
+              thickness: hairline,
+              color: semantic.separator,
             ),
           ),
         );
@@ -112,9 +115,9 @@ class FinanceWorkspaceNavPanel extends StatelessWidget {
           children: [
             DaywellWorkspaceNavSectionHeader(
               label: group.label.toUpperCase(),
-              color: semantic.textMuted,
+              color: semantic.labelSecondary,
             ),
-            const SizedBox(height: SharedDesignTokens.spacingXs),
+            SizedBox(height: metrics.spacingXs),
             for (final spec in groupItems)
               DaywellWorkspaceNavRow(
                 itemKey: itemKey(spec.destination),
@@ -135,12 +138,10 @@ class FinanceWorkspaceNavPanel extends StatelessWidget {
     final Widget scrollBody = SingleChildScrollView(
       key: scrollViewKey,
       padding: EdgeInsets.fromLTRB(
-        SharedDesignTokens.spacingSm,
-        showCloseButton
-            ? SharedDesignTokens.spacingXs
-            : SharedDesignTokens.spacingCompact,
-        SharedDesignTokens.spacingSm,
-        SharedDesignTokens.spacingLg,
+        metrics.spacingSm,
+        showCloseButton ? metrics.spacingXs : metrics.spacingCompact,
+        metrics.spacingSm,
+        metrics.spacingLg,
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -151,7 +152,7 @@ class FinanceWorkspaceNavPanel extends StatelessWidget {
 
     return ColoredBox(
       key: panelKey,
-      color: semantic.surfaceSubtle,
+      color: semantic.groupedBackground,
       child: SafeArea(
         bottom: false,
         child: showCloseButton && onClose != null
@@ -159,11 +160,11 @@ class FinanceWorkspaceNavPanel extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(
-                      SharedDesignTokens.spacingMd,
-                      SharedDesignTokens.spacingCompact,
-                      SharedDesignTokens.spacingXs,
-                      SharedDesignTokens.spacingXs,
+                    padding: EdgeInsets.fromLTRB(
+                      metrics.spacingMd,
+                      metrics.spacingCompact,
+                      metrics.spacingXs,
+                      metrics.spacingXs,
                     ),
                     child: Row(
                       children: [
@@ -172,15 +173,14 @@ class FinanceWorkspaceNavPanel extends StatelessWidget {
                             'Finance Navigation',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: textTheme.titleSmall?.copyWith(
-                              fontWeight: FontWeight.w700,
-                              color: semantic.textPrimary,
-                            ),
+                            style: DaywellTypography.headline(
+                              color: semantic.labelPrimary,
+                            ).copyWith(fontWeight: FontWeight.w700),
                           ),
                         ),
                         DaywellIconButton(
                           key: closeButtonKey,
-                          icon: Icons.close_rounded,
+                          icon: DaywellIcons.closeRounded,
                           tooltip: 'Close navigation',
                           semanticLabel: 'Close workspace navigation',
                           onPressed: onClose,

@@ -6,11 +6,9 @@ import '../../screens/finance/finance_navigation.dart';
 import '../shared_ui_widgets.dart';
 
 /// Four-section primary Finance navigation control for `< 840dp` viewports
-/// (Stage 2.3).
-///
-/// Renders a classic iOS 15–18 styled segmented control when all four labels fit
-/// cleanly, and automatically switches to an accessible picker control at large
-/// accessibility text scales or narrow widths to prevent clipping or shrinking.
+/// (Stage 2.3), backed by Stage 3 [DaywellSegmentedControl.finance] and an
+/// accessible Finance-styled picker fallback on narrow widths or large text
+/// scales.
 class FinancePhoneSectionControl extends StatelessWidget {
   static Key segmentKey(FinancePrimarySection section) =>
       ValueKey<String>('finance_phone_segment_${section.name}');
@@ -60,12 +58,11 @@ class FinancePhoneSectionControl extends StatelessWidget {
 
     final labelStyle = DaywellTypography.footnote(
       color: semantic.labelPrimary,
-    ).copyWith(fontWeight: FontWeight.w600);
+    ).copyWith(fontWeight: FontWeight.w600, inherit: false);
     final isAhemTestFont = _isAhemTestFont(labelStyle);
 
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
-        final segmentFlexes = <FinancePrimarySection, int>{};
         double totalRequiredWidth = 0.0;
         for (final section in FinancePrimarySection.values) {
           final painter = TextPainter(
@@ -74,9 +71,7 @@ class FinancePhoneSectionControl extends StatelessWidget {
             textScaler: textScaler,
             maxLines: 1,
           )..layout();
-          final segmentWidth = painter.width + (metrics.spacingXs * 2);
-          segmentFlexes[section] = segmentWidth.ceil().clamp(1, 10000);
-          totalRequiredWidth += segmentWidth;
+          totalRequiredWidth += painter.width + (metrics.spacingCompact * 2);
           painter.dispose();
         }
 
@@ -98,128 +93,20 @@ class FinancePhoneSectionControl extends StatelessWidget {
           );
         }
 
-        return Container(
-          padding: const EdgeInsets.all(2.0),
-          decoration: BoxDecoration(
-            color: semantic.fillTertiary,
-            borderRadius: BorderRadius.circular(metrics.smallRadius + 2),
-            border: Border.all(color: semantic.separator, width: hairline),
-          ),
-          child: Row(
-            children: [
-              for (var i = 0; i < FinancePrimarySection.values.length; i++) ...[
-                if (i > 0)
-                  _SegmentDivider(
-                    visible: selectedSection !=
-                            FinancePrimarySection.values[i - 1] &&
-                        selectedSection != FinancePrimarySection.values[i],
-                    color: semantic.separator,
-                    width: hairline,
-                  ),
-                Expanded(
-                  flex: segmentFlexes[FinancePrimarySection.values[i]] ?? 1,
-                  child: _FinanceSegmentTab(
-                    section: FinancePrimarySection.values[i],
-                    isSelected:
-                        selectedSection == FinancePrimarySection.values[i],
-                    onTap: () =>
-                        onSectionSelected(FinancePrimarySection.values[i]),
-                  ),
-                ),
-              ],
-            ],
-          ),
+        return DaywellSegmentedControl<FinancePrimarySection>.finance(
+          selectedValue: selectedSection,
+          onChanged: onSectionSelected,
+          semanticLabel: 'Finance sections',
+          options: [
+            for (final section in FinancePrimarySection.values)
+              DaywellSegmentOption<FinancePrimarySection>(
+                key: segmentKey(section),
+                value: section,
+                label: section.label,
+              ),
+          ],
         );
       },
-    );
-  }
-}
-
-class _SegmentDivider extends StatelessWidget {
-  final bool visible;
-  final Color color;
-  final double width;
-
-  const _SegmentDivider({
-    required this.visible,
-    required this.color,
-    required this.width,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      width: width,
-      height: 18,
-      child: visible ? ColoredBox(color: color) : null,
-    );
-  }
-}
-
-class _FinanceSegmentTab extends StatelessWidget {
-  final FinancePrimarySection section;
-  final bool isSelected;
-  final VoidCallback onTap;
-
-  const _FinanceSegmentTab({
-    required this.section,
-    required this.isSelected,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final semantic = context.daywellColors;
-    final metrics = context.daywellMetrics;
-    final hairline = context.daywellHairline;
-
-    return Semantics(
-      button: true,
-      selected: isSelected,
-      label: section.label,
-      child: Material(
-        color: isSelected
-            ? semantic.groupedSecondaryBackground
-            : Colors.transparent,
-        borderRadius: BorderRadius.circular(metrics.smallRadius),
-        child: InkWell(
-          key: FinancePhoneSectionControl.segmentKey(section),
-          borderRadius: BorderRadius.circular(metrics.smallRadius),
-          onTap: onTap,
-          child: Container(
-            constraints: BoxConstraints(minHeight: metrics.minTouchTarget),
-            alignment: Alignment.center,
-            padding: EdgeInsets.symmetric(
-              horizontal: metrics.spacingXs,
-              vertical: metrics.spacingXs,
-            ),
-            decoration: isSelected
-                ? BoxDecoration(
-                    color: semantic.groupedSecondaryBackground,
-                    borderRadius: BorderRadius.circular(metrics.smallRadius),
-                    border: Border.all(
-                      color: semantic.separator,
-                      width: hairline,
-                    ),
-                    boxShadow: metrics.floatingShadow,
-                  )
-                : null,
-            child: Text(
-              section.label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              textAlign: TextAlign.center,
-              style: DaywellTypography.footnote(
-                color: isSelected
-                    ? semantic.labelPrimary
-                    : semantic.labelSecondary,
-              ).copyWith(
-                fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
-              ),
-            ),
-          ),
-        ),
-      ),
     );
   }
 }
@@ -245,6 +132,12 @@ class _FinanceSectionPickerFallback extends StatelessWidget {
       child: PopupMenuButton<FinancePrimarySection>(
         key: FinancePhoneSectionControl.pickerButtonKey,
         tooltip: 'Switch Finance section',
+        color: semantic.groupedElevatedBackground,
+        elevation: metrics.elevationMedium,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(metrics.cardRadius),
+          side: BorderSide(color: semantic.separator, width: hairline),
+        ),
         initialValue: selectedSection,
         onSelected: onSectionSelected,
         itemBuilder: (BuildContext menuContext) {
@@ -318,7 +211,7 @@ class _FinanceSectionPickerFallback extends StatelessWidget {
                   ],
                 ),
               ),
-              const SizedBox(width: 8),
+              SizedBox(width: metrics.spacingSm),
               Icon(
                 DaywellIcons.expandMore,
                 size: DaywellIconSize.md,
@@ -332,7 +225,8 @@ class _FinanceSectionPickerFallback extends StatelessWidget {
   }
 }
 
-/// Dedicated Finance `More` screen for `< 840dp` viewports hosting grouped
+/// Dedicated Finance `More` screen for `< 840dp` viewports built on Stage 3
+/// [DaywellGroupedSection] and [DaywellListRow] primitives hosting grouped
 /// secondary destinations, review/reconciliation tools, Audit & Exports
 /// (including Finance-only backup & restore), and Re-open Account Setup.
 class FinancePhoneMoreScreen extends StatelessWidget {
@@ -355,12 +249,41 @@ class FinancePhoneMoreScreen extends StatelessWidget {
     required this.onReopenSetup,
   });
 
+  Widget _buildMoreRow({
+    required Key key,
+    required IconData icon,
+    required String title,
+    required String subtitle,
+    required VoidCallback onTap,
+    int? badgeCount,
+  }) {
+    return DaywellListRow(
+      key: key,
+      leadingIcon: icon,
+      title: title,
+      subtitle: subtitle,
+      statusIndicator: badgeCount != null
+          ? DaywellStatusBadge.finance(
+              label: '$badgeCount',
+              tone: DaywellStatusTone.info,
+              showIcon: false,
+              compact: true,
+            )
+          : null,
+      showChevron: true,
+      semanticLabel: badgeCount != null ? '$title, $badgeCount' : title,
+      onTap: onTap,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final semantic = context.daywellColors;
     final metrics = context.daywellMetrics;
-    final pendingSmsCount = financeState.pendingSmsDraftCount;
-    final legacyEntryCount = financeState.legacyNonEtbEntryCount;
+    final double separatorIndent =
+        DaywellGroupedSection.leadingIconSeparatorIndent(context);
+    final int pendingSmsCount = financeState.pendingSmsDraftCount;
+    final int legacyEntryCount = financeState.legacyNonEtbEntryCount;
 
     return ColoredBox(
       color: semantic.groupedBackground,
@@ -372,11 +295,11 @@ class FinancePhoneMoreScreen extends StatelessWidget {
           metrics.spacingXl,
         ),
         children: [
-          const _MoreGroupHeader(title: 'Review & People'),
-          SizedBox(height: metrics.spacingSm),
-          _MoreGroupedCard(
-            rows: [
-              _MoreRowItem(
+          DaywellGroupedSection(
+            title: 'Review & People',
+            separatorIndent: separatorIndent,
+            children: [
+              _buildMoreRow(
                 key: destinationKey(FinanceDestination.debtsParties),
                 icon: DaywellIcons.handshake,
                 title: 'People & Balances',
@@ -385,7 +308,7 @@ class FinancePhoneMoreScreen extends StatelessWidget {
                   FinanceDestination.debtsParties,
                 ),
               ),
-              _MoreRowItem(
+              _buildMoreRow(
                 key: destinationKey(FinanceDestination.smsDrafts),
                 icon: DaywellIcons.sms,
                 title: 'SMS Drafts',
@@ -395,7 +318,7 @@ class FinancePhoneMoreScreen extends StatelessWidget {
                   FinanceDestination.smsDrafts,
                 ),
               ),
-              _MoreRowItem(
+              _buildMoreRow(
                 key: destinationKey(FinanceDestination.reportsStatements),
                 icon: DaywellIcons.analytics,
                 title: 'Reports & Statements',
@@ -407,11 +330,11 @@ class FinancePhoneMoreScreen extends StatelessWidget {
             ],
           ),
           SizedBox(height: metrics.spacingLg),
-          const _MoreGroupHeader(title: 'Ledger & Reconciliation'),
-          SizedBox(height: metrics.spacingSm),
-          _MoreGroupedCard(
-            rows: [
-              _MoreRowItem(
+          DaywellGroupedSection(
+            title: 'Ledger & Reconciliation',
+            separatorIndent: separatorIndent,
+            children: [
+              _buildMoreRow(
                 key: destinationKey(FinanceDestination.categories),
                 icon: DaywellIcons.category,
                 title: 'Categories',
@@ -420,7 +343,7 @@ class FinancePhoneMoreScreen extends StatelessWidget {
                   FinanceDestination.categories,
                 ),
               ),
-              _MoreRowItem(
+              _buildMoreRow(
                 key: destinationKey(FinanceDestination.balanceCheck),
                 icon: DaywellIcons.balanceScale,
                 title: 'Balance Check',
@@ -429,7 +352,7 @@ class FinancePhoneMoreScreen extends StatelessWidget {
                   FinanceDestination.balanceCheck,
                 ),
               ),
-              _MoreRowItem(
+              _buildMoreRow(
                 key: destinationKey(FinanceDestination.voidedEntries),
                 icon: DaywellIcons.voided,
                 title: 'Voided Entries',
@@ -439,7 +362,7 @@ class FinancePhoneMoreScreen extends StatelessWidget {
                 ),
               ),
               if (showLegacyArchive)
-                _MoreRowItem(
+                _buildMoreRow(
                   key: destinationKey(FinanceDestination.legacyArchive),
                   icon: DaywellIcons.archive,
                   title: 'Legacy Archive',
@@ -452,11 +375,11 @@ class FinancePhoneMoreScreen extends StatelessWidget {
             ],
           ),
           SizedBox(height: metrics.spacingLg),
-          const _MoreGroupHeader(title: 'Audit, Backup & Setup'),
-          SizedBox(height: metrics.spacingSm),
-          _MoreGroupedCard(
-            rows: [
-              _MoreRowItem(
+          DaywellGroupedSection(
+            title: 'Audit, Backup & Setup',
+            separatorIndent: separatorIndent,
+            children: [
+              _buildMoreRow(
                 key: destinationKey(FinanceDestination.auditExports),
                 icon: DaywellIcons.verified,
                 title: 'Audit & Exports',
@@ -466,7 +389,7 @@ class FinancePhoneMoreScreen extends StatelessWidget {
                   FinanceDestination.auditExports,
                 ),
               ),
-              _MoreRowItem(
+              _buildMoreRow(
                 key: reopenSetupKey,
                 icon: DaywellIcons.reset,
                 title: 'Re-open Account Setup',
@@ -477,155 +400,6 @@ class FinancePhoneMoreScreen extends StatelessWidget {
             ],
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _MoreGroupHeader extends StatelessWidget {
-  final String title;
-
-  const _MoreGroupHeader({required this.title});
-
-  @override
-  Widget build(BuildContext context) {
-    final semantic = context.daywellColors;
-    final metrics = context.daywellMetrics;
-    return Semantics(
-      header: true,
-      child: Padding(
-        padding: EdgeInsets.symmetric(horizontal: metrics.spacingXs),
-        child: Text(
-          title,
-          style: DaywellTypography.footnote(
-            color: semantic.labelSecondary,
-          ).copyWith(fontWeight: FontWeight.w600),
-        ),
-      ),
-    );
-  }
-}
-
-class _MoreGroupedCard extends StatelessWidget {
-  final List<_MoreRowItem> rows;
-
-  const _MoreGroupedCard({required this.rows});
-
-  @override
-  Widget build(BuildContext context) {
-    final semantic = context.daywellColors;
-    final metrics = context.daywellMetrics;
-    final hairline = context.daywellHairline;
-    final dividerIndent =
-        metrics.spacingMd + DaywellIconSize.md + metrics.spacingCompact;
-
-    return Container(
-      decoration: BoxDecoration(
-        color: semantic.groupedSecondaryBackground,
-        borderRadius: BorderRadius.circular(metrics.groupedSectionRadius),
-        border: Border.all(color: semantic.separator, width: hairline),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          for (var i = 0; i < rows.length; i++) ...[
-            if (i > 0)
-              Divider(
-                height: hairline,
-                thickness: hairline,
-                indent: dividerIndent,
-                color: semantic.separator,
-              ),
-            rows[i],
-          ],
-        ],
-      ),
-    );
-  }
-}
-
-class _MoreRowItem extends StatelessWidget {
-  final IconData icon;
-  final String title;
-  final String subtitle;
-  final int? badgeCount;
-  final VoidCallback onTap;
-
-  const _MoreRowItem({
-    super.key,
-    required this.icon,
-    required this.title,
-    required this.subtitle,
-    this.badgeCount,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final semantic = context.daywellColors;
-    final metrics = context.daywellMetrics;
-
-    return Semantics(
-      button: true,
-      label: badgeCount != null ? '$title, $badgeCount' : title,
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: onTap,
-          child: Container(
-            constraints: BoxConstraints(minHeight: metrics.minTouchTarget),
-            padding: EdgeInsets.symmetric(
-              horizontal: metrics.spacingMd,
-              vertical: metrics.spacingCompact,
-            ),
-            child: Row(
-              children: [
-                Icon(
-                  icon,
-                  size: DaywellIconSize.md,
-                  color: semantic.tint,
-                ),
-                SizedBox(width: metrics.spacingCompact),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        title,
-                        style: DaywellTypography.subhead(
-                          color: semantic.labelPrimary,
-                        ).copyWith(fontWeight: FontWeight.w600),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        subtitle,
-                        style: DaywellTypography.caption1(
-                          color: semantic.labelSecondary,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                if (badgeCount != null) ...[
-                  SizedBox(width: metrics.spacingSm),
-                  DaywellStatusBadge(
-                    label: '$badgeCount',
-                    tone: DaywellStatusTone.info,
-                    showIcon: false,
-                  ),
-                ],
-                SizedBox(width: metrics.spacingXs),
-                Icon(
-                  DaywellIcons.chevronRight,
-                  size: DaywellIconSize.sm,
-                  color: semantic.labelTertiary,
-                ),
-              ],
-            ),
-          ),
-        ),
       ),
     );
   }

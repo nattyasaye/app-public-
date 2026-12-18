@@ -25,6 +25,7 @@ export 'patterns/daywell_confirmation_dialog.dart';
 export 'patterns/daywell_content_state.dart';
 export 'patterns/daywell_error_state.dart';
 export 'patterns/daywell_message_dialog.dart';
+export 'patterns/daywell_nav_bar.dart';
 export 'patterns/daywell_search_filter_bar.dart';
 export 'patterns/daywell_section_container.dart';
 export 'patterns/daywell_sheet.dart';
