@@ -35,12 +35,12 @@ function copyMinimalUiFixtureRepo(tmpRoot) {
 }
 
 describe('PERMANENT FLUTTER UI CONSISTENCY & DESIGN SYSTEM GOVERNANCE', () => {
-  it('1. Live repository passes checkUiConsistency with zero raw Color(0x...), bounded allowlist, Stage 4.1 iosMigrated, and complete Flutter primitives', () => {
+  it('1. Live repository passes checkUiConsistency with zero raw Color(0x...), bounded allowlist, Stage 4.1+4.2 iosMigrated, and complete Flutter primitives', () => {
     const result = checkUiConsistency({ rootDir: REPO_ROOT, silent: true });
     assert.strictEqual(result.passed, true);
     assert.ok(result.checkedFlutterFiles >= 20, 'Expected Flutter UI files to be scanned');
     assert.strictEqual(result.flutterAllowlistCount, 2);
-    assert.strictEqual(result.iosMigratedCount, 6);
+    assert.strictEqual(result.iosMigratedCount, 7);
   });
 
   it('2. Enforces canonical Dart design token parity against design_tokens.json (fails closed on token drift)', () => {
