@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 
 import '../../../application/finance/finance_controller.dart';
 import '../../../core/date/shared_date.dart';
-import '../../../core/shared_foundation.dart';
 import '../../../core/theme/daywell_theme.dart';
 import '../../../domain/finance/double_entry_engine.dart';
 import '../../../domain/finance/unified_transaction_presenter.dart';
