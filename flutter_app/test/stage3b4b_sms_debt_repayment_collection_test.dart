@@ -1027,17 +1027,25 @@ void main() {
         await tester.tap(find.text('Repaid Abebe phone bill help'));
         await tester.pumpAndSettle();
 
+        final detailScrollable = find.byType(Scrollable).last;
         expect(find.text('Debt Settlement'), findsWidgets);
         expect(find.text('Your personal bank fee'), findsOneWidget);
         expect(
             find.text('Debt Repayment & Bank Fee Breakdown'), findsOneWidget);
+        await tester.scrollUntilVisible(
+          find.text('Original payment & split context'),
+          150,
+          scrollable: detailScrollable,
+        );
         expect(find.text('Original payment & split context'), findsOneWidget);
 
         await tester.scrollUntilVisible(
           find.text('Open in People & Balances'),
           150,
-          scrollable: find.byType(Scrollable).last,
+          scrollable: detailScrollable,
         );
+        await tester.ensureVisible(find.text('Open in People & Balances'));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Open in People & Balances'));
         await tester.pumpAndSettle();
 
@@ -1049,8 +1057,10 @@ void main() {
         await tester.scrollUntilVisible(
           find.text('Open SMS Draft'),
           150,
-          scrollable: find.byType(Scrollable).last,
+          scrollable: detailScrollable,
         );
+        await tester.ensureVisible(find.text('Open SMS Draft'));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Open SMS Draft'));
         await tester.pumpAndSettle();
 
