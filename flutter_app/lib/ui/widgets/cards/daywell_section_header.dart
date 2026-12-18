@@ -3,20 +3,28 @@ import '../../../core/shared_foundation.dart';
 import '../../../core/theme/daywell_theme.dart';
 import '../buttons/daywell_button.dart';
 
-/// Section header displaying uniform title typography, optional count badge,
-/// and trailing navigation action button.
+/// Section header displaying uniform title typography, optional subtitle,
+/// optional count badge, and optional trailing navigation action or widget.
 class DaywellSectionHeader extends StatelessWidget {
   final String title;
+  final String? subtitle;
   final int? count;
   final String? actionLabel;
   final VoidCallback? onActionPressed;
+  final Key? actionKey;
+  final Widget? trailing;
+  final EdgeInsetsGeometry? padding;
 
   const DaywellSectionHeader({
     super.key,
     required this.title,
+    this.subtitle,
     this.count,
     this.actionLabel,
     this.onActionPressed,
+    this.actionKey,
+    this.trailing,
+    this.padding,
   });
 
   @override
@@ -24,7 +32,9 @@ class DaywellSectionHeader extends StatelessWidget {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final textTheme = theme.textTheme;
+    final semantic = context.daywellColors;
 
+    final hasSubtitle = subtitle != null && subtitle!.trim().isNotEmpty;
     final hasAction = actionLabel != null &&
         actionLabel!.trim().isNotEmpty &&
         onActionPressed != null;
@@ -42,7 +52,7 @@ class DaywellSectionHeader extends StatelessWidget {
         ),
       );
 
-      return Row(
+      final titleRow = Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           isBounded ? Flexible(child: titleText) : titleText,
@@ -69,40 +79,73 @@ class DaywellSectionHeader extends StatelessWidget {
           ],
         ],
       );
+
+      if (!hasSubtitle) {
+        return titleRow;
+      }
+
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          titleRow,
+          const SizedBox(height: SharedDesignTokens.spacingXxs),
+          Text(
+            subtitle!,
+            style: textTheme.bodySmall?.copyWith(
+              color: semantic.textSecondary,
+            ),
+          ),
+        ],
+      );
     }
 
-    return LayoutBuilder(
+    final Widget? actionButton = hasAction
+        ? DaywellButton(
+            key: actionKey,
+            label: actionLabel!,
+            onPressed: onActionPressed,
+            variant: DaywellButtonVariant.text,
+            size: DaywellButtonSize.compact,
+          )
+        : null;
+
+    final Widget? trailingWidget;
+    if (actionButton != null && trailing != null) {
+      trailingWidget = Wrap(
+        spacing: SharedDesignTokens.spacingXs,
+        runSpacing: SharedDesignTokens.spacingXs,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        alignment: WrapAlignment.end,
+        children: [actionButton, trailing!],
+      );
+    } else {
+      trailingWidget = trailing ?? actionButton;
+    }
+
+    Widget content = LayoutBuilder(
       builder: (context, constraints) {
         final isBounded = constraints.hasBoundedWidth;
         final textScale = MediaQuery.textScalerOf(context).scale(1.0);
         final shouldStack = isBounded &&
-            hasAction &&
+            trailingWidget != null &&
             (constraints.maxWidth < 260 ||
                 (constraints.maxWidth < 360 && textScale >= 1.6));
-
-        final Widget? actionButton = hasAction
-            ? DaywellButton(
-                label: actionLabel!,
-                onPressed: onActionPressed,
-                variant: DaywellButtonVariant.text,
-                size: DaywellButtonSize.compact,
-              )
-            : null;
 
         if (!isBounded) {
           return Row(
             mainAxisSize: MainAxisSize.min,
             children: [
               buildTitleCluster(isBounded: false),
-              if (actionButton != null) ...[
+              if (trailingWidget != null) ...[
                 const SizedBox(width: SharedDesignTokens.spacingSm),
-                actionButton,
+                trailingWidget,
               ],
             ],
           );
         }
 
-        if (shouldStack && actionButton != null) {
+        if (shouldStack && trailingWidget != null) {
           return Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -111,7 +154,7 @@ class DaywellSectionHeader extends StatelessWidget {
               const SizedBox(height: SharedDesignTokens.spacingXs),
               Align(
                 alignment: AlignmentDirectional.centerEnd,
-                child: actionButton,
+                child: trailingWidget,
               ),
             ],
           );
@@ -121,17 +164,23 @@ class DaywellSectionHeader extends StatelessWidget {
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             Expanded(child: buildTitleCluster(isBounded: true)),
-            if (actionButton != null) ...[
+            if (trailingWidget != null) ...[
               const SizedBox(width: SharedDesignTokens.spacingSm),
               ConstrainedBox(
                 constraints:
                     BoxConstraints(maxWidth: constraints.maxWidth * 0.45),
-                child: actionButton,
+                child: trailingWidget,
               ),
             ],
           ],
         );
       },
     );
+
+    if (padding != null) {
+      content = Padding(padding: padding!, child: content);
+    }
+
+    return content;
   }
 }

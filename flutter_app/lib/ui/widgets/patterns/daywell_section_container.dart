@@ -13,12 +13,19 @@ class DaywellSectionContainer extends StatelessWidget {
   final int? count;
   final String? actionLabel;
   final VoidCallback? onActionPressed;
+  final Key? actionKey;
+  final Widget? headerTrailing;
   final String? subtitle;
   final Widget child;
   final Widget? footer;
   final bool useCard;
   final EdgeInsetsGeometry? padding;
+  final EdgeInsetsGeometry? margin;
   final EdgeInsetsGeometry? contentPadding;
+  final Color? cardColor;
+  final Color? cardBorderColor;
+  final double? cardBorderRadius;
+  final double? cardBorderWidth;
 
   const DaywellSectionContainer({
     super.key,
@@ -27,11 +34,18 @@ class DaywellSectionContainer extends StatelessWidget {
     this.count,
     this.actionLabel,
     this.onActionPressed,
+    this.actionKey,
+    this.headerTrailing,
     this.subtitle,
     this.footer,
     this.useCard = false,
     this.padding,
+    this.margin,
     this.contentPadding,
+    this.cardColor,
+    this.cardBorderColor,
+    this.cardBorderRadius,
+    this.cardBorderWidth,
   });
 
   @override
@@ -43,6 +57,10 @@ class DaywellSectionContainer extends StatelessWidget {
 
     final Widget body = useCard
         ? DaywellCard(
+            color: cardColor,
+            borderColor: cardBorderColor,
+            borderRadius: cardBorderRadius ?? SharedDesignTokens.radiusMd,
+            borderWidth: cardBorderWidth,
             padding: contentPadding ??
                 const EdgeInsets.all(SharedDesignTokens.spacingMd),
             child: child,
@@ -51,7 +69,7 @@ class DaywellSectionContainer extends StatelessWidget {
             ? Padding(padding: contentPadding!, child: child)
             : child);
 
-    final Widget column = Column(
+    Widget column = Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -61,6 +79,8 @@ class DaywellSectionContainer extends StatelessWidget {
             count: count,
             actionLabel: actionLabel,
             onActionPressed: onActionPressed,
+            actionKey: actionKey,
+            trailing: headerTrailing,
           ),
         if (hasSubtitle) ...[
           if (hasTitle) const SizedBox(height: SharedDesignTokens.spacingXs),
@@ -82,7 +102,11 @@ class DaywellSectionContainer extends StatelessWidget {
     );
 
     if (padding != null) {
-      return Padding(padding: padding!, child: column);
+      column = Padding(padding: padding!, child: column);
+    }
+
+    if (margin != null) {
+      return Padding(padding: margin!, child: column);
     }
 
     return column;
