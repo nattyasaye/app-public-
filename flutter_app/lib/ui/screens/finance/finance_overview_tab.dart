@@ -776,7 +776,9 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
                 ),
                 FinanceMetricRow(
                   label: '− Due Payables',
-                  value: FinanceUiFormatters.formatEtbCents(-b.duePayablesCents),
+                  value: FinanceUiFormatters.formatEtbCents(
+                    -b.duePayablesCents,
+                  ),
                   valueColor: semantic.expense,
                 ),
                 FinanceMetricRow(

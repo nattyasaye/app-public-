@@ -107,7 +107,8 @@ Future<T?> showDaywellSheet<T>({
   Future<void> Function(BuildContext sheetContext)? onSaveUnsavedChanges,
   T? discardResult,
   String unsavedChangesTitle = 'Unsaved Changes',
-  String unsavedChangesMessage = 'You have unsaved changes. Save before leaving?',
+  String unsavedChangesMessage =
+      'You have unsaved changes. Save before leaving?',
   String unsavedChangesSaveLabel = 'Save',
   String unsavedChangesDiscardLabel = 'Discard',
   String unsavedChangesCancelLabel = 'Cancel',
@@ -438,9 +439,11 @@ class _DaywellSheetHostState<T> extends State<_DaywellSheetHost<T>> {
     BuildContext context, {
     required Widget child,
   }) {
-    final viewInsetsBottom =
-        widget.handleKeyboardInsets ? MediaQuery.viewInsetsOf(context).bottom : 0.0;
-    final applyBottomSafe = widget.applyBottomSafeArea && viewInsetsBottom == 0.0;
+    final viewInsetsBottom = widget.handleKeyboardInsets
+        ? MediaQuery.viewInsetsOf(context).bottom
+        : 0.0;
+    final applyBottomSafe =
+        widget.applyBottomSafeArea && viewInsetsBottom == 0.0;
 
     return Material(
       key: DaywellSheetKeys.surfaceKey,
@@ -472,8 +475,9 @@ class _DaywellSheetHostState<T> extends State<_DaywellSheetHost<T>> {
 
   @override
   Widget build(BuildContext context) {
-    final viewInsetsBottom =
-        widget.handleKeyboardInsets ? MediaQuery.viewInsetsOf(context).bottom : 0.0;
+    final viewInsetsBottom = widget.handleKeyboardInsets
+        ? MediaQuery.viewInsetsOf(context).bottom
+        : 0.0;
 
     Widget content;
     if (widget.detent == DaywellSheetDetent.fit) {

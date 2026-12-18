@@ -154,7 +154,8 @@ void main() {
 
         final surfaceBottomWithKeyboard =
             tester.getBottomLeft(find.byKey(DaywellSheetKeys.surfaceKey)).dy;
-        expect(surfaceBottomWithKeyboard, lessThanOrEqualTo(720.0 - 280.0 + 0.5));
+        expect(
+            surfaceBottomWithKeyboard, lessThanOrEqualTo(720.0 - 280.0 + 0.5));
         expect(innerViewInsetBottom, 0.0);
         expect(tester.takeException(), isNull);
 
@@ -536,7 +537,8 @@ void main() {
         final surface = tester.widget<Material>(
           find.byKey(DaywellSheetKeys.surfaceKey),
         );
-        expect(surface.color, SharedDesignTokens.groupedElevatedBackgroundLight);
+        expect(
+            surface.color, SharedDesignTokens.groupedElevatedBackgroundLight);
         expect(
           DaywellFinanceTheme.isActive(
             tester.element(find.text('Available to Spend Breakdown')),
