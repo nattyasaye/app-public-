@@ -15,6 +15,7 @@ import 'package:personal_management_app/ui/screens/finance/finance_transactions_
 import 'package:personal_management_app/ui/screens/finance/people_balances_sheets.dart';
 import 'package:personal_management_app/ui/screens/finance_view.dart';
 import 'package:personal_management_app/ui/widgets/finance/finance_transaction_detail_sheet.dart';
+import 'package:personal_management_app/ui/widgets/shared_ui_widgets.dart';
 
 import 'support/sqlite_test_helper.dart';
 
@@ -255,7 +256,10 @@ void main() {
         );
 
         // Filter under Expense -> only personal expense portion appears
-        final expenseChip = find.widgetWithText(ChoiceChip, 'Expense');
+        final expenseChip = find.descendant(
+          of: find.byType(DaywellSegmentedControl<String>),
+          matching: find.text('Expense'),
+        );
         await tester.ensureVisible(expenseChip);
         await tester.pumpAndSettle();
         await tester.tap(expenseChip);
@@ -264,7 +268,10 @@ void main() {
         expect(find.text('Sara Dinner Portion'), findsNothing);
 
         // Filter under Debt (More Filters) -> only receivable portion appears
-        final allChip = find.widgetWithText(ChoiceChip, 'All');
+        final allChip = find.descendant(
+          of: find.byType(DaywellSegmentedControl<String>),
+          matching: find.text('All'),
+        );
         await tester.ensureVisible(allChip);
         await tester.pumpAndSettle();
         await tester.tap(allChip);
@@ -273,7 +280,10 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(find.text('More Filters'));
         await tester.pumpAndSettle();
-        final debtChip = find.widgetWithText(ChoiceChip, 'Debt');
+        final debtChip = find.descendant(
+          of: find.byType(DaywellSegmentedControl<String>),
+          matching: find.text('Debt'),
+        );
         await tester.ensureVisible(debtChip);
         await tester.pumpAndSettle();
         await tester.tap(debtChip);

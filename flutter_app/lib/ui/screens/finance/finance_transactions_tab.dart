@@ -5,7 +5,6 @@ import 'package:flutter/material.dart';
 import '../../../application/daily_rhythm/daily_rhythm_controller.dart';
 import '../../../application/finance/finance_controller.dart';
 import '../../../core/date/shared_date.dart';
-import '../../../core/shared_foundation.dart';
 import '../../../core/theme/daywell_theme.dart';
 import '../../../domain/daily_rhythm/daily_rhythm_workflows.dart';
 import '../../../domain/finance/finance_contracts.dart';
@@ -21,7 +20,7 @@ import 'finance_sms_drafts_sheet.dart';
 /// Destination display mode for [FinanceTransactionsTab] (Stage F7B).
 enum FinanceTransactionsViewMode {
   /// Default ledger view: active ETB entries, optional inclusive Show Voided
-  /// chip, and collapsed read-only legacy non-ETB archive card.
+  /// toggle, and collapsed read-only legacy non-ETB archive card.
   all,
 
   /// Voided entries only: eligible ETB voided entries in the primary list, and
@@ -33,7 +32,7 @@ enum FinanceTransactionsViewMode {
   legacyOnly,
 }
 
-/// Stage 2C Transactions & Ledger Tab powered by [UnifiedTransactionPresenter].
+/// Stage 4.3 Transactions & Ledger Tab powered by [UnifiedTransactionPresenter].
 class FinanceTransactionsTab extends StatefulWidget {
   final FinanceController controller;
   final DailyRhythmController? dailyRhythmController;
@@ -58,12 +57,21 @@ class FinanceTransactionsTab extends StatefulWidget {
     this.onOpenPeopleBalances,
   });
 
+  /// Stable test key for the expandable More Filters trigger.
+  static const Key moreFiltersButtonKey =
+      ValueKey<String>('tx_more_filters_btn');
+
+  /// Stable test key for the Show Voided switch row.
+  static const Key showVoidedSwitchKey =
+      ValueKey<String>('tx_show_voided_switch');
+
   @override
   State<FinanceTransactionsTab> createState() => _FinanceTransactionsTabState();
 }
 
 class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
   final TextEditingController _searchCtrl = TextEditingController();
+  final ScrollController _scrollCtrl = ScrollController();
   bool _showVoided = false;
   bool _showLegacyEntries = false;
   bool _showPendingSmsReview = false;
@@ -292,6 +300,7 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
   @override
   void dispose() {
     _searchCtrl.dispose();
+    _scrollCtrl.dispose();
     super.dispose();
   }
 
@@ -311,12 +320,44 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
   Widget build(BuildContext context) {
     return ListenableBuilder(
       listenable: widget.controller,
-      builder: (context, _) => _buildContent(context),
+      builder: (BuildContext context, _) {
+        if (DaywellFinanceTheme.isActive(context)) {
+          return _buildContent(context);
+        }
+        return FinanceThemeScope(
+          child: Builder(builder: _buildContent),
+        );
+      },
     );
   }
 
   Widget _buildContent(BuildContext context) {
     final state = widget.controller.state;
+    final semantic = context.daywellColors;
+
+    if (state.isLoading &&
+        state.journalEntries.isEmpty &&
+        state.accounts.isEmpty) {
+      return ColoredBox(
+        color: semantic.groupedBackground,
+        child: const DaywellLoadingIndicator.finance(
+          message: 'Loading ledger entries...',
+        ),
+      );
+    }
+
+    if (state.errorMessage != null &&
+        state.journalEntries.isEmpty &&
+        state.accounts.isEmpty) {
+      return ColoredBox(
+        color: semantic.groupedBackground,
+        child: DaywellErrorState.finance(
+          message: state.errorMessage!,
+          onRetry: widget.controller.loadAll,
+        ),
+      );
+    }
+
     final viewModels = UnifiedTransactionPresenter.presentAll(
       accounts: state.accounts,
       entries: state.journalEntries,
@@ -406,82 +447,388 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
         '${legacyFiltered.length} legacy entries',
     };
 
-    return Column(
-      children: [
-        DaywellSearchFilterBar(
-          searchController: _searchCtrl,
-          searchHintText: 'Search description, person, category, or account...',
-          onSearchChanged: _setSearchQuery,
-          onSearchCleared: () {
-            _searchCtrl.clear();
-            _setSearchQuery('');
-          },
-          trailingAction: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              DaywellIconButton(
-                icon: Icons.sms_outlined,
-                tooltip: state.pendingSmsDraftCount > 0
-                    ? 'SMS Drafts (${state.pendingSmsDraftCount})'
-                    : 'SMS Drafts',
-                isSelected: state.pendingSmsDraftCount > 0,
-                onPressed: () => _openSmsDrafts(context),
-              ),
-              const SizedBox(width: SharedDesignTokens.spacingXs),
-              DaywellButton(
-                label: '+ Record',
-                size: DaywellButtonSize.compact,
-                onPressed: () => FinanceComposerSheet.show(
-                  context,
-                  controller: widget.controller,
-                ),
-              ),
-            ],
-          ),
-          hasActiveFilters: hasActiveFilters,
-          activeSummary: activeSummary,
-          clearFiltersLabel: 'Clear Filters',
-          onClearFilters: _clearFilters,
-          filterControls: [
-            _compactTypeChip('all', 'All'),
-            _compactTypeChip('expense', 'Expense'),
-            _compactTypeChip('income', 'Income'),
-            _compactTypeChip('transfer', 'Transfer'),
-            FilterChip(
-              label: Text(
-                _showMoreFilters ? 'Less Filters' : 'More Filters',
-              ),
-              selected: _showMoreFilters,
-              onSelected: (val) => setState(() => _showMoreFilters = val),
-            ),
-            if (_showMoreFilters) ...[
-              _compactTypeChip('split', 'Split'),
-              _compactTypeChip('debt', 'Debt'),
-              _compactTypeChip('settlement', 'Settlement'),
-              if (isAllMode)
-                FilterChip(
-                  label: const Text('Show Voided'),
-                  selected: _showVoided,
-                  onSelected: (val) => setState(() => _showVoided = val),
-                ),
-              _buildAccountFilterDropdown(context),
-              _buildDateFilterDropdown(context),
-            ],
-          ],
-        ),
-        Expanded(
-          child: _buildTransactionsBody(
+    return ColoredBox(
+      color: semantic.groupedBackground,
+      child: Column(
+        children: [
+          _buildSearchAndFilterHeader(
             context,
             pendingSmsDraftCount: state.pendingSmsDraftCount,
-            pendingSmsDraftVms: pendingSmsDraftVms,
-            filtered: primaryFiltered,
-            legacyFiltered: legacyFiltered,
-            visibleEntries: visibleEntries,
-            visibleCount: visibleCount,
+            hasActiveFilters: hasActiveFilters,
+            activeSummary: activeSummary,
+          ),
+          Expanded(
+            child: _buildTransactionsBody(
+              context,
+              pendingSmsDraftCount: state.pendingSmsDraftCount,
+              pendingSmsDraftVms: pendingSmsDraftVms,
+              filtered: primaryFiltered,
+              legacyFiltered: legacyFiltered,
+              visibleEntries: visibleEntries,
+              visibleCount: visibleCount,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSearchAndFilterHeader(
+    BuildContext context, {
+    required int pendingSmsDraftCount,
+    required bool hasActiveFilters,
+    required String activeSummary,
+  }) {
+    final semantic = context.daywellColors;
+    final metrics = context.daywellMetrics;
+
+    final trailingActions = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        DaywellIconButton(
+          icon: DaywellIcons.sms,
+          tooltip: pendingSmsDraftCount > 0
+              ? 'SMS Drafts ($pendingSmsDraftCount)'
+              : 'SMS Drafts',
+          isSelected: pendingSmsDraftCount > 0,
+          onPressed: () => _openSmsDrafts(context),
+        ),
+        SizedBox(width: metrics.spacingXs),
+        DaywellButton.finance(
+          label: '+ Record',
+          variant: DaywellFinanceButtonVariant.filled,
+          size: DaywellFinanceButtonSize.small,
+          onPressed: () => FinanceComposerSheet.show(
+            context,
+            controller: widget.controller,
           ),
         ),
       ],
     );
+
+    final searchField = DaywellSearchField.finance(
+      controller: _searchCtrl,
+      hintText: 'Search description, person, category, or account...',
+      semanticLabel: 'Search transactions',
+      onChanged: _setSearchQuery,
+      onCleared: () {
+        _searchCtrl.clear();
+        _setSearchQuery('');
+      },
+    );
+
+    final int activeSecondaryCount = _countActiveSecondaryFilters(
+      isAllMode: widget.viewMode == FinanceTransactionsViewMode.all,
+    );
+    final bool filtersActive = _showMoreFilters || activeSecondaryCount > 0;
+    final String moreFiltersLabel = _showMoreFilters
+        ? 'Less Filters'
+        : (activeSecondaryCount > 0
+            ? 'More Filters ($activeSecondaryCount)'
+            : 'More Filters');
+
+    return DecoratedBox(
+      decoration: BoxDecoration(color: semantic.groupedBackground),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: EdgeInsets.fromLTRB(
+              metrics.screenMarginHorizontal,
+              metrics.spacingCompact,
+              metrics.screenMarginHorizontal,
+              metrics.spacingSm,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                LayoutBuilder(
+                  builder: (BuildContext context, BoxConstraints constraints) {
+                    final double textScale =
+                        MediaQuery.textScalerOf(context).scale(1.0);
+                    final bool stackTrailing = constraints.maxWidth < 260.0 ||
+                        (constraints.maxWidth < 310.0 && textScale >= 1.5);
+                    if (stackTrailing) {
+                      return Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          searchField,
+                          SizedBox(height: metrics.spacingXs),
+                          Align(
+                            alignment: AlignmentDirectional.centerEnd,
+                            child: trailingActions,
+                          ),
+                        ],
+                      );
+                    }
+                    return Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        Expanded(child: searchField),
+                        SizedBox(width: metrics.spacingXs),
+                        trailingActions,
+                      ],
+                    );
+                  },
+                ),
+                SizedBox(height: metrics.spacingSm),
+                DaywellSegmentedControl<String>.finance(
+                  semanticLabel: 'Transaction type filter',
+                  selectedValue: _activeTypeFilter,
+                  onChanged: _setTypeFilter,
+                  options: const [
+                    DaywellSegmentOption(value: 'all', label: 'All'),
+                    DaywellSegmentOption(value: 'expense', label: 'Expense'),
+                    DaywellSegmentOption(value: 'income', label: 'Income'),
+                    DaywellSegmentOption(value: 'transfer', label: 'Transfer'),
+                  ],
+                ),
+                SizedBox(height: metrics.spacingXs),
+                Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: metrics.spacingSm,
+                  runSpacing: metrics.spacingXs,
+                  children: [
+                    Text(
+                      activeSummary,
+                      style: DaywellTypography.footnote(
+                        color: semantic.labelSecondary,
+                      ).copyWith(fontFeatures: const [
+                        FontFeature.tabularFigures(),
+                      ]),
+                    ),
+                    Wrap(
+                      spacing: metrics.spacingXs,
+                      runSpacing: metrics.spacingXs,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        if (hasActiveFilters)
+                          DaywellButton.finance(
+                            label: 'Clear Filters',
+                            variant: DaywellFinanceButtonVariant.plain,
+                            size: DaywellFinanceButtonSize.small,
+                            onPressed: _clearFilters,
+                          ),
+                        DaywellButton.finance(
+                          key: FinanceTransactionsTab.moreFiltersButtonKey,
+                          label: moreFiltersLabel,
+                          icon: DaywellIcons.tune,
+                          variant: filtersActive
+                              ? DaywellFinanceButtonVariant.tinted
+                              : DaywellFinanceButtonVariant.gray,
+                          size: DaywellFinanceButtonSize.small,
+                          onPressed: () {
+                            setState(
+                              () => _showMoreFilters = !_showMoreFilters,
+                            );
+                            if (_showMoreFilters &&
+                                _scrollCtrl.hasClients &&
+                                _scrollCtrl.offset > 0) {
+                              unawaited(
+                                _scrollCtrl.animateTo(
+                                  0,
+                                  duration: const Duration(milliseconds: 220),
+                                  curve: Curves.easeOutCubic,
+                                ),
+                              );
+                            }
+                          },
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          DaywellHairline(color: semantic.separator),
+        ],
+      ),
+    );
+  }
+
+  int _countActiveSecondaryFilters({required bool isAllMode}) {
+    var count = 0;
+    if (_activeTypeFilter == 'split' ||
+        _activeTypeFilter == 'debt' ||
+        _activeTypeFilter == 'settlement') {
+      count++;
+    }
+    if (_activeAccountFilter != 'all') count++;
+    if (_activeDatePresetFilter != 'all') count++;
+    if (isAllMode && _showVoided) count++;
+    return count;
+  }
+
+  Widget _buildSecondaryFiltersSection(BuildContext context) {
+    final metrics = context.daywellMetrics;
+    final isAllMode = widget.viewMode == FinanceTransactionsViewMode.all;
+    final accountLabel = _resolveSelectedAccountLabel(context);
+    final dateLabel = _resolveSelectedDateLabel();
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        DaywellSegmentedControl<String>.finance(
+          semanticLabel: 'Special transaction type filter',
+          selectedValue: _activeTypeFilter,
+          onChanged: _setTypeFilter,
+          options: const [
+            DaywellSegmentOption(value: 'split', label: 'Split'),
+            DaywellSegmentOption(value: 'debt', label: 'Debt'),
+            DaywellSegmentOption(value: 'settlement', label: 'Settlement'),
+          ],
+        ),
+        SizedBox(height: metrics.spacingSm),
+        DaywellGroupedSection(
+          showSeparators: true,
+          separatorIndent:
+              DaywellGroupedSection.leadingIconSeparatorIndent(context),
+          margin: EdgeInsets.only(bottom: metrics.spacingCompact),
+          children: [
+            DaywellListRow(
+              leadingIcon: DaywellIcons.bank,
+              title: 'Account',
+              trailingValue: accountLabel,
+              showChevron: true,
+              onTap: () => unawaited(_pickAccountFilter(context)),
+            ),
+            DaywellListRow(
+              leadingIcon: DaywellIcons.calendar,
+              title: 'Date Range',
+              trailingValue: dateLabel,
+              showChevron: true,
+              onTap: () => unawaited(_pickDateFilter(context)),
+            ),
+            if (isAllMode)
+              DaywellSwitchTile.finance(
+                key: FinanceTransactionsTab.showVoidedSwitchKey,
+                leadingIcon: DaywellIcons.voided,
+                title: 'Show Voided',
+                value: _showVoided,
+                onChanged: (bool val) => setState(() => _showVoided = val),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  String _resolveSelectedAccountLabel(BuildContext context) {
+    if (_activeAccountFilter == 'all') return 'All Accounts';
+    final state = widget.controller.state;
+    final accounts = widget.viewMode == FinanceTransactionsViewMode.legacyOnly
+        ? state.accounts.where((a) => !a.isSystem)
+        : state.etbUserAccounts;
+    for (final account in accounts) {
+      if (account.id == _activeAccountFilter) {
+        return account.name;
+      }
+    }
+    return 'All Accounts';
+  }
+
+  String _resolveSelectedDateLabel() {
+    switch (_activeDatePresetFilter) {
+      case 'today':
+        return 'Today';
+      case 'yesterday':
+        return 'Yesterday';
+      case 'this_week':
+        return 'Last 7 Days';
+      case 'this_month':
+        return 'This Month';
+      case 'custom':
+        final start = _activeCustomStartDate;
+        final end = _activeCustomEndDate;
+        if (start != null && end != null) {
+          return '${SharedDateFormatter.formatGregorianShort(start)} – '
+              '${SharedDateFormatter.formatGregorianShort(end)}';
+        }
+        return 'Custom Range';
+      default:
+        return 'Any Date';
+    }
+  }
+
+  Future<void> _pickAccountFilter(BuildContext context) async {
+    final state = widget.controller.state;
+    final accounts = widget.viewMode == FinanceTransactionsViewMode.legacyOnly
+        ? state.accounts.where((a) => !a.isSystem).toList(growable: false)
+        : state.etbUserAccounts;
+    final items = <DaywellOptionItem<String>>[
+      const DaywellOptionItem<String>(
+        value: 'all',
+        label: 'All Accounts',
+      ),
+      for (final a in accounts)
+        DaywellOptionItem<String>(
+          value: a.id,
+          label: a.name,
+          subtitle: a.currencyCode,
+        ),
+    ];
+    final picked = await showDaywellOptionPicker<String>(
+      context: context,
+      title: 'Filter by Account',
+      items: items,
+      selectedValue: items.any((item) => item.value == _activeAccountFilter)
+          ? _activeAccountFilter
+          : 'all',
+      allowClear: _activeAccountFilter != 'all',
+      clearLabel: 'All Accounts',
+      onCleared: () => _setAccountFilter('all'),
+      enableSearch: items.length > 6,
+      searchHintText: 'Search accounts...',
+      useFinanceTheme: true,
+    );
+    if (!mounted || picked == null) return;
+    _setAccountFilter(picked);
+  }
+
+  Future<void> _pickDateFilter(BuildContext context) async {
+    const items = <DaywellOptionItem<String>>[
+      DaywellOptionItem<String>(value: 'all', label: 'Any Date'),
+      DaywellOptionItem<String>(value: 'today', label: 'Today'),
+      DaywellOptionItem<String>(value: 'yesterday', label: 'Yesterday'),
+      DaywellOptionItem<String>(value: 'this_week', label: 'Last 7 Days'),
+      DaywellOptionItem<String>(value: 'this_month', label: 'This Month'),
+      DaywellOptionItem<String>(value: 'custom', label: 'Custom Range...'),
+    ];
+    final picked = await showDaywellOptionPicker<String>(
+      context: context,
+      title: 'Filter by Date',
+      items: items,
+      selectedValue: _activeDatePresetFilter,
+      allowClear: _activeDatePresetFilter != 'all',
+      clearLabel: 'Any Date',
+      onCleared: () => _setDatePresetFilter('all'),
+      enableSearch: false,
+      useFinanceTheme: true,
+    );
+    if (!mounted || picked == null) return;
+    if (picked == 'custom') {
+      final today = CalendarDate.today();
+      final start = await FinanceUiFormatters.pickCalendarDate(
+        context,
+        initialDate: _activeCustomStartDate ?? today.addDays(-30),
+      );
+      if (start == null || !context.mounted) return;
+      final end = await FinanceUiFormatters.pickCalendarDate(
+        context,
+        initialDate: _activeCustomEndDate ?? today,
+        firstDate: start,
+      );
+      if (end == null) return;
+      _setCustomDateRange(start, end);
+    } else {
+      _setDatePresetFilter(picked);
+    }
   }
 
   Widget _buildFinanceCloseCard(BuildContext context) {
@@ -534,6 +881,8 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
     required List<_TransactionFeedEntry> visibleEntries,
     required int visibleCount,
   }) {
+    final semantic = context.daywellColors;
+    final metrics = context.daywellMetrics;
     final isAllMode = widget.viewMode == FinanceTransactionsViewMode.all;
     final isLegacyMode =
         widget.viewMode == FinanceTransactionsViewMode.legacyOnly;
@@ -542,10 +891,17 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
     final hasLegacySection = !isLegacyMode && legacyFiltered.isNotEmpty;
     final hasPendingSmsReview = isAllMode && pendingSmsDraftVms.isNotEmpty;
 
+    final listPadding = EdgeInsets.fromLTRB(
+      metrics.screenMarginHorizontal,
+      metrics.spacingCompact,
+      metrics.screenMarginHorizontal,
+      metrics.spacingXl,
+    );
+
     if (visibleEntries.isEmpty && !hasLegacySection) {
       final emptyState = switch (widget.viewMode) {
-        FinanceTransactionsViewMode.all => DaywellEmptyState(
-            icon: Icons.receipt_long_outlined,
+        FinanceTransactionsViewMode.all => DaywellEmptyState.finance(
+            icon: DaywellIcons.receipt,
             message: hasActiveFilters
                 ? 'No ledger entries match these filters'
                 : 'No ledger entries recorded yet',
@@ -559,8 +915,8 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
                       controller: widget.controller,
                     ),
           ),
-        FinanceTransactionsViewMode.voidedOnly => DaywellEmptyState(
-            icon: Icons.block,
+        FinanceTransactionsViewMode.voidedOnly => DaywellEmptyState.finance(
+            icon: DaywellIcons.voided,
             message: hasActiveFilters
                 ? 'No voided entries match these filters'
                 : 'No voided entries recorded',
@@ -569,8 +925,8 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
             actionLabel: hasActiveFilters ? 'Clear Filters' : null,
             onActionPressed: hasActiveFilters ? _clearFilters : null,
           ),
-        FinanceTransactionsViewMode.legacyOnly => DaywellEmptyState(
-            icon: Icons.archive_outlined,
+        FinanceTransactionsViewMode.legacyOnly => DaywellEmptyState.finance(
+            icon: DaywellIcons.archive,
             message: hasActiveFilters
                 ? 'No legacy non-ETB entries match these filters'
                 : 'No legacy non-ETB entries archived',
@@ -580,67 +936,93 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
             onActionPressed: hasActiveFilters ? _clearFilters : null,
           ),
       };
-      if (!hasCloseCard && !hasPendingSmsReview && pendingSmsDraftCount == 0) {
-        return emptyState;
+
+      if (!_showMoreFilters &&
+          !hasCloseCard &&
+          !hasPendingSmsReview &&
+          pendingSmsDraftCount == 0) {
+        return ListView(
+          controller: _scrollCtrl,
+          padding: listPadding,
+          children: [emptyState],
+        );
       }
-      return SingleChildScrollView(
-        padding: const EdgeInsets.all(SharedDesignTokens.spacingMd),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (hasPendingSmsReview) ...[
-              _buildPendingSmsReviewCard(
-                context,
-                pendingSmsDraftVms: pendingSmsDraftVms,
-              ),
-              const SizedBox(height: SharedDesignTokens.spacingSm),
-            ] else if (pendingSmsDraftCount > 0) ...[
-              DaywellStatusBanner(
-                tone: DaywellStatusTone.info,
-                title: '$pendingSmsDraftCount SMS draft(s) awaiting review',
-                message: 'Approve drafts before they post to your ledger.',
-                actionLabel: 'Review Drafts',
-                onActionPressed: () => _openSmsDrafts(context),
-              ),
-              const SizedBox(height: SharedDesignTokens.spacingSm),
-            ],
-            if (hasCloseCard) ...[
-              _buildFinanceCloseCard(context),
-              const SizedBox(height: SharedDesignTokens.spacingMd),
-            ],
-            emptyState,
+
+      return ListView(
+        controller: _scrollCtrl,
+        padding: listPadding,
+        children: [
+          if (_showMoreFilters) _buildSecondaryFiltersSection(context),
+          if (hasPendingSmsReview) ...[
+            _buildPendingSmsReviewCard(
+              context,
+              pendingSmsDraftVms: pendingSmsDraftVms,
+            ),
+            SizedBox(height: metrics.spacingCompact),
+          ] else if (pendingSmsDraftCount > 0) ...[
+            DaywellStatusBanner.finance(
+              tone: DaywellStatusTone.info,
+              title: '$pendingSmsDraftCount SMS draft(s) awaiting review',
+              message: 'Approve drafts before they post to your ledger.',
+              actionLabel: 'Review Drafts',
+              onActionPressed: () => _openSmsDrafts(context),
+            ),
+            SizedBox(height: metrics.spacingCompact),
           ],
-        ),
+          if (hasCloseCard) ...[
+            _buildFinanceCloseCard(context),
+            SizedBox(height: metrics.spacingMd),
+          ],
+          emptyState,
+        ],
       );
+    }
+
+    final dateGroups =
+        <({String dateIso, List<_TransactionFeedEntry> entries})>[];
+    for (final entry in visibleEntries) {
+      if (dateGroups.isEmpty ||
+          dateGroups.last.dateIso != entry.occurrenceDate) {
+        dateGroups.add((dateIso: entry.occurrenceDate, entries: [entry]));
+      } else {
+        dateGroups.last.entries.add(entry);
+      }
     }
 
     final hasMoreButton = filtered.length > visibleCount;
     return ListView(
-      padding: const EdgeInsets.all(SharedDesignTokens.spacingMd),
+      controller: _scrollCtrl,
+      padding: listPadding,
       children: [
+        if (_showMoreFilters) _buildSecondaryFiltersSection(context),
         if (hasPendingSmsReview) ...[
           _buildPendingSmsReviewCard(
             context,
             pendingSmsDraftVms: pendingSmsDraftVms,
           ),
-          const SizedBox(height: SharedDesignTokens.spacingSm),
+          SizedBox(height: metrics.spacingCompact),
         ] else if (pendingSmsDraftCount > 0) ...[
-          DaywellStatusBanner(
+          DaywellStatusBanner.finance(
             tone: DaywellStatusTone.info,
             title: '$pendingSmsDraftCount SMS draft(s) awaiting review',
             message: 'Approve drafts before they post to your ledger.',
             actionLabel: 'Review Drafts',
             onActionPressed: () => _openSmsDrafts(context),
           ),
-          const SizedBox(height: SharedDesignTokens.spacingSm),
+          SizedBox(height: metrics.spacingCompact),
         ],
         if (hasCloseCard) ...[
           _buildFinanceCloseCard(context),
-          const SizedBox(height: SharedDesignTokens.spacingSm),
+          SizedBox(height: metrics.spacingCompact),
         ],
         if (visibleEntries.isEmpty)
           DaywellCard(
-            padding: const EdgeInsets.all(SharedDesignTokens.spacingMd),
+            color: semantic.groupedSecondaryBackground,
+            borderColor: semantic.separator,
+            borderWidth: context.daywellHairline,
+            borderRadius: metrics.groupedSectionRadius,
+            elevation: metrics.elevationNone,
+            padding: EdgeInsets.all(metrics.spacingMd),
             child: Center(
               child: Text(
                 hasActiveFilters
@@ -650,41 +1032,69 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
                     : (isAllMode
                         ? 'No ETB ledger entries recorded yet.'
                         : 'No voided ETB ledger entries.'),
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: context.daywellColors.textSecondary,
-                    ),
+                style: DaywellTypography.footnote(
+                  color: semantic.labelSecondary,
+                ),
               ),
             ),
           )
         else ...[
-          for (final entry in visibleEntries) ...[
-            if (entry.isManualPortion)
-              _buildManualSplitPortionRowCard(
-                context,
-                item: entry.portion!,
-                parentVm: entry.parentVm!,
-              )
-            else
-              _buildTransactionRowCard(context, vm: entry.vm!),
-            const SizedBox(height: SharedDesignTokens.spacingSm),
-          ],
+          for (final group in dateGroups)
+            _buildDateGroupSection(context, group: group),
           if (hasMoreButton)
-            Center(
-              child: DaywellButton(
-                label:
-                    'Load More (${filtered.length - visibleCount} remaining)',
-                variant: DaywellButtonVariant.outlined,
-                onPressed: () => _setTxDisplayLimit(_activeTxDisplayLimit + 25),
+            Padding(
+              padding: EdgeInsets.only(top: metrics.spacingXs),
+              child: Center(
+                child: DaywellButton.finance(
+                  label:
+                      'Load More (${filtered.length - visibleCount} remaining)',
+                  variant: DaywellFinanceButtonVariant.tinted,
+                  size: DaywellFinanceButtonSize.medium,
+                  onPressed: () =>
+                      _setTxDisplayLimit(_activeTxDisplayLimit + 25),
+                ),
               ),
             ),
         ],
         if (hasLegacySection) ...[
-          const SizedBox(height: SharedDesignTokens.spacingSm),
+          SizedBox(height: metrics.spacingCompact),
           _buildLegacyEntriesCard(
             context,
             legacyEntries: legacyFiltered,
           ),
         ],
+      ],
+    );
+  }
+
+  Widget _buildDateGroupSection(
+    BuildContext context, {
+    required ({String dateIso, List<_TransactionFeedEntry> entries}) group,
+  }) {
+    final metrics = context.daywellMetrics;
+    final dateObj =
+        SharedDateFormatter.tryParseFlexibleToCalendarDate(group.dateIso);
+    final groupTitle = dateObj != null
+        ? SharedDateFormatter.formatDual(dateObj, useAmharic: false)
+        : group.dateIso;
+    return DaywellGroupedSection(
+      title: groupTitle,
+      margin: EdgeInsets.only(bottom: metrics.spacingCompact),
+      showSeparators: true,
+      separatorIndent: DaywellGroupedSection.leadingIconSeparatorIndent(
+        context,
+        leadingWidth: 36.0,
+      ),
+      children: [
+        for (final entry in group.entries)
+          if (entry.isManualPortion)
+            _buildManualSplitPortionRow(
+              context,
+              item: entry.portion!,
+              parentVm: entry.parentVm!,
+            )
+          else
+            _buildTransactionRow(context, vm: entry.vm!),
       ],
     );
   }
@@ -697,7 +1107,16 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
       UnifiedFinancialDirection.inflow => semantic.income,
       UnifiedFinancialDirection.outflow => semantic.expense,
       UnifiedFinancialDirection.internalTransfer => semantic.transfer,
-      UnifiedFinancialDirection.nonCash => semantic.textPrimary,
+      UnifiedFinancialDirection.nonCash => semantic.labelPrimary,
+    };
+  }
+
+  IconData _pendingSmsDirectionIcon(UnifiedSmsDraftViewModel vm) {
+    return switch (vm.direction) {
+      UnifiedFinancialDirection.inflow => DaywellIcons.incomeArrow,
+      UnifiedFinancialDirection.outflow => DaywellIcons.expenseArrow,
+      UnifiedFinancialDirection.internalTransfer => DaywellIcons.transfer,
+      UnifiedFinancialDirection.nonCash => DaywellIcons.sms,
     };
   }
 
@@ -706,13 +1125,15 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
     required List<UnifiedSmsDraftViewModel> pendingSmsDraftVms,
   }) {
     final semantic = context.daywellColors;
-    final textTheme = Theme.of(context).textTheme;
+    final metrics = context.daywellMetrics;
     return FinanceCollapsibleCard(
       title: 'Pending SMS Review (${pendingSmsDraftVms.length})',
       subtitle: 'Not in ledger balances · Review before posting',
-      badge: const DaywellStatusBadge(
+      leadingIcon: DaywellIcons.sms,
+      badge: const DaywellStatusBadge.financeStatus(
         label: 'Pending',
-        tone: DaywellStatusTone.warning,
+        kind: DaywellFinanceStatusKind.warning,
+        compact: true,
         showIcon: false,
       ),
       isExpanded: _showPendingSmsReview,
@@ -721,111 +1142,95 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          for (final vm in pendingSmsDraftVms) ...[
-            Builder(
-              builder: (context) {
-                final amountText =
-                    UnifiedTransactionPresenter.formatDraftSignedAmount(vm);
-                final amountColor = _pendingSmsAmountColor(semantic, vm);
-                final dateObj =
-                    SharedDateFormatter.tryParseFlexibleToCalendarDate(
-                  vm.occurrenceDate,
-                );
-                final dateText = dateObj != null
-                    ? SharedDateFormatter.formatDual(dateObj, useAmharic: false)
-                    : vm.occurrenceDate;
-                final subtitleParts = <String>[
-                  if (vm.categoryName != null) vm.categoryName!,
-                  if (vm.accountsDisplayLabel != null) vm.accountsDisplayLabel!,
-                  if (vm.counterpartyName != null &&
-                      vm.counterpartyName != vm.title)
-                    vm.counterpartyName!,
-                ];
-                return Semantics(
-                  button: true,
-                  label: '${vm.title}, $amountText, ${vm.lifecycleLabel}',
-                  child: DaywellCard(
-                    borderColor: semantic.warning.withValues(alpha: 0.45),
-                    onTap: () => _inspectSmsDraft(context, vm.draftId),
-                    padding: const EdgeInsets.all(
-                      SharedDesignTokens.spacingCompact,
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    vm.title,
-                                    style: textTheme.titleSmall?.copyWith(
-                                      fontWeight: FontWeight.bold,
-                                    ),
-                                  ),
-                                  if (subtitleParts.isNotEmpty) ...[
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      subtitleParts.join(' · '),
-                                      style: textTheme.bodySmall?.copyWith(
-                                        color: semantic.textSecondary,
-                                      ),
-                                    ),
-                                  ],
-                                ],
-                              ),
-                            ),
-                            const SizedBox(width: SharedDesignTokens.spacingSm),
-                            FinanceAmountText(
-                              text: amountText,
-                              color: amountColor,
-                              isProminent: true,
-                              textAlign: TextAlign.end,
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: SharedDesignTokens.spacingXs),
-                        Wrap(
-                          spacing: SharedDesignTokens.spacingSm,
-                          runSpacing: SharedDesignTokens.spacingXs,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            Text(
-                              dateText,
-                              style: textTheme.labelSmall?.copyWith(
-                                color: semantic.textMuted,
-                              ),
-                            ),
-                            DaywellStatusBadge(
-                              label:
-                                  '${vm.providerDisplayName} · ${vm.typeLabel}',
-                              tone: DaywellStatusTone.info,
-                              showIcon: false,
-                            ),
-                            DaywellStatusBadge(
-                              label: vm.lifecycleLabel,
-                              tone: DaywellStatusTone.warning,
-                              showIcon: false,
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                );
-              },
+          DaywellGroupedSection(
+            showSeparators: true,
+            separatorIndent: DaywellGroupedSection.leadingIconSeparatorIndent(
+              context,
+              leadingWidth: 36.0,
             ),
-            const SizedBox(height: SharedDesignTokens.spacingSm),
-          ],
+            margin: EdgeInsets.only(bottom: metrics.spacingSm),
+            children: [
+              for (final vm in pendingSmsDraftVms)
+                Builder(
+                  builder: (BuildContext context) {
+                    final amountText =
+                        UnifiedTransactionPresenter.formatDraftSignedAmount(vm);
+                    final amountColor = _pendingSmsAmountColor(semantic, vm);
+                    final dateObj =
+                        SharedDateFormatter.tryParseFlexibleToCalendarDate(
+                      vm.occurrenceDate,
+                    );
+                    final dateText = dateObj != null
+                        ? SharedDateFormatter.formatDual(
+                            dateObj,
+                            useAmharic: false,
+                          )
+                        : vm.occurrenceDate;
+                    final subtitleParts = <String>[
+                      if (vm.categoryName != null) vm.categoryName!,
+                      if (vm.accountsDisplayLabel != null)
+                        vm.accountsDisplayLabel!,
+                      if (vm.counterpartyName != null &&
+                          vm.counterpartyName != vm.title)
+                        vm.counterpartyName!,
+                    ];
+                    return DaywellListRow(
+                      leading: _TransactionLeadingBadge(
+                        icon: _pendingSmsDirectionIcon(vm),
+                        accentColor: amountColor,
+                      ),
+                      title: vm.title,
+                      titleMaxLines: 2,
+                      subtitle: subtitleParts.isNotEmpty
+                          ? subtitleParts.join(' · ')
+                          : dateText,
+                      supportingWidget: Wrap(
+                        spacing: metrics.spacingXs,
+                        runSpacing: metrics.spacingXxs,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(
+                            dateText,
+                            style: DaywellTypography.caption1(
+                              color: semantic.labelTertiary,
+                            ),
+                          ),
+                          DaywellStatusBadge.financeStatus(
+                            label:
+                                '${vm.providerDisplayName} · ${vm.typeLabel}',
+                            kind: DaywellFinanceStatusKind.info,
+                            compact: true,
+                            showIcon: false,
+                          ),
+                          DaywellStatusBadge.financeStatus(
+                            label: vm.lifecycleLabel,
+                            kind: DaywellFinanceStatusKind.warning,
+                            compact: true,
+                            showIcon: false,
+                          ),
+                        ],
+                      ),
+                      trailing: FinanceAmountText(
+                        text: amountText,
+                        color: amountColor,
+                        isProminent: true,
+                        textAlign: TextAlign.end,
+                      ),
+                      showChevron: true,
+                      semanticLabel:
+                          '${vm.title}, $amountText, ${vm.lifecycleLabel}',
+                      onTap: () => _inspectSmsDraft(context, vm.draftId),
+                    );
+                  },
+                ),
+            ],
+          ),
           Align(
-            alignment: Alignment.centerRight,
-            child: DaywellButton(
+            alignment: AlignmentDirectional.centerEnd,
+            child: DaywellButton.finance(
               label: 'Open SMS Drafts',
-              variant: DaywellButtonVariant.outlined,
-              size: DaywellButtonSize.compact,
+              variant: DaywellFinanceButtonVariant.tinted,
+              size: DaywellFinanceButtonSize.small,
               onPressed: () => _openSmsDrafts(context),
             ),
           ),
@@ -838,97 +1243,381 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
     BuildContext context, {
     required List<_TransactionFeedEntry> legacyEntries,
   }) {
+    final dateGroups =
+        <({String dateIso, List<_TransactionFeedEntry> entries})>[];
+    for (final entry in legacyEntries) {
+      if (dateGroups.isEmpty ||
+          dateGroups.last.dateIso != entry.occurrenceDate) {
+        dateGroups.add((dateIso: entry.occurrenceDate, entries: [entry]));
+      } else {
+        dateGroups.last.entries.add(entry);
+      }
+    }
+
     return FinanceCollapsibleCard(
       title: 'Legacy Non-ETB Entries (${legacyEntries.length}) · Read-Only',
       subtitle: 'Excluded from ETB totals',
+      leadingIcon: DaywellIcons.archive,
       isExpanded: _showLegacyEntries,
       onToggle: () => setState(() => _showLegacyEntries = !_showLegacyEntries),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          for (final entry in legacyEntries) ...[
-            if (entry.isManualPortion)
-              _buildManualSplitPortionRowCard(
-                context,
-                item: entry.portion!,
-                parentVm: entry.parentVm!,
-              )
-            else
-              _buildTransactionRowCard(context, vm: entry.vm!),
-            const SizedBox(height: SharedDesignTokens.spacingSm),
-          ],
+          for (final group in dateGroups)
+            _buildDateGroupSection(context, group: group),
         ],
       ),
     );
   }
 
-  Widget _compactTypeChip(String value, String label) {
-    final selected = _activeTypeFilter == value;
-    return ChoiceChip(
-      label: Text(label),
-      selected: selected,
-      onSelected: (_) => _setTypeFilter(value),
-    );
-  }
+  Widget _buildTransactionRow(
+    BuildContext context, {
+    required UnifiedTransactionViewModel vm,
+  }) {
+    final semantic = context.daywellColors;
+    final metrics = context.daywellMetrics;
+    final amountDisplay = _formatVmSignedAmount(vm);
+    final amountColor = _amountColor(semantic, vm);
+    final feeHint = _buildRowFeeHint(vm);
 
-  Widget _buildAccountFilterDropdown(BuildContext context) {
-    final state = widget.controller.state;
-    final accounts = widget.viewMode == FinanceTransactionsViewMode.legacyOnly
-        ? state.accounts.where((a) => !a.isSystem).toList(growable: false)
-        : state.etbUserAccounts;
-    final activeAcc = _activeAccountFilter;
-    return DropdownButton<String>(
-      value: activeAcc == 'all' || accounts.any((a) => a.id == activeAcc)
-          ? activeAcc
-          : 'all',
-      underline: const SizedBox.shrink(),
-      items: [
-        const DropdownMenuItem(value: 'all', child: Text('All Accounts')),
-        for (final a in accounts)
-          DropdownMenuItem(
-            value: a.id,
-            child: Text(a.name),
+    final subtitleParts = <String>[
+      if (vm.categoryName != null) vm.categoryName!,
+      if (vm.accountsDisplayLabel != null) vm.accountsDisplayLabel!,
+      if (vm.counterpartyName != null)
+        vm.counterpartyName!
+      else if (vm.isUnassignedReceivable)
+        'Unassigned person',
+    ];
+    final subtitleText =
+        subtitleParts.isEmpty ? vm.typeLabel : subtitleParts.join(' · ');
+
+    final dateObj =
+        SharedDateFormatter.tryParseFlexibleToCalendarDate(vm.occurrenceDate);
+    final dateText = dateObj != null
+        ? SharedDateFormatter.formatDual(dateObj, useAmharic: false)
+        : vm.occurrenceDate;
+
+    final originTag = vm.splitGroup != null
+        ? '${vm.splitGroup!.kind == UnifiedSplitGroupKind.smsSplit ? 'SMS Split' : 'Manual Split'} (${vm.splitGroup!.portionIndex + 1}/${vm.splitGroup!.totalPortions})'
+        : (vm.isSmsDerived && vm.smsContext != null
+            ? 'SMS · ${vm.smsContext!.providerDisplayName}'
+            : null);
+
+    final Color iconAccent = (vm.isVoided || vm.isSuperseded)
+        ? semantic.labelTertiary
+        : amountColor;
+
+    return DaywellListRow(
+      leading: _TransactionLeadingBadge(
+        icon: _resolveLedgerRowIcon(vm),
+        accentColor: iconAccent,
+      ),
+      titleWidget: Text(
+        vm.title,
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+        style: DaywellTypography.bodyEmphasized(
+          color: (vm.isVoided || vm.isSuperseded)
+              ? semantic.labelTertiary
+              : semantic.labelPrimary,
+        ).copyWith(
+          decoration: (vm.isVoided || vm.isSuperseded)
+              ? TextDecoration.lineThrough
+              : null,
+        ),
+      ),
+      subtitleWidget: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            subtitleText,
+            style: DaywellTypography.footnote(
+              color: semantic.labelSecondary,
+            ),
           ),
-      ],
-      onChanged: (val) {
-        if (val != null) _setAccountFilter(val);
-      },
+          if (feeHint != null) ...[
+            SizedBox(height: metrics.spacingXxs),
+            Text(
+              feeHint,
+              style: DaywellTypography.caption1(
+                color: semantic.labelTertiary,
+              ),
+            ),
+          ],
+          if (!vm.isVoided &&
+              vm.status == UnifiedTransactionStatus.needsCurrencyReview &&
+              vm.currencyStatusReason != null) ...[
+            SizedBox(height: metrics.spacingXxs),
+            Text(
+              vm.currencyStatusReason!,
+              style: DaywellTypography.caption1(color: semantic.warning),
+            ),
+          ],
+        ],
+      ),
+      supportingWidget: Wrap(
+        spacing: metrics.spacingXs,
+        runSpacing: metrics.spacingXxs,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          DaywellStatusBadge.financeStatus(
+            label: vm.typeLabel,
+            kind: vm.rawEntryType == EntryType.writeOff
+                ? DaywellFinanceStatusKind.warning
+                : DaywellFinanceStatusKind.neutral,
+            compact: true,
+            showIcon: false,
+          ),
+          if (originTag != null)
+            Text(
+              originTag,
+              style: DaywellTypography.caption1(
+                color: semantic.labelSecondary,
+              ).copyWith(fontWeight: FontWeight.w500),
+            ),
+          if (vm.isSuperseded)
+            const DaywellStatusBadge.financeStatus(
+              label: 'Superseded',
+              kind: DaywellFinanceStatusKind.info,
+              compact: true,
+              showIcon: false,
+            )
+          else if (vm.isVoided)
+            const DaywellStatusBadge.financeStatus(
+              label: 'Voided',
+              kind: DaywellFinanceStatusKind.error,
+              compact: true,
+              showIcon: false,
+            )
+          else if (vm.status == UnifiedTransactionStatus.legacyNonEtb)
+            DaywellStatusBadge.financeStatus(
+              label: 'Legacy (${vm.currencyCode ?? 'Non-ETB'})',
+              kind: DaywellFinanceStatusKind.warning,
+              compact: true,
+              showIcon: false,
+            )
+          else if (vm.status == UnifiedTransactionStatus.needsCurrencyReview)
+            const DaywellStatusBadge.financeStatus(
+              label: 'Legacy · Unclassified',
+              kind: DaywellFinanceStatusKind.warning,
+              compact: true,
+              showIcon: false,
+            ),
+          if (vm.isRefundEntry)
+            const DaywellStatusBadge.financeStatus(
+              label: 'Refund',
+              kind: DaywellFinanceStatusKind.approved,
+              compact: true,
+              showIcon: false,
+            )
+          else if (vm.isFullyRefunded)
+            const DaywellStatusBadge.financeStatus(
+              label: 'Refunded',
+              kind: DaywellFinanceStatusKind.approved,
+              compact: true,
+              showIcon: false,
+            )
+          else if (vm.isPartiallyRefunded)
+            const DaywellStatusBadge.financeStatus(
+              label: 'Partial Refund',
+              kind: DaywellFinanceStatusKind.info,
+              compact: true,
+              showIcon: false,
+            ),
+          if (vm.isCorrected && !vm.isSuperseded)
+            const DaywellStatusBadge.financeStatus(
+              label: 'Edited',
+              kind: DaywellFinanceStatusKind.approved,
+              compact: true,
+              showIcon: false,
+            ),
+        ],
+      ),
+      trailing: FinanceAmountText(
+        text: amountDisplay,
+        color: amountColor,
+        isProminent: true,
+        strikethrough: vm.isVoided || vm.isSuperseded,
+        textAlign: TextAlign.end,
+      ),
+      showChevron: true,
+      semanticLabel:
+          '${vm.title}, ${vm.typeLabel}, $amountDisplay, $dateText',
+      onTap: () => unawaited(_openEntryDetail(vm.entryId)),
     );
   }
 
-  Widget _buildDateFilterDropdown(BuildContext context) {
-    return DropdownButton<String>(
-      value: _activeDatePresetFilter,
-      underline: const SizedBox.shrink(),
-      items: const [
-        DropdownMenuItem(value: 'all', child: Text('Any Date')),
-        DropdownMenuItem(value: 'today', child: Text('Today')),
-        DropdownMenuItem(value: 'yesterday', child: Text('Yesterday')),
-        DropdownMenuItem(value: 'this_week', child: Text('Last 7 Days')),
-        DropdownMenuItem(value: 'this_month', child: Text('This Month')),
-        DropdownMenuItem(value: 'custom', child: Text('Custom Range...')),
-      ],
-      onChanged: (val) async {
-        if (val == null) return;
-        if (val == 'custom') {
-          final today = CalendarDate.today();
-          final start = await FinanceUiFormatters.pickCalendarDate(
-            context,
-            initialDate: _activeCustomStartDate ?? today.addDays(-30),
-          );
-          if (start == null || !context.mounted) return;
-          final end = await FinanceUiFormatters.pickCalendarDate(
-            context,
-            initialDate: _activeCustomEndDate ?? today,
-            firstDate: start,
-          );
-          if (end == null) return;
-          _setCustomDateRange(start, end);
-        } else {
-          _setDatePresetFilter(val);
-        }
-      },
+  Widget _buildManualSplitPortionRow(
+    BuildContext context, {
+    required UnifiedManualSplitPortionFeedItem item,
+    required UnifiedTransactionViewModel parentVm,
+  }) {
+    final semantic = context.daywellColors;
+    final metrics = context.daywellMetrics;
+    final amountDisplay = '-${_formatVmCents(parentVm, item.amountCents)}';
+    final amountColor = (item.isVoided || item.isSuperseded)
+        ? semantic.labelTertiary
+        : semantic.expense;
+    final feeHint = (item.parentFeeCents > 0 && !parentVm.isMixedCurrency)
+        ? 'Parent fee ${_formatVmCents(parentVm, item.parentFeeCents)} · Parent total ${_formatVmCents(parentVm, item.parentTotalOutflowCents)}'
+        : null;
+
+    final subtitleParts = <String>[
+      if (item.categoryName != null) item.categoryName!,
+      if (item.primaryAccountName != null) item.primaryAccountName!,
+      if (item.counterpartyName != null) item.counterpartyName!,
+    ];
+    final subtitleText =
+        subtitleParts.isEmpty ? item.typeLabel : subtitleParts.join(' · ');
+
+    final dateObj = SharedDateFormatter.tryParseFlexibleToCalendarDate(
+      item.occurrenceDate,
     );
+    final dateText = dateObj != null
+        ? SharedDateFormatter.formatDual(dateObj, useAmharic: false)
+        : item.occurrenceDate;
+
+    final iconData = item.allocationKind ==
+            UnifiedManualSplitAllocationKind.receivable
+        ? DaywellIcons.people
+        : DaywellIcons.split;
+
+    return DaywellListRow(
+      leading: _TransactionLeadingBadge(
+        icon: (item.isVoided || item.isSuperseded)
+            ? DaywellIcons.voided
+            : iconData,
+        accentColor: amountColor,
+      ),
+      titleWidget: Text(
+        item.title,
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+        style: DaywellTypography.bodyEmphasized(
+          color: (item.isVoided || item.isSuperseded)
+              ? semantic.labelTertiary
+              : semantic.labelPrimary,
+        ).copyWith(
+          decoration: (item.isVoided || item.isSuperseded)
+              ? TextDecoration.lineThrough
+              : null,
+        ),
+      ),
+      subtitleWidget: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            subtitleText,
+            style: DaywellTypography.footnote(
+              color: semantic.labelSecondary,
+            ),
+          ),
+          if (feeHint != null) ...[
+            SizedBox(height: metrics.spacingXxs),
+            Text(
+              feeHint,
+              style: DaywellTypography.caption1(
+                color: semantic.labelTertiary,
+              ),
+            ),
+          ],
+        ],
+      ),
+      supportingWidget: Wrap(
+        spacing: metrics.spacingXs,
+        runSpacing: metrics.spacingXxs,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          DaywellStatusBadge.financeStatus(
+            label: item.typeLabel,
+            kind: DaywellFinanceStatusKind.neutral,
+            compact: true,
+            showIcon: false,
+          ),
+          Text(
+            '${item.splitBadgeLabel} · From "${item.parentTitle}"',
+            style: DaywellTypography.caption1(
+              color: semantic.labelSecondary,
+            ).copyWith(fontWeight: FontWeight.w500),
+          ),
+          if (item.isSuperseded)
+            const DaywellStatusBadge.financeStatus(
+              label: 'Superseded',
+              kind: DaywellFinanceStatusKind.info,
+              compact: true,
+              showIcon: false,
+            )
+          else if (item.isVoided)
+            const DaywellStatusBadge.financeStatus(
+              label: 'Voided',
+              kind: DaywellFinanceStatusKind.error,
+              compact: true,
+              showIcon: false,
+            )
+          else if (parentVm.status == UnifiedTransactionStatus.legacyNonEtb)
+            DaywellStatusBadge.financeStatus(
+              label: 'Legacy (${parentVm.currencyCode ?? 'Non-ETB'})',
+              kind: DaywellFinanceStatusKind.warning,
+              compact: true,
+              showIcon: false,
+            )
+          else if (parentVm.status ==
+              UnifiedTransactionStatus.needsCurrencyReview)
+            const DaywellStatusBadge.financeStatus(
+              label: 'Legacy · Unclassified',
+              kind: DaywellFinanceStatusKind.warning,
+              compact: true,
+              showIcon: false,
+            ),
+          if (item.isCorrected && !item.isSuperseded)
+            const DaywellStatusBadge.financeStatus(
+              label: 'Edited',
+              kind: DaywellFinanceStatusKind.approved,
+              compact: true,
+              showIcon: false,
+            ),
+        ],
+      ),
+      trailing: FinanceAmountText(
+        text: amountDisplay,
+        color: amountColor,
+        isProminent: true,
+        strikethrough: item.isVoided || item.isSuperseded,
+        textAlign: TextAlign.end,
+      ),
+      showChevron: true,
+      semanticLabel:
+          '${item.title}, ${item.typeLabel}, $amountDisplay, $dateText',
+      onTap: () => unawaited(
+        _openEntryDetail(
+          item.parentEntryId,
+          manualPortionIndex: item.portionIndex,
+        ),
+      ),
+    );
+  }
+
+  IconData _resolveLedgerRowIcon(UnifiedTransactionViewModel vm) {
+    if (vm.isVoided || vm.isSuperseded) return DaywellIcons.voided;
+    if (vm.isRefundEntry) return DaywellIcons.undo;
+    if (vm.transactionType == UnifiedTransactionType.transfer ||
+        vm.transactionType == UnifiedTransactionType.smsSplitTransfer) {
+      return DaywellIcons.transfer;
+    }
+    if (vm.isSplitPortion || vm.isManualSplit) return DaywellIcons.split;
+    if (vm.rawEntryType == EntryType.debtIssuance || vm.isSettlement) {
+      return DaywellIcons.people;
+    }
+    if (vm.rawEntryType == EntryType.writeOff) return DaywellIcons.warning;
+    if (vm.rawEntryType == EntryType.openingBalance) return DaywellIcons.bank;
+    return switch (vm.direction) {
+      UnifiedFinancialDirection.inflow => DaywellIcons.incomeArrow,
+      UnifiedFinancialDirection.outflow => DaywellIcons.expenseArrow,
+      UnifiedFinancialDirection.internalTransfer => DaywellIcons.transfer,
+      UnifiedFinancialDirection.nonCash => DaywellIcons.receipt,
+    };
   }
 
   List<_TransactionFeedEntry> _filterFeedEntries({
@@ -1139,347 +1828,32 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
     }
     return 'Principal $principalFmt · Includes $feeFmt fee';
   }
+}
 
-  Widget _buildTransactionRowCard(
-    BuildContext context, {
-    required UnifiedTransactionViewModel vm,
-  }) {
-    final semantic = context.daywellColors;
-    final textTheme = Theme.of(context).textTheme;
-    final amountDisplay = _formatVmSignedAmount(vm);
-    final amountColor = _amountColor(semantic, vm);
-    final feeHint = _buildRowFeeHint(vm);
+class _TransactionLeadingBadge extends StatelessWidget {
+  final IconData icon;
+  final Color accentColor;
 
-    final subtitleParts = <String>[
-      if (vm.categoryName != null) vm.categoryName!,
-      if (vm.accountsDisplayLabel != null) vm.accountsDisplayLabel!,
-      if (vm.counterpartyName != null)
-        vm.counterpartyName!
-      else if (vm.isUnassignedReceivable)
-        'Unassigned person',
-    ];
-    final subtitleText =
-        subtitleParts.isEmpty ? vm.typeLabel : subtitleParts.join(' · ');
+  const _TransactionLeadingBadge({
+    required this.icon,
+    required this.accentColor,
+  });
 
-    final dateObj = SharedDateFormatter.tryParseFlexibleToCalendarDate(
-      vm.occurrenceDate,
-    );
-    final dateText = dateObj != null
-        ? SharedDateFormatter.formatDual(dateObj, useAmharic: false)
-        : vm.occurrenceDate;
-
-    final originTag = vm.splitGroup != null
-        ? '${vm.splitGroup!.kind == UnifiedSplitGroupKind.smsSplit ? 'SMS Split' : 'Manual Split'} (${vm.splitGroup!.portionIndex + 1}/${vm.splitGroup!.totalPortions})'
-        : (vm.isSmsDerived && vm.smsContext != null
-            ? 'SMS · ${vm.smsContext!.providerDisplayName}'
-            : null);
-
-    return Semantics(
-      button: true,
-      label: '${vm.title}, $amountDisplay, $dateText',
-      child: DaywellCard(
-        borderColor: semantic.divider,
-        onTap: () => unawaited(_openEntryDetail(vm.entryId)),
-        padding: const EdgeInsets.all(SharedDesignTokens.spacingCompact),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 48),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          vm.title,
-                          style: textTheme.titleSmall?.copyWith(
-                            fontWeight: FontWeight.bold,
-                            color: vm.isVoided ? semantic.textMuted : null,
-                            decoration:
-                                vm.isVoided ? TextDecoration.lineThrough : null,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          subtitleText,
-                          style: textTheme.bodySmall?.copyWith(
-                            color: semantic.textSecondary,
-                          ),
-                        ),
-                        if (feeHint != null) ...[
-                          const SizedBox(height: 2),
-                          Text(
-                            feeHint,
-                            style: textTheme.labelSmall?.copyWith(
-                              color: semantic.textMuted,
-                            ),
-                          ),
-                        ],
-                        if (!vm.isVoided &&
-                            vm.status ==
-                                UnifiedTransactionStatus.needsCurrencyReview &&
-                            vm.currencyStatusReason != null) ...[
-                          const SizedBox(height: 2),
-                          Text(
-                            vm.currencyStatusReason!,
-                            style: textTheme.labelSmall?.copyWith(
-                              color: semantic.warning,
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: SharedDesignTokens.spacingSm),
-                  FinanceAmountText(
-                    text: amountDisplay,
-                    color: amountColor,
-                    isProminent: true,
-                    strikethrough: vm.isVoided || vm.isSuperseded,
-                    textAlign: TextAlign.end,
-                  ),
-                ],
-              ),
-              const SizedBox(height: SharedDesignTokens.spacingXs),
-              Wrap(
-                spacing: SharedDesignTokens.spacingSm,
-                runSpacing: SharedDesignTokens.spacingXs,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  Text(
-                    dateText,
-                    style: textTheme.labelSmall
-                        ?.copyWith(color: semantic.textMuted),
-                  ),
-                  DaywellStatusBadge(
-                    label: vm.typeLabel,
-                    tone: vm.rawEntryType == EntryType.writeOff
-                        ? DaywellStatusTone.warning
-                        : DaywellStatusTone.info,
-                    showIcon: false,
-                  ),
-                  if (originTag != null)
-                    Text(
-                      originTag,
-                      style: textTheme.labelSmall?.copyWith(
-                        color: semantic.textSecondary,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                  if (vm.isSuperseded)
-                    const DaywellStatusBadge(
-                      label: 'Superseded',
-                      tone: DaywellStatusTone.info,
-                      showIcon: false,
-                    )
-                  else if (vm.isVoided)
-                    const DaywellStatusBadge(
-                      label: 'Voided',
-                      tone: DaywellStatusTone.error,
-                      showIcon: false,
-                    )
-                  else if (vm.status == UnifiedTransactionStatus.legacyNonEtb)
-                    DaywellStatusBadge(
-                      label: 'Legacy (${vm.currencyCode ?? 'Non-ETB'})',
-                      tone: DaywellStatusTone.warning,
-                      showIcon: false,
-                    )
-                  else if (vm.status ==
-                      UnifiedTransactionStatus.needsCurrencyReview)
-                    const DaywellStatusBadge(
-                      label: 'Legacy · Unclassified',
-                      tone: DaywellStatusTone.warning,
-                      showIcon: false,
-                    ),
-                  if (vm.isRefundEntry)
-                    const DaywellStatusBadge(
-                      label: 'Refund',
-                      tone: DaywellStatusTone.success,
-                      showIcon: false,
-                    )
-                  else if (vm.isFullyRefunded)
-                    const DaywellStatusBadge(
-                      label: 'Refunded',
-                      tone: DaywellStatusTone.success,
-                      showIcon: false,
-                    )
-                  else if (vm.isPartiallyRefunded)
-                    const DaywellStatusBadge(
-                      label: 'Partial Refund',
-                      tone: DaywellStatusTone.info,
-                      showIcon: false,
-                    ),
-                  if (vm.isCorrected && !vm.isSuperseded)
-                    const DaywellStatusBadge(
-                      label: 'Edited',
-                      tone: DaywellStatusTone.success,
-                      showIcon: false,
-                    ),
-                ],
-              ),
-            ],
-          ),
-        ),
+  @override
+  Widget build(BuildContext context) {
+    final metrics = context.daywellMetrics;
+    return Container(
+      width: 36.0,
+      height: 36.0,
+      decoration: BoxDecoration(
+        color: accentColor.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(metrics.smallRadius),
       ),
-    );
-  }
-
-  Widget _buildManualSplitPortionRowCard(
-    BuildContext context, {
-    required UnifiedManualSplitPortionFeedItem item,
-    required UnifiedTransactionViewModel parentVm,
-  }) {
-    final semantic = context.daywellColors;
-    final textTheme = Theme.of(context).textTheme;
-    final amountDisplay = '-${_formatVmCents(parentVm, item.amountCents)}';
-    final amountColor = (item.isVoided || item.isSuperseded)
-        ? semantic.textMuted
-        : semantic.expense;
-    final feeHint = (item.parentFeeCents > 0 && !parentVm.isMixedCurrency)
-        ? 'Parent fee ${_formatVmCents(parentVm, item.parentFeeCents)} · Parent total ${_formatVmCents(parentVm, item.parentTotalOutflowCents)}'
-        : null;
-
-    final subtitleParts = <String>[
-      if (item.categoryName != null) item.categoryName!,
-      if (item.primaryAccountName != null) item.primaryAccountName!,
-      if (item.counterpartyName != null) item.counterpartyName!,
-    ];
-    final subtitleText =
-        subtitleParts.isEmpty ? item.typeLabel : subtitleParts.join(' · ');
-
-    final dateObj = SharedDateFormatter.tryParseFlexibleToCalendarDate(
-      item.occurrenceDate,
-    );
-    final dateText = dateObj != null
-        ? SharedDateFormatter.formatDual(dateObj, useAmharic: false)
-        : item.occurrenceDate;
-
-    return Semantics(
-      button: true,
-      label: '${item.title}, $amountDisplay, $dateText',
-      child: DaywellCard(
-        borderColor: semantic.divider,
-        onTap: () => unawaited(
-          _openEntryDetail(
-            item.parentEntryId,
-            manualPortionIndex: item.portionIndex,
-          ),
-        ),
-        padding: const EdgeInsets.all(SharedDesignTokens.spacingCompact),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 48),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          item.title,
-                          style: textTheme.titleSmall?.copyWith(
-                            fontWeight: FontWeight.bold,
-                            color: item.isVoided ? semantic.textMuted : null,
-                            decoration: item.isVoided
-                                ? TextDecoration.lineThrough
-                                : null,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          subtitleText,
-                          style: textTheme.bodySmall?.copyWith(
-                            color: semantic.textSecondary,
-                          ),
-                        ),
-                        if (feeHint != null) ...[
-                          const SizedBox(height: 2),
-                          Text(
-                            feeHint,
-                            style: textTheme.labelSmall?.copyWith(
-                              color: semantic.textMuted,
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: SharedDesignTokens.spacingSm),
-                  FinanceAmountText(
-                    text: amountDisplay,
-                    color: amountColor,
-                    isProminent: true,
-                    strikethrough: item.isVoided || item.isSuperseded,
-                    textAlign: TextAlign.end,
-                  ),
-                ],
-              ),
-              const SizedBox(height: SharedDesignTokens.spacingXs),
-              Wrap(
-                spacing: SharedDesignTokens.spacingSm,
-                runSpacing: SharedDesignTokens.spacingXs,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  Text(
-                    dateText,
-                    style: textTheme.labelSmall
-                        ?.copyWith(color: semantic.textMuted),
-                  ),
-                  DaywellStatusBadge(
-                    label: item.typeLabel,
-                    tone: DaywellStatusTone.info,
-                    showIcon: false,
-                  ),
-                  Text(
-                    '${item.splitBadgeLabel} · From "${item.parentTitle}"',
-                    style: textTheme.labelSmall?.copyWith(
-                      color: semantic.textSecondary,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                  if (item.isSuperseded)
-                    const DaywellStatusBadge(
-                      label: 'Superseded',
-                      tone: DaywellStatusTone.info,
-                      showIcon: false,
-                    )
-                  else if (item.isVoided)
-                    const DaywellStatusBadge(
-                      label: 'Voided',
-                      tone: DaywellStatusTone.error,
-                      showIcon: false,
-                    )
-                  else if (parentVm.status ==
-                      UnifiedTransactionStatus.legacyNonEtb)
-                    DaywellStatusBadge(
-                      label: 'Legacy (${parentVm.currencyCode ?? 'Non-ETB'})',
-                      tone: DaywellStatusTone.warning,
-                      showIcon: false,
-                    )
-                  else if (parentVm.status ==
-                      UnifiedTransactionStatus.needsCurrencyReview)
-                    const DaywellStatusBadge(
-                      label: 'Legacy · Unclassified',
-                      tone: DaywellStatusTone.warning,
-                      showIcon: false,
-                    ),
-                  if (item.isCorrected && !item.isSuperseded)
-                    const DaywellStatusBadge(
-                      label: 'Edited',
-                      tone: DaywellStatusTone.success,
-                      showIcon: false,
-                    ),
-                ],
-              ),
-            ],
-          ),
-        ),
+      alignment: Alignment.center,
+      child: Icon(
+        icon,
+        size: DaywellIconSize.compact,
+        color: accentColor,
       ),
     );
   }

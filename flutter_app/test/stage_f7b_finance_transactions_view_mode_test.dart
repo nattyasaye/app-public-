@@ -9,6 +9,7 @@ import 'package:personal_management_app/core/theme/daywell_theme.dart';
 import 'package:personal_management_app/data/database/app_database.dart';
 import 'package:personal_management_app/data/repositories/finance_repository.dart';
 import 'package:personal_management_app/ui/screens/finance/finance_transactions_tab.dart';
+import 'package:personal_management_app/ui/widgets/shared_ui_widgets.dart';
 
 import 'support/sqlite_test_helper.dart';
 
@@ -180,9 +181,13 @@ void main() {
         );
         expect(find.textContaining('Active USD Hotel'), findsNothing);
 
-        await tester.tap(find.widgetWithText(FilterChip, 'More Filters'));
+        await tester.tap(
+          find.byKey(FinanceTransactionsTab.moreFiltersButtonKey),
+        );
         await tester.pumpAndSettle();
-        await tester.tap(find.widgetWithText(FilterChip, 'Show Voided'));
+        await tester.tap(
+          find.byKey(FinanceTransactionsTab.showVoidedSwitchKey),
+        );
         await tester.pumpAndSettle();
 
         expect(find.textContaining('Active ETB Coffee'), findsOneWidget);
@@ -228,9 +233,14 @@ void main() {
           findsOneWidget,
         );
 
-        await tester.tap(find.widgetWithText(FilterChip, 'More Filters'));
+        await tester.tap(
+          find.byKey(FinanceTransactionsTab.moreFiltersButtonKey),
+        );
         await tester.pumpAndSettle();
-        expect(find.widgetWithText(FilterChip, 'Show Voided'), findsNothing);
+        expect(
+          find.byKey(FinanceTransactionsTab.showVoidedSwitchKey),
+          findsNothing,
+        );
 
         // Expanding the collapsed legacy card reveals only the voided legacy entry.
         final txListScrollable = find.byWidgetPredicate(
@@ -422,10 +432,10 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        final chip = tester.widget<FilterChip>(
-          find.widgetWithText(FilterChip, 'Show Voided'),
+        final switchTile = tester.widget<DaywellSwitchTile>(
+          find.byKey(FinanceTransactionsTab.showVoidedSwitchKey),
         );
-        expect(chip.selected, isTrue);
+        expect(switchTile.value, isTrue);
         expect(find.textContaining('Voided ETB Lunch'), findsOneWidget);
       },
     );

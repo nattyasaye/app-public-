@@ -16,6 +16,7 @@ import 'package:personal_management_app/ui/screens/finance/finance_sms_drafts_sh
 import 'package:personal_management_app/ui/screens/finance/finance_transactions_tab.dart';
 import 'package:personal_management_app/ui/screens/finance/people_balances_workspace.dart';
 import 'package:personal_management_app/ui/widgets/finance/finance_workspace_content_host.dart';
+import 'package:personal_management_app/ui/widgets/shared_ui_widgets.dart';
 
 import 'support/sqlite_test_helper.dart';
 
@@ -329,8 +330,13 @@ void main() {
         destinationNotifier.value = FinanceDestination.allTransactions;
         await tester.pumpAndSettle();
         final allTxState = tester.state(find.byType(FinanceTransactionsTab));
-        final showVoidedFinder = find.widgetWithText(FilterChip, 'Show Voided');
-        expect(tester.widget<FilterChip>(showVoidedFinder).selected, isTrue);
+        final showVoidedFinder = find.byKey(
+          FinanceTransactionsTab.showVoidedSwitchKey,
+        );
+        expect(
+          tester.widget<DaywellSwitchTile>(showVoidedFinder).value,
+          isTrue,
+        );
 
         destinationNotifier.value = FinanceDestination.voidedEntries;
         await tester.pumpAndSettle();
@@ -341,11 +347,14 @@ void main() {
           ),
           isFalse,
         );
-        expect(find.widgetWithText(FilterChip, 'Show Voided'), findsNothing);
+        expect(showVoidedFinder, findsNothing);
 
         destinationNotifier.value = FinanceDestination.allTransactions;
         await tester.pumpAndSettle();
-        expect(tester.widget<FilterChip>(showVoidedFinder).selected, isTrue);
+        expect(
+          tester.widget<DaywellSwitchTile>(showVoidedFinder).value,
+          isTrue,
+        );
       },
     );
 

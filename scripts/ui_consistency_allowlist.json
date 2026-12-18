@@ -22,9 +22,11 @@
     },
     "iosMigrated": [
       "flutter_app/lib/ui/screens/finance/finance_overview_tab.dart",
+      "flutter_app/lib/ui/screens/finance/finance_transactions_tab.dart",
       "flutter_app/lib/ui/screens/finance_view.dart",
       "flutter_app/lib/ui/widgets/finance/finance_phone_navigation.dart",
       "flutter_app/lib/ui/widgets/finance/finance_shared_widgets.dart",
+      "flutter_app/lib/ui/widgets/finance/finance_transaction_detail_sheet.dart",
       "flutter_app/lib/ui/widgets/finance/finance_workspace_content_host.dart",
       "flutter_app/lib/ui/widgets/finance/finance_workspace_nav_panel.dart",
       "flutter_app/lib/ui/widgets/patterns/daywell_nav_bar.dart"
