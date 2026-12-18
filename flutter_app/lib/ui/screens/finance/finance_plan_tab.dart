@@ -3,7 +3,6 @@ import 'package:uuid/uuid.dart';
 
 import '../../../application/finance/finance_controller.dart';
 import '../../../core/date/shared_date.dart';
-import '../../../core/shared_foundation.dart';
 import '../../../core/theme/daywell_theme.dart';
 import '../../../domain/finance/double_entry_engine.dart';
 import '../../../domain/finance/finance_models.dart';
@@ -20,8 +19,9 @@ enum _RecurringMenuAction { edit, delete }
 
 enum _SavingsGoalMenuAction { edit, delete }
 
-/// Stages 4.10 & 4.13 Plan Tab: Monthly Category Budgets, Commitments & Bills,
-/// Recurring Rules, and Savings Goals (Vault vs Virtual Reserve).
+/// Stage 4.6 Plan Workspace: Monthly Category Budgets, Commitments & Bills,
+/// Recurring Rules, and Savings Goals (Vault vs Virtual Reserve) styled with
+/// canonical Daywell Finance tokens and ADR-021 grouped iOS-inspired primitives.
 class FinancePlanTab extends StatefulWidget {
   static const String defaultSection = 'all';
   static const Set<String> supportedSections = <String>{
@@ -31,6 +31,10 @@ class FinancePlanTab extends StatefulWidget {
     'recurring',
     'savings',
   };
+
+  /// Stable key for a Plan workspace section segment.
+  static ValueKey<String> sectionSegmentKey(String sectionId) =>
+      ValueKey<String>('plan_section_segment_$sectionId');
 
   /// Returns the normalized section filter if supported, otherwise `'all'`.
   static String normalizeSection(String section) {
@@ -99,127 +103,167 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
 
   @override
   Widget build(BuildContext context) {
-    final state = widget.controller.state;
-    final semantic = context.daywellColors;
-    final textTheme = Theme.of(context).textTheme;
+    final content = Builder(
+      builder: (scopedContext) => _buildContent(scopedContext),
+    );
+    if (DaywellFinanceTheme.isActive(context)) {
+      return content;
+    }
+    return FinanceThemeScope(child: content);
+  }
 
-    return ListView(
-      padding: const EdgeInsets.all(SharedDesignTokens.spacingMd),
-      children: [
-        // Planning Horizon Control
-        DaywellCard(
-          borderColor: semantic.divider,
-          padding: const EdgeInsets.all(SharedDesignTokens.spacingCompact),
-          child: Wrap(
-            spacing: SharedDesignTokens.spacingSm,
-            runSpacing: SharedDesignTokens.spacingXs,
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Flexible(
-                        child: Text(
-                          'Safe Harbor Planning Horizon',
-                          style: textTheme.labelMedium?.copyWith(
-                            color: semantic.textSecondary,
-                          ),
-                        ),
-                      ),
-                      const FinanceInfoButton(
-                        title: 'Safe Harbor Horizon',
-                        message:
-                            'Available to Spend reserves funds for unpaid bills and scheduled commitments due on or before this date.',
-                      ),
-                    ],
-                  ),
-                  Text(
-                    SharedDateFormatter.formatDual(
-                      state.effectivePlanningPeriodEnd,
-                      useAmharic: false,
-                    ),
-                    style: textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ],
+  Widget _buildContent(BuildContext context) {
+    final semantic = context.daywellColors;
+    final metrics = context.daywellMetrics;
+
+    return ColoredBox(
+      color: semantic.groupedBackground,
+      child: ListView(
+        padding: EdgeInsets.fromLTRB(
+          metrics.screenMarginHorizontal,
+          metrics.spacingCompact,
+          metrics.screenMarginHorizontal,
+          metrics.spacingXl,
+        ),
+        children: [
+          _buildPlanningHorizonCard(context),
+          SizedBox(height: metrics.spacingCompact),
+          DaywellSegmentedControl<String>.finance(
+            semanticLabel: 'Plan workspace section',
+            options: [
+              DaywellSegmentOption<String>(
+                key: FinancePlanTab.sectionSegmentKey('all'),
+                value: 'all',
+                label: 'All',
               ),
-              Wrap(
-                spacing: SharedDesignTokens.spacingXs,
-                children: [
-                  DaywellButton(
-                    label: 'Set Date',
-                    variant: DaywellButtonVariant.outlined,
-                    size: DaywellButtonSize.compact,
-                    onPressed: () async {
-                      final picked = await FinanceUiFormatters.pickCalendarDate(
-                        context,
-                        initialDate: state.effectivePlanningPeriodEnd,
-                      );
-                      if (picked != null) {
-                        widget.controller.setPlanningPeriodEnd(picked);
-                      }
-                    },
-                  ),
-                  if (state.planningPeriodEnd != null)
-                    DaywellButton(
-                      label: 'Reset',
-                      variant: DaywellButtonVariant.text,
-                      size: DaywellButtonSize.compact,
-                      onPressed: () =>
-                          widget.controller.setPlanningPeriodEnd(null),
-                    ),
-                ],
+              DaywellSegmentOption<String>(
+                key: FinancePlanTab.sectionSegmentKey('budgets'),
+                value: 'budgets',
+                label: 'Budgets',
+              ),
+              DaywellSegmentOption<String>(
+                key: FinancePlanTab.sectionSegmentKey('commitments'),
+                value: 'commitments',
+                label: 'Bills',
+              ),
+              DaywellSegmentOption<String>(
+                key: FinancePlanTab.sectionSegmentKey('recurring'),
+                value: 'recurring',
+                label: 'Recurring',
+              ),
+              DaywellSegmentOption<String>(
+                key: FinancePlanTab.sectionSegmentKey('savings'),
+                value: 'savings',
+                label: 'Savings',
               ),
             ],
+            selectedValue: _sectionFilter,
+            onChanged: (next) => setState(() => _sectionFilter = next),
           ),
-        ),
-        const SizedBox(height: SharedDesignTokens.spacingCompact),
-
-        // Sub-section filter chips
-        Wrap(
-          spacing: SharedDesignTokens.spacingSm,
-          runSpacing: SharedDesignTokens.spacingSm,
-          children: [
-            _filterChip('all', 'All'),
-            _filterChip('budgets', 'Budgets'),
-            _filterChip('commitments', 'Bills'),
-            _filterChip('recurring', 'Recurring'),
-            _filterChip('savings', 'Savings'),
+          SizedBox(height: metrics.spacingLg),
+          if (_sectionFilter == 'all' || _sectionFilter == 'budgets') ...[
+            _buildBudgetsSection(context),
+            SizedBox(height: metrics.spacingLg),
           ],
-        ),
-        const SizedBox(height: SharedDesignTokens.spacingMd),
-
-        if (_sectionFilter == 'all' || _sectionFilter == 'budgets') ...[
-          _buildBudgetsSection(context),
-          const SizedBox(height: SharedDesignTokens.spacingLg),
+          if (_sectionFilter == 'all' || _sectionFilter == 'commitments') ...[
+            _buildCommitmentsSection(context),
+            SizedBox(height: metrics.spacingLg),
+          ],
+          if (_sectionFilter == 'all' || _sectionFilter == 'recurring') ...[
+            _buildRecurringSection(context),
+            SizedBox(height: metrics.spacingLg),
+          ],
+          if (_sectionFilter == 'all' || _sectionFilter == 'savings') ...[
+            _buildSavingsSection(context),
+            SizedBox(height: metrics.spacingLg),
+          ],
         ],
-        if (_sectionFilter == 'all' || _sectionFilter == 'commitments') ...[
-          _buildCommitmentsSection(context),
-          const SizedBox(height: SharedDesignTokens.spacingLg),
-        ],
-        if (_sectionFilter == 'all' || _sectionFilter == 'recurring') ...[
-          _buildRecurringSection(context),
-          const SizedBox(height: SharedDesignTokens.spacingLg),
-        ],
-        if (_sectionFilter == 'all' || _sectionFilter == 'savings') ...[
-          _buildSavingsSection(context),
-          const SizedBox(height: SharedDesignTokens.spacingLg),
-        ],
-      ],
+      ),
     );
   }
 
-  Widget _filterChip(String id, String label) {
-    return ChoiceChip(
-      label: Text(label),
-      selected: _sectionFilter == id,
-      onSelected: (_) => setState(() => _sectionFilter = id),
+  Widget _buildPlanningHorizonCard(BuildContext context) {
+    final state = widget.controller.state;
+    final semantic = context.daywellColors;
+    final metrics = context.daywellMetrics;
+    final hairline = context.daywellHairline;
+
+    return DaywellCard(
+      color: semantic.groupedSecondaryBackground,
+      borderColor: semantic.separator,
+      borderWidth: hairline,
+      borderRadius: metrics.groupedSectionRadius,
+      elevation: metrics.elevationNone,
+      padding: EdgeInsets.all(metrics.spacingCompact),
+      child: Wrap(
+        spacing: metrics.spacingSm,
+        runSpacing: metrics.spacingXs,
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Flexible(
+                    child: Text(
+                      'Safe Harbor Planning Horizon',
+                      style: DaywellTypography.footnote(
+                        color: semantic.labelSecondary,
+                      ),
+                    ),
+                  ),
+                  const FinanceInfoButton(
+                    title: 'Safe Harbor Horizon',
+                    message:
+                        'Available to Spend reserves funds for unpaid bills and scheduled commitments due on or before this date.',
+                  ),
+                ],
+              ),
+              Text(
+                SharedDateFormatter.formatDual(
+                  state.effectivePlanningPeriodEnd,
+                  useAmharic: false,
+                ),
+                style: DaywellTypography.subhead(
+                  color: semantic.labelPrimary,
+                ).copyWith(fontWeight: FontWeight.w700),
+              ),
+            ],
+          ),
+          Wrap(
+            spacing: metrics.spacingXs,
+            runSpacing: metrics.spacingXs,
+            children: [
+              DaywellButton.finance(
+                label: 'Set Date',
+                variant: DaywellFinanceButtonVariant.tinted,
+                size: DaywellFinanceButtonSize.small,
+                onPressed: () async {
+                  final picked = await FinanceUiFormatters.pickCalendarDate(
+                    context,
+                    initialDate: state.effectivePlanningPeriodEnd,
+                  );
+                  if (picked != null) {
+                    widget.controller.setPlanningPeriodEnd(picked);
+                  }
+                },
+              ),
+              if (state.planningPeriodEnd != null)
+                DaywellButton.finance(
+                  label: 'Reset',
+                  variant: DaywellFinanceButtonVariant.plain,
+                  size: DaywellFinanceButtonSize.small,
+                  onPressed: () =>
+                      widget.controller.setPlanningPeriodEnd(null),
+                ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 
@@ -228,7 +272,8 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
   Widget _buildBudgetsSection(BuildContext context) {
     final state = widget.controller.state;
     final semantic = context.daywellColors;
-    final textTheme = Theme.of(context).textTheme;
+    final metrics = context.daywellMetrics;
+    final hairline = context.daywellHairline;
     final monthIso = _budgetMonthIso;
     final monthBudgets =
         state.budgets.where((b) => b.monthIso == monthIso).toList();
@@ -260,157 +305,205 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        DaywellSectionHeader(
+        FinanceSectionBar(
           title: 'Monthly Category Budgets',
           count: monthBudgets.length,
-          actionLabel: '+ Add Budget',
-          onActionPressed: () => _openBudgetEditorSheet(context),
+          trailing: DaywellButton.finance(
+            label: 'Add Budget',
+            leadingIcon: DaywellIcons.add,
+            variant: DaywellFinanceButtonVariant.tinted,
+            size: DaywellFinanceButtonSize.small,
+            onPressed: () => _openBudgetEditorSheet(context),
+          ),
         ),
-        const SizedBox(height: SharedDesignTokens.spacingSm),
-        Wrap(
-          spacing: SharedDesignTokens.spacingSm,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            DaywellIconButton(
-              icon: Icons.chevron_left,
-              tooltip: 'Previous month',
-              onPressed: () => _shiftBudgetMonth(-1),
-            ),
-            Text(
-              monthIso,
-              style:
-                  textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold),
-            ),
-            DaywellIconButton(
-              icon: Icons.chevron_right,
-              tooltip: 'Next month',
-              onPressed: () => _shiftBudgetMonth(1),
-            ),
-          ],
+        SizedBox(height: metrics.spacingSm),
+        DaywellCard(
+          color: semantic.groupedSecondaryBackground,
+          borderColor: semantic.separator,
+          borderWidth: hairline,
+          borderRadius: metrics.groupedSectionRadius,
+          elevation: metrics.elevationNone,
+          padding: EdgeInsets.symmetric(
+            horizontal: metrics.spacingXs,
+            vertical: metrics.spacingXxs,
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              DaywellIconButton(
+                icon: DaywellIcons.chevronLeft,
+                tooltip: 'Previous month',
+                foregroundColor: semantic.tint,
+                onPressed: () => _shiftBudgetMonth(-1),
+              ),
+              Flexible(
+                child: Semantics(
+                  header: true,
+                  child: Text(
+                    monthIso,
+                    textAlign: TextAlign.center,
+                    style: DaywellTypography.withTabularFigures(
+                      DaywellTypography.subhead(
+                        color: semantic.labelPrimary,
+                      ).copyWith(fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                ),
+              ),
+              DaywellIconButton(
+                icon: DaywellIcons.chevronRight,
+                tooltip: 'Next month',
+                foregroundColor: semantic.tint,
+                onPressed: () => _shiftBudgetMonth(1),
+              ),
+            ],
+          ),
         ),
-        const SizedBox(height: SharedDesignTokens.spacingSm),
+        SizedBox(height: metrics.spacingCompact),
         if (monthBudgets.isEmpty)
-          DaywellEmptyState(
-            icon: Icons.pie_chart_outline,
+          DaywellEmptyState.finance(
+            icon: DaywellIcons.pieChart,
             message: 'No budgets set for $monthIso',
             subtitle:
                 'Set monthly spending caps by category to monitor burn rate.',
             actionLabel: 'Set Category Budget',
+            grouped: true,
             onActionPressed: () => _openBudgetEditorSheet(context),
           )
         else
-          for (final budget in monthBudgets) ...[
-            Builder(
-              builder: (ctx) {
-                final spent = DoubleEntryEngine.getCanonicalBudgetSpentCents(
-                  spendReport,
-                  budget.categoryId,
-                  state.categories,
-                );
-                final limit = budget.limitCents <= 0 ? 1 : budget.limitCents;
-                final ratio = spent / limit;
-                final tone = ratio > 1.0
-                    ? DaywellStatusTone.warning
-                    : (ratio >= 0.8
-                        ? DaywellStatusTone.info
-                        : DaywellStatusTone.success);
-                final catLabel = FinanceUiFormatters.formatCategoryBreadcrumb(
-                  budget.categoryId,
-                  categoryById,
-                );
-                return DaywellCard(
-                  borderColor: semantic.divider,
-                  padding:
-                      const EdgeInsets.all(SharedDesignTokens.spacingCompact),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
+          DaywellGroupedSection(
+            showSeparators: true,
+            separatorIndent: metrics.spacingMd,
+            cardPadding: EdgeInsets.zero,
+            children: [
+              for (final budget in monthBudgets)
+                Builder(
+                  builder: (ctx) {
+                    final spent =
+                        DoubleEntryEngine.getCanonicalBudgetSpentCents(
+                      spendReport,
+                      budget.categoryId,
+                      state.categories,
+                    );
+                    final limit =
+                        budget.limitCents <= 0 ? 1 : budget.limitCents;
+                    final ratio = spent / limit;
+                    final isOverLimit = spent > budget.limitCents;
+                    final tone = ratio > 1.0
+                        ? DaywellStatusTone.warning
+                        : (ratio >= 0.8
+                            ? DaywellStatusTone.info
+                            : DaywellStatusTone.success);
+                    final catLabel =
+                        FinanceUiFormatters.formatCategoryBreadcrumb(
+                      budget.categoryId,
+                      categoryById,
+                    );
+                    final deltaText = FinanceUiFormatters.formatEtbCents(
+                      (spent - budget.limitCents).abs(),
+                    );
+                    final statusText = isOverLimit
+                        ? '$deltaText over limit'
+                        : '$deltaText remaining';
+
+                    return Padding(
+                      padding: EdgeInsets.all(metrics.spacingCompact),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Expanded(
-                            child: Text(
-                              catLabel,
-                              style: textTheme.titleSmall?.copyWith(
-                                fontWeight: FontWeight.bold,
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  catLabel,
+                                  style: DaywellTypography.subhead(
+                                    color: semantic.labelPrimary,
+                                  ).copyWith(fontWeight: FontWeight.w700),
+                                ),
                               ),
-                            ),
-                          ),
-                          if (budget.rolloverEnabled)
-                            const Padding(
-                              padding: EdgeInsets.only(right: 4),
-                              child: DaywellStatusBadge(
-                                label: 'Rollover',
-                                tone: DaywellStatusTone.info,
-                                showIcon: false,
-                              ),
-                            ),
-                          FinanceOverflowMenuButton<_BudgetMenuAction>(
-                            key: ValueKey<String>(
-                              'plan_budget_more_${budget.id}',
-                            ),
-                            tooltip: 'Budget actions',
-                            onSelected: (action) async {
-                              switch (action) {
-                                case _BudgetMenuAction.edit:
-                                  await _openBudgetEditorSheet(
-                                    context,
-                                    existing: budget,
-                                  );
-                                case _BudgetMenuAction.delete:
-                                  final ok =
-                                      await showFinanceConfirmationDialog(
-                                    context,
-                                    title: 'Delete Budget?',
-                                    message:
-                                        'Remove budget for "$catLabel" ($monthIso)?',
-                                    confirmLabel: 'Delete',
-                                    isDestructive: true,
-                                  );
-                                  if (ok) {
-                                    await widget.controller
-                                        .deleteBudget(budget.id);
+                              if (budget.rolloverEnabled)
+                                Padding(
+                                  padding: EdgeInsets.only(
+                                    right: metrics.spacingXs,
+                                  ),
+                                  child: const DaywellStatusBadge.finance(
+                                    label: 'Rollover',
+                                    tone: DaywellStatusTone.info,
+                                    showIcon: false,
+                                    compact: true,
+                                  ),
+                                ),
+                              FinanceOverflowMenuButton<_BudgetMenuAction>(
+                                key: ValueKey<String>(
+                                  'plan_budget_more_${budget.id}',
+                                ),
+                                tooltip: 'Budget actions',
+                                onSelected: (action) async {
+                                  switch (action) {
+                                    case _BudgetMenuAction.edit:
+                                      await _openBudgetEditorSheet(
+                                        context,
+                                        existing: budget,
+                                      );
+                                    case _BudgetMenuAction.delete:
+                                      final ok =
+                                          await showFinanceConfirmationDialog(
+                                        context,
+                                        title: 'Delete Budget?',
+                                        message:
+                                            'Remove budget for "$catLabel" ($monthIso)?',
+                                        confirmLabel: 'Delete',
+                                        isDestructive: true,
+                                      );
+                                      if (ok) {
+                                        await widget.controller
+                                            .deleteBudget(budget.id);
+                                      }
                                   }
-                              }
-                            },
-                            itemBuilder: (_) => const [
-                              PopupMenuItem<_BudgetMenuAction>(
-                                value: _BudgetMenuAction.edit,
-                                child: Text('Edit'),
-                              ),
-                              PopupMenuItem<_BudgetMenuAction>(
-                                value: _BudgetMenuAction.delete,
-                                child: Text('Delete'),
+                                },
+                                itemBuilder: (_) => const [
+                                  PopupMenuItem<_BudgetMenuAction>(
+                                    value: _BudgetMenuAction.edit,
+                                    child: Text('Edit'),
+                                  ),
+                                  PopupMenuItem<_BudgetMenuAction>(
+                                    value: _BudgetMenuAction.delete,
+                                    child: Text('Delete'),
+                                  ),
+                                ],
                               ),
                             ],
                           ),
-                        ],
-                      ),
-                      const SizedBox(height: SharedDesignTokens.spacingSm),
-                      DaywellProgressBar(
-                        value: ratio.clamp(0.0, 1.0),
-                        tone: tone,
-                        label: '${(ratio * 100).round()}% used',
-                        valueText:
-                            '${FinanceUiFormatters.formatEtbCents(spent)} / ${FinanceUiFormatters.formatEtbCents(budget.limitCents)}',
-                      ),
-                      if (spent > budget.limitCents)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 4),
-                          child: Text(
-                            '${FinanceUiFormatters.formatEtbCents(spent - budget.limitCents)} over limit',
-                            style: textTheme.labelSmall?.copyWith(
-                              color: semantic.warning,
-                              fontWeight: FontWeight.w600,
+                          SizedBox(height: metrics.spacingXs),
+                          DaywellProgressBar.finance(
+                            value: ratio.clamp(0.0, 1.0),
+                            tone: tone,
+                            label: '${(ratio * 100).round()}% used',
+                            valueText:
+                                '${FinanceUiFormatters.formatEtbCents(spent)} / ${FinanceUiFormatters.formatEtbCents(budget.limitCents)}',
+                          ),
+                          SizedBox(height: metrics.spacingXs),
+                          Text(
+                            statusText,
+                            style: DaywellTypography.withTabularFigures(
+                              DaywellTypography.caption1(
+                                color: isOverLimit
+                                    ? semantic.warning
+                                    : semantic.labelSecondary,
+                              ).copyWith(
+                                fontWeight: isOverLimit
+                                    ? FontWeight.w600
+                                    : FontWeight.w400,
+                              ),
                             ),
                           ),
-                        ),
-                    ],
-                  ),
-                );
-              },
-            ),
-            const SizedBox(height: SharedDesignTokens.spacingSm),
-          ],
+                        ],
+                      ),
+                    );
+                  },
+                ),
+            ],
+          ),
       ],
     );
   }
@@ -420,8 +513,10 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
   Widget _buildCommitmentsSection(BuildContext context) {
     final state = widget.controller.state;
     final semantic = context.daywellColors;
-    final textTheme = Theme.of(context).textTheme;
+    final metrics = context.daywellMetrics;
     final today = CalendarDate.today();
+    final accountById = {for (final a in state.accounts) a.id: a};
+    final categoryById = {for (final c in state.categories) c.id: c};
     final sorted = List<CommitmentModel>.from(state.commitments)
       ..sort((a, b) {
         if (a.isPaid != b.isPaid) return a.isPaid ? 1 : -1;
@@ -431,201 +526,245 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        DaywellSectionHeader(
+        FinanceSectionBar(
           title: 'Commitments & Upcoming Bills',
           count: state.pendingCommitments.length,
-          actionLabel: '+ Add Bill',
-          onActionPressed: () => _openCommitmentEditorSheet(context),
+          trailing: DaywellButton.finance(
+            label: 'Add Bill',
+            leadingIcon: DaywellIcons.add,
+            variant: DaywellFinanceButtonVariant.tinted,
+            size: DaywellFinanceButtonSize.small,
+            onPressed: () => _openCommitmentEditorSheet(context),
+          ),
         ),
-        const SizedBox(height: SharedDesignTokens.spacingCompact),
+        SizedBox(height: metrics.spacingCompact),
         if (sorted.isEmpty)
-          DaywellEmptyState(
-            icon: Icons.event_note_outlined,
+          DaywellEmptyState.finance(
+            icon: DaywellIcons.eventNote,
             message: 'No financial commitments',
             subtitle:
                 'Track upcoming rent, utilities, and scheduled debt installments.',
             actionLabel: 'Add Commitment',
+            grouped: true,
             onActionPressed: () => _openCommitmentEditorSheet(context),
           )
         else
-          for (final item in sorted) ...[
-            Builder(
-              builder: (ctx) {
-                final cmRes = state.resolveCommitmentCurrency(item);
-                final etbAccounts = state.activeEtbUserAccounts;
-                final isOverdue = !item.isPaid && item.dueDate.jdn < today.jdn;
-                final tone = item.isPaid
-                    ? DaywellStatusTone.success
-                    : (isOverdue
-                        ? DaywellStatusTone.warning
-                        : DaywellStatusTone.info);
-                final amountLabel = cmRes.isEligibleEtb
-                    ? FinanceUiFormatters.formatEtbCents(item.amountCents)
-                    : FinanceUiFormatters.formatCurrencyCents(
-                        item.amountCents,
-                        currencyCode: cmRes.currencyCode,
-                      );
-                final canMarkPaid = !item.isPaid && cmRes.isEligibleEtb;
-                final canLinkAccount = !item.isPaid &&
-                    cmRes.needsReview &&
-                    item.linkedDebtId == null &&
-                    etbAccounts.isNotEmpty;
-                final canEdit = !item.isPaid && !cmRes.isExcludedNonEtb;
-                final dueMeta = <String>[
-                  'Due: ${SharedDateFormatter.formatDual(item.dueDate, useAmharic: false)}',
-                  if (item.linkedDebtId != null) 'Debt linked',
-                  if (cmRes.isExpectedIncome) 'Expected income',
-                ].join(' · ');
+          DaywellGroupedSection(
+            showSeparators: true,
+            separatorIndent: metrics.spacingMd,
+            cardPadding: EdgeInsets.zero,
+            children: [
+              for (final item in sorted)
+                Builder(
+                  builder: (ctx) {
+                    final cmRes = state.resolveCommitmentCurrency(item);
+                    final etbAccounts = state.activeEtbUserAccounts;
+                    final isOverdue =
+                        !item.isPaid && item.dueDate.jdn < today.jdn;
+                    final isPartial =
+                        item.status == CommitmentStatus.partial;
+                    final tone = item.isPaid
+                        ? DaywellStatusTone.success
+                        : (isOverdue
+                            ? DaywellStatusTone.warning
+                            : DaywellStatusTone.info);
+                    final amountLabel = cmRes.isEligibleEtb
+                        ? FinanceUiFormatters.formatEtbCents(item.amountCents)
+                        : FinanceUiFormatters.formatCurrencyCents(
+                            item.amountCents,
+                            currencyCode: cmRes.currencyCode,
+                          );
+                    final canMarkPaid = !item.isPaid && cmRes.isEligibleEtb;
+                    final canLinkAccount = !item.isPaid &&
+                        cmRes.needsReview &&
+                        item.linkedDebtId == null &&
+                        etbAccounts.isNotEmpty;
+                    final canEdit = !item.isPaid && !cmRes.isExcludedNonEtb;
+                    final linkedAcc = item.linkedAccountId != null
+                        ? accountById[item.linkedAccountId]
+                        : null;
+                    final linkedCat = item.categoryId != null
+                        ? categoryById[item.categoryId]
+                        : null;
+                    final dueMeta = <String>[
+                      'Due: ${SharedDateFormatter.formatDual(item.dueDate, useAmharic: false)}',
+                      if (linkedAcc != null) linkedAcc.name,
+                      if (linkedCat != null) linkedCat.name,
+                      if (item.linkedDebtId != null) 'Debt linked',
+                      if (item.recurringRuleId != null) 'Recurring',
+                      if (cmRes.isExpectedIncome) 'Expected income',
+                    ].join(' · ');
 
-                return DaywellCard(
-                  borderColor: semantic.divider,
-                  padding:
-                      const EdgeInsets.all(SharedDesignTokens.spacingCompact),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
+                    return Padding(
+                      padding: EdgeInsets.all(metrics.spacingCompact),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Expanded(
-                            child: Text(
-                              item.title,
-                              style: textTheme.titleSmall?.copyWith(
-                                fontWeight: FontWeight.bold,
-                                decoration: item.isPaid
-                                    ? TextDecoration.lineThrough
-                                    : null,
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  item.title,
+                                  style: DaywellTypography.subhead(
+                                    color: item.isPaid
+                                        ? semantic.labelSecondary
+                                        : semantic.labelPrimary,
+                                  ).copyWith(
+                                    fontWeight: FontWeight.w700,
+                                    decoration: item.isPaid
+                                        ? TextDecoration.lineThrough
+                                        : null,
+                                  ),
+                                ),
+                              ),
+                              SizedBox(width: metrics.spacingSm),
+                              FinanceAmountText(
+                                text: amountLabel,
+                                color: item.isPaid
+                                    ? semantic.labelTertiary
+                                    : (cmRes.needsReview
+                                        ? semantic.warning
+                                        : semantic.labelPrimary),
+                                strikethrough: item.isPaid,
+                              ),
+                            ],
+                          ),
+                          SizedBox(height: metrics.spacingXs),
+                          Wrap(
+                            spacing: metrics.spacingSm,
+                            runSpacing: metrics.spacingXs,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              Text(
+                                dueMeta,
+                                style: DaywellTypography.footnote(
+                                  color: semantic.labelSecondary,
+                                ),
+                              ),
+                              DaywellStatusBadge.finance(
+                                label: item.isPaid
+                                    ? 'Paid'
+                                    : (isOverdue
+                                        ? 'Overdue'
+                                        : (isPartial ? 'Partial' : 'Due')),
+                                tone: tone,
+                                compact: true,
+                              ),
+                              if (cmRes.isExcludedNonEtb)
+                                DaywellStatusBadge.finance(
+                                  label:
+                                      'Legacy (${cmRes.currencyCode ?? 'Non-ETB'}) · Read-only',
+                                  tone: DaywellStatusTone.warning,
+                                  showIcon: false,
+                                  compact: true,
+                                )
+                              else if (cmRes.needsReview)
+                                const DaywellStatusBadge.finance(
+                                  label: 'Account Needed',
+                                  tone: DaywellStatusTone.warning,
+                                  showIcon: false,
+                                  compact: true,
+                                ),
+                            ],
+                          ),
+                          if (isPartial) ...[
+                            SizedBox(height: metrics.spacingXs),
+                            Text(
+                              'Settled ${FinanceUiFormatters.formatEtbCents(item.verifiedSettledCents)} · Remaining ${FinanceUiFormatters.formatEtbCents(item.remainingCents)}',
+                              style: DaywellTypography.withTabularFigures(
+                                DaywellTypography.caption1(
+                                  color: semantic.labelSecondary,
+                                ),
                               ),
                             ),
-                          ),
-                          const SizedBox(width: SharedDesignTokens.spacingSm),
-                          FinanceAmountText(
-                            text: amountLabel,
-                            color: item.isPaid
-                                ? semantic.textMuted
-                                : (cmRes.needsReview
-                                    ? semantic.warning
-                                    : semantic.textPrimary),
-                            strikethrough: item.isPaid,
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: SharedDesignTokens.spacingXs),
-                      Wrap(
-                        spacing: SharedDesignTokens.spacingSm,
-                        runSpacing: SharedDesignTokens.spacingXs,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          Text(
-                            dueMeta,
-                            style: textTheme.bodySmall?.copyWith(
-                              color: semantic.textSecondary,
-                            ),
-                          ),
-                          DaywellStatusBadge(
-                            label: item.isPaid
-                                ? 'Paid'
-                                : (isOverdue ? 'Overdue' : 'Due'),
-                            tone: tone,
-                          ),
-                          if (cmRes.isExcludedNonEtb)
-                            DaywellStatusBadge(
-                              label:
-                                  'Legacy (${cmRes.currencyCode ?? 'Non-ETB'}) · Read-only',
-                              tone: DaywellStatusTone.warning,
-                              showIcon: false,
-                            )
-                          else if (cmRes.needsReview)
-                            const DaywellStatusBadge(
-                              label: 'Account Needed',
-                              tone: DaywellStatusTone.warning,
-                              showIcon: false,
-                            ),
-                        ],
-                      ),
-                      const SizedBox(height: SharedDesignTokens.spacingXs),
-                      Row(
-                        children: [
-                          if (canMarkPaid)
-                            DaywellButton(
-                              label:
-                                  item.direction == CommitmentDirection.inflow
+                          ],
+                          SizedBox(height: metrics.spacingXs),
+                          Row(
+                            children: [
+                              if (canMarkPaid)
+                                DaywellButton.finance(
+                                  label: item.direction ==
+                                          CommitmentDirection.inflow
                                       ? 'Record Receipt'
                                       : 'Mark Paid',
-                              leadingIcon: Icons.check_circle_outline,
-                              variant: DaywellButtonVariant.secondary,
-                              size: DaywellButtonSize.compact,
-                              onPressed: () =>
-                                  _openMarkCommitmentPaidSheet(context, item),
-                            )
-                          else if (canLinkAccount)
-                            DaywellButton(
-                              label: 'Link ETB Account',
-                              leadingIcon: Icons.link,
-                              variant: DaywellButtonVariant.secondary,
-                              size: DaywellButtonSize.compact,
-                              onPressed: () => _promptLinkCommitmentAccount(
-                                context,
-                                item,
-                                etbAccounts,
-                              ),
-                            ),
-                          const Spacer(),
-                          FinanceOverflowMenuButton<_CommitmentMenuAction>(
-                            tooltip: 'Bill actions',
-                            onSelected: (action) async {
-                              switch (action) {
-                                case _CommitmentMenuAction.linkAccount:
-                                  await _promptLinkCommitmentAccount(
+                                  leadingIcon: DaywellIcons.checkCircleOutline,
+                                  variant: DaywellFinanceButtonVariant.tinted,
+                                  size: DaywellFinanceButtonSize.small,
+                                  onPressed: () => _openMarkCommitmentPaidSheet(
+                                    context,
+                                    item,
+                                  ),
+                                )
+                              else if (canLinkAccount)
+                                DaywellButton.finance(
+                                  label: 'Link ETB Account',
+                                  leadingIcon: DaywellIcons.link,
+                                  variant: DaywellFinanceButtonVariant.tinted,
+                                  size: DaywellFinanceButtonSize.small,
+                                  onPressed: () => _promptLinkCommitmentAccount(
                                     context,
                                     item,
                                     etbAccounts,
-                                  );
-                                case _CommitmentMenuAction.edit:
-                                  await _openCommitmentEditorSheet(
-                                    context,
-                                    existing: item,
-                                  );
-                                case _CommitmentMenuAction.delete:
-                                  final ok =
-                                      await showFinanceConfirmationDialog(
-                                    context,
-                                    title: 'Delete Commitment?',
-                                    message: 'Remove "${item.title}"?',
-                                    confirmLabel: 'Delete',
-                                    isDestructive: true,
-                                  );
-                                  if (ok) {
-                                    await widget.controller
-                                        .deleteCommitment(item.id);
+                                  ),
+                                ),
+                              const Spacer(),
+                              FinanceOverflowMenuButton<_CommitmentMenuAction>(
+                                tooltip: 'Bill actions',
+                                onSelected: (action) async {
+                                  switch (action) {
+                                    case _CommitmentMenuAction.linkAccount:
+                                      await _promptLinkCommitmentAccount(
+                                        context,
+                                        item,
+                                        etbAccounts,
+                                      );
+                                    case _CommitmentMenuAction.edit:
+                                      await _openCommitmentEditorSheet(
+                                        context,
+                                        existing: item,
+                                      );
+                                    case _CommitmentMenuAction.delete:
+                                      final ok =
+                                          await showFinanceConfirmationDialog(
+                                        context,
+                                        title: 'Delete Commitment?',
+                                        message: 'Remove "${item.title}"?',
+                                        confirmLabel: 'Delete',
+                                        isDestructive: true,
+                                      );
+                                      if (ok) {
+                                        await widget.controller
+                                            .deleteCommitment(item.id);
+                                      }
                                   }
-                              }
-                            },
-                            itemBuilder: (_) => [
-                              if (canLinkAccount && canMarkPaid)
-                                const PopupMenuItem(
-                                  value: _CommitmentMenuAction.linkAccount,
-                                  child: Text('Link ETB Account'),
-                                ),
-                              if (canEdit)
-                                const PopupMenuItem(
-                                  value: _CommitmentMenuAction.edit,
-                                  child: Text('Edit'),
-                                ),
-                              const PopupMenuItem(
-                                value: _CommitmentMenuAction.delete,
-                                child: Text('Delete'),
+                                },
+                                itemBuilder: (_) => [
+                                  if (canLinkAccount && canMarkPaid)
+                                    const PopupMenuItem(
+                                      value: _CommitmentMenuAction.linkAccount,
+                                      child: Text('Link ETB Account'),
+                                    ),
+                                  if (canEdit)
+                                    const PopupMenuItem(
+                                      value: _CommitmentMenuAction.edit,
+                                      child: Text('Edit'),
+                                    ),
+                                  const PopupMenuItem(
+                                    value: _CommitmentMenuAction.delete,
+                                    child: Text('Delete'),
+                                  ),
+                                ],
                               ),
                             ],
                           ),
                         ],
                       ),
-                    ],
-                  ),
-                );
-              },
-            ),
-            const SizedBox(height: SharedDesignTokens.spacingSm),
-          ],
+                    );
+                  },
+                ),
+            ],
+          ),
       ],
     );
   }
@@ -635,27 +774,33 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
   Widget _buildRecurringSection(BuildContext context) {
     final state = widget.controller.state;
     final semantic = context.daywellColors;
-    final textTheme = Theme.of(context).textTheme;
+    final metrics = context.daywellMetrics;
     final accountById = {for (final a in state.accounts) a.id: a};
+    final categoryById = {for (final c in state.categories) c.id: c};
     final debtById = {for (final d in state.debts) d.id: d};
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        DaywellSectionHeader(
+        FinanceSectionBar(
           title: 'Recurring Rules & Schedules',
           count: state.activeRecurringRules.length,
-          actionLabel: '+ Add Rule',
-          onActionPressed: () => _openRecurringRuleSheet(context),
+          trailing: DaywellButton.finance(
+            label: 'Add Rule',
+            leadingIcon: DaywellIcons.add,
+            variant: DaywellFinanceButtonVariant.tinted,
+            size: DaywellFinanceButtonSize.small,
+            onPressed: () => _openRecurringRuleSheet(context),
+          ),
         ),
-        const SizedBox(height: SharedDesignTokens.spacingSm),
+        SizedBox(height: metrics.spacingSm),
         Align(
           alignment: AlignmentDirectional.centerStart,
-          child: DaywellButton(
+          child: DaywellButton.finance(
             label: 'Process Due Schedules',
-            leadingIcon: Icons.play_arrow_outlined,
-            variant: DaywellButtonVariant.outlined,
-            size: DaywellButtonSize.compact,
+            leadingIcon: DaywellIcons.play,
+            variant: DaywellFinanceButtonVariant.gray,
+            size: DaywellFinanceButtonSize.small,
             onPressed: () async {
               final count = await widget.controller.processDueRecurringRules();
               if (!context.mounted) return;
@@ -670,210 +815,274 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
             },
           ),
         ),
-        const SizedBox(height: SharedDesignTokens.spacingCompact),
+        SizedBox(height: metrics.spacingCompact),
         if (state.recurringRules.isEmpty)
-          DaywellEmptyState(
-            icon: Icons.repeat_outlined,
+          DaywellEmptyState.finance(
+            icon: DaywellIcons.repeat,
             message: 'No recurring schedules yet',
             subtitle:
                 'Automate monthly salary, rent commitments, or recurring transfers.',
             actionLabel: 'Create Recurring Rule',
+            grouped: true,
             onActionPressed: () => _openRecurringRuleSheet(context),
           )
         else
-          for (final rule in state.recurringRules) ...[
-            Builder(
-              builder: (ctx) {
-                final srcAcc =
-                    rule.accountId != null ? accountById[rule.accountId] : null;
-                final dstAcc = rule.destinationAccountId != null
-                    ? accountById[rule.destinationAccountId]
-                    : null;
-                final linkedDebt = rule.linkedDebtId != null
-                    ? debtById[rule.linkedDebtId]
-                    : null;
-                final bool ruleEligibleEtb;
-                String? displayCurrency;
-                bool isExcludedForeign = false;
+          DaywellGroupedSection(
+            showSeparators: true,
+            separatorIndent: metrics.spacingMd,
+            cardPadding: EdgeInsets.zero,
+            children: [
+              for (final rule in state.recurringRules)
+                Builder(
+                  builder: (ctx) {
+                    final srcAcc = rule.accountId != null
+                        ? accountById[rule.accountId]
+                        : null;
+                    final dstAcc = rule.destinationAccountId != null
+                        ? accountById[rule.destinationAccountId]
+                        : null;
+                    final linkedCat = rule.categoryId != null
+                        ? categoryById[rule.categoryId]
+                        : null;
+                    final linkedDebt = rule.linkedDebtId != null
+                        ? debtById[rule.linkedDebtId]
+                        : null;
+                    final bool ruleEligibleEtb;
+                    String? displayCurrency;
+                    bool isExcludedForeign = false;
 
-                if (rule.linkedDebtId != null &&
-                    rule.linkedDebtId!.isNotEmpty) {
-                  ruleEligibleEtb =
-                      linkedDebt != null && state.isDebtEligibleEtb(linkedDebt);
-                  final dCls = linkedDebt != null
-                      ? state.classifyDebt(linkedDebt)
-                      : null;
-                  if (ruleEligibleEtb) {
-                    displayCurrency = 'ETB';
-                  } else if (dCls != null && dCls.isExcludedNonEtb) {
-                    displayCurrency = dCls.nativeCurrencyCode;
-                    isExcludedForeign = true;
-                  }
-                } else if (rule.ruleType == RecurringRuleType.transfer) {
-                  ruleEligibleEtb = srcAcc != null &&
-                      dstAcc != null &&
-                      DoubleEntryEngine.isActiveVerifiedEtbAccount(srcAcc) &&
-                      DoubleEntryEngine.isActiveVerifiedEtbAccount(dstAcc) &&
-                      srcAcc.id != dstAcc.id;
-                  if (ruleEligibleEtb) {
-                    displayCurrency = 'ETB';
-                  } else if (srcAcc != null &&
-                      dstAcc != null &&
-                      DoubleEntryEngine.classifyCurrencyCode(
-                              srcAcc.currencyCode) ==
-                          CurrencyValidationTier.verifiedNonEtb &&
-                      DoubleEntryEngine.normalizeCurrencyCode(
-                              srcAcc.currencyCode) ==
+                    if (rule.linkedDebtId != null &&
+                        rule.linkedDebtId!.isNotEmpty) {
+                      ruleEligibleEtb = linkedDebt != null &&
+                          state.isDebtEligibleEtb(linkedDebt);
+                      final dCls = linkedDebt != null
+                          ? state.classifyDebt(linkedDebt)
+                          : null;
+                      if (ruleEligibleEtb) {
+                        displayCurrency = 'ETB';
+                      } else if (dCls != null && dCls.isExcludedNonEtb) {
+                        displayCurrency = dCls.nativeCurrencyCode;
+                        isExcludedForeign = true;
+                      }
+                    } else if (rule.ruleType == RecurringRuleType.transfer) {
+                      ruleEligibleEtb = srcAcc != null &&
+                          dstAcc != null &&
+                          DoubleEntryEngine.isActiveVerifiedEtbAccount(
+                              srcAcc) &&
+                          DoubleEntryEngine.isActiveVerifiedEtbAccount(
+                              dstAcc) &&
+                          srcAcc.id != dstAcc.id;
+                      if (ruleEligibleEtb) {
+                        displayCurrency = 'ETB';
+                      } else if (srcAcc != null &&
+                          dstAcc != null &&
+                          DoubleEntryEngine.classifyCurrencyCode(
+                                  srcAcc.currencyCode) ==
+                              CurrencyValidationTier.verifiedNonEtb &&
                           DoubleEntryEngine.normalizeCurrencyCode(
-                              dstAcc.currencyCode)) {
-                    displayCurrency = DoubleEntryEngine.normalizeCurrencyCode(
-                        srcAcc.currencyCode);
-                    isExcludedForeign = true;
-                  }
-                } else {
-                  ruleEligibleEtb = srcAcc != null &&
-                      DoubleEntryEngine.isActiveVerifiedEtbAccount(srcAcc);
-                  if (ruleEligibleEtb) {
-                    displayCurrency = 'ETB';
-                  } else if (srcAcc != null &&
-                      DoubleEntryEngine.classifyCurrencyCode(
-                              srcAcc.currencyCode) ==
-                          CurrencyValidationTier.verifiedNonEtb) {
-                    displayCurrency = DoubleEntryEngine.normalizeCurrencyCode(
-                        srcAcc.currencyCode);
-                    isExcludedForeign = true;
-                  }
-                }
+                                  srcAcc.currencyCode) ==
+                              DoubleEntryEngine.normalizeCurrencyCode(
+                                  dstAcc.currencyCode)) {
+                        displayCurrency =
+                            DoubleEntryEngine.normalizeCurrencyCode(
+                          srcAcc.currencyCode,
+                        );
+                        isExcludedForeign = true;
+                      }
+                    } else {
+                      ruleEligibleEtb = srcAcc != null &&
+                          DoubleEntryEngine.isActiveVerifiedEtbAccount(srcAcc);
+                      if (ruleEligibleEtb) {
+                        displayCurrency = 'ETB';
+                      } else if (srcAcc != null &&
+                          DoubleEntryEngine.classifyCurrencyCode(
+                                  srcAcc.currencyCode) ==
+                              CurrencyValidationTier.verifiedNonEtb) {
+                        displayCurrency =
+                            DoubleEntryEngine.normalizeCurrencyCode(
+                          srcAcc.currencyCode,
+                        );
+                        isExcludedForeign = true;
+                      }
+                    }
 
-                return DaywellCard(
-                  borderColor: semantic.divider,
-                  padding:
-                      const EdgeInsets.all(SharedDesignTokens.spacingCompact),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
+                    final cadence = rule.interval > 1
+                        ? 'Every ${rule.interval} ${rule.frequency.name}'
+                        : rule.frequency.name;
+                    final scheduleMeta = <String>[
+                      rule.ruleType.name,
+                      cadence,
+                      rule.autoPost ? 'Auto-post' : 'Generates bill',
+                      'Next: ${rule.nextOccurrenceDate.toIsoString()}',
+                    ].join(' · ');
+                    final associationMeta = <String>[
+                      if (rule.ruleType == RecurringRuleType.transfer &&
+                          srcAcc != null &&
+                          dstAcc != null)
+                        '${srcAcc.name} → ${dstAcc.name}'
+                      else if (srcAcc != null)
+                        srcAcc.name,
+                      if (rule.ruleType != RecurringRuleType.transfer &&
+                          linkedCat != null)
+                        linkedCat.name,
+                      if (linkedDebt != null) 'Debt linked',
+                    ].join(' · ');
+
+                    return Padding(
+                      padding: EdgeInsets.all(metrics.spacingCompact),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Expanded(
-                            child: Text(
-                              rule.title,
-                              style: textTheme.titleSmall?.copyWith(
-                                fontWeight: FontWeight.bold,
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  rule.title,
+                                  style: DaywellTypography.subhead(
+                                    color: rule.isActive
+                                        ? semantic.labelPrimary
+                                        : semantic.labelSecondary,
+                                  ).copyWith(fontWeight: FontWeight.w700),
+                                ),
+                              ),
+                              SizedBox(width: metrics.spacingSm),
+                              FinanceAmountText(
+                                text: ruleEligibleEtb
+                                    ? FinanceUiFormatters.formatEtbCents(
+                                        rule.amountCents,
+                                      )
+                                    : FinanceUiFormatters.formatCurrencyCents(
+                                        rule.amountCents,
+                                        currencyCode: displayCurrency,
+                                      ),
+                                color: !ruleEligibleEtb && !isExcludedForeign
+                                    ? semantic.warning
+                                    : (rule.isActive
+                                        ? semantic.labelPrimary
+                                        : semantic.labelTertiary),
+                              ),
+                            ],
+                          ),
+                          SizedBox(height: metrics.spacingXs),
+                          Wrap(
+                            spacing: metrics.spacingSm,
+                            runSpacing: metrics.spacingXs,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              Text(
+                                scheduleMeta,
+                                style: DaywellTypography.footnote(
+                                  color: semantic.labelSecondary,
+                                ),
+                              ),
+                              if (rule.isActive && ruleEligibleEtb)
+                                const DaywellStatusBadge.finance(
+                                  label: 'Active',
+                                  tone: DaywellStatusTone.success,
+                                  showIcon: false,
+                                  compact: true,
+                                ),
+                              if (!rule.isActive)
+                                const DaywellStatusBadge.finance(
+                                  label: 'Paused',
+                                  tone: DaywellStatusTone.warning,
+                                  showIcon: false,
+                                  compact: true,
+                                ),
+                              if (!ruleEligibleEtb)
+                                DaywellStatusBadge.finance(
+                                  label: isExcludedForeign
+                                      ? 'Legacy ($displayCurrency) · Read-only'
+                                      : 'Legacy Account · Read-only',
+                                  tone: DaywellStatusTone.warning,
+                                  showIcon: false,
+                                  compact: true,
+                                ),
+                            ],
+                          ),
+                          if (associationMeta.isNotEmpty) ...[
+                            SizedBox(height: metrics.spacingXxs),
+                            Text(
+                              associationMeta,
+                              style: DaywellTypography.caption1(
+                                color: semantic.labelTertiary,
                               ),
                             ),
-                          ),
-                          const SizedBox(width: SharedDesignTokens.spacingSm),
-                          FinanceAmountText(
-                            text: ruleEligibleEtb
-                                ? FinanceUiFormatters.formatEtbCents(
-                                    rule.amountCents,
-                                  )
-                                : FinanceUiFormatters.formatCurrencyCents(
-                                    rule.amountCents,
-                                    currencyCode: displayCurrency,
-                                  ),
-                            color: !ruleEligibleEtb && !isExcludedForeign
-                                ? semantic.warning
-                                : null,
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: SharedDesignTokens.spacingXs),
-                      Wrap(
-                        spacing: SharedDesignTokens.spacingSm,
-                        runSpacing: SharedDesignTokens.spacingXs,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          Text(
-                            '${rule.ruleType.name} · ${rule.frequency.name} · ${rule.autoPost ? 'Auto-post' : 'Generates bill'} · Next: ${rule.nextOccurrenceDate.toIsoString()}',
-                            style: textTheme.bodySmall?.copyWith(
-                              color: semantic.textSecondary,
-                            ),
-                          ),
-                          if (!rule.isActive)
-                            const DaywellStatusBadge(
-                              label: 'Paused',
-                              tone: DaywellStatusTone.warning,
-                              showIcon: false,
-                            ),
-                          if (!ruleEligibleEtb)
-                            DaywellStatusBadge(
-                              label: isExcludedForeign
-                                  ? 'Legacy ($displayCurrency) · Read-only'
-                                  : 'Legacy Account · Read-only',
-                              tone: DaywellStatusTone.warning,
-                              showIcon: false,
-                            ),
-                        ],
-                      ),
-                      const SizedBox(height: SharedDesignTokens.spacingXs),
-                      Row(
-                        children: [
-                          DaywellButton(
-                            label: rule.isActive ? 'Pause' : 'Resume',
-                            variant: DaywellButtonVariant.outlined,
-                            size: DaywellButtonSize.compact,
-                            onPressed: (!rule.isActive && !ruleEligibleEtb)
-                                ? null
-                                : () async {
-                                    await widget.controller.upsertRecurringRule(
-                                      rule.copyWith(isActive: !rule.isActive),
-                                    );
-                                    final err =
-                                        widget.controller.state.errorMessage;
-                                    if (err != null && context.mounted) {
-                                      showFinanceSnackBar(
+                          ],
+                          SizedBox(height: metrics.spacingXs),
+                          Row(
+                            children: [
+                              DaywellButton.finance(
+                                label: rule.isActive ? 'Pause' : 'Resume',
+                                variant: DaywellFinanceButtonVariant.gray,
+                                size: DaywellFinanceButtonSize.small,
+                                enabled: rule.isActive || ruleEligibleEtb,
+                                onPressed: (!rule.isActive && !ruleEligibleEtb)
+                                    ? null
+                                    : () async {
+                                        await widget.controller
+                                            .upsertRecurringRule(
+                                          rule.copyWith(
+                                            isActive: !rule.isActive,
+                                          ),
+                                        );
+                                        final err = widget
+                                            .controller.state.errorMessage;
+                                        if (err != null && context.mounted) {
+                                          showFinanceSnackBar(
+                                            context,
+                                            message: err,
+                                          );
+                                        }
+                                      },
+                              ),
+                              const Spacer(),
+                              FinanceOverflowMenuButton<_RecurringMenuAction>(
+                                tooltip: 'Schedule actions',
+                                onSelected: (action) async {
+                                  switch (action) {
+                                    case _RecurringMenuAction.edit:
+                                      await _openRecurringRuleSheet(
                                         context,
-                                        message: err,
+                                        existing: rule,
                                       );
-                                    }
-                                  },
-                          ),
-                          const Spacer(),
-                          FinanceOverflowMenuButton<_RecurringMenuAction>(
-                            tooltip: 'Schedule actions',
-                            onSelected: (action) async {
-                              switch (action) {
-                                case _RecurringMenuAction.edit:
-                                  await _openRecurringRuleSheet(
-                                    context,
-                                    existing: rule,
-                                  );
-                                case _RecurringMenuAction.delete:
-                                  final ok =
-                                      await showFinanceConfirmationDialog(
-                                    context,
-                                    title: 'Delete Recurring Rule?',
-                                    message: 'Remove schedule "${rule.title}"?',
-                                    confirmLabel: 'Delete',
-                                    isDestructive: true,
-                                  );
-                                  if (ok) {
-                                    await widget.controller
-                                        .deleteRecurringRule(rule.id);
+                                    case _RecurringMenuAction.delete:
+                                      final ok =
+                                          await showFinanceConfirmationDialog(
+                                        context,
+                                        title: 'Delete Recurring Rule?',
+                                        message:
+                                            'Remove schedule "${rule.title}"?',
+                                        confirmLabel: 'Delete',
+                                        isDestructive: true,
+                                      );
+                                      if (ok) {
+                                        await widget.controller
+                                            .deleteRecurringRule(rule.id);
+                                      }
                                   }
-                              }
-                            },
-                            itemBuilder: (_) => const [
-                              PopupMenuItem(
-                                value: _RecurringMenuAction.edit,
-                                child: Text('Edit'),
-                              ),
-                              PopupMenuItem(
-                                value: _RecurringMenuAction.delete,
-                                child: Text('Delete'),
+                                },
+                                itemBuilder: (_) => const [
+                                  PopupMenuItem(
+                                    value: _RecurringMenuAction.edit,
+                                    child: Text('Edit'),
+                                  ),
+                                  PopupMenuItem(
+                                    value: _RecurringMenuAction.delete,
+                                    child: Text('Delete'),
+                                  ),
+                                ],
                               ),
                             ],
                           ),
                         ],
                       ),
-                    ],
-                  ),
-                );
-              },
-            ),
-            const SizedBox(height: SharedDesignTokens.spacingSm),
-          ],
+                    );
+                  },
+                ),
+            ],
+          ),
       ],
     );
   }
@@ -883,179 +1092,301 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
   Widget _buildSavingsSection(BuildContext context) {
     final state = widget.controller.state;
     final semantic = context.daywellColors;
-    final textTheme = Theme.of(context).textTheme;
+    final metrics = context.daywellMetrics;
     final accountById = {for (final a in state.accounts) a.id: a};
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        DaywellSectionHeader(
+        FinanceSectionBar(
           title: 'Savings Goals & Vaults',
           count: state.savingsGoals.length,
-          actionLabel: '+ Add Goal',
-          onActionPressed: () => _openSavingsGoalEditorSheet(context),
+          trailing: DaywellButton.finance(
+            label: 'Add Goal',
+            leadingIcon: DaywellIcons.add,
+            variant: DaywellFinanceButtonVariant.tinted,
+            size: DaywellFinanceButtonSize.small,
+            onPressed: () => _openSavingsGoalEditorSheet(context),
+          ),
         ),
-        const SizedBox(height: SharedDesignTokens.spacingCompact),
+        SizedBox(height: metrics.spacingCompact),
         if (state.savingsGoals.isEmpty)
-          DaywellEmptyState(
-            icon: Icons.savings_outlined,
+          DaywellEmptyState.finance(
+            icon: DaywellIcons.savings,
             message: 'No savings goals yet',
             subtitle:
                 'Link a goal to a Savings Vault account or reserve virtual cash from liquid accounts.',
             actionLabel: 'Create Savings Goal',
+            grouped: true,
             onActionPressed: () => _openSavingsGoalEditorSheet(context),
           )
         else
-          for (final goal in state.savingsGoals) ...[
-            Builder(
-              builder: (ctx) {
-                final target = goal.targetCents <= 0 ? 1 : goal.targetCents;
-                final linkedAcc = goal.linkedAccountId != null
-                    ? accountById[goal.linkedAccountId]
-                    : null;
-                final isVaultGoal = goal.isVaultLinked;
-                final isVaultEligibleEtb = !isVaultGoal ||
-                    (linkedAcc != null &&
-                        DoubleEntryEngine.isActiveVerifiedEtbAccount(
-                            linkedAcc) &&
-                        linkedAcc.subType.isSavingsVault);
-                final vaultTier = linkedAcc != null
-                    ? DoubleEntryEngine.classifyCurrencyCode(
-                        linkedAcc.currencyCode,
-                      )
-                    : CurrencyValidationTier.unverified;
-                final goalCurrency = !isVaultGoal
-                    ? 'ETB'
-                    : (isVaultEligibleEtb
+          DaywellGroupedSection(
+            showSeparators: true,
+            separatorIndent: metrics.spacingMd,
+            cardPadding: EdgeInsets.zero,
+            children: [
+              for (final goal in state.savingsGoals)
+                Builder(
+                  builder: (ctx) {
+                    final target = goal.targetCents <= 0 ? 1 : goal.targetCents;
+                    final linkedAcc = goal.linkedAccountId != null
+                        ? accountById[goal.linkedAccountId]
+                        : null;
+                    final isVaultGoal = goal.isVaultLinked;
+                    final isVaultEligibleEtb = !isVaultGoal ||
+                        (linkedAcc != null &&
+                            DoubleEntryEngine.isActiveVerifiedEtbAccount(
+                                linkedAcc) &&
+                            linkedAcc.subType.isSavingsVault);
+                    final vaultTier = linkedAcc != null
+                        ? DoubleEntryEngine.classifyCurrencyCode(
+                            linkedAcc.currencyCode,
+                          )
+                        : CurrencyValidationTier.unverified;
+                    final goalCurrency = !isVaultGoal
                         ? 'ETB'
-                        : (vaultTier == CurrencyValidationTier.verifiedNonEtb
-                            ? DoubleEntryEngine.normalizeCurrencyCode(
-                                linkedAcc!.currencyCode,
-                              )
-                            : null));
-                final allocatedDisplay = linkedAcc != null
-                    ? state.getAccountBalanceCents(linkedAcc)
-                    : goal.currentAllocatedCents;
-                final ratio = (allocatedDisplay / target).clamp(0.0, 1.0);
+                        : (isVaultEligibleEtb
+                            ? 'ETB'
+                            : (vaultTier ==
+                                    CurrencyValidationTier.verifiedNonEtb
+                                ? DoubleEntryEngine.normalizeCurrencyCode(
+                                    linkedAcc!.currencyCode,
+                                  )
+                                : null));
+                    final allocatedDisplay = linkedAcc != null
+                        ? state.getAccountBalanceCents(linkedAcc)
+                        : goal.currentAllocatedCents;
+                    final ratio = (allocatedDisplay / target).clamp(0.0, 1.0);
+                    final isCompleted = goal.targetCents > 0 &&
+                        allocatedDisplay >= goal.targetCents;
+                    final remainingCents =
+                        goal.targetCents > allocatedDisplay
+                            ? goal.targetCents - allocatedDisplay
+                            : 0;
+                    final useEtbFormat = !isVaultGoal || isVaultEligibleEtb;
+                    final allocatedText = useEtbFormat
+                        ? FinanceUiFormatters.formatEtbCents(allocatedDisplay)
+                        : FinanceUiFormatters.formatCurrencyCents(
+                            allocatedDisplay,
+                            currencyCode: goalCurrency,
+                          );
+                    final targetText = useEtbFormat
+                        ? FinanceUiFormatters.formatEtbCents(goal.targetCents)
+                        : FinanceUiFormatters.formatCurrencyCents(
+                            goal.targetCents,
+                            currencyCode: goalCurrency,
+                          );
+                    final progressText = '$allocatedText / $targetText';
+                    final remainingAmountText = useEtbFormat
+                        ? FinanceUiFormatters.formatEtbCents(remainingCents)
+                        : FinanceUiFormatters.formatCurrencyCents(
+                            remainingCents,
+                            currencyCode: goalCurrency,
+                          );
+                    final remainingText = isCompleted
+                        ? 'Goal reached'
+                        : '$remainingAmountText remaining';
+                    final progressTone = isCompleted
+                        ? DaywellStatusTone.success
+                        : (isVaultGoal && !isVaultEligibleEtb
+                            ? DaywellStatusTone.warning
+                            : DaywellStatusTone.info);
 
-                return DaywellCard(
-                  borderColor: semantic.divider,
-                  padding:
-                      const EdgeInsets.all(SharedDesignTokens.spacingCompact),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Wrap(
-                        spacing: SharedDesignTokens.spacingSm,
-                        runSpacing: SharedDesignTokens.spacingXs,
-                        alignment: WrapAlignment.spaceBetween,
-                        crossAxisAlignment: WrapCrossAlignment.center,
+                    return Padding(
+                      padding: EdgeInsets.all(metrics.spacingCompact),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            goal.title,
-                            style: textTheme.titleSmall?.copyWith(
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                          DaywellStatusBadge(
-                            label: isVaultGoal
-                                ? (linkedAcc != null
-                                    ? 'Vault: ${linkedAcc.name}'
-                                    : 'Missing Vault')
-                                : 'Virtual Reserve',
-                            tone: isVaultGoal
-                                ? (isVaultEligibleEtb
-                                    ? DaywellStatusTone.info
-                                    : DaywellStatusTone.warning)
-                                : DaywellStatusTone.success,
-                            showIcon: false,
-                          ),
-                          if (isVaultGoal && !isVaultEligibleEtb)
-                            DaywellStatusBadge(
-                              label: vaultTier ==
-                                      CurrencyValidationTier.verifiedNonEtb
-                                  ? 'Legacy ($goalCurrency) · Read-only'
-                                  : 'Vault Unavailable · Read-only',
-                              tone: DaywellStatusTone.warning,
-                              showIcon: false,
-                            ),
-                        ],
-                      ),
-                      const SizedBox(height: SharedDesignTokens.spacingSm),
-                      DaywellProgressBar(
-                        value: ratio,
-                        label: '${(ratio * 100).round()}% saved',
-                        valueText: (!isVaultGoal || isVaultEligibleEtb)
-                            ? '${FinanceUiFormatters.formatEtbCents(allocatedDisplay)} / ${FinanceUiFormatters.formatEtbCents(goal.targetCents)}'
-                            : '${FinanceUiFormatters.formatCurrencyCents(allocatedDisplay, currencyCode: goalCurrency)} / ${FinanceUiFormatters.formatCurrencyCents(goal.targetCents, currencyCode: goalCurrency)}',
-                      ),
-                      if (goal.targetDate != null)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 4),
-                          child: Text(
-                            'Target: ${SharedDateFormatter.formatDual(goal.targetDate!, useAmharic: false)}',
-                            style: textTheme.labelSmall?.copyWith(
-                              color: semantic.textSecondary,
-                            ),
-                          ),
-                        ),
-                      const SizedBox(height: SharedDesignTokens.spacingXs),
-                      Row(
-                        children: [
-                          DaywellButton(
-                            label: 'Fund / Withdraw',
-                            leadingIcon: Icons.swap_vert,
-                            variant: DaywellButtonVariant.secondary,
-                            size: DaywellButtonSize.compact,
-                            onPressed: isVaultEligibleEtb
-                                ? () => _openFundSavingsGoalSheet(context, goal)
-                                : null,
-                          ),
-                          const Spacer(),
-                          FinanceOverflowMenuButton<_SavingsGoalMenuAction>(
-                            tooltip: 'Goal actions',
-                            onSelected: (action) async {
-                              switch (action) {
-                                case _SavingsGoalMenuAction.edit:
-                                  await _openSavingsGoalEditorSheet(
-                                    context,
-                                    existing: goal,
-                                  );
-                                case _SavingsGoalMenuAction.delete:
-                                  final ok =
-                                      await showFinanceConfirmationDialog(
-                                    context,
-                                    title: 'Delete Savings Goal?',
-                                    message: 'Delete "${goal.title}"?',
-                                    confirmLabel: 'Delete',
-                                    isDestructive: true,
-                                  );
-                                  if (ok) {
-                                    await widget.controller
-                                        .deleteSavingsGoal(goal.id);
-                                  }
-                              }
-                            },
-                            itemBuilder: (_) => const [
-                              PopupMenuItem(
-                                value: _SavingsGoalMenuAction.edit,
-                                child: Text('Edit'),
+                          Wrap(
+                            spacing: metrics.spacingSm,
+                            runSpacing: metrics.spacingXs,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              Text(
+                                goal.title,
+                                style: DaywellTypography.subhead(
+                                  color: semantic.labelPrimary,
+                                ).copyWith(fontWeight: FontWeight.w700),
                               ),
-                              PopupMenuItem(
-                                value: _SavingsGoalMenuAction.delete,
-                                child: Text('Delete'),
+                              DaywellStatusBadge.finance(
+                                label: isVaultGoal
+                                    ? (linkedAcc != null
+                                        ? 'Vault: ${linkedAcc.name}'
+                                        : 'Missing Vault')
+                                    : 'Virtual Reserve',
+                                tone: isVaultGoal
+                                    ? (isVaultEligibleEtb
+                                        ? DaywellStatusTone.info
+                                        : DaywellStatusTone.warning)
+                                    : DaywellStatusTone.success,
+                                showIcon: false,
+                                compact: true,
+                              ),
+                              if (isCompleted)
+                                const DaywellStatusBadge.finance(
+                                  label: 'Completed',
+                                  tone: DaywellStatusTone.success,
+                                  compact: true,
+                                ),
+                              if (isVaultGoal && !isVaultEligibleEtb)
+                                DaywellStatusBadge.finance(
+                                  label: vaultTier ==
+                                          CurrencyValidationTier.verifiedNonEtb
+                                      ? 'Legacy ($goalCurrency) · Read-only'
+                                      : 'Vault Unavailable · Read-only',
+                                  tone: DaywellStatusTone.warning,
+                                  showIcon: false,
+                                  compact: true,
+                                ),
+                            ],
+                          ),
+                          SizedBox(height: metrics.spacingXs),
+                          DaywellProgressBar.finance(
+                            value: ratio,
+                            tone: progressTone,
+                            label: '${(ratio * 100).round()}% saved',
+                            valueText: progressText,
+                          ),
+                          SizedBox(height: metrics.spacingXs),
+                          Wrap(
+                            spacing: metrics.spacingSm,
+                            runSpacing: metrics.spacingXxs,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              Text(
+                                remainingText,
+                                style: DaywellTypography.withTabularFigures(
+                                  DaywellTypography.caption1(
+                                    color: isCompleted
+                                        ? semantic.success
+                                        : semantic.labelSecondary,
+                                  ).copyWith(
+                                    fontWeight: isCompleted
+                                        ? FontWeight.w600
+                                        : FontWeight.w400,
+                                  ),
+                                ),
+                              ),
+                              if (goal.targetDate != null)
+                                Text(
+                                  'Target: ${SharedDateFormatter.formatDual(goal.targetDate!, useAmharic: false)}',
+                                  style: DaywellTypography.caption1(
+                                    color: semantic.labelTertiary,
+                                  ),
+                                ),
+                            ],
+                          ),
+                          SizedBox(height: metrics.spacingXs),
+                          Row(
+                            children: [
+                              DaywellButton.finance(
+                                label: 'Fund / Withdraw',
+                                leadingIcon: DaywellIcons.sortOrder,
+                                variant: DaywellFinanceButtonVariant.tinted,
+                                size: DaywellFinanceButtonSize.small,
+                                enabled: isVaultEligibleEtb,
+                                onPressed: isVaultEligibleEtb
+                                    ? () =>
+                                        _openFundSavingsGoalSheet(context, goal)
+                                    : null,
+                              ),
+                              const Spacer(),
+                              FinanceOverflowMenuButton<
+                                  _SavingsGoalMenuAction>(
+                                tooltip: 'Goal actions',
+                                onSelected: (action) async {
+                                  switch (action) {
+                                    case _SavingsGoalMenuAction.edit:
+                                      await _openSavingsGoalEditorSheet(
+                                        context,
+                                        existing: goal,
+                                      );
+                                    case _SavingsGoalMenuAction.delete:
+                                      final ok =
+                                          await showFinanceConfirmationDialog(
+                                        context,
+                                        title: 'Delete Savings Goal?',
+                                        message: 'Delete "${goal.title}"?',
+                                        confirmLabel: 'Delete',
+                                        isDestructive: true,
+                                      );
+                                      if (ok) {
+                                        await widget.controller
+                                            .deleteSavingsGoal(goal.id);
+                                      }
+                                  }
+                                },
+                                itemBuilder: (_) => const [
+                                  PopupMenuItem(
+                                    value: _SavingsGoalMenuAction.edit,
+                                    child: Text('Edit'),
+                                  ),
+                                  PopupMenuItem(
+                                    value: _SavingsGoalMenuAction.delete,
+                                    child: Text('Delete'),
+                                  ),
+                                ],
                               ),
                             ],
                           ),
                         ],
                       ),
-                    ],
+                    );
+                  },
+                ),
+            ],
+          ),
+      ],
+    );
+  }
+
+  // ==================== SHARED SHEET HEADER ====================
+
+  Widget _buildSheetHeader(
+    BuildContext ctx, {
+    required String title,
+    required VoidCallback onClose,
+    String? subtitle,
+  }) {
+    final semantic = ctx.daywellColors;
+    final metrics = ctx.daywellMetrics;
+
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Semantics(
+                header: true,
+                child: Text(
+                  title,
+                  style: DaywellTypography.title3(
+                    color: semantic.labelPrimary,
+                  ).copyWith(fontWeight: FontWeight.w700),
+                ),
+              ),
+              if (subtitle != null && subtitle.isNotEmpty) ...[
+                SizedBox(height: metrics.spacingXxs),
+                Text(
+                  subtitle,
+                  style: DaywellTypography.footnote(
+                    color: semantic.labelSecondary,
                   ),
-                );
-              },
-            ),
-            const SizedBox(height: SharedDesignTokens.spacingSm),
-          ],
+                ),
+              ],
+            ],
+          ),
+        ),
+        DaywellIconButton(
+          icon: DaywellIcons.closeRounded,
+          tooltip: 'Close',
+          foregroundColor: semantic.labelSecondary,
+          onPressed: onClose,
+        ),
       ],
     );
   }
@@ -1083,9 +1414,7 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
     var rollover = initialRollover;
     String? error;
     var didSave = false;
-    var isPromptingDiscard = false;
-    var lastDirty = false;
-    void Function(VoidCallback)? updateModal;
+    Future<void> Function(BuildContext)? submitFromGuard;
 
     bool hasUnsaved() {
       if (didSave) return false;
@@ -1094,155 +1423,132 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
           rollover != initialRollover;
     }
 
-    limitCtrl.addListener(() {
-      final dirty = hasUnsaved();
-      if (dirty != lastDirty) {
-        lastDirty = dirty;
-        updateModal?.call(() {});
-      }
-    });
-
-    Widget buildSheet(BuildContext sheetCtx) {
-      return StatefulBuilder(
-        builder: (ctx, setModalState) {
-          updateModal = setModalState;
-
-          Future<void> submitBudget() async {
-            if (catId == null) {
-              setModalState(() => error = 'Select an expense category.');
-              return;
-            }
-            final cents = FinanceUiFormatters.parseEtbToCents(limitCtrl.text);
-            if (cents == null || cents <= 0) {
-              setModalState(
-                () => error = 'Enter a valid limit greater than 0.',
-              );
-              return;
-            }
-            await widget.controller.upsertBudget(
-              BudgetModel(
-                id: existing?.id ?? 'budget-${_uuid.v4()}',
-                categoryId: catId!,
-                monthIso: existing?.monthIso ?? _budgetMonthIso,
-                limitCents: cents,
-                rolloverEnabled: rollover,
-              ),
-            );
-            final err = widget.controller.state.errorMessage;
-            if (err != null) {
-              setModalState(() => error = err);
-              return;
-            }
-            didSave = true;
-            if (sheetCtx.mounted) Navigator.of(sheetCtx).pop();
-          }
-
-          return PopScope<Object?>(
-            canPop: !hasUnsaved(),
-            onPopInvokedWithResult: (bool didPop, Object? _) async {
-              if (didPop || isPromptingDiscard) return;
-              isPromptingDiscard = true;
-              try {
-                final action = await showFinanceUnsavedChangesDialog(
-                  ctx,
-                  title: existing == null
-                      ? 'Discard Budget?'
-                      : 'Discard Budget Changes?',
-                  message: 'Save this budget or discard your changes?',
-                  saveLabel: 'Save Budget',
-                  discardLabel: 'Discard',
-                );
-                if (!ctx.mounted) return;
-                if (action == DaywellUnsavedChangesAction.save) {
-                  await submitBudget();
-                } else if (action == DaywellUnsavedChangesAction.discard) {
-                  didSave = true;
-                  if (sheetCtx.mounted) Navigator.of(sheetCtx).pop();
-                }
-              } finally {
-                isPromptingDiscard = false;
-              }
-            },
-            child: Padding(
-              padding: EdgeInsets.only(
-                left: SharedDesignTokens.spacingMd,
-                right: SharedDesignTokens.spacingMd,
-                top: SharedDesignTokens.spacingMd,
-                bottom: MediaQuery.viewInsetsOf(ctx).bottom +
-                    SharedDesignTokens.spacingMd,
-              ),
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Text(
-                      existing == null
-                          ? 'Set Budget ($_budgetMonthIso)'
-                          : 'Edit Budget (${existing.monthIso})',
-                      style: Theme.of(ctx).textTheme.titleLarge?.copyWith(
-                            fontWeight: FontWeight.bold,
-                          ),
-                    ),
-                    if (error != null) ...[
-                      const SizedBox(height: SharedDesignTokens.spacingSm),
-                      DaywellStatusBanner(
-                        message: error!,
-                        tone: DaywellStatusTone.error,
-                      ),
-                    ],
-                    const SizedBox(height: SharedDesignTokens.spacingCompact),
-                    DaywellDropdownField<String>(
-                      label: 'Expense Category',
-                      value: categoryItems.any((i) => i.value == catId)
-                          ? catId
-                          : (categoryItems.isNotEmpty
-                              ? categoryItems.first.value
-                              : null),
-                      items: categoryItems,
-                      onChanged: (v) => setModalState(() => catId = v),
-                    ),
-                    const SizedBox(height: SharedDesignTokens.spacingCompact),
-                    DaywellTextField(
-                      controller: limitCtrl,
-                      label: 'Monthly Limit (ETB)',
-                      hintText: '5000.00',
-                      isRequired: true,
-                      keyboardType: const TextInputType.numberWithOptions(
-                        decimal: true,
-                      ),
-                    ),
-                    DaywellSwitchTile(
-                      title: 'Enable Rollover',
-                      subtitle: 'Carry unused budget guidance forward',
-                      value: rollover,
-                      onChanged: (v) => setModalState(() => rollover = v),
-                    ),
-                    const SizedBox(height: SharedDesignTokens.spacingMd),
-                    DaywellButton(
-                      label: 'Save Budget',
-                      fullWidth: true,
-                      onPressed: submitBudget,
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          );
-        },
-      );
-    }
-
-    await showFinanceModalBottomSheet<void>(
+    await showDaywellSheet<void>(
       context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
+      useFinanceTheme: true,
+      detent: DaywellSheetDetent.fit,
+      handleKeyboardInsets: true,
+      hasUnsavedChanges: hasUnsaved,
+      onSaveUnsavedChanges: (sheetCtx) async {
+        await submitFromGuard?.call(sheetCtx);
+      },
+      unsavedChangesTitle:
+          existing == null ? 'Discard Budget?' : 'Discard Budget Changes?',
+      unsavedChangesMessage: 'Save this budget or discard your changes?',
+      unsavedChangesSaveLabel: 'Save Budget',
+      unsavedChangesDiscardLabel: 'Discard',
       builder: (sheetCtx) => _RouteOwnedDisposables(
         disposables: [limitCtrl],
-        child: buildSheet(sheetCtx),
+        child: StatefulBuilder(
+          builder: (ctx, setModalState) {
+            final metrics = ctx.daywellMetrics;
+
+            Future<void> submitBudget(BuildContext popContext) async {
+              if (catId == null) {
+                setModalState(() => error = 'Select an expense category.');
+                return;
+              }
+              final cents = FinanceUiFormatters.parseEtbToCents(limitCtrl.text);
+              if (cents == null || cents <= 0) {
+                setModalState(
+                  () => error = 'Enter a valid limit greater than 0.',
+                );
+                return;
+              }
+              await widget.controller.upsertBudget(
+                BudgetModel(
+                  id: existing?.id ?? 'budget-${_uuid.v4()}',
+                  categoryId: catId!,
+                  monthIso: existing?.monthIso ?? _budgetMonthIso,
+                  limitCents: cents,
+                  rolloverEnabled: rollover,
+                ),
+              );
+              final err = widget.controller.state.errorMessage;
+              if (err != null) {
+                setModalState(() => error = err);
+                return;
+              }
+              didSave = true;
+              if (popContext.mounted) Navigator.of(popContext).pop();
+            }
+
+            submitFromGuard = submitBudget;
+
+            return SingleChildScrollView(
+              padding: EdgeInsets.fromLTRB(
+                metrics.screenMarginHorizontal,
+                metrics.spacingSm,
+                metrics.screenMarginHorizontal,
+                metrics.spacingLg,
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _buildSheetHeader(
+                    ctx,
+                    title: existing == null
+                        ? 'Set Budget ($_budgetMonthIso)'
+                        : 'Edit Budget (${existing.monthIso})',
+                    onClose: () => Navigator.of(sheetCtx).maybePop(),
+                  ),
+                  if (error != null) ...[
+                    SizedBox(height: metrics.spacingSm),
+                    DaywellStatusBanner.finance(
+                      message: error!,
+                      tone: DaywellStatusTone.error,
+                    ),
+                  ],
+                  SizedBox(height: metrics.spacingCompact),
+                  DaywellGroupedSection(
+                    showSeparators: true,
+                    separatorIndent: metrics.spacingMd,
+                    cardPadding: EdgeInsets.zero,
+                    children: [
+                      DaywellDropdownField<String>.finance(
+                        label: 'Expense Category',
+                        value: categoryItems.any((i) => i.value == catId)
+                            ? catId
+                            : (categoryItems.isNotEmpty
+                                ? categoryItems.first.value
+                                : null),
+                        items: categoryItems,
+                        onChanged: (v) => setModalState(() => catId = v),
+                      ),
+                      DaywellTextField.finance(
+                        controller: limitCtrl,
+                        style: DaywellFinanceTextFieldStyle.borderless,
+                        label: 'Monthly Limit (ETB)',
+                        hintText: '5000.00',
+                        isRequired: true,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                      ),
+                      DaywellSwitchTile.finance(
+                        title: 'Enable Rollover',
+                        subtitle: 'Carry unused budget guidance forward',
+                        value: rollover,
+                        onChanged: (v) => setModalState(() => rollover = v),
+                      ),
+                    ],
+                  ),
+                  SizedBox(height: metrics.spacingMd),
+                  DaywellButton.finance(
+                    label: 'Save Budget',
+                    variant: DaywellFinanceButtonVariant.filled,
+                    size: DaywellFinanceButtonSize.large,
+                    fullWidth: true,
+                    onPressed: () => submitBudget(sheetCtx),
+                  ),
+                ],
+              ),
+            );
+          },
+        ),
       ),
     );
-    updateModal = null;
   }
 
   Future<void> _openCommitmentEditorSheet(
@@ -1291,9 +1597,7 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
         .toList();
     String? error;
     var didSave = false;
-    var isPromptingDiscard = false;
-    var lastDirty = false;
-    void Function(VoidCallback)? updateModal;
+    Future<void> Function(BuildContext)? submitFromGuard;
 
     bool hasUnsaved() {
       if (didSave) return false;
@@ -1305,244 +1609,212 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
           linkedDebtId != initialLinkedDebtId;
     }
 
-    void syncDirty() {
-      final dirty = hasUnsaved();
-      if (dirty != lastDirty) {
-        lastDirty = dirty;
-        updateModal?.call(() {});
-      }
-    }
-
-    titleCtrl.addListener(syncDirty);
-    amountCtrl.addListener(syncDirty);
-
-    Widget buildSheet(BuildContext sheetCtx) {
-      return StatefulBuilder(
-        builder: (ctx, setModalState) {
-          updateModal = setModalState;
-
-          Future<void> submitCommitment() async {
-            final title = titleCtrl.text.trim();
-            final cents = FinanceUiFormatters.parseEtbToCents(amountCtrl.text);
-            if (title.isEmpty) {
-              setModalState(() => error = 'Enter a commitment title.');
-              return;
-            }
-            if (cents == null || cents <= 0) {
-              setModalState(() => error = 'Enter a valid amount > 0.');
-              return;
-            }
-            if (linkedAccountId == null && linkedDebtId == null) {
-              setModalState(
-                () => error = 'Link an active ETB account or ETB payable debt.',
-              );
-              return;
-            }
-            final model = CommitmentModel(
-              id: existing?.id ?? 'com-${_uuid.v4()}',
-              title: title,
-              amountCents: cents,
-              dueDate: dueDate,
-              isPaid: existing?.isPaid ?? false,
-              direction: existing?.direction ?? CommitmentDirection.outflow,
-              verifiedSettledCents: existing?.verifiedSettledCents ?? 0,
-              legacyPaidUnverified: existing?.legacyPaidUnverified ?? false,
-              categoryId: catId,
-              linkedAccountId: linkedAccountId,
-              linkedDebtId: linkedDebtId,
-              settlementEntryId: existing?.settlementEntryId,
-              recurringRuleId: existing?.recurringRuleId,
-            );
-            if (existing == null) {
-              await widget.controller.addCommitment(model);
-            } else {
-              await widget.controller.updateCommitment(model);
-            }
-            final err = widget.controller.state.errorMessage;
-            if (err != null) {
-              setModalState(() => error = err);
-              return;
-            }
-            didSave = true;
-            if (sheetCtx.mounted) Navigator.of(sheetCtx).pop();
-          }
-
-          return PopScope<Object?>(
-            canPop: !hasUnsaved(),
-            onPopInvokedWithResult: (bool didPop, Object? _) async {
-              if (didPop || isPromptingDiscard) return;
-              isPromptingDiscard = true;
-              try {
-                final action = await showFinanceUnsavedChangesDialog(
-                  ctx,
-                  title: existing == null
-                      ? 'Discard Commitment?'
-                      : 'Discard Commitment Changes?',
-                  message: 'Save this commitment or discard your changes?',
-                  saveLabel:
-                      existing == null ? 'Add Commitment' : 'Save Changes',
-                  discardLabel: 'Discard',
-                );
-                if (!ctx.mounted) return;
-                if (action == DaywellUnsavedChangesAction.save) {
-                  await submitCommitment();
-                } else if (action == DaywellUnsavedChangesAction.discard) {
-                  didSave = true;
-                  if (sheetCtx.mounted) Navigator.of(sheetCtx).pop();
-                }
-              } finally {
-                isPromptingDiscard = false;
-              }
-            },
-            child: Padding(
-              padding: EdgeInsets.only(
-                left: SharedDesignTokens.spacingMd,
-                right: SharedDesignTokens.spacingMd,
-                top: SharedDesignTokens.spacingMd,
-                bottom: MediaQuery.viewInsetsOf(ctx).bottom +
-                    SharedDesignTokens.spacingMd,
-              ),
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Text(
-                      existing == null
-                          ? 'New Commitment / Bill'
-                          : 'Edit Commitment',
-                      style: Theme.of(ctx).textTheme.titleLarge?.copyWith(
-                            fontWeight: FontWeight.bold,
-                          ),
-                    ),
-                    if (error != null) ...[
-                      const SizedBox(height: SharedDesignTokens.spacingSm),
-                      DaywellStatusBanner(
-                        message: error!,
-                        tone: DaywellStatusTone.error,
-                      ),
-                    ],
-                    const SizedBox(height: SharedDesignTokens.spacingCompact),
-                    DaywellTextField(
-                      controller: titleCtrl,
-                      label: 'Title',
-                      hintText: 'e.g. Apartment Rent',
-                      isRequired: true,
-                    ),
-                    const SizedBox(height: SharedDesignTokens.spacingCompact),
-                    DaywellTextField(
-                      controller: amountCtrl,
-                      label: 'Amount (ETB)',
-                      isRequired: true,
-                      keyboardType: const TextInputType.numberWithOptions(
-                        decimal: true,
-                      ),
-                    ),
-                    const SizedBox(height: SharedDesignTokens.spacingCompact),
-                    DaywellDropdownField<String>(
-                      label: 'Category',
-                      value: catItems.any((i) => i.value == catId)
-                          ? catId
-                          : (catItems.isNotEmpty ? catItems.first.value : null),
-                      items: catItems,
-                      onChanged: (v) => setModalState(() => catId = v),
-                    ),
-                    if (etbAccounts.isNotEmpty) ...[
-                      const SizedBox(height: SharedDesignTokens.spacingCompact),
-                      DaywellDropdownField<String?>(
-                        label: 'Linked ETB Account',
-                        value: etbAccounts.any((a) => a.id == linkedAccountId)
-                            ? linkedAccountId
-                            : null,
-                        items: [
-                          const DropdownMenuItem<String?>(
-                            value: null,
-                            child: Text('None (Requires Debt or Account Link)'),
-                          ),
-                          for (final a in etbAccounts)
-                            DropdownMenuItem<String?>(
-                              value: a.id,
-                              child: Text(a.name),
-                            ),
-                        ],
-                        onChanged: (v) =>
-                            setModalState(() => linkedAccountId = v),
-                      ),
-                    ],
-                    if (activePayables.isNotEmpty) ...[
-                      const SizedBox(height: SharedDesignTokens.spacingCompact),
-                      DaywellDropdownField<String?>(
-                        label: 'Linked Payable Debt (Optional)',
-                        value: activePayables.any((d) => d.id == linkedDebtId)
-                            ? linkedDebtId
-                            : null,
-                        items: [
-                          const DropdownMenuItem<String?>(
-                            value: null,
-                            child: Text('None (Standard Bill)'),
-                          ),
-                          for (final d in activePayables)
-                            DropdownMenuItem<String?>(
-                              value: d.id,
-                              child: Text(
-                                'Payable ${FinanceUiFormatters.formatEtbCents(d.outstandingCents)}',
-                              ),
-                            ),
-                        ],
-                        onChanged: (v) => setModalState(() => linkedDebtId = v),
-                      ),
-                    ],
-                    const SizedBox(height: SharedDesignTokens.spacingSm),
-                    Wrap(
-                      spacing: SharedDesignTokens.spacingSm,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        Text(
-                          'Due Date: ${SharedDateFormatter.formatDual(dueDate, useAmharic: false)}',
-                        ),
-                        DaywellButton(
-                          label: 'Change',
-                          variant: DaywellButtonVariant.text,
-                          size: DaywellButtonSize.compact,
-                          onPressed: () async {
-                            final picked =
-                                await FinanceUiFormatters.pickCalendarDate(
-                              ctx,
-                              initialDate: dueDate,
-                            );
-                            if (picked != null) {
-                              setModalState(() => dueDate = picked);
-                            }
-                          },
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: SharedDesignTokens.spacingMd),
-                    DaywellButton(
-                      label:
-                          existing == null ? 'Add Commitment' : 'Save Changes',
-                      fullWidth: true,
-                      onPressed: submitCommitment,
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          );
-        },
-      );
-    }
-
-    await showFinanceModalBottomSheet<void>(
+    await showDaywellSheet<void>(
       context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
+      useFinanceTheme: true,
+      detent: DaywellSheetDetent.fit,
+      handleKeyboardInsets: true,
+      hasUnsavedChanges: hasUnsaved,
+      onSaveUnsavedChanges: (sheetCtx) async {
+        await submitFromGuard?.call(sheetCtx);
+      },
+      unsavedChangesTitle: existing == null
+          ? 'Discard Commitment?'
+          : 'Discard Commitment Changes?',
+      unsavedChangesMessage: 'Save this commitment or discard your changes?',
+      unsavedChangesSaveLabel:
+          existing == null ? 'Add Commitment' : 'Save Changes',
+      unsavedChangesDiscardLabel: 'Discard',
       builder: (sheetCtx) => _RouteOwnedDisposables(
         disposables: [titleCtrl, amountCtrl],
-        child: buildSheet(sheetCtx),
+        child: StatefulBuilder(
+          builder: (ctx, setModalState) {
+            final metrics = ctx.daywellMetrics;
+
+            Future<void> submitCommitment(BuildContext popContext) async {
+              final title = titleCtrl.text.trim();
+              final cents =
+                  FinanceUiFormatters.parseEtbToCents(amountCtrl.text);
+              if (title.isEmpty) {
+                setModalState(() => error = 'Enter a commitment title.');
+                return;
+              }
+              if (cents == null || cents <= 0) {
+                setModalState(() => error = 'Enter a valid amount > 0.');
+                return;
+              }
+              if (linkedAccountId == null && linkedDebtId == null) {
+                setModalState(
+                  () => error =
+                      'Link an active ETB account or ETB payable debt.',
+                );
+                return;
+              }
+              final model = CommitmentModel(
+                id: existing?.id ?? 'com-${_uuid.v4()}',
+                title: title,
+                amountCents: cents,
+                dueDate: dueDate,
+                isPaid: existing?.isPaid ?? false,
+                direction: existing?.direction ?? CommitmentDirection.outflow,
+                verifiedSettledCents: existing?.verifiedSettledCents ?? 0,
+                legacyPaidUnverified: existing?.legacyPaidUnverified ?? false,
+                categoryId: catId,
+                linkedAccountId: linkedAccountId,
+                linkedDebtId: linkedDebtId,
+                settlementEntryId: existing?.settlementEntryId,
+                recurringRuleId: existing?.recurringRuleId,
+              );
+              if (existing == null) {
+                await widget.controller.addCommitment(model);
+              } else {
+                await widget.controller.updateCommitment(model);
+              }
+              final err = widget.controller.state.errorMessage;
+              if (err != null) {
+                setModalState(() => error = err);
+                return;
+              }
+              didSave = true;
+              if (popContext.mounted) Navigator.of(popContext).pop();
+            }
+
+            submitFromGuard = submitCommitment;
+
+            return SingleChildScrollView(
+              padding: EdgeInsets.fromLTRB(
+                metrics.screenMarginHorizontal,
+                metrics.spacingSm,
+                metrics.screenMarginHorizontal,
+                metrics.spacingLg,
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _buildSheetHeader(
+                    ctx,
+                    title: existing == null
+                        ? 'New Commitment / Bill'
+                        : 'Edit Commitment',
+                    onClose: () => Navigator.of(sheetCtx).maybePop(),
+                  ),
+                  if (error != null) ...[
+                    SizedBox(height: metrics.spacingSm),
+                    DaywellStatusBanner.finance(
+                      message: error!,
+                      tone: DaywellStatusTone.error,
+                    ),
+                  ],
+                  SizedBox(height: metrics.spacingCompact),
+                  DaywellGroupedSection(
+                    showSeparators: true,
+                    separatorIndent: metrics.spacingMd,
+                    cardPadding: EdgeInsets.zero,
+                    children: [
+                      DaywellTextField.finance(
+                        controller: titleCtrl,
+                        style: DaywellFinanceTextFieldStyle.borderless,
+                        label: 'Title',
+                        hintText: 'e.g. Apartment Rent',
+                        isRequired: true,
+                      ),
+                      DaywellTextField.finance(
+                        controller: amountCtrl,
+                        style: DaywellFinanceTextFieldStyle.borderless,
+                        label: 'Amount (ETB)',
+                        isRequired: true,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                      ),
+                      DaywellDropdownField<String>.finance(
+                        label: 'Category',
+                        value: catItems.any((i) => i.value == catId)
+                            ? catId
+                            : (catItems.isNotEmpty
+                                ? catItems.first.value
+                                : null),
+                        items: catItems,
+                        onChanged: (v) => setModalState(() => catId = v),
+                      ),
+                      if (etbAccounts.isNotEmpty)
+                        DaywellDropdownField<String?>.finance(
+                          label: 'Linked ETB Account',
+                          value: etbAccounts.any((a) => a.id == linkedAccountId)
+                              ? linkedAccountId
+                              : null,
+                          items: [
+                            const DropdownMenuItem<String?>(
+                              value: null,
+                              child: Text(
+                                'None (Requires Debt or Account Link)',
+                              ),
+                            ),
+                            for (final a in etbAccounts)
+                              DropdownMenuItem<String?>(
+                                value: a.id,
+                                child: Text(a.name),
+                              ),
+                          ],
+                          onChanged: (v) =>
+                              setModalState(() => linkedAccountId = v),
+                        ),
+                      if (activePayables.isNotEmpty)
+                        DaywellDropdownField<String?>.finance(
+                          label: 'Linked Payable Debt (Optional)',
+                          value: activePayables.any((d) => d.id == linkedDebtId)
+                              ? linkedDebtId
+                              : null,
+                          items: [
+                            const DropdownMenuItem<String?>(
+                              value: null,
+                              child: Text('None (Standard Bill)'),
+                            ),
+                            for (final d in activePayables)
+                              DropdownMenuItem<String?>(
+                                value: d.id,
+                                child: Text(
+                                  'Payable ${FinanceUiFormatters.formatEtbCents(d.outstandingCents)}',
+                                ),
+                              ),
+                          ],
+                          onChanged: (v) =>
+                              setModalState(() => linkedDebtId = v),
+                        ),
+                      DaywellDatePickerField.finance(
+                        label: 'Due Date',
+                        value: dueDate,
+                        showDualCalendar: true,
+                        useAmharic: false,
+                        onTap: () async {
+                          final picked =
+                              await FinanceUiFormatters.pickCalendarDate(
+                            ctx,
+                            initialDate: dueDate,
+                          );
+                          if (picked != null) {
+                            setModalState(() => dueDate = picked);
+                          }
+                        },
+                      ),
+                    ],
+                  ),
+                  SizedBox(height: metrics.spacingMd),
+                  DaywellButton.finance(
+                    label: existing == null ? 'Add Commitment' : 'Save Changes',
+                    variant: DaywellFinanceButtonVariant.filled,
+                    size: DaywellFinanceButtonSize.large,
+                    fullWidth: true,
+                    onPressed: () => submitCommitment(sheetCtx),
+                  ),
+                ],
+              ),
+            );
+          },
+        ),
       ),
     );
-    updateModal = null;
   }
 
   Future<void> _promptLinkCommitmentAccount(
@@ -1553,68 +1825,95 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
     String? selectedAccountId =
         etbAccounts.isNotEmpty ? etbAccounts.first.id : null;
     String? error;
-    await showFinanceDialog<void>(
+
+    await showDaywellSheet<void>(
       context: context,
-      builder: (dialogCtx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          title: const Text('Link ETB Account'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                'Assign an active ETB account to "${item.title}" to include it in ETB Safe Harbor.',
-              ),
-              if (error != null) ...[
-                const SizedBox(height: SharedDesignTokens.spacingSm),
-                DaywellStatusBanner(
-                  message: error!,
-                  tone: DaywellStatusTone.error,
+      useFinanceTheme: true,
+      detent: DaywellSheetDetent.fit,
+      builder: (sheetCtx) => StatefulBuilder(
+        builder: (ctx, setSheetState) {
+          final metrics = ctx.daywellMetrics;
+          return SingleChildScrollView(
+            padding: EdgeInsets.fromLTRB(
+              metrics.screenMarginHorizontal,
+              metrics.spacingSm,
+              metrics.screenMarginHorizontal,
+              metrics.spacingLg,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _buildSheetHeader(
+                  ctx,
+                  title: 'Link ETB Account',
+                  subtitle:
+                      'Assign an active ETB account to "${item.title}" to include it in ETB Safe Harbor.',
+                  onClose: () => Navigator.of(sheetCtx).pop(),
+                ),
+                if (error != null) ...[
+                  SizedBox(height: metrics.spacingSm),
+                  DaywellStatusBanner.finance(
+                    message: error!,
+                    tone: DaywellStatusTone.error,
+                  ),
+                ],
+                SizedBox(height: metrics.spacingCompact),
+                DaywellGroupedSection(
+                  showSeparators: false,
+                  cardPadding: EdgeInsets.zero,
+                  children: [
+                    DaywellDropdownField<String>.finance(
+                      label: 'ETB Account',
+                      value: selectedAccountId,
+                      items: [
+                        for (final a in etbAccounts)
+                          DropdownMenuItem(value: a.id, child: Text(a.name)),
+                      ],
+                      onChanged: (v) =>
+                          setSheetState(() => selectedAccountId = v),
+                    ),
+                  ],
+                ),
+                SizedBox(height: metrics.spacingMd),
+                DaywellButton.finance(
+                  label: 'Link Account',
+                  variant: DaywellFinanceButtonVariant.filled,
+                  size: DaywellFinanceButtonSize.large,
+                  fullWidth: true,
+                  onPressed: () async {
+                    if (selectedAccountId == null) {
+                      setSheetState(
+                        () => error = 'Select an active ETB account.',
+                      );
+                      return;
+                    }
+                    final ok = await widget.controller.linkCommitmentToAccount(
+                      commitmentId: item.id,
+                      accountId: selectedAccountId!,
+                    );
+                    if (!ok) {
+                      setSheetState(
+                        () => error = widget.controller.state.errorMessage ??
+                            'Unable to link account.',
+                      );
+                      return;
+                    }
+                    if (sheetCtx.mounted) Navigator.of(sheetCtx).pop();
+                  },
+                ),
+                SizedBox(height: metrics.spacingXs),
+                DaywellButton.finance(
+                  label: 'Cancel',
+                  variant: DaywellFinanceButtonVariant.plain,
+                  size: DaywellFinanceButtonSize.medium,
+                  fullWidth: true,
+                  onPressed: () => Navigator.of(sheetCtx).pop(),
                 ),
               ],
-              const SizedBox(height: SharedDesignTokens.spacingCompact),
-              DaywellDropdownField<String>(
-                label: 'ETB Account',
-                value: selectedAccountId,
-                items: [
-                  for (final a in etbAccounts)
-                    DropdownMenuItem(value: a.id, child: Text(a.name)),
-                ],
-                onChanged: (v) => setDialogState(() => selectedAccountId = v),
-              ),
-            ],
-          ),
-          actions: [
-            DaywellButton(
-              label: 'Cancel',
-              variant: DaywellButtonVariant.text,
-              size: DaywellButtonSize.compact,
-              onPressed: () => Navigator.of(dialogCtx).pop(),
             ),
-            DaywellButton(
-              label: 'Link Account',
-              size: DaywellButtonSize.compact,
-              onPressed: () async {
-                if (selectedAccountId == null) {
-                  setDialogState(() => error = 'Select an active ETB account.');
-                  return;
-                }
-                final ok = await widget.controller.linkCommitmentToAccount(
-                  commitmentId: item.id,
-                  accountId: selectedAccountId!,
-                );
-                if (!ok) {
-                  setDialogState(
-                    () => error = widget.controller.state.errorMessage ??
-                        'Unable to link account.',
-                  );
-                  return;
-                }
-                if (dialogCtx.mounted) Navigator.of(dialogCtx).pop();
-              },
-            ),
-          ],
-        ),
+          );
+        },
       ),
     );
   }
@@ -1648,84 +1947,81 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
     var isSaving = false;
     String? error;
 
-    await showFinanceModalBottomSheet<void>(
+    await showDaywellSheet<void>(
       context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
+      useFinanceTheme: true,
+      detent: DaywellSheetDetent.fit,
+      handleKeyboardInsets: true,
       builder: (sheetCtx) => StatefulBuilder(
-        builder: (ctx, setModalState) => Padding(
-          padding: EdgeInsets.only(
-            left: SharedDesignTokens.spacingMd,
-            right: SharedDesignTokens.spacingMd,
-            top: SharedDesignTokens.spacingMd,
-            bottom: MediaQuery.viewInsetsOf(ctx).bottom +
-                SharedDesignTokens.spacingMd,
-          ),
-          child: SingleChildScrollView(
+        builder: (ctx, setModalState) {
+          final metrics = ctx.daywellMetrics;
+          final semantic = ctx.daywellColors;
+          return SingleChildScrollView(
+            padding: EdgeInsets.fromLTRB(
+              metrics.screenMarginHorizontal,
+              metrics.spacingSm,
+              metrics.screenMarginHorizontal,
+              metrics.spacingLg,
+            ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text(
-                  'Pay "${item.title}"',
-                  style: Theme.of(ctx).textTheme.titleLarge?.copyWith(
-                        fontWeight: FontWeight.bold,
-                      ),
+                _buildSheetHeader(
+                  ctx,
+                  title: 'Pay "${item.title}"',
+                  subtitle:
+                      'Amount: ${FinanceUiFormatters.formatEtbCents(item.amountCents)}',
+                  onClose: () => Navigator.of(sheetCtx).pop(),
                 ),
                 if (error != null) ...[
-                  const SizedBox(height: SharedDesignTokens.spacingSm),
-                  DaywellStatusBanner(
+                  SizedBox(height: metrics.spacingSm),
+                  DaywellStatusBanner.finance(
                     message: error!,
                     tone: DaywellStatusTone.error,
                   ),
                 ],
-                const SizedBox(height: SharedDesignTokens.spacingXs),
-                Text(
-                  'Amount: ${FinanceUiFormatters.formatEtbCents(item.amountCents)}',
-                ),
-                const SizedBox(height: SharedDesignTokens.spacingCompact),
+                SizedBox(height: metrics.spacingCompact),
                 if (accounts.isEmpty)
-                  const DaywellStatusBanner(
+                  const DaywellStatusBanner.finance(
                     message:
                         'Add an active ETB account before paying a commitment.',
                     tone: DaywellStatusTone.warning,
                   )
                 else ...[
-                  DaywellDropdownField<String>(
-                    label: item.direction == CommitmentDirection.inflow
-                        ? 'Receive Into ETB Account'
-                        : 'Pay From ETB Account',
-                    value: accountId ?? accounts.first.id,
-                    items: [
-                      for (final a in accounts)
-                        DropdownMenuItem(value: a.id, child: Text(a.name)),
-                    ],
-                    onChanged: (v) => setModalState(() => accountId = v),
-                  ),
-                  if (item.linkedDebtId == null && catItems.isNotEmpty) ...[
-                    const SizedBox(height: SharedDesignTokens.spacingCompact),
-                    DaywellDropdownField<String>(
-                      label: item.direction == CommitmentDirection.inflow
-                          ? 'Income Category'
-                          : 'Expense Category',
-                      value: catItems.any((i) => i.value == catId)
-                          ? catId
-                          : catItems.first.value,
-                      items: catItems,
-                      onChanged: (v) => setModalState(() => catId = v),
-                    ),
-                  ],
-                  const SizedBox(height: SharedDesignTokens.spacingSm),
-                  Wrap(
-                    spacing: SharedDesignTokens.spacingSm,
-                    crossAxisAlignment: WrapCrossAlignment.center,
+                  DaywellGroupedSection(
+                    showSeparators: true,
+                    separatorIndent: metrics.spacingMd,
+                    cardPadding: EdgeInsets.zero,
                     children: [
-                      Text('Paid Date: ${paidDate.toIsoString()}'),
-                      DaywellButton(
-                        label: 'Pick Date',
-                        variant: DaywellButtonVariant.text,
-                        size: DaywellButtonSize.compact,
-                        onPressed: () async {
+                      DaywellDropdownField<String>.finance(
+                        label: item.direction == CommitmentDirection.inflow
+                            ? 'Receive Into ETB Account'
+                            : 'Pay From ETB Account',
+                        value: accountId ?? accounts.first.id,
+                        items: [
+                          for (final a in accounts)
+                            DropdownMenuItem(value: a.id, child: Text(a.name)),
+                        ],
+                        onChanged: (v) => setModalState(() => accountId = v),
+                      ),
+                      if (item.linkedDebtId == null && catItems.isNotEmpty)
+                        DaywellDropdownField<String>.finance(
+                          label: item.direction == CommitmentDirection.inflow
+                              ? 'Income Category'
+                              : 'Expense Category',
+                          value: catItems.any((i) => i.value == catId)
+                              ? catId
+                              : catItems.first.value,
+                          items: catItems,
+                          onChanged: (v) => setModalState(() => catId = v),
+                        ),
+                      DaywellDatePickerField.finance(
+                        label: 'Paid Date',
+                        value: paidDate,
+                        showDualCalendar: true,
+                        useAmharic: false,
+                        onTap: () async {
                           final picked =
                               await FinanceUiFormatters.pickCalendarDate(
                             ctx,
@@ -1738,11 +2034,25 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
                       ),
                     ],
                   ),
-                  const SizedBox(height: SharedDesignTokens.spacingMd),
-                  DaywellButton(
+                  if (item.remainingCents > 0 &&
+                      item.remainingCents < item.amountCents) ...[
+                    SizedBox(height: metrics.spacingXs),
+                    Text(
+                      'Remaining balance to settle: ${FinanceUiFormatters.formatEtbCents(item.remainingCents)}',
+                      style: DaywellTypography.withTabularFigures(
+                        DaywellTypography.footnote(
+                          color: semantic.labelSecondary,
+                        ),
+                      ),
+                    ),
+                  ],
+                  SizedBox(height: metrics.spacingMd),
+                  DaywellButton.finance(
                     label: item.direction == CommitmentDirection.inflow
                         ? 'Record Receipt & Settle'
                         : 'Post Payment & Mark Paid',
+                    variant: DaywellFinanceButtonVariant.filled,
+                    size: DaywellFinanceButtonSize.large,
                     fullWidth: true,
                     isLoading: isSaving,
                     onPressed: isSaving
@@ -1778,8 +2088,8 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
                 ],
               ],
             ),
-          ),
-        ),
+          );
+        },
       ),
     );
   }
@@ -1789,19 +2099,23 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
     RecurringRuleModel? existing,
   }) async {
     final state = widget.controller.state;
-    final titleCtrl = TextEditingController(text: existing?.title ?? '');
-    final amountCtrl = TextEditingController(
-      text: existing != null
-          ? FinanceUiFormatters.formatCentsAsInput(existing.amountCents)
-          : '',
-    );
-    final intervalCtrl = TextEditingController(
-      text: (existing?.interval ?? 1).toString(),
-    );
-    var ruleType = existing?.ruleType ?? RecurringRuleType.expense;
-    var frequency = existing?.frequency ?? RecurrenceFrequency.monthly;
-    var startDate = existing?.startDate ?? CalendarDate.today();
-    var autoPost = existing?.autoPost ?? false;
+    final initialTitle = existing?.title ?? '';
+    final initialAmountText = existing != null
+        ? FinanceUiFormatters.formatCentsAsInput(existing.amountCents)
+        : '';
+    final initialIntervalText = (existing?.interval ?? 1).toString();
+    final initialRuleType = existing?.ruleType ?? RecurringRuleType.expense;
+    final initialFrequency = existing?.frequency ?? RecurrenceFrequency.monthly;
+    final initialStartDate = existing?.startDate ?? CalendarDate.today();
+    final initialAutoPost = existing?.autoPost ?? false;
+
+    final titleCtrl = TextEditingController(text: initialTitle);
+    final amountCtrl = TextEditingController(text: initialAmountText);
+    final intervalCtrl = TextEditingController(text: initialIntervalText);
+    var ruleType = initialRuleType;
+    var frequency = initialFrequency;
+    var startDate = initialStartDate;
+    var autoPost = initialAutoPost;
 
     List<AccountModel> eligibleFor(RecurringRuleType type) =>
         type == RecurringRuleType.transfer
@@ -1812,215 +2126,311 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
             : state.activeEtbSpendableAccounts;
 
     final initialAccounts = eligibleFor(ruleType);
-    String? accountId = existing?.accountId != null &&
+    final initialAccountId = existing?.accountId != null &&
             initialAccounts.any((a) => a.id == existing!.accountId)
         ? existing!.accountId
         : (initialAccounts.isNotEmpty ? initialAccounts.first.id : null);
-    String? destAccountId = existing?.destinationAccountId != null &&
+    final initialDestAccountId = existing?.destinationAccountId != null &&
             initialAccounts.any((a) => a.id == existing!.destinationAccountId)
         ? existing!.destinationAccountId
         : (initialAccounts.length > 1 ? initialAccounts[1].id : null);
-    String? categoryId = existing?.categoryId;
+    final initialCategoryId = existing?.categoryId;
+
+    String? accountId = initialAccountId;
+    String? destAccountId = initialDestAccountId;
+    String? categoryId = initialCategoryId;
     String? error;
+    var didSave = false;
+    Future<void> Function(BuildContext)? submitFromGuard;
 
-    Widget buildSheet(BuildContext sheetCtx) {
-      return StatefulBuilder(
-        builder: (ctx, setModalState) {
-          final accounts = eligibleFor(ruleType);
-          if (accountId == null || !accounts.any((a) => a.id == accountId)) {
-            accountId = accounts.isNotEmpty ? accounts.first.id : null;
-          }
-          if (ruleType == RecurringRuleType.transfer &&
-              (destAccountId == null ||
-                  destAccountId == accountId ||
-                  !accounts.any((a) => a.id == destAccountId))) {
-            destAccountId = accounts.length > 1
-                ? accounts
-                    .firstWhere(
-                      (a) => a.id != accountId,
-                      orElse: () => accounts.first,
-                    )
-                    .id
-                : null;
-          }
-          final catType =
-              ruleType == RecurringRuleType.income ? 'income' : 'expense';
-          final catItems =
-              FinanceUiFormatters.buildCategoryDropdownItemsWithPreserved(
-            state.categories,
-            type: catType,
-            preserveCategoryId: existing?.categoryId,
-          );
-          categoryId = FinanceUiFormatters.resolveCategorySelectionValue(
-                categoryId,
-                state.categories,
-                type: catType,
-                preserveUnmatchedHistorical: existing != null,
-              ) ??
-              (catItems.isNotEmpty ? catItems.first.value : null);
+    bool hasUnsaved() {
+      if (didSave) return false;
+      return titleCtrl.text.trim() != initialTitle.trim() ||
+          amountCtrl.text.trim() != initialAmountText.trim() ||
+          intervalCtrl.text.trim() != initialIntervalText.trim() ||
+          ruleType != initialRuleType ||
+          frequency != initialFrequency ||
+          startDate != initialStartDate ||
+          autoPost != initialAutoPost ||
+          accountId != initialAccountId ||
+          (ruleType == RecurringRuleType.transfer &&
+              destAccountId != initialDestAccountId);
+    }
 
-          return Padding(
-            padding: EdgeInsets.only(
-              left: SharedDesignTokens.spacingMd,
-              right: SharedDesignTokens.spacingMd,
-              top: SharedDesignTokens.spacingMd,
-              bottom: MediaQuery.viewInsetsOf(ctx).bottom +
-                  SharedDesignTokens.spacingMd,
-            ),
-            child: SingleChildScrollView(
+    await showDaywellSheet<void>(
+      context: context,
+      useFinanceTheme: true,
+      detent: DaywellSheetDetent.fit,
+      handleKeyboardInsets: true,
+      hasUnsavedChanges: hasUnsaved,
+      onSaveUnsavedChanges: (sheetCtx) async {
+        await submitFromGuard?.call(sheetCtx);
+      },
+      unsavedChangesTitle:
+          existing == null ? 'Discard Rule?' : 'Discard Rule Changes?',
+      unsavedChangesMessage:
+          'Save this recurring rule or discard your changes?',
+      unsavedChangesSaveLabel: 'Save Recurring Rule',
+      unsavedChangesDiscardLabel: 'Discard',
+      builder: (sheetCtx) => _RouteOwnedDisposables(
+        disposables: [titleCtrl, amountCtrl, intervalCtrl],
+        child: StatefulBuilder(
+          builder: (ctx, setModalState) {
+            final metrics = ctx.daywellMetrics;
+            final accounts = eligibleFor(ruleType);
+            if (accountId == null || !accounts.any((a) => a.id == accountId)) {
+              accountId = accounts.isNotEmpty ? accounts.first.id : null;
+            }
+            if (ruleType == RecurringRuleType.transfer &&
+                (destAccountId == null ||
+                    destAccountId == accountId ||
+                    !accounts.any((a) => a.id == destAccountId))) {
+              destAccountId = accounts.length > 1
+                  ? accounts
+                      .firstWhere(
+                        (a) => a.id != accountId,
+                        orElse: () => accounts.first,
+                      )
+                      .id
+                  : null;
+            }
+            final catType =
+                ruleType == RecurringRuleType.income ? 'income' : 'expense';
+            final catItems =
+                FinanceUiFormatters.buildCategoryDropdownItemsWithPreserved(
+              state.categories,
+              type: catType,
+              preserveCategoryId: existing?.categoryId,
+            );
+            categoryId = FinanceUiFormatters.resolveCategorySelectionValue(
+                  categoryId,
+                  state.categories,
+                  type: catType,
+                  preserveUnmatchedHistorical: existing != null,
+                ) ??
+                (catItems.isNotEmpty ? catItems.first.value : null);
+
+            Future<void> submitRule(BuildContext popContext) async {
+              final title = titleCtrl.text.trim();
+              final cents =
+                  FinanceUiFormatters.parseEtbToCents(amountCtrl.text);
+              final interval = int.tryParse(intervalCtrl.text.trim()) ?? 1;
+              if (title.isEmpty) {
+                setModalState(() => error = 'Enter a title.');
+                return;
+              }
+              if (cents == null || cents <= 0) {
+                setModalState(() => error = 'Enter amount > 0.');
+                return;
+              }
+              if (accountId == null) {
+                setModalState(
+                  () => error = 'Select an active ETB account.',
+                );
+                return;
+              }
+              if (ruleType == RecurringRuleType.transfer &&
+                  (destAccountId == null || destAccountId == accountId)) {
+                setModalState(
+                  () => error =
+                      'Select two distinct active ETB accounts for transfer.',
+                );
+                return;
+              }
+              await widget.controller.upsertRecurringRule(
+                RecurringRuleModel(
+                  id: existing?.id ?? 'rec-${_uuid.v4()}',
+                  title: title,
+                  ruleType: ruleType,
+                  amountCents: cents,
+                  frequency: frequency,
+                  interval: interval < 1 ? 1 : interval,
+                  startDate: startDate,
+                  nextOccurrenceDate:
+                      existing?.nextOccurrenceDate ?? startDate,
+                  accountId: accountId,
+                  destinationAccountId: ruleType == RecurringRuleType.transfer
+                      ? destAccountId
+                      : null,
+                  categoryId: categoryId,
+                  isActive: existing?.isActive ?? true,
+                  autoPost: ruleType == RecurringRuleType.commitment
+                      ? false
+                      : autoPost,
+                ),
+              );
+              final err = widget.controller.state.errorMessage;
+              if (err != null) {
+                setModalState(() => error = err);
+                return;
+              }
+              didSave = true;
+              if (popContext.mounted) Navigator.of(popContext).pop();
+            }
+
+            submitFromGuard = submitRule;
+
+            return SingleChildScrollView(
+              padding: EdgeInsets.fromLTRB(
+                metrics.screenMarginHorizontal,
+                metrics.spacingSm,
+                metrics.screenMarginHorizontal,
+                metrics.spacingLg,
+              ),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text(
-                    existing == null ? 'New Recurring Rule' : 'Edit Rule',
-                    style: Theme.of(ctx).textTheme.titleLarge?.copyWith(
-                          fontWeight: FontWeight.bold,
-                        ),
+                  _buildSheetHeader(
+                    ctx,
+                    title:
+                        existing == null ? 'New Recurring Rule' : 'Edit Rule',
+                    onClose: () => Navigator.of(sheetCtx).maybePop(),
                   ),
                   if (error != null) ...[
-                    const SizedBox(height: SharedDesignTokens.spacingSm),
-                    DaywellStatusBanner(
+                    SizedBox(height: metrics.spacingSm),
+                    DaywellStatusBanner.finance(
                       message: error!,
                       tone: DaywellStatusTone.error,
                     ),
                   ],
-                  const SizedBox(height: SharedDesignTokens.spacingCompact),
-                  DaywellTextField(
-                    controller: titleCtrl,
-                    label: 'Rule Title',
-                    hintText: 'e.g. Monthly Rent or Salary',
-                    isRequired: true,
-                  ),
-                  const SizedBox(height: SharedDesignTokens.spacingCompact),
-                  DaywellDropdownField<RecurringRuleType>(
-                    label: 'Rule Type',
-                    value: ruleType,
-                    items: const [
-                      DropdownMenuItem(
-                        value: RecurringRuleType.expense,
-                        child: Text('Expense'),
-                      ),
-                      DropdownMenuItem(
-                        value: RecurringRuleType.income,
-                        child: Text('Income'),
-                      ),
-                      DropdownMenuItem(
-                        value: RecurringRuleType.transfer,
-                        child: Text('Transfer'),
-                      ),
-                      DropdownMenuItem(
-                        value: RecurringRuleType.commitment,
-                        child: Text('Upcoming Bill / Commitment'),
-                      ),
-                    ],
-                    onChanged: (v) {
-                      if (v != null) setModalState(() => ruleType = v);
-                    },
-                  ),
-                  const SizedBox(height: SharedDesignTokens.spacingCompact),
-                  DaywellTextField(
-                    controller: amountCtrl,
-                    label: 'Amount (ETB)',
-                    isRequired: true,
-                    keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true,
-                    ),
-                  ),
-                  const SizedBox(height: SharedDesignTokens.spacingCompact),
-                  DaywellDropdownField<RecurrenceFrequency>(
-                    label: 'Frequency',
-                    value: frequency,
-                    items: const [
-                      DropdownMenuItem(
-                        value: RecurrenceFrequency.weekly,
-                        child: Text('Weekly'),
-                      ),
-                      DropdownMenuItem(
-                        value: RecurrenceFrequency.biweekly,
-                        child: Text('Every 2 Weeks'),
-                      ),
-                      DropdownMenuItem(
-                        value: RecurrenceFrequency.monthly,
-                        child: Text('Monthly'),
-                      ),
-                      DropdownMenuItem(
-                        value: RecurrenceFrequency.quarterly,
-                        child: Text('Quarterly'),
-                      ),
-                      DropdownMenuItem(
-                        value: RecurrenceFrequency.yearly,
-                        child: Text('Yearly'),
-                      ),
-                    ],
-                    onChanged: (v) {
-                      if (v != null) setModalState(() => frequency = v);
-                    },
-                  ),
-                  const SizedBox(height: SharedDesignTokens.spacingCompact),
-                  DaywellTextField(
-                    controller: intervalCtrl,
-                    label: 'Repeat Every N Cycles',
-                    keyboardType: TextInputType.number,
-                  ),
-                  if (accounts.isNotEmpty) ...[
-                    const SizedBox(height: SharedDesignTokens.spacingCompact),
-                    DaywellDropdownField<String>(
-                      label: ruleType == RecurringRuleType.income
-                          ? 'Deposit Account'
-                          : 'Account',
-                      value: accounts.any((a) => a.id == accountId)
-                          ? accountId
-                          : accounts.first.id,
-                      items: [
-                        for (final a in accounts)
-                          DropdownMenuItem(value: a.id, child: Text(a.name)),
-                      ],
-                      onChanged: (v) => setModalState(() => accountId = v),
-                    ),
-                  ],
-                  if (ruleType == RecurringRuleType.transfer &&
-                      accounts.length > 1) ...[
-                    const SizedBox(height: SharedDesignTokens.spacingCompact),
-                    DaywellDropdownField<String>(
-                      label: 'Destination Account',
-                      value: accounts.any((a) => a.id == destAccountId)
-                          ? destAccountId
-                          : accounts.last.id,
-                      items: [
-                        for (final a in accounts)
-                          DropdownMenuItem(value: a.id, child: Text(a.name)),
-                      ],
-                      onChanged: (v) => setModalState(() => destAccountId = v),
-                    ),
-                  ],
-                  if (ruleType != RecurringRuleType.transfer &&
-                      catItems.isNotEmpty) ...[
-                    const SizedBox(height: SharedDesignTokens.spacingCompact),
-                    DaywellDropdownField<String>(
-                      label: 'Category',
-                      value: categoryId,
-                      items: catItems,
-                      onChanged: (v) => setModalState(() => categoryId = v),
-                    ),
-                  ],
-                  DaywellSwitchTile(
-                    title: 'Auto-Post Directly to Ledger',
-                    subtitle:
-                        'When off, generates an unpaid Commitment bill instead',
-                    value: autoPost,
-                    onChanged: (v) => setModalState(() => autoPost = v),
-                  ),
-                  Wrap(
-                    spacing: SharedDesignTokens.spacingSm,
-                    crossAxisAlignment: WrapCrossAlignment.center,
+                  SizedBox(height: metrics.spacingCompact),
+                  DaywellGroupedSection(
+                    showSeparators: true,
+                    separatorIndent: metrics.spacingMd,
+                    cardPadding: EdgeInsets.zero,
                     children: [
-                      Text('Start Date: ${startDate.toIsoString()}'),
-                      DaywellButton(
-                        label: 'Change',
-                        variant: DaywellButtonVariant.text,
-                        size: DaywellButtonSize.compact,
-                        onPressed: () async {
+                      DaywellTextField.finance(
+                        controller: titleCtrl,
+                        style: DaywellFinanceTextFieldStyle.borderless,
+                        label: 'Rule Title',
+                        hintText: 'e.g. Monthly Rent or Salary',
+                        isRequired: true,
+                      ),
+                      DaywellDropdownField<RecurringRuleType>.finance(
+                        label: 'Rule Type',
+                        value: ruleType,
+                        items: const [
+                          DropdownMenuItem(
+                            value: RecurringRuleType.expense,
+                            child: Text('Expense'),
+                          ),
+                          DropdownMenuItem(
+                            value: RecurringRuleType.income,
+                            child: Text('Income'),
+                          ),
+                          DropdownMenuItem(
+                            value: RecurringRuleType.transfer,
+                            child: Text('Transfer'),
+                          ),
+                          DropdownMenuItem(
+                            value: RecurringRuleType.commitment,
+                            child: Text('Upcoming Bill / Commitment'),
+                          ),
+                        ],
+                        onChanged: (v) {
+                          if (v != null) setModalState(() => ruleType = v);
+                        },
+                      ),
+                      DaywellTextField.finance(
+                        controller: amountCtrl,
+                        style: DaywellFinanceTextFieldStyle.borderless,
+                        label: 'Amount (ETB)',
+                        isRequired: true,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                      ),
+                      DaywellDropdownField<RecurrenceFrequency>.finance(
+                        label: 'Frequency',
+                        value: frequency,
+                        items: const [
+                          DropdownMenuItem(
+                            value: RecurrenceFrequency.weekly,
+                            child: Text('Weekly'),
+                          ),
+                          DropdownMenuItem(
+                            value: RecurrenceFrequency.biweekly,
+                            child: Text('Every 2 Weeks'),
+                          ),
+                          DropdownMenuItem(
+                            value: RecurrenceFrequency.monthly,
+                            child: Text('Monthly'),
+                          ),
+                          DropdownMenuItem(
+                            value: RecurrenceFrequency.quarterly,
+                            child: Text('Quarterly'),
+                          ),
+                          DropdownMenuItem(
+                            value: RecurrenceFrequency.yearly,
+                            child: Text('Yearly'),
+                          ),
+                        ],
+                        onChanged: (v) {
+                          if (v != null) setModalState(() => frequency = v);
+                        },
+                      ),
+                      DaywellTextField.finance(
+                        controller: intervalCtrl,
+                        style: DaywellFinanceTextFieldStyle.borderless,
+                        label: 'Repeat Every N Cycles',
+                        keyboardType: TextInputType.number,
+                      ),
+                      if (accounts.isNotEmpty)
+                        DaywellDropdownField<String>.finance(
+                          label: ruleType == RecurringRuleType.income
+                              ? 'Deposit Account'
+                              : 'Account',
+                          value: accounts.any((a) => a.id == accountId)
+                              ? accountId
+                              : accounts.first.id,
+                          items: [
+                            for (final a in accounts)
+                              DropdownMenuItem(
+                                value: a.id,
+                                child: Text(a.name),
+                              ),
+                          ],
+                          onChanged: (v) => setModalState(() => accountId = v),
+                        ),
+                      if (ruleType == RecurringRuleType.transfer &&
+                          accounts.length > 1)
+                        DaywellDropdownField<String>.finance(
+                          label: 'Destination Account',
+                          value: accounts.any((a) => a.id == destAccountId)
+                              ? destAccountId
+                              : accounts.last.id,
+                          items: [
+                            for (final a in accounts)
+                              DropdownMenuItem(
+                                value: a.id,
+                                child: Text(a.name),
+                              ),
+                          ],
+                          onChanged: (v) =>
+                              setModalState(() => destAccountId = v),
+                        ),
+                      if (ruleType != RecurringRuleType.transfer &&
+                          catItems.isNotEmpty)
+                        DaywellDropdownField<String>.finance(
+                          label: 'Category',
+                          value: categoryId,
+                          items: catItems,
+                          onChanged: (v) => setModalState(() => categoryId = v),
+                        ),
+                      DaywellSwitchTile.finance(
+                        title: 'Auto-Post Directly to Ledger',
+                        subtitle:
+                            'When off, generates an unpaid Commitment bill instead',
+                        value: autoPost,
+                        onChanged: (v) => setModalState(() => autoPost = v),
+                      ),
+                      DaywellDatePickerField.finance(
+                        label: 'Start Date',
+                        value: startDate,
+                        showDualCalendar: true,
+                        useAmharic: false,
+                        onTap: () async {
                           final picked =
                               await FinanceUiFormatters.pickCalendarDate(
                             ctx,
@@ -2033,86 +2443,19 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
                       ),
                     ],
                   ),
-                  const SizedBox(height: SharedDesignTokens.spacingMd),
-                  DaywellButton(
+                  SizedBox(height: metrics.spacingMd),
+                  DaywellButton.finance(
                     label: 'Save Recurring Rule',
+                    variant: DaywellFinanceButtonVariant.filled,
+                    size: DaywellFinanceButtonSize.large,
                     fullWidth: true,
-                    onPressed: () async {
-                      final title = titleCtrl.text.trim();
-                      final cents = FinanceUiFormatters.parseEtbToCents(
-                        amountCtrl.text,
-                      );
-                      final interval =
-                          int.tryParse(intervalCtrl.text.trim()) ?? 1;
-                      if (title.isEmpty) {
-                        setModalState(() => error = 'Enter a title.');
-                        return;
-                      }
-                      if (cents == null || cents <= 0) {
-                        setModalState(() => error = 'Enter amount > 0.');
-                        return;
-                      }
-                      if (accountId == null) {
-                        setModalState(
-                          () => error = 'Select an active ETB account.',
-                        );
-                        return;
-                      }
-                      if (ruleType == RecurringRuleType.transfer &&
-                          (destAccountId == null ||
-                              destAccountId == accountId)) {
-                        setModalState(
-                          () => error =
-                              'Select two distinct active ETB accounts for transfer.',
-                        );
-                        return;
-                      }
-                      await widget.controller.upsertRecurringRule(
-                        RecurringRuleModel(
-                          id: existing?.id ?? 'rec-${_uuid.v4()}',
-                          title: title,
-                          ruleType: ruleType,
-                          amountCents: cents,
-                          frequency: frequency,
-                          interval: interval < 1 ? 1 : interval,
-                          startDate: startDate,
-                          nextOccurrenceDate:
-                              existing?.nextOccurrenceDate ?? startDate,
-                          accountId: accountId,
-                          destinationAccountId:
-                              ruleType == RecurringRuleType.transfer
-                                  ? destAccountId
-                                  : null,
-                          categoryId: categoryId,
-                          isActive: existing?.isActive ?? true,
-                          autoPost: ruleType == RecurringRuleType.commitment
-                              ? false
-                              : autoPost,
-                        ),
-                      );
-                      final err = widget.controller.state.errorMessage;
-                      if (err != null) {
-                        setModalState(() => error = err);
-                        return;
-                      }
-                      if (sheetCtx.mounted) Navigator.of(sheetCtx).pop();
-                    },
+                    onPressed: () => submitRule(sheetCtx),
                   ),
                 ],
               ),
-            ),
-          );
-        },
-      );
-    }
-
-    await showFinanceModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      builder: (sheetCtx) => _RouteOwnedDisposables(
-        disposables: [titleCtrl, amountCtrl, intervalCtrl],
-        child: buildSheet(sheetCtx),
+            );
+          },
+        ),
       ),
     );
   }
@@ -2123,161 +2466,189 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
   }) async {
     final state = widget.controller.state;
     final vaults = state.vaultAssetAccounts;
-    final titleCtrl = TextEditingController(text: existing?.title ?? '');
-    final targetCtrl = TextEditingController(
-      text: existing != null
-          ? FinanceUiFormatters.formatCentsAsInput(existing.targetCents)
-          : '',
-    );
-    String? linkedAccountId = existing?.linkedAccountId;
-    var targetDate = existing?.targetDate;
-    String? error;
+    final initialTitle = existing?.title ?? '';
+    final initialTargetText = existing != null
+        ? FinanceUiFormatters.formatCentsAsInput(existing.targetCents)
+        : '';
+    final initialLinkedAccountId = existing?.linkedAccountId;
+    final initialTargetDate = existing?.targetDate;
 
-    Widget buildSheet(BuildContext sheetCtx) {
-      return StatefulBuilder(
-        builder: (ctx, setModalState) => Padding(
-          padding: EdgeInsets.only(
-            left: SharedDesignTokens.spacingMd,
-            right: SharedDesignTokens.spacingMd,
-            top: SharedDesignTokens.spacingMd,
-            bottom: MediaQuery.viewInsetsOf(ctx).bottom +
-                SharedDesignTokens.spacingMd,
-          ),
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  existing == null ? 'New Savings Goal' : 'Edit Savings Goal',
-                  style: Theme.of(ctx).textTheme.titleLarge?.copyWith(
-                        fontWeight: FontWeight.bold,
-                      ),
-                ),
-                if (error != null) ...[
-                  const SizedBox(height: SharedDesignTokens.spacingSm),
-                  DaywellStatusBanner(
-                    message: error!,
-                    tone: DaywellStatusTone.error,
-                  ),
-                ],
-                const SizedBox(height: SharedDesignTokens.spacingCompact),
-                DaywellTextField(
-                  controller: titleCtrl,
-                  label: 'Goal Name',
-                  hintText: 'e.g. Emergency Fund',
-                  isRequired: true,
-                ),
-                const SizedBox(height: SharedDesignTokens.spacingCompact),
-                DaywellTextField(
-                  controller: targetCtrl,
-                  label: 'Target Amount (ETB)',
-                  isRequired: true,
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
-                  ),
-                ),
-                const SizedBox(height: SharedDesignTokens.spacingCompact),
-                DaywellDropdownField<String?>(
-                  label: 'Backing Mode',
-                  value: vaults.any((v) => v.id == linkedAccountId)
-                      ? linkedAccountId
-                      : null,
-                  items: [
-                    const DropdownMenuItem<String?>(
-                      value: null,
-                      child:
-                          Text('Virtual Reserve (Earmarked from Liquid Cash)'),
-                    ),
-                    for (final v in vaults)
-                      DropdownMenuItem<String?>(
-                        value: v.id,
-                        child: Text('Vault Account: ${v.name}'),
-                      ),
-                  ],
-                  onChanged: (v) => setModalState(() => linkedAccountId = v),
-                ),
-                const SizedBox(height: SharedDesignTokens.spacingSm),
-                Wrap(
-                  spacing: SharedDesignTokens.spacingSm,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    Text(
-                      targetDate == null
-                          ? 'Target Date: Optional'
-                          : 'Target: ${targetDate!.toIsoString()}',
-                    ),
-                    DaywellButton(
-                      label: targetDate == null ? 'Set Date' : 'Change',
-                      variant: DaywellButtonVariant.text,
-                      size: DaywellButtonSize.compact,
-                      onPressed: () async {
-                        final picked =
-                            await FinanceUiFormatters.pickCalendarDate(
-                          ctx,
-                          initialDate:
-                              targetDate ?? CalendarDate.today().addDays(90),
-                        );
-                        if (picked != null) {
-                          setModalState(() => targetDate = picked);
-                        }
-                      },
-                    ),
-                  ],
-                ),
-                const SizedBox(height: SharedDesignTokens.spacingMd),
-                DaywellButton(
-                  label: 'Save Goal',
-                  fullWidth: true,
-                  onPressed: () async {
-                    final title = titleCtrl.text.trim();
-                    final target = FinanceUiFormatters.parseEtbToCents(
-                      targetCtrl.text,
-                    );
-                    if (title.isEmpty) {
-                      setModalState(() => error = 'Enter a goal title.');
-                      return;
-                    }
-                    if (target == null || target <= 0) {
-                      setModalState(() => error = 'Enter target > 0.');
-                      return;
-                    }
-                    final model = SavingsGoalModel(
-                      id: existing?.id ?? 'sav-${_uuid.v4()}',
-                      title: title,
-                      targetCents: target,
-                      currentAllocatedCents:
-                          existing?.currentAllocatedCents ?? 0,
-                      targetDate: targetDate,
-                      linkedAccountId: linkedAccountId,
-                    );
-                    if (existing == null) {
-                      await widget.controller.addSavingsGoal(model);
-                    } else {
-                      await widget.controller.updateSavingsGoal(model);
-                    }
-                    final err = widget.controller.state.errorMessage;
-                    if (err != null) {
-                      setModalState(() => error = err);
-                      return;
-                    }
-                    if (sheetCtx.mounted) Navigator.of(sheetCtx).pop();
-                  },
-                ),
-              ],
-            ),
-          ),
-        ),
-      );
+    final titleCtrl = TextEditingController(text: initialTitle);
+    final targetCtrl = TextEditingController(text: initialTargetText);
+    String? linkedAccountId = initialLinkedAccountId;
+    var targetDate = initialTargetDate;
+    String? error;
+    var didSave = false;
+    Future<void> Function(BuildContext)? submitFromGuard;
+
+    bool hasUnsaved() {
+      if (didSave) return false;
+      return titleCtrl.text.trim() != initialTitle.trim() ||
+          targetCtrl.text.trim() != initialTargetText.trim() ||
+          linkedAccountId != initialLinkedAccountId ||
+          targetDate != initialTargetDate;
     }
 
-    await showFinanceModalBottomSheet<void>(
+    await showDaywellSheet<void>(
       context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
+      useFinanceTheme: true,
+      detent: DaywellSheetDetent.fit,
+      handleKeyboardInsets: true,
+      hasUnsavedChanges: hasUnsaved,
+      onSaveUnsavedChanges: (sheetCtx) async {
+        await submitFromGuard?.call(sheetCtx);
+      },
+      unsavedChangesTitle:
+          existing == null ? 'Discard Goal?' : 'Discard Goal Changes?',
+      unsavedChangesMessage: 'Save this savings goal or discard your changes?',
+      unsavedChangesSaveLabel: 'Save Goal',
+      unsavedChangesDiscardLabel: 'Discard',
       builder: (sheetCtx) => _RouteOwnedDisposables(
         disposables: [titleCtrl, targetCtrl],
-        child: buildSheet(sheetCtx),
+        child: StatefulBuilder(
+          builder: (ctx, setModalState) {
+            final metrics = ctx.daywellMetrics;
+
+            Future<void> submitGoal(BuildContext popContext) async {
+              final title = titleCtrl.text.trim();
+              final target =
+                  FinanceUiFormatters.parseEtbToCents(targetCtrl.text);
+              if (title.isEmpty) {
+                setModalState(() => error = 'Enter a goal title.');
+                return;
+              }
+              if (target == null || target <= 0) {
+                setModalState(() => error = 'Enter target > 0.');
+                return;
+              }
+              final model = SavingsGoalModel(
+                id: existing?.id ?? 'sav-${_uuid.v4()}',
+                title: title,
+                targetCents: target,
+                currentAllocatedCents: existing?.currentAllocatedCents ?? 0,
+                targetDate: targetDate,
+                linkedAccountId: linkedAccountId,
+              );
+              if (existing == null) {
+                await widget.controller.addSavingsGoal(model);
+              } else {
+                await widget.controller.updateSavingsGoal(model);
+              }
+              final err = widget.controller.state.errorMessage;
+              if (err != null) {
+                setModalState(() => error = err);
+                return;
+              }
+              didSave = true;
+              if (popContext.mounted) Navigator.of(popContext).pop();
+            }
+
+            submitFromGuard = submitGoal;
+
+            return SingleChildScrollView(
+              padding: EdgeInsets.fromLTRB(
+                metrics.screenMarginHorizontal,
+                metrics.spacingSm,
+                metrics.screenMarginHorizontal,
+                metrics.spacingLg,
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _buildSheetHeader(
+                    ctx,
+                    title: existing == null
+                        ? 'New Savings Goal'
+                        : 'Edit Savings Goal',
+                    onClose: () => Navigator.of(sheetCtx).maybePop(),
+                  ),
+                  if (error != null) ...[
+                    SizedBox(height: metrics.spacingSm),
+                    DaywellStatusBanner.finance(
+                      message: error!,
+                      tone: DaywellStatusTone.error,
+                    ),
+                  ],
+                  SizedBox(height: metrics.spacingCompact),
+                  DaywellGroupedSection(
+                    showSeparators: true,
+                    separatorIndent: metrics.spacingMd,
+                    cardPadding: EdgeInsets.zero,
+                    children: [
+                      DaywellTextField.finance(
+                        controller: titleCtrl,
+                        style: DaywellFinanceTextFieldStyle.borderless,
+                        label: 'Goal Name',
+                        hintText: 'e.g. Emergency Fund',
+                        isRequired: true,
+                      ),
+                      DaywellTextField.finance(
+                        controller: targetCtrl,
+                        style: DaywellFinanceTextFieldStyle.borderless,
+                        label: 'Target Amount (ETB)',
+                        isRequired: true,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                      ),
+                      DaywellDropdownField<String?>.finance(
+                        label: 'Backing Mode',
+                        value: vaults.any((v) => v.id == linkedAccountId)
+                            ? linkedAccountId
+                            : null,
+                        items: [
+                          const DropdownMenuItem<String?>(
+                            value: null,
+                            child: Text(
+                              'Virtual Reserve (Earmarked from Liquid Cash)',
+                            ),
+                          ),
+                          for (final v in vaults)
+                            DropdownMenuItem<String?>(
+                              value: v.id,
+                              child: Text('Vault Account: ${v.name}'),
+                            ),
+                        ],
+                        onChanged: (v) =>
+                            setModalState(() => linkedAccountId = v),
+                      ),
+                      DaywellDatePickerField.finance(
+                        label: 'Target Date',
+                        hintText: 'Optional',
+                        value: targetDate,
+                        showDualCalendar: true,
+                        useAmharic: false,
+                        allowClear: targetDate != null,
+                        onCleared: () =>
+                            setModalState(() => targetDate = null),
+                        onTap: () async {
+                          final picked =
+                              await FinanceUiFormatters.pickCalendarDate(
+                            ctx,
+                            initialDate:
+                                targetDate ?? CalendarDate.today().addDays(90),
+                          );
+                          if (picked != null) {
+                            setModalState(() => targetDate = picked);
+                          }
+                        },
+                      ),
+                    ],
+                  ),
+                  SizedBox(height: metrics.spacingMd),
+                  DaywellButton.finance(
+                    label: 'Save Goal',
+                    variant: DaywellFinanceButtonVariant.filled,
+                    size: DaywellFinanceButtonSize.large,
+                    fullWidth: true,
+                    onPressed: () => submitGoal(sheetCtx),
+                  ),
+                ],
+              ),
+            );
+          },
+        ),
       ),
     );
   }
@@ -2292,134 +2663,163 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
     var isWithdraw = false;
     String? sourceAccountId = liquid.isNotEmpty ? liquid.first.id : null;
     String? error;
+    var didSave = false;
+    Future<void> Function(BuildContext)? submitFromGuard;
 
-    Widget buildSheet(BuildContext sheetCtx) {
-      return StatefulBuilder(
-        builder: (ctx, setModalState) => Padding(
-          padding: EdgeInsets.only(
-            left: SharedDesignTokens.spacingMd,
-            right: SharedDesignTokens.spacingMd,
-            top: SharedDesignTokens.spacingMd,
-            bottom: MediaQuery.viewInsetsOf(ctx).bottom +
-                SharedDesignTokens.spacingMd,
-          ),
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  '${goal.isVaultLinked ? 'Transfer Vault' : 'Adjust Reserve'}: ${goal.title}',
-                  style: Theme.of(ctx).textTheme.titleLarge?.copyWith(
-                        fontWeight: FontWeight.bold,
-                      ),
-                ),
-                if (error != null) ...[
-                  const SizedBox(height: SharedDesignTokens.spacingSm),
-                  DaywellStatusBanner(
-                    message: error!,
-                    tone: DaywellStatusTone.error,
+    bool hasUnsaved() {
+      if (didSave) return false;
+      return amountCtrl.text.trim().isNotEmpty;
+    }
+
+    await showDaywellSheet<void>(
+      context: context,
+      useFinanceTheme: true,
+      detent: DaywellSheetDetent.fit,
+      handleKeyboardInsets: true,
+      hasUnsavedChanges: hasUnsaved,
+      onSaveUnsavedChanges: (sheetCtx) async {
+        await submitFromGuard?.call(sheetCtx);
+      },
+      unsavedChangesTitle: 'Discard Adjustment?',
+      unsavedChangesMessage: 'Apply this savings adjustment or discard it?',
+      unsavedChangesSaveLabel: 'Apply',
+      unsavedChangesDiscardLabel: 'Discard',
+      builder: (sheetCtx) => _RouteOwnedDisposables(
+        disposables: [amountCtrl],
+        child: StatefulBuilder(
+          builder: (ctx, setModalState) {
+            final metrics = ctx.daywellMetrics;
+
+            Future<void> submitAdjustment(BuildContext popContext) async {
+              final cents =
+                  FinanceUiFormatters.parseEtbToCents(amountCtrl.text);
+              if (cents == null || cents <= 0) {
+                setModalState(() => error = 'Enter amount > 0.');
+                return;
+              }
+              if (goal.isVaultLinked && sourceAccountId == null) {
+                setModalState(() => error = 'Select a liquid account.');
+                return;
+              }
+              await widget.controller.fundSavingsGoal(
+                goalId: goal.id,
+                deltaCents: isWithdraw ? -cents : cents,
+                sourceAccountId: sourceAccountId,
+              );
+              final err = widget.controller.state.errorMessage;
+              if (err != null) {
+                setModalState(() => error = err);
+                return;
+              }
+              didSave = true;
+              if (popContext.mounted) Navigator.of(popContext).pop();
+            }
+
+            submitFromGuard = submitAdjustment;
+
+            return SingleChildScrollView(
+              padding: EdgeInsets.fromLTRB(
+                metrics.screenMarginHorizontal,
+                metrics.spacingSm,
+                metrics.screenMarginHorizontal,
+                metrics.spacingLg,
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _buildSheetHeader(
+                    ctx,
+                    title: goal.isVaultLinked
+                        ? 'Transfer Vault: ${goal.title}'
+                        : 'Adjust Reserve: ${goal.title}',
+                    onClose: () => Navigator.of(sheetCtx).maybePop(),
                   ),
-                ],
-                const SizedBox(height: SharedDesignTokens.spacingSm),
-                Wrap(
-                  spacing: SharedDesignTokens.spacingSm,
-                  children: [
-                    ChoiceChip(
-                      label: const Text('Fund / Deposit'),
-                      selected: !isWithdraw,
-                      onSelected: (_) =>
-                          setModalState(() => isWithdraw = false),
-                    ),
-                    ChoiceChip(
-                      label: const Text('Withdraw / Release'),
-                      selected: isWithdraw,
-                      onSelected: (_) => setModalState(() => isWithdraw = true),
+                  if (error != null) ...[
+                    SizedBox(height: metrics.spacingSm),
+                    DaywellStatusBanner.finance(
+                      message: error!,
+                      tone: DaywellStatusTone.error,
                     ),
                   ],
-                ),
-                const SizedBox(height: SharedDesignTokens.spacingCompact),
-                if (goal.isVaultLinked) ...[
-                  if (liquid.isEmpty)
-                    const DaywellStatusBanner(
+                  SizedBox(height: metrics.spacingCompact),
+                  DaywellSegmentedControl<bool>.finance(
+                    semanticLabel: 'Savings adjustment direction',
+                    options: const [
+                      DaywellSegmentOption<bool>(
+                        value: false,
+                        label: 'Fund / Deposit',
+                      ),
+                      DaywellSegmentOption<bool>(
+                        value: true,
+                        label: 'Withdraw / Release',
+                      ),
+                    ],
+                    selectedValue: isWithdraw,
+                    onChanged: (v) => setModalState(() => isWithdraw = v),
+                  ),
+                  SizedBox(height: metrics.spacingCompact),
+                  if (goal.isVaultLinked && liquid.isEmpty) ...[
+                    const DaywellStatusBanner.finance(
                       message:
                           'No liquid account available for vault transfer.',
                       tone: DaywellStatusTone.warning,
-                    )
-                  else
-                    DaywellDropdownField<String>(
-                      label: isWithdraw
-                          ? 'Destination Liquid Account'
-                          : 'Source Liquid Account',
-                      value: sourceAccountId ?? liquid.first.id,
-                      items: [
-                        for (final a in liquid)
-                          DropdownMenuItem(value: a.id, child: Text(a.name)),
-                      ],
-                      onChanged: (v) =>
-                          setModalState(() => sourceAccountId = v),
                     ),
-                  const SizedBox(height: SharedDesignTokens.spacingCompact),
-                ],
-                DaywellTextField(
-                  controller: amountCtrl,
-                  label: 'Amount (ETB)',
-                  isRequired: true,
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
+                    SizedBox(height: metrics.spacingCompact),
+                  ],
+                  DaywellGroupedSection(
+                    showSeparators: true,
+                    separatorIndent: metrics.spacingMd,
+                    cardPadding: EdgeInsets.zero,
+                    children: [
+                      if (goal.isVaultLinked && liquid.isNotEmpty)
+                        DaywellDropdownField<String>.finance(
+                          label: isWithdraw
+                              ? 'Destination Liquid Account'
+                              : 'Source Liquid Account',
+                          value: sourceAccountId ?? liquid.first.id,
+                          items: [
+                            for (final a in liquid)
+                              DropdownMenuItem(
+                                value: a.id,
+                                child: Text(a.name),
+                              ),
+                          ],
+                          onChanged: (v) =>
+                              setModalState(() => sourceAccountId = v),
+                        ),
+                      DaywellTextField.finance(
+                        controller: amountCtrl,
+                        style: DaywellFinanceTextFieldStyle.borderless,
+                        label: 'Amount (ETB)',
+                        isRequired: true,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                      ),
+                    ],
                   ),
-                ),
-                const SizedBox(height: SharedDesignTokens.spacingMd),
-                DaywellButton(
-                  label: isWithdraw ? 'Withdraw' : 'Fund Goal',
-                  fullWidth: true,
-                  onPressed: () async {
-                    final cents = FinanceUiFormatters.parseEtbToCents(
-                      amountCtrl.text,
-                    );
-                    if (cents == null || cents <= 0) {
-                      setModalState(() => error = 'Enter amount > 0.');
-                      return;
-                    }
-                    if (goal.isVaultLinked && sourceAccountId == null) {
-                      setModalState(() => error = 'Select a liquid account.');
-                      return;
-                    }
-                    await widget.controller.fundSavingsGoal(
-                      goalId: goal.id,
-                      deltaCents: isWithdraw ? -cents : cents,
-                      sourceAccountId: sourceAccountId,
-                    );
-                    final err = widget.controller.state.errorMessage;
-                    if (err != null) {
-                      setModalState(() => error = err);
-                      return;
-                    }
-                    if (sheetCtx.mounted) Navigator.of(sheetCtx).pop();
-                  },
-                ),
-              ],
-            ),
-          ),
+                  SizedBox(height: metrics.spacingMd),
+                  DaywellButton.finance(
+                    label: isWithdraw ? 'Withdraw' : 'Fund Goal',
+                    variant: DaywellFinanceButtonVariant.filled,
+                    size: DaywellFinanceButtonSize.large,
+                    fullWidth: true,
+                    onPressed: () => submitAdjustment(sheetCtx),
+                  ),
+                ],
+              ),
+            );
+          },
         ),
-      );
-    }
-
-    await showFinanceModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      builder: (sheetCtx) => _RouteOwnedDisposables(
-        disposables: [amountCtrl],
-        child: buildSheet(sheetCtx),
       ),
     );
   }
 }
 
 /// Owns modal [ChangeNotifier] controllers for the full mounted lifetime of a
-/// dialog or bottom-sheet route, disposing each exactly once in [State.dispose]
-/// after the route's exit transition finishes and descendant fields unmount.
+/// bottom-sheet route, disposing each exactly once in [State.dispose] after the
+/// route's exit transition finishes and descendant fields unmount.
 class _RouteOwnedDisposables extends StatefulWidget {
   final List<ChangeNotifier> disposables;
   final Widget child;

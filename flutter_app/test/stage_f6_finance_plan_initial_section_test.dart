@@ -65,15 +65,28 @@ Widget _wrapPlan(Widget child) {
 }
 
 void _expectSelectedSection(WidgetTester tester, String expectedId) {
+  final control = tester.widget<DaywellSegmentedControl<String>>(
+    find.byType(DaywellSegmentedControl<String>),
+  );
+  expect(
+    control.selectedValue,
+    expectedId,
+    reason: 'Expected Plan segmented control selectedValue=$expectedId',
+  );
+
   for (final entry in _kChipLabels.entries) {
-    final chip = tester.widget<ChoiceChip>(
-      find.widgetWithText(ChoiceChip, entry.value),
+    final segmentFinder = find.byKey(
+      FinancePlanTab.sectionSegmentKey(entry.key),
     );
     expect(
-      chip.selected,
-      entry.key == expectedId,
-      reason:
-          'Expected chip "${entry.value}" selected=${entry.key == expectedId}',
+      segmentFinder,
+      findsOneWidget,
+      reason: 'Expected segment "${entry.value}" (${entry.key}) present',
+    );
+    expect(
+      find.descendant(of: segmentFinder, matching: find.text(entry.value)),
+      findsOneWidget,
+      reason: 'Expected segment label "${entry.value}"',
     );
   }
 
@@ -239,7 +252,9 @@ void main() {
         );
         _expectSelectedSection(tester, 'budgets');
 
-        await tester.tap(find.widgetWithText(ChoiceChip, 'Recurring'));
+        await tester.tap(
+          find.byKey(FinancePlanTab.sectionSegmentKey('recurring')),
+        );
         await tester.pump();
         _expectSelectedSection(tester, 'recurring');
 

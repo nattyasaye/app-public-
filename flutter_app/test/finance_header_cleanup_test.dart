@@ -306,7 +306,9 @@ void main() {
         // Transactions keeps its own + Record action on wide layout.
         await tester.tap(
           find.byKey(
-            FinanceWorkspaceNavPanel.itemKey(FinanceDestination.allTransactions),
+            FinanceWorkspaceNavPanel.itemKey(
+              FinanceDestination.allTransactions,
+            ),
           ),
         );
         await _settle(tester);

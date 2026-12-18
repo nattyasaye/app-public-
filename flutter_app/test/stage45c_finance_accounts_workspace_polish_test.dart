@@ -279,8 +279,9 @@ void main() {
         expect(standardExtents.cardHeight, greaterThanOrEqualTo(188.0));
 
         // Verify vertical section ordering across the assembled workspace.
-        final carouselY =
-            tester.getTopLeft(find.byKey(FinanceAccountCarousel.pageViewKey)).dy;
+        final carouselY = tester
+            .getTopLeft(find.byKey(FinanceAccountCarousel.pageViewKey))
+            .dy;
         final balancesY = tester.getTopLeft(find.text('Account Balances')).dy;
         final discrepancyY = tester
             .getTopLeft(find.text('1 account(s) differ from latest SMS'))
@@ -395,11 +396,17 @@ void main() {
 
         expect(find.byKey(DaywellSheetKeys.surfaceKey), findsOneWidget);
         expect(find.text('New Account'), findsOneWidget);
-        expect(find.byType(DaywellDropdownField<AccountSubType>), findsOneWidget);
+        expect(
+          find.byType(DaywellDropdownField<AccountSubType>),
+          findsOneWidget,
+        );
         expect(find.byType(DaywellDatePickerField), findsOneWidget);
 
         // Dirty account name -> Close triggers Save / Discard / Cancel guard.
-        await tester.enterText(find.byType(TextFormField).first, 'Awash Savings');
+        await tester.enterText(
+          find.byType(TextFormField).first,
+          'Awash Savings',
+        );
         await _settle(tester);
         await tester.tap(find.byTooltip('Close').last);
         await _settle(tester);
@@ -492,9 +499,21 @@ void main() {
           double textScale,
           ThemeMode themeMode,
         })>[
-          (size: const Size(320, 640), textScale: 2.0, themeMode: ThemeMode.light),
-          (size: const Size(320, 640), textScale: 1.0, themeMode: ThemeMode.dark),
-          (size: const Size(960, 800), textScale: 1.0, themeMode: ThemeMode.dark),
+          (
+            size: const Size(320, 640),
+            textScale: 2.0,
+            themeMode: ThemeMode.light,
+          ),
+          (
+            size: const Size(320, 640),
+            textScale: 1.0,
+            themeMode: ThemeMode.dark,
+          ),
+          (
+            size: const Size(960, 800),
+            textScale: 1.0,
+            themeMode: ThemeMode.dark,
+          ),
         ];
 
         for (final s in scenarios) {

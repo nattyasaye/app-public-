@@ -916,7 +916,9 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
                       height: 36.0,
                       decoration: BoxDecoration(
                         color: accentColor.withValues(alpha: 0.13),
-                        borderRadius: BorderRadius.circular(metrics.smallRadius),
+                        borderRadius: BorderRadius.circular(
+                          metrics.smallRadius,
+                        ),
                       ),
                       alignment: Alignment.center,
                       child: Icon(
@@ -1661,6 +1663,8 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
     final currencyBadgeLabel = existing == null
         ? 'ETB'
         : FinanceUiFormatters.currencyDisplayLabel(existing.currencyCode);
+    final currencySuffix =
+        isLegacyLockedCurrency ? currencyBadgeLabel : 'ETB';
 
     Widget buildSheet(BuildContext sheetCtx) {
       return StatefulBuilder(
@@ -1813,7 +1817,7 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
                       label: 'Account Name',
                       isRequired: true,
                     ),
-                    DaywellDropdownField.finance<AccountSubType>(
+                    DaywellDropdownField<AccountSubType>.finance(
                       style: DaywellFinanceDropdownStyle.borderless,
                       label: 'Account Kind',
                       value: subType,
@@ -1849,10 +1853,8 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
                       enabled: !isLegacyLockedCurrency,
                       readOnly: isLegacyLockedCurrency,
                       label: subType == AccountSubType.creditCard
-                          ? 'Starting Amount Owed '
-                              '(${isLegacyLockedCurrency ? currencyBadgeLabel : 'ETB'})'
-                          : 'Starting Balance '
-                              '(${isLegacyLockedCurrency ? currencyBadgeLabel : 'ETB'})',
+                          ? 'Starting Amount Owed ($currencySuffix)'
+                          : 'Starting Balance ($currencySuffix)',
                       keyboardType: const TextInputType.numberWithOptions(
                         decimal: true,
                       ),
