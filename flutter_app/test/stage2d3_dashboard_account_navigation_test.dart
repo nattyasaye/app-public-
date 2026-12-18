@@ -21,6 +21,7 @@ import 'package:personal_management_app/ui/screens/finance/finance_accounts_tab.
 import 'package:personal_management_app/ui/screens/finance/finance_transactions_tab.dart';
 import 'package:personal_management_app/ui/screens/finance/people_balances_workspace.dart';
 import 'package:personal_management_app/ui/screens/finance_view.dart';
+import 'package:personal_management_app/ui/widgets/finance/finance_account_carousel.dart';
 import 'package:personal_management_app/ui/shell/daywell_shell_routes.dart';
 import 'package:personal_management_app/ui/shell/daywell_theme_controller.dart';
 
@@ -547,7 +548,9 @@ void main() {
         expect(find.byType(FinanceAccountsTab), findsOneWidget);
 
         // Open Telebirr Wallet Account Detail sheet.
-        await tester.tap(find.text('Telebirr Wallet'));
+        await tester.tap(
+          find.byKey(FinanceAccountCarousel.cardKey('acc-telebirr')),
+        );
         await _settle(tester);
         expect(find.text('Recent Transactions'), findsOneWidget);
         expect(find.text('Account coffee split'), findsOneWidget);

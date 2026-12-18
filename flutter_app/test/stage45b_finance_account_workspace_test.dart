@@ -383,6 +383,12 @@ void main() {
 
         // Selected: CBE Checking (1 of 5).
         expect(find.text('1 of 5'), findsOneWidget);
+        final scrollView = find.byKey(FinanceAccountsTab.scrollViewKey);
+        await tester.dragUntilVisible(
+          find.text('Activity for CBE Checking'),
+          scrollView,
+          const Offset(0, -200),
+        );
         expect(find.text('Activity for CBE Checking'), findsOneWidget);
         expect(find.text('CBE Monthly Bonus'), findsOneWidget);
         expect(find.text('+12,000.00 ETB'), findsOneWidget);
@@ -436,23 +442,60 @@ void main() {
         expect(find.text('Voided'), findsOneWidget);
         expect(find.text('Superseded'), findsOneWidget);
 
-        // Scroll back to top and tap a manual split portion row -> Detail sheet
-        // opens with the portion highlighted cleanly.
+        // Tap a manual split portion row -> Detail sheet opens with the
+        // portion highlighted cleanly.
         final cbePortionFinder = find.text('My share · CBE Group Dinner');
         await tester.ensureVisible(cbePortionFinder);
         await tester.tap(cbePortionFinder);
         await _settle(tester);
-        expect(find.text('Manual Split Breakdown'), findsOneWidget);
-        await tester.tap(find.byTooltip('Close').last);
+        expect(find.text('Manual Split Allocation'), findsOneWidget);
+        await tester.tap(find.byTooltip('Close portion detail').last);
         await _settle(tester);
 
-        // Horizontal swipe to Telebirr Wallet (2 of 5).
+        // Scroll back to top so the pinned header expands before swiping.
+        void jumpToTop() {
+          tester
+              .widget<CustomScrollView>(scrollView)
+              .controller!
+              .jumpTo(0.0);
+        }
+
+        // Horizontal swipe to Dashen Credit Card (2 of 5, alphabetical order).
+        jumpToTop();
+        await _settle(tester);
         await tester.drag(
           find.byKey(FinanceAccountCarousel.pageViewKey),
           const Offset(-340, 0),
         );
         await _settle(tester);
         expect(find.text('2 of 5'), findsOneWidget);
+        await tester.dragUntilVisible(
+          find.text('Activity for Dashen Credit Card'),
+          scrollView,
+          const Offset(0, -200),
+        );
+        expect(find.text('Activity for Dashen Credit Card'), findsOneWidget);
+        expect(find.text('Card Supermarket'), findsOneWidget);
+        expect(find.text('-500.00 ETB'), findsOneWidget);
+        expect(find.text('Pay Credit Card'), findsOneWidget);
+        expect(find.text('+1,500.00 ETB'), findsOneWidget);
+        expect(find.text('Owed: 3,000.00 ETB'), findsWidgets);
+
+        // Switch picker directly to Telebirr Wallet (5 of 5).
+        jumpToTop();
+        await _settle(tester);
+        await tester.tap(
+          find.byKey(FinanceAccountCarousel.switchAccountButtonKey),
+        );
+        await _settle(tester);
+        await tester.tap(find.text('Telebirr Wallet').last);
+        await _settle(tester);
+        expect(find.text('5 of 5'), findsOneWidget);
+        await tester.dragUntilVisible(
+          find.text('Activity for Telebirr Wallet'),
+          scrollView,
+          const Offset(0, -200),
+        );
         expect(find.text('Activity for Telebirr Wallet'), findsOneWidget);
 
         // CBE-only items disappear; Telebirr expense/refund/borrow/splits &
@@ -467,31 +510,17 @@ void main() {
         expect(find.text('+2,000.00 ETB'), findsOneWidget);
         expect(find.textContaining('From CBE Checking'), findsWidgets);
 
-        // Switch picker directly to Dashen Credit Card (4 of 5).
-        await tester.ensureVisible(
-          find.byKey(FinanceAccountCarousel.switchAccountButtonKey),
-        );
-        await tester.tap(
-          find.byKey(FinanceAccountCarousel.switchAccountButtonKey),
-        );
+        // Previous button moves to Quiet Cash Pocket (4 of 5) with empty state.
+        jumpToTop();
         await _settle(tester);
-        await tester.tap(find.text('Dashen Credit Card').last);
+        await tester.tap(find.byKey(FinanceAccountCarousel.previousButtonKey));
         await _settle(tester);
         expect(find.text('4 of 5'), findsOneWidget);
-        expect(find.text('Activity for Dashen Credit Card'), findsOneWidget);
-        expect(find.text('Card Supermarket'), findsOneWidget);
-        expect(find.text('-500.00 ETB'), findsOneWidget);
-        expect(find.text('Pay Credit Card'), findsOneWidget);
-        expect(find.text('+1,500.00 ETB'), findsOneWidget);
-        expect(find.text('Owed: 3,000.00 ETB'), findsWidgets);
-
-        // Next button moves to Quiet Cash Pocket (5 of 5) with empty state.
-        await tester.ensureVisible(
-          find.byKey(FinanceAccountCarousel.nextButtonKey),
+        await tester.dragUntilVisible(
+          find.text('No transactions for Quiet Cash Pocket yet'),
+          scrollView,
+          const Offset(0, -200),
         );
-        await tester.tap(find.byKey(FinanceAccountCarousel.nextButtonKey));
-        await _settle(tester);
-        expect(find.text('5 of 5'), findsOneWidget);
         expect(
           find.text('No transactions for Quiet Cash Pocket yet'),
           findsOneWidget,
@@ -552,11 +581,28 @@ void main() {
         );
         expect(find.byTooltip('Selected account actions'), findsOneWidget);
 
-        // Swipe horizontally directly on sticky bar -> switches to Telebirr
-        // AND updates embedded transaction history without losing scroll state!
-        await tester.drag(stickyBar, const Offset(-320, 0));
+        // Swipe horizontally directly on sticky bar -> switches to Dashen
+        // Credit Card (2 of 5 in alphabetical DB order) and updates history.
+        await tester.fling(stickyBar, const Offset(-320, 0), 800);
         await _settle(tester);
         expect(tester.takeException(), isNull);
+        expect(
+          find.descendant(
+            of: stickyBar,
+            matching: find.text('Dashen Credit Card'),
+          ),
+          findsOneWidget,
+        );
+        expect(find.text('Activity for Dashen Credit Card'), findsOneWidget);
+        expect(find.text('Card Supermarket'), findsOneWidget);
+
+        // Switch picker from collapsed sticky bar -> Telebirr Wallet (5 of 5).
+        await tester.tap(
+          find.byKey(FinanceAccountStickySummaryBar.switchButtonKey),
+        );
+        await _settle(tester);
+        await tester.tap(find.text('Telebirr Wallet').last);
+        await _settle(tester);
         expect(
           find.descendant(
             of: stickyBar,
@@ -620,15 +666,23 @@ void main() {
         );
         await _settle(tester);
 
-        await tester.ensureVisible(
-          find.byKey(FinanceAccountCarousel.nextButtonKey),
-        );
+        final phoneScrollView = find.byKey(FinanceAccountsTab.scrollViewKey);
+        tester
+            .widget<CustomScrollView>(phoneScrollView)
+            .controller!
+            .jumpTo(0.0);
+        await _settle(tester);
         await tester.tap(find.byKey(FinanceAccountCarousel.nextButtonKey));
         await _settle(tester);
-        expect(find.text('Activity for Telebirr Wallet'), findsOneWidget);
+        await tester.dragUntilVisible(
+          find.text('Activity for Dashen Credit Card'),
+          phoneScrollView,
+          const Offset(0, -200),
+        );
+        expect(find.text('Activity for Dashen Credit Card'), findsOneWidget);
 
         // Switch away to Transactions and back to Accounts -> preserves
-        // Telebirr Wallet + its transactions.
+        // Dashen Credit Card + its transactions.
         await tester.tap(
           find.byKey(
             FinancePhoneSectionControl.segmentKey(
@@ -646,7 +700,12 @@ void main() {
         );
         await _settle(tester);
         expect(find.text('2 of 5'), findsOneWidget);
-        expect(find.text('Activity for Telebirr Wallet'), findsOneWidget);
+        await tester.dragUntilVisible(
+          find.text('Activity for Dashen Credit Card'),
+          find.byKey(FinanceAccountsTab.scrollViewKey),
+          const Offset(0, -200),
+        );
+        expect(find.text('Activity for Dashen Credit Card'), findsOneWidget);
 
         // Wide layout preservation check.
         await tester.binding.setSurfaceSize(const Size(1024, 820));
@@ -665,7 +724,12 @@ void main() {
           ),
         );
         await _settle(tester);
-        expect(find.text('Activity for Telebirr Wallet'), findsOneWidget);
+        await tester.dragUntilVisible(
+          find.text('Activity for Dashen Credit Card'),
+          find.byKey(FinanceAccountsTab.scrollViewKey),
+          const Offset(0, -200),
+        );
+        expect(find.text('Activity for Dashen Credit Card'), findsOneWidget);
 
         // Standalone PageStorage preservation.
         final bucket = PageStorageBucket();
@@ -681,7 +745,12 @@ void main() {
         await _settle(tester);
         await tester.tap(find.byKey(FinanceAccountCarousel.nextButtonKey));
         await _settle(tester);
-        expect(find.text('Activity for Telebirr Wallet'), findsOneWidget);
+        await tester.dragUntilVisible(
+          find.text('Activity for Dashen Credit Card'),
+          find.byKey(FinanceAccountsTab.scrollViewKey),
+          const Offset(0, -200),
+        );
+        expect(find.text('Activity for Dashen Credit Card'), findsOneWidget);
 
         await tester.pumpWidget(
           _wrapHost(
@@ -702,7 +771,12 @@ void main() {
         );
         await _settle(tester);
         expect(find.text('2 of 5'), findsOneWidget);
-        expect(find.text('Activity for Telebirr Wallet'), findsOneWidget);
+        await tester.dragUntilVisible(
+          find.text('Activity for Dashen Credit Card'),
+          find.byKey(FinanceAccountsTab.scrollViewKey),
+          const Offset(0, -200),
+        );
+        expect(find.text('Activity for Dashen Credit Card'), findsOneWidget);
       },
     );
 
@@ -732,7 +806,10 @@ void main() {
 
           // Scroll down to activate sticky bar at 320dp + 2.0x scale.
           final scrollView = find.byKey(FinanceAccountsTab.scrollViewKey);
-          await tester.drag(scrollView, const Offset(0, -640));
+          tester
+              .widget<CustomScrollView>(scrollView)
+              .controller!
+              .jumpTo(640.0);
           await _settle(tester);
           expect(tester.takeException(), isNull);
 

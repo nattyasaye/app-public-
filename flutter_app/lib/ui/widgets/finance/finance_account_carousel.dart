@@ -62,7 +62,7 @@ FinanceAccountHeaderExtents computeFinanceAccountHeaderExtents({
   final metrics = context.daywellMetrics;
   final textScale = MediaQuery.textScalerOf(context).scale(1.0);
   final bool hasMultiple = itemCount > 1;
-  final bool compactSticky = availableWidth < 360.0 || textScale >= 1.45;
+  final bool compactSticky = availableWidth < 560.0 || textScale >= 1.45;
   final double scaledCollapsedExtra =
       (textScale - 1.0).clamp(0.0, 1.5) * (compactSticky ? 46.0 : 28.0);
   final double minExtent =
@@ -908,7 +908,7 @@ class FinanceAccountStickySummaryBar extends StatelessWidget {
               builder: (BuildContext context, BoxConstraints constraints) {
                 final textScale = MediaQuery.textScalerOf(context).scale(1.0);
                 final bool compactStacked =
-                    constraints.maxWidth < 360.0 || textScale >= 1.45;
+                    constraints.maxWidth < 528.0 || textScale >= 1.45;
                 if (compactStacked) {
                   return Column(
                     mainAxisSize: MainAxisSize.min,

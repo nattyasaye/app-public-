@@ -837,9 +837,13 @@ void main() {
         await _settle(tester);
 
         // Select Emergency Vault (3 of 4).
-        await tester.ensureVisible(
-          find.byKey(FinanceAccountCarousel.nextButtonKey),
-        );
+        tester
+            .widget<CustomScrollView>(
+              find.byKey(FinanceAccountsTab.scrollViewKey),
+            )
+            .controller!
+            .jumpTo(0.0);
+        await _settle(tester);
         await tester.tap(find.byKey(FinanceAccountCarousel.nextButtonKey));
         await _settle(tester);
         await tester.tap(find.byKey(FinanceAccountCarousel.nextButtonKey));
@@ -860,9 +864,13 @@ void main() {
           findsOneWidget,
         );
 
-        await tester.ensureVisible(
-          find.byKey(FinanceAccountCarousel.nextButtonKey),
-        );
+        tester
+            .widget<CustomScrollView>(
+              find.byKey(FinanceAccountsTab.scrollViewKey),
+            )
+            .controller!
+            .jumpTo(0.0);
+        await _settle(tester);
         await tester.tap(find.byKey(FinanceAccountCarousel.nextButtonKey));
         await _settle(tester);
         expect(find.text('4 of 4'), findsOneWidget);
@@ -899,6 +907,13 @@ void main() {
           findsOneWidget,
         );
 
+        tester
+            .widget<CustomScrollView>(
+              find.byKey(FinanceAccountsTab.scrollViewKey),
+            )
+            .controller!
+            .jumpTo(0.0);
+        await _settle(tester);
         await tester.tap(find.byKey(FinanceAccountCarousel.previousButtonKey));
         await _settle(tester);
         expect(find.text('2 of 4'), findsOneWidget);

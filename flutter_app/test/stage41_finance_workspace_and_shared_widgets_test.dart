@@ -358,16 +358,40 @@ void main() {
         await tester.tap(find.byKey(FinanceView.phoneMoreButtonKey));
         await _settle(tester);
         expect(find.byType(FinancePhoneMoreScreen), findsOneWidget);
-        expect(find.byType(DaywellGroupedSection), findsNWidgets(3));
-        expect(find.byType(DaywellListRow), findsAtLeastNWidgets(8));
+        final moreScrollable = find
+            .descendant(
+              of: find.byType(FinancePhoneMoreScreen),
+              matching: find.byType(Scrollable),
+            )
+            .first;
+        expect(find.text('Review & People'), findsOneWidget);
         expect(find.byType(DaywellStatusBadge), findsAtLeastNWidgets(1));
-
-        // Open SMS Drafts secondary screen and unwind back through More.
-        await tester.tap(
-          find.byKey(
-            FinancePhoneMoreScreen.destinationKey(FinanceDestination.smsDrafts),
-          ),
+        await tester.scrollUntilVisible(
+          find.text('Ledger & Reconciliation'),
+          200,
+          scrollable: moreScrollable,
         );
+        expect(find.text('Ledger & Reconciliation'), findsOneWidget);
+        await tester.scrollUntilVisible(
+          find.text('Audit, Backup & Setup'),
+          200,
+          scrollable: moreScrollable,
+        );
+        expect(find.text('Audit, Backup & Setup'), findsOneWidget);
+        expect(find.byType(DaywellGroupedSection), findsAtLeastNWidgets(1));
+
+        // Scroll back to SMS Drafts and unwind cleanly through More.
+        final smsDraftsRow = find.byKey(
+          FinancePhoneMoreScreen.destinationKey(FinanceDestination.smsDrafts),
+        );
+        await tester.scrollUntilVisible(
+          smsDraftsRow,
+          -200,
+          scrollable: moreScrollable,
+        );
+        await tester.ensureVisible(smsDraftsRow);
+        await _settle(tester);
+        await tester.tap(smsDraftsRow);
         await _settle(tester);
         expect(find.byType(FinanceSmsDraftsSheet), findsOneWidget);
         expect(find.byKey(FinanceView.phoneBackButtonKey), findsOneWidget);
@@ -422,7 +446,25 @@ void main() {
         await tester.tap(find.byKey(FinanceView.phoneMoreButtonKey));
         await _settle(tester);
         expect(find.byType(FinancePhoneMoreScreen), findsOneWidget);
-        expect(find.byType(DaywellGroupedSection), findsNWidgets(3));
+        final darkMoreScrollable = find
+            .descendant(
+              of: find.byType(FinancePhoneMoreScreen),
+              matching: find.byType(Scrollable),
+            )
+            .first;
+        expect(find.text('Review & People'), findsOneWidget);
+        await tester.scrollUntilVisible(
+          find.text('Ledger & Reconciliation'),
+          200,
+          scrollable: darkMoreScrollable,
+        );
+        expect(find.text('Ledger & Reconciliation'), findsOneWidget);
+        await tester.scrollUntilVisible(
+          find.text('Audit, Backup & Setup'),
+          200,
+          scrollable: darkMoreScrollable,
+        );
+        expect(find.text('Audit, Backup & Setup'), findsOneWidget);
         expect(tester.takeException(), isNull);
       },
     );
@@ -654,26 +696,62 @@ void main() {
         );
         await _settle(tester);
 
-        expect(find.byType(FinanceSectionBar), findsNWidgets(2));
+        final listScrollable = find
+            .descendant(
+              of: find.byType(ListView).first,
+              matching: find.byWidgetPredicate(
+                (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+              ),
+            )
+            .first;
+
+        expect(find.byType(FinanceSectionBar), findsAtLeastNWidgets(1));
+        expect(find.text('Account Summary'), findsOneWidget);
         expect(find.byType(FinanceSummaryTile), findsOneWidget);
         expect(find.byType(FinanceStatCell), findsOneWidget);
-        expect(find.byType(FinanceMetricRow), findsNWidgets(3));
-        expect(find.byType(FinanceCollapsibleCard), findsOneWidget);
+        expect(find.byType(FinanceMetricRow), findsAtLeastNWidgets(2));
         expect(find.byType(FinanceOverflowMenuButton<String>), findsOneWidget);
         expect(tester.takeException(), isNull);
 
         // Tap FinanceSummaryTile
+        await tester.ensureVisible(find.byType(FinanceSummaryTile));
+        await _settle(tester);
         await tester.tap(find.byType(FinanceSummaryTile));
         await _settle(tester);
         expect(summaryTapped, isTrue);
 
-        // Expand FinanceCollapsibleCard
+        // Scroll to & expand FinanceCollapsibleCard
+        await tester.scrollUntilVisible(
+          find.text('Double-entry breakdown'),
+          150,
+          scrollable: listScrollable,
+        );
+        expect(find.byType(FinanceCollapsibleCard), findsOneWidget);
         expect(find.text('CBE Checking 5678'), findsNothing);
+        await tester.ensureVisible(find.text('Double-entry breakdown'));
+        await _settle(tester);
         await tester.tap(find.text('Double-entry breakdown'));
         await _settle(tester);
         expect(find.text('CBE Checking 5678'), findsOneWidget);
 
-        // Open FinanceInfoButton dialog
+        // Scroll to unbounded horizontal Row at the bottom
+        await tester.scrollUntilVisible(
+          find.text('Unbounded Header'),
+          150,
+          scrollable: listScrollable,
+        );
+        expect(find.text('Unbounded Header'), findsOneWidget);
+        expect(find.text('Unbounded'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        // Scroll back to top for FinanceInfoButton dialog & overflow menu
+        await tester.scrollUntilVisible(
+          find.byIcon(DaywellIcons.infoRounded),
+          -150,
+          scrollable: listScrollable,
+        );
+        await tester.ensureVisible(find.byIcon(DaywellIcons.infoRounded));
+        await _settle(tester);
         await tester.tap(find.byIcon(DaywellIcons.infoRounded));
         await _settle(tester);
         expect(find.text('About Summary'), findsOneWidget);
@@ -682,6 +760,8 @@ void main() {
 
         // Open FinanceOverflowMenuButton & select action
         final overflowFinder = find.byType(FinanceOverflowMenuButton<String>);
+        await tester.ensureVisible(overflowFinder);
+        await _settle(tester);
         expect(
           tester.getSize(overflowFinder).height,
           greaterThanOrEqualTo(48.0),

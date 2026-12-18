@@ -287,7 +287,13 @@ void main() {
         expect(find.textContaining('Artisan Coffee'), findsOneWidget);
 
         // Search filters transactions via DaywellSearchField.finance.
-        await tester.enterText(find.byType(TextFormField), 'Monthly Salary');
+        await tester.enterText(
+          find.descendant(
+            of: find.byType(DaywellSearchField),
+            matching: find.byType(TextField),
+          ),
+          'Monthly Salary',
+        );
         await _settle(tester);
         expect(find.text('Monthly Salary'), findsOneWidget);
         expect(find.text('Weekly Groceries'), findsNothing);
@@ -552,6 +558,15 @@ void main() {
         await tester.enterText(find.byType(TextFormField), '250.00');
         await _settle(tester);
         await tester.tap(find.text('Record Expense Refund'));
+        for (var i = 0; i < 80; i++) {
+          await tester.pump(const Duration(milliseconds: 50));
+          if (find.byKey(DaywellSheetKeys.surfaceKey).evaluate().isEmpty) {
+            break;
+          }
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 25)),
+          );
+        }
         await _settle(tester);
         expect(find.text('Record Expense Refund'), findsNothing);
 
@@ -611,6 +626,17 @@ void main() {
         );
         await _settle(tester);
         await tester.tap(find.widgetWithText(DaywellButton, 'Void'));
+        for (var i = 0; i < 80; i++) {
+          await tester.pump(const Duration(milliseconds: 50));
+          final candidate = fixture.controller.state.journalEntries
+              .firstWhere((e) => e.id == salaryId);
+          if (candidate.isVoided) {
+            break;
+          }
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 25)),
+          );
+        }
         await _settle(tester);
         final updatedSalary = fixture.controller.state.journalEntries
             .firstWhere((e) => e.id == salaryId);
@@ -637,6 +663,7 @@ void main() {
           await tester.pumpWidget(
             _wrapHost(
               FinanceTransactionsTab(
+                key: ValueKey<ThemeMode>(mode),
                 controller: fixture.controller,
                 onOpenSmsDrafts: () {},
                 onOpenPeopleBalances: ({partyId, debtId}) {},
@@ -659,7 +686,7 @@ void main() {
               )
               .first;
           await tester.scrollUntilVisible(
-            find.text('Weekly Groceries').first,
+            find.text('Weekly Groceries'),
             150,
             scrollable: txListScrollable,
           );
