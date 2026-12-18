@@ -441,18 +441,18 @@ void main() {
       await settle(tester);
       expect(find.byType(FinanceView), findsOneWidget);
       expect(find.byType(FinanceSetupWizard), findsOneWidget);
-      expect(find.text('Step 1 of 3'), findsOneWidget);
+      expect(find.text('Step 1 of 4'), findsOneWidget);
 
       // Advance wizard Step 1 -> Step 2, then press system back -> returns to Step 1
-      await tester.ensureVisible(find.text('Continue'));
+      await tester.ensureVisible(find.text('Add an Account'));
       await settle(tester);
-      await tester.tap(find.text('Continue'));
+      await tester.tap(find.text('Add an Account'));
       await settle(tester);
-      expect(find.text('Step 2 of 3'), findsOneWidget);
+      expect(find.text('Step 2 of 4'), findsOneWidget);
 
       await tester.binding.handlePopRoute();
       await settle(tester);
-      expect(find.text('Step 1 of 3'), findsOneWidget);
+      expect(find.text('Step 1 of 4'), findsOneWidget);
       expect(shell.currentTab, DaywellTabId.finance);
 
       // Complete wizard to unlock internal tabs Overview / Transactions / Plan / Reports

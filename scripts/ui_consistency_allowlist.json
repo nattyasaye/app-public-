@@ -21,7 +21,9 @@
       }
     },
     "iosMigrated": [
+      "flutter_app/lib/ui/screens/finance/finance_composer_sheet.dart",
       "flutter_app/lib/ui/screens/finance/finance_overview_tab.dart",
+      "flutter_app/lib/ui/screens/finance/finance_setup_wizard.dart",
       "flutter_app/lib/ui/screens/finance/finance_transactions_tab.dart",
       "flutter_app/lib/ui/screens/finance_view.dart",
       "flutter_app/lib/ui/widgets/finance/finance_phone_navigation.dart",

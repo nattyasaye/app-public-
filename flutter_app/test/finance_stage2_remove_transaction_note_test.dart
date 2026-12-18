@@ -117,7 +117,12 @@ void main() {
           'Lend',
           'Borrow',
         ]) {
-          await tester.tap(find.widgetWithText(ChoiceChip, modeLabel));
+          await tester.tap(
+            find.descendant(
+              of: find.byType(DaywellSegmentedControl<FinanceComposerMode>),
+              matching: find.text(modeLabel),
+            ),
+          );
           await tester.pumpAndSettle();
           expect(
             find.widgetWithText(DaywellTextField, 'Description'),

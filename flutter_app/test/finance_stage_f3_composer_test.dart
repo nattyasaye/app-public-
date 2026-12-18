@@ -591,7 +591,12 @@ void main() {
         await tester.tap(find.text('Open Composer'));
         await settle();
 
-        // All 6 mode chips are present.
+        Finder modeSegment(String label) => find.descendant(
+              of: find.byType(DaywellSegmentedControl<FinanceComposerMode>),
+              matching: find.text(label),
+            );
+
+        // All 6 mode segments are present.
         for (final label in const [
           'Expense',
           'Income',
@@ -600,7 +605,7 @@ void main() {
           'Lend',
           'Borrow',
         ]) {
-          expect(find.widgetWithText(ChoiceChip, label), findsOneWidget);
+          expect(modeSegment(label), findsOneWidget);
         }
 
         // Synced Cash Movement Date by default, expandable on tap.
@@ -626,8 +631,8 @@ void main() {
         expect(find.textContaining('Emergency Vault'), findsNothing);
 
         // Switch to Transfer -> Vault is available and Fee Category appears ONLY when fee > 0.
-        await tester.ensureVisible(find.widgetWithText(ChoiceChip, 'Transfer'));
-        await tester.tap(find.widgetWithText(ChoiceChip, 'Transfer'));
+        await tester.ensureVisible(modeSegment('Transfer'));
+        await tester.tap(modeSegment('Transfer'));
         await settle();
         expect(find.text('Fee Category'), findsNothing);
 
@@ -639,8 +644,8 @@ void main() {
         expect(find.text('Financial Fees'), findsOneWidget);
 
         // Switch to Lend and verify Vault & Fee Category are hidden.
-        await tester.ensureVisible(find.widgetWithText(ChoiceChip, 'Lend'));
-        await tester.tap(find.widgetWithText(ChoiceChip, 'Lend'));
+        await tester.ensureVisible(modeSegment('Lend'));
+        await tester.tap(modeSegment('Lend'));
         await settle();
         expect(find.text('Source Account'), findsOneWidget);
         expect(find.text('Fee Category'), findsNothing);

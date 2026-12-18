@@ -470,7 +470,12 @@ void main() {
         expect(feeTextField.controller?.text, '0');
 
         // Switch to Income -> fee field must be hidden
-        await tester.tap(find.widgetWithText(ChoiceChip, 'Income'));
+        await tester.tap(
+          find.descendant(
+            of: find.byType(DaywellSegmentedControl<FinanceComposerMode>),
+            matching: find.text('Income'),
+          ),
+        );
         await tester.pumpAndSettle();
         expect(
           find.widgetWithText(
