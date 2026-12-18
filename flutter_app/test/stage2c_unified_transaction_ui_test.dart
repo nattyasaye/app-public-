@@ -241,10 +241,16 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.textContaining('Entry ID:'), findsOneWidget);
 
-        // Close expense sheet.
-        await tester.ensureVisible(find.byTooltip('Close'));
+        // Close expense sheet (scroll back up since Close is in the ListView header).
+        final closeBtn = find.byTooltip('Close');
+        await tester.scrollUntilVisible(
+          closeBtn,
+          -150,
+          scrollable: detailSheetScrollable(),
+        );
+        await tester.ensureVisible(closeBtn);
         await tester.pumpAndSettle();
-        await tester.tap(find.byTooltip('Close'));
+        await tester.tap(closeBtn);
         await tester.pumpAndSettle();
 
         // Open Lent to Sara detail sheet -> verify debt metadata + People &
@@ -375,8 +381,13 @@ void main() {
           find.textContaining('Your transaction number is TB26100SPLIT.'),
           findsNothing,
         );
-        await tester.ensureVisible(find.text('Original SMS message'));
-        await tester.tap(find.text('Original SMS message'));
+        final rawSmsToggle = find.text('Original SMS message');
+        await Scrollable.ensureVisible(
+          tester.element(rawSmsToggle),
+          alignment: 0.5,
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(rawSmsToggle);
         await tester.pumpAndSettle();
         expect(
           find.textContaining('Your transaction number is TB26100SPLIT.'),
