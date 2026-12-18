@@ -159,7 +159,9 @@ class DaywellButton extends StatelessWidget {
         fullWidth ? SizedBox(width: double.infinity, child: button) : button;
 
     if (tooltip != null && tooltip!.isNotEmpty) {
-      result = Tooltip(message: tooltip!, child: result);
+      result = MergeSemantics(
+        child: Tooltip(message: tooltip!, child: result),
+      );
     }
 
     return result;
