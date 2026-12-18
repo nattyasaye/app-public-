@@ -268,8 +268,7 @@ class DaywellButton extends StatelessWidget {
         : enabledBackground;
     final Color foregroundColor =
         isVisuallyDisabled ? semantic.labelQuaternary : enabledForeground;
-    final BorderSide side =
-        isVisuallyDisabled ? BorderSide.none : enabledSide;
+    final BorderSide side = isVisuallyDisabled ? BorderSide.none : enabledSide;
 
     final TextStyle resolvedTextStyle = baseTextStyle.copyWith(
       inherit: false,

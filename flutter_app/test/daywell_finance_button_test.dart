@@ -288,13 +288,11 @@ void main() {
             ),
           );
           expect(
-            enabledFalseWidget.style?.backgroundColor
-                ?.resolve(<WidgetState>{}),
+            enabledFalseWidget.style?.backgroundColor?.resolve(<WidgetState>{}),
             lightSemantic.fillTertiary,
           );
           expect(
-            enabledFalseWidget.style?.foregroundColor
-                ?.resolve(<WidgetState>{}),
+            enabledFalseWidget.style?.foregroundColor?.resolve(<WidgetState>{}),
             lightSemantic.labelQuaternary,
           );
 
