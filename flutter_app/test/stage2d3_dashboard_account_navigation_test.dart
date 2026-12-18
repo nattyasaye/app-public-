@@ -552,14 +552,23 @@ void main() {
           find.byKey(FinanceAccountCarousel.cardKey('acc-telebirr')),
         );
         await _settle(tester);
+        final accountSheet = find.byType(BottomSheet).last;
         expect(find.text('Recent Transactions'), findsOneWidget);
-        expect(find.text('Account coffee split'), findsOneWidget);
-        expect(find.text('Account friend coffee'), findsOneWidget);
+        final coffeeRow = find.descendant(
+          of: accountSheet,
+          matching: find.text('Account coffee split'),
+        );
+        final friendRow = find.descendant(
+          of: accountSheet,
+          matching: find.text('Account friend coffee'),
+        );
+        expect(coffeeRow, findsOneWidget);
+        expect(friendRow, findsOneWidget);
 
         // Tap Account coffee split -> opens FinanceTransactionDetailSheet over Account Detail.
-        await tester.ensureVisible(find.text('Account coffee split'));
+        await tester.ensureVisible(coffeeRow);
         await _settle(tester);
-        await tester.tap(find.text('Account coffee split'));
+        await tester.tap(coffeeRow);
         await _settle(tester);
         expect(find.text('Transaction information'), findsOneWidget);
         expect(
@@ -582,18 +591,33 @@ void main() {
         expect(find.text('Recent Transactions'), findsOneWidget);
 
         // Tap Account friend coffee -> verify Open in People & Balances dismisses Account Detail and switches to People & Balances.
-        await tester.ensureVisible(find.text('Account friend coffee'));
+        await tester.ensureVisible(friendRow);
         await _settle(tester);
-        await tester.tap(find.text('Account friend coffee'));
+        await tester.tap(friendRow);
         await _settle(tester);
-        await tester.scrollUntilVisible(
-          find.text('Open in People & Balances'),
-          150,
-          scrollable: find.byType(Scrollable).last,
+        final detailScrollable = find
+            .descendant(
+              of: find.byType(BottomSheet).last,
+              matching: find.byWidgetPredicate(
+                (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+              ),
+            )
+            .first;
+        final openPbBtn = find.descendant(
+          of: find.byType(BottomSheet).last,
+          matching: find.text('Open in People & Balances'),
         );
-        await tester.ensureVisible(find.text('Open in People & Balances'));
+        await tester.scrollUntilVisible(
+          openPbBtn,
+          150,
+          scrollable: detailScrollable,
+        );
+        await Scrollable.ensureVisible(
+          tester.element(openPbBtn),
+          alignment: 0.5,
+        );
         await _settle(tester);
-        await tester.tap(find.text('Open in People & Balances'));
+        await tester.tap(openPbBtn);
         await _settle(tester);
         expect(find.text('Recent Transactions'), findsNothing);
         expect(find.byType(PeopleBalancesWorkspace), findsOneWidget);

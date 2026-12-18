@@ -411,18 +411,24 @@ void main() {
           -150,
           scrollable: sheetScrollable,
         );
-        await tester.ensureVisible(siblingTile);
+        await Scrollable.ensureVisible(
+          tester.element(siblingTile),
+          alignment: 0.5,
+        );
         await tester.pumpAndSettle();
         await tester.tap(siblingTile);
         await tester.pumpAndSettle();
 
-        expect(
-          find.descendant(
-            of: find.byType(BottomSheet).last,
-            matching: find.text('SMS Split Expense'),
-          ),
-          findsOneWidget,
+        final updatedHeaderBadge = find.descendant(
+          of: find.byType(BottomSheet).last,
+          matching: find.text('SMS Split Expense'),
         );
+        await tester.scrollUntilVisible(
+          updatedHeaderBadge,
+          -150,
+          scrollable: sheetScrollable,
+        );
+        expect(updatedHeaderBadge, findsOneWidget);
         expect(find.text('-121.00 ETB'), findsWidgets);
         expect(find.text('1.00 ETB (Financial Fees)'), findsOneWidget);
       },

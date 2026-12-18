@@ -252,6 +252,7 @@ class _FinanceAccountCarouselState extends State<FinanceAccountCarousel> {
   final List<PageController> _retiredControllers = <PageController>[];
   double _currentViewportFraction = 1.0;
   int? _programmaticTargetPage;
+  int _programmaticRequestId = 0;
   int? _pendingSyncTargetPage;
   bool _maintenanceScheduled = false;
 
@@ -373,17 +374,22 @@ class _FinanceAccountCarouselState extends State<FinanceAccountCarousel> {
     final controller = _pageController;
     if (controller != null && controller.hasClients) {
       final currentPage = controller.page?.round();
-      if (currentPage != null && currentPage != nextIndex) {
+      if (currentPage != null &&
+          currentPage != nextIndex &&
+          _programmaticTargetPage != nextIndex) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           final active = _pageController;
           if (!mounted || active == null || !active.hasClients) return;
           final desired = _resolvedIndex;
           final livePage = active.page?.round();
-          if (livePage == desired) return;
+          if (livePage == desired || _programmaticTargetPage == desired) return;
+          final requestId = ++_programmaticRequestId;
           _programmaticTargetPage = desired;
           if (MediaQuery.disableAnimationsOf(context)) {
             active.jumpToPage(desired);
-            _programmaticTargetPage = null;
+            if (_programmaticRequestId == requestId) {
+              _programmaticTargetPage = null;
+            }
           } else {
             unawaited(
               active
@@ -393,7 +399,7 @@ class _FinanceAccountCarouselState extends State<FinanceAccountCarousel> {
                 curve: Curves.easeOutCubic,
               )
                   .whenComplete(() {
-                if (mounted && _programmaticTargetPage == desired) {
+                if (mounted && _programmaticRequestId == requestId) {
                   _programmaticTargetPage = null;
                 }
               }),
@@ -414,10 +420,13 @@ class _FinanceAccountCarouselState extends State<FinanceAccountCarousel> {
     if (controller != null && controller.hasClients) {
       final currentPage = controller.page?.round();
       if (currentPage != index) {
+        final requestId = ++_programmaticRequestId;
         _programmaticTargetPage = index;
         if (MediaQuery.disableAnimationsOf(context)) {
           controller.jumpToPage(index);
-          _programmaticTargetPage = null;
+          if (_programmaticRequestId == requestId) {
+            _programmaticTargetPage = null;
+          }
         } else {
           unawaited(
             controller
@@ -427,7 +436,7 @@ class _FinanceAccountCarouselState extends State<FinanceAccountCarousel> {
               curve: Curves.easeOutCubic,
             )
                 .whenComplete(() {
-              if (mounted && _programmaticTargetPage == index) {
+              if (mounted && _programmaticRequestId == requestId) {
                 _programmaticTargetPage = null;
               }
             }),

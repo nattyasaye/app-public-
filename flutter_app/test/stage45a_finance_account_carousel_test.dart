@@ -234,7 +234,13 @@ void main() {
         await tester.tap(find.byKey(FinanceAccountCarousel.nextButtonKey));
         await _settle(tester);
         expect(find.text('2 of 4'), findsOneWidget);
-        expect(find.text('Owed: 3,000.00 ETB'), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byKey(FinanceAccountCarousel.cardKey('acc-card')),
+            matching: find.text('Owed: 3,000.00 ETB'),
+          ),
+          findsOneWidget,
+        );
         expect(find.text('Liability · Deducted'), findsOneWidget);
 
         await tester.tap(find.byKey(FinanceAccountCarousel.nextButtonKey));
@@ -327,9 +333,7 @@ void main() {
 
         // Switch button opens DaywellOptionPicker and selects Telebirr Wallet
         // (4 of 4, which has the seeded SMS discrepancy).
-        await tester.ensureVisible(
-          find.byKey(FinanceAccountCarousel.switchAccountButtonKey),
-        );
+        scrollView.controller!.jumpTo(0.0);
         await _settle(tester);
         await tester.tap(
           find.byKey(FinanceAccountCarousel.switchAccountButtonKey),
@@ -344,9 +348,7 @@ void main() {
         expect(find.text('1 SMS pending'), findsOneWidget);
 
         // Switch picker selects Vault directly.
-        await tester.ensureVisible(
-          find.byKey(FinanceAccountCarousel.switchAccountButtonKey),
-        );
+        scrollView.controller!.jumpTo(0.0);
         await _settle(tester);
         await tester.tap(
           find.byKey(FinanceAccountCarousel.switchAccountButtonKey),
@@ -362,9 +364,8 @@ void main() {
         );
 
         // Tapping active selected card opens Account Detail sheet.
-        await tester.ensureVisible(
-          find.byKey(FinanceAccountCarousel.cardKey('acc-vault')),
-        );
+        scrollView.controller!.jumpTo(0.0);
+        await _settle(tester);
         await tester.tap(
           find.byKey(FinanceAccountCarousel.cardKey('acc-vault')),
         );
@@ -408,9 +409,11 @@ void main() {
         expect(find.text('Prepaid Card Credit'), findsWidgets);
 
         // Select Dashen Credit Card (2 of 4 in alphabetical DB order).
-        await tester.ensureVisible(
-          find.byKey(FinanceAccountCarousel.nextButtonKey),
+        final scrollView = tester.widget<CustomScrollView>(
+          find.byKey(FinanceAccountsTab.scrollViewKey),
         );
+        scrollView.controller!.jumpTo(0.0);
+        await _settle(tester);
         await tester.tap(find.byKey(FinanceAccountCarousel.nextButtonKey));
         await _settle(tester);
         expect(
@@ -705,7 +708,7 @@ void main() {
             name: 'Third Vault',
             type: AccountType.asset,
             subType: AccountSubType.savingsVault,
-            openingBalanceCents: 75000,
+            openingBalanceCents: 0,
             openingBalanceDate: '2026-11-01',
           );
         });

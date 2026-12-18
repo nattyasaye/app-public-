@@ -375,15 +375,16 @@ void main() {
 
         // Toggle Pause -> Paused badge appears after async Drift persistence.
         await tester.tap(find.widgetWithText(DaywellButton, 'Pause'));
-        await tester.runAsync(() async {
-          for (var i = 0; i < 40; i++) {
-            if (fixture.controller.state.recurringRules
-                .any((r) => r.id == 'rec-active' && !r.isActive)) {
-              break;
-            }
-            await Future<void>.delayed(const Duration(milliseconds: 25));
+        for (var i = 0; i < 80; i++) {
+          await tester.pump(const Duration(milliseconds: 50));
+          if (fixture.controller.state.recurringRules
+              .any((r) => r.id == 'rec-active' && !r.isActive)) {
+            break;
           }
-        });
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 25)),
+          );
+        }
         await tester.pumpAndSettle();
         expect(
           find.text('Paused'),
