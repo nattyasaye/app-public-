@@ -125,7 +125,7 @@ describe('SHARED FOUNDATION GOVERNANCE: FRESHNESS, VALIDATION & COMPATIBILITY GU
     }
   });
 
-  it('3. All 5 canonical Shared Foundation JSON schemas validate cleanly and reject malformed specs with actionable errors', () => {
+  it('3. All 5 canonical Shared Foundation JSON schemas validate cleanly and reject malformed specs with actionable diagnostics', () => {
     const validRules = readRepoJson('shared_foundation/business_rules.json');
     const validContracts = readRepoJson('shared_foundation/schema_contracts.json');
     const validSeed = readRepoJson('shared_foundation/canonical_seed_database.json');

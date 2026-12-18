@@ -96,6 +96,7 @@ class _FinanceViewState extends State<FinanceView> {
   PeopleBalancesFocusRequest? _pendingPeopleFocus;
   int _peopleFocusNonce = 0;
   int? _lastHandledPeopleFocusNonce;
+  String? _selectedAccountId;
 
   @override
   void initState() {
@@ -748,6 +749,14 @@ class _FinanceViewState extends State<FinanceView> {
                                   _onPeopleBackNavigationStateChanged,
                               requestedPeopleFocus: _pendingPeopleFocus,
                               onOpenPeopleBalances: _openPeopleBalances,
+                              selectedAccountId: _selectedAccountId,
+                              onSelectedAccountChanged: (String accountId) {
+                                if (_selectedAccountId != accountId) {
+                                  setState(
+                                    () => _selectedAccountId = accountId,
+                                  );
+                                }
+                              },
                             );
 
                       final Widget mainContent = Column(

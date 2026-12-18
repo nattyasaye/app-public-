@@ -1611,8 +1611,7 @@ class FinanceTransactionDetailSheet {
             else ...[
               FinanceMetricRow(
                 label: 'Person',
-                value:
-                    model.personDisplayLabel ?? 'Unassigned (To Identify)',
+                value: model.personDisplayLabel ?? 'Unassigned (To Identify)',
                 padding: rowPadding,
               ),
               if (model.debtStatus != null)
@@ -1782,8 +1781,7 @@ class FinanceTransactionDetailSheet {
       context: context,
       useFinanceTheme: true,
       detent: DaywellSheetDetent.fit,
-      hasUnsavedChanges: () =>
-          !isVoiding && reasonCtrl.text.trim().isNotEmpty,
+      hasUnsavedChanges: () => !isVoiding && reasonCtrl.text.trim().isNotEmpty,
       builder: (sheetCtx) {
         return FinanceModalDisposeScope(
           disposables: [reasonCtrl],
@@ -1960,8 +1958,8 @@ class FinanceTransactionDetailSheet {
               final resolvedDesc =
                   DoubleEntryEngine.resolveDescriptionPreservingLegacyNote(
                 description: entry.description,
-                legacyNote: DoubleEntryEngine
-                    .resolveUnambiguousHistoricalPostingNote(
+                legacyNote:
+                    DoubleEntryEngine.resolveUnambiguousHistoricalPostingNote(
                   state.postings.where((p) => p.entryId == entry.id).toList(),
                 ),
               );

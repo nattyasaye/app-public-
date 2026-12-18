@@ -62,6 +62,13 @@ class FinanceWorkspaceContentHost extends StatelessWidget {
   /// opening People & Balances for a specific [partyId] and/or [debtId].
   final void Function({String? partyId, String? debtId})? onOpenPeopleBalances;
 
+  /// Currently selected account ID in [FinanceAccountsTab], preserved across
+  /// destination switches within [FinanceView].
+  final String? selectedAccountId;
+
+  /// Notifies the parent workspace host when the selected account changes.
+  final ValueChanged<String>? onSelectedAccountChanged;
+
   const FinanceWorkspaceContentHost({
     super.key,
     required this.controller,
@@ -78,6 +85,8 @@ class FinanceWorkspaceContentHost extends StatelessWidget {
     this.onPeopleBackNavigationStateChanged,
     this.requestedPeopleFocus,
     this.onOpenPeopleBalances,
+    this.selectedAccountId,
+    this.onSelectedAccountChanged,
   });
 
   void _handleOpenPeopleBalances({String? partyId, String? debtId}) {
@@ -132,6 +141,8 @@ class FinanceWorkspaceContentHost extends StatelessWidget {
       FinanceDestination.accounts => FinanceAccountsTab(
           key: key,
           controller: controller,
+          selectedAccountId: selectedAccountId,
+          onSelectedAccountChanged: onSelectedAccountChanged,
           onOpenTransactions: () =>
               onSelectDestination(FinanceDestination.allTransactions),
           onOpenMoreReconciliation: () =>

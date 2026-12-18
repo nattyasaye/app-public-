@@ -26,6 +26,7 @@
       "flutter_app/lib/ui/screens/finance/finance_setup_wizard.dart",
       "flutter_app/lib/ui/screens/finance/finance_transactions_tab.dart",
       "flutter_app/lib/ui/screens/finance_view.dart",
+      "flutter_app/lib/ui/widgets/finance/finance_account_carousel.dart",
       "flutter_app/lib/ui/widgets/finance/finance_phone_navigation.dart",
       "flutter_app/lib/ui/widgets/finance/finance_shared_widgets.dart",
       "flutter_app/lib/ui/widgets/finance/finance_transaction_detail_sheet.dart",
