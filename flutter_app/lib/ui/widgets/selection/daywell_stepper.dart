@@ -222,9 +222,8 @@ class DaywellStepper extends StatelessWidget {
       ],
     );
 
-    final Widget accessibleLabelColumn = hasLabel
-        ? ExcludeSemantics(child: labelColumn)
-        : labelColumn;
+    final Widget accessibleLabelColumn =
+        hasLabel ? ExcludeSemantics(child: labelColumn) : labelColumn;
 
     return Semantics(
       container: true,

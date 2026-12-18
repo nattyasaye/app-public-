@@ -104,9 +104,8 @@ class DaywellSegmentedControl<T> extends StatelessWidget {
         context.daywellMetrics;
     final hairline = metrics.hairlineThickness(context);
 
-    final Color trackColor = resolveFinance
-        ? semantic.fillTertiary
-        : semantic.surfaceSubtle;
+    final Color trackColor =
+        resolveFinance ? semantic.fillTertiary : semantic.surfaceSubtle;
     final Color thumbColor = resolveFinance
         ? semantic.groupedSecondaryBackground
         : semantic.elevated;

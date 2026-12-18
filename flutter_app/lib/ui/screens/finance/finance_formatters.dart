@@ -165,6 +165,8 @@ class FinanceUiFormatters {
     required CalendarDate initialDate,
     CalendarDate? firstDate,
     CalendarDate? lastDate,
+    CalendarDate? currentDate,
+    String? helpText,
     bool? scopeToFinance,
   }) async {
     final first = firstDate ?? CalendarDate(year: 2015, month: 1, day: 1);
@@ -172,6 +174,7 @@ class FinanceUiFormatters {
     final clampedInitial = initialDate.jdn < first.jdn
         ? first
         : (initialDate.jdn > last.jdn ? last : initialDate);
+    final today = currentDate ?? CalendarDate.today();
     final effectiveScope =
         scopeToFinance ?? DaywellFinanceTheme.isActive(context);
     final financeTheme =
@@ -186,6 +189,8 @@ class FinanceUiFormatters {
       ),
       firstDate: DateTime(first.year, first.month, first.day),
       lastDate: DateTime(last.year, last.month, last.day),
+      currentDate: DateTime(today.year, today.month, today.day),
+      helpText: helpText,
       builder: financeTheme == null
           ? null
           : (BuildContext pickerContext, Widget? child) {
@@ -197,6 +202,50 @@ class FinanceUiFormatters {
     );
     if (picked == null) return null;
     return CalendarDate.fromDateComponents(picked);
+  }
+
+  /// Shows Android's native [showTimePicker] scoped to [DaywellFinanceTheme]
+  /// when inside a Finance subtree (or when [scopeToFinance] is `true`) and
+  /// returns a [DayTimeOfDay] or `null` if cancelled/dismissed.
+  static Future<DayTimeOfDay?> pickTimeOfDay(
+    BuildContext context, {
+    required DayTimeOfDay initialTime,
+    bool? use24HourFormat,
+    String? helpText,
+    bool? scopeToFinance,
+  }) async {
+    final effectiveScope =
+        scopeToFinance ?? DaywellFinanceTheme.isActive(context);
+    final financeTheme =
+        effectiveScope ? DaywellFinanceTheme.fromContext(context) : null;
+
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay(
+        hour: initialTime.hour,
+        minute: initialTime.minute,
+      ),
+      helpText: helpText,
+      builder: (financeTheme == null && use24HourFormat == null)
+          ? null
+          : (BuildContext pickerContext, Widget? child) {
+              Widget result = child ?? const SizedBox.shrink();
+              if (use24HourFormat != null) {
+                result = MediaQuery(
+                  data: MediaQuery.of(pickerContext).copyWith(
+                    alwaysUse24HourFormat: use24HourFormat,
+                  ),
+                  child: result,
+                );
+              }
+              if (financeTheme != null) {
+                result = Theme(data: financeTheme, child: result);
+              }
+              return result;
+            },
+    );
+    if (picked == null) return null;
+    return DayTimeOfDay(hour: picked.hour, minute: picked.minute);
   }
 
   static String formatCategoryBreadcrumb(

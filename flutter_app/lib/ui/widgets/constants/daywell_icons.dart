@@ -92,6 +92,7 @@ class DaywellIcons {
   static const IconData calendar = navCalendar;
   static const IconData calendarSelected = navCalendarSelected;
   static const IconData calendarMonth = Icons.calendar_month_outlined;
+  static const IconData time = Icons.schedule_outlined;
   static const IconData scheduleEvent = Icons.event_outlined;
   static const IconData eventNote = Icons.event_note_outlined;
   static const IconData eventAvailable = Icons.event_available_outlined;
@@ -219,6 +220,7 @@ class DaywellIcons {
     'calendar': calendar,
     'calendarSelected': calendarSelected,
     'calendarMonth': calendarMonth,
+    'time': time,
     'scheduleEvent': scheduleEvent,
     'eventNote': eventNote,
     'eventAvailable': eventAvailable,

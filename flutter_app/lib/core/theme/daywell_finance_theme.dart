@@ -206,6 +206,20 @@ class DaywellFinanceTheme {
         semantic: semantic,
         metrics: metrics,
       ),
+      datePickerTheme: _datePickerTheme(
+        colorScheme: colorScheme,
+        semantic: semantic,
+        metrics: metrics,
+        textTheme: componentTextTheme,
+        hairline: hairline,
+      ),
+      timePickerTheme: _timePickerTheme(
+        colorScheme: colorScheme,
+        semantic: semantic,
+        metrics: metrics,
+        textTheme: componentTextTheme,
+        hairline: hairline,
+      ),
       snackBarTheme: _snackBarTheme(
         brightness: brightness,
         semantic: semantic,
@@ -522,6 +536,175 @@ class DaywellFinanceTheme {
             ? BorderSide(color: semantic.separator, width: hairline)
             : BorderSide.none,
       ),
+    );
+  }
+
+  static ButtonStyle _pickerConfirmButtonStyle(
+    DaywellSemanticColors semantic,
+  ) {
+    return TextButton.styleFrom(
+      foregroundColor: semantic.tint,
+      minimumSize: const Size(48.0, 48.0),
+      tapTargetSize: MaterialTapTargetSize.padded,
+      textStyle: DaywellTypography.subhead(
+        color: semantic.tint,
+      ).copyWith(fontWeight: FontWeight.w600, inherit: false),
+    );
+  }
+
+  static ButtonStyle _pickerCancelButtonStyle(
+    DaywellSemanticColors semantic,
+  ) {
+    return TextButton.styleFrom(
+      foregroundColor: semantic.labelSecondary,
+      minimumSize: const Size(48.0, 48.0),
+      tapTargetSize: MaterialTapTargetSize.padded,
+      textStyle: DaywellTypography.subhead(
+        color: semantic.labelSecondary,
+      ).copyWith(inherit: false),
+    );
+  }
+
+  static DatePickerThemeData _datePickerTheme({
+    required ColorScheme colorScheme,
+    required DaywellSemanticColors semantic,
+    required DaywellLayoutMetrics metrics,
+    required TextTheme textTheme,
+    required double hairline,
+  }) {
+    final WidgetStateProperty<Color?> dayFg =
+        WidgetStateProperty.resolveWith<Color?>((states) {
+      if (states.contains(WidgetState.disabled)) {
+        return semantic.labelQuaternary;
+      }
+      if (states.contains(WidgetState.selected)) {
+        return colorScheme.onPrimary;
+      }
+      return semantic.labelPrimary;
+    });
+    final WidgetStateProperty<Color?> dayBg =
+        WidgetStateProperty.resolveWith<Color?>((states) {
+      if (states.contains(WidgetState.selected)) {
+        return semantic.tint;
+      }
+      return null;
+    });
+    final WidgetStateProperty<Color?> todayFg =
+        WidgetStateProperty.resolveWith<Color?>((states) {
+      if (states.contains(WidgetState.selected)) {
+        return colorScheme.onPrimary;
+      }
+      return semantic.tint;
+    });
+    final WidgetStateProperty<Color?> todayBg =
+        WidgetStateProperty.resolveWith<Color?>((states) {
+      if (states.contains(WidgetState.selected)) {
+        return semantic.tint;
+      }
+      return Colors.transparent;
+    });
+
+    return DatePickerThemeData(
+      backgroundColor: semantic.groupedElevatedBackground,
+      surfaceTintColor: Colors.transparent,
+      elevation: metrics.elevationNone,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(metrics.sheetTopRadius),
+        side: BorderSide(color: semantic.separator, width: hairline),
+      ),
+      headerBackgroundColor: semantic.groupedSecondaryBackground,
+      headerForegroundColor: semantic.labelPrimary,
+      headerHeadlineStyle: textTheme.headlineMedium?.copyWith(
+        color: semantic.labelPrimary,
+        inherit: false,
+      ),
+      headerHelpStyle: textTheme.labelMedium?.copyWith(
+        color: semantic.labelSecondary,
+        inherit: false,
+      ),
+      weekdayStyle: textTheme.labelMedium?.copyWith(
+        color: semantic.labelSecondary,
+        inherit: false,
+      ),
+      dayStyle: textTheme.bodyMedium?.copyWith(inherit: false),
+      dayForegroundColor: dayFg,
+      dayBackgroundColor: dayBg,
+      todayForegroundColor: todayFg,
+      todayBackgroundColor: todayBg,
+      todayBorder: BorderSide(color: semantic.tint, width: hairline),
+      yearStyle: textTheme.bodyMedium?.copyWith(inherit: false),
+      yearForegroundColor: dayFg,
+      yearBackgroundColor: dayBg,
+      dividerColor: semantic.separator,
+      confirmButtonStyle: _pickerConfirmButtonStyle(semantic),
+      cancelButtonStyle: _pickerCancelButtonStyle(semantic),
+    );
+  }
+
+  static TimePickerThemeData _timePickerTheme({
+    required ColorScheme colorScheme,
+    required DaywellSemanticColors semantic,
+    required DaywellLayoutMetrics metrics,
+    required TextTheme textTheme,
+    required double hairline,
+  }) {
+    final WidgetStateColor containerSelectedBg = WidgetStateColor.resolveWith(
+      (states) => states.contains(WidgetState.selected)
+          ? colorScheme.primaryContainer
+          : semantic.fillTertiary,
+    );
+    final WidgetStateColor containerSelectedFg = WidgetStateColor.resolveWith(
+      (states) => states.contains(WidgetState.selected)
+          ? semantic.tint
+          : semantic.labelPrimary,
+    );
+    final WidgetStateColor dayPeriodFg = WidgetStateColor.resolveWith(
+      (states) => states.contains(WidgetState.selected)
+          ? semantic.tint
+          : semantic.labelSecondary,
+    );
+    final WidgetStateColor dialFg = WidgetStateColor.resolveWith(
+      (states) => states.contains(WidgetState.selected)
+          ? colorScheme.onPrimary
+          : semantic.labelPrimary,
+    );
+
+    return TimePickerThemeData(
+      backgroundColor: semantic.groupedElevatedBackground,
+      elevation: metrics.elevationNone,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(metrics.sheetTopRadius),
+        side: BorderSide(color: semantic.separator, width: hairline),
+      ),
+      dialBackgroundColor: semantic.fillTertiary,
+      dialHandColor: semantic.tint,
+      dialTextColor: dialFg,
+      dialTextStyle: textTheme.bodyMedium?.copyWith(inherit: false),
+      hourMinuteColor: containerSelectedBg,
+      hourMinuteTextColor: containerSelectedFg,
+      hourMinuteShape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(metrics.cardRadius),
+      ),
+      hourMinuteTextStyle: DaywellTypography.withTabularFigures(
+        textTheme.displayMedium ?? DaywellTypography.title1(),
+      ).copyWith(inherit: false),
+      dayPeriodColor: containerSelectedBg,
+      dayPeriodTextColor: dayPeriodFg,
+      dayPeriodBorderSide: BorderSide(
+        color: semantic.separator,
+        width: hairline,
+      ),
+      dayPeriodShape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(metrics.smallRadius),
+      ),
+      dayPeriodTextStyle: textTheme.labelLarge?.copyWith(inherit: false),
+      entryModeIconColor: semantic.labelSecondary,
+      helpTextStyle: textTheme.labelMedium?.copyWith(
+        color: semantic.labelSecondary,
+        inherit: false,
+      ),
+      confirmButtonStyle: _pickerConfirmButtonStyle(semantic),
+      cancelButtonStyle: _pickerCancelButtonStyle(semantic),
     );
   }
 }
