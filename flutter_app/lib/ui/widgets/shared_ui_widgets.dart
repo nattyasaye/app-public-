@@ -24,4 +24,6 @@ export 'patterns/daywell_section_container.dart';
 export 'patterns/daywell_sheet.dart';
 export 'patterns/daywell_unsaved_changes_dialog.dart';
 export 'patterns/daywell_workspace_nav_primitives.dart';
+export 'selection/daywell_segmented_control.dart';
 export 'selection/daywell_selection_controls.dart';
+export 'selection/daywell_stepper.dart';

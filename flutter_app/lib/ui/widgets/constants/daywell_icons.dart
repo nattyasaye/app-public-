@@ -45,6 +45,7 @@ class DaywellIcons {
 
   static const IconData add = Icons.add;
   static const IconData addCircle = Icons.add_circle_outline;
+  static const IconData remove = Icons.remove;
   static const IconData removeCircle = Icons.remove_circle_outline;
   static const IconData delete = Icons.delete_outline;
   static const IconData edit = Icons.edit_outlined;
@@ -181,6 +182,7 @@ class DaywellIcons {
     'menuOpen': menuOpen,
     'add': add,
     'addCircle': addCircle,
+    'remove': remove,
     'removeCircle': removeCircle,
     'delete': delete,
     'edit': edit,

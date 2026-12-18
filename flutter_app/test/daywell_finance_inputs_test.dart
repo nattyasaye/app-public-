@@ -877,9 +877,11 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        expect(DaywellFinanceTheme.isActive(
-          tester.element(find.byKey(const ValueKey<String>('std_tf'))),
-        ), isFalse);
+        expect(
+            DaywellFinanceTheme.isActive(
+              tester.element(find.byKey(const ValueKey<String>('std_tf'))),
+            ),
+            isFalse);
         expect(find.text('Task Title *'), findsOneWidget);
         expect(find.byIcon(Icons.search), findsOneWidget);
         expect(find.byIcon(Icons.clear), findsOneWidget);

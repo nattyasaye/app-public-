@@ -147,8 +147,7 @@ class DaywellDropdownField<T> extends StatelessWidget {
         context.daywellMetrics;
     final hairline = metrics.hairlineThickness(context);
 
-    final isBorderless =
-        financeStyle == DaywellFinanceDropdownStyle.borderless;
+    final isBorderless = financeStyle == DaywellFinanceDropdownStyle.borderless;
     final resolvedSelectedText = _resolveSelectedDisplayText();
     final hasSelection = value != null ||
         (resolvedSelectedText != null && resolvedSelectedText.isNotEmpty);
