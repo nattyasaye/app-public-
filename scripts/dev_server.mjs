@@ -203,6 +203,24 @@ const server = http.createServer((req, res) => {
   res.end(html);
 });
 
+server.on('error', (error) => {
+  console.error('[daywell-dev-server] Server error:', error);
+  process.exit(1);
+});
+
+function shutdown(signal) {
+  console.log(`[daywell-dev-server] Received ${signal}, shutting down...`);
+  if (typeof server.closeAllConnections === 'function') {
+    server.closeAllConnections();
+  }
+  server.close(() => {
+    process.exit(0);
+  });
+}
+
+process.on('SIGINT', () => shutdown('SIGINT'));
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+
 server.listen(PORT, HOST, () => {
   console.log(`[daywell-dev-server] Listening on http://${HOST}:${PORT}`);
 });

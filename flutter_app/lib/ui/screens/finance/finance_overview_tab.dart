@@ -7,7 +7,6 @@ import '../../../core/shared_foundation.dart';
 import '../../../core/theme/daywell_theme.dart';
 import '../../../domain/finance/double_entry_engine.dart';
 import '../../../domain/finance/finance_reconciliation.dart';
-import '../../widgets/finance/finance_modal_theme.dart';
 import '../../widgets/finance/finance_shared_widgets.dart';
 import '../../widgets/shared_ui_widgets.dart';
 import 'finance_composer_sheet.dart';
@@ -723,101 +722,107 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
     FinanceModuleState state,
   ) async {
     final b = state.availableToSpendBreakdown;
-    final semantic = context.daywellColors;
-    await showFinanceModalBottomSheet<void>(
+    await showDaywellSheet<void>(
       context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      builder: (sheetCtx) => Padding(
-        padding: const EdgeInsets.all(SharedDesignTokens.spacingMd),
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                'Available to Spend Breakdown',
-                style: Theme.of(sheetCtx).textTheme.titleLarge?.copyWith(
-                      fontWeight: FontWeight.bold,
-                    ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                'Through ${SharedDateFormatter.formatDual(state.effectivePlanningPeriodEnd, useAmharic: false)}',
-                style: Theme.of(sheetCtx).textTheme.bodySmall?.copyWith(
-                      color: semantic.textSecondary,
-                    ),
-              ),
-              const SizedBox(height: SharedDesignTokens.spacingCompact),
-              FinanceMetricRow(
-                label: 'Everyday Cash',
-                value: FinanceUiFormatters.formatEtbCents(b.liquidCashCents),
-                valueColor: semantic.income,
-              ),
-              if (b.prepaidCardCreditCents > 0)
+      useFinanceTheme: true,
+      builder: (sheetCtx) {
+        final semantic = sheetCtx.daywellColors;
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(
+            SharedDesignTokens.spacingMd,
+            SharedDesignTokens.spacingXs,
+            SharedDesignTokens.spacingMd,
+            SharedDesignTokens.spacingMd,
+          ),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'Available to Spend Breakdown',
+                  style: Theme.of(sheetCtx).textTheme.titleLarge?.copyWith(
+                        fontWeight: FontWeight.bold,
+                      ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Through ${SharedDateFormatter.formatDual(state.effectivePlanningPeriodEnd, useAmharic: false)}',
+                  style: Theme.of(sheetCtx).textTheme.bodySmall?.copyWith(
+                        color: semantic.textSecondary,
+                      ),
+                ),
+                const SizedBox(height: SharedDesignTokens.spacingCompact),
                 FinanceMetricRow(
-                  label: '+ Prepaid Card Credit',
-                  value: FinanceUiFormatters.formatEtbCents(
-                    b.prepaidCardCreditCents,
-                    includePlusSign: true,
-                  ),
+                  label: 'Everyday Cash',
+                  value: FinanceUiFormatters.formatEtbCents(b.liquidCashCents),
                   valueColor: semantic.income,
                 ),
-              FinanceMetricRow(
-                label: '− Short-Term Credit Card Owed',
-                value: FinanceUiFormatters.formatEtbCents(
-                  -b.shortTermCreditOwedCents,
-                ),
-                valueColor: semantic.expense,
-              ),
-              FinanceMetricRow(
-                label: '− Due Payables',
-                value: FinanceUiFormatters.formatEtbCents(-b.duePayablesCents),
-                valueColor: semantic.expense,
-              ),
-              FinanceMetricRow(
-                label: '− Due Bills & Commitments',
-                value: FinanceUiFormatters.formatEtbCents(
-                  -b.dueNonDebtCommitmentsCents,
-                ),
-                valueColor: semantic.warning,
-              ),
-              FinanceMetricRow(
-                label: '− Virtual Savings Reserves',
-                value: FinanceUiFormatters.formatEtbCents(
-                  -b.virtualSavingsReservedCents,
-                ),
-                valueColor: semantic.transfer,
-              ),
-              const Divider(),
-              FinanceMetricRow(
-                label: 'Available to Spend',
-                value: FinanceUiFormatters.formatEtbCents(
-                  b.availableToSpendCents,
-                ),
-                valueColor: b.availableToSpendCents < 0
-                    ? semantic.error
-                    : Theme.of(sheetCtx).colorScheme.primary,
-                emphasize: true,
-              ),
-              const SizedBox(height: SharedDesignTokens.spacingSm),
-              Text(
-                'Excluded: Vault Savings (${FinanceUiFormatters.formatEtbCents(b.vaultSavingsCents)}), Owed to You (${FinanceUiFormatters.formatEtbCents(b.receivablesCents)}), and Expected Income.',
-                style: Theme.of(sheetCtx).textTheme.bodySmall?.copyWith(
-                      color: semantic.textSecondary,
+                if (b.prepaidCardCreditCents > 0)
+                  FinanceMetricRow(
+                    label: '+ Prepaid Card Credit',
+                    value: FinanceUiFormatters.formatEtbCents(
+                      b.prepaidCardCreditCents,
+                      includePlusSign: true,
                     ),
-              ),
-              const SizedBox(height: SharedDesignTokens.spacingMd),
-              DaywellButton(
-                label: 'Close',
-                fullWidth: true,
-                variant: DaywellButtonVariant.outlined,
-                onPressed: () => Navigator.of(sheetCtx).pop(),
-              ),
-            ],
+                    valueColor: semantic.income,
+                  ),
+                FinanceMetricRow(
+                  label: '− Short-Term Credit Card Owed',
+                  value: FinanceUiFormatters.formatEtbCents(
+                    -b.shortTermCreditOwedCents,
+                  ),
+                  valueColor: semantic.expense,
+                ),
+                FinanceMetricRow(
+                  label: '− Due Payables',
+                  value: FinanceUiFormatters.formatEtbCents(-b.duePayablesCents),
+                  valueColor: semantic.expense,
+                ),
+                FinanceMetricRow(
+                  label: '− Due Bills & Commitments',
+                  value: FinanceUiFormatters.formatEtbCents(
+                    -b.dueNonDebtCommitmentsCents,
+                  ),
+                  valueColor: semantic.warning,
+                ),
+                FinanceMetricRow(
+                  label: '− Virtual Savings Reserves',
+                  value: FinanceUiFormatters.formatEtbCents(
+                    -b.virtualSavingsReservedCents,
+                  ),
+                  valueColor: semantic.transfer,
+                ),
+                const Divider(),
+                FinanceMetricRow(
+                  label: 'Available to Spend',
+                  value: FinanceUiFormatters.formatEtbCents(
+                    b.availableToSpendCents,
+                  ),
+                  valueColor: b.availableToSpendCents < 0
+                      ? semantic.error
+                      : Theme.of(sheetCtx).colorScheme.primary,
+                  emphasize: true,
+                ),
+                const SizedBox(height: SharedDesignTokens.spacingSm),
+                Text(
+                  'Excluded: Vault Savings (${FinanceUiFormatters.formatEtbCents(b.vaultSavingsCents)}), Owed to You (${FinanceUiFormatters.formatEtbCents(b.receivablesCents)}), and Expected Income.',
+                  style: Theme.of(sheetCtx).textTheme.bodySmall?.copyWith(
+                        color: semantic.textSecondary,
+                      ),
+                ),
+                const SizedBox(height: SharedDesignTokens.spacingMd),
+                DaywellButton(
+                  label: 'Close',
+                  fullWidth: true,
+                  variant: DaywellButtonVariant.outlined,
+                  onPressed: () => Navigator.of(sheetCtx).pop(),
+                ),
+              ],
+            ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }
