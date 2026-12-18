@@ -1106,8 +1106,6 @@ class FinanceAccountHeaderSliverDelegate
               child: ClipRect(
                 child: OverflowBox(
                   alignment: Alignment.topCenter,
-                  minWidth: 0.0,
-                  maxWidth: double.infinity,
                   minHeight: resolvedMax,
                   maxHeight: resolvedMax,
                   child: Opacity(
