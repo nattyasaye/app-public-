@@ -1060,15 +1060,21 @@ void main() {
         await tester.tap(find.text('Borrowed rent help'));
         await tester.pumpAndSettle();
 
+        final detailScrollable = find.byType(Scrollable).last;
         expect(find.text('Borrowed Money'), findsWidgets);
         expect(find.text('Your bank fee'), findsOneWidget);
         expect(find.text('Payable & Bank Fee Breakdown'), findsOneWidget);
+        await tester.scrollUntilVisible(
+          find.text('Original payment & split context'),
+          150,
+          scrollable: detailScrollable,
+        );
         expect(find.text('Original payment & split context'), findsOneWidget);
 
         await tester.scrollUntilVisible(
           find.text('Open in People & Balances'),
           150,
-          scrollable: find.byType(Scrollable).last,
+          scrollable: detailScrollable,
         );
         await tester.ensureVisible(find.text('Open in People & Balances'));
         await tester.pumpAndSettle();

@@ -73,7 +73,17 @@ void main() {
         expect(find.byType(ListTile), findsNothing);
         expect(find.byType(AlertDialog), findsNothing);
         expect(find.byType(ElevatedButton), findsNothing);
-        expect(find.byType(FilledButton), findsNothing);
+        // DaywellButton.finance uses FilledButton internally for filled/tinted/
+        // gray variants; assert zero standalone FilledButtons outside it.
+        final allFilledButtons = find.byType(FilledButton);
+        final wrappedFilledButtons = find.descendant(
+          of: find.byType(DaywellButton),
+          matching: find.byType(FilledButton),
+        );
+        expect(
+          wrappedFilledButtons.evaluate().length,
+          allFilledButtons.evaluate().length,
+        );
         expect(find.byType(FinanceThemeScope), findsOneWidget);
         expect(find.text('Safe Harbor Planning Horizon'), findsOneWidget);
         expect(find.text('Monthly Category Budgets'), findsOneWidget);
@@ -363,10 +373,23 @@ void main() {
         expect(find.textContaining('Auto-post'), findsOneWidget);
         expect(find.textContaining('Telebirr Main'), findsOneWidget);
 
-        // Toggle Pause -> Paused badge appears.
+        // Toggle Pause -> Paused badge appears after async Drift persistence.
         await tester.tap(find.widgetWithText(DaywellButton, 'Pause'));
+        await tester.runAsync(() async {
+          for (var i = 0; i < 40; i++) {
+            if (fixture.controller.state.recurringRules
+                .any((r) => r.id == 'rec-active' && !r.isActive)) {
+              break;
+            }
+            await Future<void>.delayed(const Duration(milliseconds: 25));
+          }
+        });
         await tester.pumpAndSettle();
-        expect(find.text('Paused'), findsOneWidget);
+        expect(
+          find.text('Paused'),
+          findsOneWidget,
+          reason: 'error=${fixture.controller.state.errorMessage}',
+        );
         expect(find.widgetWithText(DaywellButton, 'Resume'), findsOneWidget);
 
         // Open Edit sheet -> change title -> Close triggers unsaved guard.

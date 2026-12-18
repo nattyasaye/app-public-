@@ -142,6 +142,10 @@ Future<({AppDatabase db, FinanceController controller})> _createOverviewFixture(
     }
 
     if (seedShortfall) {
+      final shortfallAccountId =
+          (initialAccounts != null && initialAccounts.isNotEmpty)
+              ? initialAccounts.first.id
+              : 'acc-cbe';
       await controller.addCommitment(
         CommitmentModel(
           id: 'comm-rent',
@@ -150,6 +154,7 @@ Future<({AppDatabase db, FinanceController controller})> _createOverviewFixture(
           dueDate: today,
           direction: CommitmentDirection.outflow,
           recurringRule: 'none',
+          linkedAccountId: shortfallAccountId,
         ),
       );
     }
@@ -289,6 +294,8 @@ void main() {
         );
 
         // Dismiss non-ETB notice safely.
+        await tester.ensureVisible(find.byTooltip('Dismiss'));
+        await _settle(tester);
         await tester.tap(find.byTooltip('Dismiss'));
         await _settle(tester);
         expect(
@@ -417,6 +424,8 @@ void main() {
         expect(find.text('Borrow'), findsOneWidget);
         expect(find.text('SMS Drafts'), findsOneWidget);
 
+        await tester.ensureVisible(find.text('SMS Drafts'));
+        await _settle(tester);
         await tester.tap(find.text('SMS Drafts'));
         await _settle(tester);
         expect(openedSmsDrafts, 1);
@@ -512,6 +521,15 @@ void main() {
           await _settle(tester);
 
           // Expand Quick Actions & Breakdown sheet under 320dp + 2.0x scale.
+          final listScrollable = find.descendant(
+            of: find.byType(ListView),
+            matching: find.byType(Scrollable),
+          );
+          await tester.scrollUntilVisible(
+            find.text('More'),
+            200,
+            scrollable: listScrollable,
+          );
           await tester.ensureVisible(find.text('More'));
           await _settle(tester);
           await tester.tap(find.text('More'));
@@ -528,11 +546,18 @@ void main() {
           );
           await _settle(tester);
 
+          await tester.scrollUntilVisible(
+            find.text('Breakdown'),
+            -200,
+            scrollable: listScrollable,
+          );
           await tester.ensureVisible(find.text('Breakdown'));
           await _settle(tester);
           await tester.tap(find.text('Breakdown'));
           await _settle(tester);
           expect(find.text('Available to Spend Breakdown'), findsOneWidget);
+          await tester.ensureVisible(find.text('Close'));
+          await _settle(tester);
           await tester.tap(find.text('Close'));
           await _settle(tester);
 
