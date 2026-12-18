@@ -271,10 +271,11 @@ void main() {
         );
         await _settle(tester);
 
-        // Verify tightened Stage 4.5c header extents preserve >=48dp targets.
+        // Single-row sticky bar applies at >=560dp; compact stacked bar (<560dp)
+        // uses 112.0 to preserve >=48dp controls (matches FinanceAccountStickySummaryBar).
         final standardExtents = computeFinanceAccountHeaderExtents(
           context: tester.element(find.byType(FinanceAccountsTab)),
-          availableWidth: 412.0,
+          availableWidth: 600.0,
           itemCount: 3,
         );
         final compactExtents = computeFinanceAccountHeaderExtents(
@@ -513,8 +514,14 @@ void main() {
         await tester.tap(find.byKey(FinanceAccountCarousel.nextButtonKey));
         await _settle(tester);
         expect(find.text('Selected Account · Telebirr Wallet'), findsOneWidget);
+        await tester.dragUntilVisible(
+          legacyHeader,
+          find.byKey(FinanceAccountsTab.scrollViewKey),
+          const Offset(0, -200),
+        );
+        await _settle(tester);
         expect(find.text('Legacy USD Topup on Telebirr'), findsNothing);
-        expect(find.text('Legacy Entries (1) · Read-Only'), findsOneWidget);
+        expect(legacyHeader, findsOneWidget);
       },
     );
 

@@ -228,9 +228,11 @@ void main() {
 
         // Navigate across all 4 cards via Next button (alphabetical DB order:
         // CBE Checking, Dashen Credit Card, Emergency Vault, Telebirr Wallet).
-        await tester.ensureVisible(
-          find.byKey(FinanceAccountCarousel.nextButtonKey),
+        final scrollView = tester.widget<CustomScrollView>(
+          find.byKey(FinanceAccountsTab.scrollViewKey),
         );
+        scrollView.controller!.jumpTo(0.0);
+        await _settle(tester);
         await tester.tap(find.byKey(FinanceAccountCarousel.nextButtonKey));
         await _settle(tester);
         expect(find.text('2 of 4'), findsOneWidget);
@@ -370,8 +372,44 @@ void main() {
           find.byKey(FinanceAccountCarousel.cardKey('acc-vault')),
         );
         await _settle(tester);
-        expect(find.text('Recent Transactions'), findsOneWidget);
-        await tester.tap(find.byTooltip('Close').last);
+        final detailSheet = find.byKey(DaywellSheetKeys.surfaceKey);
+        expect(
+          detailSheet,
+          findsOneWidget,
+          reason: 'Expected active card tap to open Account Detail sheet.',
+        );
+        final recentHeader = find.descendant(
+          of: detailSheet,
+          matching: find.text('Recent Transactions'),
+        );
+        if (recentHeader.evaluate().isEmpty) {
+          final sheetScrollable = find.descendant(
+            of: detailSheet,
+            matching: find.byType(Scrollable),
+          ).first;
+          await tester.scrollUntilVisible(
+            recentHeader,
+            120,
+            scrollable: sheetScrollable,
+          );
+          await _settle(tester);
+        }
+        expect(recentHeader, findsOneWidget);
+        final closeBtn = find.descendant(
+          of: detailSheet,
+          matching: find.byTooltip('Close'),
+        );
+        if (closeBtn.evaluate().isEmpty) {
+          final sheetListView = tester.widget<ListView>(
+            find.descendant(
+              of: detailSheet,
+              matching: find.byType(ListView),
+            ).first,
+          );
+          sheetListView.controller?.jumpTo(0.0);
+          await _settle(tester);
+        }
+        await tester.tap(closeBtn);
         await _settle(tester);
       },
     );
@@ -471,8 +509,13 @@ void main() {
         );
 
         // Selected account actions: Adjust Starting Balance sheet opens cleanly.
-        await tester.ensureVisible(find.text('Adjust Starting Balance'));
-        await tester.tap(find.text('Adjust Starting Balance'));
+        final adjustBtn = find.text('Adjust Starting Balance');
+        await Scrollable.ensureVisible(
+          tester.element(adjustBtn),
+          alignment: 0.5,
+        );
+        await _settle(tester);
+        await tester.tap(adjustBtn);
         for (var i = 0; i < 40; i++) {
           await _settle(tester);
           if (find.byKey(DaywellSheetKeys.surfaceKey).evaluate().isNotEmpty) {
@@ -487,15 +530,25 @@ void main() {
         await _settle(tester);
 
         // Archived & Legacy Non-ETB Archive sections preserve functionality.
-        await tester.ensureVisible(find.text('Show Archived (1)'));
-        await tester.tap(find.text('Show Archived (1)'));
+        final showArchivedBtn = find.text('Show Archived (1)');
+        await Scrollable.ensureVisible(
+          tester.element(showArchivedBtn),
+          alignment: 0.5,
+        );
+        await _settle(tester);
+        await tester.tap(showArchivedBtn);
         await _settle(tester);
         expect(find.text('Old Cash Envelope'), findsOneWidget);
 
-        await tester.ensureVisible(
-          find.text('Legacy Non-ETB Archive (Read-Only)'),
+        final legacyArchiveBtn = find.text(
+          'Legacy Non-ETB Archive (Read-Only)',
         );
-        await tester.tap(find.text('Legacy Non-ETB Archive (Read-Only)'));
+        await Scrollable.ensureVisible(
+          tester.element(legacyArchiveBtn),
+          alignment: 0.5,
+        );
+        await _settle(tester);
+        await tester.tap(legacyArchiveBtn);
         await _settle(tester);
         expect(find.text('Legacy USD Account'), findsOneWidget);
         expect(find.text('Legacy (USD) · Read-only'), findsOneWidget);
@@ -1121,9 +1174,11 @@ void main() {
         );
         await _settle(tester);
 
-        await tester.ensureVisible(
-          find.byKey(FinanceAccountCarousel.nextButtonKey),
+        final scrollView = tester.widget<CustomScrollView>(
+          find.byKey(FinanceAccountsTab.scrollViewKey),
         );
+        scrollView.controller!.jumpTo(0.0);
+        await _settle(tester);
         await tester.tap(find.byKey(FinanceAccountCarousel.nextButtonKey));
         await _settle(tester);
         expect(find.text('2 of 4'), findsOneWidget);
