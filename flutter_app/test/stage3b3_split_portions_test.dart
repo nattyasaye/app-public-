@@ -321,7 +321,10 @@ void main() {
         expect(find.text('Current'), findsNothing);
 
         // Live switch to sibling personal expense portion via switcher tile
-        final siblingTile = find.text('My Dinner Portion').last;
+        final siblingTile = find.descendant(
+          of: find.byType(BottomSheet).last,
+          matching: find.text('My Dinner Portion'),
+        );
         await tester.scrollUntilVisible(
           siblingTile,
           150,
@@ -331,16 +334,31 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(siblingTile);
         await tester.pumpAndSettle();
-        expect(find.text('300.00 ETB'), findsWidgets);
-        expect(
-          find.text('Portion 1 of 2 · Allocation within manual split'),
-          findsOneWidget,
+        final portion1Header =
+            find.text('Portion 1 of 2 · Allocation within manual split');
+        await tester.scrollUntilVisible(
+          portion1Header,
+          -150,
+          scrollable: detailSheetScrollable,
         );
+        await tester.ensureVisible(portion1Header);
+        await tester.pumpAndSettle();
+        expect(find.text('300.00 ETB'), findsWidgets);
+        expect(portion1Header, findsOneWidget);
 
         // Switch back to receivable portion and invoke Open in People & Balances
-        await tester.ensureVisible(find.text('Sara Dinner Portion').last);
+        final saraSiblingTile = find.descendant(
+          of: find.byType(BottomSheet).last,
+          matching: find.text('Sara Dinner Portion'),
+        );
+        await tester.scrollUntilVisible(
+          saraSiblingTile,
+          150,
+          scrollable: detailSheetScrollable,
+        );
+        await tester.ensureVisible(saraSiblingTile);
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Sara Dinner Portion').last);
+        await tester.tap(saraSiblingTile);
         await tester.pumpAndSettle();
         final openPbBtn = find.text('Open in People & Balances').last;
         await tester.scrollUntilVisible(

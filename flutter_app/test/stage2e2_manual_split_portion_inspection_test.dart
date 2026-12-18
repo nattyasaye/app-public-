@@ -474,6 +474,11 @@ void main() {
         await tester.binding.handlePopRoute();
         await tester.pumpAndSettle();
         final closeBtn = find.byTooltip('Close');
+        await tester.scrollUntilVisible(
+          closeBtn,
+          -150,
+          scrollable: find.byType(Scrollable).last,
+        );
         await tester.ensureVisible(closeBtn);
         await tester.pumpAndSettle();
         await tester.tap(closeBtn);
@@ -491,6 +496,11 @@ void main() {
         await tester.tap(myCoffee.first);
         await tester.pumpAndSettle();
         final splitHeader = find.text('Split portions (1 of 2)');
+        await tester.scrollUntilVisible(
+          splitHeader,
+          150,
+          scrollable: find.byType(Scrollable).last,
+        );
         await tester.ensureVisible(splitHeader);
         await tester.pumpAndSettle();
         expect(splitHeader, findsOneWidget);

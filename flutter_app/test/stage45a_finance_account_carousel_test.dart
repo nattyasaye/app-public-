@@ -307,10 +307,10 @@ void main() {
 
         // Scroll back to carousel before horizontal swipe (alphabetical DB order:
         // page 2 is Dashen Credit Card, page 4 is Telebirr Wallet).
-        await Scrollable.ensureVisible(
-          tester.element(find.byKey(FinanceAccountCarousel.pageViewKey)),
-          alignment: 0.0,
+        final scrollView = tester.widget<CustomScrollView>(
+          find.byKey(FinanceAccountsTab.scrollViewKey),
         );
+        scrollView.controller!.jumpTo(0.0);
         await _settle(tester);
 
         // Horizontal swipe moves to page 2 (Dashen Credit Card).

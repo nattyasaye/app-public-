@@ -388,7 +388,15 @@ void main() {
         );
         await _settle(tester);
         await tester.tap(adjustBtn);
-        await _settle(tester);
+        for (var i = 0; i < 40; i++) {
+          await _settle(tester);
+          if (find.byKey(DaywellSheetKeys.surfaceKey).evaluate().isNotEmpty) {
+            break;
+          }
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 25)),
+          );
+        }
 
         expect(find.byKey(DaywellSheetKeys.surfaceKey), findsOneWidget);
         expect(find.text('Adjustment Preview'), findsOneWidget);
@@ -495,11 +503,11 @@ void main() {
         expect(find.text('Legacy USD Wire on CBE'), findsOneWidget);
 
         // Switch to Telebirr Wallet -> Legacy Entries resets to collapsed.
-        await tester.dragUntilVisible(
-          find.byKey(FinanceAccountCarousel.nextButtonKey),
+        final scrollView = tester.widget<CustomScrollView>(
           find.byKey(FinanceAccountsTab.scrollViewKey),
-          const Offset(0, 300),
         );
+        scrollView.controller!.jumpTo(0.0);
+        await _settle(tester);
         await tester.tap(find.byKey(FinanceAccountCarousel.nextButtonKey));
         await _settle(tester);
         expect(find.text('Selected Account · Telebirr Wallet'), findsOneWidget);

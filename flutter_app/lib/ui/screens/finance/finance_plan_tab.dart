@@ -103,8 +103,9 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
 
   @override
   Widget build(BuildContext context) {
-    final content = Builder(
-      builder: (scopedContext) => _buildContent(scopedContext),
+    final content = ListenableBuilder(
+      listenable: widget.controller,
+      builder: (scopedContext, _) => _buildContent(scopedContext),
     );
     if (DaywellFinanceTheme.isActive(context)) {
       return content;

@@ -443,9 +443,19 @@ void main() {
         final nextEnd = CalendarDate(year: 2026, month: 12, day: 28);
         fixture.controller.setPlanningPeriodEnd(nextEnd);
         await _settle(tester);
-        await tester.ensureVisible(find.text('Reset Month'));
+        final listScrollable = find.descendant(
+          of: find.byType(ListView),
+          matching: find.byType(Scrollable),
+        );
+        final resetMonthBtn = find.text('Reset Month');
+        await tester.scrollUntilVisible(
+          resetMonthBtn,
+          -200,
+          scrollable: listScrollable,
+        );
+        await tester.ensureVisible(resetMonthBtn);
         await _settle(tester);
-        await tester.tap(find.text('Reset Month'));
+        await tester.tap(resetMonthBtn);
         await _settle(tester);
         expect(fixture.controller.state.planningPeriodEnd, isNull);
         expect(find.text('Reset Month'), findsNothing);
@@ -507,6 +517,7 @@ void main() {
           await tester.pumpWidget(
             _wrapHost(
               FinanceOverviewTab(
+                key: ValueKey<ThemeMode>(mode),
                 controller: fixture.controller,
                 onOpenReports: () {},
                 onOpenAccounts: () {},
