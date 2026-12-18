@@ -303,28 +303,45 @@ class _DaywellSheetHostState<T> extends State<_DaywellSheetHost<T>> {
   Future<DaywellUnsavedChangesAction> _showUnsavedChangesPrompt() async {
     final result = await showDialog<DaywellUnsavedChangesAction>(
       context: context,
-      builder: (BuildContext dialogContext) => Theme(
-        data: widget.sheetTheme,
-        child: DaywellUnsavedChangesDialog(
-          title: widget.unsavedChangesTitle,
-          message: widget.unsavedChangesMessage,
-          showSave: widget.onSaveUnsavedChanges != null,
-          saveLabel: widget.unsavedChangesSaveLabel,
-          discardLabel: widget.unsavedChangesDiscardLabel,
-          cancelLabel: widget.unsavedChangesCancelLabel,
-          onSave: widget.onSaveUnsavedChanges != null
-              ? () => Navigator.of(dialogContext).pop(
-                    DaywellUnsavedChangesAction.save,
-                  )
-              : null,
-          onDiscard: () => Navigator.of(dialogContext).pop(
-            DaywellUnsavedChangesAction.discard,
-          ),
-          onCancel: () => Navigator.of(dialogContext).pop(
-            DaywellUnsavedChangesAction.cancel,
-          ),
-        ),
-      ),
+      builder: (BuildContext dialogContext) {
+        final VoidCallback? handleSave = widget.onSaveUnsavedChanges != null
+            ? () => Navigator.of(dialogContext).pop(
+                  DaywellUnsavedChangesAction.save,
+                )
+            : null;
+        void handleDiscard() => Navigator.of(dialogContext).pop(
+              DaywellUnsavedChangesAction.discard,
+            );
+        void handleCancel() => Navigator.of(dialogContext).pop(
+              DaywellUnsavedChangesAction.cancel,
+            );
+        return Theme(
+          data: widget.sheetTheme,
+          child: widget.useFinanceTheme
+              ? DaywellUnsavedChangesDialog.finance(
+                  title: widget.unsavedChangesTitle,
+                  message: widget.unsavedChangesMessage,
+                  showSave: widget.onSaveUnsavedChanges != null,
+                  saveLabel: widget.unsavedChangesSaveLabel,
+                  discardLabel: widget.unsavedChangesDiscardLabel,
+                  cancelLabel: widget.unsavedChangesCancelLabel,
+                  onSave: handleSave,
+                  onDiscard: handleDiscard,
+                  onCancel: handleCancel,
+                )
+              : DaywellUnsavedChangesDialog(
+                  title: widget.unsavedChangesTitle,
+                  message: widget.unsavedChangesMessage,
+                  showSave: widget.onSaveUnsavedChanges != null,
+                  saveLabel: widget.unsavedChangesSaveLabel,
+                  discardLabel: widget.unsavedChangesDiscardLabel,
+                  cancelLabel: widget.unsavedChangesCancelLabel,
+                  onSave: handleSave,
+                  onDiscard: handleDiscard,
+                  onCancel: handleCancel,
+                ),
+        );
+      },
     );
     return result ?? DaywellUnsavedChangesAction.cancel;
   }

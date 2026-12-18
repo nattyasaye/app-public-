@@ -227,6 +227,12 @@ class DaywellFinanceTheme {
         textTheme: componentTextTheme,
         hairline: hairline,
       ),
+      popupMenuTheme: _popupMenuTheme(
+        semantic: semantic,
+        metrics: metrics,
+        textTheme: componentTextTheme,
+        hairline: hairline,
+      ),
       extensions: mergedExtensions.values,
     );
   }
@@ -536,6 +542,33 @@ class DaywellFinanceTheme {
             ? BorderSide(color: semantic.separator, width: hairline)
             : BorderSide.none,
       ),
+    );
+  }
+
+  static PopupMenuThemeData _popupMenuTheme({
+    required DaywellSemanticColors semantic,
+    required DaywellLayoutMetrics metrics,
+    required TextTheme textTheme,
+    required double hairline,
+  }) {
+    final baseStyle = (textTheme.bodyMedium ?? DaywellTypography.subhead())
+        .copyWith(color: semantic.labelPrimary, inherit: false);
+    return PopupMenuThemeData(
+      color: semantic.groupedElevatedBackground,
+      surfaceTintColor: Colors.transparent,
+      elevation: metrics.elevationMedium,
+      shadowColor: semantic.floatingShadowColor,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(metrics.cardRadius),
+        side: BorderSide(color: semantic.separator, width: hairline),
+      ),
+      textStyle: baseStyle,
+      labelTextStyle: WidgetStateProperty.resolveWith<TextStyle?>((states) {
+        if (states.contains(WidgetState.disabled)) {
+          return baseStyle.copyWith(color: semantic.labelQuaternary);
+        }
+        return baseStyle;
+      }),
     );
   }
 

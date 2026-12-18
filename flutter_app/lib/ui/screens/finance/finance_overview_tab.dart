@@ -274,7 +274,7 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
         // 2. Concise Status Alerts (only when actionable)
         if (state.isShortfall) ...[
           const SizedBox(height: SharedDesignTokens.spacingCompact),
-          DaywellStatusBanner(
+          DaywellStatusBanner.finance(
             tone: DaywellStatusTone.error,
             title: 'Upcoming Obligations Exceed Cash',
             message:
@@ -285,7 +285,7 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
         ],
         if (state.pendingSmsDraftCount > 0) ...[
           const SizedBox(height: SharedDesignTokens.spacingCompact),
-          DaywellStatusBanner(
+          DaywellStatusBanner.finance(
             tone: DaywellStatusTone.info,
             title: '${state.pendingSmsDraftCount} SMS draft(s) ready to review',
             message: 'Pending drafts do not affect balances until approved.',
@@ -299,7 +299,7 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
         ],
         if (discrepancies.isNotEmpty) ...[
           const SizedBox(height: SharedDesignTokens.spacingCompact),
-          DaywellStatusBanner(
+          DaywellStatusBanner.finance(
             tone: DaywellStatusTone.warning,
             title:
                 '${discrepancies.length} account balance(s) differ from latest SMS',
@@ -312,7 +312,7 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
         if (state.hasLegacyNonEtbRecords &&
             !state.legacyNonEtbNoticeDismissed) ...[
           const SizedBox(height: SharedDesignTokens.spacingCompact),
-          DaywellStatusBanner(
+          DaywellStatusBanner.finance(
             tone: DaywellStatusTone.info,
             title: 'Historical Non-ETB Records Preserved',
             message:
@@ -322,7 +322,7 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
         ],
         if (state.unverifiedLegacyPaidCount > 0) ...[
           const SizedBox(height: SharedDesignTokens.spacingCompact),
-          DaywellStatusBanner(
+          DaywellStatusBanner.finance(
             tone: DaywellStatusTone.warning,
             title: 'Legacy Paid Commitments Need Verification',
             message:
@@ -335,7 +335,7 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
             (state.migrationReport!.hasErrors ||
                 state.migrationReport!.hasWarnings)) ...[
           const SizedBox(height: SharedDesignTokens.spacingCompact),
-          DaywellStatusBanner(
+          DaywellStatusBanner.finance(
             tone: state.migrationReport!.hasErrors
                 ? DaywellStatusTone.error
                 : DaywellStatusTone.warning,

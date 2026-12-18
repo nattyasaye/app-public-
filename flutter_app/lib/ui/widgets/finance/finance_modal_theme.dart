@@ -56,8 +56,8 @@ Future<T?> showFinanceDialog<T>({
   );
 }
 
-/// Shows [DaywellConfirmationDialog] wrapped in [DaywellFinanceTheme] without
-/// altering shared non-Finance dialogs.
+/// Shows [DaywellConfirmationDialog.finance] wrapped in [DaywellFinanceTheme]
+/// without altering shared non-Finance dialogs.
 Future<bool> showFinanceConfirmationDialog(
   BuildContext context, {
   required String title,
@@ -68,25 +68,20 @@ Future<bool> showFinanceConfirmationDialog(
   IconData? icon,
   bool barrierDismissible = true,
 }) async {
-  final result = await showFinanceDialog<bool>(
-    context: context,
+  return DaywellConfirmationDialog.showFinance(
+    context,
+    title: title,
+    message: message,
+    cancelLabel: cancelLabel,
+    confirmLabel: confirmLabel,
+    isDestructive: isDestructive,
+    icon: icon,
     barrierDismissible: barrierDismissible,
-    builder: (BuildContext dialogContext) => DaywellConfirmationDialog(
-      title: title,
-      message: message,
-      cancelLabel: cancelLabel,
-      confirmLabel: confirmLabel,
-      isDestructive: isDestructive,
-      icon: icon,
-      onCancel: () => Navigator.of(dialogContext).pop(false),
-      onConfirm: () => Navigator.of(dialogContext).pop(true),
-    ),
   );
-  return result ?? false;
 }
 
-/// Shows [DaywellUnsavedChangesDialog] wrapped in [DaywellFinanceTheme] without
-/// altering shared non-Finance dialogs.
+/// Shows [DaywellUnsavedChangesDialog.finance] wrapped in [DaywellFinanceTheme]
+/// without altering shared non-Finance dialogs.
 Future<DaywellUnsavedChangesAction> showFinanceUnsavedChangesDialog(
   BuildContext context, {
   String title = 'Unsaved Changes',
@@ -97,30 +92,85 @@ Future<DaywellUnsavedChangesAction> showFinanceUnsavedChangesDialog(
   String cancelLabel = 'Cancel',
   bool barrierDismissible = true,
 }) async {
-  final result = await showFinanceDialog<DaywellUnsavedChangesAction>(
-    context: context,
+  return DaywellUnsavedChangesDialog.showFinance(
+    context,
+    title: title,
+    message: message,
+    showSave: showSave,
+    saveLabel: saveLabel,
+    discardLabel: discardLabel,
+    cancelLabel: cancelLabel,
     barrierDismissible: barrierDismissible,
-    builder: (BuildContext dialogContext) => DaywellUnsavedChangesDialog(
-      title: title,
-      message: message,
-      showSave: showSave,
-      saveLabel: saveLabel,
-      discardLabel: discardLabel,
-      cancelLabel: cancelLabel,
-      onSave: showSave
-          ? () => Navigator.of(dialogContext).pop(
-                DaywellUnsavedChangesAction.save,
-              )
-          : null,
-      onDiscard: () => Navigator.of(dialogContext).pop(
-        DaywellUnsavedChangesAction.discard,
-      ),
-      onCancel: () => Navigator.of(dialogContext).pop(
-        DaywellUnsavedChangesAction.cancel,
-      ),
-    ),
   );
-  return result ?? DaywellUnsavedChangesAction.cancel;
+}
+
+/// Shows a Finance-scoped [DaywellMessageDialog.finance] wrapped in
+/// [DaywellFinanceTheme].
+Future<void> showFinanceMessageDialog(
+  BuildContext context, {
+  required String title,
+  required String message,
+  DaywellStatusTone tone = DaywellStatusTone.info,
+  String? acknowledgeLabel,
+  String? secondaryActionLabel,
+  VoidCallback? onSecondaryAction,
+  IconData? icon,
+  bool barrierDismissible = true,
+}) {
+  return DaywellMessageDialog.showFinance(
+    context,
+    title: title,
+    message: message,
+    tone: tone,
+    acknowledgeLabel: acknowledgeLabel,
+    secondaryActionLabel: secondaryActionLabel,
+    onSecondaryAction: onSecondaryAction,
+    icon: icon,
+    barrierDismissible: barrierDismissible,
+  );
+}
+
+/// Convenience helper for Finance informational dialogs.
+Future<void> showFinanceInfoDialog(
+  BuildContext context, {
+  required String title,
+  required String message,
+  String acknowledgeLabel = 'Got it',
+  IconData? icon,
+  bool barrierDismissible = true,
+}) {
+  return DaywellMessageDialog.showFinanceInfo(
+    context,
+    title: title,
+    message: message,
+    acknowledgeLabel: acknowledgeLabel,
+    icon: icon,
+    barrierDismissible: barrierDismissible,
+  );
+}
+
+/// Convenience helper for Finance error notices requiring explicit user
+/// acknowledgement (`barrierDismissible` defaults to `false`).
+Future<void> showFinanceErrorDialog(
+  BuildContext context, {
+  required String title,
+  required String message,
+  String acknowledgeLabel = 'OK',
+  String? secondaryActionLabel,
+  VoidCallback? onSecondaryAction,
+  IconData? icon,
+  bool barrierDismissible = false,
+}) {
+  return DaywellMessageDialog.showFinanceError(
+    context,
+    title: title,
+    message: message,
+    acknowledgeLabel: acknowledgeLabel,
+    secondaryActionLabel: secondaryActionLabel,
+    onSecondaryAction: onSecondaryAction,
+    icon: icon,
+    barrierDismissible: barrierDismissible,
+  );
 }
 
 /// Pushes a Finance-scoped [MaterialPageRoute] that retains
@@ -148,12 +198,32 @@ void showFinanceSnackBar(
   required String message,
   Duration duration = const Duration(seconds: 4),
   bool clearCurrent = false,
+  bool hideCurrent = false,
   SnackBarAction? action,
+  DaywellStatusTone? tone,
+  String? actionLabel,
+  VoidCallback? onAction,
 }) {
+  if (tone != null || actionLabel != null) {
+    DaywellFinanceFeedback.show(
+      context,
+      message: message,
+      tone: tone ?? DaywellStatusTone.info,
+      duration: duration,
+      clearCurrent: clearCurrent,
+      hideCurrent: hideCurrent,
+      actionLabel: actionLabel,
+      onAction: onAction,
+    );
+    return;
+  }
+
   final messenger = ScaffoldMessenger.maybeOf(context);
   if (messenger == null) return;
   if (clearCurrent) {
     messenger.clearSnackBars();
+  } else if (hideCurrent) {
+    messenger.hideCurrentSnackBar();
   }
   final financeTheme = DaywellFinanceTheme.fromContext(context);
   final snackTheme = financeTheme.snackBarTheme;

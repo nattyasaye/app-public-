@@ -385,8 +385,34 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
                   ],
                 ),
               ),
-              FinanceOverflowMenuButton<String>(
+              DaywellContextMenuButton<String>.finance(
                 tooltip: 'Account actions',
+                actions: [
+                  const DaywellMenuAction<String>(
+                    value: 'details',
+                    label: 'View Details & Balance Check',
+                    icon: DaywellIcons.info,
+                  ),
+                  if (!isArchivedView)
+                    const DaywellMenuAction<String>(
+                      value: 'edit',
+                      label: 'Edit / Starting Balance',
+                      icon: DaywellIcons.edit,
+                    ),
+                  DaywellMenuAction<String>(
+                    value: isArchivedView ? 'unarchive' : 'archive',
+                    label: isArchivedView ? 'Restore' : 'Archive',
+                    icon: isArchivedView
+                        ? DaywellIcons.unarchive
+                        : DaywellIcons.archive,
+                  ),
+                  const DaywellMenuAction<String>(
+                    value: 'delete',
+                    label: 'Delete',
+                    icon: DaywellIcons.delete,
+                    isDestructive: true,
+                  ),
+                ],
                 onSelected: (value) async {
                   if (value == 'details') {
                     await _openAccountDetailSheet(context, account, summary);
@@ -423,25 +449,6 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
                     }
                   }
                 },
-                itemBuilder: (_) => [
-                  const PopupMenuItem(
-                    value: 'details',
-                    child: Text('View Details & Balance Check'),
-                  ),
-                  if (!isArchivedView)
-                    const PopupMenuItem(
-                      value: 'edit',
-                      child: Text('Edit / Starting Balance'),
-                    ),
-                  PopupMenuItem(
-                    value: isArchivedView ? 'unarchive' : 'archive',
-                    child: Text(isArchivedView ? 'Restore' : 'Archive'),
-                  ),
-                  const PopupMenuItem(
-                    value: 'delete',
-                    child: Text('Delete'),
-                  ),
-                ],
               ),
             ],
           ),
@@ -458,19 +465,19 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
                 ),
               ),
               if (account.subType.isCreditCard && balanceCents < 0)
-                const DaywellStatusBadge(
+                const DaywellStatusBadge.finance(
                   label: 'Prepaid Credit',
                   tone: DaywellStatusTone.success,
                   showIcon: false,
                 )
               else if (summary?.isDiscrepancy == true)
-                const DaywellStatusBadge(
+                const DaywellStatusBadge.finance(
                   label: 'SMS differs',
                   tone: DaywellStatusTone.warning,
                   showIcon: true,
                 )
               else if ((summary?.pendingDraftCountForAccount ?? 0) > 0)
-                DaywellStatusBadge(
+                DaywellStatusBadge.finance(
                   label: '${summary!.pendingDraftCountForAccount} SMS pending',
                   tone: DaywellStatusTone.info,
                   showIcon: false,

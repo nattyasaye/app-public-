@@ -27,7 +27,13 @@ class DaywellStatusTonePalette {
     BuildContext context,
     DaywellStatusTone tone,
   ) {
-    final semantic = context.daywellColors;
+    return resolveFromSemantic(context.daywellColors, tone);
+  }
+
+  static DaywellStatusTonePalette resolveFromSemantic(
+    DaywellSemanticColors semantic,
+    DaywellStatusTone tone,
+  ) {
     switch (tone) {
       case DaywellStatusTone.info:
         return DaywellStatusTonePalette(

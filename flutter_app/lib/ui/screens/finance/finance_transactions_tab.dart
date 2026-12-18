@@ -512,7 +512,7 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
               today: today,
             );
             if (!context.mounted || !res.applied) return;
-            showFinanceSnackBar(
+            DaywellFinanceFeedback.success(
               context,
               clearCurrent: true,
               duration: const Duration(seconds: 2),
