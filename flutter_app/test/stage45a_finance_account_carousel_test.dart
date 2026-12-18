@@ -470,8 +470,16 @@ void main() {
         // Selected account actions: Adjust Starting Balance sheet opens cleanly.
         await tester.ensureVisible(find.text('Adjust Starting Balance'));
         await tester.tap(find.text('Adjust Starting Balance'));
-        await _settle(tester);
-        expect(find.text('Starting Balance History'), findsOneWidget);
+        for (var i = 0; i < 40; i++) {
+          await _settle(tester);
+          if (find.byKey(DaywellSheetKeys.surfaceKey).evaluate().isNotEmpty) {
+            break;
+          }
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 25)),
+          );
+        }
+        expect(find.text('Adjustment Preview'), findsOneWidget);
         await tester.tap(find.byTooltip('Close').last);
         await _settle(tester);
 

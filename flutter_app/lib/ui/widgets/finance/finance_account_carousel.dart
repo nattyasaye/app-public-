@@ -77,8 +77,8 @@ FinanceAccountHeaderExtents computeFinanceAccountHeaderExtents({
   final bool stackSwitch = availableWidth < 348.0 || textScale >= 1.5;
   final double stripHeight = !hasMultiple
       ? 0.0
-      : (stackSwitch ? 114.0 : 56.0) +
-          (textScale - 1.0).clamp(0.0, 1.5) * (stackSwitch ? 108.0 : 48.0);
+      : (stackSwitch ? 128.0 : 56.0) +
+          (textScale - 1.0).clamp(0.0, 1.5) * (stackSwitch ? 96.0 : 48.0);
   final double stripGap = hasMultiple ? metrics.spacingXs : 0.0;
   final double rawMaxExtent = metrics.spacingXs +
       cardHeight +
