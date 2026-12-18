@@ -594,8 +594,9 @@ class _DaywellFinanceShowcaseState extends State<DaywellFinanceShowcase> {
           footer: Text(
             'Compatibility Note: Existing non-Finance DaywellCard surfaces '
             'keep their global Material defaults outside FinanceThemeScope.',
-            style: DaywellTypography.caption1(color: semantic.labelTertiary)
-                .copyWith(inherit: false),
+            style: DaywellTypography.caption1(
+              color: semantic.labelTertiary,
+            ).copyWith(inherit: false),
           ),
           child: DaywellCard(
             padding: EdgeInsets.all(metrics.spacingCompact),
@@ -1060,8 +1061,9 @@ class _DaywellFinanceShowcaseState extends State<DaywellFinanceShowcase> {
             'Active month metadata: ${_calendarSystem.name} $_calendarYear-'
             '$_calendarMonth ($monthDays days'
             '${isEthLeap ? ", leap year" : ""})',
-            style: DaywellTypography.caption1(color: semantic.labelSecondary)
-                .copyWith(inherit: false),
+            style: DaywellTypography.caption1(
+              color: semantic.labelSecondary,
+            ).copyWith(inherit: false),
           ),
         ),
         DaywellGroupedSection(
@@ -1363,8 +1365,7 @@ class _DaywellFinanceShowcaseState extends State<DaywellFinanceShowcase> {
                   ),
                   SizedBox(height: metrics.spacingMd),
                   const DaywellLoadingIndicator.finance(
-                    presentation:
-                        DaywellFinanceLoadingPresentation.fullContent,
+                    presentation: DaywellFinanceLoadingPresentation.fullContent,
                     label: 'Loading Workspace',
                     subtitle: 'Full-content quiet indicator',
                   ),
@@ -1450,8 +1451,7 @@ class _DaywellFinanceShowcaseState extends State<DaywellFinanceShowcase> {
                 children: <Widget>[
                   DaywellSegmentedControl<DaywellContentStatus>.finance(
                     selectedValue: _contentStatus,
-                    options:
-                        const <DaywellSegmentOption<DaywellContentStatus>>[
+                    options: const <DaywellSegmentOption<DaywellContentStatus>>[
                       DaywellSegmentOption<DaywellContentStatus>(
                         value: DaywellContentStatus.content,
                         label: 'Ready',

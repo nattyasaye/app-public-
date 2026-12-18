@@ -28,10 +28,12 @@ Future<void> _scrollShowcaseTo(
   Finder target, {
   double delta = 320.0,
 }) async {
-  final Finder scrollable = find.descendant(
-    of: find.byType(DaywellFinanceShowcase),
-    matching: find.byType(Scrollable),
-  ).first;
+  final Finder scrollable = find
+      .descendant(
+        of: find.byType(DaywellFinanceShowcase),
+        matching: find.byType(Scrollable),
+      )
+      .first;
   await tester.scrollUntilVisible(
     target,
     delta,
@@ -241,9 +243,8 @@ void main() {
         expect(find.byType(DaywellFinanceShowcase), findsOneWidget);
         expect(find.text('Finance Component Showcase'), findsOneWidget);
 
-        Navigator.of(
-          tester.element(find.byType(DaywellFinanceShowcase)),
-        ).pop();
+        final Finder showcase = find.byType(DaywellFinanceShowcase);
+        Navigator.of(tester.element(showcase)).pop();
         await tester.pumpAndSettle();
         expect(find.byType(DaywellThemeShowcase), findsOneWidget);
       },
