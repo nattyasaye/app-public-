@@ -859,7 +859,6 @@ class FinanceAccountStickySummaryBar extends StatelessWidget {
     final Widget amountReadout = FinanceAmountText(
       text: displayBalance,
       tone: balanceTone,
-      style: DaywellTypography.subhead().copyWith(fontWeight: FontWeight.w700),
       maxLines: 1,
       textAlign: TextAlign.end,
     );

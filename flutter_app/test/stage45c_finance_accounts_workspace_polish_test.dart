@@ -7,8 +7,6 @@ import 'package:personal_management_app/core/date/shared_date.dart';
 import 'package:personal_management_app/core/theme/daywell_theme.dart';
 import 'package:personal_management_app/data/database/app_database.dart';
 import 'package:personal_management_app/data/repositories/finance_repository.dart';
-import 'package:personal_management_app/domain/finance/double_entry_engine.dart';
-import 'package:personal_management_app/domain/finance/finance_reconciliation.dart';
 import 'package:personal_management_app/ui/screens/finance/finance_accounts_tab.dart';
 import 'package:personal_management_app/ui/widgets/finance/finance_account_carousel.dart';
 import 'package:personal_management_app/ui/widgets/finance/finance_account_transaction_history.dart';
@@ -137,13 +135,23 @@ Future<({AppDatabase db, FinanceController controller})> _createPolishFixture(
 
     if (seedLegacyEntries) {
       final createdAtCbe = DateTime.utc(2026, 9, 15);
+      await db.into(db.accountsTable).insert(
+            AccountsTableCompanion.insert(
+              id: 'acc-usd-wire',
+              name: 'Legacy USD Wire',
+              type: 'asset',
+              subType: const Value('bank'),
+              currencyCode: const Value('USD'),
+              openingBalanceDate: const Value('2026-09-01'),
+              createdAt: createdAtCbe,
+            ),
+          );
       await db.into(db.journalEntriesTable).insert(
             JournalEntriesTableCompanion.insert(
               id: 'je-legacy-cbe',
-              entryType: 'standard',
+              entryType: 'transfer',
               description: 'Legacy USD Wire on CBE',
               occurrenceDate: '2026-09-15',
-              currencyStatus: const Value('legacy_non_etb'),
               createdAt: createdAtCbe,
             ),
           );
@@ -151,12 +159,10 @@ Future<({AppDatabase db, FinanceController controller})> _createPolishFixture(
             PostingsTableCompanion.insert(
               id: 'p-leg-cbe-dr',
               entryId: 'je-legacy-cbe',
-              accountId: SystemControlAccounts.expense,
+              accountId: 'acc-usd-wire',
               amountCents: 10000,
               direction: 'debit',
               accountMovementDate: '2026-09-15',
-              currencyCode: const Value('USD'),
-              categoryId: const Value('cat-food'),
             ),
           );
       await db.into(db.postingsTable).insert(
@@ -167,7 +173,6 @@ Future<({AppDatabase db, FinanceController controller})> _createPolishFixture(
               amountCents: 10000,
               direction: 'credit',
               accountMovementDate: '2026-09-15',
-              currencyCode: const Value('USD'),
             ),
           );
 
@@ -175,10 +180,9 @@ Future<({AppDatabase db, FinanceController controller})> _createPolishFixture(
       await db.into(db.journalEntriesTable).insert(
             JournalEntriesTableCompanion.insert(
               id: 'je-legacy-tb',
-              entryType: 'standard',
+              entryType: 'transfer',
               description: 'Legacy USD Topup on Telebirr',
               occurrenceDate: '2026-09-16',
-              currencyStatus: const Value('legacy_non_etb'),
               createdAt: createdAtTb,
             ),
           );
@@ -186,12 +190,10 @@ Future<({AppDatabase db, FinanceController controller})> _createPolishFixture(
             PostingsTableCompanion.insert(
               id: 'p-leg-tb-dr',
               entryId: 'je-legacy-tb',
-              accountId: SystemControlAccounts.expense,
+              accountId: 'acc-usd-wire',
               amountCents: 5000,
               direction: 'debit',
               accountMovementDate: '2026-09-16',
-              currencyCode: const Value('USD'),
-              categoryId: const Value('cat-food'),
             ),
           );
       await db.into(db.postingsTable).insert(
@@ -202,7 +204,6 @@ Future<({AppDatabase db, FinanceController controller})> _createPolishFixture(
               amountCents: 5000,
               direction: 'credit',
               accountMovementDate: '2026-09-16',
-              currencyCode: const Value('USD'),
             ),
           );
       await controller.loadAll();
@@ -226,10 +227,10 @@ Future<({AppDatabase db, FinanceController controller})> _createPolishFixture(
               id: 'acc-usd-legacy',
               name: 'Legacy USD Account',
               type: 'asset',
-              subType: 'bank',
+              subType: const Value('bank'),
               currencyCode: const Value('USD'),
               openingBalanceCents: const Value(50000),
-              openingBalanceDate: '2026-08-01',
+              openingBalanceDate: const Value('2026-08-01'),
               createdAt: DateTime.utc(2026, 8, 1),
             ),
           );

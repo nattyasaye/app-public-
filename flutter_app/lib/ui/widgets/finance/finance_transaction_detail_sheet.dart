@@ -955,7 +955,7 @@ class FinanceTransactionDetailSheet {
 
   static Widget _buildAccountingLineRow(
     BuildContext context,
-    UnifiedAccountingLineViewModel line,
+    UnifiedAccountingLine line,
   ) {
     final amountStr = line.currencyCode == 'ETB'
         ? FinanceUiFormatters.formatEtbCents(line.amountCents)
@@ -1244,7 +1244,7 @@ class FinanceTransactionDetailSheet {
               ),
             )
           else
-            DaywellStatusBanner.finance(
+            const DaywellStatusBanner.finance(
               tone: DaywellStatusTone.info,
               icon: DaywellIcons.sms,
               message: 'Original SMS text is unavailable for this entry.',

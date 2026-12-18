@@ -1,5 +1,4 @@
 import 'dart:async' show unawaited;
-import 'dart:ui' show FontFeature;
 
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
@@ -10,8 +9,6 @@ import 'package:personal_management_app/core/date/shared_date.dart';
 import 'package:personal_management_app/core/theme/daywell_theme.dart';
 import 'package:personal_management_app/data/database/app_database.dart';
 import 'package:personal_management_app/data/repositories/finance_repository.dart';
-import 'package:personal_management_app/domain/finance/double_entry_engine.dart';
-import 'package:personal_management_app/domain/finance/finance_reconciliation.dart';
 import 'package:personal_management_app/ui/screens/finance/finance_accounts_tab.dart';
 import 'package:personal_management_app/ui/screens/finance/finance_navigation.dart';
 import 'package:personal_management_app/ui/screens/finance_view.dart';
@@ -129,7 +126,7 @@ Future<({AppDatabase db, FinanceController controller})> _createAccountsFixture(
       }
 
       if (seedArchived) {
-        await controller.createAccount(
+        await controller.addAccount(
           name: 'Old Cash Envelope',
           type: AccountType.asset,
           subType: AccountSubType.cash,
@@ -617,7 +614,7 @@ void main() {
 
         // 1 -> 2 accounts: viewportFraction switches 1.0 -> 0.90 safely.
         await tester.runAsync(() async {
-          await fixture.controller.createAccount(
+          await fixture.controller.addAccount(
             name: 'Second Wallet',
             type: AccountType.asset,
             subType: AccountSubType.cash,
@@ -632,7 +629,7 @@ void main() {
 
         // 2 -> 3 accounts and move selection to Third Vault (3 of 3).
         await tester.runAsync(() async {
-          await fixture.controller.createAccount(
+          await fixture.controller.addAccount(
             name: 'Third Vault',
             type: AccountType.asset,
             subType: AccountSubType.savingsVault,
@@ -687,7 +684,7 @@ void main() {
 
         // Delete currently selected non-first account and verify fallback.
         await tester.runAsync(() async {
-          await fixture.controller.createAccount(
+          await fixture.controller.addAccount(
             name: 'Temp Wallet',
             type: AccountType.asset,
             subType: AccountSubType.cash,

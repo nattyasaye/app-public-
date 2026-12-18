@@ -9,6 +9,7 @@ import 'package:personal_management_app/core/interfaces/platform_service_interfa
 import 'package:personal_management_app/core/shared_foundation.dart';
 import 'package:personal_management_app/data/database/app_database.dart';
 import 'package:personal_management_app/data/database/raw_database_recovery_exporter.dart';
+import 'package:personal_management_app/domain/finance/finance_contracts.dart';
 import 'package:personal_management_app/main.dart';
 import 'package:personal_management_app/ui/app_state.dart';
 import 'package:personal_management_app/ui/screens/calendar_view.dart';

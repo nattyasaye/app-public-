@@ -1589,7 +1589,7 @@ class FinanceComposerSheetState extends State<FinanceComposerSheet> {
 
   Widget _buildPartySection(
     BuildContext context, {
-    required List<CounterpartyModel> activeParties,
+    required List<PartyModel> activeParties,
   }) {
     final metrics = context.daywellMetrics;
     final useExisting = activeParties.isNotEmpty && !_showNewPartyField;

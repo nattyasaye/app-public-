@@ -9,8 +9,6 @@ import 'package:personal_management_app/core/date/shared_date.dart';
 import 'package:personal_management_app/core/theme/daywell_theme.dart';
 import 'package:personal_management_app/data/database/app_database.dart';
 import 'package:personal_management_app/data/repositories/finance_repository.dart';
-import 'package:personal_management_app/domain/finance/double_entry_engine.dart';
-import 'package:personal_management_app/domain/finance/finance_contracts.dart';
 import 'package:personal_management_app/domain/finance/unified_transaction_presenter.dart';
 import 'package:personal_management_app/ui/screens/finance/finance_accounts_tab.dart';
 import 'package:personal_management_app/ui/screens/finance/finance_navigation.dart';
@@ -314,13 +312,23 @@ Future<({AppDatabase db, FinanceController controller})>
 
     if (seedLegacyForCbe) {
       final createdAt = DateTime.utc(2026, 9, 15);
+      await db.into(db.accountsTable).insert(
+            AccountsTableCompanion.insert(
+              id: 'acc-usd-wire',
+              name: 'Legacy USD Wire',
+              type: 'asset',
+              subType: const Value('bank'),
+              currencyCode: const Value('USD'),
+              openingBalanceDate: const Value('2026-09-01'),
+              createdAt: createdAt,
+            ),
+          );
       await db.into(db.journalEntriesTable).insert(
             JournalEntriesTableCompanion.insert(
               id: 'je-legacy-cbe',
-              entryType: 'standard',
+              entryType: 'transfer',
               description: 'Legacy USD Wire on CBE',
               occurrenceDate: '2026-09-15',
-              currencyStatus: const Value('legacy_non_etb'),
               createdAt: createdAt,
             ),
           );
@@ -328,12 +336,10 @@ Future<({AppDatabase db, FinanceController controller})>
             PostingsTableCompanion.insert(
               id: 'p-leg-dr',
               entryId: 'je-legacy-cbe',
-              accountId: SystemControlAccounts.expense,
+              accountId: 'acc-usd-wire',
               amountCents: 10000,
               direction: 'debit',
               accountMovementDate: '2026-09-15',
-              currencyCode: const Value('USD'),
-              categoryId: const Value('cat-food'),
             ),
           );
       await db.into(db.postingsTable).insert(
@@ -344,7 +350,6 @@ Future<({AppDatabase db, FinanceController controller})>
               amountCents: 10000,
               direction: 'credit',
               accountMovementDate: '2026-09-15',
-              currencyCode: const Value('USD'),
             ),
           );
       await controller.loadAll();
@@ -806,7 +811,7 @@ void main() {
     test(
         '5. FinanceAccountHistoryBuilder excludes non-matching accounts and '
         'handles zero-net postings deterministically', () {
-      const account = AccountModel(
+      final account = AccountModel(
         id: 'acc-solo',
         name: 'Solo Bank',
         type: AccountType.asset,
@@ -814,7 +819,7 @@ void main() {
         openingBalanceCents: 100000,
         openingBalanceDate: '2026-11-01',
       );
-      const otherAccount = AccountModel(
+      final otherAccount = AccountModel(
         id: 'acc-other',
         name: 'Other Cash',
         type: AccountType.asset,
@@ -838,7 +843,7 @@ void main() {
         createdAt: now,
       );
       final postings = <PostingModel>[
-        const PostingModel(
+        PostingModel(
           id: 'p1',
           entryId: 'je-solo',
           accountId: SystemControlAccounts.expense,
@@ -847,7 +852,7 @@ void main() {
           accountMovementDate: '2026-11-05',
           categoryId: 'cat-food',
         ),
-        const PostingModel(
+        PostingModel(
           id: 'p2',
           entryId: 'je-solo',
           accountId: 'acc-solo',
@@ -855,7 +860,7 @@ void main() {
           direction: PostingDirection.credit,
           accountMovementDate: '2026-11-05',
         ),
-        const PostingModel(
+        PostingModel(
           id: 'p3',
           entryId: 'je-other',
           accountId: SystemControlAccounts.expense,
@@ -864,7 +869,7 @@ void main() {
           accountMovementDate: '2026-11-05',
           categoryId: 'cat-food',
         ),
-        const PostingModel(
+        PostingModel(
           id: 'p4',
           entryId: 'je-other',
           accountId: 'acc-other',
@@ -875,7 +880,7 @@ void main() {
       ];
 
       final allVms = UnifiedTransactionPresenter.presentAll(
-        accounts: const [account, otherAccount],
+        accounts: [account, otherAccount],
         entries: [entrySolo, entryOther],
         postings: postings,
         categories: const [],

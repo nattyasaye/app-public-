@@ -341,7 +341,7 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
       return ColoredBox(
         color: semantic.groupedBackground,
         child: const DaywellLoadingIndicator.finance(
-          message: 'Loading ledger entries...',
+          label: 'Loading ledger entries...',
         ),
       );
     }
@@ -616,7 +616,7 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
                         DaywellButton.finance(
                           key: FinanceTransactionsTab.moreFiltersButtonKey,
                           label: moreFiltersLabel,
-                          icon: DaywellIcons.tune,
+                          leadingIcon: DaywellIcons.tune,
                           variant: filtersActive
                               ? DaywellFinanceButtonVariant.tinted
                               : DaywellFinanceButtonVariant.gray,
@@ -645,7 +645,13 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
               ],
             ),
           ),
-          DaywellHairline(color: semantic.separator),
+          ColoredBox(
+            color: semantic.separator,
+            child: SizedBox(
+              height: DaywellHairline.of(context),
+              width: double.infinity,
+            ),
+          ),
         ],
       ),
     );
@@ -764,19 +770,19 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
     final items = <DaywellOptionItem<String>>[
       const DaywellOptionItem<String>(
         value: 'all',
-        label: 'All Accounts',
+        title: 'All Accounts',
       ),
       for (final a in accounts)
         DaywellOptionItem<String>(
           value: a.id,
-          label: a.name,
+          title: a.name,
           subtitle: a.currencyCode,
         ),
     ];
     final picked = await showDaywellOptionPicker<String>(
       context: context,
       title: 'Filter by Account',
-      items: items,
+      options: items,
       selectedValue: items.any((item) => item.value == _activeAccountFilter)
           ? _activeAccountFilter
           : 'all',
@@ -793,17 +799,17 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
 
   Future<void> _pickDateFilter(BuildContext context) async {
     const items = <DaywellOptionItem<String>>[
-      DaywellOptionItem<String>(value: 'all', label: 'Any Date'),
-      DaywellOptionItem<String>(value: 'today', label: 'Today'),
-      DaywellOptionItem<String>(value: 'yesterday', label: 'Yesterday'),
-      DaywellOptionItem<String>(value: 'this_week', label: 'Last 7 Days'),
-      DaywellOptionItem<String>(value: 'this_month', label: 'This Month'),
-      DaywellOptionItem<String>(value: 'custom', label: 'Custom Range...'),
+      DaywellOptionItem<String>(value: 'all', title: 'Any Date'),
+      DaywellOptionItem<String>(value: 'today', title: 'Today'),
+      DaywellOptionItem<String>(value: 'yesterday', title: 'Yesterday'),
+      DaywellOptionItem<String>(value: 'this_week', title: 'Last 7 Days'),
+      DaywellOptionItem<String>(value: 'this_month', title: 'This Month'),
+      DaywellOptionItem<String>(value: 'custom', title: 'Custom Range...'),
     ];
     final picked = await showDaywellOptionPicker<String>(
       context: context,
       title: 'Filter by Date',
-      items: items,
+      options: items,
       selectedValue: _activeDatePresetFilter,
       allowClear: _activeDatePresetFilter != 'all',
       clearLabel: 'Any Date',
@@ -811,7 +817,7 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
       enableSearch: false,
       useFinanceTheme: true,
     );
-    if (!mounted || picked == null) return;
+    if (!context.mounted || picked == null) return;
     if (picked == 'custom') {
       final today = CalendarDate.today();
       final start = await FinanceUiFormatters.pickCalendarDate(
@@ -1130,7 +1136,7 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
       title: 'Pending SMS Review (${pendingSmsDraftVms.length})',
       subtitle: 'Not in ledger balances · Review before posting',
       leadingIcon: DaywellIcons.sms,
-      badge: const DaywellStatusBadge.financeStatus(
+      badge: DaywellStatusBadge.financeStatus(
         label: 'Pending',
         kind: DaywellFinanceStatusKind.warning,
         compact: true,
@@ -1315,11 +1321,12 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
         vm.title,
         maxLines: 2,
         overflow: TextOverflow.ellipsis,
-        style: DaywellTypography.bodyEmphasized(
+        style: DaywellTypography.semanticBody(
           color: (vm.isVoided || vm.isSuperseded)
               ? semantic.labelTertiary
               : semantic.labelPrimary,
         ).copyWith(
+          fontWeight: FontWeight.w600,
           decoration: (vm.isVoided || vm.isSuperseded)
               ? TextDecoration.lineThrough
               : null,
@@ -1376,14 +1383,14 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
               ).copyWith(fontWeight: FontWeight.w500),
             ),
           if (vm.isSuperseded)
-            const DaywellStatusBadge.financeStatus(
+            DaywellStatusBadge.financeStatus(
               label: 'Superseded',
               kind: DaywellFinanceStatusKind.info,
               compact: true,
               showIcon: false,
             )
           else if (vm.isVoided)
-            const DaywellStatusBadge.financeStatus(
+            DaywellStatusBadge.financeStatus(
               label: 'Voided',
               kind: DaywellFinanceStatusKind.error,
               compact: true,
@@ -1397,35 +1404,35 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
               showIcon: false,
             )
           else if (vm.status == UnifiedTransactionStatus.needsCurrencyReview)
-            const DaywellStatusBadge.financeStatus(
+            DaywellStatusBadge.financeStatus(
               label: 'Legacy · Unclassified',
               kind: DaywellFinanceStatusKind.warning,
               compact: true,
               showIcon: false,
             ),
           if (vm.isRefundEntry)
-            const DaywellStatusBadge.financeStatus(
+            DaywellStatusBadge.financeStatus(
               label: 'Refund',
               kind: DaywellFinanceStatusKind.approved,
               compact: true,
               showIcon: false,
             )
           else if (vm.isFullyRefunded)
-            const DaywellStatusBadge.financeStatus(
+            DaywellStatusBadge.financeStatus(
               label: 'Refunded',
               kind: DaywellFinanceStatusKind.approved,
               compact: true,
               showIcon: false,
             )
           else if (vm.isPartiallyRefunded)
-            const DaywellStatusBadge.financeStatus(
+            DaywellStatusBadge.financeStatus(
               label: 'Partial Refund',
               kind: DaywellFinanceStatusKind.info,
               compact: true,
               showIcon: false,
             ),
           if (vm.isCorrected && !vm.isSuperseded)
-            const DaywellStatusBadge.financeStatus(
+            DaywellStatusBadge.financeStatus(
               label: 'Edited',
               kind: DaywellFinanceStatusKind.approved,
               compact: true,
@@ -1492,11 +1499,12 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
         item.title,
         maxLines: 2,
         overflow: TextOverflow.ellipsis,
-        style: DaywellTypography.bodyEmphasized(
+        style: DaywellTypography.semanticBody(
           color: (item.isVoided || item.isSuperseded)
               ? semantic.labelTertiary
               : semantic.labelPrimary,
         ).copyWith(
+          fontWeight: FontWeight.w600,
           decoration: (item.isVoided || item.isSuperseded)
               ? TextDecoration.lineThrough
               : null,
@@ -1541,14 +1549,14 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
             ).copyWith(fontWeight: FontWeight.w500),
           ),
           if (item.isSuperseded)
-            const DaywellStatusBadge.financeStatus(
+            DaywellStatusBadge.financeStatus(
               label: 'Superseded',
               kind: DaywellFinanceStatusKind.info,
               compact: true,
               showIcon: false,
             )
           else if (item.isVoided)
-            const DaywellStatusBadge.financeStatus(
+            DaywellStatusBadge.financeStatus(
               label: 'Voided',
               kind: DaywellFinanceStatusKind.error,
               compact: true,
@@ -1563,14 +1571,14 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
             )
           else if (parentVm.status ==
               UnifiedTransactionStatus.needsCurrencyReview)
-            const DaywellStatusBadge.financeStatus(
+            DaywellStatusBadge.financeStatus(
               label: 'Legacy · Unclassified',
               kind: DaywellFinanceStatusKind.warning,
               compact: true,
               showIcon: false,
             ),
           if (item.isCorrected && !item.isSuperseded)
-            const DaywellStatusBadge.financeStatus(
+            DaywellStatusBadge.financeStatus(
               label: 'Edited',
               kind: DaywellFinanceStatusKind.approved,
               compact: true,
@@ -1609,7 +1617,10 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
       return DaywellIcons.people;
     }
     if (vm.rawEntryType == EntryType.writeOff) return DaywellIcons.warning;
-    if (vm.rawEntryType == EntryType.openingBalance) return DaywellIcons.bank;
+    if (vm.transactionType == UnifiedTransactionType.openingBalance ||
+        vm.transactionType == UnifiedTransactionType.openingDebt) {
+      return DaywellIcons.bank;
+    }
     return switch (vm.direction) {
       UnifiedFinancialDirection.inflow => DaywellIcons.incomeArrow,
       UnifiedFinancialDirection.outflow => DaywellIcons.expenseArrow,

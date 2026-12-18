@@ -745,7 +745,7 @@ class FinanceSetupWizardState extends State<FinanceSetupWizard> {
                           afterSaveTo: _SetupWizardStep.review,
                         ),
                 statusIndicator: _drafts[i].openingBalanceCents == 0
-                    ? DaywellStatusBadge.finance(
+                    ? const DaywellStatusBadge.finance(
                         label: 'Zero balance',
                         neutral: true,
                         showIcon: false,

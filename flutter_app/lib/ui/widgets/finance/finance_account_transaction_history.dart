@@ -752,9 +752,10 @@ class _FinanceAccountTransactionHistoryState
         vm.title,
         maxLines: 2,
         overflow: TextOverflow.ellipsis,
-        style: DaywellTypography.bodyEmphasized(
+        style: DaywellTypography.semanticBody(
           color: isInactive ? semantic.labelTertiary : semantic.labelPrimary,
         ).copyWith(
+          fontWeight: FontWeight.w600,
           decoration: isInactive ? TextDecoration.lineThrough : null,
         ),
       ),
@@ -805,14 +806,14 @@ class _FinanceAccountTransactionHistoryState
               ).copyWith(fontWeight: FontWeight.w500),
             ),
           if (vm.isSuperseded)
-            const DaywellStatusBadge.financeStatus(
+            DaywellStatusBadge.financeStatus(
               label: 'Superseded',
               kind: DaywellFinanceStatusKind.info,
               compact: true,
               showIcon: false,
             )
           else if (vm.isVoided)
-            const DaywellStatusBadge.financeStatus(
+            DaywellStatusBadge.financeStatus(
               label: 'Voided',
               kind: DaywellFinanceStatusKind.error,
               compact: true,
@@ -826,35 +827,35 @@ class _FinanceAccountTransactionHistoryState
               showIcon: false,
             )
           else if (vm.status == UnifiedTransactionStatus.needsCurrencyReview)
-            const DaywellStatusBadge.financeStatus(
+            DaywellStatusBadge.financeStatus(
               label: 'Legacy · Unclassified',
               kind: DaywellFinanceStatusKind.warning,
               compact: true,
               showIcon: false,
             ),
           if (vm.isRefundEntry)
-            const DaywellStatusBadge.financeStatus(
+            DaywellStatusBadge.financeStatus(
               label: 'Refund',
               kind: DaywellFinanceStatusKind.approved,
               compact: true,
               showIcon: false,
             )
           else if (vm.isFullyRefunded)
-            const DaywellStatusBadge.financeStatus(
+            DaywellStatusBadge.financeStatus(
               label: 'Refunded',
               kind: DaywellFinanceStatusKind.approved,
               compact: true,
               showIcon: false,
             )
           else if (vm.isPartiallyRefunded)
-            const DaywellStatusBadge.financeStatus(
+            DaywellStatusBadge.financeStatus(
               label: 'Partial Refund',
               kind: DaywellFinanceStatusKind.info,
               compact: true,
               showIcon: false,
             ),
           if (vm.isCorrected && !vm.isSuperseded)
-            const DaywellStatusBadge.financeStatus(
+            DaywellStatusBadge.financeStatus(
               label: 'Edited',
               kind: DaywellFinanceStatusKind.approved,
               compact: true,
@@ -939,9 +940,10 @@ class _FinanceAccountTransactionHistoryState
         item.title,
         maxLines: 2,
         overflow: TextOverflow.ellipsis,
-        style: DaywellTypography.bodyEmphasized(
+        style: DaywellTypography.semanticBody(
           color: isInactive ? semantic.labelTertiary : semantic.labelPrimary,
         ).copyWith(
+          fontWeight: FontWeight.w600,
           decoration: isInactive ? TextDecoration.lineThrough : null,
         ),
       ),
@@ -980,14 +982,14 @@ class _FinanceAccountTransactionHistoryState
             ).copyWith(fontWeight: FontWeight.w500),
           ),
           if (item.isSuperseded)
-            const DaywellStatusBadge.financeStatus(
+            DaywellStatusBadge.financeStatus(
               label: 'Superseded',
               kind: DaywellFinanceStatusKind.info,
               compact: true,
               showIcon: false,
             )
           else if (item.isVoided)
-            const DaywellStatusBadge.financeStatus(
+            DaywellStatusBadge.financeStatus(
               label: 'Voided',
               kind: DaywellFinanceStatusKind.error,
               compact: true,
@@ -1002,14 +1004,14 @@ class _FinanceAccountTransactionHistoryState
             )
           else if (parentVm.status ==
               UnifiedTransactionStatus.needsCurrencyReview)
-            const DaywellStatusBadge.financeStatus(
+            DaywellStatusBadge.financeStatus(
               label: 'Legacy · Unclassified',
               kind: DaywellFinanceStatusKind.warning,
               compact: true,
               showIcon: false,
             ),
           if (item.isCorrected && !item.isSuperseded)
-            const DaywellStatusBadge.financeStatus(
+            DaywellStatusBadge.financeStatus(
               label: 'Edited',
               kind: DaywellFinanceStatusKind.approved,
               compact: true,
@@ -1083,7 +1085,10 @@ class _FinanceAccountTransactionHistoryState
       return DaywellIcons.people;
     }
     if (vm.rawEntryType == EntryType.writeOff) return DaywellIcons.warning;
-    if (vm.rawEntryType == EntryType.openingBalance) return DaywellIcons.bank;
+    if (vm.transactionType == UnifiedTransactionType.openingBalance ||
+        vm.transactionType == UnifiedTransactionType.openingDebt) {
+      return DaywellIcons.bank;
+    }
     return switch (vm.direction) {
       UnifiedFinancialDirection.inflow => DaywellIcons.incomeArrow,
       UnifiedFinancialDirection.outflow => DaywellIcons.expenseArrow,

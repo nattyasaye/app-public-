@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:ui' show FontFeature;
 
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';

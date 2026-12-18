@@ -1,5 +1,4 @@
 import 'dart:async' show unawaited;
-import 'dart:ui' show FontFeature;
 
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
@@ -9,7 +8,6 @@ import 'package:personal_management_app/core/date/shared_date.dart';
 import 'package:personal_management_app/core/theme/daywell_theme.dart';
 import 'package:personal_management_app/data/database/app_database.dart';
 import 'package:personal_management_app/data/repositories/finance_repository.dart';
-import 'package:personal_management_app/domain/finance/double_entry_engine.dart';
 import 'package:personal_management_app/ui/screens/finance/finance_composer_sheet.dart';
 import 'package:personal_management_app/ui/screens/finance/finance_setup_wizard.dart';
 import 'package:personal_management_app/ui/widgets/finance/finance_shared_widgets.dart';
@@ -129,7 +127,7 @@ Future<({AppDatabase db, FinanceController controller})> _createFixture(
       ]);
       await controller.ensurePartyId('Selamawit');
     } else {
-      await controller.initialize();
+      await controller.loadAll();
     }
   });
 
@@ -493,7 +491,7 @@ void main() {
         expect(find.text('Step 1 of 4'), findsOneWidget);
         expect(find.text('Add an Account'), findsOneWidget);
         expect(fixture.controller.state.accounts, isEmpty);
-        expect(fixture.controller.state.entries, isEmpty);
+        expect(fixture.controller.state.journalEntries, isEmpty);
 
         // Step 1 -> Step 2, verify validation on empty name.
         await tester.tap(find.text('Add an Account'));
@@ -515,7 +513,7 @@ void main() {
         expect(find.text('CBE'), findsOneWidget);
         // Zero premature persistence before confirmation!
         expect(fixture.controller.state.accounts, isEmpty);
-        expect(fixture.controller.state.entries, isEmpty);
+        expect(fixture.controller.state.journalEntries, isEmpty);
 
         // Add second account (Emergency Vault, 1200.00) + third (Zero Cash).
         await tester.tap(find.text('Add Another Account'));
@@ -584,8 +582,14 @@ void main() {
             .toList();
         expect(accounts.length, 3);
         expect(accounts.every((a) => a.currencyCode == 'ETB'), isTrue);
-        final openingEntries = fixture.controller.state.entries
-            .where((e) => e.entryType == EntryType.openingBalance)
+        final openingEntries = fixture.controller.state.journalEntries
+            .where(
+              (e) => fixture.controller.state.postings.any(
+                (p) =>
+                    p.entryId == e.id &&
+                    p.accountId == SystemControlAccounts.equity,
+              ),
+            )
             .toList();
         expect(openingEntries.length, 2);
         expect(tester.takeException(), isNull);
@@ -657,8 +661,14 @@ void main() {
             .toList();
         expect(activeAccs.length, 1);
         expect(
-          fixture.controller.state.entries
-              .where((e) => e.entryType == EntryType.openingBalance)
+          fixture.controller.state.journalEntries
+              .where(
+                (e) => fixture.controller.state.postings.any(
+                  (p) =>
+                      p.entryId == e.id &&
+                      p.accountId == SystemControlAccounts.equity,
+                ),
+              )
               .length,
           1,
         );
@@ -685,7 +695,7 @@ void main() {
           skipFixture.controller.state.accounts.where((a) => !a.isSystem),
           isEmpty,
         );
-        expect(skipFixture.controller.state.entries, isEmpty);
+        expect(skipFixture.controller.state.journalEntries, isEmpty);
         expect(tester.takeException(), isNull);
       },
     );

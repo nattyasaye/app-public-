@@ -1,5 +1,4 @@
 import 'dart:async' show unawaited;
-import 'dart:ui' show FontFeature;
 
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
@@ -10,7 +9,6 @@ import 'package:personal_management_app/core/date/shared_date.dart';
 import 'package:personal_management_app/core/theme/daywell_theme.dart';
 import 'package:personal_management_app/data/database/app_database.dart';
 import 'package:personal_management_app/data/repositories/finance_repository.dart';
-import 'package:personal_management_app/domain/finance/double_entry_engine.dart';
 import 'package:personal_management_app/ui/screens/finance/finance_composer_sheet.dart';
 import 'package:personal_management_app/ui/screens/finance/finance_overview_tab.dart';
 import 'package:personal_management_app/ui/screens/finance/finance_sms_drafts_sheet.dart';
@@ -433,7 +431,7 @@ void main() {
         expect(openedAccounts, 1);
 
         // Planning horizon date picker & Reset Month button.
-        final nextEnd = CalendarDate.fromYearMonthDay(2026, 12, 28);
+        final nextEnd = CalendarDate(year: 2026, month: 12, day: 28);
         fixture.controller.setPlanningPeriodEnd(nextEnd);
         await _settle(tester);
         await tester.ensureVisible(find.text('Reset Month'));
