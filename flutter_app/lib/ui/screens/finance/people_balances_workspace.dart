@@ -4,8 +4,10 @@ import '../../../application/finance/finance_controller.dart';
 import '../../../core/shared_foundation.dart';
 import '../../../core/theme/daywell_theme.dart';
 import '../../../domain/finance/double_entry_engine.dart';
+import '../../../domain/finance/unified_transaction_presenter.dart';
 import '../../widgets/finance/finance_modal_theme.dart';
 import '../../widgets/finance/finance_shared_widgets.dart';
+import '../../widgets/finance/finance_transaction_detail_sheet.dart';
 import '../../widgets/finance/people_balances_cards.dart';
 import '../../widgets/shared_ui_widgets.dart';
 import 'people_balances_sheets.dart';
@@ -265,6 +267,152 @@ class _PeopleBalancesWorkspaceState extends State<PeopleBalancesWorkspace> {
       if (p.party.id == partyId) return p;
     }
     return null;
+  }
+
+  Future<void> _inspectTransactionDetail(
+    String entryId, {
+    int? manualPortionIndex,
+  }) async {
+    await FinanceTransactionDetailSheet.show(
+      context,
+      controller: widget.controller,
+      initialEntryId: entryId,
+      initialInspectManualPortionIndex: manualPortionIndex,
+      onOpenSmsDrafts: widget.onOpenSmsDrafts,
+      onInspectSmsDraft: widget.onInspectSmsDraft,
+      onOpenPeopleBalances: null,
+    );
+  }
+
+  List<PersonFinancialHistoryEntry> _buildPersonFinancialHistory(
+    PersonBalanceSummary person,
+  ) {
+    final state = widget.controller.state;
+    final allDebts = <DebtTimelineItem>[
+      ...person.activeEtbDebts,
+      ...person.settledOrClosedDebts,
+      ...person.excludedHistoricalOrNonEtbDebts,
+    ];
+    final events = <PersonFinancialHistoryEntry>[];
+    final seenKeyIds = <String>{};
+
+    void addEvent(PersonFinancialHistoryEntry event) {
+      if (seenKeyIds.add(event.keyId)) {
+        events.add(event);
+      }
+    }
+
+    for (final item in allDebts) {
+      final debt = item.debt;
+      final resolution =
+          UnifiedTransactionPresenter.resolveDebtHistoryTransactions(
+        debt: debt,
+        accounts: state.accounts,
+        entries: state.journalEntries,
+        postings: state.postings,
+        categories: state.categories,
+        parties: state.parties,
+        debts: state.debts,
+        allocations: state.settlementAllocations,
+        commitments: state.commitments,
+        commitmentSettlements: state.commitmentSettlements,
+        smsDrafts: state.smsDrafts,
+      );
+      final currencyCode = PeopleBalancesUiHelpers.displayCurrencyForItem(item);
+      final isSms = PeopleBalancesUiHelpers.isSmsOriginated(item);
+      final fallbackTitle =
+          (debt.description != null && debt.description!.trim().isNotEmpty)
+              ? debt.description!.trim()
+              : (debt.debtType == DebtType.receivable ? 'Receivable' : 'Payable');
+
+      final origin = resolution.origin;
+      final originVm = origin.vm;
+      final originTitle = originVm?.title ?? fallbackTitle;
+      final originKindLabel = debt.sourceType == 'opening_balance'
+          ? 'Opening Balance'
+          : (debt.debtType == DebtType.receivable ? 'Lent' : 'Borrowed');
+      final int? originPortionIdx =
+          (originVm != null && originVm.isManualSplit)
+              ? origin.splitPortionIndex
+              : null;
+      addEvent(
+        PersonFinancialHistoryEntry(
+          keyId: 'origin_${debt.id}',
+          kindLabel: originKindLabel,
+          title: originTitle,
+          dateIso: originVm?.occurrenceDate ??
+              PeopleBalancesUiHelpers.originDateLabel(item),
+          amountCents: debt.principalCents,
+          currencyCode: currencyCode,
+          isEtb: item.isEligibleEtb,
+          isSmsOriginated: isSms || (originVm?.isSmsDerived ?? false),
+          isVoided: origin.isVoided,
+          isCorrected: origin.wasCorrected,
+          isNonCash: false,
+          isDebtOnly: !origin.available || origin.resolvedEntryId == null,
+          debtItem: item,
+          resolvedEntryId:
+              origin.available ? origin.resolvedEntryId : null,
+          manualPortionIndex: originPortionIdx,
+        ),
+      );
+
+      for (final rec in item.settlements) {
+        final sRes = resolution.settlementForAllocation(rec.allocation.id);
+        final sVm = sRes?.vm;
+        final isNonCash = sRes?.isNonCash ?? rec.isNonCash;
+        addEvent(
+          PersonFinancialHistoryEntry(
+            keyId: 'settlement_${rec.allocation.id}',
+            kindLabel: isNonCash ? 'Settlement' : 'Repayment',
+            title: sVm?.title ??
+                rec.settlementEntry?.description ??
+                fallbackTitle,
+            dateIso: sVm?.occurrenceDate ?? rec.allocation.settlementDate,
+            amountCents: rec.allocation.allocatedCents,
+            currencyCode: currencyCode,
+            isEtb: item.isEligibleEtb,
+            isSmsOriginated: sVm?.isSmsDerived ?? false,
+            isVoided: sRes?.isVoided ?? rec.isVoided,
+            isCorrected: sRes?.wasCorrected ?? false,
+            isNonCash: isNonCash,
+            isDebtOnly: sRes == null ||
+                !sRes.available ||
+                sRes.resolvedEntryId == null,
+            debtItem: item,
+            resolvedEntryId:
+                (sRes != null && sRes.available) ? sRes.resolvedEntryId : null,
+          ),
+        );
+      }
+
+      final wo = resolution.writeOff;
+      if (wo != null) {
+        final woVm = wo.vm;
+        addEvent(
+          PersonFinancialHistoryEntry(
+            keyId: 'writeoff_${debt.id}',
+            kindLabel: 'Write-off',
+            title: woVm?.title ?? fallbackTitle,
+            dateIso: woVm?.occurrenceDate ??
+                PeopleBalancesUiHelpers.originDateLabel(item),
+            amountCents: woVm?.amountCents ?? debt.principalCents,
+            currencyCode: currencyCode,
+            isEtb: item.isEligibleEtb,
+            isSmsOriginated: false,
+            isVoided: wo.isVoided,
+            isCorrected: wo.wasCorrected,
+            isNonCash: true,
+            isDebtOnly: !wo.available || wo.resolvedEntryId == null,
+            debtItem: item,
+            resolvedEntryId: wo.available ? wo.resolvedEntryId : null,
+          ),
+        );
+      }
+    }
+
+    events.sort((a, b) => b.dateIso.compareTo(a.dateIso));
+    return events;
   }
 
   bool _matchesPersonSearch(
@@ -1145,6 +1293,9 @@ class _PeopleBalancesWorkspaceState extends State<PeopleBalancesWorkspace> {
                         controller: widget.controller,
                         item: item,
                       ),
+                      financialHistory:
+                          _buildPersonFinancialHistory(selectedPerson),
+                      onInspectTransaction: _inspectTransactionDetail,
                     )
                   else
                     _buildSectionContent(context, summary, isWide: true),
@@ -1226,6 +1377,8 @@ class _PeopleBalancesWorkspaceState extends State<PeopleBalancesWorkspace> {
                 controller: widget.controller,
                 item: item,
               ),
+              financialHistory: _buildPersonFinancialHistory(selectedPerson),
+              onInspectTransaction: _inspectTransactionDetail,
             ),
           ],
         ),
@@ -1266,6 +1419,7 @@ class _PeopleBalancesWorkspaceState extends State<PeopleBalancesWorkspace> {
           ],
           PeopleBalancesOverviewView(
             summary: summary,
+            showActivePeopleList: false,
             onAddBalance: () => _openAddBalanceSheet(),
             onNewPerson: _openNewPersonSheet,
             onReviewUnassigned: () => _selectSection(

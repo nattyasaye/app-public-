@@ -33,6 +33,8 @@ class FinanceWorkspaceContentHost extends StatelessWidget {
   final ({String entryId, int nonce})? requestedTransactionInspect;
   final ({String draftId, int nonce})? requestedSmsDraftInspect;
   final void Function(String draftId)? onInspectSmsDraft;
+  final VoidCallback? onOpenSmsImport;
+  final VoidCallback? onOpenSmsReviewInTransactions;
 
   /// Optional legacy callback invoked by [FinanceOverviewTab.onOpenPlan] when
   /// the caller needs to preserve the existing pushed Planning route during
@@ -79,6 +81,8 @@ class FinanceWorkspaceContentHost extends StatelessWidget {
     this.requestedTransactionInspect,
     this.requestedSmsDraftInspect,
     this.onInspectSmsDraft,
+    this.onOpenSmsImport,
+    this.onOpenSmsReviewInTransactions,
     this.onOpenLegacyPlan,
     this.showPeopleErrorBanner = true,
     this.onRegisterPeopleBackHandler,
@@ -113,8 +117,8 @@ class FinanceWorkspaceContentHost extends StatelessWidget {
               onSelectDestination(FinanceDestination.legacyMore),
           onOpenPlan: onOpenLegacyPlan ??
               () => onSelectDestination(FinanceDestination.budgets),
-          onOpenSmsDrafts: () =>
-              onSelectDestination(FinanceDestination.smsDrafts),
+          onOpenSmsDrafts: onOpenSmsReviewInTransactions ??
+              () => onSelectDestination(FinanceDestination.allTransactions),
           onOpenLegacyArchive: () =>
               onSelectDestination(FinanceDestination.legacyArchive),
           onOpenPeopleBalances: () => _handleOpenPeopleBalances(),
@@ -126,8 +130,8 @@ class FinanceWorkspaceContentHost extends StatelessWidget {
           requestedShowVoidedNonce: requestedShowVoidedNonce,
           requestedInspectEntry: requestedTransactionInspect,
           viewMode: FinanceTransactionsViewMode.all,
-          onOpenSmsDrafts: () =>
-              onSelectDestination(FinanceDestination.smsDrafts),
+          onOpenSmsDrafts: onOpenSmsImport ??
+              () => onSelectDestination(FinanceDestination.smsDrafts),
           onInspectSmsDraft: onInspectSmsDraft,
           onOpenPeopleBalances: _handleOpenPeopleBalances,
         ),
@@ -147,8 +151,8 @@ class FinanceWorkspaceContentHost extends StatelessWidget {
               onSelectDestination(FinanceDestination.allTransactions),
           onOpenMoreReconciliation: () =>
               onSelectDestination(FinanceDestination.balanceCheck),
-          onOpenSmsDrafts: () =>
-              onSelectDestination(FinanceDestination.smsDrafts),
+          onOpenSmsDrafts: onOpenSmsReviewInTransactions ??
+              () => onSelectDestination(FinanceDestination.allTransactions),
           onInspectSmsDraft: onInspectSmsDraft,
           onOpenLegacyArchive: () =>
               onSelectDestination(FinanceDestination.legacyArchive),
@@ -161,8 +165,8 @@ class FinanceWorkspaceContentHost extends StatelessWidget {
               onSelectDestination(FinanceDestination.accounts),
           onOpenReports: () =>
               onSelectDestination(FinanceDestination.reportsStatements),
-          onOpenSmsDrafts: () =>
-              onSelectDestination(FinanceDestination.smsDrafts),
+          onOpenSmsDrafts: onOpenSmsReviewInTransactions ??
+              () => onSelectDestination(FinanceDestination.allTransactions),
           onOpenPlan: onOpenLegacyPlan ??
               () => onSelectDestination(FinanceDestination.budgets),
           viewMode: FinanceMoreViewMode.categoriesOnly,
@@ -194,8 +198,8 @@ class FinanceWorkspaceContentHost extends StatelessWidget {
           onRegisterBackHandler: onRegisterPeopleBackHandler,
           onBackNavigationStateChanged: onPeopleBackNavigationStateChanged,
           requestedFocus: requestedPeopleFocus,
-          onOpenSmsDrafts: () =>
-              onSelectDestination(FinanceDestination.smsDrafts),
+          onOpenSmsDrafts: onOpenSmsReviewInTransactions ??
+              () => onSelectDestination(FinanceDestination.allTransactions),
           onInspectSmsDraft: onInspectSmsDraft,
         ),
       FinanceDestination.balanceCheck => FinanceMoreTab(
@@ -205,8 +209,8 @@ class FinanceWorkspaceContentHost extends StatelessWidget {
               onSelectDestination(FinanceDestination.accounts),
           onOpenReports: () =>
               onSelectDestination(FinanceDestination.reportsStatements),
-          onOpenSmsDrafts: () =>
-              onSelectDestination(FinanceDestination.smsDrafts),
+          onOpenSmsDrafts: onOpenSmsReviewInTransactions ??
+              () => onSelectDestination(FinanceDestination.allTransactions),
           onOpenPlan: onOpenLegacyPlan ??
               () => onSelectDestination(FinanceDestination.budgets),
           viewMode: FinanceMoreViewMode.balanceCheckOnly,
@@ -217,8 +221,8 @@ class FinanceWorkspaceContentHost extends StatelessWidget {
           dailyRhythmController: dailyRhythmController,
           viewMode: FinanceTransactionsViewMode.voidedOnly,
           isolateFilterState: true,
-          onOpenSmsDrafts: () =>
-              onSelectDestination(FinanceDestination.smsDrafts),
+          onOpenSmsDrafts: onOpenSmsReviewInTransactions ??
+              () => onSelectDestination(FinanceDestination.allTransactions),
           onInspectSmsDraft: onInspectSmsDraft,
           onOpenPeopleBalances: _handleOpenPeopleBalances,
         ),
@@ -228,8 +232,8 @@ class FinanceWorkspaceContentHost extends StatelessWidget {
           dailyRhythmController: dailyRhythmController,
           viewMode: FinanceTransactionsViewMode.legacyOnly,
           isolateFilterState: true,
-          onOpenSmsDrafts: () =>
-              onSelectDestination(FinanceDestination.smsDrafts),
+          onOpenSmsDrafts: onOpenSmsReviewInTransactions ??
+              () => onSelectDestination(FinanceDestination.allTransactions),
           onInspectSmsDraft: onInspectSmsDraft,
           onOpenPeopleBalances: _handleOpenPeopleBalances,
         ),
@@ -250,8 +254,8 @@ class FinanceWorkspaceContentHost extends StatelessWidget {
               onSelectDestination(FinanceDestination.accounts),
           onOpenReports: () =>
               onSelectDestination(FinanceDestination.reportsStatements),
-          onOpenSmsDrafts: () =>
-              onSelectDestination(FinanceDestination.smsDrafts),
+          onOpenSmsDrafts: onOpenSmsImport ??
+              () => onSelectDestination(FinanceDestination.smsDrafts),
           onOpenPlan: onOpenLegacyPlan ??
               () => onSelectDestination(FinanceDestination.budgets),
           viewMode: FinanceMoreViewMode.all,

@@ -184,11 +184,12 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
           tone: DaywellStatusTone.info,
           title: '${state.pendingSmsDraftCount} SMS draft(s) ready to review',
           message: 'Pending drafts do not affect balances until approved.',
-          actionLabel: 'Review Drafts',
+          actionLabel: 'Review in Transactions',
           onActionPressed: widget.onOpenSmsDrafts ??
-              () => FinanceSmsDraftsSheet.show(
+              () => FinanceSmsDraftsSheet.openReviewScreen(
                     context,
                     controller: widget.controller,
+                    startInSingleDraftReview: false,
                   ),
         ),
       );
@@ -484,14 +485,15 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
                 _QuickActionSpec(
                   id: 'sms_drafts',
                   label: state.pendingSmsDraftCount > 0
-                      ? 'SMS Drafts (${state.pendingSmsDraftCount})'
-                      : 'SMS Drafts',
+                      ? 'Needs Review (${state.pendingSmsDraftCount})'
+                      : 'SMS Import',
                   icon: DaywellIcons.sms,
                   isTinted: state.pendingSmsDraftCount > 0,
                   onTap: widget.onOpenSmsDrafts ??
-                      () => FinanceSmsDraftsSheet.show(
+                      () => FinanceSmsDraftsSheet.openReviewScreen(
                             context,
                             controller: widget.controller,
+                            startInSingleDraftReview: false,
                           ),
                 ),
               ],

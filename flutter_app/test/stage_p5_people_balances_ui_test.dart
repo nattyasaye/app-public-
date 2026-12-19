@@ -996,5 +996,114 @@ void main() {
         expect(edited.notes, isNull);
       },
     );
+
+    testWidgets(
+      '9. Stage 4.9: Shows plain-language net relationship alongside gross obligations, Settled badge, non-duplicated phone list, and collapsible Financial History opening transaction detail',
+      (WidgetTester tester) async {
+        final f = await _createFixture(tester);
+        late String dawitId;
+        late String settledId;
+        late String lentDebtId;
+        late String repayAllocId;
+
+        await tester.runAsync(() async {
+          final dawit = await f.controller.createParty(name: 'Dawit Girma');
+          dawitId = dawit!.id;
+          final settled = await f.controller.createParty(name: 'Selam Tekle');
+          settledId = settled!.id;
+
+          final lent = (await f.controller.lendMoney(
+            partyId: dawitId,
+            sourceAccountId: 'acc-cbe',
+            amountCents: 60000,
+            date: CalendarDate(year: 2026, month: 11, day: 2),
+            description: 'Camera rental share',
+          ))!;
+          lentDebtId = lent.id;
+
+          await f.controller.recordDoubleEntrySettlement(
+            debt: lent,
+            settlementAssetAccountId: 'acc-cbe',
+            allocatedCents: 10000,
+            settlementDate: '2026-11-05',
+            description: 'Partial cash payback',
+          );
+          repayAllocId = f.controller.state.settlementAllocations
+              .firstWhere((a) => a.debtId == lentDebtId)
+              .id;
+
+          await f.controller.borrowMoney(
+            partyId: dawitId,
+            destinationAccountId: 'acc-cash',
+            amountCents: 20000,
+            date: CalendarDate(year: 2026, month: 11, day: 6),
+            description: 'Taxi advance',
+          );
+        });
+
+        // Wide layout: inspect Dawit (500 owed to me, 200 I owe => Owes you 300.00 ETB)
+        await tester.pumpWidget(
+          _wrapWorkspace(tester, f.controller, size: const Size(1024, 860)),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Owes you 300.00 ETB'), findsWidgets);
+        expect(find.text('Settled'), findsWidgets);
+
+        await tester.tap(
+          find.byKey(ValueKey<String>('pb_person_tile_$dawitId')).first,
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const ValueKey<String>('pb_person_net_status_badge')),
+          findsOneWidget,
+        );
+        expect(find.text('Owes you 300.00 ETB'), findsWidgets);
+        expect(find.text('500.00 ETB'), findsWidgets);
+        expect(find.text('200.00 ETB'), findsWidgets);
+
+        // Expand unified Financial History (lent, repayment, borrowed = 3 events)
+        final historyCard = find.byKey(
+          const ValueKey<String>('pb_person_financial_history_card'),
+        );
+        await tester.ensureVisible(historyCard);
+        await tester.tap(find.text('Financial History (3)'));
+        await tester.pumpAndSettle();
+
+        final repayRow = find.byKey(
+          ValueKey<String>('pb_history_event_settlement_$repayAllocId'),
+        );
+        expect(repayRow, findsOneWidget);
+        await tester.ensureVisible(repayRow);
+        await tester.tap(repayRow);
+        await tester.pumpAndSettle();
+
+        // Opens existing FinanceTransactionDetailSheet and returns cleanly to Dawit
+        expect(find.text('Transaction information'), findsOneWidget);
+        expect(find.text('Accounting details'), findsOneWidget);
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(ValueKey<String>('pb_person_detail_$dawitId')),
+          findsOneWidget,
+        );
+
+        // Settled person shows Settled status cleanly
+        await tester.tap(
+          find.byKey(ValueKey<String>('pb_person_tile_$settledId')).first,
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Settled'), findsWidgets);
+
+        // Phone layout avoids duplicating Active Balances + Search & Filter lists
+        await tester.pumpWidget(
+          _wrapWorkspace(tester, f.controller, size: const Size(390, 844)),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Active Balances by Person'), findsNothing);
+        expect(find.text('Search & Filter People'), findsOneWidget);
+      },
+    );
   });
 }

@@ -206,7 +206,7 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        expect(find.text('SMS Drafts'), findsWidgets);
+        expect(find.text('SMS Import & Settings'), findsOneWidget);
         expect(find.text('Planning: Budgets, Bills & Goals'), findsOneWidget);
         expect(find.text('Balance Check & Reconciliation'), findsOneWidget);
         expect(find.textContaining('Categories ('), findsOneWidget);
@@ -215,7 +215,7 @@ void main() {
         expect(find.text('Re-open Account Setup'), findsOneWidget);
         expect(find.byType(FinanceCollapsibleCard), findsNWidgets(2));
 
-        await tester.tap(find.text('Open SMS Drafts'));
+        await tester.tap(find.text('SMS Import & Settings'));
         await tester.pump();
         expect(openedSms, 1);
 

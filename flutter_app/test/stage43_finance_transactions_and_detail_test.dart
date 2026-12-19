@@ -279,10 +279,13 @@ void main() {
         );
         expect(find.text(dualToday), findsWidgets);
 
-        // Pending SMS Review collapsed by default, expands into DaywellListRow items.
-        expect(find.text('Pending SMS Review (1)'), findsOneWidget);
+        // Needs Review expanded by default, showing DaywellListRow items, and collapses on tap.
+        expect(find.text('Needs Review (1)'), findsOneWidget);
+        expect(find.textContaining('Artisan Coffee'), findsOneWidget);
+        await tester.tap(find.text('Needs Review (1)'));
+        await _settle(tester);
         expect(find.textContaining('Artisan Coffee'), findsNothing);
-        await tester.tap(find.text('Pending SMS Review (1)'));
+        await tester.tap(find.text('Needs Review (1)'));
         await _settle(tester);
         expect(find.textContaining('Artisan Coffee'), findsOneWidget);
 

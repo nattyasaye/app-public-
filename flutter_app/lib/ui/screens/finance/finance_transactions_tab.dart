@@ -74,7 +74,7 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
   final ScrollController _scrollCtrl = ScrollController();
   bool _showVoided = false;
   bool _showLegacyEntries = false;
-  bool _showPendingSmsReview = false;
+  bool _showPendingSmsReview = true;
   bool _showMoreFilters = false;
   int? _lastHandledInspectNonce;
   bool _isDetailSheetOpen = false;
@@ -124,9 +124,10 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
     if (widget.onOpenSmsDrafts != null) {
       widget.onOpenSmsDrafts!();
     } else {
-      FinanceSmsDraftsSheet.show(
+      FinanceSmsDraftsSheet.openReviewScreen(
         context,
         controller: widget.controller,
+        startInSingleDraftReview: false,
         onOpenPeopleBalances: widget.onOpenPeopleBalances,
       );
     }
@@ -136,10 +137,11 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
     if (widget.onInspectSmsDraft != null) {
       widget.onInspectSmsDraft!(draftId);
     } else {
-      FinanceSmsDraftsSheet.show(
+      FinanceSmsDraftsSheet.openReviewScreen(
         context,
         controller: widget.controller,
         initialInspectDraftId: draftId,
+        startInSingleDraftReview: true,
         onOpenPeopleBalances: widget.onOpenPeopleBalances,
       );
     }
@@ -488,8 +490,8 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
         DaywellIconButton(
           icon: DaywellIcons.sms,
           tooltip: pendingSmsDraftCount > 0
-              ? 'SMS Drafts ($pendingSmsDraftCount)'
-              : 'SMS Drafts',
+              ? 'Needs Review ($pendingSmsDraftCount)'
+              : 'Import & Manage SMS',
           isSelected: pendingSmsDraftCount > 0,
           onPressed: () => _openSmsDrafts(context),
         ),
@@ -965,12 +967,12 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
               pendingSmsDraftVms: pendingSmsDraftVms,
             ),
             SizedBox(height: metrics.spacingCompact),
-          ] else if (pendingSmsDraftCount > 0) ...[
-            DaywellStatusBanner.finance(
+          ] else if (isAllMode && pendingSmsDraftCount > 0) ...[
+            DaywellStatusBanner.financeCompact(
               tone: DaywellStatusTone.info,
               title: '$pendingSmsDraftCount SMS draft(s) awaiting review',
               message: 'Approve drafts before they post to your ledger.',
-              actionLabel: 'Review Drafts',
+              actionLabel: 'Manage SMS',
               onActionPressed: () => _openSmsDrafts(context),
             ),
             SizedBox(height: metrics.spacingCompact),
@@ -1007,12 +1009,12 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
             pendingSmsDraftVms: pendingSmsDraftVms,
           ),
           SizedBox(height: metrics.spacingCompact),
-        ] else if (pendingSmsDraftCount > 0) ...[
-          DaywellStatusBanner.finance(
+        ] else if (isAllMode && pendingSmsDraftCount > 0) ...[
+          DaywellStatusBanner.financeCompact(
             tone: DaywellStatusTone.info,
             title: '$pendingSmsDraftCount SMS draft(s) awaiting review',
             message: 'Approve drafts before they post to your ledger.',
-            actionLabel: 'Review Drafts',
+            actionLabel: 'Manage SMS',
             onActionPressed: () => _openSmsDrafts(context),
           ),
           SizedBox(height: metrics.spacingCompact),
@@ -1022,12 +1024,7 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
           SizedBox(height: metrics.spacingCompact),
         ],
         if (visibleEntries.isEmpty)
-          DaywellCard(
-            color: semantic.groupedSecondaryBackground,
-            borderColor: semantic.separator,
-            borderWidth: context.daywellHairline,
-            borderRadius: metrics.groupedSectionRadius,
-            elevation: metrics.elevationNone,
+          DaywellCard.finance(
             padding: EdgeInsets.all(metrics.spacingMd),
             child: Center(
               child: Text(
@@ -1045,6 +1042,10 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
             ),
           )
         else ...[
+          if (hasPendingSmsReview) ...[
+            const FinanceSectionBar(title: 'History'),
+            SizedBox(height: metrics.spacingXs),
+          ],
           for (final group in dateGroups)
             _buildDateGroupSection(context, group: group),
           if (hasMoreButton)
@@ -1133,11 +1134,12 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
     final semantic = context.daywellColors;
     final metrics = context.daywellMetrics;
     return FinanceCollapsibleCard(
-      title: 'Pending SMS Review (${pendingSmsDraftVms.length})',
-      subtitle: 'Not in ledger balances · Review before posting',
+      key: const ValueKey<String>('tx_needs_review_section'),
+      title: 'Needs Review (${pendingSmsDraftVms.length})',
+      subtitle: 'Suggested from SMS · Not in balances yet',
       leadingIcon: DaywellIcons.sms,
       badge: DaywellStatusBadge.financeStatus(
-        label: 'Pending',
+        label: 'Drafts',
         kind: DaywellFinanceStatusKind.warning,
         compact: true,
         showIcon: false,
@@ -1148,7 +1150,7 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          DaywellGroupedSection(
+          DaywellGroupedSection.finance(
             showSeparators: true,
             separatorIndent: DaywellGroupedSection.leadingIconSeparatorIndent(
               context,
@@ -1175,21 +1177,22 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
                     final subtitleParts = <String>[
                       if (vm.categoryName != null) vm.categoryName!,
                       if (vm.accountsDisplayLabel != null)
-                        vm.accountsDisplayLabel!,
+                        vm.accountsDisplayLabel!
+                      else
+                        'Select account to approve',
                       if (vm.counterpartyName != null &&
                           vm.counterpartyName != vm.title)
                         vm.counterpartyName!,
                     ];
                     return DaywellListRow(
+                      key: ValueKey<String>('tx_needs_review_${vm.draftId}'),
                       leading: _TransactionLeadingBadge(
                         icon: _pendingSmsDirectionIcon(vm),
                         accentColor: amountColor,
                       ),
                       title: vm.title,
                       titleMaxLines: 2,
-                      subtitle: subtitleParts.isNotEmpty
-                          ? subtitleParts.join(' · ')
-                          : dateText,
+                      subtitle: subtitleParts.join(' · '),
                       supportingWidget: Wrap(
                         spacing: metrics.spacingXs,
                         runSpacing: metrics.spacingXxs,
@@ -1207,9 +1210,10 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
                             kind: DaywellFinanceStatusKind.info,
                             compact: true,
                             showIcon: false,
+                            quiet: true,
                           ),
                           DaywellStatusBadge.financeStatus(
-                            label: vm.lifecycleLabel,
+                            label: 'Needs review',
                             kind: DaywellFinanceStatusKind.warning,
                             compact: true,
                             showIcon: false,
@@ -1224,7 +1228,7 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
                       ),
                       showChevron: true,
                       semanticLabel:
-                          '${vm.title}, $amountText, ${vm.lifecycleLabel}',
+                          'SMS draft, ${vm.title}, $amountText, Needs review',
                       onTap: () => _inspectSmsDraft(context, vm.draftId),
                     );
                   },
@@ -1234,9 +1238,10 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
           Align(
             alignment: AlignmentDirectional.centerEnd,
             child: DaywellButton.finance(
-              label: 'Open SMS Drafts',
-              variant: DaywellFinanceButtonVariant.tinted,
+              label: 'Import & Manage SMS',
+              variant: DaywellFinanceButtonVariant.plain,
               size: DaywellFinanceButtonSize.small,
+              trailingIcon: DaywellIcons.chevronRight,
               onPressed: () => _openSmsDrafts(context),
             ),
           ),

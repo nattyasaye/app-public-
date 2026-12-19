@@ -87,7 +87,7 @@ void main() {
         await tester.pumpWidget(_wrapTab(tab));
         await tester.pumpAndSettle();
 
-        expect(find.text('SMS Drafts'), findsWidgets);
+        expect(find.text('SMS Import & Settings'), findsOneWidget);
         expect(find.text('Planning: Budgets, Bills & Goals'), findsOneWidget);
         expect(find.text('Balance Check & Reconciliation'), findsOneWidget);
         expect(find.textContaining('Categories ('), findsOneWidget);
@@ -219,7 +219,7 @@ void main() {
           ),
           findsOneWidget,
         );
-        expect(find.text('SMS Drafts (1)'), findsOneWidget);
+        expect(find.text('Review in Transactions (1)'), findsOneWidget);
 
         // Read-only guarantee: no automatic ledger mutation occurred.
         final stateAfter = fixture.controller.state;
@@ -243,7 +243,7 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        await tester.tap(find.text('Open SMS Drafts'));
+        await tester.tap(find.text('Import SMS'));
         await tester.pumpAndSettle();
         expect(find.byType(FinanceSmsDraftsSheet), findsOneWidget);
         Navigator.of(tester.element(find.byType(FinanceMoreTab))).pop();

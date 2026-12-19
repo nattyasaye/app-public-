@@ -380,13 +380,13 @@ void main() {
         expect(find.text('Audit, Backup & Setup'), findsOneWidget);
         expect(find.byType(DaywellGroupedSection), findsAtLeastNWidgets(1));
 
-        // Scroll back to SMS Drafts and unwind cleanly through More.
+        // Open SMS Import & Settings under Audit, Backup & Setup and unwind back to More.
         final smsDraftsRow = find.byKey(
           FinancePhoneMoreScreen.destinationKey(FinanceDestination.smsDrafts),
         );
         await tester.scrollUntilVisible(
           smsDraftsRow,
-          -200,
+          120,
           scrollable: moreScrollable,
         );
         await tester.ensureVisible(smsDraftsRow);
@@ -394,9 +394,14 @@ void main() {
         await tester.tap(smsDraftsRow);
         await _settle(tester);
         expect(find.byType(FinanceSmsDraftsSheet), findsOneWidget);
-        expect(find.byKey(FinanceView.phoneBackButtonKey), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey<String>('sms_review_back_btn')),
+          findsOneWidget,
+        );
 
-        await tester.tap(find.byKey(FinanceView.phoneBackButtonKey));
+        await tester.tap(
+          find.byKey(const ValueKey<String>('sms_review_back_btn')),
+        );
         await _settle(tester);
         expect(find.byType(FinancePhoneMoreScreen), findsOneWidget);
         expect(tester.takeException(), isNull);

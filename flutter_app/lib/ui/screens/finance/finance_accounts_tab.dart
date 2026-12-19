@@ -221,11 +221,12 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
             title: '$discrepancyCount account(s) differ from latest SMS',
             message:
                 'Tap an account to compare SMS details or add a missing entry.',
-            actionLabel: 'SMS Drafts',
+            actionLabel: 'Review in Transactions',
             onActionPressed: widget.onOpenSmsDrafts ??
-                () => FinanceSmsDraftsSheet.show(
+                () => FinanceSmsDraftsSheet.openReviewScreen(
                       context,
                       controller: widget.controller,
+                      startInSingleDraftReview: false,
                     ),
           )
         : null;
@@ -1081,7 +1082,7 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
                         runSpacing: metrics.spacingXs,
                         children: [
                           DaywellButton.finance(
-                            label: 'SMS Drafts',
+                            label: 'Review in Transactions',
                             variant: DaywellFinanceButtonVariant.tinted,
                             size: DaywellFinanceButtonSize.small,
                             onPressed: () {
@@ -1089,9 +1090,10 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
                               if (widget.onOpenSmsDrafts != null) {
                                 widget.onOpenSmsDrafts!();
                               } else {
-                                FinanceSmsDraftsSheet.show(
+                                FinanceSmsDraftsSheet.openReviewScreen(
                                   context,
                                   controller: widget.controller,
+                                  startInSingleDraftReview: false,
                                 );
                               }
                             },

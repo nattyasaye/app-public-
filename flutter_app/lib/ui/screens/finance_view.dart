@@ -16,6 +16,7 @@ import '../widgets/finance/finance_workspace_nav_panel.dart';
 import '../widgets/shared_ui_widgets.dart';
 import 'finance/finance_navigation.dart';
 import 'finance/finance_setup_wizard.dart';
+import 'finance/finance_sms_drafts_sheet.dart';
 import 'finance/people_balances_workspace.dart'
     show PeopleBalancesBackHandler, PeopleBalancesFocusRequest;
 
@@ -111,7 +112,9 @@ class _FinanceViewState extends State<FinanceView> {
   FinanceDestination _resolveInitialDestination() {
     if (widget.requestedSmsDraftsNonce != null) {
       _lastHandledSmsDraftsNonce = widget.requestedSmsDraftsNonce;
-      return FinanceDestination.smsDrafts;
+      return _lastViewportWasWide
+          ? FinanceDestination.smsDrafts
+          : FinanceDestination.allTransactions;
     }
     if (widget.requestedPeopleFocus != null) {
       _lastHandledPeopleFocusNonce = widget.requestedPeopleFocus!.nonce;
@@ -152,6 +155,7 @@ class _FinanceViewState extends State<FinanceView> {
   void _openPeopleBalances({String? partyId, String? debtId}) {
     setState(() {
       _showingPhoneMore = false;
+      _moreReturnAnchorLength = null;
       _peopleFocusNonce += 1;
       _pendingPeopleFocus = (
         partyId: partyId,
@@ -160,23 +164,41 @@ class _FinanceViewState extends State<FinanceView> {
       );
       _pendingShowVoidedNonce = null;
       _pendingTransactionInspect = null;
+      _pendingSmsDraftInspect = null;
       _destinationHistory.record(FinanceDestination.debtsParties);
     });
   }
 
   void _openSmsDraftDetail(String draftId) {
-    setState(() {
-      _showingPhoneMore = false;
-      _smsDraftInspectNonce += 1;
-      _pendingSmsDraftInspect = (
-        draftId: draftId,
-        nonce: _smsDraftInspectNonce,
-      );
-      _pendingShowVoidedNonce = null;
-      _pendingPeopleFocus = null;
-      _pendingTransactionInspect = null;
-      _destinationHistory.record(FinanceDestination.smsDrafts);
-    });
+    if (!mounted) return;
+    unawaited(
+      FinanceSmsDraftsSheet.openReviewScreen(
+        context,
+        controller: widget.effectiveController,
+        initialInspectDraftId: draftId,
+        startInSingleDraftReview: true,
+        onOpenPeopleBalances: _openPeopleBalances,
+      ),
+    );
+  }
+
+  void _openSmsImportScreen() {
+    if (!mounted) return;
+    unawaited(
+      FinanceSmsDraftsSheet.openReviewScreen(
+        context,
+        controller: widget.effectiveController,
+        startInSingleDraftReview: false,
+        onOpenPeopleBalances: _openPeopleBalances,
+      ),
+    );
+  }
+
+  void _openSmsReviewInTransactions() {
+    _selectDestination(
+      FinanceDestination.allTransactions,
+      resetPhoneMoreAnchor: true,
+    );
   }
 
   void _selectPrimarySection(FinancePrimarySection section) {
@@ -211,6 +233,10 @@ class _FinanceViewState extends State<FinanceView> {
   }
 
   void _selectSecondaryFromMore(FinanceDestination destination) {
+    if (destination == FinanceDestination.smsDrafts) {
+      _openSmsImportScreen();
+      return;
+    }
     final anchorLength = _destinationHistory.entries.length;
     setState(() {
       _showingPhoneMore = false;
@@ -346,7 +372,9 @@ class _FinanceViewState extends State<FinanceView> {
     if (smsDraftsUpdated) {
       _lastHandledSmsDraftsNonce = widget.requestedSmsDraftsNonce;
       _selectDestination(
-        FinanceDestination.smsDrafts,
+        _lastViewportWasWide
+            ? FinanceDestination.smsDrafts
+            : FinanceDestination.allTransactions,
         resetPhoneMoreAnchor: true,
       );
     } else if (peopleFocusUpdated) {
@@ -406,7 +434,6 @@ class _FinanceViewState extends State<FinanceView> {
   List<Widget> _buildTrailingActionBar(
     BuildContext scopedContext, {
     required bool includePhoneMore,
-    required int pendingSmsCount,
   }) {
     final semantic = scopedContext.daywellColors;
     final metrics = scopedContext.daywellMetrics;
@@ -415,9 +442,7 @@ class _FinanceViewState extends State<FinanceView> {
       if (includePhoneMore)
         Semantics(
           button: true,
-          label: pendingSmsCount > 0
-              ? 'More Finance sections, $pendingSmsCount pending SMS drafts'
-              : 'More Finance sections',
+          label: 'More Finance sections',
           child: Material(
             color: semantic.groupedSecondaryBackground,
             borderRadius: BorderRadius.circular(metrics.smallRadius),
@@ -494,7 +519,6 @@ class _FinanceViewState extends State<FinanceView> {
         actions: _buildTrailingActionBar(
           scopedContext,
           includePhoneMore: false,
-          pendingSmsCount: financeState.pendingSmsDraftCount,
         ),
       );
     }
@@ -514,7 +538,6 @@ class _FinanceViewState extends State<FinanceView> {
       actions: _buildTrailingActionBar(
         scopedContext,
         includePhoneMore: !_showingPhoneMore,
-        pendingSmsCount: financeState.pendingSmsDraftCount,
       ),
       bottom: (!_showingPhoneMore && primarySection != null)
           ? FinancePhoneSectionControl(
@@ -693,6 +716,9 @@ class _FinanceViewState extends State<FinanceView> {
                                   ? _pendingSmsDraftInspect
                                   : null,
                               onInspectSmsDraft: _openSmsDraftDetail,
+                              onOpenSmsImport: _openSmsImportScreen,
+                              onOpenSmsReviewInTransactions:
+                                  _openSmsReviewInTransactions,
                               showPeopleErrorBanner: false,
                               onRegisterPeopleBackHandler:
                                   _registerPeopleBackHandler,

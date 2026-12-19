@@ -289,7 +289,6 @@ class FinancePhoneMoreScreen extends StatelessWidget {
     final metrics = context.daywellMetrics;
     final double separatorIndent =
         DaywellGroupedSection.leadingIconSeparatorIndent(context);
-    final int pendingSmsCount = financeState.pendingSmsDraftCount;
     final int legacyEntryCount = financeState.legacyNonEtbEntryCount;
 
     return ColoredBox(
@@ -313,16 +312,6 @@ class FinancePhoneMoreScreen extends StatelessWidget {
                 subtitle: 'Track lending, borrowing & split balances',
                 onTap: () => onSelectDestination(
                   FinanceDestination.debtsParties,
-                ),
-              ),
-              _buildMoreRow(
-                key: destinationKey(FinanceDestination.smsDrafts),
-                icon: DaywellIcons.sms,
-                title: 'SMS Drafts',
-                subtitle: 'Review parsed bank & mobile-money alerts',
-                badgeCount: pendingSmsCount > 0 ? pendingSmsCount : null,
-                onTap: () => onSelectDestination(
-                  FinanceDestination.smsDrafts,
                 ),
               ),
               _buildMoreRow(
@@ -394,6 +383,16 @@ class FinancePhoneMoreScreen extends StatelessWidget {
                     'Ledger audit, Finance-only JSON backup & restore, SQLite & CSV exports',
                 onTap: () => onSelectDestination(
                   FinanceDestination.auditExports,
+                ),
+              ),
+              _buildMoreRow(
+                key: destinationKey(FinanceDestination.smsDrafts),
+                icon: DaywellIcons.sms,
+                title: 'SMS Import & Settings',
+                subtitle:
+                    'Scan inbox, paste alerts, and view notices or ignored messages',
+                onTap: () => onSelectDestination(
+                  FinanceDestination.smsDrafts,
                 ),
               ),
               _buildMoreRow(

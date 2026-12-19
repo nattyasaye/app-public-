@@ -285,12 +285,12 @@ void main() {
         );
         await _settle(tester);
 
-        // Discrepancy banner & SMS Drafts callback work cleanly.
+        // Discrepancy banner & SMS review callback work cleanly.
         expect(
           find.text('1 account(s) differ from latest SMS'),
           findsOneWidget,
         );
-        final smsDraftsBtn = find.text('SMS Drafts');
+        final smsDraftsBtn = find.text('Review in Transactions');
         await Scrollable.ensureVisible(
           tester.element(smsDraftsBtn),
           alignment: 0.5,

@@ -553,7 +553,7 @@ void main() {
     );
 
     testWidgets(
-      '3. FinanceTransactionsTab & FinanceView: Pending SMS Review (N) opens Draft Detail in SMS Drafts and Android Back returns cleanly to All Transactions without inflating ledger counts',
+      '3. FinanceTransactionsTab & FinanceView: Needs Review (N) opens dedicated full-screen SMS Draft Review and Back returns cleanly to All Transactions without inflating ledger counts',
       (WidgetTester tester) async {
         final fixture = await _createFixture(tester);
 
@@ -587,50 +587,28 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        Finder detailSheetScrollable() => find
-            .descendant(
-              of: find.byType(BottomSheet).last,
-              matching: find.byWidgetPredicate(
-                (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
-              ),
-            )
-            .last;
-
         // Start in All Transactions (2 opening balances + 1 Posted Dinner)
         expect(find.byType(FinanceTransactionsTab), findsOneWidget);
         expect(find.text('3 ETB entries'), findsOneWidget);
         expect(find.text('Posted Dinner'), findsOneWidget);
-        expect(find.text('Pending SMS Review (1)'), findsOneWidget);
+        expect(find.text('Needs Review (1)'), findsOneWidget);
 
-        // Collapsed by default; expanding shows the pending SMS transaction row
-        expect(find.text('-310.00 ETB'), findsNothing);
-        await tester.ensureVisible(find.text('Pending SMS Review (1)'));
-        await tester.tap(find.text('Pending SMS Review (1)'));
-        await tester.pumpAndSettle();
+        // Expanded by default; clearly separated from posted history
         expect(find.text('-310.00 ETB'), findsOneWidget);
-        expect(find.text('Pending · Not in balances'), findsOneWidget);
+        expect(
+          find.text('Suggested from SMS · Not in balances yet'),
+          findsOneWidget,
+        );
 
-        // Tapping pending row navigates to SMS Drafts and opens SMS Draft Detail
+        // Tapping pending row opens dedicated full-screen review experience
         await tester.ensureVisible(find.text('-310.00 ETB'));
         await tester.tap(find.text('-310.00 ETB'));
         await tester.pumpAndSettle();
-        expect(find.text('SMS Draft Detail'), findsOneWidget);
-        expect(find.text('Transaction information'), findsOneWidget);
+        expect(find.text('Review SMS Draft'), findsOneWidget);
+        expect(find.text('Original SMS & Source'), findsOneWidget);
 
-        // Close Draft Detail -> lands in embedded SMS Drafts view
-        await tester.scrollUntilVisible(
-          find.text('Back to SMS Drafts'),
-          150,
-          scrollable: detailSheetScrollable(),
-        );
-        await tester.ensureVisible(find.text('Back to SMS Drafts'));
-        await tester.tap(find.text('Back to SMS Drafts'));
-        await tester.pumpAndSettle();
-        expect(find.text('SMS Draft Detail'), findsNothing);
-        expect(find.byType(FinanceSmsDraftsSheet), findsOneWidget);
-
-        // System Back inside FinanceView pops back to All Transactions
-        await tester.binding.handlePopRoute();
+        // Back button returns cleanly to All Transactions
+        await tester.tap(find.byKey(const ValueKey<String>('sms_review_back_btn')));
         await tester.pumpAndSettle();
         expect(find.byType(FinanceTransactionsTab), findsOneWidget);
         expect(find.text('3 ETB entries'), findsOneWidget);

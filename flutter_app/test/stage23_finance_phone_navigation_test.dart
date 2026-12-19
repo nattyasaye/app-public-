@@ -591,7 +591,7 @@ void main() {
         await _settle(tester);
         expect(find.byType(FinanceOverviewTab), findsOneWidget);
 
-        // Transactions -> Pending SMS Review / SMS Drafts -> Back -> Transactions
+        // Transactions -> Needs Review / SMS Import -> Back -> Transactions
         await tester.tap(
           find.byKey(
             FinancePhoneSectionControl.segmentKey(
@@ -601,15 +601,12 @@ void main() {
         );
         await _settle(tester);
         expect(find.byType(FinanceTransactionsTab), findsOneWidget);
-        expect(find.text('Pending SMS Review (1)'), findsOneWidget);
-        await tester.tap(find.byTooltip('SMS Drafts (1)'));
+        expect(find.text('Needs Review (1)'), findsOneWidget);
+        await tester.tap(find.byTooltip('Needs Review (1)'));
         await _settle(tester);
         expect(find.byType(FinanceSmsDraftsSheet), findsOneWidget);
 
-        expect(
-          await shellController.handleSystemBack(),
-          DaywellShellBackOutcome.handledByModule,
-        );
+        await tester.binding.handlePopRoute();
         await _settle(tester);
         expect(find.byType(FinanceTransactionsTab), findsOneWidget);
 

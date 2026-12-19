@@ -179,17 +179,18 @@ class _FinanceMoreTabState extends State<FinanceMoreTab> {
                 children: [
                   DaywellButton.finance(
                     label: state.pendingSmsDraftCount > 0
-                        ? 'SMS Drafts (${state.pendingSmsDraftCount})'
-                        : 'Open SMS Drafts',
+                        ? 'Review in Transactions (${state.pendingSmsDraftCount})'
+                        : 'Import SMS',
                     variant: state.pendingSmsDraftCount > 0
                         ? DaywellFinanceButtonVariant.tinted
                         : DaywellFinanceButtonVariant.gray,
                     size: DaywellFinanceButtonSize.small,
                     leadingIcon: DaywellIcons.sms,
                     onPressed: widget.onOpenSmsDrafts ??
-                        () => FinanceSmsDraftsSheet.show(
+                        () => FinanceSmsDraftsSheet.openReviewScreen(
                               context,
                               controller: widget.controller,
+                              startInSingleDraftReview: false,
                             ),
                   ),
                   DaywellButton.finance(
@@ -228,9 +229,10 @@ class _FinanceMoreTabState extends State<FinanceMoreTab> {
         : const SizedBox.shrink();
 
     final VoidCallback openSmsDrafts = widget.onOpenSmsDrafts ??
-        () => FinanceSmsDraftsSheet.show(
+        () => FinanceSmsDraftsSheet.openReviewScreen(
               context,
               controller: widget.controller,
+              startInSingleDraftReview: false,
             );
 
     final VoidCallback openPlan = widget.onOpenPlan ??
@@ -266,25 +268,6 @@ class _FinanceMoreTabState extends State<FinanceMoreTab> {
         ),
         children: [
           if (isAllMode) ...[
-            _buildHighlightedActionCard(
-              context,
-              icon: DaywellIcons.sms,
-              title: 'SMS Drafts',
-              badgeCount: state.pendingSmsDraftCount > 0
-                  ? state.pendingSmsDraftCount
-                  : null,
-              subtitle: state.pendingSmsDraftCount > 0
-                  ? '${state.pendingSmsDraftCount} pending alert(s) to review'
-                  : 'Review and import bank or Telebirr SMS alerts safely',
-              actionLabel: state.pendingSmsDraftCount > 0
-                  ? 'SMS Drafts (${state.pendingSmsDraftCount})'
-                  : 'Open SMS Drafts',
-              actionVariant: state.pendingSmsDraftCount > 0
-                  ? DaywellFinanceButtonVariant.tinted
-                  : DaywellFinanceButtonVariant.gray,
-              onPressed: openSmsDrafts,
-            ),
-            SizedBox(height: metrics.spacingCompact),
             _buildHighlightedActionCard(
               context,
               icon: DaywellIcons.analytics,
@@ -403,18 +386,9 @@ class _FinanceMoreTabState extends State<FinanceMoreTab> {
                   ),
                 DaywellListRow(
                   leadingIcon: DaywellIcons.sms,
-                  title: 'SMS Drafts',
-                  subtitle: state.pendingSmsDraftCount > 0
-                      ? '${state.pendingSmsDraftCount} pending alert(s) to review'
-                      : 'Review parsed bank & mobile-money alerts',
-                  statusIndicator: state.pendingSmsDraftCount > 0
-                      ? DaywellStatusBadge.finance(
-                          label: '${state.pendingSmsDraftCount}',
-                          tone: DaywellStatusTone.info,
-                          showIcon: false,
-                          compact: true,
-                        )
-                      : null,
+                  title: 'SMS Import & Settings',
+                  subtitle:
+                      'Scan inbox, paste alerts, and view notices or ignored messages',
                   showChevron: true,
                   onTap: openSmsDrafts,
                 ),

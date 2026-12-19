@@ -298,7 +298,7 @@ void main() {
         await _settle(tester);
         expect(find.text('Attention & Notices'), findsOneWidget);
         expect(find.byType(DaywellStatusBanner), findsAtLeastNWidgets(3));
-        expect(find.text('Review Drafts'), findsOneWidget);
+        expect(find.text('Review in Transactions'), findsOneWidget);
         expect(
           find.text('Historical Non-ETB Records Preserved'),
           findsOneWidget,
@@ -438,11 +438,11 @@ void main() {
         expect(find.text('Split Expense'), findsOneWidget);
         expect(find.text('Lend'), findsOneWidget);
         expect(find.text('Borrow'), findsOneWidget);
-        expect(find.text('SMS Drafts'), findsOneWidget);
+        expect(find.text('SMS Import'), findsOneWidget);
 
-        await tester.ensureVisible(find.text('SMS Drafts'));
+        await tester.ensureVisible(find.text('SMS Import'));
         await _settle(tester);
-        await tester.tap(find.text('SMS Drafts'));
+        await tester.tap(find.text('SMS Import'));
         await _settle(tester);
         expect(openedSmsDrafts, 1);
 
@@ -476,7 +476,7 @@ void main() {
         expect(fixture.controller.state.planningPeriodEnd, isNull);
         expect(find.text('Reset Month'), findsNothing);
 
-        // Default embedded SMS Drafts sheet when onOpenSmsDrafts is omitted.
+        // Default full-screen SMS review route when onOpenSmsDrafts is omitted.
         final smsFixture = await _createOverviewFixture(
           tester,
           seedPendingSms: true,
@@ -491,9 +491,9 @@ void main() {
         await _settle(tester);
         await tester.tap(find.byKey(FinanceOverviewTab.moreAlertsButtonKey));
         await _settle(tester);
-        await tester.ensureVisible(find.text('Review Drafts'));
+        await tester.ensureVisible(find.text('Review in Transactions'));
         await _settle(tester);
-        await tester.tap(find.text('Review Drafts'));
+        await tester.tap(find.text('Review in Transactions'));
         await _settle(tester);
         expect(find.byType(FinanceSmsDraftsSheet), findsOneWidget);
         await tester.binding.handlePopRoute();

@@ -323,11 +323,28 @@ class PeopleBalancesSheets {
                     Row(
                       children: [
                         Expanded(
-                          child: Text(
-                            'Add Balance',
-                            style: textTheme.titleLarge?.copyWith(
-                              fontWeight: FontWeight.bold,
-                            ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Add Balance',
+                                style: textTheme.titleLarge?.copyWith(
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                              Text(
+                                isCashMode
+                                    ? (isReceivable
+                                        ? 'Money leaving your account increases what they owe you.'
+                                        : 'Money entering your account increases what you owe them.')
+                                    : (isReceivable
+                                        ? 'Logs a prior amount owed to you without moving cash.'
+                                        : 'Logs a prior amount you owe without moving cash.'),
+                                style: textTheme.bodySmall?.copyWith(
+                                  color: semantic.textSecondary,
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                         const FinanceInfoButton(
@@ -919,7 +936,8 @@ class PeopleBalancesSheets {
                       ),
                     ),
                     Text(
-                      'Outstanding: ${FinanceUiFormatters.formatEtbCents(debt.outstandingCents)}',
+                      'Outstanding: ${FinanceUiFormatters.formatEtbCents(debt.outstandingCents)} · '
+                      '${debt.debtType == DebtType.payable ? 'Paying reduces what you owe $partyName.' : 'Receiving reduces what $partyName owes you.'}',
                       style: textTheme.bodySmall?.copyWith(
                         color: semantic.textSecondary,
                       ),

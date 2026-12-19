@@ -955,19 +955,17 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Item 8: Inline SMS Drafts banner action switches Finance destination inline
-        final reviewDraftsBtn = find.text('Review Drafts');
+        // Item 8: Inline SMS review banner action switches Finance to Transactions (Needs Review)
+        final reviewDraftsBtn = find.text('Review in Transactions');
         await tester.ensureVisible(reviewDraftsBtn);
         await tester.pumpAndSettle();
         await tester.tap(reviewDraftsBtn);
         await tester.pumpAndSettle();
         await _flushCrossZoneDrift(tester);
-        final smsSheet = tester.widget<FinanceSmsDraftsSheet>(
-          find.byType(FinanceSmsDraftsSheet),
-        );
+        expect(find.byType(FinanceTransactionsTab), findsOneWidget);
         expect(
-          smsSheet.presentationMode,
-          FinanceSmsDraftsPresentationMode.embedded,
+          find.byKey(const ValueKey<String>('tx_needs_review_section')),
+          findsOneWidget,
         );
 
         // Inline Legacy Archive button from Overview
