@@ -353,8 +353,7 @@ class _PeopleBalancesWorkspaceState extends State<PeopleBalancesWorkspace> {
           isNonCash: false,
           isDebtOnly: !origin.available || origin.resolvedEntryId == null,
           debtItem: item,
-          resolvedEntryId:
-              origin.available ? origin.resolvedEntryId : null,
+          resolvedEntryId: origin.available ? origin.resolvedEntryId : null,
           manualPortionIndex: originPortionIdx,
         ),
       );
@@ -367,9 +366,8 @@ class _PeopleBalancesWorkspaceState extends State<PeopleBalancesWorkspace> {
           PersonFinancialHistoryEntry(
             keyId: 'settlement_${rec.allocation.id}',
             kindLabel: isNonCash ? 'Non-Cash Settlement' : 'Cash Repayment',
-            title: sVm?.title ??
-                rec.settlementEntry?.description ??
-                fallbackTitle,
+            title:
+                sVm?.title ?? rec.settlementEntry?.description ?? fallbackTitle,
             dateIso: sVm?.occurrenceDate ?? rec.allocation.settlementDate,
             amountCents: rec.allocation.allocatedCents,
             currencyCode: currencyCode,
@@ -378,9 +376,8 @@ class _PeopleBalancesWorkspaceState extends State<PeopleBalancesWorkspace> {
             isVoided: sRes?.isVoided ?? rec.isVoided,
             isCorrected: sRes?.wasCorrected ?? false,
             isNonCash: isNonCash,
-            isDebtOnly: sRes == null ||
-                !sRes.available ||
-                sRes.resolvedEntryId == null,
+            isDebtOnly:
+                sRes == null || !sRes.available || sRes.resolvedEntryId == null,
             debtItem: item,
             resolvedEntryId:
                 (sRes != null && sRes.available) ? sRes.resolvedEntryId : null,
