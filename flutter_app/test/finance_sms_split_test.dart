@@ -1709,7 +1709,7 @@ void main() {
         expect(
           find.descendant(
             of: debtCardFor('Shared taxi (TBD)'),
-            matching: find.text('1 settlement record(s)'),
+            matching: find.text('1 settlement(s)'),
           ),
           findsOneWidget,
         );
@@ -1807,7 +1807,7 @@ void main() {
         expect(
           find.descendant(
             of: debtCardFor('Shared taxi (TBD)'),
-            matching: find.text('1 settlement record(s)'),
+            matching: find.text('1 settlement(s)'),
           ),
           findsOneWidget,
         );

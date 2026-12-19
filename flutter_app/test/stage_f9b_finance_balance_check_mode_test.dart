@@ -246,7 +246,7 @@ void main() {
         await tester.tap(find.text('Import SMS'));
         await tester.pumpAndSettle();
         expect(find.byType(FinanceSmsDraftsSheet), findsOneWidget);
-        Navigator.of(tester.element(find.byType(FinanceMoreTab))).pop();
+        Navigator.of(tester.element(find.byType(FinanceSmsDraftsSheet))).pop();
         await tester.pumpAndSettle();
 
         await tester.tap(find.text('Add Missing Transaction'));

@@ -367,13 +367,13 @@ void main() {
 
         for (final dest in const [
           FinanceDestination.debtsParties,
-          FinanceDestination.smsDrafts,
           FinanceDestination.reportsStatements,
           FinanceDestination.categories,
           FinanceDestination.balanceCheck,
           FinanceDestination.voidedEntries,
           FinanceDestination.legacyArchive,
           FinanceDestination.auditExports,
+          FinanceDestination.smsDrafts,
         ]) {
           final row = find.byKey(FinancePhoneMoreScreen.destinationKey(dest));
           await tester.scrollUntilVisible(
@@ -394,6 +394,16 @@ void main() {
           FinancePhoneMoreScreen.destinationKey(
             FinanceDestination.auditExports,
           ),
+        );
+        await tester.scrollUntilVisible(
+          auditRow,
+          -120,
+          scrollable: find
+              .descendant(
+                of: find.byType(FinancePhoneMoreScreen),
+                matching: find.byType(Scrollable),
+              )
+              .first,
         );
         await tester.ensureVisible(auditRow);
         await tester.pumpAndSettle();
@@ -416,6 +426,16 @@ void main() {
           FinancePhoneMoreScreen.destinationKey(
             FinanceDestination.balanceCheck,
           ),
+        );
+        await tester.scrollUntilVisible(
+          balanceCheckRow,
+          120,
+          scrollable: find
+              .descendant(
+                of: find.byType(FinancePhoneMoreScreen),
+                matching: find.byType(Scrollable),
+              )
+              .first,
         );
         await tester.ensureVisible(balanceCheckRow);
         await tester.pumpAndSettle();

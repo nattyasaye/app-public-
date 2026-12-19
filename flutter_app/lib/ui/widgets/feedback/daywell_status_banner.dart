@@ -282,10 +282,43 @@ class DaywellStatusBanner extends StatelessWidget {
             ),
             child: LayoutBuilder(
               builder: (BuildContext context, BoxConstraints constraints) {
-                final double textScale =
-                    MediaQuery.textScalerOf(context).scale(1.0);
+                final TextScaler textScaler = MediaQuery.textScalerOf(context);
+                final double textScale = textScaler.scale(1.0);
+                bool inlineActionExceedsRow = false;
+                if (hasAction) {
+                  final TextPainter actionPainter = TextPainter(
+                    text: TextSpan(
+                      text: actionLabel!,
+                      style: DaywellTypography.footnote().copyWith(
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                    maxLines: 1,
+                    textScaler: textScaler,
+                    textDirection: Directionality.of(context),
+                  )..layout();
+                  final double paddedActionWidth =
+                      actionPainter.width + (metrics.spacingCompact * 2);
+                  actionPainter.dispose();
+                  final double estimatedActionWidth =
+                      paddedActionWidth > metrics.minTouchTarget
+                          ? paddedActionWidth
+                          : metrics.minTouchTarget;
+                  final double dismissWidth =
+                      onDismiss != null ? metrics.minTouchTarget : 0.0;
+                  final double reservedWidth = DaywellIconSize.sm +
+                      metrics.spacingSm +
+                      metrics.spacingXs +
+                      dismissWidth +
+                      110.0;
+                  final double requiredWidth =
+                      estimatedActionWidth + reservedWidth;
+                  inlineActionExceedsRow = requiredWidth > constraints.maxWidth;
+                }
                 final bool wrapAction = hasAction &&
-                    (constraints.maxWidth < 260.0 || textScale >= 1.6);
+                    (constraints.maxWidth < 260.0 ||
+                        textScale >= 1.6 ||
+                        inlineActionExceedsRow);
 
                 final Widget copyBlock = Semantics(
                   label: effectiveMessageLabel,

@@ -590,7 +590,6 @@ void main() {
         // Start in All Transactions (2 opening balances + 1 Posted Dinner)
         expect(find.byType(FinanceTransactionsTab), findsOneWidget);
         expect(find.text('3 ETB entries'), findsOneWidget);
-        expect(find.text('Posted Dinner'), findsOneWidget);
         expect(find.text('Needs Review (1)'), findsOneWidget);
 
         // Expanded by default; clearly separated from posted history
@@ -600,9 +599,32 @@ void main() {
           findsOneWidget,
         );
 
+        final txListScrollable = find
+            .descendant(
+              of: find.byType(FinanceTransactionsTab),
+              matching: find.byWidgetPredicate(
+                (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+              ),
+            )
+            .first;
+        final postedDinnerFinder = find.text('Posted Dinner');
+        await tester.scrollUntilVisible(
+          postedDinnerFinder,
+          150,
+          scrollable: txListScrollable,
+        );
+        expect(postedDinnerFinder, findsOneWidget);
+
         // Tapping pending row opens dedicated full-screen review experience
-        await tester.ensureVisible(find.text('-310.00 ETB'));
-        await tester.tap(find.text('-310.00 ETB'));
+        final pendingAmountFinder = find.text('-310.00 ETB');
+        await tester.scrollUntilVisible(
+          pendingAmountFinder,
+          -150,
+          scrollable: txListScrollable,
+        );
+        await tester.ensureVisible(pendingAmountFinder);
+        await tester.pumpAndSettle();
+        await tester.tap(pendingAmountFinder);
         await tester.pumpAndSettle();
         expect(find.text('Review SMS Draft'), findsOneWidget);
         expect(find.text('Original SMS & Source'), findsOneWidget);
@@ -613,11 +635,16 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.byType(FinanceTransactionsTab), findsOneWidget);
         expect(find.text('3 ETB entries'), findsOneWidget);
-        expect(find.text('Posted Dinner'), findsOneWidget);
         expect(
           find.byType(FinanceSmsDraftsSheet),
           findsNothing,
         );
+        await tester.scrollUntilVisible(
+          postedDinnerFinder,
+          150,
+          scrollable: txListScrollable,
+        );
+        expect(postedDinnerFinder, findsOneWidget);
       },
     );
   });

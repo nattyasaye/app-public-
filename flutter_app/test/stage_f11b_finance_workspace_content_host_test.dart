@@ -412,7 +412,7 @@ void main() {
             FinanceDestination.reportsStatements,
             FinanceDestination.legacyMore,
             FinanceDestination.budgets,
-            FinanceDestination.smsDrafts,
+            FinanceDestination.allTransactions,
             FinanceDestination.legacyArchive,
           ],
         );
@@ -456,7 +456,7 @@ void main() {
           const <FinanceDestination>[
             FinanceDestination.allTransactions,
             FinanceDestination.balanceCheck,
-            FinanceDestination.smsDrafts,
+            FinanceDestination.allTransactions,
             FinanceDestination.legacyArchive,
           ],
         );
@@ -476,12 +476,15 @@ void main() {
           more.onOpenReports!();
           more.onOpenSmsDrafts!();
           more.onOpenPlan!();
+          final expectedSmsDest = dest == FinanceDestination.legacyMore
+              ? FinanceDestination.smsDrafts
+              : FinanceDestination.allTransactions;
           expect(
             selected,
-            const <FinanceDestination>[
+            <FinanceDestination>[
               FinanceDestination.accounts,
               FinanceDestination.reportsStatements,
-              FinanceDestination.smsDrafts,
+              expectedSmsDest,
               FinanceDestination.budgets,
             ],
           );

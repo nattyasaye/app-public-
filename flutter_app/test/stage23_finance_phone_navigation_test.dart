@@ -386,13 +386,13 @@ void main() {
         // Verify all 8 secondary destinations + Re-open Account Setup are exposed.
         for (final dest in const [
           FinanceDestination.debtsParties,
-          FinanceDestination.smsDrafts,
           FinanceDestination.reportsStatements,
           FinanceDestination.categories,
           FinanceDestination.balanceCheck,
           FinanceDestination.voidedEntries,
           FinanceDestination.legacyArchive,
           FinanceDestination.auditExports,
+          FinanceDestination.smsDrafts,
         ]) {
           final row = find.byKey(FinancePhoneMoreScreen.destinationKey(dest));
           await tester.scrollUntilVisible(
@@ -408,19 +408,30 @@ void main() {
           await tester.ensureVisible(row);
           await _settle(tester);
           expect(row, findsOneWidget);
+          if (dest == FinanceDestination.auditExports) {
+            // Audit & Exports mentions Finance-only JSON backup & restore.
+            expect(
+              find.textContaining('Finance-only JSON backup & restore'),
+              findsOneWidget,
+            );
+          }
         }
-
-        // Audit & Exports mentions Finance-only JSON backup & restore.
-        expect(
-          find.textContaining('Finance-only JSON backup & restore'),
-          findsOneWidget,
-        );
 
         // Tap Balance Check from More -> opens Balance Check screen.
         final balanceCheckRow = find.byKey(
           FinancePhoneMoreScreen.destinationKey(
             FinanceDestination.balanceCheck,
           ),
+        );
+        await tester.scrollUntilVisible(
+          balanceCheckRow,
+          -150,
+          scrollable: find
+              .descendant(
+                of: find.byType(FinancePhoneMoreScreen),
+                matching: find.byType(Scrollable),
+              )
+              .first,
         );
         await tester.ensureVisible(balanceCheckRow);
         await _settle(tester);
@@ -634,9 +645,15 @@ void main() {
           find.byKey(FinancePhoneMoreScreen.accountManagementKey),
         );
         await _settle(tester);
-        await tester.tap(
-          find.byKey(FinanceAccountManagementScreen.balanceCheckRowKey),
+        final accountMgmtBalanceCheckRow = find.byKey(
+          FinanceAccountManagementScreen.balanceCheckRowKey,
         );
+        await Scrollable.ensureVisible(
+          tester.element(accountMgmtBalanceCheckRow),
+          alignment: 0.5,
+        );
+        await _settle(tester);
+        await tester.tap(accountMgmtBalanceCheckRow);
         await _settle(tester);
         expect(
           tester.widget<FinanceMoreTab>(find.byType(FinanceMoreTab)).viewMode,

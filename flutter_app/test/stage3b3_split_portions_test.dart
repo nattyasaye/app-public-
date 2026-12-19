@@ -387,6 +387,7 @@ void main() {
       (WidgetTester tester) async {
         final fixture = await _createFixture(tester);
         String? smsReceivableDebtId;
+        String? smsDraftId;
 
         await tester.runAsync(() async {
           const rawSms =
@@ -398,6 +399,7 @@ void main() {
             receivedAtUtc: DateTime.utc(2026, 4, 12, 14, 0),
           );
           final draft = imported!.importedDrafts.first;
+          smsDraftId = draft.id;
           await fixture.controller.approveSmsDraft(
             draftId: draft.id,
             finalType: SmsSuggestedTransactionType.expense,
@@ -502,7 +504,11 @@ void main() {
         await tester.tap(openSmsBtn);
         await tester.pumpAndSettle();
         expect(find.byType(FinanceSmsDraftsSheet), findsOneWidget);
-        expect(find.text('SMS Draft Detail'), findsOneWidget);
+        expect(find.text('Approved SMS'), findsOneWidget);
+        final openedSheet = tester.widget<FinanceSmsDraftsSheet>(
+          find.byType(FinanceSmsDraftsSheet),
+        );
+        expect(openedSheet.initialInspectDraftId, smsDraftId);
 
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pumpAndSettle();

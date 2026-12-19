@@ -446,6 +446,16 @@ void main() {
         final addAccountBtn = find.byKey(
           FinanceAccountManagementScreen.addAccountRowKey,
         );
+        await tester.scrollUntilVisible(
+          addAccountBtn,
+          -150,
+          scrollable: find
+              .descendant(
+                of: find.byType(FinanceAccountManagementScreen),
+                matching: find.byType(Scrollable),
+              )
+              .first,
+        );
         await Scrollable.ensureVisible(
           tester.element(addAccountBtn),
           alignment: 0.5,
