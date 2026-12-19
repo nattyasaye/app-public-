@@ -646,9 +646,9 @@ class DailyFinanceCloseCard extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: DaywellTypography.caption1(
-                        color: warnPalette?.foreground
-                                .withValues(alpha: 0.85) ??
-                            semantic.labelSecondary,
+                        color:
+                            warnPalette?.foreground.withValues(alpha: 0.85) ??
+                                semantic.labelSecondary,
                       ).copyWith(inherit: false),
                     ),
                   ],

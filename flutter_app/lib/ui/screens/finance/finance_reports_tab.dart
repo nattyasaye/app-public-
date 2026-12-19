@@ -1072,8 +1072,7 @@ class _FinanceReportsTabState extends State<FinanceReportsTab> {
           DaywellProgressBar.finance(
             value: row.exactShareRatio.clamp(0.0, 1.0),
             label: '${row.categoryName}$labelSuffix',
-            valueText:
-                '${FinanceUiFormatters.formatEtbCents(row.rollupCents)} '
+            valueText: '${FinanceUiFormatters.formatEtbCents(row.rollupCents)} '
                 '(${row.sharePercent}%)',
           ),
           if (row.children.isNotEmpty) ...[

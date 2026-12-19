@@ -625,8 +625,7 @@ class _FinanceMoreTabState extends State<FinanceMoreTab> {
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final stackVertically =
-            constraints.maxWidth < 400.0 || textScale > 1.2;
+        final stackVertically = constraints.maxWidth < 400.0 || textScale > 1.2;
         if (stackVertically) {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1064,9 +1063,8 @@ class _FinanceMoreTabState extends State<FinanceMoreTab> {
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   border: Border.all(
-                    color: isSelected
-                        ? semantic.labelPrimary
-                        : semantic.separator,
+                    color:
+                        isSelected ? semantic.labelPrimary : semantic.separator,
                     width: isSelected ? 2.5 : context.daywellHairline,
                   ),
                 ),

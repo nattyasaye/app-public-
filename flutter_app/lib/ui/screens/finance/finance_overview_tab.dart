@@ -929,9 +929,8 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
   ) {
     final semantic = context.daywellColors;
     final metrics = context.daywellMetrics;
-    final int errorCount = remainingAlerts
-        .where((a) => a.tone == DaywellStatusTone.error)
-        .length;
+    final int errorCount =
+        remainingAlerts.where((a) => a.tone == DaywellStatusTone.error).length;
     final int warningCount = remainingAlerts
         .where((a) => a.tone == DaywellStatusTone.warning)
         .length;
@@ -1073,9 +1072,8 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
       circleBackground = colorScheme.primaryContainer;
       iconColor = semantic.tint;
     } else {
-      circleBackground = isDark
-          ? semantic.fillSecondary
-          : semantic.groupedSecondaryBackground;
+      circleBackground =
+          isDark ? semantic.fillSecondary : semantic.groupedSecondaryBackground;
       iconColor = semantic.labelPrimary;
     }
 

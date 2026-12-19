@@ -116,17 +116,17 @@ class DaywellSegmentedControl<T> extends StatelessWidget {
     final Color dividerColor = resolveFinance
         ? semantic.separator.withValues(alpha: 0.72)
         : semantic.divider;
-    final List<BoxShadow> financeThumbShadow =
-        (resolveFinance && !isDark && metrics.floatingShadow.isNotEmpty)
-            ? <BoxShadow>[
-                BoxShadow(
-                  color: metrics.floatingShadow.first.color
-                      .withValues(alpha: 0.08),
-                  offset: const Offset(0.0, 1.0),
-                  blurRadius: 3.0,
-                ),
-              ]
-            : const <BoxShadow>[];
+    final List<BoxShadow> financeThumbShadow = (resolveFinance &&
+            !isDark &&
+            metrics.floatingShadow.isNotEmpty)
+        ? <BoxShadow>[
+            BoxShadow(
+              color: metrics.floatingShadow.first.color.withValues(alpha: 0.08),
+              offset: const Offset(0.0, 1.0),
+              blurRadius: 3.0,
+            ),
+          ]
+        : const <BoxShadow>[];
     final Color selectedTextColor =
         resolveFinance ? semantic.labelPrimary : semantic.textPrimary;
     final Color unselectedTextColor =

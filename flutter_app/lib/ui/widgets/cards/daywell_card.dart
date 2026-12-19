@@ -84,9 +84,7 @@ class DaywellCard extends StatelessWidget {
                 : semantic.separator.withValues(alpha: 0.55))
             : semantic.border);
     final double effectiveBorderWidth = borderWidth ??
-        (resolveFinance
-            ? (_financeBordered || isDark ? hairline : 0.0)
-            : 1.0);
+        (resolveFinance ? (_financeBordered || isDark ? hairline : 0.0) : 1.0);
     final double effectiveElevation =
         elevation ?? SharedDesignTokens.elevationNone;
 
