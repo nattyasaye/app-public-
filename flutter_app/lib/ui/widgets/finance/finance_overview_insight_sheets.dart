@@ -227,8 +227,9 @@ List<FinanceOverviewTrendBucket> buildOverviewTrendBuckets({
     buckets.add(
       FinanceOverviewTrendBucket(
         index: index++,
-        label:
-            bucketEnd.isSameDay(cursor) ? startLabel : '$startLabel – $endLabel',
+        label: bucketEnd.isSameDay(cursor)
+            ? startLabel
+            : '$startLabel – $endLabel',
         shortLabel: 'W${index}',
         start: cursor,
         end: bucketEnd,
@@ -262,8 +263,8 @@ List<UnifiedTransactionViewModel> filterOverviewTransactions({
           vm.direction == UnifiedFinancialDirection.inflow) {
         return false;
       }
-      final isExpenseType =
-          vm.transactionType == UnifiedTransactionType.expense ||
+      final isExpenseType = vm.transactionType ==
+              UnifiedTransactionType.expense ||
           vm.transactionType == UnifiedTransactionType.manualSplitExpense ||
           vm.transactionType == UnifiedTransactionType.smsSplitExpense ||
           vm.transactionType == UnifiedTransactionType.thirdPartyPaidExpense ||
@@ -411,7 +412,6 @@ class _FinanceCashFlowSheetState extends State<FinanceCashFlowSheet> {
               onChanged: (mode) => setState(() => _periodMode = mode),
             ),
             SizedBox(height: metrics.spacingMd),
-
             DaywellCard.finance(
               padding: EdgeInsets.all(metrics.spacingMd),
               child: Column(
@@ -478,7 +478,6 @@ class _FinanceCashFlowSheetState extends State<FinanceCashFlowSheet> {
                 ],
               ),
             ),
-
             if (hasTrendActivity) ...[
               SizedBox(height: metrics.spacingMd),
               const _InsightSectionLabel(title: 'Period Trend'),
@@ -491,7 +490,6 @@ class _FinanceCashFlowSheetState extends State<FinanceCashFlowSheet> {
                 ),
               ),
             ],
-
             SizedBox(height: metrics.spacingMd),
             _InsightSectionLabel(
               title: 'Transactions',
@@ -524,7 +522,6 @@ class _FinanceCashFlowSheetState extends State<FinanceCashFlowSheet> {
                     ),
                 ],
               ),
-
             if (widget.onOpenReports != null) ...[
               SizedBox(height: metrics.spacingMd),
               DaywellButton.finance(
@@ -699,7 +696,6 @@ class _FinanceSpendingBreakdownSheetState
               }),
             ),
             SizedBox(height: metrics.spacingMd),
-
             DaywellCard.finance(
               padding: EdgeInsets.all(metrics.spacingMd),
               child: Column(
@@ -735,7 +731,6 @@ class _FinanceSpendingBreakdownSheetState
                 ],
               ),
             ),
-
             SizedBox(height: metrics.spacingMd),
             _InsightSectionLabel(
               title: 'Categories',
@@ -764,7 +759,6 @@ class _FinanceSpendingBreakdownSheetState
                   ],
                 ),
               ),
-
             SizedBox(height: metrics.spacingMd),
             _InsightSectionLabel(
               title: activeSelection != null
@@ -801,7 +795,6 @@ class _FinanceSpendingBreakdownSheetState
                     ),
                 ],
               ),
-
             if (widget.onOpenReports != null) ...[
               SizedBox(height: metrics.spacingMd),
               DaywellButton.finance(
@@ -1019,12 +1012,12 @@ class _FinanceTrendSheetState extends State<FinanceTrendSheet> {
               }),
             ),
             SizedBox(height: metrics.spacingMd),
-
             if (!hasAnyActivity)
               const DaywellEmptyState.finance(
                 icon: DaywellIcons.analytics,
                 message: 'No trend data for this period',
-                subtitle: 'Record income or expenses to see cash flow over time.',
+                subtitle:
+                    'Record income or expenses to see cash flow over time.',
                 compact: true,
                 grouped: true,
               )
@@ -1112,7 +1105,6 @@ class _FinanceTrendSheetState extends State<FinanceTrendSheet> {
                 ),
               ),
             ],
-
             SizedBox(height: metrics.spacingMd),
             _InsightSectionLabel(
               title: selectedBucket != null
@@ -1147,7 +1139,6 @@ class _FinanceTrendSheetState extends State<FinanceTrendSheet> {
                     ),
                 ],
               ),
-
             if (widget.onOpenReports != null) ...[
               SizedBox(height: metrics.spacingMd),
               DaywellButton.finance(

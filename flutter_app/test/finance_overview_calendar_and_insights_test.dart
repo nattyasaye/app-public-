@@ -48,12 +48,13 @@ Widget _wrapHost(
   );
 }
 
-Future<({
-  AppDatabase db,
-  FinanceController controller,
-  CalendarDate today,
-  List<String> expenseCategoryIds,
-})> _createRichFixture(WidgetTester tester) async {
+Future<
+    ({
+      AppDatabase db,
+      FinanceController controller,
+      CalendarDate today,
+      List<String> expenseCategoryIds,
+    })> _createRichFixture(WidgetTester tester) async {
   final db = AppDatabase(NativeDatabase.memory());
   final controller = FinanceController(
     repository: DriftFinanceRepository(db),

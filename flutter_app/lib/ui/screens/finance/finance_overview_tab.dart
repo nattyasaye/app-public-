@@ -313,8 +313,7 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
         if (dateCmp != 0) return dateCmp;
         return b.createdAt.compareTo(a.createdAt);
       });
-    final visibleRecentActivity =
-        allActiveEtb.take(4).toList(growable: false);
+    final visibleRecentActivity = allActiveEtb.take(4).toList(growable: false);
     final todayEntryCount =
         allActiveEtb.where((vm) => vm.occurrenceDate == todayIso).length;
     final spendingDisplayRows = buildOverviewSpendingDisplayRows(

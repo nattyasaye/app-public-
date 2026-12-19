@@ -299,7 +299,8 @@ class FinanceOverviewCalendarSheet extends StatefulWidget {
           accountId: target.id,
           accountNameById: accountNameById,
         );
-        grouped.putIfAbsent(target.id, () => <FinanceCalendarAccountRowItem>[])
+        grouped
+            .putIfAbsent(target.id, () => <FinanceCalendarAccountRowItem>[])
             .add(item);
       }
     }
@@ -376,8 +377,7 @@ class FinanceOverviewCalendarSheet extends StatefulWidget {
     }
 
     final localTime = LocalDateTime.fromUtcInstant(vm.createdAt.toUtc());
-    final hasNonMidnightTime =
-        localTime.hour != 0 || localTime.minute != 0;
+    final hasNonMidnightTime = localTime.hour != 0 || localTime.minute != 0;
     final timeLabel = hasNonMidnightTime
         ? '${localTime.hour.toString().padLeft(2, '0')}:'
             '${localTime.minute.toString().padLeft(2, '0')}'
@@ -886,9 +886,7 @@ class _FinanceOverviewCalendarSheetState
                           width: 4.0,
                           height: 4.0,
                           decoration: BoxDecoration(
-                            color: isSelected
-                                ? onTint
-                                : semantic.labelTertiary,
+                            color: isSelected ? onTint : semantic.labelTertiary,
                             shape: BoxShape.circle,
                           ),
                         ),
