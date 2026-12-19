@@ -365,8 +365,8 @@ void main() {
 
   group('Stage 4.5b Swipeable Account Workspace & History', () {
     testWidgets(
-      '1. Switching accounts via swipe, Next/Previous, and Switch picker '
-      'updates both card and account-specific history across all entry types',
+      '1. Switching accounts via circular swipe, Next/Previous, and account '
+      'picker updates both card and account-specific history across all entry types',
       (WidgetTester tester) async {
         final fixture = await _createWorkspaceFixture(
           tester,
@@ -493,13 +493,14 @@ void main() {
         expect(find.text('+1,500.00 ETB'), findsOneWidget);
         expect(find.text('Owed: 3,000.00 ETB'), findsWidgets);
 
-        // Switch picker directly to Telebirr Wallet (5 of 5).
+        // Account counter picker directly to Telebirr Wallet (5 of 5).
         jumpToTop();
         await _settle(tester);
         await tester.tap(
-          find.byKey(FinanceAccountCarousel.switchAccountButtonKey),
+          find.byKey(FinanceAccountCarousel.accountSelectorKey),
         );
         await _settle(tester);
+        expect(find.text('Select Account'), findsOneWidget);
         await tester.tap(find.text('Telebirr Wallet').last);
         await _settle(tester);
         expect(find.text('5 of 5'), findsOneWidget);
@@ -548,6 +549,31 @@ void main() {
         expect(find.text('Record Transaction'), findsWidgets);
         await tester.tap(find.byTooltip('Close').last);
         await _settle(tester);
+
+        // Circular forward swipe from last account (5 of 5) wraps to 1 of 5.
+        jumpToTop();
+        await _settle(tester);
+        await tester.tap(find.byKey(FinanceAccountCarousel.accountSelectorKey));
+        await _settle(tester);
+        await tester.tap(find.text('Telebirr Wallet').last);
+        await _settle(tester);
+        expect(find.text('5 of 5'), findsOneWidget);
+        await tester.drag(
+          find.byKey(FinanceAccountCarousel.pageViewKey),
+          const Offset(-340, 0),
+        );
+        await _settle(tester);
+        expect(find.text('1 of 5'), findsOneWidget);
+        expect(find.text('Activity for CBE Checking'), findsOneWidget);
+
+        // Circular backward swipe from first account (1 of 5) wraps to 5 of 5.
+        await tester.drag(
+          find.byKey(FinanceAccountCarousel.pageViewKey),
+          const Offset(340, 0),
+        );
+        await _settle(tester);
+        expect(find.text('5 of 5'), findsOneWidget);
+        expect(find.text('Activity for Telebirr Wallet'), findsOneWidget);
       },
     );
 
@@ -582,7 +608,8 @@ void main() {
         await _settle(tester);
         expect(tester.takeException(), isNull);
 
-        // Sticky summary bar is pinned showing selected account & amount.
+        // Sticky summary bar is pinned showing selected account & amount
+        // without prominent Switch or management action buttons.
         final stickyBar = find.byKey(FinanceAccountStickySummaryBar.barKey);
         expect(stickyBar, findsOneWidget);
         expect(
@@ -592,34 +619,14 @@ void main() {
           ),
           findsOneWidget,
         );
-        expect(
-          find.byKey(FinanceAccountStickySummaryBar.switchButtonKey),
-          findsOneWidget,
-        );
-        expect(find.byTooltip('Selected account actions'), findsOneWidget);
+        expect(find.text('Switch'), findsNothing);
+        expect(find.byTooltip('Selected account actions'), findsNothing);
 
-        // Swipe horizontally directly on sticky bar -> switches to Dashen
-        // Credit Card (2 of 5 in alphabetical DB order) and updates history.
-        await tester.fling(stickyBar, const Offset(-320, 0), 800);
+        // Circular backward swipe on sticky bar from 1st account wraps to last
+        // account (Telebirr Wallet, 5 of 5) and updates history.
+        await tester.fling(stickyBar, const Offset(320, 0), 800);
         await _settle(tester);
         expect(tester.takeException(), isNull);
-        expect(
-          find.descendant(
-            of: stickyBar,
-            matching: find.text('Dashen Credit Card'),
-          ),
-          findsOneWidget,
-        );
-        expect(find.text('Activity for Dashen Credit Card'), findsOneWidget);
-        expect(find.text('Card Supermarket'), findsOneWidget);
-
-        // Switch picker from collapsed sticky bar -> Telebirr Wallet (5 of 5).
-        await tester.tap(
-          find.byKey(FinanceAccountStickySummaryBar.switchButtonKey),
-        );
-        await _settle(tester);
-        await tester.tap(find.text('Telebirr Wallet').last);
-        await _settle(tester);
         expect(
           find.descendant(
             of: stickyBar,
@@ -630,12 +637,31 @@ void main() {
         expect(find.text('Activity for Telebirr Wallet'), findsOneWidget);
         expect(find.text('Telebirr Coffee Shop'), findsOneWidget);
 
-        // Also use Switch picker from collapsed sticky bar -> Emergency Vault.
-        await tester.tap(
-          find.byKey(FinanceAccountStickySummaryBar.switchButtonKey),
-        );
+        // Circular forward swipe from last account wraps back to CBE Checking
+        // (1 of 5), then forward again to Dashen Credit Card (2 of 5).
+        await tester.fling(stickyBar, const Offset(-320, 0), 800);
         await _settle(tester);
-        await tester.tap(find.text('Emergency Vault').last);
+        expect(
+          find.descendant(
+            of: stickyBar,
+            matching: find.text('CBE Checking'),
+          ),
+          findsOneWidget,
+        );
+        await tester.fling(stickyBar, const Offset(-320, 0), 800);
+        await _settle(tester);
+        expect(
+          find.descendant(
+            of: stickyBar,
+            matching: find.text('Dashen Credit Card'),
+          ),
+          findsOneWidget,
+        );
+        expect(find.text('Activity for Dashen Credit Card'), findsOneWidget);
+        expect(find.text('Card Supermarket'), findsOneWidget);
+
+        // Swipe forward once more to Emergency Vault (3 of 5).
+        await tester.fling(stickyBar, const Offset(-320, 0), 800);
         await _settle(tester);
         expect(
           find.descendant(
@@ -656,7 +682,8 @@ void main() {
           findsNothing,
         );
         expect(find.text('3 of 5'), findsOneWidget);
-        expect(find.text('Selected Account · Emergency Vault'), findsOneWidget);
+        expect(find.text('Emergency Vault'), findsWidgets);
+        expect(find.text('Activity for Emergency Vault'), findsOneWidget);
       },
     );
 
@@ -830,22 +857,23 @@ void main() {
           final stickyBar = find.byKey(FinanceAccountStickySummaryBar.barKey);
           expect(stickyBar, findsOneWidget);
 
-          final switchBtn = find.byKey(
-            FinanceAccountStickySummaryBar.switchButtonKey,
+          final summaryTrigger = find.descendant(
+            of: stickyBar,
+            matching: find.byType(InkWell),
           );
-          final actionsBtn = find.byKey(
-            FinanceAccountStickySummaryBar.actionsButtonKey,
+          expect(
+            tester.getSize(summaryTrigger.first).height,
+            greaterThanOrEqualTo(48.0),
           );
-          expect(tester.getSize(switchBtn).height, greaterThanOrEqualTo(48.0));
-          expect(tester.getSize(actionsBtn).width, greaterThanOrEqualTo(48.0));
-          expect(tester.getSize(actionsBtn).height, greaterThanOrEqualTo(48.0));
 
           final summarySemantics = find.descendant(
             of: stickyBar,
             matching: find.byWidgetPredicate(
               (w) =>
                   w is Semantics &&
-                  (w.properties.label?.startsWith('CBE Checking,') ?? false),
+                  (w.properties.label?.startsWith('CBE Checking,') ?? false) &&
+                  (w.properties.label?.contains('Swipe left or right') ??
+                      false),
             ),
           );
           expect(summarySemantics, findsOneWidget);

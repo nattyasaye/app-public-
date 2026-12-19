@@ -7,6 +7,7 @@ import 'package:personal_management_app/core/date/shared_date.dart';
 import 'package:personal_management_app/core/theme/daywell_theme.dart';
 import 'package:personal_management_app/data/database/app_database.dart';
 import 'package:personal_management_app/data/repositories/finance_repository.dart';
+import 'package:personal_management_app/ui/screens/finance/finance_account_management_screen.dart';
 import 'package:personal_management_app/ui/screens/finance/finance_accounts_tab.dart';
 import 'package:personal_management_app/ui/widgets/finance/finance_account_carousel.dart';
 import 'package:personal_management_app/ui/widgets/finance/finance_account_transaction_history.dart';
@@ -271,8 +272,8 @@ void main() {
         );
         await _settle(tester);
 
-        // Single-row sticky bar applies at >=560dp; compact stacked bar (<560dp)
-        // uses 112.0 to preserve >=48dp controls (matches FinanceAccountStickySummaryBar).
+        // Single-row sticky bar applies at >=520dp; compact stacked bar (<520dp)
+        // uses 96.0 to preserve >=48dp summary touch target + balance readout.
         final standardExtents = computeFinanceAccountHeaderExtents(
           context: tester.element(find.byType(FinanceAccountsTab)),
           availableWidth: 600.0,
@@ -284,19 +285,22 @@ void main() {
           itemCount: 3,
         );
         expect(standardExtents.minExtent, 66.0);
-        expect(compactExtents.minExtent, 112.0);
-        expect(standardExtents.cardHeight, greaterThanOrEqualTo(188.0));
+        expect(compactExtents.minExtent, 96.0);
+        expect(standardExtents.cardHeight, greaterThanOrEqualTo(200.0));
 
-        // Verify vertical section ordering across the assembled workspace.
+        // Everyday Accounts omits separate Account Balances card, Switch button,
+        // and inline account-management actions.
+        expect(find.text('Account Balances'), findsNothing);
+        expect(find.text('Switch'), findsNothing);
+        expect(find.text('Selected Account · CBE Checking'), findsNothing);
+
+        // Verify vertical section ordering across the card-first workspace.
         final carouselY = tester
             .getTopLeft(find.byKey(FinanceAccountCarousel.pageViewKey))
             .dy;
-        final balancesY = tester.getTopLeft(find.text('Account Balances')).dy;
         final discrepancyY = tester
             .getTopLeft(find.text('1 account(s) differ from latest SMS'))
             .dy;
-        final selectedActionsY =
-            tester.getTopLeft(find.text('Selected Account · CBE Checking')).dy;
         final historyY = tester
             .getTopLeft(find.byKey(FinanceAccountTransactionHistory.sectionKey))
             .dy;
@@ -305,10 +309,8 @@ void main() {
             .getTopLeft(find.text('Legacy Non-ETB Archive (Read-Only)'))
             .dy;
 
-        expect(carouselY, lessThan(balancesY));
-        expect(balancesY, lessThan(discrepancyY));
-        expect(discrepancyY, lessThan(selectedActionsY));
-        expect(selectedActionsY, lessThan(historyY));
+        expect(carouselY, lessThan(discrepancyY));
+        expect(discrepancyY, lessThan(historyY));
         expect(historyY, lessThan(archivedY));
         expect(archivedY, lessThan(legacyY));
       },
@@ -328,13 +330,8 @@ void main() {
         );
         await _settle(tester);
 
-        final viewDetailsBtn = find.text('View Details & Balance Check');
-        await Scrollable.ensureVisible(
-          tester.element(viewDetailsBtn),
-          alignment: 0.5,
-        );
-        await _settle(tester);
-        await tester.tap(viewDetailsBtn);
+        // Tapping the active payment-style card opens the Account Detail sheet.
+        await tester.tap(find.byKey(FinanceAccountCarousel.cardKey('acc-cbe')));
         await _settle(tester);
 
         // Hosted inside DaywellSheet with Finance theme and zero legacy ListTile.
@@ -377,12 +374,42 @@ void main() {
         final fixture = await _createPolishFixture(tester);
 
         await tester.pumpWidget(
-          _wrapHost(FinanceAccountsTab(controller: fixture.controller)),
+          _wrapHost(
+            FinanceAccountManagementScreen(
+              controller: fixture.controller,
+              initialSelectedAccountId: 'acc-cbe',
+              onOpenBalanceCheck: () {},
+            ),
+          ),
         );
         await _settle(tester);
 
+        // Verify Account Management hosts selector + 4 relocated actions.
+        expect(
+          find.byKey(FinanceAccountManagementScreen.accountSelectorKey),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(FinanceAccountManagementScreen.viewDetailsRowKey),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(FinanceAccountManagementScreen.editAccountRowKey),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(FinanceAccountManagementScreen.adjustOpeningRowKey),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(FinanceAccountManagementScreen.balanceCheckRowKey),
+          findsOneWidget,
+        );
+
         // Open Starting Balance Revision sheet.
-        final adjustBtn = find.text('Adjust Starting Balance');
+        final adjustBtn = find.byKey(
+          FinanceAccountManagementScreen.adjustOpeningRowKey,
+        );
         await Scrollable.ensureVisible(
           tester.element(adjustBtn),
           alignment: 0.5,
@@ -415,8 +442,10 @@ void main() {
         await _settle(tester);
         expect(find.byKey(DaywellSheetKeys.surfaceKey), findsNothing);
 
-        // Open Account Editor sheet via + Add Account.
-        final addAccountBtn = find.text('+ Add Account');
+        // Open Account Editor sheet via Settings Add Account row.
+        final addAccountBtn = find.byKey(
+          FinanceAccountManagementScreen.addAccountRowKey,
+        );
         await Scrollable.ensureVisible(
           tester.element(addAccountBtn),
           alignment: 0.5,
@@ -513,10 +542,8 @@ void main() {
           await _settle(tester);
           await tester.tap(find.byKey(FinanceAccountCarousel.nextButtonKey));
           await _settle(tester);
-          expect(
-            find.text('Selected Account · Telebirr Wallet'),
-            findsOneWidget,
-          );
+          expect(find.text('3 of 3'), findsOneWidget);
+          expect(find.text('Activity for Telebirr Wallet'), findsOneWidget);
           await tester.dragUntilVisible(
             legacyHeader,
             find.byKey(FinanceAccountsTab.scrollViewKey),

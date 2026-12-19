@@ -14,6 +14,7 @@ import 'package:personal_management_app/data/database/raw_database_recovery_expo
 import 'package:personal_management_app/data/repositories/finance_repository.dart';
 import 'package:personal_management_app/main.dart';
 import 'package:personal_management_app/ui/app_state.dart';
+import 'package:personal_management_app/ui/screens/finance/finance_account_management_screen.dart';
 import 'package:personal_management_app/ui/screens/finance/finance_accounts_tab.dart';
 import 'package:personal_management_app/ui/screens/finance/finance_composer_sheet.dart';
 import 'package:personal_management_app/ui/screens/finance/finance_more_tab.dart';
@@ -610,7 +611,7 @@ void main() {
         await _settle(tester);
         expect(find.byType(FinanceTransactionsTab), findsOneWidget);
 
-        // Accounts -> Balance Check -> Back -> Accounts
+        // Accounts -> Finance More -> Account Management -> Balance Check -> Back
         await tester.tap(
           find.byKey(
             FinancePhoneSectionControl.segmentKey(
@@ -620,11 +621,21 @@ void main() {
         );
         await _settle(tester);
         expect(find.byType(FinanceAccountsTab), findsOneWidget);
-
-        await tester.tap(
+        expect(
           find.byKey(
             const ValueKey<String>('finance_accounts_balance_check_btn'),
           ),
+          findsNothing,
+        );
+
+        await tester.tap(find.byKey(FinanceView.phoneMoreButtonKey));
+        await _settle(tester);
+        await tester.tap(
+          find.byKey(FinancePhoneMoreScreen.accountManagementKey),
+        );
+        await _settle(tester);
+        await tester.tap(
+          find.byKey(FinanceAccountManagementScreen.balanceCheckRowKey),
         );
         await _settle(tester);
         expect(

@@ -71,6 +71,9 @@ class FinanceWorkspaceContentHost extends StatelessWidget {
   /// Notifies the parent workspace host when the selected account changes.
   final ValueChanged<String>? onSelectedAccountChanged;
 
+  /// Optional callback opening the Finance Settings Account Management screen.
+  final VoidCallback? onOpenAccountManagement;
+
   const FinanceWorkspaceContentHost({
     super.key,
     required this.controller,
@@ -91,6 +94,7 @@ class FinanceWorkspaceContentHost extends StatelessWidget {
     this.onOpenPeopleBalances,
     this.selectedAccountId,
     this.onSelectedAccountChanged,
+    this.onOpenAccountManagement,
   });
 
   void _handleOpenPeopleBalances({String? partyId, String? debtId}) {
@@ -252,6 +256,7 @@ class FinanceWorkspaceContentHost extends StatelessWidget {
           controller: controller,
           onOpenAccounts: () =>
               onSelectDestination(FinanceDestination.accounts),
+          onOpenAccountManagement: onOpenAccountManagement,
           onOpenReports: () =>
               onSelectDestination(FinanceDestination.reportsStatements),
           onOpenSmsDrafts: onOpenSmsImport ??

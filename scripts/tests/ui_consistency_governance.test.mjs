@@ -47,7 +47,7 @@ describe('PERMANENT FLUTTER UI CONSISTENCY & DESIGN SYSTEM GOVERNANCE', () => {
     assert.strictEqual(result.passed, true);
     assert.ok(result.checkedFlutterFiles >= 20, 'Expected Flutter UI files to be scanned');
     assert.strictEqual(result.flutterAllowlistCount, 2);
-    assert.strictEqual(result.iosMigratedCount, 17);
+    assert.strictEqual(result.iosMigratedCount, 19);
   });
 
   it('2. Enforces canonical Dart design token parity against design_tokens.json (fails closed on token drift)', () => {

@@ -33,8 +33,13 @@ enum FinanceMoreViewMode {
 /// and Advanced Ledger Tools / Onboarding Re-entry using Finance-scoped
 /// grouped surfaces and iOS 15–18 visual hierarchy with Android-native behavior.
 class FinanceMoreTab extends StatefulWidget {
+  static const Key accountManagementKey = ValueKey<String>(
+    'finance_more_tab_account_management',
+  );
+
   final FinanceController controller;
   final VoidCallback? onOpenAccounts;
+  final VoidCallback? onOpenAccountManagement;
   final VoidCallback? onOpenReports;
   final VoidCallback? onOpenSmsDrafts;
   final VoidCallback? onOpenPlan;
@@ -44,6 +49,7 @@ class FinanceMoreTab extends StatefulWidget {
     super.key,
     required this.controller,
     this.onOpenAccounts,
+    this.onOpenAccountManagement,
     this.onOpenReports,
     this.onOpenSmsDrafts,
     this.onOpenPlan,
@@ -376,6 +382,17 @@ class _FinanceMoreTabState extends State<FinanceMoreTab> {
               separatorIndent:
                   DaywellGroupedSection.leadingIconSeparatorIndent(context),
               children: [
+                if (widget.onOpenAccountManagement != null)
+                  DaywellListRow(
+                    key: FinanceMoreTab.accountManagementKey,
+                    leadingIcon: DaywellIcons.wallet,
+                    title: 'Account Management',
+                    subtitle:
+                        'Add accounts, edit or adjust starting balances, and '
+                        'check details',
+                    showChevron: true,
+                    onTap: widget.onOpenAccountManagement,
+                  ),
                 if (widget.onOpenReports != null)
                   DaywellListRow(
                     leadingIcon: DaywellIcons.analytics,

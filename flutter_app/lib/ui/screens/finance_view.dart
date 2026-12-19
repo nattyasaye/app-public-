@@ -14,6 +14,7 @@ import '../widgets/finance/finance_phone_navigation.dart';
 import '../widgets/finance/finance_workspace_content_host.dart';
 import '../widgets/finance/finance_workspace_nav_panel.dart';
 import '../widgets/shared_ui_widgets.dart';
+import 'finance/finance_account_management_screen.dart';
 import 'finance/finance_navigation.dart';
 import 'finance/finance_setup_wizard.dart';
 import 'finance/finance_sms_drafts_sheet.dart';
@@ -36,6 +37,8 @@ class FinanceView extends StatefulWidget {
       ValueKey<String>('finance_phone_more_btn');
   static const Key phoneBackButtonKey =
       ValueKey<String>('finance_phone_back_btn');
+  static const Key accountManagementButtonKey =
+      ValueKey<String>('finance_account_management_btn');
 
   final AppStateManager? state;
   final FinanceController? controller;
@@ -198,6 +201,38 @@ class _FinanceViewState extends State<FinanceView> {
     _selectDestination(
       FinanceDestination.allTransactions,
       resetPhoneMoreAnchor: true,
+    );
+  }
+
+  void _openAccountManagement(BuildContext scopedContext) {
+    if (!mounted) return;
+    final ctrl = widget.effectiveController;
+    unawaited(
+      FinanceAccountManagementScreen.open(
+        scopedContext,
+        controller: ctrl,
+        initialSelectedAccountId: _selectedAccountId,
+        onSelectedAccountChanged: (String accountId) {
+          if (mounted && _selectedAccountId != accountId) {
+            setState(() => _selectedAccountId = accountId);
+          }
+        },
+        onOpenBalanceCheck: () => _selectDestination(
+          FinanceDestination.balanceCheck,
+          resetPhoneMoreAnchor: true,
+        ),
+        onOpenTransactions: () => _selectDestination(
+          FinanceDestination.allTransactions,
+          resetPhoneMoreAnchor: true,
+        ),
+        onOpenSmsDrafts: _openSmsReviewInTransactions,
+        onInspectSmsDraft: _openSmsDraftDetail,
+        onOpenLegacyArchive: () => _selectDestination(
+          FinanceDestination.legacyArchive,
+          resetPhoneMoreAnchor: true,
+        ),
+        onOpenPeopleBalances: _openPeopleBalances,
+      ),
     );
   }
 
@@ -668,6 +703,18 @@ class _FinanceViewState extends State<FinanceView> {
                             ).copyWith(fontWeight: FontWeight.w700),
                           ),
                           actions: [
+                            if (financeState.isSetupCompleted &&
+                                activeDestination ==
+                                    FinanceDestination.accounts)
+                              DaywellIconButton(
+                                key: FinanceView.accountManagementButtonKey,
+                                icon: DaywellIcons.settings,
+                                tooltip: 'Account Management',
+                                semanticLabel: 'Open Account Management',
+                                foregroundColor: semantic.labelSecondary,
+                                onPressed: () =>
+                                    _openAccountManagement(scopedContext),
+                              ),
                             if (widget.onOpenMore != null)
                               DaywellIconButton(
                                 key: FinanceView.moreSettingsButtonKey,
@@ -696,6 +743,8 @@ class _FinanceViewState extends State<FinanceView> {
                               financeState: financeState,
                               showLegacyArchive: showLegacyArchive,
                               onSelectDestination: _selectSecondaryFromMore,
+                              onOpenAccountManagement: () =>
+                                  _openAccountManagement(scopedContext),
                               onReopenSetup: () => unawaited(
                                 _confirmAndReopenSetup(scopedContext),
                               ),
@@ -727,6 +776,8 @@ class _FinanceViewState extends State<FinanceView> {
                               requestedPeopleFocus: _pendingPeopleFocus,
                               onOpenPeopleBalances: _openPeopleBalances,
                               selectedAccountId: _selectedAccountId,
+                              onOpenAccountManagement: () =>
+                                  _openAccountManagement(scopedContext),
                               onSelectedAccountChanged: (String accountId) {
                                 if (_selectedAccountId != accountId) {
                                   setState(

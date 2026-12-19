@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../../../core/shared_foundation.dart';
 import '../../../core/theme/daywell_theme.dart';
 import '../../../domain/finance/double_entry_engine.dart';
 import '../../../domain/finance/finance_reconciliation.dart';
@@ -10,7 +11,8 @@ import '../../screens/finance/finance_formatters.dart';
 import '../shared_ui_widgets.dart';
 import 'finance_shared_widgets.dart';
 
-/// Menu actions supported on an individual Finance account card or sticky bar.
+/// Menu actions supported on an individual Finance account card (used in
+/// archived-account lists or explicit callers).
 enum FinanceAccountCardAction {
   details,
   edit,
@@ -37,8 +39,8 @@ class FinanceAccountCarouselItem {
   });
 }
 
-/// Computed scroll extents for the Stage 4.5b collapsible Finance account
-/// header based on viewport width, item count, and active text scaling.
+/// Computed scroll extents for the collapsible Finance account header based on
+/// viewport width, item count, and active text scaling.
 @immutable
 class FinanceAccountHeaderExtents {
   final double minExtent;
@@ -62,24 +64,37 @@ FinanceAccountHeaderExtents computeFinanceAccountHeaderExtents({
   final metrics = context.daywellMetrics;
   final textScale = MediaQuery.textScalerOf(context).scale(1.0);
   final bool hasMultiple = itemCount > 1;
-  final bool compactSticky = availableWidth < 560.0 || textScale >= 1.45;
+  final bool compactSticky = availableWidth < 520.0 || textScale >= 1.45;
   final double scaledCollapsedExtra =
-      (textScale - 1.0).clamp(0.0, 1.5) * (compactSticky ? 46.0 : 28.0);
+      (textScale - 1.0).clamp(0.0, 1.5) * (compactSticky ? 40.0 : 24.0);
   final double minExtent =
-      (compactSticky ? 112.0 : 66.0) + scaledCollapsedExtra;
+      (compactSticky ? 96.0 : 66.0) + scaledCollapsedExtra;
 
+  // Approximate payment-card proportions (ISO 7810 ~1.586:1) bounded cleanly
+  // across phone and wide viewports while keeping vertical scroll comfortable.
+  final double effectiveCardWidth = hasMultiple
+      ? (availableWidth < 680.0
+          ? availableWidth * 0.90
+          : (availableWidth * 0.50).clamp(320.0, 380.0))
+      : (availableWidth - metrics.screenMarginHorizontal * 2).clamp(
+          260.0,
+          420.0,
+        );
+  final double baseCardHeight = (effectiveCardWidth / 1.62).clamp(200.0, 224.0);
   final bool isNarrowScaled = availableWidth < 340.0 && textScale >= 1.5;
-  final double cardScaleFactor = isNarrowScaled ? 210.0 : 170.0;
+  final double cardScaleFactor = isNarrowScaled ? 210.0 : 168.0;
   final double extraCardScaled =
       (textScale - 1.0).clamp(0.0, 1.5) * cardScaleFactor;
-  final double cardHeight = math.max(188.0, 188.0 + extraCardScaled);
+  final double cardHeight = math.max(
+    baseCardHeight,
+    baseCardHeight + extraCardScaled,
+  );
 
-  final bool stackSwitch = availableWidth < 348.0 || textScale >= 1.5;
+  // Minimal borderless indicator strip shown only when multiple accounts exist.
   final double stripHeight = !hasMultiple
       ? 0.0
-      : (stackSwitch ? 128.0 : 56.0) +
-          (textScale - 1.0).clamp(0.0, 1.5) * (stackSwitch ? 96.0 : 48.0);
-  final double stripGap = hasMultiple ? metrics.spacingXs : 0.0;
+      : 48.0 + (textScale - 1.0).clamp(0.0, 1.5) * 20.0;
+  final double stripGap = hasMultiple ? metrics.spacingXxs : 0.0;
   final double rawMaxExtent = metrics.spacingXs +
       cardHeight +
       stripGap +
@@ -94,7 +109,7 @@ FinanceAccountHeaderExtents computeFinanceAccountHeaderExtents({
   );
 }
 
-/// Shared Finance account-switcher sheet powered by [showDaywellOptionPicker].
+/// Shared Finance account picker sheet powered by [showDaywellOptionPicker].
 Future<String?> showFinanceAccountSwitchPicker(
   BuildContext context, {
   required List<FinanceAccountCarouselItem> items,
@@ -124,8 +139,8 @@ Future<String?> showFinanceAccountSwitchPicker(
 
   return showDaywellOptionPicker<String>(
     context: context,
-    title: 'Switch Account',
-    subtitle: 'Jump directly to any active ETB account.',
+    title: 'Select Account',
+    subtitle: 'Choose an active ETB account.',
     options: options,
     selectedValue: selectedAccountId ?? items.first.account.id,
     enableSearch: items.length > 6,
@@ -191,10 +206,11 @@ List<DaywellMenuAction<FinanceAccountCardAction>>
   ];
 }
 
-/// Horizontally navigable Finance account carousel built strictly on Flutter's
-/// [PageView] and Stage 3/4.1 Daywell Finance components without external
-/// carousel packages.
+/// Circularly swipeable Finance account carousel built on Flutter's [PageView]
+/// without external carousel packages.
 class FinanceAccountCarousel extends StatefulWidget {
+  static const int _loopHalfCycles = 500;
+
   static const Key pageViewKey = ValueKey<String>(
     'finance_account_carousel_page_view',
   );
@@ -204,8 +220,8 @@ class FinanceAccountCarousel extends StatefulWidget {
   static const Key nextButtonKey = ValueKey<String>(
     'finance_account_carousel_next_btn',
   );
-  static const Key switchAccountButtonKey = ValueKey<String>(
-    'finance_account_carousel_switch_btn',
+  static const Key accountSelectorKey = ValueKey<String>(
+    'finance_account_carousel_selector',
   );
 
   static Key cardKey(String accountId) =>
@@ -218,12 +234,10 @@ class FinanceAccountCarousel extends StatefulWidget {
   final String? selectedAccountId;
   final ValueChanged<String> onSelectedAccountChanged;
   final ValueChanged<FinanceAccountCarouselItem> onOpenDetails;
-  final ValueChanged<FinanceAccountCarouselItem> onEditAccount;
-  final ValueChanged<FinanceAccountCarouselItem> onReviseOpeningBalance;
-  final ValueChanged<FinanceAccountCarouselItem> onToggleArchiveAccount;
-  final ValueChanged<FinanceAccountCarouselItem> onDeleteAccount;
-  final VoidCallback? onOpenBalanceCheck;
-  final bool includeSelectedActionsSection;
+  final ValueChanged<FinanceAccountCarouselItem>? onEditAccount;
+  final ValueChanged<FinanceAccountCarouselItem>? onReviseOpeningBalance;
+  final ValueChanged<FinanceAccountCarouselItem>? onToggleArchiveAccount;
+  final ValueChanged<FinanceAccountCarouselItem>? onDeleteAccount;
   final double? fixedCardHeight;
   final EdgeInsetsGeometry? edgeHorizontalPadding;
 
@@ -233,12 +247,10 @@ class FinanceAccountCarousel extends StatefulWidget {
     required this.selectedAccountId,
     required this.onSelectedAccountChanged,
     required this.onOpenDetails,
-    required this.onEditAccount,
-    required this.onReviseOpeningBalance,
-    required this.onToggleArchiveAccount,
-    required this.onDeleteAccount,
-    this.onOpenBalanceCheck,
-    this.includeSelectedActionsSection = true,
+    this.onEditAccount,
+    this.onReviseOpeningBalance,
+    this.onToggleArchiveAccount,
+    this.onDeleteAccount,
     this.fixedCardHeight,
     this.edgeHorizontalPadding,
   });
@@ -251,9 +263,11 @@ class _FinanceAccountCarouselState extends State<FinanceAccountCarousel> {
   PageController? _pageController;
   final List<PageController> _retiredControllers = <PageController>[];
   double _currentViewportFraction = 1.0;
-  int? _programmaticTargetPage;
+  int _currentItemCount = 0;
+  int _activeVirtualPage = 0;
+  int? _programmaticTargetVirtualPage;
   int _programmaticRequestId = 0;
-  int? _pendingSyncTargetPage;
+  int? _pendingSyncRealIndex;
   bool _maintenanceScheduled = false;
 
   @override
@@ -276,6 +290,36 @@ class _FinanceAccountCarouselState extends State<FinanceAccountCarousel> {
     return 0;
   }
 
+  int _virtualCenterPage(int realIndex, int itemCount) {
+    if (itemCount <= 1) return 0;
+    return FinanceAccountCarousel._loopHalfCycles * itemCount +
+        (realIndex % itemCount);
+  }
+
+  int _realIndexForVirtual(int virtualPage, int itemCount) {
+    if (itemCount <= 1) return 0;
+    final mod = virtualPage % itemCount;
+    return mod < 0 ? mod + itemCount : mod;
+  }
+
+  int _shortestVirtualTarget(
+    int currentVirtualPage,
+    int targetRealIndex,
+    int itemCount,
+  ) {
+    if (itemCount <= 1) return 0;
+    final currentReal = _realIndexForVirtual(currentVirtualPage, itemCount);
+    final normalizedTarget = _realIndexForVirtual(targetRealIndex, itemCount);
+    int delta = normalizedTarget - currentReal;
+    final half = itemCount / 2;
+    if (delta > half) {
+      delta -= itemCount;
+    } else if (delta < -half) {
+      delta += itemCount;
+    }
+    return currentVirtualPage + delta;
+  }
+
   double _resolveViewportFraction(double availableWidth, int itemCount) {
     if (itemCount <= 1 || !availableWidth.isFinite || availableWidth <= 0) {
       return 1.0;
@@ -288,28 +332,39 @@ class _FinanceAccountCarouselState extends State<FinanceAccountCarousel> {
 
   PageController _ensurePageController(
     double viewportFraction,
-    int targetIndex,
+    int targetRealIndex,
+    int itemCount,
   ) {
+    final bool needsLoopChange =
+        (_currentItemCount <= 1) != (itemCount <= 1) ||
+            (_currentItemCount != itemCount && itemCount > 1);
+    final int initialVirtualPage =
+        _virtualCenterPage(targetRealIndex, itemCount);
     final existing = _pageController;
     if (existing == null) {
       _currentViewportFraction = viewportFraction;
+      _currentItemCount = itemCount;
+      _activeVirtualPage = initialVirtualPage;
       final created = PageController(
-        initialPage: targetIndex,
+        initialPage: initialVirtualPage,
         viewportFraction: viewportFraction,
         keepPage: false,
       );
       _pageController = created;
       return created;
     }
-    if ((_currentViewportFraction - viewportFraction).abs() > 0.005) {
+    if ((_currentViewportFraction - viewportFraction).abs() > 0.005 ||
+        needsLoopChange) {
       // Never dispose a controller synchronously during build while PageView's
       // ScrollableState may still hold it until didUpdateWidget runs.
       _retiredControllers.add(existing);
-      _programmaticTargetPage = targetIndex;
-      _pendingSyncTargetPage = targetIndex;
+      _programmaticTargetVirtualPage = initialVirtualPage;
+      _pendingSyncRealIndex = targetRealIndex;
       _currentViewportFraction = viewportFraction;
+      _currentItemCount = itemCount;
+      _activeVirtualPage = initialVirtualPage;
       final replacement = PageController(
-        initialPage: targetIndex,
+        initialPage: initialVirtualPage,
         viewportFraction: viewportFraction,
         keepPage: false,
       );
@@ -327,23 +382,33 @@ class _FinanceAccountCarouselState extends State<FinanceAccountCarousel> {
       _maintenanceScheduled = false;
       _flushRetiredControllers(scheduleIfStillAttached: mounted);
       if (!mounted) {
-        _pendingSyncTargetPage = null;
+        _pendingSyncRealIndex = null;
         return;
       }
-      final expectedTarget = _pendingSyncTargetPage;
-      _pendingSyncTargetPage = null;
+      final expectedReal = _pendingSyncRealIndex;
+      _pendingSyncRealIndex = null;
       final active = _pageController;
-      final desired = _resolvedIndex;
-      if (active != null && active.hasClients && widget.items.isNotEmpty) {
-        final livePage = active.page;
-        if (livePage == null || (livePage - desired).abs() > 0.01) {
-          active.jumpToPage(desired);
+      final itemCount = widget.items.length;
+      final desiredReal = _resolvedIndex;
+      if (active != null && active.hasClients && itemCount > 0) {
+        final liveVirtual = active.page?.round();
+        if (liveVirtual == null ||
+            _realIndexForVirtual(liveVirtual, itemCount) != desiredReal) {
+          final targetVirtual = _virtualCenterPage(desiredReal, itemCount);
+          _activeVirtualPage = targetVirtual;
+          active.jumpToPage(targetVirtual);
+        } else {
+          _activeVirtualPage = liveVirtual;
         }
       }
-      if (expectedTarget != null &&
-          (_programmaticTargetPage == expectedTarget ||
-              _programmaticTargetPage == desired)) {
-        _programmaticTargetPage = null;
+      if (expectedReal != null && _programmaticTargetVirtualPage != null) {
+        final targetReal = _realIndexForVirtual(
+          _programmaticTargetVirtualPage!,
+          itemCount,
+        );
+        if (targetReal == expectedReal || targetReal == desiredReal) {
+          _programmaticTargetVirtualPage = null;
+        }
       }
     });
   }
@@ -369,79 +434,125 @@ class _FinanceAccountCarouselState extends State<FinanceAccountCarousel> {
   @override
   void didUpdateWidget(covariant FinanceAccountCarousel oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.items.isEmpty) return;
-    final nextIndex = _resolvedIndex;
+    final itemCount = widget.items.length;
+    if (itemCount == 0) return;
+    final nextRealIndex = _resolvedIndex;
     final controller = _pageController;
     if (controller != null && controller.hasClients) {
-      final currentPage = controller.page?.round();
-      if (currentPage != null &&
-          currentPage != nextIndex &&
-          _programmaticTargetPage != nextIndex) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          final active = _pageController;
-          if (!mounted || active == null || !active.hasClients) return;
-          final desired = _resolvedIndex;
-          final livePage = active.page?.round();
-          if (livePage == desired || _programmaticTargetPage == desired) return;
-          final requestId = ++_programmaticRequestId;
-          _programmaticTargetPage = desired;
-          if (MediaQuery.disableAnimationsOf(context)) {
-            active.jumpToPage(desired);
-            if (_programmaticRequestId == requestId) {
-              _programmaticTargetPage = null;
+      final currentVirtual = controller.page?.round();
+      if (currentVirtual != null &&
+          _realIndexForVirtual(currentVirtual, itemCount) != nextRealIndex) {
+        final targetVirtual = _shortestVirtualTarget(
+          currentVirtual,
+          nextRealIndex,
+          itemCount,
+        );
+        if (_programmaticTargetVirtualPage != targetVirtual) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            final active = _pageController;
+            if (!mounted || active == null || !active.hasClients) return;
+            final count = widget.items.length;
+            if (count == 0) return;
+            final desiredReal = _resolvedIndex;
+            final liveVirtual = active.page?.round();
+            if (liveVirtual == null) return;
+            if (_realIndexForVirtual(liveVirtual, count) == desiredReal) {
+              return;
             }
-          } else {
-            unawaited(
-              active
-                  .animateToPage(
-                desired,
-                duration: const Duration(milliseconds: 220),
-                curve: Curves.easeOutCubic,
-              )
-                  .whenComplete(() {
-                if (mounted && _programmaticRequestId == requestId) {
-                  _programmaticTargetPage = null;
-                }
-              }),
+            final liveTarget = _shortestVirtualTarget(
+              liveVirtual,
+              desiredReal,
+              count,
             );
-          }
-        });
+            if (_programmaticTargetVirtualPage == liveTarget) return;
+            _animateOrJumpToVirtualPage(active, liveTarget);
+          });
+        }
       }
     }
   }
 
-  void _selectIndex(int index) {
-    if (index < 0 || index >= widget.items.length) return;
-    final item = widget.items[index];
+  void _animateOrJumpToVirtualPage(
+    PageController controller,
+    int targetVirtualPage,
+  ) {
+    final requestId = ++_programmaticRequestId;
+    _programmaticTargetVirtualPage = targetVirtualPage;
+    _activeVirtualPage = targetVirtualPage;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      controller.jumpToPage(targetVirtualPage);
+      if (_programmaticRequestId == requestId) {
+        _programmaticTargetVirtualPage = null;
+      }
+    } else {
+      unawaited(
+        controller
+            .animateToPage(
+          targetVirtualPage,
+          duration: const Duration(milliseconds: 240),
+          curve: Curves.easeOutCubic,
+        )
+            .whenComplete(() {
+          if (mounted && _programmaticRequestId == requestId) {
+            _programmaticTargetVirtualPage = null;
+            _recenterIfNearBoundary(controller);
+          }
+        }),
+      );
+    }
+  }
+
+  void _recenterIfNearBoundary(PageController controller) {
+    final count = widget.items.length;
+    if (count <= 1 || !controller.hasClients) return;
+    final totalVirtual = count * FinanceAccountCarousel._loopHalfCycles * 2;
+    final live = controller.page?.round();
+    if (live == null) return;
+    final margin = count * 20;
+    if (live < margin || live > totalVirtual - margin) {
+      final real = _realIndexForVirtual(live, count);
+      final recentered = _virtualCenterPage(real, count);
+      _activeVirtualPage = recentered;
+      controller.jumpToPage(recentered);
+    }
+  }
+
+  void _stepBy(int delta) {
+    final count = widget.items.length;
+    if (count <= 1) return;
+    final currentReal = _resolvedIndex;
+    final nextReal = (currentReal + delta + count) % count;
+    final item = widget.items[nextReal];
     if (item.account.id != widget.selectedAccountId) {
       widget.onSelectedAccountChanged(item.account.id);
     }
     final controller = _pageController;
     if (controller != null && controller.hasClients) {
-      final currentPage = controller.page?.round();
-      if (currentPage != index) {
-        final requestId = ++_programmaticRequestId;
-        _programmaticTargetPage = index;
-        if (MediaQuery.disableAnimationsOf(context)) {
-          controller.jumpToPage(index);
-          if (_programmaticRequestId == requestId) {
-            _programmaticTargetPage = null;
-          }
-        } else {
-          unawaited(
-            controller
-                .animateToPage(
-              index,
-              duration: const Duration(milliseconds: 220),
-              curve: Curves.easeOutCubic,
-            )
-                .whenComplete(() {
-              if (mounted && _programmaticRequestId == requestId) {
-                _programmaticTargetPage = null;
-              }
-            }),
-          );
-        }
+      final currentVirtual = controller.page?.round() ??
+          _virtualCenterPage(currentReal, count);
+      _animateOrJumpToVirtualPage(controller, currentVirtual + delta);
+    }
+  }
+
+  void _selectRealIndex(int targetRealIndex) {
+    final count = widget.items.length;
+    if (count == 0) return;
+    final normalized = _realIndexForVirtual(targetRealIndex, count);
+    final item = widget.items[normalized];
+    if (item.account.id != widget.selectedAccountId) {
+      widget.onSelectedAccountChanged(item.account.id);
+    }
+    final controller = _pageController;
+    if (controller != null && controller.hasClients && count > 1) {
+      final currentVirtual = controller.page?.round() ??
+          _virtualCenterPage(_resolvedIndex, count);
+      final targetVirtual = _shortestVirtualTarget(
+        currentVirtual,
+        normalized,
+        count,
+      );
+      if (targetVirtual != currentVirtual) {
+        _animateOrJumpToVirtualPage(controller, targetVirtual);
       }
     }
   }
@@ -460,7 +571,7 @@ class _FinanceAccountCarouselState extends State<FinanceAccountCarousel> {
       (item) => item.account.id == pickedId,
     );
     if (targetIdx >= 0) {
-      _selectIndex(targetIdx);
+      _selectRealIndex(targetIdx);
     }
   }
 
@@ -472,14 +583,14 @@ class _FinanceAccountCarouselState extends State<FinanceAccountCarousel> {
       case FinanceAccountCardAction.details:
         widget.onOpenDetails(item);
       case FinanceAccountCardAction.edit:
-        widget.onEditAccount(item);
+        widget.onEditAccount?.call(item);
       case FinanceAccountCardAction.reviseOpeningBalance:
-        widget.onReviseOpeningBalance(item);
+        widget.onReviseOpeningBalance?.call(item);
       case FinanceAccountCardAction.archive:
       case FinanceAccountCardAction.unarchive:
-        widget.onToggleArchiveAccount(item);
+        widget.onToggleArchiveAccount?.call(item);
       case FinanceAccountCardAction.delete:
-        widget.onDeleteAccount(item);
+        widget.onDeleteAccount?.call(item);
     }
   }
 
@@ -490,9 +601,10 @@ class _FinanceAccountCarouselState extends State<FinanceAccountCarousel> {
     }
     final metrics = context.daywellMetrics;
     final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+    final itemCount = widget.items.length;
     final selectedIndex = _resolvedIndex;
     final selectedItem = widget.items[selectedIndex];
-    final hasMultiple = widget.items.length > 1;
+    final hasMultiple = itemCount > 1;
     final EdgeInsetsGeometry outerPadding =
         widget.edgeHorizontalPadding ?? EdgeInsets.zero;
 
@@ -503,18 +615,32 @@ class _FinanceAccountCarouselState extends State<FinanceAccountCarousel> {
             : MediaQuery.sizeOf(context).width;
         final viewportFraction = _resolveViewportFraction(
           availableWidth,
-          widget.items.length,
+          itemCount,
         );
+        final double effectiveCardWidth = hasMultiple
+            ? (availableWidth < 680.0
+                ? availableWidth * 0.90
+                : (availableWidth * 0.50).clamp(320.0, 380.0))
+            : (availableWidth - metrics.screenMarginHorizontal * 2).clamp(
+                260.0,
+                420.0,
+              );
+        final double baseCardHeight =
+            (effectiveCardWidth / 1.62).clamp(200.0, 224.0);
         final bool isNarrowScaled = availableWidth < 340.0 && textScale >= 1.5;
-        final double scaleFactor = isNarrowScaled ? 210.0 : 170.0;
+        final double scaleFactor = isNarrowScaled ? 210.0 : 168.0;
         final double extraScaled =
             (textScale - 1.0).clamp(0.0, 1.5) * scaleFactor;
-        final double cardHeight =
-            widget.fixedCardHeight ?? math.max(188.0, 188.0 + extraScaled);
+        final double cardHeight = widget.fixedCardHeight ??
+            math.max(baseCardHeight, baseCardHeight + extraScaled);
         final pageController = _ensurePageController(
           viewportFraction,
           selectedIndex,
+          itemCount,
         );
+        final int virtualItemCount = hasMultiple
+            ? itemCount * FinanceAccountCarousel._loopHalfCycles * 2
+            : itemCount;
 
         return Column(
           mainAxisSize: MainAxisSize.min,
@@ -529,25 +655,34 @@ class _FinanceAccountCarouselState extends State<FinanceAccountCarousel> {
                 physics: hasMultiple
                     ? const PageScrollPhysics()
                     : const NeverScrollableScrollPhysics(),
-                itemCount: widget.items.length,
-                onPageChanged: (int page) {
-                  if (_programmaticTargetPage != null &&
-                      page != _programmaticTargetPage) {
+                itemCount: virtualItemCount,
+                onPageChanged: (int virtualPage) {
+                  if (_programmaticTargetVirtualPage != null &&
+                      virtualPage != _programmaticTargetVirtualPage) {
                     return;
                   }
-                  if (_programmaticTargetPage == page) {
-                    _programmaticTargetPage = null;
+                  if (_programmaticTargetVirtualPage == virtualPage) {
+                    _programmaticTargetVirtualPage = null;
                   }
-                  if (page >= 0 && page < widget.items.length) {
-                    final accountId = widget.items[page].account.id;
-                    if (accountId != widget.selectedAccountId) {
-                      widget.onSelectedAccountChanged(accountId);
-                    }
+                  final realIdx = _realIndexForVirtual(virtualPage, itemCount);
+                  _activeVirtualPage = virtualPage;
+                  final accountId = widget.items[realIdx].account.id;
+                  if (accountId != widget.selectedAccountId) {
+                    widget.onSelectedAccountChanged(accountId);
                   }
+                  _recenterIfNearBoundary(pageController);
                 },
-                itemBuilder: (BuildContext context, int index) {
-                  final item = widget.items[index];
-                  final isSelected = index == selectedIndex;
+                itemBuilder: (BuildContext context, int virtualIndex) {
+                  final realIndex = _realIndexForVirtual(
+                    virtualIndex,
+                    itemCount,
+                  );
+                  final item = widget.items[realIndex];
+                  final bool isSelected = hasMultiple
+                      ? (realIndex == selectedIndex &&
+                          virtualIndex == _activeVirtualPage)
+                      : realIndex == selectedIndex;
+                  final bool isVisuallySelected = realIndex == selectedIndex;
                   final EdgeInsetsGeometry horizontalGap = hasMultiple
                       ? EdgeInsets.symmetric(horizontal: metrics.spacingXs)
                       : outerPadding;
@@ -558,20 +693,36 @@ class _FinanceAccountCarouselState extends State<FinanceAccountCarousel> {
                       duration: MediaQuery.disableAnimationsOf(context)
                           ? Duration.zero
                           : const Duration(milliseconds: 160),
-                      opacity: isSelected ? 1.0 : 0.88,
-                      child: FinanceAccountCard(
-                        key: FinanceAccountCarousel.cardKey(item.account.id),
-                        item: item,
-                        isSelected: isSelected,
-                        onTap: () {
-                          if (isSelected) {
-                            widget.onOpenDetails(item);
-                          } else {
-                            _selectIndex(index);
-                          }
-                        },
-                        onActionSelected: (action) =>
-                            _handleCardAction(item, action),
+                      opacity: isVisuallySelected ? 1.0 : 0.84,
+                      child: AnimatedScale(
+                        duration: MediaQuery.disableAnimationsOf(context)
+                            ? Duration.zero
+                            : const Duration(milliseconds: 180),
+                        curve: Curves.easeOutCubic,
+                        scale:
+                            !hasMultiple || isVisuallySelected ? 1.0 : 0.96,
+                        child: FinanceAccountCard(
+                          key: isSelected
+                              ? FinanceAccountCarousel.cardKey(item.account.id)
+                              : ValueKey<String>(
+                                  'finance_account_card_${item.account.id}_v$virtualIndex',
+                                ),
+                          item: item,
+                          isSelected: isVisuallySelected,
+                          showActionsMenu: false,
+                          onTap: () {
+                            if (isSelected) {
+                              widget.onOpenDetails(item);
+                            } else {
+                              _animateOrJumpToVirtualPage(
+                                pageController,
+                                virtualIndex,
+                              );
+                            }
+                          },
+                          onActionSelected: (action) =>
+                              _handleCardAction(item, action),
+                        ),
                       ),
                     ),
                   );
@@ -579,35 +730,17 @@ class _FinanceAccountCarouselState extends State<FinanceAccountCarousel> {
               ),
             ),
             if (hasMultiple) ...[
-              SizedBox(height: metrics.spacingXs),
+              SizedBox(height: metrics.spacingXxs),
               Padding(
                 padding: outerPadding,
-                child: _CarouselNavigationStrip(
+                child: _CarouselIndicatorStrip(
                   selectedIndex: selectedIndex,
-                  totalCount: widget.items.length,
+                  totalCount: itemCount,
                   selectedAccountName: selectedItem.account.name,
-                  onPrevious: selectedIndex > 0
-                      ? () => _selectIndex(selectedIndex - 1)
-                      : null,
-                  onNext: selectedIndex < widget.items.length - 1
-                      ? () => _selectIndex(selectedIndex + 1)
-                      : null,
+                  onPrevious: () => _stepBy(-1),
+                  onNext: () => _stepBy(1),
                   onOpenPicker: () =>
                       _openAccountPicker(context, selectedIndex),
-                ),
-              ),
-            ],
-            if (widget.includeSelectedActionsSection) ...[
-              SizedBox(height: metrics.spacingCompact),
-              Padding(
-                padding: outerPadding,
-                child: FinanceSelectedAccountActionsSection(
-                  item: selectedItem,
-                  onOpenDetails: () => widget.onOpenDetails(selectedItem),
-                  onEditAccount: () => widget.onEditAccount(selectedItem),
-                  onReviseOpeningBalance: () =>
-                      widget.onReviseOpeningBalance(selectedItem),
-                  onOpenBalanceCheck: widget.onOpenBalanceCheck,
                 ),
               ),
             ],
@@ -618,131 +751,11 @@ class _FinanceAccountCarouselState extends State<FinanceAccountCarousel> {
   }
 }
 
-/// Selected account quick-action section kept directly below the account header
-/// (or inside standalone [FinanceAccountCarousel]).
-class FinanceSelectedAccountActionsSection extends StatelessWidget {
-  final FinanceAccountCarouselItem item;
-  final VoidCallback onOpenDetails;
-  final VoidCallback onEditAccount;
-  final VoidCallback onReviseOpeningBalance;
-  final VoidCallback? onOpenBalanceCheck;
-
-  const FinanceSelectedAccountActionsSection({
-    super.key,
-    required this.item,
-    required this.onOpenDetails,
-    required this.onEditAccount,
-    required this.onReviseOpeningBalance,
-    this.onOpenBalanceCheck,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final semantic = context.daywellColors;
-    final metrics = context.daywellMetrics;
-    final EdgeInsetsGeometry rowPadding = EdgeInsets.symmetric(
-      horizontal: metrics.spacingMd,
-      vertical: metrics.spacingXs,
-    );
-    return DaywellGroupedSection(
-      title: 'Selected Account · ${item.account.name}',
-      subtitle: _selectedAccountRoleSubtitle(item),
-      separatorIndent: DaywellGroupedSection.leadingIconSeparatorIndent(
-        context,
-      ),
-      children: [
-        DaywellListRow(
-          leadingIcon: DaywellIcons.info,
-          leadingIconColor: semantic.tint,
-          title: 'View Details & Balance Check',
-          subtitle: _buildDetailsRowSubtitle(item),
-          contentPadding: rowPadding,
-          minHeight: metrics.minTouchTarget,
-          showChevron: true,
-          onTap: onOpenDetails,
-        ),
-        DaywellListRow(
-          leadingIcon: DaywellIcons.edit,
-          leadingIconColor: semantic.labelSecondary,
-          title: 'Edit / Starting Balance',
-          subtitle: 'Rename account, adjust kind, or review opening date',
-          contentPadding: rowPadding,
-          minHeight: metrics.minTouchTarget,
-          showChevron: true,
-          onTap: onEditAccount,
-        ),
-        DaywellListRow(
-          leadingIcon: DaywellIcons.balanceScale,
-          leadingIconColor: semantic.labelSecondary,
-          title: 'Adjust Starting Balance',
-          subtitle: 'Post an auditable starting balance revision',
-          contentPadding: rowPadding,
-          minHeight: metrics.minTouchTarget,
-          showChevron: true,
-          onTap: onReviseOpeningBalance,
-        ),
-        if (onOpenBalanceCheck != null)
-          DaywellListRow(
-            leadingIcon: DaywellIcons.smsApproved,
-            leadingIconColor: semantic.tint,
-            title: 'Open Balance Check Workspace',
-            subtitle: 'Compare recorded ledger vs latest SMS across accounts',
-            contentPadding: rowPadding,
-            minHeight: metrics.minTouchTarget,
-            showChevron: true,
-            onTap: onOpenBalanceCheck,
-          ),
-      ],
-    );
-  }
-
-  String _selectedAccountRoleSubtitle(FinanceAccountCarouselItem item) {
-    if (item.account.subType.isSavingsVault) {
-      return 'Protected Savings Vault · Excluded from Available to Spend';
-    }
-    if (item.account.subType.isCreditCard) {
-      if (item.balanceCents < 0) {
-        return 'Credit Card with Prepaid Credit · '
-            'Included in Available to Spend';
-      }
-      return 'Short-Term Credit Liability · Reduces Available to Spend';
-    }
-    return 'Everyday Liquid Account · Included in Available to Spend';
-  }
-
-  String _buildDetailsRowSubtitle(FinanceAccountCarouselItem item) {
-    final summary = item.summary;
-    if (summary == null) {
-      return 'Recent activity and SMS balance comparison';
-    }
-    if (summary.isDiscrepancy && summary.differenceCents != null) {
-      final diffText = FinanceUiFormatters.formatEtbCents(
-        summary.differenceCents!,
-        includePlusSign: true,
-      );
-      return 'Latest SMS differs by $diffText';
-    }
-    if (summary.pendingDraftCountForAccount > 0) {
-      return '${summary.pendingDraftCountForAccount} SMS draft(s) awaiting '
-          'review';
-    }
-    if (summary.reportedBalanceCents != null) {
-      return 'Latest SMS matches recorded balance';
-    }
-    return 'Recent activity and SMS balance comparison';
-  }
-}
-
 /// Compact pinned sticky account summary shown when vertically scrolling the
-/// Accounts workspace past the expanded Daywell account card.
+/// Accounts workspace past the expanded Daywell account card. Supports smooth
+/// circular horizontal swiping between accounts without a Switch button.
 class FinanceAccountStickySummaryBar extends StatelessWidget {
   static const Key barKey = ValueKey<String>('finance_account_sticky_bar');
-  static const Key switchButtonKey = ValueKey<String>(
-    'finance_account_sticky_switch_btn',
-  );
-  static const Key actionsButtonKey = ValueKey<String>(
-    'finance_account_sticky_actions_btn',
-  );
 
   final FinanceAccountCarouselItem item;
   final int selectedIndex;
@@ -750,8 +763,6 @@ class FinanceAccountStickySummaryBar extends StatelessWidget {
   final VoidCallback onTapSummary;
   final VoidCallback? onPreviousAccount;
   final VoidCallback? onNextAccount;
-  final VoidCallback? onOpenPicker;
-  final ValueChanged<FinanceAccountCardAction> onActionSelected;
 
   const FinanceAccountStickySummaryBar({
     super.key,
@@ -761,8 +772,6 @@ class FinanceAccountStickySummaryBar extends StatelessWidget {
     required this.onTapSummary,
     this.onPreviousAccount,
     this.onNextAccount,
-    this.onOpenPicker,
-    required this.onActionSelected,
   });
 
   @override
@@ -797,6 +806,7 @@ class FinanceAccountStickySummaryBar extends StatelessWidget {
     final Widget summaryTrigger = Semantics(
       button: true,
       label: '${account.name}, $subtitleText, balance $displayBalance. '
+          '${totalCount > 1 ? 'Swipe left or right to switch accounts. ' : ''}'
           'Double tap to view account details',
       child: Material(
         color: Colors.transparent,
@@ -857,33 +867,12 @@ class FinanceAccountStickySummaryBar extends StatelessWidget {
       ),
     );
 
-    final Widget actionsMenu =
-        DaywellContextMenuButton<FinanceAccountCardAction>.finance(
-      key: FinanceAccountStickySummaryBar.actionsButtonKey,
-      tooltip: 'Selected account actions',
-      semanticLabel: 'Actions for ${account.name}',
-      actions: buildFinanceAccountMenuActions(item),
-      onSelected: onActionSelected,
-    );
-
     final Widget amountReadout = FinanceAmountText(
       text: displayBalance,
       tone: balanceTone,
       maxLines: 1,
       textAlign: TextAlign.end,
     );
-
-    final Widget? switchButton = (totalCount > 1 && onOpenPicker != null)
-        ? DaywellButton.finance(
-            key: FinanceAccountStickySummaryBar.switchButtonKey,
-            label: 'Switch',
-            leadingIcon: DaywellIcons.sortOrder,
-            variant: DaywellFinanceButtonVariant.tinted,
-            size: DaywellFinanceButtonSize.small,
-            semanticLabel: 'Switch selected account',
-            onPressed: onOpenPicker,
-          )
-        : null;
 
     return GestureDetector(
       key: FinanceAccountStickySummaryBar.barKey,
@@ -917,32 +906,17 @@ class FinanceAccountStickySummaryBar extends StatelessWidget {
               builder: (BuildContext context, BoxConstraints constraints) {
                 final textScale = MediaQuery.textScalerOf(context).scale(1.0);
                 final bool compactStacked =
-                    constraints.maxWidth < 528.0 || textScale >= 1.45;
+                    constraints.maxWidth < 460.0 || textScale >= 1.45;
                 if (compactStacked) {
                   return Column(
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Row(
-                        children: [
-                          Expanded(child: summaryTrigger),
-                          actionsMenu,
-                        ],
-                      ),
+                      summaryTrigger,
                       SizedBox(height: metrics.spacingXxs),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Align(
-                              alignment: AlignmentDirectional.centerStart,
-                              child: amountReadout,
-                            ),
-                          ),
-                          if (switchButton != null) ...[
-                            SizedBox(width: metrics.spacingSm),
-                            switchButton,
-                          ],
-                        ],
+                      Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: amountReadout,
                       ),
                     ],
                   );
@@ -954,11 +928,6 @@ class FinanceAccountStickySummaryBar extends StatelessWidget {
                     Expanded(child: summaryTrigger),
                     SizedBox(width: metrics.spacingSm),
                     amountReadout,
-                    if (switchButton != null) ...[
-                      SizedBox(width: metrics.spacingSm),
-                      switchButton,
-                    ],
-                    actionsMenu,
                   ],
                 );
               },
@@ -986,10 +955,6 @@ class FinanceAccountHeaderSliverDelegate
   final bool disableAnimations;
   final ValueChanged<String> onSelectedAccountChanged;
   final ValueChanged<FinanceAccountCarouselItem> onOpenDetails;
-  final ValueChanged<FinanceAccountCarouselItem> onEditAccount;
-  final ValueChanged<FinanceAccountCarouselItem> onReviseOpeningBalance;
-  final ValueChanged<FinanceAccountCarouselItem> onToggleArchiveAccount;
-  final ValueChanged<FinanceAccountCarouselItem> onDeleteAccount;
 
   FinanceAccountHeaderSliverDelegate({
     required this.items,
@@ -1003,10 +968,6 @@ class FinanceAccountHeaderSliverDelegate
     required this.disableAnimations,
     required this.onSelectedAccountChanged,
     required this.onOpenDetails,
-    required this.onEditAccount,
-    required this.onReviseOpeningBalance,
-    required this.onToggleArchiveAccount,
-    required this.onDeleteAccount,
   });
 
   @override
@@ -1045,64 +1006,37 @@ class FinanceAccountHeaderSliverDelegate
 
     final selectedIndex = _resolvedIndex;
     final selectedItem = items[selectedIndex];
+    final count = items.length;
 
     final Widget expandedCarousel = Padding(
       padding: EdgeInsets.symmetric(vertical: metrics.spacingXs),
       child: FinanceAccountCarousel(
         items: items,
         selectedAccountId: selectedItem.account.id,
-        includeSelectedActionsSection: false,
         fixedCardHeight: cardHeight,
         edgeHorizontalPadding: EdgeInsets.symmetric(
           horizontal: metrics.screenMarginHorizontal,
         ),
         onSelectedAccountChanged: onSelectedAccountChanged,
         onOpenDetails: onOpenDetails,
-        onEditAccount: onEditAccount,
-        onReviseOpeningBalance: onReviseOpeningBalance,
-        onToggleArchiveAccount: onToggleArchiveAccount,
-        onDeleteAccount: onDeleteAccount,
       ),
     );
 
     final Widget stickySummary = FinanceAccountStickySummaryBar(
       item: selectedItem,
       selectedIndex: selectedIndex,
-      totalCount: items.length,
+      totalCount: count,
       onTapSummary: () => onOpenDetails(selectedItem),
-      onPreviousAccount: selectedIndex > 0
-          ? () => onSelectedAccountChanged(items[selectedIndex - 1].account.id)
+      onPreviousAccount: count > 1
+          ? () => onSelectedAccountChanged(
+                items[(selectedIndex - 1 + count) % count].account.id,
+              )
           : null,
-      onNextAccount: selectedIndex < items.length - 1
-          ? () => onSelectedAccountChanged(items[selectedIndex + 1].account.id)
+      onNextAccount: count > 1
+          ? () => onSelectedAccountChanged(
+                items[(selectedIndex + 1) % count].account.id,
+              )
           : null,
-      onOpenPicker: items.length > 1
-          ? () async {
-              final pickedId = await showFinanceAccountSwitchPicker(
-                context,
-                items: items,
-                selectedAccountId: selectedItem.account.id,
-              );
-              if (pickedId != null && pickedId != selectedItem.account.id) {
-                onSelectedAccountChanged(pickedId);
-              }
-            }
-          : null,
-      onActionSelected: (FinanceAccountCardAction action) {
-        switch (action) {
-          case FinanceAccountCardAction.details:
-            onOpenDetails(selectedItem);
-          case FinanceAccountCardAction.edit:
-            onEditAccount(selectedItem);
-          case FinanceAccountCardAction.reviseOpeningBalance:
-            onReviseOpeningBalance(selectedItem);
-          case FinanceAccountCardAction.archive:
-          case FinanceAccountCardAction.unarchive:
-            onToggleArchiveAccount(selectedItem);
-          case FinanceAccountCardAction.delete:
-            onDeleteAccount(selectedItem);
-        }
-      },
     );
 
     return ColoredBox(
@@ -1171,15 +1105,18 @@ class FinanceAccountHeaderSliverDelegate
   }
 }
 
-class _CarouselNavigationStrip extends StatelessWidget {
+/// Minimal borderless indicator strip providing subtle circular dot cues,
+/// circular `<` / `>` chevrons, and a tappable account counter for users who
+/// cannot perform horizontal swipe gestures.
+class _CarouselIndicatorStrip extends StatelessWidget {
   final int selectedIndex;
   final int totalCount;
   final String selectedAccountName;
-  final VoidCallback? onPrevious;
-  final VoidCallback? onNext;
+  final VoidCallback onPrevious;
+  final VoidCallback onNext;
   final VoidCallback onOpenPicker;
 
-  const _CarouselNavigationStrip({
+  const _CarouselIndicatorStrip({
     required this.selectedIndex,
     required this.totalCount,
     required this.selectedAccountName,
@@ -1192,115 +1129,82 @@ class _CarouselNavigationStrip extends StatelessWidget {
   Widget build(BuildContext context) {
     final semantic = context.daywellColors;
     final metrics = context.daywellMetrics;
-    final hairline = context.daywellHairline;
 
-    return DaywellCard(
-      color: semantic.groupedSecondaryBackground,
-      borderColor: semantic.separator,
-      borderWidth: hairline,
-      borderRadius: metrics.groupedSectionRadius,
-      elevation: metrics.elevationNone,
-      padding: EdgeInsets.symmetric(
-        horizontal: metrics.spacingSm,
-        vertical: metrics.spacingXxs,
-      ),
-      child: LayoutBuilder(
-        builder: (BuildContext context, BoxConstraints constraints) {
-          final textScale = MediaQuery.textScalerOf(context).scale(1.0);
-          final bool stackSwitch =
-              constraints.maxWidth < 332.0 || textScale >= 1.5;
-
-          final Widget pagerCluster = Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              DaywellIconButton(
-                key: FinanceAccountCarousel.previousButtonKey,
-                icon: DaywellIcons.chevronLeft,
-                tooltip: 'Previous account',
-                semanticLabel: 'Previous account',
-                onPressed: onPrevious,
-              ),
-              Flexible(
-                child: Semantics(
-                  label: 'Account ${selectedIndex + 1} of $totalCount: '
-                      '$selectedAccountName',
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Wrap(
-                        spacing: metrics.spacingXs,
-                        runSpacing: metrics.spacingXs,
-                        alignment: WrapAlignment.center,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          for (var i = 0; i < totalCount; i++)
-                            _IndicatorDot(
-                              key: FinanceAccountCarousel.indicatorKey(i),
-                              isSelected: i == selectedIndex,
-                            ),
-                        ],
-                      ),
-                      SizedBox(height: metrics.spacingXxs),
-                      Text(
-                        '${selectedIndex + 1} of $totalCount',
-                        style: DaywellTypography.caption1(
-                          color: semantic.labelSecondary,
-                        ).copyWith(
-                          fontFeatures: const [FontFeature.tabularFigures()],
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        DaywellIconButton(
+          key: FinanceAccountCarousel.previousButtonKey,
+          icon: DaywellIcons.chevronLeft,
+          tooltip: 'Previous account',
+          semanticLabel: 'Previous account',
+          foregroundColor: semantic.labelSecondary,
+          onPressed: onPrevious,
+        ),
+        Flexible(
+          child: Semantics(
+            button: true,
+            label: 'Account ${selectedIndex + 1} of $totalCount: '
+                '$selectedAccountName. Double tap to choose an account',
+            child: Material(
+              color: Colors.transparent,
+              child: InkWell(
+                key: FinanceAccountCarousel.accountSelectorKey,
+                borderRadius: BorderRadius.circular(metrics.smallRadius),
+                onTap: onOpenPicker,
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    minHeight: metrics.minTouchTarget,
+                    minWidth: 72.0,
+                  ),
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: metrics.spacingSm,
+                      vertical: metrics.spacingXxs,
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Wrap(
+                          spacing: metrics.spacingXs,
+                          runSpacing: metrics.spacingXs,
+                          alignment: WrapAlignment.center,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            for (var i = 0; i < math.min(totalCount, 8); i++)
+                              _IndicatorDot(
+                                key: FinanceAccountCarousel.indicatorKey(i),
+                                isSelected: i == (selectedIndex % 8),
+                              ),
+                          ],
                         ),
-                      ),
-                    ],
+                        SizedBox(height: metrics.spacingXxs),
+                        Text(
+                          '${selectedIndex + 1} of $totalCount',
+                          style: DaywellTypography.caption1(
+                            color: semantic.labelSecondary,
+                          ).copyWith(
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
-              DaywellIconButton(
-                key: FinanceAccountCarousel.nextButtonKey,
-                icon: DaywellIcons.chevronRight,
-                tooltip: 'Next account',
-                semanticLabel: 'Next account',
-                onPressed: onNext,
-              ),
-            ],
-          );
-
-          if (stackSwitch) {
-            return Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Center(child: pagerCluster),
-                SizedBox(height: metrics.spacingXs),
-                DaywellButton.finance(
-                  key: FinanceAccountCarousel.switchAccountButtonKey,
-                  label: 'Switch Account ($totalCount)',
-                  leadingIcon: DaywellIcons.sortOrder,
-                  variant: DaywellFinanceButtonVariant.tinted,
-                  size: DaywellFinanceButtonSize.medium,
-                  fullWidth: true,
-                  semanticLabel: 'Switch selected account',
-                  onPressed: onOpenPicker,
-                ),
-              ],
-            );
-          }
-
-          return Row(
-            children: [
-              Expanded(child: pagerCluster),
-              SizedBox(width: metrics.spacingSm),
-              DaywellButton.finance(
-                key: FinanceAccountCarousel.switchAccountButtonKey,
-                label: 'Switch',
-                leadingIcon: DaywellIcons.sortOrder,
-                variant: DaywellFinanceButtonVariant.tinted,
-                size: DaywellFinanceButtonSize.small,
-                semanticLabel: 'Switch selected account',
-                onPressed: onOpenPicker,
-              ),
-            ],
-          );
-        },
-      ),
+            ),
+          ),
+        ),
+        DaywellIconButton(
+          key: FinanceAccountCarousel.nextButtonKey,
+          icon: DaywellIcons.chevronRight,
+          tooltip: 'Next account',
+          semanticLabel: 'Next account',
+          foregroundColor: semantic.labelSecondary,
+          onPressed: onNext,
+        ),
+      ],
     );
   }
 }
@@ -1331,51 +1235,42 @@ class _IndicatorDot extends StatelessWidget {
   }
 }
 
-/// Prominent Daywell-branded Finance account card displaying account identity,
-/// subtype, tabular balance/owed amount, Vault/liability/SMS status indicators,
-/// and card actions menu.
+/// Payment-card-inspired Daywell account card using only canonical Daywell
+/// tokens and real account information (no Visa branding, no fabricated card
+/// numbers, expiry dates, or CVVs).
 class FinanceAccountCard extends StatelessWidget {
   final FinanceAccountCarouselItem item;
   final bool isSelected;
   final VoidCallback onTap;
-  final ValueChanged<FinanceAccountCardAction> onActionSelected;
+  final ValueChanged<FinanceAccountCardAction>? onActionSelected;
+  final bool? showActionsMenu;
 
   const FinanceAccountCard({
     super.key,
     required this.item,
     required this.isSelected,
     required this.onTap,
-    required this.onActionSelected,
+    this.onActionSelected,
+    this.showActionsMenu,
   });
 
   @override
   Widget build(BuildContext context) {
     final semantic = context.daywellColors;
     final metrics = context.daywellMetrics;
-    final hairline = context.daywellHairline;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final account = item.account;
     final summary = item.summary;
     final isLiability = account.type == AccountType.liability;
     final isVault = account.subType.isSavingsVault;
+    final isArchived = item.isArchivedView;
     final formattedBal = FinanceUiFormatters.formatEtbCents(item.balanceCents);
     final displayBalance = isLiability ? 'Owed: $formattedBal' : formattedBal;
-    final accentColor = _resolveAccountAccentColor(
-      semantic,
-      account,
-      item.balanceCents,
-    );
-    final balanceTone = _resolveAccountBalanceTone(account, item.balanceCents);
-
-    final Color cardSurfaceColor = isSelected
-        ? Color.alphaBlend(
-            accentColor.withValues(alpha: isDark ? 0.14 : 0.05),
-            semantic.groupedSecondaryBackground,
-          )
-        : semantic.groupedSecondaryBackground;
+    final bool renderMenu =
+        (showActionsMenu ?? isArchived) && onActionSelected != null;
 
     final String balanceCaption;
-    if (item.isArchivedView) {
+    if (isArchived) {
       balanceCaption =
           isLiability ? 'Archived Owed Balance' : 'Archived Balance';
     } else if (isLiability && item.balanceCents < 0) {
@@ -1388,12 +1283,31 @@ class FinanceAccountCard extends StatelessWidget {
       balanceCaption = 'Current Balance';
     }
 
-    final badges = _buildStatusBadges(account, item.balanceCents, summary);
-    final footerNote = _buildFooterNote(item);
+    final _CardPalette palette = _resolveCardPalette(
+      semantic: semantic,
+      account: account,
+      balanceCents: item.balanceCents,
+      isArchived: isArchived,
+      isDark: isDark,
+    );
+
+    final String typeLabel =
+        FinanceUiFormatters.accountSubTypeLabel(account.subType);
+    final String statusTag = _buildCompactStatusTag(
+      account: account,
+      balanceCents: item.balanceCents,
+      summary: summary,
+      isArchived: isArchived,
+    );
+    final String? secondaryLine = _buildSecondaryStatusLine(
+      account: account,
+      balanceCents: item.balanceCents,
+      summary: summary,
+    );
 
     final String semanticCardLabel = [
       account.name,
-      FinanceUiFormatters.accountSubTypeLabel(account.subType),
+      typeLabel,
       '$balanceCaption: $displayBalance',
       if (isVault) 'Protected vault, excluded from Available to Spend',
       if (summary?.isDiscrepancy == true) 'SMS balance differs',
@@ -1405,239 +1319,452 @@ class FinanceAccountCard extends StatelessWidget {
         'Double tap to select account',
     ].join(', ');
 
-    final Widget bodyColumn = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
+    final double cardRadius = metrics.sheetTopRadius;
+    final Color shadowColor = isDark
+        ? SharedDesignTokens.shadowFloatingColorDark
+        : SharedDesignTokens.shadowFloatingColorLight;
+
+    final Widget cardBody = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
+        // Top row: Brand wordmark + subtle account-type mark & ETB / menu.
         Row(
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
             Container(
-              width: 36.0,
-              height: 36.0,
+              width: 32.0,
+              height: 32.0,
               decoration: BoxDecoration(
-                color: accentColor.withValues(alpha: 0.13),
+                color: palette.chipFill,
                 borderRadius: BorderRadius.circular(metrics.smallRadius),
               ),
               alignment: Alignment.center,
               child: Icon(
                 FinanceUiFormatters.accountSubTypeIcon(account.subType),
-                size: DaywellIconSize.compact,
-                color: accentColor,
+                size: DaywellIconSize.sm,
+                color: palette.foreground,
               ),
             ),
-            SizedBox(width: metrics.spacingCompact),
+            SizedBox(width: metrics.spacingSm),
+            Expanded(
+              child: ExcludeSemantics(
+                child: Text(
+                  'DAYWELL',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: DaywellTypography.caption1(
+                    color: palette.foregroundMuted,
+                  ).copyWith(
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 1.4,
+                  ),
+                ),
+              ),
+            ),
+            if (renderMenu)
+              DaywellContextMenuButton<FinanceAccountCardAction>.finance(
+                tooltip: 'Account actions',
+                semanticLabel: 'Actions for ${account.name}',
+                actions: buildFinanceAccountMenuActions(item),
+                onSelected: onActionSelected!,
+              )
+            else
+              Container(
+                padding: EdgeInsets.symmetric(
+                  horizontal: metrics.spacingSm,
+                  vertical: metrics.spacingXxs,
+                ),
+                decoration: BoxDecoration(
+                  color: palette.chipFill,
+                  borderRadius: BorderRadius.circular(metrics.smallRadius),
+                ),
+                child: Text(
+                  'ETB',
+                  maxLines: 1,
+                  style: DaywellTypography.caption2(
+                    color: palette.foreground,
+                  ).copyWith(
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.8,
+                  ),
+                ),
+              ),
+          ],
+        ),
+
+        // Middle: Prominent tabular account balance.
+        Padding(
+          padding: EdgeInsets.symmetric(vertical: metrics.spacingSm),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                balanceCaption,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: DaywellTypography.caption1(
+                  color: palette.foregroundMuted,
+                ).copyWith(fontWeight: FontWeight.w500),
+              ),
+              SizedBox(height: metrics.spacingXxs),
+              Text(
+                displayBalance,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: DaywellTypography.title1(
+                  color: palette.foreground,
+                ).copyWith(
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: -0.5,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ],
+          ),
+        ),
+
+        // Bottom: Cardholder-style account name + type & concise status cue.
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Wrap(
-                    spacing: metrics.spacingXs,
-                    runSpacing: metrics.spacingXxs,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      ExcludeSemantics(
-                        child: Text(
-                          'DAYWELL',
-                          style: DaywellTypography.caption2(
-                            color: accentColor,
-                          ).copyWith(
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: 0.8,
-                          ),
-                        ),
-                      ),
-                      Text(
-                        FinanceUiFormatters.accountSubTypeLabel(
-                          account.subType,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: DaywellTypography.caption1(
-                          color: semantic.labelSecondary,
-                        ),
-                      ),
-                    ],
-                  ),
-                  SizedBox(height: metrics.spacingXxs),
                   Text(
                     account.name,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: DaywellTypography.headline(
-                      color: semantic.labelPrimary,
+                      color: palette.foreground,
+                    ).copyWith(
+                      letterSpacing: 0.1,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  SizedBox(height: metrics.spacingXxs),
+                  Text(
+                    secondaryLine ?? typeLabel,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: DaywellTypography.caption1(
+                      color: palette.foregroundMuted,
                     ),
                   ),
                 ],
               ),
             ),
-            DaywellContextMenuButton<FinanceAccountCardAction>.finance(
-              tooltip: 'Account actions',
-              semanticLabel: 'Actions for ${account.name}',
-              actions: buildFinanceAccountMenuActions(item),
-              onSelected: onActionSelected,
-            ),
+            if (statusTag.isNotEmpty) ...[
+              SizedBox(width: metrics.spacingSm),
+              Flexible(
+                child: Container(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: metrics.spacingSm,
+                    vertical: metrics.spacingXs,
+                  ),
+                  decoration: BoxDecoration(
+                    color: palette.chipFill,
+                    borderRadius: BorderRadius.circular(metrics.smallRadius),
+                  ),
+                  child: Text(
+                    statusTag,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.end,
+                    style: DaywellTypography.caption2(
+                      color: palette.foreground,
+                    ).copyWith(fontWeight: FontWeight.w600),
+                  ),
+                ),
+              ),
+            ],
           ],
-        ),
-        SizedBox(height: metrics.spacingSm),
-        Text(
-          balanceCaption,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: DaywellTypography.caption1(color: semantic.labelSecondary),
-        ),
-        SizedBox(height: metrics.spacingXxs),
-        FinanceAmountText(
-          text: displayBalance,
-          tone: balanceTone,
-          isProminent: true,
-          maxLines: 2,
-        ),
-        if (badges.isNotEmpty) ...[
-          SizedBox(height: metrics.spacingXs),
-          Wrap(
-            spacing: metrics.spacingXs,
-            runSpacing: metrics.spacingXs,
-            children: badges,
-          ),
-        ],
-        SizedBox(height: metrics.spacingXs),
-        Text(
-          footerNote,
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-          style: DaywellTypography.caption1(color: semantic.labelSecondary),
         ),
       ],
     );
 
-    return DaywellCard(
-      color: cardSurfaceColor,
-      borderColor: isSelected ? accentColor : semantic.separator,
-      borderWidth: isSelected ? 1.5 : hairline,
-      borderRadius: metrics.groupedSectionRadius,
-      elevation: metrics.elevationNone,
-      onTap: onTap,
-      semanticLabel: semanticCardLabel,
-      padding: EdgeInsets.symmetric(
-        horizontal: metrics.spacingMd,
-        vertical: metrics.spacingCompact,
-      ),
-      child: LayoutBuilder(
-        builder: (BuildContext context, BoxConstraints cardConstraints) {
-          if (cardConstraints.hasBoundedHeight) {
-            return SingleChildScrollView(
-              primary: false,
-              physics: const ClampingScrollPhysics(),
-              child: bodyColumn,
-            );
-          }
-          return bodyColumn;
-        },
+    return Semantics(
+      button: true,
+      label: semanticCardLabel,
+      excludeSemantics: true,
+      child: Container(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(cardRadius),
+          gradient: palette.gradient,
+          border: isArchived
+              ? Border.all(
+                  color: semantic.separator,
+                  width: context.daywellHairline,
+                )
+              : null,
+          boxShadow: (!isArchived && isSelected)
+              ? [
+                  BoxShadow(
+                    color: shadowColor.withValues(alpha: isDark ? 0.35 : 0.18),
+                    blurRadius: SharedDesignTokens.shadowFloatingBlurRadius,
+                    offset: const Offset(
+                      SharedDesignTokens.shadowFloatingOffsetX,
+                      SharedDesignTokens.shadowFloatingOffsetY,
+                    ),
+                  ),
+                ]
+              : null,
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(cardRadius),
+          child: Stack(
+            fit: StackFit.passthrough,
+            children: [
+              // Subtle decorative payment-card geometric motif (non-semantic).
+              if (!isArchived) ...[
+                Positioned(
+                  right: -44.0,
+                  top: -52.0,
+                  child: IgnorePointer(
+                    child: ExcludeSemantics(
+                      child: Container(
+                        width: 176.0,
+                        height: 176.0,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: palette.motifColor,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                Positioned(
+                  right: 36.0,
+                  bottom: -74.0,
+                  child: IgnorePointer(
+                    child: ExcludeSemantics(
+                      child: Container(
+                        width: 148.0,
+                        height: 148.0,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: palette.motifColor.withValues(alpha: 0.05),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+              Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(cardRadius),
+                  onTap: onTap,
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: metrics.spacingComfortable,
+                      vertical: metrics.spacingMd,
+                    ),
+                    child: LayoutBuilder(
+                      builder: (
+                        BuildContext context,
+                        BoxConstraints cardConstraints,
+                      ) {
+                        if (cardConstraints.hasBoundedHeight) {
+                          return SingleChildScrollView(
+                            primary: false,
+                            physics: const ClampingScrollPhysics(),
+                            child: ConstrainedBox(
+                              constraints: BoxConstraints(
+                                minHeight: math.max(
+                                  0.0,
+                                  cardConstraints.maxHeight,
+                                ),
+                              ),
+                              child: cardBody,
+                            ),
+                          );
+                        }
+                        return cardBody;
+                      },
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
 
-  List<Widget> _buildStatusBadges(
-    AccountModel account,
-    int balanceCents,
-    AccountReconciliationSummary? summary,
-  ) {
-    final badges = <Widget>[];
+  String _buildCompactStatusTag({
+    required AccountModel account,
+    required int balanceCents,
+    required AccountReconciliationSummary? summary,
+    required bool isArchived,
+  }) {
+    if (isArchived) return 'Archived';
+    if (summary?.isDiscrepancy == true) return 'SMS differs';
+    if (account.subType.isSavingsVault) return 'Vault · Protected';
     if (account.subType.isCreditCard && balanceCents < 0) {
-      badges.add(
-        const DaywellStatusBadge.finance(
-          label: 'Prepaid Credit',
-          tone: DaywellStatusTone.success,
-          icon: DaywellIcons.checkCircleOutline,
-          compact: true,
-        ),
-      );
-    } else if (account.subType.isCreditCard && balanceCents > 0) {
-      badges.add(
-        const DaywellStatusBadge.finance(
-          label: 'Liability · Deducted',
-          tone: DaywellStatusTone.warning,
-          icon: DaywellIcons.card,
-          compact: true,
-        ),
-      );
+      return 'Prepaid Credit';
     }
-    if (account.subType.isSavingsVault) {
-      badges.add(
-        const DaywellStatusBadge.finance(
-          label: 'Vault · Protected',
-          tone: DaywellStatusTone.info,
-          icon: DaywellIcons.lock,
-          compact: true,
-        ),
-      );
+    if (account.subType.isCreditCard && balanceCents > 0) {
+      return 'Liability';
     }
-    if (summary?.isDiscrepancy == true) {
-      badges.add(
-        const DaywellStatusBadge.finance(
-          label: 'SMS differs',
-          tone: DaywellStatusTone.warning,
-          icon: DaywellIcons.warning,
-          compact: true,
-        ),
-      );
-    } else if (summary?.reportedBalanceCents != null) {
-      badges.add(
-        const DaywellStatusBadge.finance(
-          label: 'SMS matched',
-          tone: DaywellStatusTone.success,
-          icon: DaywellIcons.checkCircleOutline,
-          compact: true,
-        ),
-      );
-    }
+    if (summary?.reportedBalanceCents != null) return 'SMS matched';
     if ((summary?.pendingDraftCountForAccount ?? 0) > 0) {
-      badges.add(
-        DaywellStatusBadge.finance(
-          label: '${summary!.pendingDraftCountForAccount} SMS pending',
-          tone: DaywellStatusTone.info,
-          icon: DaywellIcons.sms,
-          compact: true,
-        ),
-      );
+      return '${summary!.pendingDraftCountForAccount} SMS pending';
     }
-    return badges;
+    return '';
   }
 
-  String _buildFooterNote(FinanceAccountCarouselItem item) {
-    final account = item.account;
-    final summary = item.summary;
-    final formattedOpening = FinanceUiFormatters.formatEtbCents(
-      account.openingBalanceCents,
-    );
+  String? _buildSecondaryStatusLine({
+    required AccountModel account,
+    required int balanceCents,
+    required AccountReconciliationSummary? summary,
+  }) {
+    final typeLabel = FinanceUiFormatters.accountSubTypeLabel(account.subType);
     if (summary?.isDiscrepancy == true &&
-        summary?.reportedBalanceCents != null &&
-        summary?.differenceCents != null) {
-      final smsBal = FinanceUiFormatters.formatEtbCents(
-        summary!.reportedBalanceCents!,
-      );
-      final diffBal = FinanceUiFormatters.formatEtbCents(
-        summary.differenceCents!,
-        includePlusSign: true,
-      );
-      return 'Latest SMS: $smsBal ($diffBal vs ledger)';
+        (summary?.pendingDraftCountForAccount ?? 0) > 0) {
+      return '$typeLabel · ${summary!.pendingDraftCountForAccount} SMS pending';
     }
     if (account.subType.isSavingsVault) {
-      return 'Excluded from Available to Spend · Start $formattedOpening';
+      return '$typeLabel · Excluded from spending';
     }
-    if (account.subType.isCreditCard && item.balanceCents > 0) {
-      return 'Reduces Available to Spend · Start $formattedOpening';
+    if (account.subType.isCreditCard && balanceCents > 0) {
+      return '$typeLabel · Short-term liability';
     }
-    if (summary?.latestProviderLabel != null &&
-        summary?.latestReportedAtLabel != null) {
-      return 'Latest ${summary!.latestProviderLabel} SMS · '
-          '${summary.latestReportedAtLabel}';
+    if (summary?.latestProviderLabel != null) {
+      return '$typeLabel · ${summary!.latestProviderLabel}';
     }
-    return 'Starting balance: $formattedOpening '
-        '(${account.openingBalanceDate})';
+    return typeLabel;
   }
+}
+
+@immutable
+class _CardPalette {
+  final Gradient gradient;
+  final Color foreground;
+  final Color foregroundMuted;
+  final Color chipFill;
+  final Color motifColor;
+
+  const _CardPalette({
+    required this.gradient,
+    required this.foreground,
+    required this.foregroundMuted,
+    required this.chipFill,
+    required this.motifColor,
+  });
+}
+
+_CardPalette _resolveCardPalette({
+  required DaywellSemanticColors semantic,
+  required AccountModel account,
+  required int balanceCents,
+  required bool isArchived,
+  required bool isDark,
+}) {
+  if (isArchived) {
+    return _CardPalette(
+      gradient: LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [
+          semantic.groupedSecondaryBackground,
+          semantic.fillTertiary,
+        ],
+      ),
+      foreground: semantic.labelPrimary,
+      foregroundMuted: semantic.labelSecondary,
+      chipFill: semantic.fillSecondary,
+      motifColor: semantic.fillPrimary.withValues(alpha: 0.2),
+    );
+  }
+
+  const Color onDarkCard = SharedDesignTokens.onPrimaryLight;
+  final Color onDarkMuted = onDarkCard.withValues(alpha: 0.82);
+  final Color darkChipFill = onDarkCard.withValues(alpha: 0.16);
+  final Color darkMotif = onDarkCard.withValues(alpha: 0.08);
+
+  if (account.type == AccountType.liability && balanceCents > 0) {
+    final Color deepLiabilityStart = Color.alphaBlend(
+      SharedDesignTokens.onSemanticErrorContainerLight.withValues(alpha: 0.72),
+      SharedDesignTokens.cardDark,
+    );
+    final Color deepLiabilityEnd = Color.alphaBlend(
+      SharedDesignTokens.semanticError.withValues(alpha: isDark ? 0.42 : 0.56),
+      SharedDesignTokens.cardDark,
+    );
+    return _CardPalette(
+      gradient: LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [deepLiabilityStart, deepLiabilityEnd],
+      ),
+      foreground: onDarkCard,
+      foregroundMuted: onDarkMuted,
+      chipFill: darkChipFill,
+      motifColor: darkMotif,
+    );
+  }
+
+  if (account.subType.isCreditCard && balanceCents < 0) {
+    return _CardPalette(
+      gradient: const LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [
+          SharedDesignTokens.primaryEmeraldDark,
+          SharedDesignTokens.onSemanticIncomeContainerLight,
+        ],
+      ),
+      foreground: onDarkCard,
+      foregroundMuted: onDarkMuted,
+      chipFill: darkChipFill,
+      motifColor: darkMotif,
+    );
+  }
+
+  if (account.subType.isSavingsVault) {
+    final Color vaultEnd = Color.alphaBlend(
+      SharedDesignTokens.semanticTransfer.withValues(
+        alpha: isDark ? 0.50 : 0.62,
+      ),
+      SharedDesignTokens.primaryEmeraldDark,
+    );
+    return _CardPalette(
+      gradient: LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [
+          SharedDesignTokens.onSemanticTransferContainerLight,
+          vaultEnd,
+        ],
+      ),
+      foreground: onDarkCard,
+      foregroundMuted: onDarkMuted,
+      chipFill: darkChipFill,
+      motifColor: darkMotif,
+    );
+  }
+
+  // Standard liquid account: Daywell signature deep emerald payment card.
+  return _CardPalette(
+    gradient: const LinearGradient(
+      begin: Alignment.topLeft,
+      end: Alignment.bottomRight,
+      colors: [
+        SharedDesignTokens.primaryEmeraldDark,
+        SharedDesignTokens.primaryEmerald,
+        SharedDesignTokens.primaryEmeraldLight,
+      ],
+    ),
+    foreground: onDarkCard,
+    foregroundMuted: onDarkMuted,
+    chipFill: darkChipFill,
+    motifColor: darkMotif,
+  );
 }
 
 FinanceAmountTone _resolveAccountBalanceTone(

@@ -907,6 +907,31 @@ On **2026-12-19**, **Visual Refinement V3.1** refined **`FinanceOverviewTab`** (
 
 ---
 
+## 3AB. Pre-Stage 4.11 — Accounts Workspace Refinement (Card-First Experience)
+
+- **Payment-Card-Inspired Account Card (`finance_account_carousel.dart`):**
+  - Redesigned `FinanceAccountCard` using payment-card proportions (`~1.62:1` base, scaled cleanly across viewports & `2.0x` text scale), rounded corners (`metrics.sheetTopRadius`), subtle decorative geometric circles, and canonical Daywell gradient palettes (`SharedDesignTokens.primaryEmeraldDark/Emerald/Light` for liquid accounts, teal-emerald for Savings Vaults, muted crimson-slate for credit liabilities with amount owed, emerald-income for prepaid credit, and muted neutral surface for archived cards).
+  - Strictly Daywell-branded (`DAYWELL` wordmark, `ETB` currency indicator, account-type icon, real account balance, account name, type/status subtitle) with zero Visa branding/logos and zero fabricated card numbers, expiry dates, or CVVs.
+  - Kept active everyday cards free of the overflow menu (`showActionsMenu: false`); archived cards retain their menu for quick restore/delete.
+- **Circular Looping Swipe Navigation & Switch Removal (`finance_account_carousel.dart`):**
+  - Implemented virtual circular/looping `PageView.builder` (`_loopHalfCycles = 500`) so forward swiping past the last account wraps seamlessly to the first, and backward swiping past the first wraps seamlessly to the last, updating both the card and account-specific transaction history together.
+  - Removed the prominent `Switch` button from both the expanded carousel strip and the collapsed `FinanceAccountStickySummaryBar`.
+  - Replaced the boxed carousel strip with a minimal borderless indicator row (`<` / `>` `48dp` circular chevrons + indicator dots + tappable `1 of N` account picker) for non-swipe accessibility, and hid the entire strip when only one account exists.
+  - Updated `FinanceAccountStickySummaryBar` horizontal swipe (`onHorizontalDragEnd`) to wrap circularly while preserving vertical collapse/restore on scroll.
+- **Simplified Everyday Accounts Workspace (`finance_accounts_tab.dart`):**
+  - Removed the separate `Account Balances` summary card (`Available to Spend`, `Everyday Cash`, `Vaults`, `Credit Cards Owed` / `Prepaid Card Credit`), the everyday `Add Account` action, and the `Selected Account` 4-action section from the primary populated Accounts screen.
+  - Everyday layout is now: (1) main circularly swipeable account card (collapsing to sticky summary on scroll), (2) compact SMS discrepancy banner only when discrepancies exist, (3) selected account's `FinanceAccountTransactionHistory`, and (4) unobtrusive collapsible archived/legacy sections only when present. Empty-state `Add Account` remains only when zero active accounts exist so users are never stranded.
+  - All underlying `Available to Spend`, `Everyday Cash`, and `Vaults` calculations remain intact in `FinanceModuleState` / `DoubleEntryEngine` and remain accessible in `Overview` (`Available to Spend Breakdown`) and `Reports` (`Account Balances (ETB)` / `Savings Vaults & Goals`).
+- **Shared Sheets & Finance Settings Account Management (`finance_account_sheets.dart`, `finance_account_management_screen.dart`, `finance_phone_navigation.dart`, `finance_more_tab.dart`, `finance_workspace_content_host.dart`, `finance_view.dart`):**
+  - Extracted account detail, opening-balance adjustment, account editor, and archive/restore/delete confirmation flows into `FinanceAccountSheets` with identical validation, dirty-edit guards, and accounting invariants.
+  - Added `FinanceAccountManagementScreen` reachable from a single `Account Management` entry in `FinancePhoneMoreScreen` (`<840dp`), a single entry in `FinanceMoreTab(all)` (`legacyMore`), and a wide-screen (`>=840dp`) Accounts AppBar settings button (`FinanceView.accountManagementButtonKey`), leaving `FinanceDestination` IDs and the protected 15-destination wide sidebar completely unchanged.
+  - `FinanceAccountManagementScreen` houses `Add Account`, an explicit selected-account selector synced with the Accounts carousel, the four moved actions (`View Details & Balance Check`, `Edit / Starting Balance`, `Adjust Starting Balance`, `Open Balance Check Workspace`), `Archive Account` / `Delete Account`, and collapsible archived/legacy read-only disclosures.
+- **Governance, Tests & Stage Boundary:**
+  - Registered `finance_account_management_screen.dart` and `finance_account_sheets.dart` in `scripts/ui_consistency_allowlist.json` `iosMigrated` (`17 -> 19`, zero raw `Color(0x...)`, zero unallowlisted `Colors.*`, zero legacy Material widgets).
+  - Updated `stage45a`, `stage45b`, `stage45c`, `stage23`, and `ui_consistency_governance.test.mjs`. Zero changes to DB `schemaVersion => 18`, double-entry/ETB accounting, non-Finance modules, or `/shared_foundation/design_tokens.json`. Local Flutter/Dart SDK is absent; `dart format`, `flutter analyze`, `flutter test`, APK build, and physical Android review remain pending CI/device execution. **Stage `4.11+` has NOT started.**
+
+---
+
 ## 4. Mandatory Isolation Requirements & Safeguards
 
 Every pilot stage (`Stages 0.2–4` and `Stages 9–11`) MUST enforce all eight non-negotiable safeguards:

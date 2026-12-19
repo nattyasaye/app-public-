@@ -243,10 +243,15 @@ class FinancePhoneMoreScreen extends StatelessWidget {
   static const Key reopenSetupKey =
       ValueKey<String>('finance_phone_more_reopen_setup');
 
+  static const Key accountManagementKey = ValueKey<String>(
+    'finance_phone_more_account_management',
+  );
+
   final FinanceModuleState financeState;
   final bool showLegacyArchive;
   final ValueChanged<FinanceDestination> onSelectDestination;
   final VoidCallback onReopenSetup;
+  final VoidCallback? onOpenAccountManagement;
 
   const FinancePhoneMoreScreen({
     super.key,
@@ -254,6 +259,7 @@ class FinancePhoneMoreScreen extends StatelessWidget {
     required this.showLegacyArchive,
     required this.onSelectDestination,
     required this.onReopenSetup,
+    this.onOpenAccountManagement,
   });
 
   Widget _buildMoreRow({
@@ -301,6 +307,24 @@ class FinancePhoneMoreScreen extends StatelessWidget {
           metrics.spacingXl,
         ),
         children: [
+          if (onOpenAccountManagement != null) ...[
+            DaywellGroupedSection(
+              title: 'Accounts',
+              separatorIndent: separatorIndent,
+              children: [
+                _buildMoreRow(
+                  key: accountManagementKey,
+                  icon: DaywellIcons.wallet,
+                  title: 'Account Management',
+                  subtitle:
+                      'Add accounts, view details, adjust starting balances & '
+                      'reconcile',
+                  onTap: onOpenAccountManagement!,
+                ),
+              ],
+            ),
+            SizedBox(height: metrics.spacingLg),
+          ],
           DaywellGroupedSection(
             title: 'Review & People',
             separatorIndent: separatorIndent,
