@@ -387,13 +387,14 @@ void main() {
         }
 
         // Open Audit & Exports (backup/restore + SQLite/CSV exports).
-        await tester.tap(
-          find.byKey(
-            FinancePhoneMoreScreen.destinationKey(
-              FinanceDestination.auditExports,
-            ),
+        final auditRow = find.byKey(
+          FinancePhoneMoreScreen.destinationKey(
+            FinanceDestination.auditExports,
           ),
         );
+        await tester.ensureVisible(auditRow);
+        await tester.pumpAndSettle();
+        await tester.tap(auditRow);
         await tester.pumpAndSettle();
         final reportsTab = tester.widget<FinanceReportsTab>(
           find.byType(FinanceReportsTab),
@@ -405,13 +406,14 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.byType(FinancePhoneMoreScreen), findsOneWidget);
 
-        await tester.tap(
-          find.byKey(
-            FinancePhoneMoreScreen.destinationKey(
-              FinanceDestination.balanceCheck,
-            ),
+        final balanceCheckRow = find.byKey(
+          FinancePhoneMoreScreen.destinationKey(
+            FinanceDestination.balanceCheck,
           ),
         );
+        await tester.ensureVisible(balanceCheckRow);
+        await tester.pumpAndSettle();
+        await tester.tap(balanceCheckRow);
         await tester.pumpAndSettle();
         final moreTab = tester.widget<FinanceMoreTab>(
           find.byType(FinanceMoreTab),
@@ -447,6 +449,8 @@ void main() {
               )
               .first,
         );
+        await tester.ensureVisible(setupRow);
+        await tester.pumpAndSettle();
         await tester.tap(setupRow);
         await tester.pumpAndSettle();
         expect(find.text('Re-open Account Setup?'), findsOneWidget);

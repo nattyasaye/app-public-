@@ -418,13 +418,16 @@ void main() {
         expect(find.byIcon(DaywellIcons.search), findsOneWidget);
         expect(find.byIcon(DaywellIcons.clear), findsNothing);
 
-        final textFieldFinder = find.descendant(
-          of: find.byKey(const ValueKey<String>('finance_search')),
-          matching: find.byType(TextField),
-        );
+        final searchFinder =
+            find.byKey(const ValueKey<String>('finance_search'));
         expect(
-          tester.getSize(textFieldFinder).height,
+          tester.getSize(searchFinder).height,
           greaterThanOrEqualTo(48.0),
+        );
+
+        final textFieldFinder = find.descendant(
+          of: searchFinder,
+          matching: find.byType(TextField),
         );
 
         await tester.enterText(textFieldFinder, 'Groceries');
