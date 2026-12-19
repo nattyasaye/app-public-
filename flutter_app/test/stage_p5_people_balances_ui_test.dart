@@ -209,12 +209,25 @@ void main() {
           findsNothing,
         );
 
-        await tester.ensureVisible(
-          find.byKey(ValueKey<String>('pb_person_tile_$abebeId')).first,
+        final phoneScrollable = find
+            .descendant(
+              of: find.byKey(const ValueKey<String>('pb_phone_layout')),
+              matching: find.byType(Scrollable),
+            )
+            .first;
+        final abebeTileFinder = find.byKey(
+          ValueKey<String>('pb_person_tile_$abebeId'),
         );
-        await tester.tap(
-          find.byKey(ValueKey<String>('pb_person_tile_$abebeId')).first,
-        );
+        if (abebeTileFinder.evaluate().isEmpty) {
+          await tester.scrollUntilVisible(
+            abebeTileFinder,
+            150.0,
+            scrollable: phoneScrollable,
+          );
+        }
+        await tester.ensureVisible(abebeTileFinder.first);
+        await tester.pumpAndSettle();
+        await tester.tap(abebeTileFinder.first);
         await tester.pumpAndSettle();
 
         expect(
@@ -245,9 +258,22 @@ void main() {
           findsOneWidget,
         );
 
-        await tester.tap(
-          find.byKey(ValueKey<String>('pb_person_tile_$abebeId')).first,
-        );
+        final sidebarScrollable = find
+            .descendant(
+              of: find.byKey(const ValueKey<String>('pb_wide_sidebar_list')),
+              matching: find.byType(Scrollable),
+            )
+            .first;
+        if (abebeTileFinder.evaluate().isEmpty) {
+          await tester.scrollUntilVisible(
+            abebeTileFinder,
+            150.0,
+            scrollable: sidebarScrollable,
+          );
+        }
+        await tester.ensureVisible(abebeTileFinder.first);
+        await tester.pumpAndSettle();
+        await tester.tap(abebeTileFinder.first);
         await tester.pumpAndSettle();
         expect(
           find.byKey(ValueKey<String>('pb_person_detail_$abebeId')),
@@ -1050,9 +1076,25 @@ void main() {
         expect(find.text('Owes you 300.00 ETB'), findsWidgets);
         expect(find.text('Settled'), findsWidgets);
 
-        await tester.tap(
-          find.byKey(ValueKey<String>('pb_person_tile_$dawitId')).first,
+        final sidebarScrollable = find
+            .descendant(
+              of: find.byKey(const ValueKey<String>('pb_wide_sidebar_list')),
+              matching: find.byType(Scrollable),
+            )
+            .first;
+        final dawitTileFinder = find.byKey(
+          ValueKey<String>('pb_person_tile_$dawitId'),
         );
+        if (dawitTileFinder.evaluate().isEmpty) {
+          await tester.scrollUntilVisible(
+            dawitTileFinder,
+            150.0,
+            scrollable: sidebarScrollable,
+          );
+        }
+        await tester.ensureVisible(dawitTileFinder.first);
+        await tester.pumpAndSettle();
+        await tester.tap(dawitTileFinder.first);
         await tester.pumpAndSettle();
 
         expect(
@@ -1090,19 +1132,56 @@ void main() {
         );
 
         // Settled person shows Settled status cleanly
-        await tester.tap(
-          find.byKey(ValueKey<String>('pb_person_tile_$settledId')).first,
+        final settledTileFinder = find.byKey(
+          ValueKey<String>('pb_person_tile_$settledId'),
         );
+        if (settledTileFinder.evaluate().isEmpty) {
+          await tester.scrollUntilVisible(
+            settledTileFinder,
+            150.0,
+            scrollable: sidebarScrollable,
+          );
+        }
+        await tester.ensureVisible(settledTileFinder.first);
         await tester.pumpAndSettle();
+        await tester.tap(settledTileFinder.first);
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(ValueKey<String>('pb_person_detail_$settledId')),
+          findsOneWidget,
+        );
         expect(find.text('Settled'), findsWidgets);
+
+        // Return to workspace root before verifying phone root layout
+        final backBtn = find.byKey(
+          const ValueKey<String>('pb_person_back_btn'),
+        );
+        await tester.ensureVisible(backBtn);
+        await tester.pumpAndSettle();
+        await tester.tap(backBtn);
+        await tester.pumpAndSettle();
 
         // Phone layout avoids duplicating Active Balances + Search & Filter lists
         await tester.pumpWidget(
           _wrapWorkspace(tester, f.controller, size: const Size(390, 844)),
         );
         await tester.pumpAndSettle();
+        final searchFilterHeader = find.text('Search & Filter People');
+        if (searchFilterHeader.evaluate().isEmpty) {
+          final phoneScrollable = find
+              .descendant(
+                of: find.byKey(const ValueKey<String>('pb_phone_layout')),
+                matching: find.byType(Scrollable),
+              )
+              .first;
+          await tester.scrollUntilVisible(
+            searchFilterHeader,
+            150.0,
+            scrollable: phoneScrollable,
+          );
+        }
         expect(find.text('Active Balances by Person'), findsNothing);
-        expect(find.text('Search & Filter People'), findsOneWidget);
+        expect(searchFilterHeader, findsOneWidget);
       },
     );
 

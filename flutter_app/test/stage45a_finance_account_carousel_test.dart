@@ -217,7 +217,13 @@ void main() {
         );
         expect(find.text('DAYWELL'), findsWidgets);
         expect(find.text('ETB'), findsWidgets);
-        expect(find.text('CBE Checking'), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byKey(FinanceAccountCarousel.cardKey('acc-cbe')),
+            matching: find.text('CBE Checking'),
+          ),
+          findsOneWidget,
+        );
         expect(find.text('1 of 4'), findsOneWidget);
 
         // Verify tabular numeric styling on the prominent account card balance.
@@ -767,7 +773,13 @@ void main() {
         );
         await _settle(tester);
 
-        expect(find.text('Solo Checking'), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byKey(FinanceAccountCarousel.cardKey('acc-solo-1')),
+            matching: find.text('Solo Checking'),
+          ),
+          findsOneWidget,
+        );
         expect(
           find.byKey(FinanceAccountCarousel.nextButtonKey),
           findsNothing,

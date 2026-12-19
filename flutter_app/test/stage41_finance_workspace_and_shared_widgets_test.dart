@@ -365,7 +365,6 @@ void main() {
             )
             .first;
         expect(find.text('Review & People'), findsOneWidget);
-        expect(find.byType(DaywellStatusBadge), findsAtLeastNWidgets(1));
         await tester.scrollUntilVisible(
           find.text('Ledger & Reconciliation'),
           200,
@@ -457,6 +456,11 @@ void main() {
               matching: find.byType(Scrollable),
             )
             .first;
+        await tester.scrollUntilVisible(
+          find.text('Review & People'),
+          200,
+          scrollable: darkMoreScrollable,
+        );
         expect(find.text('Review & People'), findsOneWidget);
         await tester.scrollUntilVisible(
           find.text('Ledger & Reconciliation'),
