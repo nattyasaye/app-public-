@@ -742,7 +742,7 @@ void main() {
               openingBalanceCents: 100000,
               openingBalanceDate: '2026-11-01',
             ),
-          ]);
+          ]).timeout(const Duration(seconds: 10));
         });
 
         await tester.pumpWidget(
@@ -758,13 +758,15 @@ void main() {
 
         // 1 -> 2 accounts: viewportFraction switches 1.0 -> 0.90 safely.
         await tester.runAsync(() async {
-          await fixture.controller.addAccount(
-            name: 'Second Wallet',
-            type: AccountType.asset,
-            subType: AccountSubType.cash,
-            openingBalanceCents: 50000,
-            openingBalanceDate: '2026-11-01',
-          );
+          await fixture.controller
+              .addAccount(
+                name: 'Second Wallet',
+                type: AccountType.asset,
+                subType: AccountSubType.cash,
+                openingBalanceCents: 50000,
+                openingBalanceDate: '2026-11-01',
+              )
+              .timeout(const Duration(seconds: 10));
         });
         await _settle(tester);
         expect(tester.takeException(), isNull);
@@ -774,13 +776,15 @@ void main() {
 
         // 2 -> 3 accounts and move selection to Third Vault (3 of 3).
         await tester.runAsync(() async {
-          await fixture.controller.addAccount(
-            name: 'Third Vault',
-            type: AccountType.asset,
-            subType: AccountSubType.savingsVault,
-            openingBalanceCents: 0,
-            openingBalanceDate: '2026-11-01',
-          );
+          await fixture.controller
+              .addAccount(
+                name: 'Third Vault',
+                type: AccountType.asset,
+                subType: AccountSubType.savingsVault,
+                openingBalanceCents: 0,
+                openingBalanceDate: '2026-11-01',
+              )
+              .timeout(const Duration(seconds: 10));
         });
         await _settle(tester);
         expect(find.text('1 of 3'), findsOneWidget);
@@ -801,7 +805,9 @@ void main() {
         final secondWallet = fixture.controller.state.accounts
             .firstWhere((a) => a.name == 'Second Wallet');
         await tester.runAsync(
-          () => fixture.controller.archiveAccount(secondWallet.id),
+          () => fixture.controller
+              .archiveAccount(secondWallet.id)
+              .timeout(const Duration(seconds: 10)),
         );
         await _settle(tester);
         expect(tester.takeException(), isNull);
@@ -831,6 +837,13 @@ void main() {
           );
         }
         await _settle(tester);
+        expect(
+          fixture.controller.state.activeEtbUserAccounts
+              .any((a) => a.id == thirdVault.id),
+          isFalse,
+          reason: 'Archive did not complete; '
+              'error=${fixture.controller.state.errorMessage}',
+        );
 
         expect(tester.takeException(), isNull);
         expect(find.text('Selected Account · Solo Checking'), findsOneWidget);
@@ -843,13 +856,15 @@ void main() {
         // Delete currently selected non-first account (zero opening balance so
         // no opening-balance posting blocks deletion) and verify fallback.
         await tester.runAsync(() async {
-          await fixture.controller.addAccount(
-            name: 'Temp Wallet',
-            type: AccountType.asset,
-            subType: AccountSubType.cash,
-            openingBalanceCents: 0,
-            openingBalanceDate: '2026-11-01',
-          );
+          await fixture.controller
+              .addAccount(
+                name: 'Temp Wallet',
+                type: AccountType.asset,
+                subType: AccountSubType.cash,
+                openingBalanceCents: 0,
+                openingBalanceDate: '2026-11-01',
+              )
+              .timeout(const Duration(seconds: 10));
         });
         await _settle(tester);
         expect(find.text('1 of 2'), findsOneWidget);
@@ -899,6 +914,7 @@ void main() {
           findsNothing,
         );
       },
+      timeout: const Timeout(Duration(seconds: 60)),
     );
 
     testWidgets(
