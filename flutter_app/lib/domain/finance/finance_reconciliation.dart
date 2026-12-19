@@ -61,6 +61,9 @@ class SmsDraftReviewIssueSummary {
   final List<String> warnings;
   final SmsDraftReviewSeverity severity;
   final bool shouldAutoExpandEdit;
+  final bool awaitingCounterpartMatch;
+  final bool hasUncertainTransferCandidate;
+  final String? uncertaintyReason;
 
   const SmsDraftReviewIssueSummary({
     required this.isUncertain,
@@ -81,6 +84,9 @@ class SmsDraftReviewIssueSummary {
     required this.warnings,
     required this.severity,
     this.shouldAutoExpandEdit = false,
+    this.awaitingCounterpartMatch = false,
+    this.hasUncertainTransferCandidate = false,
+    this.uncertaintyReason,
   });
 }
 
@@ -103,12 +109,25 @@ class MatchedPendingTransferPair {
   final FinanceSmsDraftModel counterpartDraft;
   final String? sourceAccountId;
   final String? destinationAccountId;
+  final Duration matchWindow;
+  final int? matchedTimeDeltaSeconds;
+  final String matchTimestampBasis;
+  final bool usedReceiptTimestampFallback;
+  final bool hasSharedTransactionReference;
+  final String matchExplanation;
 
   const MatchedPendingTransferPair({
     required this.primaryDraft,
     required this.counterpartDraft,
     this.sourceAccountId,
     this.destinationAccountId,
+    this.matchWindow =
+        FinanceReconciliationHelper.defaultPendingTransferMatchWindow,
+    this.matchedTimeDeltaSeconds,
+    this.matchTimestampBasis = 'event',
+    this.usedReceiptTimestampFallback = false,
+    this.hasSharedTransactionReference = false,
+    this.matchExplanation = 'Matched within 15 min',
   });
 }
 
@@ -124,6 +143,21 @@ typedef MatchedPendingTransferPairsResult = ({
 });
 
 class FinanceReconciliationHelper {
+  /// Default time window for pairing two pending SMS messages belonging to one
+  /// own-account transfer (15 minutes, within the 10–20 minute arrival range).
+  static const Duration defaultPendingTransferMatchWindow =
+      Duration(minutes: 15);
+
+  /// Wider guard window used only to block duplicate posting against an
+  /// already-approved transfer entry.
+  static const Duration approvedTransferDuplicateGuardWindow =
+      Duration(hours: 48);
+
+  /// Maximum allowed gap between a message's own event and receipt timestamps
+  /// when relying on receipt-to-receipt fallback for a missing-timestamp leg.
+  static const Duration _maxSingleReceiptLagForFallback =
+      Duration(minutes: 30);
+
   static DateTime _draftSortTimestamp(FinanceSmsDraftModel draft) {
     return (draft.transactionTimestampUtc ?? draft.receivedAtUtc).toUtc();
   }
@@ -134,7 +168,180 @@ class FinanceReconciliationHelper {
   ) {
     final diff =
         _draftSortTimestamp(a).difference(_draftSortTimestamp(b)).abs();
-    return diff <= const Duration(hours: 48);
+    return diff <= approvedTransferDuplicateGuardWindow;
+  }
+
+  static String _formatDeltaShort(int seconds) {
+    final absSec = seconds.abs();
+    if (absSec < 60) return '${absSec}s';
+    final mins = absSec ~/ 60;
+    final remSec = absSec % 60;
+    if (remSec == 0) return '${mins}m';
+    return '${mins}m ${remSec}s';
+  }
+
+  static bool _hasMatchingTransactionReference(
+    FinanceSmsDraftModel a,
+    FinanceSmsDraftModel b,
+  ) {
+    final refA = a.transactionReference?.trim().toLowerCase();
+    final refB = b.transactionReference?.trim().toLowerCase();
+    return refA != null && refA.isNotEmpty && refB != null && refA == refB;
+  }
+
+  static bool _isOwnedVerifiedEtbAccount(
+    String? accountId,
+    List<AccountModel> accounts,
+  ) {
+    final trimmed = accountId?.trim();
+    if (trimmed == null || trimmed.isEmpty) return false;
+    if (accounts.isEmpty) return false;
+    for (final acc in accounts) {
+      if (acc.id == trimmed) {
+        return DoubleEntryEngine.isActiveVerifiedEtbAccount(acc);
+      }
+    }
+    return false;
+  }
+
+  static ({
+    bool withinWindow,
+    int? deltaSeconds,
+    String basis,
+    bool usedReceiptFallback,
+    String? rejectionReason,
+  }) _evaluateTransferTimeWindow(
+    FinanceSmsDraftModel outDraft,
+    FinanceSmsDraftModel inDraft,
+    Duration matchWindow,
+  ) {
+    final outEvent = outDraft.transactionTimestampUtc?.toUtc();
+    final inEvent = inDraft.transactionTimestampUtc?.toUtc();
+    final outRecv = outDraft.receivedAtUtc.toUtc();
+    final inRecv = inDraft.receivedAtUtc.toUtc();
+
+    if (outEvent != null && inEvent != null) {
+      final delta = outEvent.difference(inEvent).abs();
+      return (
+        withinWindow: delta <= matchWindow,
+        deltaSeconds: delta.inSeconds,
+        basis: 'event',
+        usedReceiptFallback: false,
+        rejectionReason: delta <= matchWindow ? null : 'outside_window',
+      );
+    }
+
+    if (outEvent == null && inEvent == null) {
+      if (outDraft.isDateEstimated || inDraft.isDateEstimated) {
+        return (
+          withinWindow: false,
+          deltaSeconds: outRecv.difference(inRecv).abs().inSeconds,
+          basis: 'receipt_fallback',
+          usedReceiptFallback: true,
+          rejectionReason: 'estimated_timestamp',
+        );
+      }
+      final delta = outRecv.difference(inRecv).abs();
+      return (
+        withinWindow: delta <= matchWindow,
+        deltaSeconds: delta.inSeconds,
+        basis: 'receipt_fallback',
+        usedReceiptFallback: true,
+        rejectionReason: delta <= matchWindow ? null : 'outside_window',
+      );
+    }
+
+    final missing = outEvent == null ? outDraft : inDraft;
+    final present = outEvent == null ? inDraft : outDraft;
+    final presentEvent = present.transactionTimestampUtc!.toUtc();
+    final presentRecv = present.receivedAtUtc.toUtc();
+    final missingRecv = missing.receivedAtUtc.toUtc();
+
+    if (missing.isDateEstimated) {
+      return (
+        withinWindow: false,
+        deltaSeconds: missingRecv.difference(presentEvent).abs().inSeconds,
+        basis: 'mixed_receipt_to_event',
+        usedReceiptFallback: true,
+        rejectionReason: 'estimated_timestamp',
+      );
+    }
+
+    final deltaToEvent = missingRecv.difference(presentEvent).abs();
+    if (deltaToEvent <= matchWindow) {
+      return (
+        withinWindow: true,
+        deltaSeconds: deltaToEvent.inSeconds,
+        basis: 'mixed_receipt_to_event',
+        usedReceiptFallback: true,
+        rejectionReason: null,
+      );
+    }
+
+    final deltaRecvToRecv = missingRecv.difference(presentRecv).abs();
+    final presentLag = presentRecv.difference(presentEvent).abs();
+    if (deltaRecvToRecv <= matchWindow &&
+        presentLag <= _maxSingleReceiptLagForFallback) {
+      return (
+        withinWindow: true,
+        deltaSeconds: deltaRecvToRecv.inSeconds,
+        basis: 'mixed_receipt_to_receipt',
+        usedReceiptFallback: true,
+        rejectionReason: null,
+      );
+    }
+
+    return (
+      withinWindow: false,
+      deltaSeconds: deltaToEvent.inSeconds,
+      basis: 'mixed_receipt_to_event',
+      usedReceiptFallback: true,
+      rejectionReason: presentLag > _maxSingleReceiptLagForFallback
+          ? 'inconsistent_timestamp'
+          : 'outside_window',
+    );
+  }
+
+  static String _buildMatchExplanation({
+    required Duration matchWindow,
+    required int? deltaSeconds,
+    required bool usedReceiptFallback,
+    required bool hasSharedRef,
+  }) {
+    final mins = matchWindow.inMinutes;
+    final base = 'Matched within $mins min';
+    if (hasSharedRef) {
+      return '$base · shared ref';
+    }
+    if (usedReceiptFallback) {
+      if (deltaSeconds != null) {
+        return '$base · receipt time (${_formatDeltaShort(deltaSeconds)} apart)';
+      }
+      return '$base · receipt time fallback';
+    }
+    if (deltaSeconds != null) {
+      return '$base · ${_formatDeltaShort(deltaSeconds)} apart';
+    }
+    return base;
+  }
+
+  static bool _textMentionsCrossProvider({
+    required FinanceSmsDraftModel outDraft,
+    required FinanceSmsDraftModel inDraft,
+  }) {
+    if (outDraft.provider == inDraft.provider) return false;
+    final outCp =
+        '${outDraft.counterpartyName ?? ''} ${outDraft.counterpartyHint ?? ''}';
+    final inCp =
+        '${inDraft.counterpartyName ?? ''} ${inDraft.counterpartyHint ?? ''}';
+    return FinanceSmsParsers.textMentionsProviderInstitution(
+          outCp,
+          inDraft.provider,
+        ) ||
+        FinanceSmsParsers.textMentionsProviderInstitution(
+          inCp,
+          outDraft.provider,
+        );
   }
 
   static bool _matchesAccount(
@@ -228,6 +435,7 @@ class FinanceReconciliationHelper {
     required String? outDstId,
     required String? inAccId,
     required List<AccountModel> accounts,
+    bool requireBothAccountsVerified = false,
   }) {
     if (outSrcId != null &&
         inAccId != null &&
@@ -236,13 +444,22 @@ class FinanceReconciliationHelper {
       return false;
     }
 
+    if (requireBothAccountsVerified) {
+      if (!_isOwnedVerifiedEtbAccount(outSrcId, accounts) ||
+          !_isOwnedVerifiedEtbAccount(inAccId, accounts)) {
+        return false;
+      }
+      if (outSrcId == inAccId) return false;
+    }
+
     if (outEffectiveType == SmsSuggestedTransactionType.transfer &&
         outDstId != null &&
         outDstId.isNotEmpty) {
       if (inAccId != null && inAccId.isNotEmpty) {
         return outDstId == inAccId;
       }
-      return outDraft.provider != inDraft.provider;
+      return !requireBothAccountsVerified &&
+          outDraft.provider != inDraft.provider;
     }
 
     final suggestedDestFromOut =
@@ -283,18 +500,10 @@ class FinanceReconciliationHelper {
           outDraft.suggestedType == SmsSuggestedTransactionType.transfer) {
         return true;
       }
-      final inLabel = inDraft.provider.displayName.toLowerCase();
-      final outLabel = outDraft.provider.displayName.toLowerCase();
-      final outName = outDraft.counterpartyName ?? '';
-      final outHint = outDraft.counterpartyHint ?? '';
-      final outCp = '$outName $outHint'.toLowerCase();
-      final inName = inDraft.counterpartyName ?? '';
-      final inHint = inDraft.counterpartyHint ?? '';
-      final inCp = '$inName $inHint'.toLowerCase();
-      if (outCp.contains(inLabel) ||
-          outCp.contains(inDraft.provider.dbValue) ||
-          inCp.contains(outLabel) ||
-          inCp.contains(outDraft.provider.dbValue)) {
+      if (_hasMatchingTransactionReference(outDraft, inDraft)) {
+        return true;
+      }
+      if (_textMentionsCrossProvider(outDraft: outDraft, inDraft: inDraft)) {
         return true;
       }
     }
@@ -302,14 +511,16 @@ class FinanceReconciliationHelper {
     return false;
   }
 
-  /// Groups genuinely matched pending transfer pairs 1-to-1 within the existing
-  /// 48h window without grouping unrelated equal-amount expenses/incomes or
-  /// ambiguous multi-candidate matches.
+  /// Groups genuinely matched pending transfer pairs 1-to-1 within [matchWindow]
+  /// (default 15 minutes) without grouping unrelated equal-amount
+  /// expenses/incomes, unconfirmed ownership pairs, or ambiguous multi-candidate
+  /// matches. Supports either SMS arrival order.
   static MatchedPendingTransferPairsResult buildMatchedPendingTransferPairs({
     required List<FinanceSmsDraftModel> drafts,
     required List<AccountModel> accounts,
     Map<String, SmsDraftEditOverride> editOverrides = const {},
     Map<String, SmsApprovalClassification> classificationOverrides = const {},
+    Duration matchWindow = defaultPendingTransferMatchWindow,
   }) {
     SmsApprovalClassification effectiveClassOf(FinanceSmsDraftModel d) {
       final clsOv = classificationOverrides[d.id];
@@ -363,6 +574,14 @@ class FinanceReconciliationHelper {
 
     final candidatesForOut = <String, List<FinanceSmsDraftModel>>{};
     final candidatesForIn = <String, List<FinanceSmsDraftModel>>{};
+    final timeEvalByPair = <String,
+        ({
+      bool withinWindow,
+      int? deltaSeconds,
+      String basis,
+      bool usedReceiptFallback,
+      String? rejectionReason,
+    })>{};
 
     for (final outDraft in outgoing) {
       final outType = effectiveTypeOf(outDraft);
@@ -374,7 +593,9 @@ class FinanceReconciliationHelper {
             inDraft.effectivePrincipalCents) {
           continue;
         }
-        if (!_areDraftsWithin48Hours(outDraft, inDraft)) continue;
+        final timeEval =
+            _evaluateTransferTimeWindow(outDraft, inDraft, matchWindow);
+        if (!timeEval.withinWindow) continue;
         final inAccId = effectiveAccountOf(inDraft);
         if (!_hasExplicitProviderOrAccountCorrespondence(
           outDraft: outDraft,
@@ -384,11 +605,13 @@ class FinanceReconciliationHelper {
           outDstId: outDstId,
           inAccId: inAccId,
           accounts: accounts,
+          requireBothAccountsVerified: true,
         )) {
           continue;
         }
         candidatesForOut.putIfAbsent(outDraft.id, () => []).add(inDraft);
         candidatesForIn.putIfAbsent(inDraft.id, () => []).add(outDraft);
+        timeEvalByPair['${outDraft.id}|${inDraft.id}'] = timeEval;
       }
     }
 
@@ -411,6 +634,8 @@ class FinanceReconciliationHelper {
           effectiveDestOf(outDraft) ?? effectiveAccountOf(inDraft);
       final destId =
           (rawDestId != null && rawDestId != srcId) ? rawDestId : null;
+      final timeEval = timeEvalByPair['${outDraft.id}|${inDraft.id}']!;
+      final hasSharedRef = _hasMatchingTransactionReference(outDraft, inDraft);
 
       pairedDraftIds.add(outDraft.id);
       pairedDraftIds.add(inDraft.id);
@@ -420,6 +645,17 @@ class FinanceReconciliationHelper {
           counterpartDraft: inDraft,
           sourceAccountId: srcId,
           destinationAccountId: destId,
+          matchWindow: matchWindow,
+          matchedTimeDeltaSeconds: timeEval.deltaSeconds,
+          matchTimestampBasis: timeEval.basis,
+          usedReceiptTimestampFallback: timeEval.usedReceiptFallback,
+          hasSharedTransactionReference: hasSharedRef,
+          matchExplanation: _buildMatchExplanation(
+            matchWindow: matchWindow,
+            deltaSeconds: timeEval.deltaSeconds,
+            usedReceiptFallback: timeEval.usedReceiptFallback,
+            hasSharedRef: hasSharedRef,
+          ),
         ),
       );
     }
@@ -685,6 +921,8 @@ class FinanceReconciliationHelper {
     List<DebtModel> debts = const [],
     List<JournalEntryModel>? entries,
     List<PostingModel>? postings,
+    DateTime? nowUtc,
+    Duration transferMatchWindow = defaultPendingTransferMatchWindow,
   }) {
     final effectiveClassification = selectedClassification ??
         (selectedType != null
@@ -926,6 +1164,127 @@ class FinanceReconciliationHelper {
       }
     }
 
+    var awaitingCounterpartMatch = false;
+    if (nowUtc != null &&
+        !nonLedgerNotice &&
+        draft.status == SmsDraftStatus.needsReview &&
+        draft.provider == SmsProvider.cbe &&
+        draft.direction == SmsDirection.outgoing &&
+        !draft.isDateEstimated &&
+        !isMatchedApprovedTransferCounterpart &&
+        !effectiveClassification.isDebtClassification) {
+      final refTs = _draftSortTimestamp(draft);
+      final age = nowUtc.toUtc().difference(refTs);
+      if (age >= const Duration(minutes: -2) && age <= transferMatchWindow) {
+        final hasAnyPendingTbCounterpart = allDrafts.any(
+          (other) =>
+              other.id != draft.id &&
+              other.status == SmsDraftStatus.needsReview &&
+              !other.isNonLedgerNotice &&
+              other.provider == SmsProvider.telebirr &&
+              other.direction == SmsDirection.incoming &&
+              other.effectivePrincipalCents == effectivePrincipal,
+        );
+        if (!hasAnyPendingTbCounterpart) {
+          awaitingCounterpartMatch = true;
+          warnings.add(
+            'Waiting up to ${transferMatchWindow.inMinutes} min for a matching Telebirr credit SMS before treating this as a standalone debit.',
+          );
+        }
+      }
+    }
+
+    var hasUncertainTransferCandidate = false;
+    String? uncertaintyReason;
+    if (!nonLedgerNotice &&
+        !isMatchedApprovedTransferCounterpart &&
+        draft.status == SmsDraftStatus.needsReview &&
+        !effectiveClassification.isDebtClassification &&
+        (draft.direction == SmsDirection.outgoing ||
+            draft.direction == SmsDirection.incoming)) {
+      final sameAmtInWindow = <FinanceSmsDraftModel>[];
+      FinanceSmsDraftModel? unconfirmedOwnershipCandidate;
+      FinanceSmsDraftModel? windowOrTimestampCandidate;
+      FinanceSmsDraftModel? diffAmountNearbyCandidate;
+
+      for (final other in allDrafts) {
+        if (other.id == draft.id ||
+            other.status != SmsDraftStatus.needsReview ||
+            other.isNonLedgerNotice ||
+            other.isDebtClassification) {
+          continue;
+        }
+        final oppositeDir = (draft.direction == SmsDirection.outgoing &&
+                other.direction == SmsDirection.incoming) ||
+            (draft.direction == SmsDirection.incoming &&
+                other.direction == SmsDirection.outgoing);
+        if (!oppositeDir) continue;
+
+        final outDraft =
+            draft.direction == SmsDirection.outgoing ? draft : other;
+        final inDraft =
+            draft.direction == SmsDirection.incoming ? draft : other;
+        final isCbeTelebirrPair = (outDraft.provider == SmsProvider.cbe &&
+                inDraft.provider == SmsProvider.telebirr) ||
+            (outDraft.provider == SmsProvider.telebirr &&
+                inDraft.provider == SmsProvider.cbe);
+        final mentionsInstitution = _textMentionsCrossProvider(
+          outDraft: outDraft,
+          inDraft: inDraft,
+        );
+        final sameAmount =
+            other.effectivePrincipalCents == draft.effectivePrincipalCents;
+        final timeEval =
+            _evaluateTransferTimeWindow(outDraft, inDraft, transferMatchWindow);
+        final outAcc = draft.direction == SmsDirection.outgoing
+            ? effectiveAccountId
+            : other.suggestedAccountId;
+        final inAcc = draft.direction == SmsDirection.incoming
+            ? effectiveAccountId
+            : other.suggestedAccountId;
+        final bothOwned = _isOwnedVerifiedEtbAccount(outAcc, accounts) &&
+            _isOwnedVerifiedEtbAccount(inAcc, accounts) &&
+            outAcc != inAcc;
+
+        if (sameAmount && (isCbeTelebirrPair || mentionsInstitution)) {
+          if (timeEval.withinWindow) {
+            sameAmtInWindow.add(other);
+            if (!bothOwned && accounts.isNotEmpty) {
+              unconfirmedOwnershipCandidate ??= other;
+            }
+          } else if (_areDraftsWithin48Hours(draft, other) ||
+              timeEval.rejectionReason == 'estimated_timestamp' ||
+              timeEval.rejectionReason == 'inconsistent_timestamp') {
+            windowOrTimestampCandidate ??= other;
+          }
+        } else if (!sameAmount && isCbeTelebirrPair && timeEval.withinWindow) {
+          diffAmountNearbyCandidate ??= other;
+        }
+      }
+
+      if (sameAmtInWindow.length > 1) {
+        hasUncertainTransferCandidate = true;
+        uncertaintyReason =
+            'Multiple possible matching SMS alerts found within ${transferMatchWindow.inMinutes} min. Review manually before approving.';
+      } else if (unconfirmedOwnershipCandidate != null) {
+        hasUncertainTransferCandidate = true;
+        uncertaintyReason =
+            'Matching ${unconfirmedOwnershipCandidate.provider.displayName} alert found, but both accounts must be confirmed as yours before linking as a transfer.';
+      } else if (windowOrTimestampCandidate != null) {
+        hasUncertainTransferCandidate = true;
+        uncertaintyReason =
+            'Possible ${windowOrTimestampCandidate.provider.displayName} counterpart found, but timestamps are estimated or outside the ${transferMatchWindow.inMinutes}-min match window.';
+      } else if (diffAmountNearbyCandidate != null) {
+        hasUncertainTransferCandidate = true;
+        uncertaintyReason =
+            'Nearby ${diffAmountNearbyCandidate.provider.displayName} alert has a different amount (${_formatCents(diffAmountNearbyCandidate.effectivePrincipalCents)} ETB). Verify manually before approving as a transfer.';
+      }
+
+      if (uncertaintyReason != null && !warnings.contains(uncertaintyReason)) {
+        warnings.add(uncertaintyReason);
+      }
+    }
+
     final isUncertain = nonLedgerNotice ||
         uncertainTypeOrDirection ||
         missingAccount ||
@@ -935,6 +1294,7 @@ class FinanceReconciliationHelper {
         debtOverpayment ||
         amountMismatch ||
         estimatedDate ||
+        hasUncertainTransferCandidate ||
         draft.confidence == SmsParseConfidence.low ||
         draft.confidence == SmsParseConfidence.unrecognized ||
         possiblePair != null;
@@ -964,7 +1324,10 @@ class FinanceReconciliationHelper {
             ? SmsDraftReviewSeverity.actionRequired
             : (amountMismatch || draft.confidence == SmsParseConfidence.low)
                 ? SmsDraftReviewSeverity.warning
-                : (nonLedgerNotice || estimatedDate)
+                : (nonLedgerNotice ||
+                        estimatedDate ||
+                        awaitingCounterpartMatch ||
+                        hasUncertainTransferCandidate)
                     ? SmsDraftReviewSeverity.info
                     : SmsDraftReviewSeverity.ready;
 
@@ -988,6 +1351,9 @@ class FinanceReconciliationHelper {
       warnings: warnings,
       severity: severity,
       shouldAutoExpandEdit: false,
+      awaitingCounterpartMatch: awaitingCounterpartMatch,
+      hasUncertainTransferCandidate: hasUncertainTransferCandidate,
+      uncertaintyReason: uncertaintyReason,
     );
   }
 }

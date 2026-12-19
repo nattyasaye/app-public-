@@ -214,8 +214,11 @@ class FinanceSmsInboxScanner {
         lower.contains('cs.bankofabyssinia.com')) {
       return SmsProvider.boa;
     }
-    if (lower.contains('commercial bank of ethiopia') ||
-        lower.contains('apps.cbe.com.et')) {
+    if (lower.contains('commercial bank of ethiopia') &&
+        !lower.contains('your transaction number is')) {
+      return SmsProvider.cbe;
+    }
+    if (lower.contains('apps.cbe.com.et')) {
       return SmsProvider.cbe;
     }
     return null;

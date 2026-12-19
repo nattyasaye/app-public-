@@ -230,7 +230,7 @@ List<FinanceOverviewTrendBucket> buildOverviewTrendBuckets({
         label: bucketEnd.isSameDay(cursor)
             ? startLabel
             : '$startLabel – $endLabel',
-        shortLabel: 'W${index}',
+        shortLabel: 'W$index',
         start: cursor,
         end: bucketEnd,
         incomeCents: math.max(0, pnl.incomeCents),
@@ -405,7 +405,7 @@ class _FinanceCashFlowSheetState extends State<FinanceCashFlowSheet> {
               onClose: () => Navigator.of(context).pop(),
             ),
             SizedBox(height: metrics.spacingCompact),
-            DaywellSegmentedControl.finance<ReportPeriodMode>(
+            DaywellSegmentedControl<ReportPeriodMode>.finance(
               options: _overviewPeriodOptions,
               selectedValue: _periodMode,
               semanticLabel: 'Cash flow period',
@@ -686,7 +686,7 @@ class _FinanceSpendingBreakdownSheetState
               onClose: () => Navigator.of(context).pop(),
             ),
             SizedBox(height: metrics.spacingCompact),
-            DaywellSegmentedControl.finance<ReportPeriodMode>(
+            DaywellSegmentedControl<ReportPeriodMode>.finance(
               options: _overviewPeriodOptions,
               selectedValue: _periodMode,
               semanticLabel: 'Spending period',
@@ -1002,7 +1002,7 @@ class _FinanceTrendSheetState extends State<FinanceTrendSheet> {
               onClose: () => Navigator.of(context).pop(),
             ),
             SizedBox(height: metrics.spacingCompact),
-            DaywellSegmentedControl.finance<ReportPeriodMode>(
+            DaywellSegmentedControl<ReportPeriodMode>.finance(
               options: _overviewPeriodOptions,
               selectedValue: _periodMode,
               semanticLabel: 'Trend period',

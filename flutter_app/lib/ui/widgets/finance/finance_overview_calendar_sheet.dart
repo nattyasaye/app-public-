@@ -5,7 +5,7 @@ import 'package:flutter/material.dart';
 import '../../../application/finance/finance_controller.dart';
 import '../../../core/date/shared_date.dart';
 import '../../../core/theme/daywell_theme.dart';
-import '../../../domain/finance/finance_models.dart';
+import '../../../domain/finance/double_entry_engine.dart';
 import '../../../domain/finance/unified_transaction_presenter.dart';
 import '../../screens/finance/finance_formatters.dart';
 import '../shared_ui_widgets.dart';
@@ -626,7 +626,7 @@ class _FinanceOverviewCalendarSheetState
 
             // Unified vertically scrollable list grouped by account
             if (dayResult.isEmpty)
-              DaywellEmptyState.finance(
+              const DaywellEmptyState.finance(
                 icon: DaywellIcons.calendarMonth,
                 message: 'No activity on this date',
                 subtitle: 'Choose another highlighted date to inspect entries.',

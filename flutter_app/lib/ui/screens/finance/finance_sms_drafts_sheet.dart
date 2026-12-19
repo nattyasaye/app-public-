@@ -1663,6 +1663,7 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
             debts: state.debts,
             entries: state.journalEntries,
             postings: state.postings,
+            nowUtc: DateTime.now().toUtc(),
           );
           if (issues.severity == SmsDraftReviewSeverity.actionRequired ||
               issues.severity == SmsDraftReviewSeverity.duplicateOrPair ||
@@ -4915,7 +4916,7 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                           ),
                         ),
                         Text(
-                          'Matched within 48h · ${SharedDateFormatter.formatDual(values.occurrenceDate, useAmharic: false)}',
+                          '${pair.matchExplanation} · ${SharedDateFormatter.formatDual(values.occurrenceDate, useAmharic: false)}',
                           style: textTheme.bodySmall?.copyWith(
                             color: semantic.textMuted,
                           ),
@@ -4986,10 +4987,29 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  if (feesCents > 0) ...[
+                    Text(
+                      FinanceSmsParsers.formatFeeBreakdownNote(
+                        primary,
+                        'Fee breakdown',
+                      ),
+                      style: textTheme.bodySmall?.copyWith(
+                        color: semantic.textSecondary,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const Divider(height: SharedDesignTokens.spacingCompact),
+                  ],
                   Text(
                     'Outgoing · ${primary.provider.displayName}',
                     style: textTheme.labelSmall?.copyWith(
                       fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  Text(
+                    'Event: ${primary.transactionTimestampUtc != null ? primary.transactionTimestampUtc!.toUtc().toIso8601String() : 'None in SMS'} · Ref: ${primary.transactionReference ?? 'None in SMS'}',
+                    style: textTheme.bodySmall?.copyWith(
+                      color: semantic.textMuted,
                     ),
                   ),
                   const SizedBox(height: 2),
@@ -5004,6 +5024,12 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                     'Incoming · ${counterpart.provider.displayName}',
                     style: textTheme.labelSmall?.copyWith(
                       fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  Text(
+                    'Event: ${counterpart.transactionTimestampUtc != null ? counterpart.transactionTimestampUtc!.toUtc().toIso8601String() : 'None in SMS'} · Ref: ${counterpart.transactionReference ?? 'None in SMS'}',
+                    style: textTheme.bodySmall?.copyWith(
+                      color: semantic.textMuted,
                     ),
                   ),
                   const SizedBox(height: 2),
@@ -5168,6 +5194,7 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
       debts: liveState.debts,
       entries: liveState.journalEntries,
       postings: liveState.postings,
+      nowUtc: DateTime.now().toUtc(),
     );
     final hasBlockingIssue = !issues.canQuickApprove ||
         issues.isMatchedApprovedTransferCounterpart ||

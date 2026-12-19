@@ -8,6 +8,7 @@ import '../../../application/finance/finance_state.dart';
 import '../../../core/date/shared_date.dart';
 import '../../../core/theme/daywell_theme.dart';
 import '../../../domain/finance/double_entry_engine.dart';
+import '../../../domain/finance/finance_models.dart';
 import '../../../domain/finance/finance_reconciliation.dart';
 import '../../../domain/finance/unified_transaction_presenter.dart';
 import '../../widgets/finance/finance_overview_calendar_sheet.dart';
@@ -1296,7 +1297,7 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
                                 ),
                               ),
                             ),
-                            SizedBox(width: 3.0),
+                            const SizedBox(width: 3.0),
                             Flexible(
                               child: Container(
                                 width: 8.0,
