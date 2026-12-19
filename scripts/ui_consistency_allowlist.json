@@ -25,6 +25,7 @@
       "flutter_app/lib/ui/screens/finance/finance_composer_sheet.dart",
       "flutter_app/lib/ui/screens/finance/finance_overview_tab.dart",
       "flutter_app/lib/ui/screens/finance/finance_plan_tab.dart",
+      "flutter_app/lib/ui/screens/finance/finance_reports_tab.dart",
       "flutter_app/lib/ui/screens/finance/finance_setup_wizard.dart",
       "flutter_app/lib/ui/screens/finance/finance_transactions_tab.dart",
       "flutter_app/lib/ui/screens/finance_view.dart",

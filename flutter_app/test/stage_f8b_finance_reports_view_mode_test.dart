@@ -7,6 +7,7 @@ import 'package:personal_management_app/core/date/shared_date.dart';
 import 'package:personal_management_app/core/theme/daywell_theme.dart';
 import 'package:personal_management_app/data/database/app_database.dart';
 import 'package:personal_management_app/data/repositories/finance_repository.dart';
+import 'package:personal_management_app/domain/finance/double_entry_engine.dart';
 import 'package:personal_management_app/ui/screens/finance/finance_reports_tab.dart';
 import 'package:personal_management_app/ui/widgets/shared_ui_widgets.dart';
 
@@ -227,7 +228,12 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        await tester.tap(find.widgetWithText(ChoiceChip, 'Last 30 Days'));
+        await tester.tap(
+          find.descendant(
+            of: find.byType(DaywellSegmentedControl<ReportPeriodMode>).first,
+            matching: find.text('Last 30 Days'),
+          ),
+        );
         await tester.pumpAndSettle();
         await tester.tap(
           find.descendant(
@@ -265,10 +271,14 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        final last30Chip = tester.widget<ChoiceChip>(
-          find.widgetWithText(ChoiceChip, 'Last 30 Days'),
+        final last30Control =
+            tester.widget<DaywellSegmentedControl<ReportPeriodMode>>(
+          find.ancestor(
+            of: find.text('Last 30 Days'),
+            matching: find.byType(DaywellSegmentedControl<ReportPeriodMode>),
+          ),
         );
-        expect(last30Chip.selected, isTrue);
+        expect(last30Control.selectedValue, ReportPeriodMode.last30Days);
         expect(find.text('Balance Sheet Snapshot (ETB)'), findsOneWidget);
       },
     );

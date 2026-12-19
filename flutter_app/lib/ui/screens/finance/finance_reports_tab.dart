@@ -5,7 +5,6 @@ import 'package:share_plus/share_plus.dart';
 import '../../../application/finance/finance_controller.dart';
 import '../../../application/finance/finance_state.dart';
 import '../../../core/date/shared_date.dart';
-import '../../../core/shared_foundation.dart';
 import '../../../core/theme/daywell_theme.dart';
 import '../../../domain/finance/double_entry_engine.dart';
 import '../../../domain/finance/finance_models.dart';
@@ -29,7 +28,7 @@ enum FinanceReportsViewMode {
   auditOnly,
 }
 
-/// Stage F4 Reports & Export Hub Tab:
+/// Stage 4.7 Reports & Export Hub Tab:
 /// Dual-calendar period comparison (with Ethiopian Pagume 5/6 leap support),
 /// Occurrence P&L & Liquid Cash Flow deltas, Aligned Balance Sheet,
 /// Verified-ETB Account Balances, Savings Vaults & Goals,
@@ -88,9 +87,33 @@ class _FinanceReportsTabState extends State<FinanceReportsTab> {
     });
   }
 
-  TextStyle? _tabularStyle(TextStyle? base) {
-    return base?.copyWith(
-      fontFeatures: const [FontFeature.tabularFigures()],
+  Future<void> _selectPeriodMode(ReportPeriodMode mode) async {
+    if (mode == ReportPeriodMode.custom) {
+      final today = CalendarDate.today();
+      final start = await FinanceUiFormatters.pickCalendarDate(
+        context,
+        initialDate: _customStart ?? today.addDays(-30),
+      );
+      if (start == null || !mounted) return;
+      final end = await FinanceUiFormatters.pickCalendarDate(
+        context,
+        initialDate: _customEnd ?? today,
+        firstDate: start,
+      );
+      if (end == null || !mounted) return;
+      setState(() {
+        _customStart = start;
+        _customEnd = end;
+        _periodMode = ReportPeriodMode.custom;
+      });
+    } else if (_periodMode != mode) {
+      setState(() => _periodMode = mode);
+    }
+  }
+
+  TextStyle _tabularMonoStyle(Color color) {
+    return DaywellTypography.withTabularFigures(
+      DaywellTypography.mono(color: color),
     );
   }
 
@@ -98,7 +121,7 @@ class _FinanceReportsTabState extends State<FinanceReportsTab> {
     final semantic = context.daywellColors;
     if (delta.isPositiveOutcome == true) return semantic.income;
     if (delta.isPositiveOutcome == false) return semantic.expense;
-    return semantic.textSecondary;
+    return semantic.labelSecondary;
   }
 
   String _formatDeltaText(MetricComparisonDelta delta) {
@@ -111,6 +134,18 @@ class _FinanceReportsTabState extends State<FinanceReportsTab> {
 
   @override
   Widget build(BuildContext context) {
+    Widget content = Builder(
+      builder: _buildReportsContent,
+    );
+    if (!DaywellFinanceTheme.isActive(context)) {
+      content = FinanceThemeScope(child: content);
+    }
+    return content;
+  }
+
+  Widget _buildReportsContent(BuildContext context) {
+    final semantic = context.daywellColors;
+    final metrics = context.daywellMetrics;
     final state = widget.controller.state;
     final todayIso = CalendarDate.today().toIsoString();
     final showReports = widget.viewMode != FinanceReportsViewMode.auditOnly;
@@ -187,804 +222,830 @@ class _FinanceReportsTabState extends State<FinanceReportsTab> {
         breakdown: state.availableToSpendBreakdown,
       );
 
-      final semantic = context.daywellColors;
-      final textTheme = Theme.of(context).textTheme;
-
       children.addAll(<Widget>[
-        // 1. Dual-Calendar Period Selector
-        DaywellCard(
-          borderColor: semantic.divider,
-          padding: const EdgeInsets.all(SharedDesignTokens.spacingCompact),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Report Period',
-                          style: textTheme.titleSmall?.copyWith(
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        Text(
-                          '${period.label} · vs. ${period.baselineLabel}',
-                          style: textTheme.bodySmall?.copyWith(
-                            color: semantic.textSecondary,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: SharedDesignTokens.spacingSm),
-                  Text(
-                    '${period.currentStart} – ${period.currentEnd}',
-                    style: _tabularStyle(
-                      textTheme.labelSmall?.copyWith(
-                        color: semantic.textSecondary,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: SharedDesignTokens.spacingSm),
-              Wrap(
-                spacing: SharedDesignTokens.spacingSm,
-                runSpacing: SharedDesignTokens.spacingSm,
-                children: [
-                  _periodChip(ReportPeriodMode.thisMonth, 'This Month'),
-                  _periodChip(ReportPeriodMode.last30Days, 'Last 30 Days'),
-                  _periodChip(ReportPeriodMode.thisYear, 'This Year'),
-                  _periodChip(
-                    ReportPeriodMode.ethiopianMonth,
-                    'Ethiopian Month',
-                  ),
-                  _periodChip(ReportPeriodMode.custom, 'Custom'),
-                ],
-              ),
-              if (_periodMode == ReportPeriodMode.ethiopianMonth) ...[
-                const SizedBox(height: SharedDesignTokens.spacingSm),
-                Wrap(
-                  spacing: SharedDesignTokens.spacingSm,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    DaywellIconButton(
-                      icon: Icons.chevron_left,
-                      tooltip: 'Previous Ethiopian month',
-                      onPressed: () => _shiftEthMonth(-1),
-                    ),
-                    Text(
-                      period.label,
-                      style: textTheme.bodyMedium?.copyWith(
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    DaywellIconButton(
-                      icon: Icons.chevron_right,
-                      tooltip: 'Next Ethiopian month',
-                      onPressed: () => _shiftEthMonth(1),
-                    ),
-                  ],
-                ),
-              ],
-            ],
-          ),
-        ),
-        const SizedBox(height: SharedDesignTokens.spacingMd),
-
-        // 2. Everyday Income vs Expenses & Category Spending Summary First
-        DaywellCard(
-          borderColor: semantic.divider,
-          padding: const EdgeInsets.all(SharedDesignTokens.spacingMd),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Income vs. Expenses',
-                style: textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              Text(
-                '${period.label} compared with ${period.baselineLabel}',
-                style: textTheme.bodySmall?.copyWith(
-                  color: semantic.textSecondary,
-                ),
-              ),
-              const SizedBox(height: SharedDesignTokens.spacingCompact),
-              _reportMetricDeltaRow(
-                context,
-                label: 'Income Received',
-                value: FinanceUiFormatters.formatEtbCents(
-                  comparison.currentOccurrence.incomeCents,
-                  includePlusSign: true,
-                ),
-                valueColor: semantic.income,
-                delta: comparison.occurrenceIncome,
-              ),
-              _reportMetricDeltaRow(
-                context,
-                label: 'Total Expenses',
-                value: FinanceUiFormatters.formatEtbCents(
-                  -comparison.currentOccurrence.expenseCents,
-                ),
-                valueColor: semantic.expense,
-                delta: comparison.occurrenceExpense,
-              ),
-              const Divider(),
-              _reportMetricDeltaRow(
-                context,
-                label: 'Net Result',
-                value: FinanceUiFormatters.formatEtbCents(
-                  comparison.currentOccurrence.netCashflowCents,
-                  includePlusSign: true,
-                ),
-                valueColor: comparison.currentOccurrence.netCashflowCents >= 0
-                    ? semantic.income
-                    : semantic.error,
-                delta: comparison.occurrenceNet,
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: SharedDesignTokens.spacingMd),
-
-        _buildCategorySpendCard(context, categorySpendReport),
-        const SizedBox(height: SharedDesignTokens.spacingMd),
-
+        _buildPeriodSelectorSection(context, period),
+        SizedBox(height: metrics.spacingMd),
+        _buildIncomeExpenseSection(context, period, comparison),
+        SizedBox(height: metrics.spacingMd),
+        _buildCategorySpendSection(context, categorySpendReport),
+        SizedBox(height: metrics.spacingMd),
         LayoutBuilder(
           builder: (context, constraints) {
-            final isWide = constraints.maxWidth >= 680;
-            final budgetCard =
-                _buildMonthlyBudgetCard(context, budgetProgressReport);
-            final savingsCard =
-                _buildSavingsVaultsCard(context, savingsVaultsReport);
+            final isWide = constraints.maxWidth >= 680.0;
+            final budgetSection =
+                _buildMonthlyBudgetSection(context, budgetProgressReport);
+            final savingsSection =
+                _buildSavingsVaultsSection(context, savingsVaultsReport);
             if (isWide) {
               return Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Expanded(child: budgetCard),
-                  const SizedBox(width: SharedDesignTokens.spacingMd),
-                  Expanded(child: savingsCard),
+                  Expanded(child: budgetSection),
+                  SizedBox(width: metrics.spacingMd),
+                  Expanded(child: savingsSection),
                 ],
               );
             }
             return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                budgetCard,
-                const SizedBox(height: SharedDesignTokens.spacingMd),
-                savingsCard,
+                budgetSection,
+                SizedBox(height: metrics.spacingMd),
+                savingsSection,
               ],
             );
           },
         ),
-        const SizedBox(height: SharedDesignTokens.spacingMd),
-
-        // 3. Detailed Financial Statements (toggleable, collapsed by default)
-        DaywellSectionHeader(
+        SizedBox(height: metrics.spacingMd),
+        _buildToggleSectionHeader(
           title: 'Detailed Financial Statements',
-          actionLabel: _showDetailedStatements ? 'Hide' : 'Show',
-          onActionPressed: () => setState(
+          isExpanded: _showDetailedStatements,
+          onToggle: () => setState(
             () => _showDetailedStatements = !_showDetailedStatements,
           ),
         ),
         if (_showDetailedStatements) ...[
-          const SizedBox(height: SharedDesignTokens.spacingSm),
+          SizedBox(height: metrics.spacingSm),
           LayoutBuilder(
             builder: (context, constraints) {
-              final isWide = constraints.maxWidth >= 640;
-              final cashCard = _buildCashFlowCard(context, period, comparison);
-              final pnlCard =
-                  _buildOccurrencePnlCard(context, period, comparison);
+              final isWide = constraints.maxWidth >= 640.0;
+              final cashSection =
+                  _buildCashFlowSection(context, period, comparison);
+              final pnlSection =
+                  _buildOccurrencePnlSection(context, period, comparison);
               if (isWide) {
                 return Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(child: cashCard),
-                    const SizedBox(width: SharedDesignTokens.spacingMd),
-                    Expanded(child: pnlCard),
+                    Expanded(child: cashSection),
+                    SizedBox(width: metrics.spacingMd),
+                    Expanded(child: pnlSection),
                   ],
                 );
               }
               return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  cashCard,
-                  const SizedBox(height: SharedDesignTokens.spacingMd),
-                  pnlCard,
+                  cashSection,
+                  SizedBox(height: metrics.spacingMd),
+                  pnlSection,
                 ],
               );
             },
           ),
-          const SizedBox(height: SharedDesignTokens.spacingMd),
-          _buildAlignedBalanceSheetCard(context, alignedBalanceSheet),
-          const SizedBox(height: SharedDesignTokens.spacingMd),
-          _buildAccountBalancesCard(context, accountBalancesReport),
+          SizedBox(height: metrics.spacingMd),
+          _buildAlignedBalanceSheetSection(context, alignedBalanceSheet),
+          SizedBox(height: metrics.spacingMd),
+          _buildAccountBalancesSection(context, accountBalancesReport),
         ],
-        const SizedBox(height: SharedDesignTokens.spacingMd),
+        SizedBox(height: metrics.spacingMd),
       ]);
     }
 
     if (isAuditOnly) {
       children.addAll(<Widget>[
-        _buildAuditCard(context, state),
-        const SizedBox(height: SharedDesignTokens.spacingMd),
-        _buildExportAndPortabilityCard(context, state, todayIso),
+        _buildAuditSection(context, state),
+        SizedBox(height: metrics.spacingMd),
+        _buildExportAndPortabilitySection(context, state, todayIso),
       ]);
     } else if (showAudit) {
       children.addAll(<Widget>[
-        // 4. Ledger Audit & Data Exports (toggleable, expanded by default)
-        DaywellSectionHeader(
+        _buildToggleSectionHeader(
           title: 'Diagnostics & Data Exports',
-          actionLabel: _showAuditAndExport ? 'Hide' : 'Show',
-          onActionPressed: () =>
+          isExpanded: _showAuditAndExport,
+          onToggle: () =>
               setState(() => _showAuditAndExport = !_showAuditAndExport),
         ),
         if (_showAuditAndExport) ...[
-          const SizedBox(height: SharedDesignTokens.spacingSm),
-          _buildAuditCard(context, state),
-          const SizedBox(height: SharedDesignTokens.spacingMd),
-          _buildExportAndPortabilityCard(context, state, todayIso),
+          SizedBox(height: metrics.spacingSm),
+          _buildAuditSection(context, state),
+          SizedBox(height: metrics.spacingMd),
+          _buildExportAndPortabilitySection(context, state, todayIso),
         ],
       ]);
     }
 
-    children.add(const SizedBox(height: SharedDesignTokens.spacingLg));
+    children.add(SizedBox(height: metrics.spacingLg));
 
-    return ListView(
-      key: ValueKey<FinanceReportsViewMode>(widget.viewMode),
-      padding: const EdgeInsets.all(SharedDesignTokens.spacingMd),
-      children: children,
+    return ColoredBox(
+      color: semantic.groupedBackground,
+      child: ListView(
+        key: ValueKey<FinanceReportsViewMode>(widget.viewMode),
+        padding: EdgeInsets.symmetric(
+          horizontal: metrics.screenMarginHorizontal,
+          vertical: metrics.spacingMd,
+        ),
+        children: children,
+      ),
     );
   }
 
-  Widget _buildCashFlowCard(
+  Widget _buildToggleSectionHeader({
+    required String title,
+    required bool isExpanded,
+    required VoidCallback onToggle,
+  }) {
+    return DaywellSectionHeader(
+      title: title,
+      trailing: DaywellButton.finance(
+        label: isExpanded ? 'Hide' : 'Show',
+        variant: DaywellFinanceButtonVariant.plain,
+        size: DaywellFinanceButtonSize.small,
+        onPressed: onToggle,
+      ),
+    );
+  }
+
+  Widget _buildPeriodSelectorSection(
     BuildContext context,
     ResolvedReportPeriod period,
-    PeriodComparisonReport comparison,
   ) {
     final semantic = context.daywellColors;
-    final textTheme = Theme.of(context).textTheme;
+    final metrics = context.daywellMetrics;
+    final hairline = context.daywellHairline;
+
+    final dateRangeText = Text(
+      '${period.currentStart} – ${period.currentEnd}',
+      style: DaywellTypography.withTabularFigures(
+        DaywellTypography.caption1(color: semantic.labelSecondary),
+      ),
+    );
+
     return DaywellCard(
-      padding: const EdgeInsets.all(SharedDesignTokens.spacingMd),
+      color: semantic.groupedSecondaryBackground,
+      borderColor: semantic.separator,
+      borderWidth: hairline,
+      borderRadius: metrics.groupedSectionRadius,
+      elevation: metrics.elevationNone,
+      padding: EdgeInsets.all(metrics.spacingCompact),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            'Cash Flow (Liquid ETB Movement)',
-            style: textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
+          FinanceSectionBar(
+            title: 'Report Period',
+            subtitle: '${period.label} · vs. ${period.baselineLabel}',
+            trailing: dateRangeText,
           ),
-          Text(
-            'vs. ${period.baselineLabel}',
-            style: textTheme.bodySmall?.copyWith(color: semantic.textSecondary),
+          SizedBox(height: metrics.spacingCompact),
+          DaywellSegmentedControl<ReportPeriodMode>.finance(
+            semanticLabel: 'Standard report period',
+            selectedValue: _periodMode,
+            onChanged: _selectPeriodMode,
+            options: const [
+              DaywellSegmentOption<ReportPeriodMode>(
+                value: ReportPeriodMode.thisMonth,
+                label: 'This Month',
+              ),
+              DaywellSegmentOption<ReportPeriodMode>(
+                value: ReportPeriodMode.last30Days,
+                label: 'Last 30 Days',
+              ),
+              DaywellSegmentOption<ReportPeriodMode>(
+                value: ReportPeriodMode.thisYear,
+                label: 'This Year',
+              ),
+            ],
           ),
-          const SizedBox(height: SharedDesignTokens.spacingCompact),
-          _reportMetricDeltaRow(
-            context,
-            label: 'Cash Inflow',
-            value: FinanceUiFormatters.formatEtbCents(
-              comparison.currentLiquidCash.inflowCents,
-              includePlusSign: true,
+          SizedBox(height: metrics.spacingSm),
+          DaywellSegmentedControl<ReportPeriodMode>.finance(
+            semanticLabel: 'Calendar and custom report period',
+            selectedValue: _periodMode,
+            onChanged: _selectPeriodMode,
+            options: const [
+              DaywellSegmentOption<ReportPeriodMode>(
+                value: ReportPeriodMode.ethiopianMonth,
+                label: 'Ethiopian Month',
+              ),
+              DaywellSegmentOption<ReportPeriodMode>(
+                value: ReportPeriodMode.custom,
+                label: 'Custom',
+              ),
+            ],
+          ),
+          if (_periodMode == ReportPeriodMode.ethiopianMonth) ...[
+            SizedBox(height: metrics.spacingSm),
+            DecoratedBox(
+              decoration: BoxDecoration(
+                color: semantic.groupedBackground,
+                borderRadius: BorderRadius.circular(metrics.smallRadius),
+                border: Border.all(
+                  color: semantic.separator,
+                  width: hairline,
+                ),
+              ),
+              child: Row(
+                children: [
+                  DaywellIconButton(
+                    icon: DaywellIcons.chevronLeft,
+                    tooltip: 'Previous Ethiopian month',
+                    foregroundColor: semantic.tint,
+                    onPressed: () => _shiftEthMonth(-1),
+                  ),
+                  Expanded(
+                    child: Text(
+                      period.label,
+                      textAlign: TextAlign.center,
+                      style: DaywellTypography.subhead(
+                        color: semantic.labelPrimary,
+                      ).copyWith(fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                  DaywellIconButton(
+                    icon: DaywellIcons.chevronRight,
+                    tooltip: 'Next Ethiopian month',
+                    foregroundColor: semantic.tint,
+                    onPressed: () => _shiftEthMonth(1),
+                  ),
+                ],
+              ),
             ),
-            valueColor: semantic.income,
-            delta: comparison.cashInflow,
-          ),
-          _reportMetricDeltaRow(
-            context,
-            label: 'Cash Outflow',
-            value: FinanceUiFormatters.formatEtbCents(
-              -comparison.currentLiquidCash.outflowCents,
-            ),
-            valueColor: semantic.expense,
-            delta: comparison.cashOutflow,
-          ),
-          const Divider(),
-          _reportMetricDeltaRow(
-            context,
-            label: 'Net Cash Flow',
-            value: FinanceUiFormatters.formatEtbCents(
-              comparison.currentLiquidCash.netCashflowCents,
-              includePlusSign: true,
-            ),
-            valueColor: comparison.currentLiquidCash.netCashflowCents >= 0
-                ? semantic.income
-                : semantic.error,
-            delta: comparison.cashNet,
-          ),
+          ],
         ],
       ),
     );
   }
 
-  Widget _buildOccurrencePnlCard(
+  Widget _buildIncomeExpenseSection(
     BuildContext context,
     ResolvedReportPeriod period,
     PeriodComparisonReport comparison,
   ) {
     final semantic = context.daywellColors;
-    final textTheme = Theme.of(context).textTheme;
-    return DaywellCard(
-      padding: const EdgeInsets.all(SharedDesignTokens.spacingMd),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'Occurrence P&L (Economic Date)',
-            style: textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
-          ),
-          Text(
-            'vs. ${period.baselineLabel}',
-            style: textTheme.bodySmall?.copyWith(color: semantic.textSecondary),
-          ),
-          const SizedBox(height: SharedDesignTokens.spacingCompact),
-          _reportMetricDeltaRow(
-            context,
-            label: 'Earned Income',
-            value: FinanceUiFormatters.formatEtbCents(
-              comparison.currentOccurrence.incomeCents,
-              includePlusSign: true,
+    final metrics = context.daywellMetrics;
+    final netCents = comparison.currentOccurrence.netCashflowCents;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        FinanceSectionBar(
+          title: 'Income vs. Expenses',
+          subtitle: '${period.label} compared with ${period.baselineLabel}',
+        ),
+        SizedBox(height: metrics.spacingSm),
+        DaywellGroupedSection(
+          children: [
+            _reportMetricDeltaRow(
+              context,
+              label: 'Income Received',
+              value: FinanceUiFormatters.formatEtbCents(
+                comparison.currentOccurrence.incomeCents,
+                includePlusSign: true,
+              ),
+              valueTone: FinanceAmountTone.income,
+              delta: comparison.occurrenceIncome,
             ),
-            valueColor: semantic.income,
-            delta: comparison.occurrenceIncome,
-          ),
-          _reportMetricDeltaRow(
-            context,
-            label: 'Incurred Expense',
-            value: FinanceUiFormatters.formatEtbCents(
-              -comparison.currentOccurrence.expenseCents,
+            _reportMetricDeltaRow(
+              context,
+              label: 'Total Expenses',
+              value: FinanceUiFormatters.formatEtbCents(
+                -comparison.currentOccurrence.expenseCents,
+              ),
+              valueTone: FinanceAmountTone.expense,
+              delta: comparison.occurrenceExpense,
             ),
-            valueColor: semantic.expense,
-            delta: comparison.occurrenceExpense,
-          ),
-          const Divider(),
-          _reportMetricDeltaRow(
-            context,
-            label: 'Net Savings (P&L)',
-            value: FinanceUiFormatters.formatEtbCents(
-              comparison.currentOccurrence.netCashflowCents,
-              includePlusSign: true,
+            _reportMetricDeltaRow(
+              context,
+              label: 'Net Result',
+              value: FinanceUiFormatters.formatEtbCents(
+                netCents,
+                includePlusSign: true,
+              ),
+              valueColor: netCents >= 0 ? semantic.income : semantic.error,
+              delta: comparison.occurrenceNet,
+              isProminent: true,
             ),
-            valueColor: comparison.currentOccurrence.netCashflowCents >= 0
-                ? semantic.income
-                : semantic.error,
-            delta: comparison.occurrenceNet,
-          ),
-        ],
-      ),
+          ],
+        ),
+      ],
     );
   }
 
-  Widget _buildAlignedBalanceSheetCard(
+  Widget _buildCashFlowSection(
+    BuildContext context,
+    ResolvedReportPeriod period,
+    PeriodComparisonReport comparison,
+  ) {
+    final semantic = context.daywellColors;
+    final metrics = context.daywellMetrics;
+    final netCents = comparison.currentLiquidCash.netCashflowCents;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        FinanceSectionBar(
+          title: 'Cash Flow (Liquid ETB Movement)',
+          subtitle: 'vs. ${period.baselineLabel}',
+        ),
+        SizedBox(height: metrics.spacingSm),
+        DaywellGroupedSection(
+          children: [
+            _reportMetricDeltaRow(
+              context,
+              label: 'Cash Inflow',
+              value: FinanceUiFormatters.formatEtbCents(
+                comparison.currentLiquidCash.inflowCents,
+                includePlusSign: true,
+              ),
+              valueTone: FinanceAmountTone.income,
+              delta: comparison.cashInflow,
+            ),
+            _reportMetricDeltaRow(
+              context,
+              label: 'Cash Outflow',
+              value: FinanceUiFormatters.formatEtbCents(
+                -comparison.currentLiquidCash.outflowCents,
+              ),
+              valueTone: FinanceAmountTone.expense,
+              delta: comparison.cashOutflow,
+            ),
+            _reportMetricDeltaRow(
+              context,
+              label: 'Net Cash Flow',
+              value: FinanceUiFormatters.formatEtbCents(
+                netCents,
+                includePlusSign: true,
+              ),
+              valueColor: netCents >= 0 ? semantic.income : semantic.error,
+              delta: comparison.cashNet,
+              isProminent: true,
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _buildOccurrencePnlSection(
+    BuildContext context,
+    ResolvedReportPeriod period,
+    PeriodComparisonReport comparison,
+  ) {
+    final semantic = context.daywellColors;
+    final metrics = context.daywellMetrics;
+    final netCents = comparison.currentOccurrence.netCashflowCents;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        FinanceSectionBar(
+          title: 'Occurrence P&L (Economic Date)',
+          subtitle: 'vs. ${period.baselineLabel}',
+        ),
+        SizedBox(height: metrics.spacingSm),
+        DaywellGroupedSection(
+          children: [
+            _reportMetricDeltaRow(
+              context,
+              label: 'Earned Income',
+              value: FinanceUiFormatters.formatEtbCents(
+                comparison.currentOccurrence.incomeCents,
+                includePlusSign: true,
+              ),
+              valueTone: FinanceAmountTone.income,
+              delta: comparison.occurrenceIncome,
+            ),
+            _reportMetricDeltaRow(
+              context,
+              label: 'Incurred Expense',
+              value: FinanceUiFormatters.formatEtbCents(
+                -comparison.currentOccurrence.expenseCents,
+              ),
+              valueTone: FinanceAmountTone.expense,
+              delta: comparison.occurrenceExpense,
+            ),
+            _reportMetricDeltaRow(
+              context,
+              label: 'Net Savings (P&L)',
+              value: FinanceUiFormatters.formatEtbCents(
+                netCents,
+                includePlusSign: true,
+              ),
+              valueColor: netCents >= 0 ? semantic.income : semantic.error,
+              delta: comparison.occurrenceNet,
+              isProminent: true,
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _buildAlignedBalanceSheetSection(
     BuildContext context,
     AlignedBalanceSheetReport sheet,
   ) {
     final semantic = context.daywellColors;
-    final textTheme = Theme.of(context).textTheme;
-    return DaywellCard(
-      padding: const EdgeInsets.all(SharedDesignTokens.spacingMd),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                'Balance Sheet Snapshot (ETB)',
-                style: textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              Text(
-                'Horizon <= ${sheet.planningPeriodEndIso}',
-                style: _tabularStyle(
-                  textTheme.labelSmall?.copyWith(color: semantic.textSecondary),
-                ),
-              ),
-            ],
+    final metrics = context.daywellMetrics;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        FinanceSectionBar(
+          title: 'Balance Sheet Snapshot (ETB)',
+          subtitle: 'Horizon <= ${sheet.planningPeriodEndIso}',
+        ),
+        SizedBox(height: metrics.spacingSm),
+        DaywellGroupedSection(
+          cardPadding: EdgeInsets.symmetric(
+            horizontal: metrics.spacingCompact,
+            vertical: metrics.spacingSm,
           ),
-          const SizedBox(height: SharedDesignTokens.spacingCompact),
-          _reportRow(
-            context,
-            'Liquid Cash (Bank / Cash / Mobile Money)',
-            FinanceUiFormatters.formatEtbCents(sheet.liquidCashCents),
-          ),
-          _reportRow(
-            context,
-            'Dedicated Savings Vaults',
-            FinanceUiFormatters.formatEtbCents(sheet.vaultSavingsCents),
-          ),
-          if (sheet.prepaidCardCreditCents > 0)
+          showSeparators: false,
+          children: [
             _reportRow(
               context,
-              '+ Prepaid Card Credit (Included)',
-              FinanceUiFormatters.formatEtbCents(sheet.prepaidCardCreditCents),
-              valueColor: semantic.income,
+              'Liquid Cash (Bank / Cash / Mobile Money)',
+              FinanceUiFormatters.formatEtbCents(sheet.liquidCashCents),
+              showDivider: true,
             ),
-          _reportRow(
-            context,
-            'Active Receivables',
-            FinanceUiFormatters.formatEtbCents(sheet.receivablesCents),
-          ),
-          _reportRow(
-            context,
-            '- Short-Term Credit Card Owed',
-            FinanceUiFormatters.formatEtbCents(-sheet.shortTermCreditOwedCents),
-            valueColor: semantic.expense,
-          ),
-          _reportRow(
-            context,
-            '- Active Payables (Total Liabilities)',
-            FinanceUiFormatters.formatEtbCents(-sheet.activePayablesCents),
-            valueColor: semantic.expense,
-          ),
-          Padding(
-            padding: const EdgeInsets.only(
-              left: SharedDesignTokens.spacingMd,
-              top: 2,
-              bottom: 4,
+            _reportRow(
+              context,
+              'Dedicated Savings Vaults',
+              FinanceUiFormatters.formatEtbCents(sheet.vaultSavingsCents),
+              showDivider: true,
             ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  'Due in Horizon (<= ${sheet.planningPeriodEndIso})',
-                  style: textTheme.bodySmall?.copyWith(
-                    color: semantic.textSecondary,
-                  ),
+            if (sheet.prepaidCardCreditCents > 0)
+              _reportRow(
+                context,
+                '+ Prepaid Card Credit (Included)',
+                FinanceUiFormatters.formatEtbCents(
+                  sheet.prepaidCardCreditCents,
                 ),
-                Text(
-                  FinanceUiFormatters.formatEtbCents(sheet.duePayablesCents),
-                  style: _tabularStyle(
-                    textTheme.bodySmall?.copyWith(
-                      color: semantic.textSecondary,
-                    ),
-                  ),
-                ),
-              ],
+                valueTone: FinanceAmountTone.income,
+                showDivider: true,
+              ),
+            _reportRow(
+              context,
+              'Active Receivables',
+              FinanceUiFormatters.formatEtbCents(sheet.receivablesCents),
+              showDivider: true,
             ),
-          ),
-          const Divider(),
-          _reportRow(
-            context,
-            'Net Financial Position',
-            FinanceUiFormatters.formatEtbCents(
-              sheet.netFinancialPositionCents,
-              includePlusSign: sheet.netFinancialPositionCents > 0,
+            _reportRow(
+              context,
+              '- Short-Term Credit Card Owed',
+              FinanceUiFormatters.formatEtbCents(
+                -sheet.shortTermCreditOwedCents,
+              ),
+              valueTone: FinanceAmountTone.expense,
+              showDivider: true,
             ),
-          ),
-        ],
-      ),
+            _reportRow(
+              context,
+              '- Active Payables (Total Liabilities)',
+              FinanceUiFormatters.formatEtbCents(-sheet.activePayablesCents),
+              valueTone: FinanceAmountTone.expense,
+            ),
+            Padding(
+              padding: EdgeInsets.only(left: metrics.spacingMd),
+              child: _reportRow(
+                context,
+                'Due in Horizon (<= ${sheet.planningPeriodEndIso})',
+                FinanceUiFormatters.formatEtbCents(sheet.duePayablesCents),
+                valueColor: semantic.labelSecondary,
+                showDivider: true,
+              ),
+            ),
+            _reportRow(
+              context,
+              'Net Financial Position',
+              FinanceUiFormatters.formatEtbCents(
+                sheet.netFinancialPositionCents,
+                includePlusSign: sheet.netFinancialPositionCents > 0,
+              ),
+              emphasize: true,
+              padding: EdgeInsets.symmetric(vertical: metrics.spacingSm),
+            ),
+          ],
+        ),
+      ],
     );
   }
 
-  Widget _buildAccountBalancesCard(
+  Widget _buildAccountBalancesSection(
     BuildContext context,
     AccountBalancesReport report,
   ) {
     final semantic = context.daywellColors;
-    final textTheme = Theme.of(context).textTheme;
+    final metrics = context.daywellMetrics;
     final hasAnyActive = report.liquidAccounts.isNotEmpty ||
         report.vaultAccounts.isNotEmpty ||
         report.creditCardAccounts.isNotEmpty;
 
-    return DaywellCard(
-      padding: const EdgeInsets.all(SharedDesignTokens.spacingMd),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Wrap(
-            spacing: SharedDesignTokens.spacingSm,
-            runSpacing: SharedDesignTokens.spacingXs,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              Text(
-                'Account Balances (ETB)',
-                style: textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              if (report.archivedCount > 0)
-                DaywellStatusBadge(
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        FinanceSectionBar(
+          title: 'Account Balances (ETB)',
+          trailing: report.archivedCount > 0
+              ? DaywellStatusBadge.finance(
                   label: '${report.archivedCount} Archived',
                   tone: DaywellStatusTone.info,
                   showIcon: false,
+                  compact: true,
+                )
+              : null,
+        ),
+        SizedBox(height: metrics.spacingSm),
+        if (!hasAnyActive && report.nonEtbReviewAccounts.isEmpty)
+          const DaywellEmptyState.finance(
+            icon: DaywellIcons.wallet,
+            message: 'No active ETB accounts configured.',
+            compact: true,
+            grouped: true,
+          )
+        else
+          DaywellGroupedSection(
+            cardPadding: EdgeInsets.symmetric(
+              horizontal: metrics.spacingCompact,
+              vertical: metrics.spacingSm,
+            ),
+            showSeparators: false,
+            children: [
+              if (!hasAnyActive)
+                Padding(
+                  padding: EdgeInsets.symmetric(vertical: metrics.spacingSm),
+                  child: Text(
+                    'No active ETB accounts configured.',
+                    style: DaywellTypography.footnote(
+                      color: semantic.labelSecondary,
+                    ),
+                  ),
                 ),
+              if (report.liquidAccounts.isNotEmpty) ...[
+                _reportRow(
+                  context,
+                  'Liquid Accounts',
+                  FinanceUiFormatters.formatEtbCents(report.liquidTotalCents),
+                  emphasize: true,
+                ),
+                for (var i = 0; i < report.liquidAccounts.length; i++)
+                  _reportRow(
+                    context,
+                    '  ${report.liquidAccounts[i].name} '
+                    '(${FinanceUiFormatters.accountSubTypeLabel(report.liquidAccounts[i].subType)})',
+                    FinanceUiFormatters.formatEtbCents(
+                      report.liquidAccounts[i].balanceCents,
+                    ),
+                    showDivider: i == report.liquidAccounts.length - 1 &&
+                        (report.vaultAccounts.isNotEmpty ||
+                            report.creditCardAccounts.isNotEmpty ||
+                            report.nonEtbReviewAccounts.isNotEmpty),
+                  ),
+              ],
+              if (report.vaultAccounts.isNotEmpty) ...[
+                _reportRow(
+                  context,
+                  'Savings Vaults',
+                  FinanceUiFormatters.formatEtbCents(report.vaultTotalCents),
+                  emphasize: true,
+                ),
+                for (var i = 0; i < report.vaultAccounts.length; i++)
+                  _reportRow(
+                    context,
+                    '  ${report.vaultAccounts[i].name}',
+                    FinanceUiFormatters.formatEtbCents(
+                      report.vaultAccounts[i].balanceCents,
+                    ),
+                    showDivider: i == report.vaultAccounts.length - 1 &&
+                        (report.creditCardAccounts.isNotEmpty ||
+                            report.nonEtbReviewAccounts.isNotEmpty),
+                  ),
+              ],
+              if (report.creditCardAccounts.isNotEmpty) ...[
+                _reportRow(
+                  context,
+                  'Credit Cards',
+                  'Owed ${FinanceUiFormatters.formatEtbCents(report.creditCardOwedTotalCents)}',
+                  emphasize: true,
+                ),
+                for (var i = 0; i < report.creditCardAccounts.length; i++)
+                  _reportRow(
+                    context,
+                    '  ${report.creditCardAccounts[i].name}',
+                    report.creditCardAccounts[i].prepaidCents > 0
+                        ? 'Prepaid +${FinanceUiFormatters.formatEtbCents(report.creditCardAccounts[i].prepaidCents)}'
+                        : 'Owed ${FinanceUiFormatters.formatEtbCents(report.creditCardAccounts[i].owedCents)}',
+                    valueColor: report.creditCardAccounts[i].owedCents > 0
+                        ? semantic.expense
+                        : semantic.income,
+                    showDivider: i == report.creditCardAccounts.length - 1 &&
+                        report.nonEtbReviewAccounts.isNotEmpty,
+                  ),
+              ],
+              if (report.nonEtbReviewAccounts.isNotEmpty) ...[
+                Padding(
+                  padding: EdgeInsets.only(
+                    top: metrics.spacingSm,
+                    bottom: metrics.spacingXs,
+                  ),
+                  child: Row(
+                    children: [
+                      DaywellStatusBadge.finance(
+                        label: 'Legacy · Read-Only',
+                        tone: DaywellStatusTone.warning,
+                        icon: DaywellIcons.warning,
+                        compact: true,
+                      ),
+                    ],
+                  ),
+                ),
+                Padding(
+                  padding: EdgeInsets.only(bottom: metrics.spacingXs),
+                  child: Text(
+                    'Legacy Non-ETB Accounts (Preserved Read-Only)',
+                    style: DaywellTypography.caption1(
+                      color: semantic.warning,
+                    ).copyWith(fontWeight: FontWeight.w600),
+                  ),
+                ),
+                for (final acc in report.nonEtbReviewAccounts)
+                  _reportRow(
+                    context,
+                    '${acc.name} (${acc.currencyCode})',
+                    FinanceUiFormatters.formatCurrencyCents(
+                      acc.balanceCents,
+                      currencyCode: acc.currencyCode,
+                    ),
+                    valueColor: semantic.labelSecondary,
+                  ),
+              ],
             ],
           ),
-          const SizedBox(height: SharedDesignTokens.spacingCompact),
-          if (!hasAnyActive)
-            Text(
-              'No active ETB accounts configured.',
-              style: textTheme.bodySmall?.copyWith(
-                color: semantic.textSecondary,
-              ),
-            )
-          else ...[
-            if (report.liquidAccounts.isNotEmpty) ...[
-              _reportRow(
-                context,
-                'Liquid Accounts',
-                FinanceUiFormatters.formatEtbCents(report.liquidTotalCents),
-              ),
-              for (final acc in report.liquidAccounts)
-                _reportRow(
-                  context,
-                  '  ${acc.name} (${FinanceUiFormatters.accountSubTypeLabel(acc.subType)})',
-                  FinanceUiFormatters.formatEtbCents(acc.balanceCents),
-                ),
-            ],
-            if (report.vaultAccounts.isNotEmpty) ...[
-              const Divider(),
-              _reportRow(
-                context,
-                'Savings Vaults',
-                FinanceUiFormatters.formatEtbCents(report.vaultTotalCents),
-              ),
-              for (final acc in report.vaultAccounts)
-                _reportRow(
-                  context,
-                  '  ${acc.name}',
-                  FinanceUiFormatters.formatEtbCents(acc.balanceCents),
-                ),
-            ],
-            if (report.creditCardAccounts.isNotEmpty) ...[
-              const Divider(),
-              _reportRow(
-                context,
-                'Credit Cards',
-                'Owed ${FinanceUiFormatters.formatEtbCents(report.creditCardOwedTotalCents)}',
-              ),
-              for (final acc in report.creditCardAccounts)
-                _reportRow(
-                  context,
-                  '  ${acc.name}',
-                  acc.prepaidCents > 0
-                      ? 'Prepaid +${FinanceUiFormatters.formatEtbCents(acc.prepaidCents)}'
-                      : 'Owed ${FinanceUiFormatters.formatEtbCents(acc.owedCents)}',
-                  valueColor:
-                      acc.owedCents > 0 ? semantic.expense : semantic.income,
-                ),
-            ],
-          ],
-          if (report.nonEtbReviewAccounts.isNotEmpty) ...[
-            const Divider(),
-            Text(
-              'Legacy Non-ETB Accounts (Preserved Read-Only)',
-              style: textTheme.labelMedium?.copyWith(
-                color: semantic.warning,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            const SizedBox(height: SharedDesignTokens.spacingXs),
-            for (final acc in report.nonEtbReviewAccounts)
-              _reportRow(
-                context,
-                '${acc.name} (${acc.currencyCode})',
-                FinanceUiFormatters.formatCurrencyCents(
-                  acc.balanceCents,
-                  currencyCode: acc.currencyCode,
-                ),
-                valueColor: semantic.textSecondary,
-              ),
-          ],
-        ],
-      ),
+      ],
     );
   }
 
-  Widget _buildSavingsVaultsCard(
+  Widget _buildSavingsVaultsSection(
     BuildContext context,
     SavingsVaultsReport report,
   ) {
     final semantic = context.daywellColors;
-    final textTheme = Theme.of(context).textTheme;
-    return DaywellCard(
-      borderColor: semantic.divider,
-      padding: const EdgeInsets.all(SharedDesignTokens.spacingMd),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+    final metrics = context.daywellMetrics;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        FinanceSectionBar(
+          title: 'Savings Vaults & Goals',
+          trailing: FinanceAmountText(
+            text: 'Vaults: '
+                '${FinanceUiFormatters.formatEtbCents(report.totalVaultBalanceCents)}',
+          ),
+        ),
+        SizedBox(height: metrics.spacingSm),
+        if (report.goals.isEmpty)
+          const DaywellEmptyState.finance(
+            icon: DaywellIcons.savings,
+            message: 'No savings goals configured yet.',
+            compact: true,
+            grouped: true,
+          )
+        else
+          DaywellGroupedSection(
             children: [
-              Expanded(
-                child: Text(
-                  'Savings Vaults & Goals',
-                  style: textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.bold,
+              for (final goal in report.goals)
+                Padding(
+                  padding: EdgeInsets.all(metrics.spacingCompact),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Wrap(
+                        spacing: metrics.spacingXs,
+                        runSpacing: metrics.spacingXs,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(
+                            goal.title,
+                            style: DaywellTypography.subhead(
+                              color: semantic.labelPrimary,
+                            ).copyWith(fontWeight: FontWeight.w600),
+                          ),
+                          DaywellStatusBadge.finance(
+                            label: goal.isExcludedNonEtbVault
+                                ? 'Legacy · Excluded'
+                                : goal.status.name,
+                            tone: goal.isExcludedNonEtbVault
+                                ? DaywellStatusTone.warning
+                                : (goal.status == SavingsGoalStatus.completed
+                                    ? DaywellStatusTone.success
+                                    : DaywellStatusTone.info),
+                            showIcon: false,
+                            compact: true,
+                          ),
+                        ],
+                      ),
+                      SizedBox(height: metrics.spacingXs),
+                      DaywellProgressBar.finance(
+                        value: (goal.percentComplete / 100.0).clamp(0.0, 1.0),
+                        label: goal.isVaultLinked
+                            ? 'Vault: ${goal.linkedAccountName ?? 'Unknown'}'
+                            : 'Virtual Earmark',
+                        valueText:
+                            '${FinanceUiFormatters.formatEtbCents(goal.allocatedCents)} / '
+                            '${FinanceUiFormatters.formatEtbCents(goal.targetCents)} '
+                            '(${goal.percentComplete}%)',
+                      ),
+                    ],
                   ),
                 ),
-              ),
-              Text(
-                'Vaults: ${FinanceUiFormatters.formatEtbCents(report.totalVaultBalanceCents)}',
-                style: _tabularStyle(
-                  textTheme.labelMedium?.copyWith(fontWeight: FontWeight.bold),
-                ),
-              ),
             ],
           ),
-          const SizedBox(height: SharedDesignTokens.spacingCompact),
-          if (report.goals.isEmpty)
-            Text(
-              'No savings goals configured yet.',
-              style: textTheme.bodySmall?.copyWith(
-                color: semantic.textSecondary,
-              ),
-            )
-          else
-            for (final goal in report.goals) ...[
-              Padding(
-                padding: const EdgeInsets.only(
-                  bottom: SharedDesignTokens.spacingCompact,
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Wrap(
-                      spacing: SharedDesignTokens.spacingXs,
-                      runSpacing: SharedDesignTokens.spacingXs,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        Text(
-                          goal.title,
-                          style: textTheme.bodyMedium?.copyWith(
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        DaywellStatusBadge(
-                          label: goal.isExcludedNonEtbVault
-                              ? 'Legacy · Excluded'
-                              : goal.status.name,
-                          tone: goal.isExcludedNonEtbVault
-                              ? DaywellStatusTone.warning
-                              : (goal.status == SavingsGoalStatus.completed
-                                  ? DaywellStatusTone.success
-                                  : DaywellStatusTone.info),
-                          showIcon: false,
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: SharedDesignTokens.spacingXs),
-                    DaywellProgressBar(
-                      value: (goal.percentComplete / 100.0).clamp(0.0, 1.0),
-                      label: goal.isVaultLinked
-                          ? 'Vault: ${goal.linkedAccountName ?? 'Unknown'}'
-                          : 'Virtual Earmark',
-                      valueText:
-                          '${FinanceUiFormatters.formatEtbCents(goal.allocatedCents)} / ${FinanceUiFormatters.formatEtbCents(goal.targetCents)} (${goal.percentComplete}%)',
-                    ),
-                  ],
-                ),
-              ),
-            ],
-        ],
-      ),
+      ],
     );
   }
 
-  Widget _buildMonthlyBudgetCard(
+  Widget _buildMonthlyBudgetSection(
     BuildContext context,
     MonthlyBudgetProgressReport report,
   ) {
-    final semantic = context.daywellColors;
-    final textTheme = Theme.of(context).textTheme;
-    return DaywellCard(
-      borderColor: semantic.divider,
-      padding: const EdgeInsets.all(SharedDesignTokens.spacingMd),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+    final metrics = context.daywellMetrics;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        FinanceSectionBar(
+          title: 'Monthly Budget Progress (${report.monthIso})',
+          trailing: report.items.isNotEmpty
+              ? FinanceAmountText(
+                  text:
+                      '${FinanceUiFormatters.formatEtbCents(report.totalSpentCents)} / '
+                      '${FinanceUiFormatters.formatEtbCents(report.totalLimitCents)}',
+                )
+              : null,
+        ),
+        SizedBox(height: metrics.spacingSm),
+        if (report.items.isEmpty)
+          DaywellEmptyState.finance(
+            icon: DaywellIcons.pieChart,
+            message: 'No monthly budgets set for ${report.monthIso}.',
+            compact: true,
+            grouped: true,
+          )
+        else
+          DaywellGroupedSection(
             children: [
-              Expanded(
-                child: Text(
-                  'Monthly Budget Progress (${report.monthIso})',
-                  style: textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ),
-              if (report.items.isNotEmpty)
-                Text(
-                  '${FinanceUiFormatters.formatEtbCents(report.totalSpentCents)} / ${FinanceUiFormatters.formatEtbCents(report.totalLimitCents)}',
-                  style: _tabularStyle(
-                    textTheme.labelMedium?.copyWith(
-                      fontWeight: FontWeight.bold,
-                    ),
+              for (final item in report.items)
+                Padding(
+                  padding: EdgeInsets.all(metrics.spacingCompact),
+                  child: DaywellProgressBar.finance(
+                    value: item.limitCents > 0
+                        ? (item.spentCents / item.limitCents).clamp(0.0, 1.0)
+                        : 0.0,
+                    tone: item.isOverBudget
+                        ? DaywellStatusTone.error
+                        : DaywellStatusTone.success,
+                    label: item.categoryName,
+                    valueText:
+                        '${FinanceUiFormatters.formatEtbCents(item.spentCents)} / '
+                        '${FinanceUiFormatters.formatEtbCents(item.limitCents)} '
+                        '(${item.percentUsed}%)',
                   ),
                 ),
             ],
           ),
-          const SizedBox(height: SharedDesignTokens.spacingCompact),
-          if (report.items.isEmpty)
-            Text(
-              'No monthly budgets set for ${report.monthIso}.',
-              style: textTheme.bodySmall?.copyWith(
-                color: semantic.textSecondary,
-              ),
-            )
-          else
-            for (final item in report.items)
-              Padding(
-                padding: const EdgeInsets.only(
-                  bottom: SharedDesignTokens.spacingCompact,
-                ),
-                child: DaywellProgressBar(
-                  value: item.limitCents > 0
-                      ? (item.spentCents / item.limitCents).clamp(0.0, 1.0)
-                      : 0.0,
-                  tone: item.isOverBudget
-                      ? DaywellStatusTone.error
-                      : DaywellStatusTone.success,
-                  label: item.categoryName,
-                  valueText:
-                      '${FinanceUiFormatters.formatEtbCents(item.spentCents)} / ${FinanceUiFormatters.formatEtbCents(item.limitCents)} (${item.percentUsed}%)',
-                ),
-              ),
-        ],
-      ),
+      ],
     );
   }
 
-  Widget _buildCategorySpendCard(
+  Widget _buildCategorySpendSection(
     BuildContext context,
     CanonicalCategorySpendReport report,
   ) {
-    final semantic = context.daywellColors;
-    final textTheme = Theme.of(context).textTheme;
-    return DaywellCard(
-      borderColor: semantic.divider,
-      padding: const EdgeInsets.all(SharedDesignTokens.spacingMd),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Expanded(
-                child: Row(
-                  children: [
-                    Flexible(
-                      child: Text(
-                        'Category Expense Breakdown',
-                        style: textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ),
-                    const FinanceInfoButton(
-                      title: 'Category Rollup',
-                      message:
-                          'Subcategory spending rolls up into parent categories automatically without double counting.',
-                    ),
-                  ],
-                ),
-              ),
-              Text(
+    final metrics = context.daywellMetrics;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        FinanceSectionBar(
+          title: 'Category Expense Breakdown',
+          infoTitle: 'Category Rollup',
+          infoMessage:
+              'Subcategory spending rolls up into parent categories automatically without double counting.',
+          trailing: FinanceAmountText(
+            text:
                 'Total ${FinanceUiFormatters.formatEtbCents(report.totalExpenseCents)}',
-                style: _tabularStyle(
-                  textTheme.labelMedium?.copyWith(fontWeight: FontWeight.bold),
-                ),
-              ),
+          ),
+        ),
+        SizedBox(height: metrics.spacingSm),
+        if (report.rows.isEmpty)
+          const DaywellEmptyState.finance(
+            icon: DaywellIcons.category,
+            message: 'No categorized expenses in this reporting window.',
+            compact: true,
+            grouped: true,
+          )
+        else
+          DaywellGroupedSection(
+            cardPadding: EdgeInsets.all(metrics.spacingCompact),
+            showSeparators: false,
+            children: [
+              for (var i = 0; i < report.rows.length; i++) ...[
+                if (i > 0) SizedBox(height: metrics.spacingSm),
+                _buildCategoryHierarchyRow(context, report.rows[i], depth: 0),
+              ],
             ],
           ),
-          const SizedBox(height: SharedDesignTokens.spacingCompact),
-          if (report.rows.isEmpty)
-            Text(
-              'No categorized expenses in this reporting window.',
-              style: textTheme.bodySmall?.copyWith(
-                color: semantic.textSecondary,
-              ),
-            )
-          else
-            for (final row in report.rows)
-              _buildCategoryHierarchyRow(context, row, depth: 0),
-        ],
-      ),
+      ],
     );
   }
 
@@ -994,29 +1055,33 @@ class _FinanceReportsTabState extends State<FinanceReportsTab> {
     required int depth,
   }) {
     final semantic = context.daywellColors;
+    final metrics = context.daywellMetrics;
+    final hairline = context.daywellHairline;
     final labelSuffix = row.children.isNotEmpty
         ? ' (incl. ${row.children.length} sub)'
         : (row.isArchived ? ' (Archived)' : '');
+
     return Padding(
       padding: EdgeInsets.only(
-        left: depth * SharedDesignTokens.spacingMd,
-        bottom: SharedDesignTokens.spacingCompact,
+        left: depth * metrics.spacingMd,
+        bottom: metrics.spacingXs,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          DaywellProgressBar(
+          DaywellProgressBar.finance(
             value: row.exactShareRatio.clamp(0.0, 1.0),
             label: '${row.categoryName}$labelSuffix',
             valueText:
-                '${FinanceUiFormatters.formatEtbCents(row.rollupCents)} (${row.sharePercent}%)',
+                '${FinanceUiFormatters.formatEtbCents(row.rollupCents)} '
+                '(${row.sharePercent}%)',
           ),
           if (row.children.isNotEmpty) ...[
-            const SizedBox(height: SharedDesignTokens.spacingXs),
-            Container(
+            SizedBox(height: metrics.spacingXs),
+            DecoratedBox(
               decoration: BoxDecoration(
                 border: Border(
-                  left: BorderSide(color: semantic.border, width: 1),
+                  left: BorderSide(color: semantic.separator, width: hairline),
                 ),
               ),
               child: Column(
@@ -1037,432 +1102,497 @@ class _FinanceReportsTabState extends State<FinanceReportsTab> {
     );
   }
 
-  Widget _buildAuditCard(BuildContext context, FinanceModuleState state) {
+  Widget _buildAuditSection(BuildContext context, FinanceModuleState state) {
     final semantic = context.daywellColors;
-    final textTheme = Theme.of(context).textTheme;
+    final metrics = context.daywellMetrics;
     final audit = state.debtControlAudit;
     final report = state.migrationReport;
 
-    return DaywellCard(
-      borderColor: semantic.divider,
-      padding: const EdgeInsets.all(SharedDesignTokens.spacingMd),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Wrap(
-            spacing: SharedDesignTokens.spacingSm,
-            runSpacing: SharedDesignTokens.spacingXs,
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              Text(
-                'Ledger Integrity & v7 Audit',
-                style: textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              DaywellButton(
-                label: 'Refresh Audit',
-                leadingIcon: Icons.verified_outlined,
-                variant: DaywellButtonVariant.text,
-                size: DaywellButtonSize.compact,
-                onPressed: widget.controller.refreshAuditDiagnostics,
-              ),
-            ],
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        FinanceSectionBar(
+          title: 'Ledger Integrity & v7 Audit',
+          trailing: DaywellButton.finance(
+            label: 'Refresh Audit',
+            leadingIcon: DaywellIcons.verified,
+            variant: DaywellFinanceButtonVariant.plain,
+            size: DaywellFinanceButtonSize.small,
+            onPressed: widget.controller.refreshAuditDiagnostics,
           ),
-          const SizedBox(height: SharedDesignTokens.spacingXs),
-          if (audit != null) ...[
-            _reportRow(
-              context,
-              'Debt Control Reconciliation',
-              audit.isTierABalanced ? 'Balanced' : 'Mismatch Detected',
-              valueColor:
-                  audit.isTierABalanced ? semantic.income : semantic.error,
-            ),
-            if (!audit.isTierABalanced)
-              for (final detail in audit.mismatchDetails)
-                Padding(
-                  padding: const EdgeInsets.only(top: 2),
-                  child: Text(
-                    '• $detail',
-                    style: textTheme.bodySmall?.copyWith(color: semantic.error),
-                  ),
-                ),
-          ],
-          if (report != null) ...[
-            const Divider(),
-            _reportRow(
-              context,
-              'Migration Baseline',
-              'v${report.fromVersion} -> v${report.toVersion}',
-            ),
-            _reportRow(
-              context,
-              'Accounts Audited / Opening Entries',
-              '${report.accountsAudited} / ${report.entriesCreated}',
-            ),
-            if (report.legacyPaidFlaggedCount > 0)
+        ),
+        SizedBox(height: metrics.spacingSm),
+        DaywellGroupedSection(
+          cardPadding: EdgeInsets.symmetric(
+            horizontal: metrics.spacingCompact,
+            vertical: metrics.spacingSm,
+          ),
+          showSeparators: false,
+          children: [
+            if (audit != null) ...[
               _reportRow(
                 context,
-                'Legacy Unverified Paid Flagged',
-                '${report.legacyPaidFlaggedCount}',
+                'Debt Control Reconciliation',
+                audit.isTierABalanced ? 'Balanced' : 'Mismatch Detected',
+                valueColor:
+                    audit.isTierABalanced ? semantic.income : semantic.error,
+                showDivider: report != null ||
+                    state.unverifiedLegacyPaidCount > 0 ||
+                    !audit.isTierABalanced,
+              ),
+              if (!audit.isTierABalanced)
+                for (final detail in audit.mismatchDetails)
+                  Padding(
+                    padding: EdgeInsets.only(top: metrics.spacingXxs),
+                    child: Text(
+                      '• $detail',
+                      style: DaywellTypography.footnote(color: semantic.error),
+                    ),
+                  ),
+            ],
+            if (report != null) ...[
+              _reportRow(
+                context,
+                'Migration Baseline',
+                'v${report.fromVersion} -> v${report.toVersion}',
+                showDivider: true,
+              ),
+              _reportRow(
+                context,
+                'Accounts Audited / Opening Entries',
+                '${report.accountsAudited} / ${report.entriesCreated}',
+                showDivider: report.legacyPaidFlaggedCount > 0 ||
+                    report.summary.isNotEmpty ||
+                    report.errors.isNotEmpty ||
+                    report.warnings.isNotEmpty,
+              ),
+              if (report.legacyPaidFlaggedCount > 0)
+                _reportRow(
+                  context,
+                  'Legacy Unverified Paid Flagged',
+                  '${report.legacyPaidFlaggedCount}',
+                  valueColor: semantic.warning,
+                ),
+              Padding(
+                padding: EdgeInsets.symmetric(vertical: metrics.spacingXs),
+                child: Text(
+                  report.summary,
+                  style: DaywellTypography.footnote(
+                    color: semantic.labelSecondary,
+                  ),
+                ),
+              ),
+              for (final err in report.errors)
+                Padding(
+                  padding: EdgeInsets.only(top: metrics.spacingXs),
+                  child: Text(
+                    'Error: $err',
+                    style: DaywellTypography.footnote(color: semantic.error),
+                  ),
+                ),
+              for (final warn in report.warnings)
+                Padding(
+                  padding: EdgeInsets.only(top: metrics.spacingXs),
+                  child: Text(
+                    'Notice: $warn',
+                    style: DaywellTypography.footnote(color: semantic.warning),
+                  ),
+                ),
+            ] else
+              Padding(
+                padding: EdgeInsets.symmetric(vertical: metrics.spacingXs),
+                child: Text(
+                  'No v7 migration warnings recorded on this database.',
+                  style: DaywellTypography.footnote(
+                    color: semantic.labelSecondary,
+                  ),
+                ),
+              ),
+            if (state.unverifiedLegacyPaidCount > 0) ...[
+              _reportRow(
+                context,
+                'Unverified Legacy Paid Commitments',
+                '${state.unverifiedLegacyPaidCount}',
                 valueColor: semantic.warning,
               ),
-            Text(
-              report.summary,
-              style: textTheme.bodySmall?.copyWith(
-                color: semantic.textSecondary,
-              ),
-            ),
-            for (final err in report.errors)
-              Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: Text(
-                  'Error: $err',
-                  style: textTheme.bodySmall?.copyWith(color: semantic.error),
-                ),
-              ),
-            for (final warn in report.warnings)
-              Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: Text(
-                  'Notice: $warn',
-                  style: textTheme.bodySmall?.copyWith(color: semantic.warning),
-                ),
-              ),
-          ] else
-            Text(
-              'No v7 migration warnings recorded on this database.',
-              style: textTheme.bodySmall?.copyWith(
-                color: semantic.textSecondary,
-              ),
-            ),
-          if (state.unverifiedLegacyPaidCount > 0) ...[
-            const Divider(),
-            _reportRow(
-              context,
-              'Unverified Legacy Paid Commitments',
-              '${state.unverifiedLegacyPaidCount}',
-              valueColor: semantic.warning,
-            ),
+            ],
           ],
-        ],
-      ),
+        ),
+      ],
     );
   }
 
-  Widget _buildExportAndPortabilityCard(
+  Widget _buildExportAndPortabilitySection(
     BuildContext context,
     FinanceModuleState state,
     String todayIso,
   ) {
     final semantic = context.daywellColors;
-    final textTheme = Theme.of(context).textTheme;
-    return DaywellCard(
-      borderColor: semantic.divider,
-      padding: const EdgeInsets.all(SharedDesignTokens.spacingMd),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  'Reports Export & Finance-Only Portability Hub',
-                  style: textTheme.titleMedium
-                      ?.copyWith(fontWeight: FontWeight.bold),
-                ),
-              ),
-              const FinanceInfoButton(
-                title: 'Finance-Only Portability',
-                message:
-                    'Finance-only JSON export and restore operate strictly on Finance records and preserve Tasks, Notes, Projects, Calendar events, Reminders, and Inbox items untouched. Full cross-module device backups live in Settings.',
-              ),
-            ],
-          ),
-          const SizedBox(height: SharedDesignTokens.spacingCompact),
-          Text(
-            'Finance-Only Portability (JSON)',
-            style: textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold),
-          ),
-          const SizedBox(height: SharedDesignTokens.spacingSm),
-          Wrap(
-            spacing: SharedDesignTokens.spacingSm,
-            runSpacing: SharedDesignTokens.spacingSm,
-            children: [
-              DaywellButton(
-                label: 'Export Finance-Only JSON',
-                leadingIcon: Icons.download_outlined,
-                variant: DaywellButtonVariant.primary,
-                size: DaywellButtonSize.compact,
-                onPressed: () async {
-                  try {
-                    final json =
-                        await widget.controller.exportFinanceOnlyJson();
-                    if (!context.mounted) return;
-                    await _showExportPreviewDialog(
-                      context,
-                      filename: 'daywell_finance_only_$todayIso.json',
-                      payload: json,
-                    );
-                  } catch (e) {
-                    if (!mounted) return;
-                    setState(() {
-                      _portabilityStatusMessage = e.toString();
-                      _portabilityStatusIsError = true;
-                    });
-                  }
-                },
-              ),
-              DaywellButton(
-                label: 'Restore Finance-Only JSON',
-                leadingIcon: Icons.upload_outlined,
-                variant: DaywellButtonVariant.outlined,
-                size: DaywellButtonSize.compact,
-                onPressed: () => _openFinanceOnlyImportDialog(context),
-              ),
-            ],
-          ),
-          if (_portabilityStatusMessage != null) ...[
-            const SizedBox(height: SharedDesignTokens.spacingSm),
-            DaywellStatusBanner(
-              message: _portabilityStatusMessage!,
-              tone: _portabilityStatusIsError
-                  ? DaywellStatusTone.error
-                  : DaywellStatusTone.success,
-              onDismiss: () {
-                setState(() => _portabilityStatusMessage = null);
-              },
-            ),
-          ],
-          Divider(color: semantic.divider),
-          Text(
-            'Analytical SQLite Script (13 Tables)',
-            style: textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold),
-          ),
-          const SizedBox(height: SharedDesignTokens.spacingSm),
-          _exportButton(
-            context,
-            label: 'Analytical SQLite (.sql)',
-            filename: 'daywell_finance_export_$todayIso.sql',
-            builder: () => FinanceExportService.exportSqliteAnalyticalScript(
-              accounts: state.accounts,
-              categories: state.categories,
-              parties: state.parties,
-              entries: state.journalEntries,
-              postings: state.postings,
-              debts: state.debts,
-              allocations: state.settlementAllocations,
-              budgets: state.budgets,
-              recurringRules: state.recurringRules,
-              commitments: state.commitments,
-              commitmentSettlements: state.commitmentSettlements,
-              savingsGoals: state.savingsGoals,
-              transactions: state.transactions,
-            ),
-          ),
-          const SizedBox(height: SharedDesignTokens.spacingCompact),
-          FinanceCollapsibleCard(
-            title: 'Individual Finance CSV Tables (13 UTF-8 BOM)',
-            subtitle: 'Export individual Finance tables as CSV',
-            isExpanded: _showCsvExports,
-            onToggle: () => setState(() => _showCsvExports = !_showCsvExports),
-            child: Wrap(
-              spacing: SharedDesignTokens.spacingSm,
-              runSpacing: SharedDesignTokens.spacingSm,
+    final metrics = context.daywellMetrics;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const FinanceSectionBar(
+          title: 'Reports Export & Finance-Only Portability Hub',
+          infoTitle: 'Finance-Only Portability',
+          infoMessage:
+              'Finance-only JSON export and restore operate strictly on Finance records and preserve Tasks, Notes, Projects, Calendar events, Reminders, and Inbox items untouched. Full cross-module device backups live in Settings.',
+        ),
+        SizedBox(height: metrics.spacingSm),
+        DaywellGroupedSection(
+          cardPadding: EdgeInsets.all(metrics.spacingCompact),
+          showSeparators: true,
+          children: [
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _exportButton(
-                  context,
-                  label: 'Accounts CSV',
-                  filename: 'daywell_accounts_$todayIso.csv',
-                  builder: () => FinanceExportService.exportAccountsCsv(
-                    state.accounts,
-                    state.postings,
-                    entries: state.journalEntries,
+                Text(
+                  'Finance-Only Portability (JSON)',
+                  style: DaywellTypography.subhead(
+                    color: semantic.labelPrimary,
+                  ).copyWith(fontWeight: FontWeight.w600),
+                ),
+                SizedBox(height: metrics.spacingSm),
+                Wrap(
+                  spacing: metrics.spacingSm,
+                  runSpacing: metrics.spacingSm,
+                  children: [
+                    DaywellButton.finance(
+                      label: 'Export Finance-Only JSON',
+                      leadingIcon: DaywellIcons.download,
+                      variant: DaywellFinanceButtonVariant.filled,
+                      size: DaywellFinanceButtonSize.small,
+                      onPressed: () async {
+                        try {
+                          final json =
+                              await widget.controller.exportFinanceOnlyJson();
+                          if (!context.mounted) return;
+                          await _showExportPreviewSheet(
+                            context,
+                            filename: 'daywell_finance_only_$todayIso.json',
+                            payload: json,
+                          );
+                        } catch (e) {
+                          if (!mounted) return;
+                          setState(() {
+                            _portabilityStatusMessage = e.toString();
+                            _portabilityStatusIsError = true;
+                          });
+                        }
+                      },
+                    ),
+                    DaywellButton.finance(
+                      label: 'Restore Finance-Only JSON',
+                      leadingIcon: DaywellIcons.upload,
+                      variant: DaywellFinanceButtonVariant.tinted,
+                      size: DaywellFinanceButtonSize.small,
+                      onPressed: () => _openFinanceOnlyImportSheet(context),
+                    ),
+                  ],
+                ),
+                if (_portabilityStatusMessage != null) ...[
+                  SizedBox(height: metrics.spacingSm),
+                  DaywellStatusBanner.finance(
+                    message: _portabilityStatusMessage!,
+                    tone: _portabilityStatusIsError
+                        ? DaywellStatusTone.error
+                        : DaywellStatusTone.success,
+                    liveRegion: true,
+                    onDismiss: () {
+                      setState(() => _portabilityStatusMessage = null);
+                    },
                   ),
-                ),
-                _exportButton(
-                  context,
-                  label: 'Categories CSV',
-                  filename: 'daywell_categories_$todayIso.csv',
-                  builder: () => FinanceExportService.exportCategoriesCsv(
-                    state.categories,
-                  ),
-                ),
-                _exportButton(
-                  context,
-                  label: 'Parties CSV',
-                  filename: 'daywell_parties_$todayIso.csv',
-                  builder: () =>
-                      FinanceExportService.exportPartiesCsv(state.parties),
-                ),
-                _exportButton(
-                  context,
-                  label: 'Journal Entries CSV',
-                  filename: 'daywell_journal_entries_$todayIso.csv',
-                  builder: () => FinanceExportService.exportJournalEntriesCsv(
-                    state.journalEntries,
-                    postings: state.postings,
-                    accounts: state.accounts,
-                    debts: state.debts,
-                    allocations: state.settlementAllocations,
-                  ),
-                ),
-                _exportButton(
-                  context,
-                  label: 'Postings CSV',
-                  filename: 'daywell_postings_$todayIso.csv',
-                  builder: () =>
-                      FinanceExportService.exportPostingsCsv(state.postings),
-                ),
-                _exportButton(
-                  context,
-                  label: 'Debts CSV',
-                  filename: 'daywell_debts_$todayIso.csv',
-                  builder: () => FinanceExportService.exportDebtsCsv(
-                    state.debts,
-                    entries: state.journalEntries,
-                    postings: state.postings,
-                    accounts: state.accounts,
-                    allocations: state.settlementAllocations,
-                  ),
-                ),
-                _exportButton(
-                  context,
-                  label: 'Settlement Allocations CSV',
-                  filename: 'daywell_settlement_allocations_$todayIso.csv',
-                  builder: () =>
-                      FinanceExportService.exportSettlementAllocationsCsv(
-                    state.settlementAllocations,
-                  ),
-                ),
-                _exportButton(
-                  context,
-                  label: 'Commitments CSV',
-                  filename: 'daywell_commitments_$todayIso.csv',
-                  builder: () => FinanceExportService.exportCommitmentsCsv(
-                    state.commitments,
-                    accounts: state.accounts,
-                    debts: state.debts,
-                    entries: state.journalEntries,
-                    postings: state.postings,
-                    allocations: state.settlementAllocations,
-                    recurringRules: state.recurringRules,
-                    settlements: state.commitmentSettlements,
-                  ),
-                ),
-                _exportButton(
-                  context,
-                  label: 'Commitment Settlements CSV',
-                  filename: 'daywell_commitment_settlements_$todayIso.csv',
-                  builder: () =>
-                      FinanceExportService.exportCommitmentSettlementsCsv(
-                    state.commitmentSettlements,
-                  ),
-                ),
-                _exportButton(
-                  context,
-                  label: 'Savings Goals CSV',
-                  filename: 'daywell_savings_goals_$todayIso.csv',
-                  builder: () => FinanceExportService.exportSavingsGoalsCsv(
-                    state.savingsGoals,
-                  ),
-                ),
-                _exportButton(
-                  context,
-                  label: 'Budgets CSV',
-                  filename: 'daywell_budgets_$todayIso.csv',
-                  builder: () =>
-                      FinanceExportService.exportBudgetsCsv(state.budgets),
-                ),
-                _exportButton(
-                  context,
-                  label: 'Recurring Rules CSV',
-                  filename: 'daywell_recurring_rules_$todayIso.csv',
-                  builder: () => FinanceExportService.exportRecurringRulesCsv(
-                    state.recurringRules,
-                  ),
-                ),
-                _exportButton(
-                  context,
-                  label: 'Transactions CSV',
-                  filename: 'daywell_transactions_$todayIso.csv',
-                  builder: () => FinanceExportService.exportTransactionsCsv(
-                    state.transactions,
-                    entries: state.journalEntries,
-                  ),
-                ),
+                ],
               ],
             ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Future<void> _openFinanceOnlyImportDialog(BuildContext context) async {
-    final textCtrl = TextEditingController();
-    Widget buildDialog(BuildContext dialogCtx) {
-      return AlertDialog(
-        scrollable: true,
-        title: const Text('Restore Finance-Only JSON'),
-        content: SizedBox(
-          width: 480,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Paste a Finance-only JSON snapshot (financeOnly: true). Only Finance tables will be replaced; Tasks, Notes, Projects, Calendar, Reminders, and Inbox stay untouched. Full backups must be restored from Settings.',
-                style: Theme.of(dialogCtx).textTheme.bodySmall,
+            Padding(
+              padding: EdgeInsets.only(top: metrics.spacingCompact),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Analytical SQLite Script (13 Tables)',
+                    style: DaywellTypography.subhead(
+                      color: semantic.labelPrimary,
+                    ).copyWith(fontWeight: FontWeight.w600),
+                  ),
+                  SizedBox(height: metrics.spacingSm),
+                  _exportButton(
+                    context,
+                    label: 'Analytical SQLite (.sql)',
+                    filename: 'daywell_finance_export_$todayIso.sql',
+                    builder: () =>
+                        FinanceExportService.exportSqliteAnalyticalScript(
+                      accounts: state.accounts,
+                      categories: state.categories,
+                      parties: state.parties,
+                      entries: state.journalEntries,
+                      postings: state.postings,
+                      debts: state.debts,
+                      allocations: state.settlementAllocations,
+                      budgets: state.budgets,
+                      recurringRules: state.recurringRules,
+                      commitments: state.commitments,
+                      commitmentSettlements: state.commitmentSettlements,
+                      savingsGoals: state.savingsGoals,
+                      transactions: state.transactions,
+                    ),
+                  ),
+                ],
               ),
-              const SizedBox(height: SharedDesignTokens.spacingSm),
-              TextField(
-                controller: textCtrl,
-                maxLines: 6,
-                decoration: const InputDecoration(
-                  hintText: '{"financeOnly": true, ...}',
-                  border: OutlineInputBorder(),
+            ),
+          ],
+        ),
+        SizedBox(height: metrics.spacingCompact),
+        FinanceCollapsibleCard(
+          title: 'Individual Finance CSV Tables (13 UTF-8 BOM)',
+          subtitle: 'Export individual Finance tables as CSV',
+          leadingIcon: DaywellIcons.download,
+          isExpanded: _showCsvExports,
+          onToggle: () => setState(() => _showCsvExports = !_showCsvExports),
+          child: Wrap(
+            spacing: metrics.spacingSm,
+            runSpacing: metrics.spacingSm,
+            children: [
+              _exportButton(
+                context,
+                label: 'Accounts CSV',
+                filename: 'daywell_accounts_$todayIso.csv',
+                builder: () => FinanceExportService.exportAccountsCsv(
+                  state.accounts,
+                  state.postings,
+                  entries: state.journalEntries,
                 ),
               ),
-              const SizedBox(height: SharedDesignTokens.spacingXs),
-              DaywellButton(
-                label: 'Paste from Clipboard',
-                leadingIcon: Icons.content_paste_outlined,
-                variant: DaywellButtonVariant.text,
-                size: DaywellButtonSize.compact,
-                onPressed: () async {
-                  final clip = await Clipboard.getData(Clipboard.kTextPlain);
-                  if (clip?.text != null) {
-                    textCtrl.text = clip!.text!;
-                  }
-                },
+              _exportButton(
+                context,
+                label: 'Categories CSV',
+                filename: 'daywell_categories_$todayIso.csv',
+                builder: () => FinanceExportService.exportCategoriesCsv(
+                  state.categories,
+                ),
+              ),
+              _exportButton(
+                context,
+                label: 'Parties CSV',
+                filename: 'daywell_parties_$todayIso.csv',
+                builder: () =>
+                    FinanceExportService.exportPartiesCsv(state.parties),
+              ),
+              _exportButton(
+                context,
+                label: 'Journal Entries CSV',
+                filename: 'daywell_journal_entries_$todayIso.csv',
+                builder: () => FinanceExportService.exportJournalEntriesCsv(
+                  state.journalEntries,
+                  postings: state.postings,
+                  accounts: state.accounts,
+                  debts: state.debts,
+                  allocations: state.settlementAllocations,
+                ),
+              ),
+              _exportButton(
+                context,
+                label: 'Postings CSV',
+                filename: 'daywell_postings_$todayIso.csv',
+                builder: () =>
+                    FinanceExportService.exportPostingsCsv(state.postings),
+              ),
+              _exportButton(
+                context,
+                label: 'Debts CSV',
+                filename: 'daywell_debts_$todayIso.csv',
+                builder: () => FinanceExportService.exportDebtsCsv(
+                  state.debts,
+                  entries: state.journalEntries,
+                  postings: state.postings,
+                  accounts: state.accounts,
+                  allocations: state.settlementAllocations,
+                ),
+              ),
+              _exportButton(
+                context,
+                label: 'Settlement Allocations CSV',
+                filename: 'daywell_settlement_allocations_$todayIso.csv',
+                builder: () =>
+                    FinanceExportService.exportSettlementAllocationsCsv(
+                  state.settlementAllocations,
+                ),
+              ),
+              _exportButton(
+                context,
+                label: 'Commitments CSV',
+                filename: 'daywell_commitments_$todayIso.csv',
+                builder: () => FinanceExportService.exportCommitmentsCsv(
+                  state.commitments,
+                  accounts: state.accounts,
+                  debts: state.debts,
+                  entries: state.journalEntries,
+                  postings: state.postings,
+                  allocations: state.settlementAllocations,
+                  recurringRules: state.recurringRules,
+                  settlements: state.commitmentSettlements,
+                ),
+              ),
+              _exportButton(
+                context,
+                label: 'Commitment Settlements CSV',
+                filename: 'daywell_commitment_settlements_$todayIso.csv',
+                builder: () =>
+                    FinanceExportService.exportCommitmentSettlementsCsv(
+                  state.commitmentSettlements,
+                ),
+              ),
+              _exportButton(
+                context,
+                label: 'Savings Goals CSV',
+                filename: 'daywell_savings_goals_$todayIso.csv',
+                builder: () => FinanceExportService.exportSavingsGoalsCsv(
+                  state.savingsGoals,
+                ),
+              ),
+              _exportButton(
+                context,
+                label: 'Budgets CSV',
+                filename: 'daywell_budgets_$todayIso.csv',
+                builder: () =>
+                    FinanceExportService.exportBudgetsCsv(state.budgets),
+              ),
+              _exportButton(
+                context,
+                label: 'Recurring Rules CSV',
+                filename: 'daywell_recurring_rules_$todayIso.csv',
+                builder: () => FinanceExportService.exportRecurringRulesCsv(
+                  state.recurringRules,
+                ),
+              ),
+              _exportButton(
+                context,
+                label: 'Transactions CSV',
+                filename: 'daywell_transactions_$todayIso.csv',
+                builder: () => FinanceExportService.exportTransactionsCsv(
+                  state.transactions,
+                  entries: state.journalEntries,
+                ),
               ),
             ],
           ),
         ),
-        actions: [
-          DaywellButton(
-            label: 'Cancel',
-            variant: DaywellButtonVariant.text,
-            size: DaywellButtonSize.compact,
-            onPressed: () => Navigator.of(dialogCtx).pop(),
-          ),
-          DaywellButton(
-            label: 'Restore Finance',
-            variant: DaywellButtonVariant.primary,
-            size: DaywellButtonSize.compact,
-            onPressed: () => Navigator.of(dialogCtx).pop(textCtrl.text.trim()),
-          ),
-        ],
-      );
-    }
+      ],
+    );
+  }
 
-    final submitted = await showFinanceDialog<String>(
+  Future<void> _openFinanceOnlyImportSheet(BuildContext context) async {
+    final textCtrl = TextEditingController();
+
+    final submitted = await showDaywellSheet<String>(
       context: context,
-      builder: (dialogCtx) => FinanceModalDisposeScope(
+      useFinanceTheme: true,
+      detent: DaywellSheetDetent.fit,
+      handleKeyboardInsets: true,
+      builder: (sheetCtx) => FinanceModalDisposeScope(
         disposables: [textCtrl],
-        child: buildDialog(dialogCtx),
+        child: Builder(
+          builder: (ctx) {
+            final semantic = ctx.daywellColors;
+            final metrics = ctx.daywellMetrics;
+            final hairline = ctx.daywellHairline;
+
+            return SingleChildScrollView(
+              padding: EdgeInsets.fromLTRB(
+                metrics.screenMarginHorizontal,
+                metrics.spacingSm,
+                metrics.screenMarginHorizontal,
+                metrics.spacingMd,
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Restore Finance-Only JSON',
+                          style: DaywellTypography.headline(
+                            color: semantic.labelPrimary,
+                          ),
+                        ),
+                      ),
+                      DaywellIconButton(
+                        icon: DaywellIcons.close,
+                        tooltip: 'Close',
+                        foregroundColor: semantic.labelSecondary,
+                        onPressed: () => Navigator.of(sheetCtx).pop(),
+                      ),
+                    ],
+                  ),
+                  SizedBox(height: metrics.spacingSm),
+                  Text(
+                    'Paste a Finance-only JSON snapshot (financeOnly: true). Only Finance tables will be replaced; Tasks, Notes, Projects, Calendar, Reminders, and Inbox stay untouched. Full backups must be restored from Settings.',
+                    style: DaywellTypography.footnote(
+                      color: semantic.labelSecondary,
+                    ),
+                  ),
+                  SizedBox(height: metrics.spacingCompact),
+                  DaywellTextField.finance(
+                    controller: textCtrl,
+                    maxLines: 6,
+                    minLines: 4,
+                    style: DaywellFinanceTextFieldStyle.filled,
+                    hintText: '{"financeOnly": true, ...}',
+                    semanticLabel: 'Finance-only JSON payload',
+                  ),
+                  SizedBox(height: metrics.spacingXs),
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: DaywellButton.finance(
+                      label: 'Paste from Clipboard',
+                      leadingIcon: DaywellIcons.paste,
+                      variant: DaywellFinanceButtonVariant.plain,
+                      size: DaywellFinanceButtonSize.small,
+                      onPressed: () async {
+                        final clip =
+                            await Clipboard.getData(Clipboard.kTextPlain);
+                        if (clip?.text != null) {
+                          textCtrl.text = clip!.text!;
+                        }
+                      },
+                    ),
+                  ),
+                  SizedBox(height: metrics.spacingCompact),
+                  Divider(
+                    height: hairline,
+                    thickness: hairline,
+                    color: semantic.separator,
+                  ),
+                  SizedBox(height: metrics.spacingCompact),
+                  Wrap(
+                    spacing: metrics.spacingSm,
+                    runSpacing: metrics.spacingSm,
+                    alignment: WrapAlignment.end,
+                    children: [
+                      DaywellButton.finance(
+                        label: 'Cancel',
+                        variant: DaywellFinanceButtonVariant.gray,
+                        size: DaywellFinanceButtonSize.medium,
+                        onPressed: () => Navigator.of(sheetCtx).pop(),
+                      ),
+                      DaywellButton.finance(
+                        label: 'Restore Finance',
+                        variant: DaywellFinanceButtonVariant.filled,
+                        size: DaywellFinanceButtonSize.medium,
+                        onPressed: () =>
+                            Navigator.of(sheetCtx).pop(textCtrl.text.trim()),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            );
+          },
+        ),
       ),
     );
     if (submitted == null || submitted.isEmpty || !mounted) return;
@@ -1477,88 +1607,104 @@ class _FinanceReportsTabState extends State<FinanceReportsTab> {
       } else {
         _portabilityStatusIsError = true;
         _portabilityStatusMessage =
-            'Finance restore rejected (existing data preserved): ${widget.controller.state.errorMessage ?? 'Invalid payload.'}';
+            'Finance restore rejected (existing data preserved): '
+            '${widget.controller.state.errorMessage ?? 'Invalid payload.'}';
       }
     });
-  }
-
-  Widget _periodChip(ReportPeriodMode mode, String label) {
-    return ChoiceChip(
-      label: Text(label),
-      selected: _periodMode == mode,
-      onSelected: (selected) async {
-        if (!selected) return;
-        if (mode == ReportPeriodMode.custom) {
-          final today = CalendarDate.today();
-          final start = await FinanceUiFormatters.pickCalendarDate(
-            context,
-            initialDate: _customStart ?? today.addDays(-30),
-          );
-          if (start == null || !mounted) return;
-          final end = await FinanceUiFormatters.pickCalendarDate(
-            context,
-            initialDate: _customEnd ?? today,
-            firstDate: start,
-          );
-          if (end == null || !mounted) return;
-          setState(() {
-            _customStart = start;
-            _customEnd = end;
-            _periodMode = ReportPeriodMode.custom;
-          });
-        } else {
-          setState(() => _periodMode = mode);
-        }
-      },
-    );
   }
 
   Widget _reportMetricDeltaRow(
     BuildContext context, {
     required String label,
     required String value,
-    required Color valueColor,
+    FinanceAmountTone valueTone = FinanceAmountTone.neutral,
+    Color? valueColor,
     required MetricComparisonDelta delta,
+    bool isProminent = false,
   }) {
     final semantic = context.daywellColors;
-    final textTheme = Theme.of(context).textTheme;
+    final metrics = context.daywellMetrics;
+    final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+
+    final amountWidget = FinanceAmountText(
+      text: value,
+      tone: valueTone,
+      color: valueColor,
+      isProminent: isProminent,
+      textAlign: TextAlign.end,
+    );
+    final deltaWidget = Text(
+      _formatDeltaText(delta),
+      textAlign: TextAlign.end,
+      style: DaywellTypography.withTabularFigures(
+        DaywellTypography.caption1(color: _deltaColor(context, delta)),
+      ),
+    );
+
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
-            child: Text(
-              label,
-              style: textTheme.bodyMedium?.copyWith(
-                color: semantic.textSecondary,
-              ),
+      padding: EdgeInsets.symmetric(
+        horizontal: metrics.spacingCompact,
+        vertical: metrics.spacingSm,
+      ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final stackVertically =
+              constraints.maxWidth < 280.0 || textScale >= 1.5;
+          final labelWidget = Text(
+            label,
+            style: (isProminent
+                    ? DaywellTypography.subhead(color: semantic.labelPrimary)
+                    : DaywellTypography.footnote(
+                        color: semantic.labelSecondary,
+                      ))
+                .copyWith(
+              fontWeight: isProminent ? FontWeight.w600 : FontWeight.w400,
             ),
-          ),
-          const SizedBox(width: SharedDesignTokens.spacingSm),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Text(
-                value,
-                style: _tabularStyle(
-                  textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.bold,
-                    color: valueColor,
+          );
+
+          if (stackVertically) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                labelWidget,
+                SizedBox(height: metrics.spacingXxs),
+                FinanceAmountText(
+                  text: value,
+                  tone: valueTone,
+                  color: valueColor,
+                  isProminent: isProminent,
+                  textAlign: TextAlign.start,
+                ),
+                Text(
+                  _formatDeltaText(delta),
+                  textAlign: TextAlign.start,
+                  style: DaywellTypography.withTabularFigures(
+                    DaywellTypography.caption1(
+                      color: _deltaColor(context, delta),
+                    ),
                   ),
                 ),
-              ),
-              Text(
-                _formatDeltaText(delta),
-                style: _tabularStyle(
-                  textTheme.labelSmall?.copyWith(
-                    color: _deltaColor(context, delta),
-                  ),
+              ],
+            );
+          }
+
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: labelWidget),
+              SizedBox(width: metrics.spacingSm),
+              Flexible(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    amountWidget,
+                    deltaWidget,
+                  ],
                 ),
               ),
             ],
-          ),
-        ],
+          );
+        },
       ),
     );
   }
@@ -1568,11 +1714,19 @@ class _FinanceReportsTabState extends State<FinanceReportsTab> {
     String label,
     String value, {
     Color? valueColor,
+    FinanceAmountTone valueTone = FinanceAmountTone.neutral,
+    bool emphasize = false,
+    bool showDivider = false,
+    EdgeInsetsGeometry padding = const EdgeInsets.symmetric(vertical: 4),
   }) {
     return FinanceMetricRow(
       label: label,
       value: value,
       valueColor: valueColor,
+      valueTone: valueTone,
+      emphasize: emphasize,
+      showDivider: showDivider,
+      padding: padding,
     );
   }
 
@@ -1582,73 +1736,148 @@ class _FinanceReportsTabState extends State<FinanceReportsTab> {
     required String filename,
     required String Function() builder,
   }) {
-    return DaywellButton(
+    return DaywellButton.finance(
       label: label,
-      leadingIcon: Icons.download_outlined,
-      variant: DaywellButtonVariant.outlined,
-      size: DaywellButtonSize.compact,
+      leadingIcon: DaywellIcons.download,
+      variant: DaywellFinanceButtonVariant.tinted,
+      size: DaywellFinanceButtonSize.small,
       onPressed: () {
         final payload = builder();
-        _showExportPreviewDialog(context, filename: filename, payload: payload);
+        _showExportPreviewSheet(
+          context,
+          filename: filename,
+          payload: payload,
+        );
       },
     );
   }
 
-  Future<void> _showExportPreviewDialog(
+  Future<void> _showExportPreviewSheet(
     BuildContext context, {
     required String filename,
     required String payload,
   }) async {
-    await showFinanceDialog<void>(
+    await showDaywellSheet<void>(
       context: context,
-      builder: (dialogCtx) => AlertDialog(
-        title: Text(filename),
-        content: SizedBox(
-          width: 480,
-          child: SingleChildScrollView(
-            child: SelectableText(
-              payload,
-              style: _tabularStyle(Theme.of(dialogCtx).textTheme.bodySmall),
+      useFinanceTheme: true,
+      detent: DaywellSheetDetent.large,
+      initialChildSize: 0.78,
+      minChildSize: 0.45,
+      maxChildSize: 0.94,
+      scrollableBuilder: (sheetCtx, scrollController) {
+        final semantic = sheetCtx.daywellColors;
+        final metrics = sheetCtx.daywellMetrics;
+        final hairline = sheetCtx.daywellHairline;
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: EdgeInsets.fromLTRB(
+                metrics.screenMarginHorizontal,
+                metrics.spacingXs,
+                metrics.spacingSm,
+                metrics.spacingSm,
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Semantics(
+                      header: true,
+                      child: Text(
+                        filename,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: DaywellTypography.headline(
+                          color: semantic.labelPrimary,
+                        ),
+                      ),
+                    ),
+                  ),
+                  DaywellIconButton(
+                    icon: DaywellIcons.close,
+                    tooltip: 'Close',
+                    foregroundColor: semantic.labelSecondary,
+                    onPressed: () => Navigator.of(sheetCtx).pop(),
+                  ),
+                ],
+              ),
             ),
-          ),
-        ),
-        actions: [
-          DaywellButton(
-            label: 'Copy',
-            leadingIcon: Icons.copy,
-            variant: DaywellButtonVariant.outlined,
-            size: DaywellButtonSize.compact,
-            onPressed: () async {
-              await Clipboard.setData(ClipboardData(text: payload));
-              if (dialogCtx.mounted) {
-                showFinanceSnackBar(
-                  dialogCtx,
-                  message: 'Copied $filename to clipboard.',
-                );
-              }
-            },
-          ),
-          DaywellButton(
-            label: 'Share',
-            leadingIcon: Icons.share_outlined,
-            variant: DaywellButtonVariant.primary,
-            size: DaywellButtonSize.compact,
-            onPressed: () async {
-              try {
-                await Share.share(payload, subject: filename);
-              } catch (_) {
-                await Clipboard.setData(ClipboardData(text: payload));
-              }
-            },
-          ),
-          DaywellButton(
-            label: 'Close',
-            variant: DaywellButtonVariant.text,
-            size: DaywellButtonSize.compact,
-            onPressed: () => Navigator.of(dialogCtx).pop(),
-          ),
-        ],
-      ),
+            Divider(
+              height: hairline,
+              thickness: hairline,
+              color: semantic.separator,
+            ),
+            Expanded(
+              child: ListView(
+                controller: scrollController,
+                padding: EdgeInsets.all(metrics.screenMarginHorizontal),
+                children: [
+                  DaywellGroupedSection(
+                    cardPadding: EdgeInsets.all(metrics.spacingCompact),
+                    showSeparators: false,
+                    children: [
+                      SelectableText(
+                        payload,
+                        style: _tabularMonoStyle(semantic.labelPrimary),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            Divider(
+              height: hairline,
+              thickness: hairline,
+              color: semantic.separator,
+            ),
+            Padding(
+              padding: EdgeInsets.all(metrics.screenMarginHorizontal),
+              child: Wrap(
+                spacing: metrics.spacingSm,
+                runSpacing: metrics.spacingSm,
+                alignment: WrapAlignment.end,
+                children: [
+                  DaywellButton.finance(
+                    label: 'Copy',
+                    leadingIcon: DaywellIcons.copy,
+                    variant: DaywellFinanceButtonVariant.gray,
+                    size: DaywellFinanceButtonSize.small,
+                    onPressed: () async {
+                      await Clipboard.setData(ClipboardData(text: payload));
+                      if (sheetCtx.mounted) {
+                        showFinanceSnackBar(
+                          sheetCtx,
+                          message: 'Copied $filename to clipboard.',
+                        );
+                      }
+                    },
+                  ),
+                  DaywellButton.finance(
+                    label: 'Share',
+                    leadingIcon: DaywellIcons.share,
+                    variant: DaywellFinanceButtonVariant.filled,
+                    size: DaywellFinanceButtonSize.small,
+                    onPressed: () async {
+                      try {
+                        await Share.share(payload, subject: filename);
+                      } catch (_) {
+                        await Clipboard.setData(ClipboardData(text: payload));
+                      }
+                    },
+                  ),
+                  DaywellButton.finance(
+                    label: 'Close',
+                    variant: DaywellFinanceButtonVariant.plain,
+                    size: DaywellFinanceButtonSize.small,
+                    onPressed: () => Navigator.of(sheetCtx).pop(),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 }
