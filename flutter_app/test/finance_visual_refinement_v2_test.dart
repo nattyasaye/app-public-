@@ -18,6 +18,7 @@ Widget _wrapFinance(
   final base =
       brightness == Brightness.dark ? DaywellTheme.dark : DaywellTheme.light;
   return MaterialApp(
+    key: ValueKey<Brightness>(brightness),
     theme: base,
     home: MediaQuery(
       data: MediaQueryData(
@@ -38,6 +39,7 @@ Widget _wrapStandard(
   final theme =
       brightness == Brightness.dark ? DaywellTheme.dark : DaywellTheme.light;
   return MaterialApp(
+    key: ValueKey<Brightness>(brightness),
     theme: theme,
     home: Scaffold(body: SingleChildScrollView(child: child)),
   );

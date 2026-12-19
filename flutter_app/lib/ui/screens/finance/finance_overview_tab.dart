@@ -1232,11 +1232,15 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
                       ),
                     ),
                     SizedBox(width: metrics.spacingXxs),
-                    Text(
-                      'SMS differs',
-                      style: DaywellTypography.caption1(
-                        color: semantic.onWarningContainer,
-                      ).copyWith(fontWeight: FontWeight.w500),
+                    Flexible(
+                      child: Text(
+                        'SMS differs',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: DaywellTypography.caption1(
+                          color: semantic.onWarningContainer,
+                        ).copyWith(fontWeight: FontWeight.w500),
+                      ),
                     ),
                   ],
                 ),

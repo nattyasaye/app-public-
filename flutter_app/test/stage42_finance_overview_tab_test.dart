@@ -485,6 +485,14 @@ void main() {
           _wrapHost(FinanceOverviewTab(controller: smsFixture.controller)),
         );
         await _settle(tester);
+        await tester.ensureVisible(
+          find.byKey(FinanceOverviewTab.moreAlertsButtonKey),
+        );
+        await _settle(tester);
+        await tester.tap(find.byKey(FinanceOverviewTab.moreAlertsButtonKey));
+        await _settle(tester);
+        await tester.ensureVisible(find.text('Review Drafts'));
+        await _settle(tester);
         await tester.tap(find.text('Review Drafts'));
         await _settle(tester);
         expect(find.byType(FinanceSmsDraftsSheet), findsOneWidget);

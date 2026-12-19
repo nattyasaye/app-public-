@@ -126,7 +126,12 @@ void main() {
                   expect(bg, financeTheme.colorScheme.primaryContainer);
                   expect(fg, semantic.tint);
                 case DaywellFinanceButtonVariant.gray:
-                  expect(bg, semantic.fillSecondary);
+                  expect(
+                    bg,
+                    isDark
+                        ? semantic.fillSecondary
+                        : semantic.fillSecondary.withValues(alpha: 0.78),
+                  );
                   expect(fg, semantic.labelPrimary);
                 case DaywellFinanceButtonVariant.destructive:
                   expect(bg, semantic.errorContainer);
