@@ -343,10 +343,24 @@ void main() {
         expect(find.text('Monthly Salary'), findsNothing);
 
         // Toggle Show Voided in Telebirr Wallet reveals Voided Snack.
-        await tester.tap(
-          find.byKey(FinanceTransactionsTab.showVoidedSwitchKey),
+        final txScrollable = find.byWidgetPredicate(
+          (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+        );
+        final showVoidedSwitch = find.byKey(
+          FinanceTransactionsTab.showVoidedSwitchKey,
+        );
+        await Scrollable.ensureVisible(
+          tester.element(showVoidedSwitch),
+          alignment: 0.5,
         );
         await _settle(tester);
+        await tester.tap(showVoidedSwitch);
+        await _settle(tester);
+        await tester.scrollUntilVisible(
+          find.text('Voided Snack'),
+          200,
+          scrollable: txScrollable,
+        );
         expect(find.text('Voided Snack'), findsOneWidget);
 
         // Clear Filters resets all filters & closes filter summary banner cleanly.
@@ -356,9 +370,6 @@ void main() {
         expect(find.text('Voided Snack'), findsNothing);
 
         // Load More pagination & collapsed Legacy archive card.
-        final txScrollable = find.byWidgetPredicate(
-          (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
-        );
         final loadMoreBtn = find.text('Load More (3 remaining)');
         await tester.scrollUntilVisible(
           loadMoreBtn,

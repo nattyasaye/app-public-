@@ -457,71 +457,77 @@ void main() {
           seedLegacyEntries: true,
         );
         final semanticsHandle = tester.ensureSemantics();
-        addTearDown(semanticsHandle.dispose);
+        try {
+          await tester.pumpWidget(
+            _wrapHost(FinanceAccountsTab(controller: fixture.controller)),
+          );
+          await _settle(tester);
 
-        await tester.pumpWidget(
-          _wrapHost(FinanceAccountsTab(controller: fixture.controller)),
-        );
-        await _settle(tester);
+          // Enriched semantics include category/account context beyond
+          // title+date.
+          final salaryRow = find.byKey(
+            FinanceAccountTransactionHistory.entryRowKey(
+              fixture.controller.state.journalEntries
+                  .firstWhere((e) => e.description == 'Monthly Salary Deposit')
+                  .id,
+            ),
+          );
+          await tester.dragUntilVisible(
+            salaryRow,
+            find.byKey(FinanceAccountsTab.scrollViewKey),
+            const Offset(0, -200),
+          );
+          await Scrollable.ensureVisible(
+            tester.element(salaryRow),
+            alignment: 0.5,
+          );
+          await _settle(tester);
+          final salaryNode = tester.getSemantics(salaryRow);
+          expect(salaryNode.label, contains('Monthly Salary Deposit'));
+          expect(salaryNode.label, contains('CBE Checking'));
+          expect(salaryNode.label, contains('+10,000.00 ETB'));
 
-        // Enriched semantics include category/account context beyond title+date.
-        final salaryRow = find.byKey(
-          FinanceAccountTransactionHistory.entryRowKey(
-            fixture.controller.state.journalEntries
-                .firstWhere((e) => e.description == 'Monthly Salary Deposit')
-                .id,
-          ),
-        );
-        await tester.dragUntilVisible(
-          salaryRow,
-          find.byKey(FinanceAccountsTab.scrollViewKey),
-          const Offset(0, -200),
-        );
-        await Scrollable.ensureVisible(
-          tester.element(salaryRow),
-          alignment: 0.5,
-        );
-        await _settle(tester);
-        final salaryNode = tester.getSemantics(salaryRow);
-        expect(salaryNode.label, contains('Monthly Salary Deposit'));
-        expect(salaryNode.label, contains('CBE Checking'));
-        expect(salaryNode.label, contains('+10,000.00 ETB'));
+          // Expand Legacy Entries on CBE Checking.
+          final legacyHeader = find.text('Legacy Entries (1) · Read-Only');
+          await tester.dragUntilVisible(
+            legacyHeader,
+            find.byKey(FinanceAccountsTab.scrollViewKey),
+            const Offset(0, -200),
+          );
+          await Scrollable.ensureVisible(
+            tester.element(legacyHeader),
+            alignment: 0.5,
+          );
+          await _settle(tester);
+          await tester.tap(legacyHeader);
+          await _settle(tester);
+          expect(find.text('Legacy USD Wire on CBE'), findsOneWidget);
 
-        // Expand Legacy Entries on CBE Checking.
-        final legacyHeader = find.text('Legacy Entries (1) · Read-Only');
-        await tester.dragUntilVisible(
-          legacyHeader,
-          find.byKey(FinanceAccountsTab.scrollViewKey),
-          const Offset(0, -200),
-        );
-        await Scrollable.ensureVisible(
-          tester.element(legacyHeader),
-          alignment: 0.5,
-        );
-        await _settle(tester);
-        await tester.tap(legacyHeader);
-        await _settle(tester);
-        expect(find.text('Legacy USD Wire on CBE'), findsOneWidget);
-
-        // Switch to Telebirr Wallet -> Legacy Entries resets to collapsed.
-        final scrollView = tester.widget<CustomScrollView>(
-          find.byKey(FinanceAccountsTab.scrollViewKey),
-        );
-        scrollView.controller!.jumpTo(0.0);
-        await _settle(tester);
-        await tester.tap(find.byKey(FinanceAccountCarousel.nextButtonKey));
-        await _settle(tester);
-        await tester.tap(find.byKey(FinanceAccountCarousel.nextButtonKey));
-        await _settle(tester);
-        expect(find.text('Selected Account · Telebirr Wallet'), findsOneWidget);
-        await tester.dragUntilVisible(
-          legacyHeader,
-          find.byKey(FinanceAccountsTab.scrollViewKey),
-          const Offset(0, -200),
-        );
-        await _settle(tester);
-        expect(find.text('Legacy USD Topup on Telebirr'), findsNothing);
-        expect(legacyHeader, findsOneWidget);
+          // Switch to Telebirr Wallet -> Legacy Entries resets to collapsed.
+          final scrollView = tester.widget<CustomScrollView>(
+            find.byKey(FinanceAccountsTab.scrollViewKey),
+          );
+          scrollView.controller!.jumpTo(0.0);
+          await _settle(tester);
+          await tester.tap(find.byKey(FinanceAccountCarousel.nextButtonKey));
+          await _settle(tester);
+          await tester.tap(find.byKey(FinanceAccountCarousel.nextButtonKey));
+          await _settle(tester);
+          expect(
+            find.text('Selected Account · Telebirr Wallet'),
+            findsOneWidget,
+          );
+          await tester.dragUntilVisible(
+            legacyHeader,
+            find.byKey(FinanceAccountsTab.scrollViewKey),
+            const Offset(0, -200),
+          );
+          await _settle(tester);
+          expect(find.text('Legacy USD Topup on Telebirr'), findsNothing);
+          expect(legacyHeader, findsOneWidget);
+        } finally {
+          semanticsHandle.dispose();
+        }
       },
     );
 

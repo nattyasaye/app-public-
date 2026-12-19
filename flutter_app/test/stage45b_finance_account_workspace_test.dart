@@ -537,8 +537,13 @@ void main() {
           find.text('No transactions for Quiet Cash Pocket yet'),
           findsOneWidget,
         );
-        await tester.ensureVisible(find.text('Record Transaction'));
-        await tester.tap(find.text('Record Transaction'));
+        final recordTransactionButton = find.text('Record Transaction');
+        await Scrollable.ensureVisible(
+          tester.element(recordTransactionButton),
+          alignment: 0.5,
+        );
+        await _settle(tester);
+        await tester.tap(recordTransactionButton);
         await _settle(tester);
         expect(find.text('Record Transaction'), findsWidgets);
         await tester.tap(find.byTooltip('Close').last);
@@ -895,10 +900,15 @@ void main() {
         );
         await _settle(tester);
         expect(DaywellFinanceTheme.isActive(nonFinanceCtx), isFalse);
+        final historyFinder = find.byType(FinanceAccountTransactionHistory);
+        await tester.dragUntilVisible(
+          historyFinder,
+          find.byKey(FinanceAccountsTab.scrollViewKey),
+          const Offset(0, -250),
+        );
+        await _settle(tester);
         expect(
-          DaywellFinanceTheme.isActive(
-            tester.element(find.byType(FinanceAccountTransactionHistory)),
-          ),
+          DaywellFinanceTheme.isActive(tester.element(historyFinder)),
           isTrue,
         );
       },

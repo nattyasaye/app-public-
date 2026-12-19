@@ -753,7 +753,7 @@ class FinanceTransactionDetailSheet {
         LayoutBuilder(
           builder: (context, constraints) {
             final textScale = MediaQuery.textScalerOf(context).scale(1.0);
-            final stackHero = constraints.maxWidth < 290.0 || textScale >= 1.5;
+            final stackHero = constraints.maxWidth < 460.0 || textScale >= 1.5;
             if (stackHero) {
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -778,7 +778,12 @@ class FinanceTransactionDetailSheet {
                 SizedBox(width: metrics.spacingCompact),
                 Expanded(child: labelBlock),
                 SizedBox(width: metrics.spacingSm),
-                amountWidget,
+                ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxWidth: constraints.maxWidth * 0.55,
+                  ),
+                  child: amountWidget,
+                ),
               ],
             );
           },
