@@ -5,6 +5,7 @@ import '../../../application/finance/finance_state.dart';
 import '../../../core/date/shared_date.dart';
 import '../../../core/theme/daywell_theme.dart';
 import '../../../domain/finance/double_entry_engine.dart';
+import '../../../domain/finance/finance_models.dart';
 import '../../../domain/finance/finance_reconciliation.dart';
 import '../../widgets/finance/finance_shared_widgets.dart';
 import '../../widgets/shared_ui_widgets.dart';

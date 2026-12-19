@@ -838,7 +838,7 @@ class _FinanceReportsTabState extends State<FinanceReportsTab> {
                     top: metrics.spacingSm,
                     bottom: metrics.spacingXs,
                   ),
-                  child: Row(
+                  child: const Row(
                     children: [
                       DaywellStatusBadge.finance(
                         label: 'Legacy · Read-Only',

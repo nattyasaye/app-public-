@@ -1,15 +1,15 @@
 import 'dart:ui' show FontFeature;
 
-import 'package:daywell/core/theme/daywell_theme.dart';
-import 'package:daywell/domain/daily_rhythm/daily_rhythm_models.dart';
-import 'package:daywell/domain/daily_rhythm/daily_rhythm_workflows.dart';
-import 'package:daywell/ui/screens/finance/finance_navigation.dart';
-import 'package:daywell/ui/widgets/daily_rhythm_workflow_widgets.dart';
-import 'package:daywell/ui/widgets/finance/finance_phone_navigation.dart';
-import 'package:daywell/ui/widgets/finance/finance_shared_widgets.dart';
-import 'package:daywell/ui/widgets/shared_ui_widgets.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:personal_management_app/core/theme/daywell_theme.dart';
+import 'package:personal_management_app/domain/daily_rhythm/daily_rhythm_models.dart';
+import 'package:personal_management_app/domain/daily_rhythm/daily_rhythm_workflows.dart';
+import 'package:personal_management_app/ui/screens/finance/finance_navigation.dart';
+import 'package:personal_management_app/ui/widgets/daily_rhythm_workflow_widgets.dart';
+import 'package:personal_management_app/ui/widgets/finance/finance_phone_navigation.dart';
+import 'package:personal_management_app/ui/widgets/finance/finance_shared_widgets.dart';
+import 'package:personal_management_app/ui/widgets/shared_ui_widgets.dart';
 
 Widget _wrapFinance(
   Widget child, {
