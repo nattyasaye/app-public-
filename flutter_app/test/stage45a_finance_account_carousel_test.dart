@@ -383,10 +383,12 @@ void main() {
           matching: find.text('Recent Transactions'),
         );
         if (recentHeader.evaluate().isEmpty) {
-          final sheetScrollable = find.descendant(
-            of: detailSheet,
-            matching: find.byType(Scrollable),
-          ).first;
+          final sheetScrollable = find
+              .descendant(
+                of: detailSheet,
+                matching: find.byType(Scrollable),
+              )
+              .first;
           await tester.scrollUntilVisible(
             recentHeader,
             120,
@@ -401,10 +403,12 @@ void main() {
         );
         if (closeBtn.evaluate().isEmpty) {
           final sheetListView = tester.widget<ListView>(
-            find.descendant(
-              of: detailSheet,
-              matching: find.byType(ListView),
-            ).first,
+            find
+                .descendant(
+                  of: detailSheet,
+                  matching: find.byType(ListView),
+                )
+                .first,
           );
           sheetListView.controller?.jumpTo(0.0);
           await _settle(tester);

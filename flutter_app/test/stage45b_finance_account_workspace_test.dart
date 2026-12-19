@@ -425,20 +425,26 @@ void main() {
         expect(find.text('Card Supermarket'), findsNothing);
 
         // Legacy non-ETB entry touching CBE shows under Legacy collapsible.
-        await tester.ensureVisible(
-          find.text('Legacy Entries (1) · Read-Only'),
+        final legacyHeader = find.text('Legacy Entries (1) · Read-Only');
+        await Scrollable.ensureVisible(
+          tester.element(legacyHeader),
+          alignment: 0.5,
         );
-        await tester.tap(find.text('Legacy Entries (1) · Read-Only'));
+        await _settle(tester);
+        await tester.tap(legacyHeader);
         await _settle(tester);
         expect(find.text('Legacy USD Wire on CBE'), findsOneWidget);
 
         // Toggle Show Voided & Superseded ON -> reveals both cleanly.
-        await tester.ensureVisible(
-          find.byKey(FinanceAccountTransactionHistory.showVoidedSwitchKey),
+        final showVoidedSwitch = find.byKey(
+          FinanceAccountTransactionHistory.showVoidedSwitchKey,
         );
-        await tester.tap(
-          find.byKey(FinanceAccountTransactionHistory.showVoidedSwitchKey),
+        await Scrollable.ensureVisible(
+          tester.element(showVoidedSwitch),
+          alignment: 0.5,
         );
+        await _settle(tester);
+        await tester.tap(showVoidedSwitch);
         await _settle(tester);
         expect(find.text('CBE Voided Mistake'), findsOneWidget);
         expect(find.text('CBE Original Receipt'), findsOneWidget);
@@ -450,7 +456,11 @@ void main() {
         final cbePortionFinder = find.text(
           'Split 1/2 · From "CBE Group Dinner"',
         );
-        await tester.ensureVisible(cbePortionFinder);
+        await Scrollable.ensureVisible(
+          tester.element(cbePortionFinder),
+          alignment: 0.5,
+        );
+        await _settle(tester);
         await tester.tap(cbePortionFinder);
         await _settle(tester);
         expect(find.text('Manual Split Allocation'), findsOneWidget);
